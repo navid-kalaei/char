@@ -30,7 +30,7 @@
 import * as React from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { usePostHog } from "posthog-js/react";
-import { Check, Copy, Link2, Share2 } from "lucide-react";
+import { Check, Copy, Share2 } from "lucide-react";
 import type { EntityViewProps, ShareChannel } from "@/lib/community/analytics";
 import { Modal } from "@/components/ui/modal";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
@@ -54,10 +54,22 @@ export interface ShareSheetProps {
    *  `entity_shared` and `entity_viewed` aggregate on one key (rule 11). Pass
    *  the page's existing object — never a second hand-built one. */
   entity: EntityViewProps;
+  /**
+   * §04: "same button, same spot in the action row on all five public
+   * surfaces" — so the bordered ↗ Share button is the DEFAULT. `icon` is for
+   * the two mounts that sit ON the art (the character page's mobile art header
+   * and the lightbox chrome), where a labelled button would cover the image the
+   * chrome exists to show.
+   */
+  variant?: "button" | "icon";
   className?: string;
 }
 
 const COPIED_MS = 2000;
+
+/** Discord has no web share intent — the design's row copies the link and opens
+ *  the app, which is what "share to Discord" actually means in practice. */
+const DISCORD_URL = "https://discord.com/app";
 
 /** Absolute URL for the current host. Only ever called from the open panel (a
  *  client-only subtree), so `window` is present — the `path` fallback keeps this
@@ -74,8 +86,15 @@ function redditIntent(url: string, title: string): string {
   return `https://www.reddit.com/submit?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}`;
 }
 
-const DESTINATION =
-  "flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary";
+/** §04: every destination is one full-width row, hairline-separated, ≥44px on
+ *  touch. Same class on the popover and the sheet so the two can't drift. */
+const ROW =
+  "flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11";
+/** The 28px rounded-square glyph tile that leads every row. */
+const TILE =
+  "flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-border bg-secondary text-[12px] font-bold text-foreground";
+/** The trailing hint glyph (⧉ = copies, ↗ = leaves the site). */
+const HINT = "ml-auto shrink-0 text-[11px] text-muted-foreground/60";
 
 /** The panel body — identical in the popover and the sheet, so the two
  *  presentations can never drift in what they offer. */
@@ -108,23 +127,36 @@ function ShareBody({
   // not read as "nothing happened" — that is the client half of fragility rule 7
   // applied to an action. The fallback selects the URL so ⌘C still works.
   const [copyState, setCopyState] = React.useState<"idle" | "done" | "failed">("idle");
-  const urlRef = React.useRef<HTMLInputElement | null>(null);
   const url = absolute(path);
 
-  async function copy() {
+  /** Writes the link to the clipboard and reports whether it landed — shared by
+   *  the Copy row and the Discord row, which is a copy plus a hand-off. */
+  async function copyLink(): Promise<boolean> {
     try {
       await navigator.clipboard.writeText(url);
       setCopyState("done");
-      // Only on SUCCESS — a blocked clipboard is not a share.
-      shared("copy");
       // Bare one-shot timer: it fires once and React ignores a setState on an
       // unmounted tree (see scripts/client-cleanup-guard.mjs's scope note).
       setTimeout(() => setCopyState("idle"), COPIED_MS);
+      return true;
     } catch {
       setCopyState("failed");
-      urlRef.current?.select();
+      return false;
     }
   }
+
+  function copy() {
+    // Only counts on SUCCESS — a blocked clipboard is not a share.
+    void copyLink().then((ok) => ok && shared("copy"));
+  }
+
+  function toDiscord() {
+    void copyLink().then((ok) => ok && shared("discord"));
+    // Opened in the SAME tick as the click, not after awaiting the clipboard:
+    // a window.open behind an await is what Safari's popup blocker eats.
+    window.open(DISCORD_URL, "_blank", "noopener,noreferrer");
+  }
+
   const copied = copyState === "done";
 
   async function nativeShare() {
@@ -139,84 +171,134 @@ function ShareBody({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col">
       {/* The exact card that will unfurl. `unoptimized` by construction: this is
-          a generated PNG route, not a static asset, so <img> is correct here. */}
+          a generated PNG route, not a static asset, so <img> is correct here.
+          DESIGN-DEVIATION: §04 draws no preview. It stays because it is the
+          whole reason the blurred-explicit OG variant exists (decision 16) — a
+          user pasting an explicit link has to SEE that the card is safe. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={ogPath}
         alt=""
         width={1200}
         height={630}
-        className="aspect-[1200/630] w-full rounded-lg border border-border bg-secondary/40 object-cover"
+        className="mx-2.5 mt-2.5 aspect-[1200/630] w-[calc(100%-1.25rem)] rounded-lg border border-border bg-secondary/40 object-cover"
       />
 
-      <div className="flex items-center gap-2 rounded-lg border border-border bg-secondary/30 px-2.5 py-2">
-        <Link2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        {/* Readonly input rather than text: it is selectable and focusable, so
-            the manual path exists whether or not the Clipboard API answers. */}
-        <input
-          ref={urlRef}
-          readOnly
-          value={url}
-          aria-label="Link to share"
-          onFocus={(e) => e.currentTarget.select()}
-          className="min-w-0 flex-1 truncate bg-transparent text-[12.5px] text-muted-foreground outline-hidden"
-        />
+      <div className="mt-2.5 flex flex-col divide-y divide-border/60 border-t border-border/60">
+        {/* §04: the copy row swaps IN PLACE to a green ✓ for ~2s and the panel
+            stays open — copying shouldn't feel like the end of the interaction. */}
         <button
           type="button"
-          onClick={() => void copy()}
+          onClick={copy}
           aria-label={copied ? "Link copied" : "Copy link"}
-          className="flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-[12.5px] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+          className={cn(ROW, copied && "bg-success/8")}
         >
-          {copied ? (
-            <>
-              <Check className="h-3.5 w-3.5" aria-hidden />
-              Copied
-            </>
-          ) : (
-            <>
-              <Copy className="h-3.5 w-3.5" aria-hidden />
-              Copy
-            </>
-          )}
+          <span aria-hidden className={cn(TILE, copied && "border-success/40 bg-success/20")}>
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-success" />
+            ) : (
+              <Copy className="h-3.5 w-3.5 text-foreground" />
+            )}
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span
+              className={cn(
+                "text-[13px] font-semibold",
+                copied ? "text-success" : "text-foreground",
+              )}
+            >
+              {copied ? "Link copied" : "Copy link"}
+            </span>
+            <span className="truncate font-mono text-[10px] text-muted-foreground">{url}</span>
+          </span>
         </button>
-      </div>
 
-      <div className="flex items-center gap-2">
-        <a
-          href={xIntent(url, title)}
-          target="_blank"
-          rel="noreferrer noopener"
-          onClick={() => shared("x")}
-          className={DESTINATION}
-        >
-          X
-        </a>
+        <button type="button" onClick={toDiscord} className={ROW}>
+          <span
+            aria-hidden
+            className={cn(TILE, "border-discord/35 bg-discord/15 text-discord")}
+          >
+            D
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
+            <span className="text-[13px] text-foreground/90">Share to Discord</span>
+            <span className="text-[9.5px] text-muted-foreground">copies link · opens Discord</span>
+          </span>
+          <span aria-hidden className={HINT}>
+            ⧉
+          </span>
+        </button>
+
         <a
           href={redditIntent(url, title)}
           target="_blank"
           rel="noreferrer noopener"
           onClick={() => shared("reddit")}
-          className={DESTINATION}
+          className={ROW}
         >
-          Reddit
+          <span aria-hidden className={TILE}>
+            R
+          </span>
+          <span className="text-[13px] text-foreground/90">Share to Reddit</span>
+          <span aria-hidden className={HINT}>
+            ↗
+          </span>
         </a>
+
+        <a
+          href={xIntent(url, title)}
+          target="_blank"
+          rel="noreferrer noopener"
+          onClick={() => shared("x")}
+          className={ROW}
+        >
+          <span aria-hidden className={TILE}>
+            X
+          </span>
+          <span className="text-[13px] text-foreground/90">Share to X</span>
+          <span aria-hidden className={HINT}>
+            ↗
+          </span>
+        </a>
+
         {canNativeShare ? (
-          <button type="button" onClick={() => void nativeShare()} className={DESTINATION}>
-            More…
+          <button type="button" onClick={() => void nativeShare()} className={ROW}>
+            <span aria-hidden className={TILE}>
+              ⋯
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-px">
+              <span className="text-[13px] text-foreground/90">More…</span>
+              <span className="text-[9.5px] text-muted-foreground">native share sheet</span>
+            </span>
+            <span aria-hidden className={HINT}>
+              ↗
+            </span>
           </button>
         ) : null}
       </div>
 
       {copyState === "failed" ? (
-        <p role="alert" className="text-[11.5px] leading-relaxed text-destructive">
-          Your browser blocked the clipboard — the link is selected above, press ⌘/Ctrl+C.
-        </p>
+        // Rule 13: a denied clipboard is its own state, and it must leave a way
+        // through — the link is rendered selectable and focused for ⌘C.
+        <div role="alert" className="flex flex-col gap-1.5 px-3.5 py-3">
+          <p className="text-[11.5px] leading-relaxed text-destructive">
+            Your browser blocked the clipboard — copy the link below with ⌘/Ctrl+C.
+          </p>
+          <input
+            ref={(el) => el?.select()}
+            readOnly
+            value={url}
+            aria-label="Link to share"
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-full truncate rounded-md border border-border bg-secondary/30 px-2 py-1.5 font-mono text-[11px] text-muted-foreground outline-hidden"
+          />
+        </div>
       ) : null}
 
       {explicit ? (
-        <p className="text-[11.5px] leading-relaxed text-muted-foreground/80">
+        <p className="px-3.5 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground/80">
           This link previews with a blurred card — safe to paste anywhere.
         </p>
       ) : null}
@@ -231,6 +313,7 @@ export function ShareSheet({
   label,
   explicit = false,
   entity,
+  variant = "button",
   className,
 }: ShareSheetProps) {
   const [open, setOpen] = React.useState(false);
@@ -256,9 +339,17 @@ export function ShareSheet({
       aria-expanded={open}
       aria-haspopup="dialog"
       aria-label={`Share this ${label}`}
-      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className={
+        variant === "icon"
+          ? "flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+          : "flex items-center gap-1.5 rounded-[9px] border border-border bg-card px-3.5 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+      }
     >
-      <Share2 className="h-4 w-4" aria-hidden />
+      <Share2
+        className={variant === "icon" ? "h-4 w-4" : "h-3.5 w-3.5 text-muted-foreground"}
+        aria-hidden
+      />
+      {variant === "icon" ? null : "Share"}
     </button>
   );
 
@@ -280,8 +371,26 @@ export function ShareSheet({
     return (
       <div className={cn("relative", className)}>
         {trigger}
-        <Modal open={open} title={`Share this ${label}`} onClose={close} className="sm:max-w-md">
-          {body}
+        <Modal
+          open={open}
+          title="Share"
+          onClose={close}
+          className="sm:max-w-md"
+          // §04's mobile sheet ends in an explicit Cancel — a thumb-reachable
+          // dismissal for a sheet whose ✕ sits at the far top corner.
+          footer={
+            <button
+              type="button"
+              onClick={close}
+              className="w-full rounded-[9px] border border-border py-2.5 text-center text-[13px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground pointer-coarse:min-h-11"
+            >
+              Cancel
+            </button>
+          }
+        >
+          {/* Negative inset: the rows are edge-to-edge in the design, and
+              Modal's body carries its own padding. */}
+          <div className="-mx-4 -mb-4 -mt-2">{body}</div>
         </Modal>
       </div>
     );
@@ -294,9 +403,8 @@ export function ShareSheet({
         <div
           role="dialog"
           aria-label={`Share this ${label}`}
-          className="absolute right-0 z-30 mt-1.5 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-card text-card-foreground p-3 shadow-lg"
+          className="absolute right-0 z-30 mt-2 w-[290px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-[0_20px_50px_rgba(0,0,0,.55)]"
         >
-          <p className="mb-2.5 text-[13px] font-semibold text-foreground">Share this {label}</p>
           {body}
         </div>
       ) : null}
