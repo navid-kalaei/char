@@ -25,17 +25,26 @@ import {
 import { signOut } from "@/lib/auth/client";
 import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH } from "@/lib/community/urls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { DiscordIcon } from "@/components/brand-icons";
+import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
 import { cn, initialsFrom } from "@/lib/utils";
 
-type NavItem = { href: string; label: string; icon: LucideIcon };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Extra path prefixes that belong to this section (see `isActive`). */
+  also?: string[];
+};
 
 /** Daily-use destinations — the top of the sidebar, no section header. */
 const PRIMARY: NavItem[] = [
   { href: "/", label: "Discover", icon: Compass },
-  { href: "/chats", label: "Chats", icon: MessagesSquare },
-  { href: "/library", label: "My characters", icon: User },
+  // A chat lives at /chat/[id], not under /chats — but it is the Chats section,
+  // and design frame 4a lights this row while you're in a conversation.
+  { href: "/chats", label: "Chats", icon: MessagesSquare, also: ["/chat"] },
+  // The creator and the editor (/characters/*) are library surfaces.
+  { href: "/library", label: "My characters", icon: User, also: ["/characters"] },
 ];
 
 /**
@@ -61,12 +70,12 @@ const WORKSHOP: NavItem[] = [
   { href: "/import", label: "Import", icon: Download },
 ];
 
-/** The three destination tabs of the mobile bar; "More" is a sheet, not a route. */
-const TABS: NavItem[] = [
-  { href: "/", label: "Discover", icon: Compass },
-  { href: "/chats", label: "Chats", icon: MessagesSquare },
-  { href: "/library", label: "Characters", icon: User },
-];
+/** The three destination tabs of the mobile bar; "More" is a sheet, not a route.
+ *  Derived from PRIMARY (only the Characters label is shorter) so a section's
+ *  href and `also` prefixes exist once — a copy here would drift. */
+const TABS: NavItem[] = PRIMARY.map((item) =>
+  item.href === "/library" ? { ...item, label: "Characters" } : item
+);
 
 const SETTINGS_ITEM: NavItem = { href: "/settings", label: "Settings", icon: Settings };
 const ADMIN_ITEM: NavItem = { href: "/admin", label: "Admin", icon: Shield };
@@ -106,6 +115,33 @@ const ROW =
 const RAIL_ROW = "flex items-center justify-center rounded-sm p-2 transition-colors";
 const ROW_IDLE = "text-muted-foreground hover:bg-secondary hover:text-foreground";
 const ROW_ACTIVE = "bg-accent text-foreground";
+/** A row of the mobile "More" sheet — the design's 11px/10px row, floored at
+ *  the 44px touch target (the mock's own row lands just under it). */
+const SHEET_ROW =
+  "flex min-h-11 w-full items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors";
+
+function SheetLink({
+  item,
+  active,
+  onNavigate,
+}: {
+  item: NavItem;
+  active: boolean;
+  onNavigate: () => void;
+}) {
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(SHEET_ROW, active ? ROW_ACTIVE : ROW_IDLE)}
+    >
+      <Icon className="h-4 w-4" strokeWidth={2} />
+      {item.label}
+    </Link>
+  );
+}
 
 function SidebarLink({
   item,
@@ -198,21 +234,6 @@ function BellRow({
   );
 }
 
-/** The blue "C" tile — the brand mark in the sidebar, mobile header, and rail. */
-function BrandMark({ className }: { className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid shrink-0 place-items-center rounded-sm bg-primary font-bold text-primary-foreground",
-        className
-      )}
-    >
-      C
-    </span>
-  );
-}
-
 /** The account dropdown body — identical on desktop and mobile, only anchored
  *  differently, so Sign out has exactly one implementation. */
 function AccountMenu({
@@ -269,6 +290,13 @@ function AccountMenu({
  * with a "More" sheet. It takes `children` because the sidebar and the content
  * are one flex row — rendering it in the layout keeps the chrome mounted across
  * navigations, so only the body below swaps.
+ *
+ * DESIGN-DEVIATION (Nav Hi-Fi 2a/2b): the mock's sidebar holds seven entries.
+ * Four more ship here — Gallery, Favorites, Notifications and Admin — because
+ * they are live surfaces (community slices 6a-6c, 8) drawn in the OTHER hi-fi
+ * docs, and the nav frame predates them. They sit in the group the design's
+ * ordering implies (browse next to Discover, chrome in the bottom cluster)
+ * rather than starting a fourth group.
  */
 export function AppNav({
   isAdmin,
@@ -362,8 +390,17 @@ export function AppNav({
     }
   }
 
-  const isActive = (href: string) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href);
+  // Prefix matching, but on SEGMENT boundaries: "/chat" must not light up for
+  // "/chats", and a section stays lit on its own sub-routes. Discover is "/",
+  // which prefixes everything, so it matches exactly.
+  const underPath = (prefix: string) =>
+    prefix === "/"
+      ? pathname === "/"
+      : pathname === prefix || pathname.startsWith(`${prefix}/`);
+  const isActive = (item: NavItem | string) =>
+    typeof item === "string"
+      ? underPath(item)
+      : underPath(item.href) || (item.also?.some(underPath) ?? false);
 
   const initials = initialsFrom(userName || userEmail);
   const discordTitle =
@@ -387,7 +424,7 @@ export function AppNav({
   // here for that reason: 6c put Gallery in the sheet but not in this list, so
   // standing on /gallery lit no tab at all.
   const moreActive =
-    moreOpen || [...browseItems, ...WORKSHOP, ...tailItems].some((item) => isActive(item.href));
+    moreOpen || [...browseItems, ...WORKSHOP, ...tailItems].some((item) => isActive(item));
 
   return (
     // Rail mode is h-dvh, not min-h-screen: chat owns the viewport, and
@@ -459,13 +496,18 @@ export function AppNav({
 
         <nav
           aria-label="Primary"
-          className={cn("flex min-h-0 flex-1 flex-col", collapsed ? "items-center" : "w-full")}
+          className={cn(
+            "flex min-h-0 flex-1 flex-col",
+            // The rail breathes: 4px between icon rows (design 2a). Expanded
+            // rows sit flush, so the gap is collapsed-only.
+            collapsed ? "items-center gap-1" : "w-full"
+          )}
         >
           {primaryItems.map((item) => (
             <SidebarLink
               key={item.href}
               item={item}
-              active={isActive(item.href)}
+              active={isActive(item)}
               collapsed={collapsed}
             />
           ))}
@@ -482,7 +524,7 @@ export function AppNav({
             <SidebarLink
               key={item.href}
               item={item}
-              active={isActive(item.href)}
+              active={isActive(item)}
               collapsed={collapsed}
             />
           ))}
@@ -534,7 +576,7 @@ export function AppNav({
             <SidebarLink
               key={item.href}
               item={item}
-              active={isActive(item.href)}
+              active={isActive(item)}
               collapsed={collapsed}
             />
           ))}
@@ -568,7 +610,8 @@ export function AppNav({
                 : "w-full gap-2.5 rounded-[9px] border border-sidebar-border bg-card px-2.5 py-[9px] text-left hover:bg-secondary"
             )}
           >
-            <Avatar className="h-[26px] w-[26px]">
+            {/* 28px on the rail (design 2a), 26px inside the account card. */}
+            <Avatar className={collapsed ? "h-7 w-7" : "h-[26px] w-[26px]"}>
               <AvatarFallback className="bg-primary/25 text-[10.5px] font-semibold text-primary">
                 {initials}
               </AvatarFallback>
@@ -615,7 +658,7 @@ export function AppNav({
                 ? `Notifications, ${unreadNotifications} unread`
                 : "Notifications"
             }
-            className="relative flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            className="relative flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
           >
             <Bell className="h-[18px] w-[18px]" strokeWidth={2} />
             {unreadNotifications > 0 ? (
@@ -634,7 +677,9 @@ export function AppNav({
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               aria-label="Account menu"
-              className="flex items-center rounded-full transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              // 44px hit area around the 28px avatar — the mock draws the avatar,
+              // the ≥44px touch-target rule sizes the button around it.
+              className="flex h-11 w-11 items-center justify-center rounded-full transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Avatar className="h-7 w-7">
                 <AvatarFallback className="bg-primary/25 text-[10.5px] font-semibold text-primary">
@@ -667,11 +712,17 @@ export function AppNav({
       {variant === "full" ? (
       <nav
         aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-40 flex border-t border-sidebar-border bg-sidebar px-1.5 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        // Design 2b's bar is `padding: 2px 6px 14px` — 64px tall in total, which
+        // is exactly the clearance AppFooter reserves under it (`64px + inset`).
+        // The bottom pad is an inline style, never a Tailwind arbitrary value:
+        // `pb-[max(14px,env(…))]` is the class that Turbopack mangles into an
+        // unparseable rule and takes the whole stylesheet down (see ui/modal.tsx).
+        style={{ paddingBottom: "max(14px, env(safe-area-inset-bottom))" }}
+        className="fixed inset-x-0 bottom-0 z-40 flex border-t border-sidebar-border bg-sidebar px-1.5 pt-0.5 lg:hidden"
       >
         {TABS.map((item) => {
           const Icon = item.icon;
-          const active = isActive(item.href);
+          const active = isActive(item);
           return (
             <Link
               key={item.href}
@@ -712,54 +763,38 @@ export function AppNav({
             onClick={() => setMoreOpen(false)}
             className="absolute inset-0 h-full w-full cursor-default bg-black/50"
           />
-          <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border border-b-0 border-sidebar-border bg-card px-3.5 pb-[calc(26px+env(safe-area-inset-bottom))] pt-2.5">
+          <div
+            // Inline, not `pb-[calc(26px+env(…))]` — see the tab bar above.
+            style={{ paddingBottom: "calc(26px + env(safe-area-inset-bottom))" }}
+            // 20px top radius + grab handle: the same bottom-sheet shape
+            // ui/modal.tsx took in step 1.5, so every sheet reads as one thing.
+            className="absolute inset-x-0 bottom-0 rounded-t-[20px] border border-b-0 border-sidebar-border bg-card px-3.5 pt-2.5"
+          >
             <div className="mx-auto mb-3.5 h-1 w-9 rounded-full bg-accent" aria-hidden />
             {/* Mobile has no sidebar and the bottom bar's three destination tabs
                 are fixed, so the sheet is where the browse entries live —
                 without this Gallery and Favorites would be unreachable from the
                 phone chrome. Same array the sidebar and `moreActive` read. */}
-            {browseItems.map((item) => {
-              const Icon = item.icon;
-              const active = isActive(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMoreOpen(false)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors",
-                    active ? ROW_ACTIVE : ROW_IDLE
-                  )}
-                >
-                  <Icon className="h-4 w-4" strokeWidth={2} />
-                  {item.label}
-                </Link>
-              );
-            })}
+            {browseItems.map((item) => (
+              <SheetLink
+                key={item.href}
+                item={item}
+                active={isActive(item)}
+                onNavigate={() => setMoreOpen(false)}
+              />
+            ))}
             <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
             <p className="px-2.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground/80">
               WORKSHOP
             </p>
-            {WORKSHOP.map((item) => {
-              const Icon = item.icon;
-              const active = isActive(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMoreOpen(false)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors",
-                    active ? ROW_ACTIVE : ROW_IDLE
-                  )}
-                >
-                  <Icon className="h-4 w-4" strokeWidth={2} />
-                  {item.label}
-                </Link>
-              );
-            })}
+            {WORKSHOP.map((item) => (
+              <SheetLink
+                key={item.href}
+                item={item}
+                active={isActive(item)}
+                onNavigate={() => setMoreOpen(false)}
+              />
+            ))}
 
             <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
 
@@ -767,7 +802,7 @@ export function AppNav({
               platform="discord"
               location="nav"
               label={discordTitle}
-              className="flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium text-discord transition-colors hover:bg-secondary"
+              className={cn(SHEET_ROW, "text-discord hover:bg-secondary")}
             >
               <DiscordIcon className="h-4 w-4" />
               Discord
@@ -779,34 +814,20 @@ export function AppNav({
               )}
             </SocialIconLink>
 
-            {tailItems.map((item) => {
-              const Icon = item.icon;
-              const active = isActive(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMoreOpen(false)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors",
-                    active ? ROW_ACTIVE : ROW_IDLE
-                  )}
-                >
-                  <Icon className="h-4 w-4" strokeWidth={2} />
-                  {item.label}
-                </Link>
-              );
-            })}
+            {tailItems.map((item) => (
+              <SheetLink
+                key={item.href}
+                item={item}
+                active={isActive(item)}
+                onNavigate={() => setMoreOpen(false)}
+              />
+            ))}
 
             <button
               type="button"
               onClick={handleSignOut}
               disabled={signingOut}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium disabled:opacity-60",
-                ROW_IDLE
-              )}
+              className={cn(SHEET_ROW, ROW_IDLE, "disabled:opacity-60")}
             >
               <LogOut className="h-4 w-4" strokeWidth={2} />
               {signingOut ? "Signing out…" : "Sign out"}
