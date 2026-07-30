@@ -286,3 +286,156 @@ two ways:
   is their composition, not whether the colour appears.
 - `OnlineDot`'s `bg-online` never rendered in the pass (no row was online at the
   time); it is asserted instead by `admin-user-cells.test.tsx`.
+
+---
+
+## Step 2 — Navigation shell (2026-07-29)
+
+Design doc: `Nav Hi-Fi.dc.html` — frames 2a (desktop sidebar + rail), 2b (mobile
+tabs + More sheet), 4a/4c (the chat rail), 6a–6c (Discover footer), and the
+IMPLEMENTATION SPEC block at the bottom.
+
+**Starting point matters for reading this section:** the sidebar shell was built
+from the *wireframes* in an earlier feature (`feat(nav): replace top bar with
+collapsible sidebar + mobile tab bar shell`), and the hi-fi frames are that same
+layout in real tokens. So the geometry (224px / 64px, the grouping, `.si`'s
+8px-radius rows, the WORKSHOP header, 4-tab bar + sheet) already matched
+pixel-for-pixel. What was left was conformance, not a rebuild — and the delta
+list below is the whole of it.
+
+### Done
+
+**Active state is now segment-aware, and a chat lights "Chats".** `isActive` was
+a bare `pathname.startsWith(href)`. Two problems: `/chat/abc` matched nothing, so
+standing in a conversation left the rail with NO lit row (frame 4a lights the
+conversation icon); and a bare prefix would match a sibling route that merely
+starts with the same letters. It now matches on segment boundaries
+(`p === href || p.startsWith(href + "/")`, `/` exact), plus an `also: string[]`
+on the item for sections whose routes live elsewhere: Chats owns `/chat`, My
+characters owns `/characters` (the creator and the editor). `TABS` is derived
+from `PRIMARY` with one label override rather than being a second copy of the
+same hrefs and prefixes. Verified live on all nine sections.
+
+**Mobile touch targets.** The More-sheet rows, the header bell and the header
+account button were 36–42px. All are ≥44px now (`SHEET_ROW` has `min-h-11`;
+measured 44px for every sheet row in the browser). The mock's own sheet row is
+39px — the ≥44px rule in the pack's README wins over the mock pixels.
+
+**Tab bar + its clearance.** The bar took the design's `2px 6px 14px` padding
+(measured 67.75px tall, vs the mock's 64px — our label line-height is 3px
+taller). `AppFooter`'s `max-lg` clearance went 64px → 72px, because a fixed bar
+taller than the reserved space puts the legal micro-footer *behind* it. Both
+safe-area paddings are inline `style`, never Tailwind arbitrary values — the
+`pb-[max(…,env(…))]` class is the one that Turbopack mangles into an unparseable
+rule and takes the entire stylesheet down (the note already on `ui/modal.tsx`).
+
+**The More sheet is the same sheet shape as every other one** — `rounded-t-[20px]`
++ the grab handle, matching what `ui/modal.tsx` took in step 1.5. Its three
+identical row-rendering loops collapsed into one `SheetLink`.
+
+**Rail polish** to frame 2a: 4px between icon rows (`gap-1`, collapsed only), and
+the account avatar is 28px on the rail (26px inside the expanded account card).
+
+**One brand mark, one Discord colour.** `BrandMark` (the blue "C" tile) moved to
+`brand-icons.tsx` and is now used by the logged-out `PublicHeader` and the footer
+too — both drew a *different* mark (a gradient tile with a `MessagesSquare`
+glyph) than the three signed-in shells. It went into `brand-icons.tsx` rather
+than being exported from `app-nav.tsx` deliberately: `app-nav` is `"use client"`,
+so importing it into the logged-out chrome would drag the whole client-side nav
+into the landing page's bundle. Alongside it, the last hard-coded Discord hexes
+in the shell (`#5865F2` / `#7984f5` / `#a5aef9` in `PublicHeader`, `AppFooter`
+and the Discover Discord card) became the `--discord` token — the sidebar row was
+already on it, so the chrome was two colours for one brand.
+
+**IMPLEMENTATION SPEC conformance** (the behavioural contracts):
+- §9 "Clear messages is REMOVED, also delete `clearCurrent()`" — **already gone**;
+  a repo-wide grep for `clearCurrent` / "Clear messages" returns nothing. Nothing
+  to do, recorded because the spec asks for it.
+- §9 menu label → "Download chat (.jsonl)" (the `.jsonl` moved out of the
+  sub-line, which now just says "SillyTavern-compatible").
+- §7 no back button on desktop chat / §8 no message counts or "auto-saves" text —
+  both already true; the desktop header is title chip · persona · context ·
+  memory · ⋯ and nothing else. Verified in the browser, not just by reading.
+
+**The three mounts.** Checked each explicitly. `(app)/layout.tsx`,
+`public-shell.tsx` and `chat/layout.tsx` needed **no edit**: every change in this
+step is inside `AppNav` itself (or `AppFooter`, which the root layout owns), and
+the three mounts differ only in the props they resolve and `variant="rail"` on
+chat. All three were exercised at runtime — an `(app)` page (`/personas`), a
+`PublicShell` page (Discover signed-in AND signed-out), and the chat rail.
+
+### Deviations
+
+1. **The sidebar carries four entries the mock doesn't draw** — Gallery,
+   Favorites, Notifications, Admin. They are live surfaces (community slices
+   6a–6c, 8) drawn in the *other* hi-fi docs; the nav frame predates them.
+   Removing them to match 2a would delete navigation to shipped features. They
+   sit in the group 2a's ordering implies (browse beside Discover, chrome in the
+   bottom cluster) rather than opening a fourth group. `// DESIGN-DEVIATION:` on
+   the `AppNav` docblock.
+2. **The ⋯ chat menu keeps Publish chat… / Manage story… / View public page**,
+   which SPEC §9's five-item list omits. Chat publishing (slice 4a) shipped after
+   the pack was drawn and the ⋯ menu is its only door. `// DESIGN-DEVIATION:` on
+   `chat-menu.tsx`.
+3. **The More sheet keeps its leading icons**; the mock draws text-only rows even
+   though they are the same `.si` primitive the icon-bearing sidebar rows use.
+   Read as shorthand in the mock rather than an instruction to strip them.
+4. **The chat rail is 64px, not frame 4a's 52px.** 4a is an abbreviated sketch of
+   the rail (three icons, no divider); 2a is the real thing and the README says
+   64px. One rail, one width.
+5. **`AppFooter`'s mobile clearance is 72px, not the bar's exact height.** Over
+   -reserving costs invisible blank space under the last line; under-reserving
+   hides it. Re-measure if the bar's padding or label size changes (comment says
+   so on both sides).
+
+### Open questions for the designer
+
+8. **Where do Gallery / Favorites / Notifications belong in 2a's grouping?**
+   Deviation 1 placed them by inference. If the intent is a fourth group (or the
+   bell moving out of the bottom cluster), say so and it's a five-line change.
+9. **The mock's tab bar is 64px including a 14px bottom pad, which reads as a
+   home-indicator allowance.** We treat it as `max(14px, safe-area-inset-bottom)`
+   — 14px on Android/desktop, 34px on a notched iPhone. Confirm that reading.
+10. **Frame 4a draws a 52px rail with a home icon, 2a a 64px rail with a compass.**
+    Assumed 4a is shorthand (deviation 4). If the chat rail really is meant to be
+    narrower and differently ordered than the collapsed sidebar, it needs its own
+    frame.
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards`, `npm run
+  test:route-guard` (113), `npm run test:client-cleanup` (34), `npm test`
+  (37 files / 354 tests) — all green.
+- **Browser pass** against the running dev server on **:3001** (the project's
+  own `next dev --webpack`; it was left running and untouched — note that :3000
+  on this machine is a different project). Signed in as a throwaway
+  `nav-qa-step2@local.dev` created through the real signup → onboarding →
+  handle flow.
+  - **Desktop 1440×900:** expanded sidebar side-by-side with frame 2a rendered
+    from the doc itself (`file://` + its `support.js`) — same brand row, same
+    active pill, same WORKSHOP header, same row rhythm; collapsed rail measured
+    exactly `64px`; **active state walked across nine routes** — `/`, `/chats`,
+    `/library`, `/personas`, `/lorebooks`, `/import`, `/favorites`, `/inbox`,
+    `/settings` each light exactly one row, and `/characters/new` lights "My
+    characters" (the new `also` prefix).
+  - **Chat rail:** `/chat/[id]` renders the 64px rail with **"Chats" lit** (the
+    bug this step fixed), no desktop back button, no message-count text. The ⋯
+    menu's live contents read back as: Connection & model… · Edit character ·
+    Rename chat · Download chat (.jsonl) · Publish chat… · Delete chat.
+  - **Mobile 390×844:** bottom bar (Discover lit), More sheet (20px radius, grab
+    handle, every row measured **44px**), "More" lit blue while standing on
+    `/personas`, the signed-in micro-footer (6c) sitting clear above the bar, and
+    the chat page with **zero** fixed navs and the rail `display:none`.
+  - **Signed out:** `PublicHeader` with the blue "C" mark and the tokenised
+    Discord button, and the full 6a footer (brand blurb, Explore/Create/Community,
+    18+ strip, © + Terms) — the state that proves the footer's auth branch.
+- **Not verified in the browser:** the Gallery entry (its launch flag + 24-image
+  volume gate are off in this dev DB, so `showGallery` is false — the code path
+  is the same `SidebarLink`/`SheetLink` as Favorites, which was verified), the
+  Discord *count* badge in the sidebar and sheet (the widget returns null here,
+  so only the no-count branch rendered), and the unread bell badge (no
+  notifications). Coarse-pointer behaviour is still unverifiable headlessly, as
+  in step 1.
+- **Dev-DB residue:** the throwaway `nav-qa-step2@local.dev` user (handle
+  `navqastep2`, one character added to its library by the `/start` flow) is still
+  in the dev database.
