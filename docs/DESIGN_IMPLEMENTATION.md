@@ -741,3 +741,217 @@ both to step 3, both recorded above rather than silently dropped:
 
 1. the pre-hydration skeleton window in `fade-in-image.tsx` (item 2);
 2. the 52px / five-item chat rail that frame 4a really does specify (item 3).
+
+---
+
+## Step 3 — Chat page internals (2026-07-30)
+
+Design doc: `Nav Hi-Fi.dc.html` frames 4a–4f, 5b, 10a–10c, 11a–11b + the
+IMPLEMENTATION SPEC block. The chat-room layout (rail · portrait · column) had
+already shipped from the wireframes, so most of the *geometry* matched; this
+step is the message treatment, the revised memory drawer, the net-new gallery
+panel, the leftover token sweep, and the frame-4a rail decision.
+
+### Delta list (written before coding; ✓ = was already conformant)
+
+- **5b/4a message treatment**: character narration must render *italic* in
+  `--chat-body` with `*em*` attributions dimmer (`--chat-em`) and dialogue
+  upright amber (`--chat-quote`); user pill must be plain (no quote-amber, no
+  italic). Swipe pill ✓, hover bar ✓, name/timestamp row ✓, thread line ✓.
+- **4c mobile scale**: avatar 24px, name 11.5px, body 12.5/1.6, char row 92% /
+  user pill 72% (desktop 30px / 13px / 13.5px/1.7 / 88% / 78% ✓).
+- **4b notices**: credit + truncation notices on raw `amber-*` → `--warning`;
+  action links inside notices/error banner blue, not tint-colored. Copy ✓.
+- **4b sheet/popovers**: character sheet ✓ (allowlist, sections, footer,
+  lightbox §3), persona popover ✓, history dropdown ✓, connection switcher ✓,
+  ⋯ menu ✓ (step 2).
+- **4e/4f memory drawer**: Scene → tinted primary card with present chips;
+  new PINNED group ("always sent"); Cast open / Places / Facts collapsed with
+  counts; row actions pin·edit·⋯ on hover, long-press sheet on touch; lore
+  demoted to ONE collapsed footer row; "update now" a quiet footer link;
+  paused/backfill notices under the footer; desktop panel below the header
+  with NO scrim; mobile full-screen with ✕ leading; ⌕ once big.
+- **10a–10c/11a–11b gallery**: ▤ count chip on portrait + mobile art header;
+  panel in the memory slot (one open at a time); Character/Yours segments with
+  counts; ✨ Generate first cell of Yours; lightbox with counter/arrows/Esc/
+  ← →/swipe, provenance chip, single bottom pill, ⋯ (Download · Regenerate
+  like this · Delete image) with red-only-on-confirm.
+- **4a rail**: 52px, five items (see step 2.5 item 3).
+
+### Done
+
+**Messages (`message-content.tsx`, `message-row.tsx`, `globals.css`).**
+`MessageContent` is now variant-aware: the character variant wraps quotes AND
+sets the root `italic text-chat-body` (dark `--chat-body` re-tuned 92%→88%, the
+doc's narration value), with `not-italic` resets on `q`/`code`/`pre`; the user
+variant skips quote-wrapping entirely, so the pill is plain `--chat-user-fg` —
+5b's "two visual systems". Message rows took the 4c mobile scale as responsive
+classes (24px avatar / 11.5px name / 12.5px body / 92%–72% widths below `lg`).
+Verified in the browser: narration `rgb(220,223,229)` = `hsl(220 14% 88%)`
+italic, em `rgb(144,150,162)` = `--chat-em`.
+
+**Notices + token sweep (the files steps 1.5 left to this step).**
+`chat-credit-notice` and `chat-truncation-notice` → `warning` tokens
+(`border-warning/30 bg-warning/10 text-warning`, dashed variant `/5`);
+`chat-header.tsx`'s lore-error dot → `bg-warning`; `memory-drawer`'s paused
+notice → warning tokens. Action links inside the truncation notice and the
+error banner are now `text-primary` (4b draws them blue — red/amber stays on
+the state, blue on the way forward). Verified live: notice text
+`rgb(247,170,69)`, links `rgb(60,131,246)`.
+
+**Memory drawer rewritten to 4e/4f** (`memory-drawer.tsx`). New order: Scene
+(primary-tinted card, present chips inline, green `--online` presence), Pinned
+(compact, gold-`--warning` pin), Cast open / Places / Facts collapsed with
+counts + chevrons, then a footer: authored lore as ONE collapsed row
+(book name · N, from the character ▸ → expands to the old read-only book
+list + "Manage in editor →"), "Updates as you chat · update now" as a text
+link, and the paused/backfill notices inline under it. Row actions collapsed
+to pin · edit · ⋯ (⋯ = Save as character on cast + Forget, red) revealed on
+hover; pin stays visible when pinned (it's a state). Touch: a long-press
+bottom sheet (44px rows, destructive last) — the shared `useLongPress` hook
+was extracted out of `message-row.tsx` into `lib/hooks/use-long-press.ts` for
+it (dedupe, not a fork). ⌕ appears at ≥8 entries and filters all sections.
+Desktop is now an in-column panel **below the header with no scrim** (the
+chat stays readable; the memory button stays visible as the toggle); mobile
+is a full-height sheet with ✕ leading. Cast presence chips renamed
+present/away → **here/away** (4e's labels) and recolored to `--online`.
+
+**Gallery panel + lightbox — the net-new surface** (`gallery-panel.tsx` +
+optional-prop extensions to `ui/image-lightbox.tsx`). Entry is the ▤ count
+chip on the desktop portrait (a sibling button — the portrait still opens the
+sheet) and in the mobile art-header control row. The panel takes the memory
+slot (chat-panel now holds ONE `openPanel` state, so memory and gallery are
+mutually exclusive, per 10a). Segments per 11a with counts in the labels:
+**Character** = the card art (see deviation 2), **Yours** = the viewer's own
+generations for this lineage via the EXISTING `GET /api/images` — no new API
+surface, no schema change. ✨ Generate (violet, `--remix`) is the first cell
+of Yours and deep-links to the studio. Tiles: 3-up 3/4, active portrait
+ringed `--primary` + "in chat", hover → "Use as portrait". The shared
+`ImageLightbox` gained optional `nav` (counter + ‹ › arrows on fine pointers,
+← → keys, horizontal swipe-between when unzoomed), `badge` (the violet
+"✨ yours · private" provenance chip), `action` (the single bottom pill) and
+`topExtra` (the ⋯ menu: Download · Regenerate like this · Delete image — grey
+in the menu, red only on the ConfirmDialog). "Use as chat portrait" is
+SESSION-ONLY state (10a's caption wins over the t10 note's per-chat pointer):
+it swaps the portrait/art-header art, resets on chat switch and reload.
+A failed image-list load is its own state (rule 13): the chip drops its count
+(never shows a fake "1") and the panel renders retry, not an empty grid.
+Segment choice is remembered per character in localStorage (validated against
+the closed set on read).
+
+**Frame 4a rail — open question 10 CLOSED: adopted.** `AppNav`'s
+`variant="rail"` now renders frame 4a exactly: **52px**, brand · Discover ·
+Chats · My characters · account, `gap-1.5`, nothing else — it is no longer
+the collapsed 64px sidebar. Chat is an immersion surface and every dropped
+destination is one hop away. `chat/layout.tsx` stopped fetching the bell
+count, Discord widget and gallery gate (the rail no longer renders them) —
+two DB reads and one HTTP call off every chat page load. The full sidebar and
+its collapsed state are untouched, as is the tab-bar drift guard.
+
+**44px touch targets** on the mobile art-header controls (back, memory, ⋯,
+context ⓘ, gallery chip) via `pointer-coarse:` sizing — the mock draws them
+smaller; the README's ≥44px rule wins (step 2's precedent).
+
+### Deviations (each with `// DESIGN-DEVIATION:` in code or rationale here)
+
+1. **Desktop hover bar keeps icon-only Hide-from-story + Delete-from-here**
+   after 4a's four labeled actions. The mock's bar shows only
+   regenerate/edit/continue/remember; those two live in the mobile sheet
+   (4b) but desktop has no long-press, so removing them would orphan the
+   actions on fine pointers. (Pre-existing; unchanged.)
+2. **The gallery's Character segment holds exactly the card art.** Frame 10's
+   `character_image` table (multiple shipped images, sort order) is data the
+   doc itself marks net-new and it has never shipped; inventing the schema is
+   outside a visual step. The segment structure, copy and actions are per
+   11a; the count is honest (1). When character_image plumbing lands, the
+   panel only needs its list swapped in.
+3. **✨ Generate deep-links to the image studio** instead of generating
+   in-panel. Generation (money states, wand, refusals) lives in the studio
+   (slice 2b/2c); duplicating it inside a 320px panel would fork that surface.
+   Same for ⋯ "Regenerate like this" → studio with prompt+model prefilled
+   (the library's existing reuse pattern).
+4. **No provenance chip on the card-art image in the lightbox.** 11b's chip
+   for character images is "by @creator" — a private character has no
+   publisher handle to attribute. Yours images carry the violet chip as drawn.
+5. **Mobile grid delete stays behind the lightbox ⋯** (one code path);
+   11a's "long-press for delete" on grid tiles is not a second gesture. The
+   confirm step is the red moment either way.
+6. **The drawer's lore row is muted, not the mock's violet ▤** — owner ruling
+   on open question 6 (violet = remix + wand only) postdates the mock.
+7. **"Save as character" keeps its name** in the row ⋯/long-press sheet;
+   4f labels it "⤴ Save to a lorebook", but the shipped promote action
+   creates a library character, and relabeling it would lie. Flagged for the
+   designer (open question 11 below).
+8. **Pinned entries also stay listed in their home sections.** The mock's
+   PINNED group shows a fact that plausibly also counts toward FACTS · 5; one
+   list has to be authoritative, so Pinned is a compact index (name + gold
+   pin), not a move.
+9. **The header keeps the context ⓘ button** (real feature: token meter);
+   frames 4a/10a draw only persona · memory · ⋯. Removing a live control is
+   not a visual change.
+10. **The persona chip stays mock-sized on touch** (its popover rows are
+    44px). Growing the pill itself to 44px tall would dwarf the art-header
+    row; same reading as step 1's reaction pills.
+
+### Open questions for the designer
+
+11. 4f's long-press sheet says "⤴ Save to a lorebook (cast only)" but the
+    shipped promote saves the cast member as a **library character**
+    (`/promote`). Which is intended? (Deviation 7 keeps the honest label.)
+12. The drawer header's ⋯ in 4e/4f has no defined contents (⌕ is specified,
+    ⋯ isn't). Skipped — what should it hold?
+13. The panel mocks show "scroll for N more" as a mid-grid hint; the shipped
+    panels genuinely scroll, so the hint was dropped. Confirm that's fine.
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm test` (**39 files / 361 tests** —
+  memory-drawer.test rewritten for the 4e structure + a new coarse-pointer
+  long-press-sheet case; client-cleanup guard now tracks 36 effects),
+  `npm run test:guards`, `npm run test:chat-store` (24 — the swipes/actions
+  DB suite) — all green.
+- **Browser pass** (own server on **:3013**, `NEXT_DIST_DIR=.next-qa3`,
+  `CHAR_FAKE_INFERENCE=1`; no other dev server was running). Signed in as the
+  reusable `nav-qa-step2@local.dev`, desktop 1440×900 + mobile 390×844:
+  - **Rail**: computed 52px, exactly `/` · `/chats` · `/library` + brand +
+    account, Chats lit in a chat.
+  - **Messages**: italic narration/em/quote computed values above; swipe pill
+    on the LAST reply only (the greeting lost its counter once a real reply
+    landed); hover bar reveals on hover; ‹ › past the newest alternate
+    **immediately** streamed a new generation (counter 1/1 → 2/2, no second
+    click) with the fake-inference seam + a temporarily seeded wallet.
+  - **States**: fresh-chat warm credit notice (warning tokens, blue links);
+    real 402 → red error banner with blue Try again / Add funds / Connect
+    links; "Try again" regenerated in place after topping the wallet up.
+  - **Memory drawer** desktop: panel x=1110 w=330 y=57 (below the header),
+    `scrim:false`, Scene teaching card, Cast open with count, footer
+    "Updates as you chat · update now"; Esc closes. Mobile: full-screen
+    0,0,390,844 with ✕ leading.
+  - **Gallery**: chip "▤ 3" → panel; segments "Character 1 / Yours 2";
+    card-art tile ringed + "in chat"; Generate cell (violet) linking to the
+    studio; lightbox counter 1/2 → 2/2 via arrow, wrap-around via →,
+    Esc closes lightbox but not the panel; ⋯ menu (Download with `download`
+    attr, Regenerate like this with prompt+model in the URL, Delete);
+    ConfirmDialog with red confirm (`rgb(224,82,82)`) — confirmed delete
+    removed the row end-to-end and the panel refreshed to "Yours 1" / chip
+    "2 images". "Use as chat portrait" swapped the portrait to `/img/…` and
+    moved the "in chat" ring; a reload restored the card art (session-only
+    proven). Segment memory survived the reload (localStorage).
+- **Not verified in the browser** (each covered another way): the truncation
+  notice never triggered (needs an oversized turn — its change is classes
+  only, same warning strings proven in step 1.5); the drawer's paused/backfill
+  notices (states absent in this dev DB; warning classes proven); ⌕ search
+  (needs ≥8 entries; trivial client filter); touch gestures — message/drawer
+  long-press, horizontal swipe, pinch, swipe-dismiss — headless Chromium
+  can't emulate coarse pointers (step 1/2.5 finding), so the NEW drawer sheet
+  is pinned by a jsdom coarse-pointer test and the message-row/lightbox
+  gesture code is unchanged apart from the additive horizontal-nav branch,
+  which only arms when `nav` is passed.
+- **Dev-DB residue, seeded and reverted**: one borrowed `generated_image`
+  (3d67a308…) was temporarily reassigned to the QA user and is back on its
+  original owner/lineage (verified by SELECT); the `step3qa-copy2` duplicate
+  row was deleted through the product's own delete flow (count 0); the
+  seeded wallet + its ledger/reserve/usage rows are deleted (counts 0 each).
+  The QA chat legitimately gained two turns and a title from the streaming
+  test — left in place as fixture data. QA server stopped, `.next-qa3`
+  removed, `tsconfig.json` reverted.
