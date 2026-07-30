@@ -387,9 +387,12 @@ export default async function CharacterPage(props: PageProps) {
             <p className="flex-1 text-xs text-foreground/85">
               You&rsquo;re browsing as a guest — the page is fully readable.
             </p>
+            {/* A quiet LINK, not a filled button — owner ruling on open
+                question 16: with the PublicHeader's Sign in and the blue Start
+                chat on the same screen, this strip must not be a third primary. */}
             <Link
               href={`/login?next=${encodeURIComponent(canonicalPath)}`}
-              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+              className="text-xs font-semibold text-primary underline underline-offset-2 transition-colors hover:text-primary/80"
             >
               Sign in
             </Link>
