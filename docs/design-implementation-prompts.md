@@ -30,6 +30,7 @@ There is no `/goal` or `/plan` slash command in this setup. What exists and what
 |---|---|---|---|---|
 | 1 | Tokens + community primitives | Sonnet 5 | high | no |
 | 2 | Nav shell (sidebar + mobile tabs) | Opus 5 | high | **yes** |
+| 2.5 | Close step 2's gaps (states that never rendered) | Opus 5 | high | no |
 | 3 | Chat page (messages, drawer, gallery) | Fable 5 | xhigh | **yes** |
 | 4 | Character page `/c/[id]` | Fable 5 | xhigh | **yes** |
 | 5 | Chat publishing + story page | Opus 5 | high | no |
@@ -58,7 +59,8 @@ consume rather than rediscover; if a logged deviation or open question belongs t
 resolve it in this step and say so. The design docs are standalone HTML: read the .dc.html SOURCE to
 lift exact values (hsl, spacing, radii, font sizes), and open it in a browser via the /browse
 skill at file:///Users/navid/typescript/loob/docs/design_handoff_hifi/<file> to see frames
-rendered (the folder needs its sibling support.js and assets/).
+rendered (the folder needs its sibling support.js and assets/ — the art is gitignored but is
+present on this machine; frames render as empty tiles if it ever goes missing).
 
 Ground rules (from docs/AGENT_PROMPT.md — binding):
 - Functionality is already correct; only visuals change. Never invent/remove/reorder behavior
@@ -86,9 +88,19 @@ Working method:
 3. Verify: npx tsc --noEmit, npm run lint, npm run test:guards, plus the suites named in the
    task. Then a /browse pass against a dev server: compare each changed screen to its design
    frame at desktop AND a ~390px mobile viewport, and exercise at least one error/empty state.
-   Never touch a running `next dev` — if one is up (usually :3000) use it; otherwise boot your
-   own on another port with an isolated NEXT_DIST_DIR. If new globals.css tokens don't show up,
-   Turbopack is serving stale CSS — restart the server with a fresh dist dir, don't debug it.
+   Never touch a running `next dev` — confirm where it actually is with
+   `ps aux | grep "next dev"` first: it is normally **:3001** (`next dev --webpack -p 3001`),
+   and **:3000 on this machine belongs to a different project**, so probing 3000 for Char
+   returns another app's JSON. If no server is up, boot your own on another port with an
+   isolated NEXT_DIST_DIR. If new globals.css tokens don't show up, Turbopack is serving stale
+   CSS — restart the server with a fresh dist dir, don't debug it.
+   Signing in: don't drive the login form. POST /api/auth/sign-in/email with curl, take the
+   `char.session_token` cookie from the response, and set it (plus `char_consent=1`, which
+   dismisses the 18+ gate) inside ONE `browse chain` invocation per check — the browse daemon
+   restarts on some heavy navigations and separate calls lose the session mid-pass. A throwaway
+   dev account exists for this; if you don't have its password, sign one up once and say so in
+   your report. Seeded database rows MUST be deleted afterwards, and the report must say what
+   was seeded and prove it is gone.
 4. Append a section to docs/DESIGN_IMPLEMENTATION.md (create if missing): surface — done /
    deviations (each with its DESIGN-DEVIATION rationale) / open questions for the designer.
 5. Report honestly what was verified in the browser vs. only by tests/reading. Then commit the
@@ -151,6 +163,80 @@ active-state highlighting when navigating between sections. Run npm run test:cli
 npm run test:route-guard.
 ```
 
+## Prompt 2.5 — Close step 2's gaps (states that never rendered)
+
+**Model:** Opus 5 · **Effort:** high · plain prompt
+
+Why this exists: step 2's shell matched its frames, but three of its states could not be seen
+because the dev database has no data for them, one possible bug was spotted and deferred, and
+two cross-file numbers are unpinned. Each item below is small and has a pass criterion — the
+point is to empty step 2's "unverified" list before the surface steps pile more on top.
+
+```text
+STEP 2.5 of the redesign: close the gaps step 2 left open. This is a VERIFY-AND-FIX session,
+not a restyle — the nav shell already matches its frames, and re-litigating its layout is out
+of scope. Design doc: docs/design_handoff_hifi/Nav Hi-Fi.dc.html (frames 2a, 2b, 4a, 4c).
+Read the "Step 2" section of docs/DESIGN_IMPLEMENTATION.md FIRST — its Verification list names
+exactly what went unverified, and your job is to turn every line of it into either "verified,
+here is the evidence" or "cannot be verified, here is precisely why".
+
+Five independent items, each with a pass criterion. A blocked item must not stop the others.
+
+1. THE THREE NAV STATES THAT HAVE NEVER RENDERED, because this dev database has no data for
+   them. For each: seed the minimum rows or env, render it, read the COMPUTED value back (not
+   just "it looks right"), then delete what you seeded and prove the count is zero again.
+   a. Gallery entry — gated by `galleryNavVisible()` (src/lib/community/gallery.ts: the
+      CHAR_GALLERY launch flag AND a live-published-image volume threshold; read the real
+      predicate, don't assume the number). PASS: the entry renders directly after Discover in
+      the expanded sidebar, in the collapsed rail, and in the mobile More sheet; it lights while
+      you stand on /gallery; and it disappears again once the gate is false.
+   b. Discord online count — `getDiscordOnlineCount()` returns null here, so only the no-count
+      branch has ever painted. Force a number. PASS: the expanded sidebar row shows the
+      --online dot plus the count, the collapsed rail shows its corner dot, and the More sheet
+      row reads "N online".
+   c. Unread bell badge — seed notification rows for your user. PASS: the sidebar row shows the
+      count pill, the rail shows the primary-coloured dot, the mobile header shows the numeric
+      badge, and above nine it reads "9+". Check the badge BEFORE opening /inbox — that page
+      marks everything read on render, which is also why the bell link is prefetch={false}.
+
+2. THE DESKTOP PORTRAIT ART. In step 2's browser pass the chat page's left PortraitPanel
+   rendered its scrim, name and tags but NO image, while the same avatarPath painted correctly
+   in the mobile art header on the same machine. Decide whether that is a real bug or a
+   screenshot-timing artifact of the fade-in. Start at src/components/fade-in-image.tsx (it
+   recently took a fix for a cached image leaving the skeleton pulsing) and
+   src/app/chat/[id]/chat-header.tsx. PASS: either a fix plus a screenshot showing the art, or a
+   written explanation of why it was a false alarm. Do not restyle the panel — step 3 owns it.
+
+3. OPEN QUESTION 10 — the chat rail's width. Frame 4a draws a 52px rail with a home icon; frame
+   2a draws the collapsed sidebar at 64px with a compass. Step 2 shipped 64px on the reading
+   that 4a is an abbreviated sketch and there should be ONE rail. Open both frames in the
+   browser and settle it. PASS: question 10 is marked closed in DESIGN_IMPLEMENTATION.md with
+   the reasoning, and if the answer is 52px, say so rather than implementing it — that is
+   step 3's surface.
+
+4. A DRIFT GUARD for the mobile tab bar vs its clearance. AppNav's fixed bottom bar and
+   AppFooter's `max-lg` bottom padding are two literals in two files that MUST agree: if the bar
+   grows past the clearance it covers the legal micro-footer, and nothing currently fails when
+   someone changes one. Pin it the way this codebase pins cross-file constants (CLAUDE.md
+   fragility rule 3 — derive one from the other, or add a drift-guard test that fails when the
+   literals diverge). PASS: a test that goes red if you edit one side alone. Prove it by
+   editing one side, watching it fail, and reverting.
+
+5. COARSE-POINTER TARGETS. The `pointer-coarse:` 44px rules (step 1's reaction-picker sheet,
+   step 2's More-sheet rows) have never been verified: headless Chromium cannot be put into
+   (pointer: coarse) through the /browse tool allowlist. Either find a way to prove them, or add
+   a jsdom assertion that the classes are present on the right elements. PASS: the item is
+   recorded as closed-by-test in the log so later sessions stop re-listing it as unverified.
+
+Constraints: no redesign. If you spot a mismatch against a frame, log it and fix it only when it
+is a one-line class change; anything bigger belongs to the step that owns that surface. Do not
+touch chat page internals (messages, drawer, gallery) — that is step 3.
+
+Verify per the preamble, plus npm run test:client-cleanup and npm run test:route-guard. Append a
+"Step 2.5" section to docs/DESIGN_IMPLEMENTATION.md that rewrites step 2's unverified list item
+by item, and state plainly which of the five items you could not close. Commit; do not push.
+```
+
 ## Prompt 3 — Chat page: message treatment, memory drawer, gallery
 
 **Model:** Fable 5 · **Effort:** xhigh · **plan mode**
@@ -169,6 +255,15 @@ redesign), memory drawer REVISED per frames 4e/4f, gallery panel per 10a–10c/1
 sheet + mobile full-image lightbox per the spec. Targets: src/app/chat/chat-room.tsx,
 src/app/chat/[id]/* (chat-panel.tsx, message-row.tsx), src/components/message-content.tsx,
 src/components/memory-drawer.tsx, and the gallery/lightbox components they use.
+
+Two things earlier steps deliberately left for you. (1) The token sweep skipped these files:
+src/app/chat/[id]/chat-credit-notice.tsx, chat-truncation-notice.tsx and chat-header.tsx (the
+memory button's lore-error dot), plus src/components/memory-drawer.tsx, still use raw amber-*
+palette classes where the --warning token now exists — convert them as part of this step, and
+note that --warning (irreversibility/pending) is a DIFFERENT token from --chat-quote (dialogue
+amber), even though their dark values coincide. (2) If step 2.5 left open question 10 (the chat
+rail is 64px, matching frame 2a's collapsed sidebar, while frame 4a sketches 52px), close it
+here — you own frames 4a-4f.
 
 This is the most behavioral surface — where the spec and current behavior already agree, change
 ONLY presentation. Enumerate the delta list per frame before coding, and split work into

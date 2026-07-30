@@ -478,4 +478,26 @@ owns their surface, so they would never have closed on their own. Answered:
   in step 1.
 - **Dev-DB residue:** the throwaway `nav-qa-step2@local.dev` user (handle
   `navqastep2`, one character added to its library by the `/start` flow) is still
-  in the dev database.
+  in the dev database. Later sessions should reuse it rather than signing up again.
+
+### Gaps carried out of step 2 → owned by prompt 2.5
+
+The unverified list above is not "we ran out of time" — each item needs data this
+dev database doesn't have, or a harness capability `/browse` lacks. They are
+collected into **Prompt 2.5** in `docs/design-implementation-prompts.md`, to run
+BEFORE step 3, with a pass criterion each:
+
+1. The three nav states that never rendered — Gallery entry, Discord online
+   count, unread bell badge — each seeded, read back, then un-seeded.
+2. **A possible bug, spotted and deferred:** on the desktop chat page the left
+   `PortraitPanel` painted its scrim, name and tags but no image, while the SAME
+   `avatarPath` rendered fine in the mobile art header. Could be the fade-in vs
+   the screenshot, could be real (`fade-in-image.tsx` recently took a
+   cached-image fix). Step 2 didn't chase it — chat internals are step 3's — but
+   it should be diagnosed before step 3 restyles around it.
+3. Open question 10 (52px vs 64px rail), which otherwise falls to step 3.
+4. A **drift guard** for the two numbers that must agree: `AppNav`'s fixed tab-bar
+   height and `AppFooter`'s `max-lg` clearance. Today nothing fails if one moves
+   and the bar starts covering the legal micro-footer (fragility rule 3).
+5. The `pointer-coarse:` 44px rules from steps 1 and 2, still unverifiable
+   headlessly — to be closed by assertion so later sessions stop re-listing them.
