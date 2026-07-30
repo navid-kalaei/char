@@ -67,10 +67,14 @@ export default async function InboxPage() {
 
   return (
     <main className="container mx-auto max-w-list py-10">
-      <header className="flex items-baseline gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight">Notifications</h1>
+      {/* DESIGN-DEVIATION: §3b's header carries a "Mark all read" action. This
+          page marks itself read in its own render (see the note above), so that
+          control would be a button whose work is already done by the time it
+          paints. The unread count still names what THIS visit found new. */}
+      <header className="flex items-baseline gap-2.5 border-b border-border pb-3.5">
+        <h1 className="text-2xl font-bold tracking-tight">Notifications</h1>
         {unread > 0 ? (
-          <p className="text-sm text-muted-foreground">{unread} unread</p>
+          <p className="font-mono text-[10px] text-muted-foreground/70">{unread} unread</p>
         ) : null}
       </header>
 
@@ -82,48 +86,63 @@ export default async function InboxPage() {
         <div className="flex flex-col items-center gap-4 py-20 text-center">
           <span
             aria-hidden
-            className="flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-dashed border-border text-muted-foreground"
+            className="flex size-[52px] items-center justify-center rounded-2xl border-[1.5px] border-dashed border-border text-muted-foreground"
           >
-            <Bell className="h-6 w-6" />
+            <Bell className="size-5" />
           </span>
           <div className="space-y-2">
-            <p className="text-base font-semibold">You&rsquo;re all caught up</p>
-            <p className="mx-auto max-w-xs text-sm text-muted-foreground">
+            <p className="text-[15px] font-semibold">You&rsquo;re all caught up</p>
+            <p className="mx-auto max-w-[220px] text-xs leading-relaxed text-muted-foreground">
               Reactions, comments, forks, and remixes of your work will show up here.
             </p>
           </div>
         </div>
       ) : (
         <>
-          <ul className="mt-6 divide-y divide-border rounded-xl border border-border">
+          {/* §3b: one flat reverse-chronological list — no tabs, no filters, no
+              card frame. Hairlines separate the rows; the unread ones carry the
+              blue dot and a faint blue plane. */}
+          <ul className="divide-y divide-border/70">
             {entries.map((entry) => {
               const Icon = ICONS[entry.kind];
+              const removed = entry.kind === "content_removed";
               const body = (
                 <>
-                  <span
-                    aria-hidden
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                      entry.kind === "content_removed"
-                        ? "border border-dashed border-border text-muted-foreground"
-                        : "bg-secondary text-muted-foreground"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" strokeWidth={2} />
-                  </span>
+                  {entry.actorAvatarUrl ? (
+                    // The actor's face is the row's affordance wherever we have
+                    // one. Content-addressed bytes — no cache-buster.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={entry.actorAvatarUrl}
+                      alt=""
+                      width={26}
+                      height={26}
+                      loading="lazy"
+                      className="size-[26px] shrink-0 rounded-full border border-border object-cover"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className={`flex size-[26px] shrink-0 items-center justify-center ${
+                        removed
+                          ? // RED, and only here: a takedown is the severe moment.
+                            "rounded-lg border-[1.5px] border-dashed border-destructive/50 bg-destructive/10 text-destructive"
+                          : "rounded-full bg-secondary text-muted-foreground"
+                      }`}
+                    >
+                      <Icon className="size-3.5" strokeWidth={2} />
+                    </span>
+                  )}
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm leading-snug">
+                    <span
+                      className={`block text-[12.5px] leading-snug ${
+                        entry.unread ? "" : "text-foreground/85"
+                      }`}
+                    >
                       <strong className="font-semibold">{entry.lead}</strong> {entry.rest}
                     </span>
-                    {entry.kind === "content_removed" ? (
-                      <span className="mt-1.5 block rounded-md border border-border bg-card px-2 py-1 text-xs text-muted-foreground">
-                        Removed under the content rules.{" "}
-                        <Link href="/terms" className="underline">
-                          Content rules
-                        </Link>
-                      </span>
-                    ) : null}
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      {entry.label} · {formatRelativeTime(entry.at, { suffix: false })}
+                    <span className="mt-1 block font-mono text-[10px] text-muted-foreground/70">
+                      {`${entry.label} · ${formatRelativeTime(entry.at, { suffix: false })}`}
                     </span>
                   </span>
                   {entry.imageUrl ? (
@@ -135,41 +154,65 @@ export default async function InboxPage() {
                       width={34}
                       height={44}
                       loading="lazy"
-                      className="h-11 w-[34px] shrink-0 rounded-md border border-border object-cover"
+                      className={`h-11 w-[34px] shrink-0 rounded-md border border-border object-cover ${
+                        entry.unread ? "" : "opacity-80"
+                      }`}
                     />
                   ) : null}
                 </>
               );
               // The whole row is the tap target (§3b). An entry whose target has
               // no page (a removed comment) renders as a plain row rather than a
-              // dead link.
-              const className = `flex w-full items-start gap-3 px-4 py-3.5 text-left ${
-                entry.unread ? "bg-secondary/40" : ""
-              }`;
+              // dead link. Read rows take the dot's gutter as padding, so both
+              // states line up on the same left edge.
+              //
+              // The tint and padding live on the <li>, NOT on the anchor: the
+              // moderation panel's "Guidelines ›" is itself a link, and an <a>
+              // inside an <a> is invalid HTML that React fails hydration on
+              // (caught in this step's browser pass). So the row link covers the
+              // sentence and the panel sits beside it, not inside it.
               return (
-                <li key={entry.id} className="relative first:rounded-t-xl last:rounded-b-xl">
+                <li
+                  key={entry.id}
+                  className={`relative py-3.5 pr-3 transition-colors ${
+                    entry.unread ? "bg-primary/[0.06] pl-4" : "pl-6"
+                  } ${entry.href ? "hover:bg-secondary/50" : ""}`}
+                >
                   {entry.unread ? (
                     <span
                       aria-hidden
-                      className="absolute left-1.5 top-6 h-1.5 w-1.5 rounded-full bg-primary"
+                      className="absolute left-1.5 top-[22px] size-2 rounded-full bg-primary"
                     />
                   ) : null}
                   {entry.href ? (
-                    <Link
-                      href={entry.href}
-                      className={`${className} transition-colors hover:bg-secondary/70`}
-                    >
+                    <Link href={entry.href} className="flex w-full items-start gap-3 text-left">
                       {body}
                     </Link>
                   ) : (
-                    <div className={className}>{body}</div>
+                    <div className="flex w-full items-start gap-3 text-left">{body}</div>
                   )}
+                  {removed ? (
+                    // §3b: the reason CATEGORY plus the way to read the rule, in
+                    // the row itself — never a separate destination. Aligned
+                    // under the sentence (26px glyph + 12px gap).
+                    // DESIGN-DEVIATION: §3b draws this panel BETWEEN the sentence
+                    // and the "moderation · 2h" meta line. It has to sit outside
+                    // the row's anchor (the nesting above), which puts it after
+                    // the meta instead. The alternative — dropping the row's own
+                    // link — would remove behaviour to win a reorder.
+                    <p className="ml-[38px] mr-11 mt-1.5 rounded-lg border border-destructive/30 bg-destructive/[0.06] px-2.5 py-1.5 text-[11px] text-foreground/85">
+                      {entry.reasonLabel ? `Reason: ${entry.reasonLabel}. ` : null}
+                      <Link href="/terms" className="text-primary underline">
+                        Guidelines ›
+                      </Link>
+                    </p>
+                  ) : null}
                 </li>
               );
             })}
           </ul>
           {entries.length >= INBOX_PAGE_SIZE ? (
-            <p className="py-4 text-xs text-muted-foreground">
+            <p className="py-4 font-mono text-[10px] text-muted-foreground/70">
               Showing your {INBOX_PAGE_SIZE} most recent notifications.
             </p>
           ) : null}

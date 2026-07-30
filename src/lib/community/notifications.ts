@@ -265,6 +265,14 @@ export interface InboxEntry {
   href: string | null;
   /** The right-hand thumbnail, when the target kind has art. */
   imageUrl: string | null;
+  /** The ACTOR's profile avatar — the row's left-hand affordance (§3b). Null
+   *  whenever no actor is stored: a reaction (decision 17 keeps counts without
+   *  people), an anonymous publisher, a moderation removal, or an actor with no
+   *  profile avatar. Those rows fall back to the event glyph. */
+  actorAvatarUrl: string | null;
+  /** `content_removed` only: the reason CATEGORY's label, rendered in the row's
+   *  own panel rather than folded into the sentence. */
+  reasonLabel: string | null;
   /** The meta line's event-type label. */
   label: string;
   at: number;
@@ -493,13 +501,9 @@ function sentence(
       };
     case "content_removed":
       // §5: the author is told the reason CATEGORY — the closed label, never the
-      // reporter's free text.
-      return {
-        lead: `Your ${noun}`,
-        rest: reason
-          ? `was removed by moderation — ${REPORT_REASON_LABELS[reason]}`
-          : "was removed by moderation",
-      };
+      // reporter's free text. The category itself rides `reasonLabel` into the
+      // row's own red panel (retention §3b), so the sentence stays a sentence.
+      return { lead: `Your ${noun}`, rest: "was removed by moderation" };
     case "character_updated":
       // The recipient HOLDS this character; they don't own it — "your character"
       // would be a lie, and §10.4's whole point is that their copy is theirs.
@@ -553,10 +557,11 @@ export async function listInbox(
     const reason = (REPORT_REASONS as readonly string[]).includes(r.reason ?? "")
       ? (r.reason as ReportReason)
       : null;
+    const actor = r.lastActorUserId ? actors.get(r.lastActorUserId) : undefined;
     const { lead, rest } = sentence(
       r.kind,
       r.count,
-      r.lastActorUserId ? actorName(actors.get(r.lastActorUserId)) : null,
+      actor ? actorName(actor) : null,
       r.targetKind,
       display?.label ?? null,
       reason,
@@ -568,6 +573,10 @@ export async function listInbox(
       rest,
       href: display?.href ?? null,
       imageUrl: display?.imageUrl ?? null,
+      // A banned actor is flattened away exactly as `actorName` flattens their
+      // name (§5) — no face for someone the platform removed.
+      actorAvatarUrl: actor && !actor.banned ? actor.avatarUrl : null,
+      reasonLabel: reason ? REPORT_REASON_LABELS[reason] : null,
       label: NOTIFICATION_KIND_LABELS[r.kind],
       at: r.lastActorAt,
       unread: r.readAt === null,
