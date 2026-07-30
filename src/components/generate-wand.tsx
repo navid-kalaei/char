@@ -449,9 +449,13 @@ export function useGenerateWand({
         </div>
       ) : null}
 
-      {/* Insufficient balance (U4): ENABLED-wand → top-up, NOT an error. */}
+      {/* Insufficient balance (U4): ENABLED-wand → top-up, NOT an error. Amber,
+          not neutral: the pack's colour semantics give insufficient balance to
+          amber, and the studio's own gate (images/image-states.tsx
+          `InsufficientBalance`) already renders the same fact that way. Neutral
+          here made one condition read as two different things on one screen. */}
       {phase === "topup" ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-warning/35 bg-warning/[0.07] px-3 py-2 text-sm">
           <span className="flex-1">
             You&rsquo;re out of credit. Add funds to keep generating.
           </span>
