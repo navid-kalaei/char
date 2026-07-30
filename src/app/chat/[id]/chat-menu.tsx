@@ -13,7 +13,14 @@ function patchSession(chatId: string, body: unknown): Promise<unknown> {
 }
 
 /** The chat ⋯ menu — exactly: Connection & model…, Edit character, Rename chat,
- * Download chat, Publish chat…/Manage story…, Delete chat. */
+ * Download chat (.jsonl), Publish chat…/Manage story…, Delete chat.
+ *
+ * DESIGN-DEVIATION (Nav Hi-Fi, IMPLEMENTATION SPEC §9): the spec lists five
+ * items and no publish entry, because chat publishing (community slice 4a)
+ * shipped after the design pack was drawn. The ⋯ menu is the ONLY door to it,
+ * so removing it would delete a live feature rather than restyle one. §9's
+ * actual removal — "Clear messages" and `clearCurrent()` — is done: neither the
+ * item nor the handler nor its confirm exists anywhere in the tree. */
 export function ChatMenu({
   characterId,
   chatId,
@@ -227,9 +234,9 @@ export function ChatMenu({
                   Rename chat
                 </button>
                 <button className={item} onClick={downloadChat} disabled={busy}>
-                  Download chat
+                  Download chat (.jsonl)
                   <span className="block text-xs text-muted-foreground">
-                    SillyTavern-compatible .jsonl
+                    SillyTavern-compatible
                   </span>
                 </button>
                 <div className="border-t" />
