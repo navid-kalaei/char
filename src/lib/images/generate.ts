@@ -26,7 +26,12 @@ import { createHash, randomUUID } from "crypto";
 import { disabledEnv, numEnv } from "@/lib/env-flags";
 import { getLineage } from "@/lib/characters/character-store";
 import { getPersona } from "@/lib/personas/personas";
-import { resolveImageModel, imageCredentialKey } from "@/lib/images/image-catalog";
+import {
+  resolveImageModel,
+  imageCredentialKey,
+  IMAGE_LEDGER_META_KIND,
+  IMAGE_RESERVE_MODEL_PREFIX,
+} from "@/lib/images/image-catalog";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   recordSettleInputs,
@@ -132,7 +137,7 @@ export async function generateImage(
     userId,
     maxCostMicro: model.priceMicroPerImage,
     priceKnown: true,
-    model: `image:${model.id}`,
+    model: `${IMAGE_RESERVE_MODEL_PREFIX}${model.id}`,
   });
   if (!reservation.ok) {
     return {
@@ -223,7 +228,7 @@ export async function generateImage(
 
     // 9. Settle — durable anchor FIRST (awaited), so a lost debit is finished by
     // the reconciler instead of abandoned (chat-billing's load-bearing ordering).
-    const settleMeta = { kind: "image_generation", imageId: id, modelId: model.id };
+    const settleMeta = { kind: IMAGE_LEDGER_META_KIND, imageId: id, modelId: model.id };
     await recordSettleInputs({
       userId,
       reserveId,
