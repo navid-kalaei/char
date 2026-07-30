@@ -39,7 +39,7 @@ There is no `/goal` or `/plan` slash command in this setup. What exists and what
 | 8 | Retention: gallery, favorites, inbox, tags, OG | Sonnet 5 | high | no | ✅ done |
 | 9 | Image studio + money states | Opus 5 | high | no | ✅ done |
 | 10 | Admin moderation queue | Sonnet 5 | high | no | ✅ done |
-| 11 | Final verification sweep | Opus 5 | high | no | |
+| 11 | Final verification sweep | Opus 5 | high | no | ✅ done |
 
 Status source: `docs/DESIGN_IMPLEMENTATION.md` — mark a step done here only once its
 section lands there. (Step 1.5, a follow-up to step 1, is also logged and done.)
@@ -428,9 +428,18 @@ removal against real data unless a seeded/test row exists), audit log. If no adm
 seed data is available, say exactly which states went browser-unverified.
 ```
 
-## Prompt 11 — Final verification sweep
+## Prompt 11 — Final verification sweep ✅ DONE (2026-07-30)
 
 **Model:** Opus 5 · **Effort:** high · plain prompt
+
+Outcome: three fixes — `/library`'s empty-state CTA row overflowed 390 px by 33 px (the only
+horizontal-overflow defect in the app), the AI wand's insufficient-balance banner was neutral
+where the pack assigns amber, and `/og/[kind]/[id]/route.tsx` exported `size`/`contentType`
+(an `opengraph-image.tsx` convention that a Route Handler's generated types reject — a latent
+TS2344). Open question 6 (decorative violet) closed; the rest are designer calls, carried
+forward. One new open question: the studio shows two "out of credit" notices at once on a
+zero-balance wallet. Full detail + the final status table: the "Final sweep" section of
+`docs/DESIGN_IMPLEMENTATION.md`.
 
 ```text
 FINAL STEP: verify the whole redesign, fix only what the sweep finds. Inputs:
@@ -478,3 +487,24 @@ anything that remains unverified or deliberately deviates.
     drift — don't "fix" it in the sweep.
 - **If a session stalls or a prompt proves too big**, split at the scope bullets — each bullet
   is independently shippable against the same design doc.
+- **Browse-pass gotchas** (each of these cost the sweep real time; the whole programme is done,
+  but these still apply to any future browse verification of this app):
+  - **`/chat/[id]` takes the CHARACTER id (the lineage id), not the chat id.** `page.tsx` passes
+    the segment straight through as `characterId`. Handing it a real chat id 404s, which reads
+    like a broken page rather than a wrong URL.
+  - **Never `wait --networkidle` on the chat page.** It holds a connection open, so idle never
+    arrives, the 15 s wait expires, and the whole `browse chain` aborts — losing the session
+    cookies set earlier in that chain. Wait on a selector instead.
+  - **Warm a route with `curl` before pointing the browser at it.** A cold webpack compile takes
+    5–80 s here, well past `goto`'s 15 s timeout; the resulting failure looks like a hung daemon.
+  - **Headless Chromium paints stale compositor tiles.** Phantom UI shows up in screenshots —
+    the sweep chased an avatar apparently overlapping the mobile Discover tab and a mangled
+    sidebar account card, both of which were absent from the DOM. When a screenshot disagrees
+    with `elementsFromPoint` / `getBoundingClientRect`, believe the DOM.
+  - **A full-page screenshot displaces `position: fixed` elements**, so sticky CTAs and the
+    mobile tab bar land mid-page. Use `screenshot --viewport` to judge anything fixed.
+  - **Dismiss the Discord invite modal first** — it intercepts clicks on `/library`, so menus
+    silently fail to open.
+  - **The dev server rewrites `tsconfig.json`**, appending its `NEXT_DIST_DIR` type globs. That
+    is how the OG route's latent TS2344 surfaced. Revert the file when you finish, and treat a
+    new error there as real rather than as noise from the include.

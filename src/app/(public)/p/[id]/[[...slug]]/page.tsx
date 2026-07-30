@@ -12,7 +12,10 @@ import {
 import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { existingCopyOf } from "@/lib/community/persona-copies";
-import { listPublishedChatsForPersona } from "@/lib/community/published-chats";
+import {
+  countPublishedChatsForPersona,
+  listPublishedChatsForPersona,
+} from "@/lib/community/published-chats";
 import { liveCardIdsFor } from "@/lib/characters/published-catalog";
 import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS } from "@/lib/community/types";
 import { parsePublishedChatSort } from "@/lib/community/validators";
@@ -168,10 +171,13 @@ export default async function PersonaPage(props: PageProps) {
   // the same counts everywhere (splitting them per version would fragment the
   // ranking currency across a timeline nobody browses).
   const viewerId = session?.user?.id ?? null;
-  const [reactions, existingCopy, personaChats] = await Promise.all([
+  const [reactions, existingCopy, personaChats, personaChatTotal] = await Promise.all([
     readReactions({ kind: "persona", id: persona.publicId }, viewerId),
     viewerId && !isOwn ? existingCopyOf(viewerId, persona.publicId) : Promise.resolve(null),
     listPublishedChatsForPersona(persona.publicId, chatSort),
+    // Open question 22 (closed): the header shows the TRUE total, not the ≤12
+    // rows the shelf pages over.
+    countPublishedChatsForPersona(persona.publicId),
   ]);
   const [chatPublishers, chatCards] = await Promise.all([
     attributionUsers(
@@ -410,7 +416,7 @@ export default async function PersonaPage(props: PageProps) {
               <span className="sm:hidden">Chats using this</span>
               <span className="hidden sm:inline">Published chats using this persona</span>{" "}
               <span className="ml-0.5 font-mono text-xs font-normal tabular-nums text-muted-foreground">
-                {personaChats.length}
+                {personaChatTotal}
               </span>
             </h2>
             {personaChats.length > 0 ? (

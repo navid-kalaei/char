@@ -13,7 +13,7 @@
 // The wand is mocked: its own behaviour is covered where it lives, and the studio
 // only cares that the trigger renders and the outcome is recorded at commit.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
 import { ImageStudio, type StudioSubject } from "./image-studio";
@@ -36,18 +36,24 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 
 // The wand stands in for the derivation task: its trigger writes a suggestion into
 // the field exactly as `fillOnResult` does, so the studio's Suggested-vs-Edited
-// distinction can be exercised without a network round-trip.
+// distinction can be exercised without a network round-trip. The received props
+// are captured so the 402 hand-off (`onInsufficient`, open question 29) can be
+// fired from a test.
 const SUGGESTED = "score-free booru tags, red hair";
+let wandProps: { onAccept: (t: string) => void; onInsufficient?: () => void } | undefined;
 vi.mock("@/components/generate-wand", () => ({
-  useGenerateWand: (props: { onAccept: (t: string) => void }) => ({
-    trigger: (
-      <button type="button" onClick={() => props.onAccept(SUGGESTED)}>
-        Suggest a prompt
-      </button>
-    ),
-    panel: null,
-    recordOutcome,
-  }),
+  useGenerateWand: (props: { onAccept: (t: string) => void; onInsufficient?: () => void }) => {
+    wandProps = props;
+    return {
+      trigger: (
+        <button type="button" onClick={() => props.onAccept(SUGGESTED)}>
+          Suggest a prompt
+        </button>
+      ),
+      panel: null,
+      recordOutcome,
+    };
+  },
 }));
 
 const MODEL = {
@@ -154,6 +160,16 @@ describe("ImageStudio — insufficient balance", () => {
     setup();
     expect(screen.getByRole("button", { name: /generate — \$0\.02/i })).toBeEnabled();
     expect(screen.queryByText(/this image costs/i)).not.toBeInTheDocument();
+  });
+
+  it("routes the wand's 402 into the studio's own gate — one notice, not two (OQ 29)", () => {
+    balance = undefined; // balance not loaded yet, so the gate can ONLY come from the hand-off
+    setup();
+    expect(wandProps?.onInsufficient).toBeTypeOf("function");
+    act(() => wandProps?.onInsufficient?.());
+    // Exactly one insufficient notice — the studio's gate; the wand shows none.
+    expect(screen.getAllByText(/this image costs/i)).toHaveLength(1);
+    expect(screen.queryByText(/out of credit/i)).not.toBeInTheDocument();
   });
 });
 

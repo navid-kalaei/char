@@ -704,15 +704,41 @@ export async function listPublishedChatsForPersona(
   return db
     .select(publishedChatCardCols)
     .from(publishedChat)
-    .where(
-      and(
-        eq(publishedChat.personaPublicId, personaPublicId),
-        eq(publishedChat.anonymous, false),
-        liveOnly(),
-      ),
-    )
+    .where(personaShelfWhere(personaPublicId))
     .orderBy(...chatShelfOrder(sort))
     .limit(limit);
+}
+
+// The shelf predicates, shared between each list and its count so the header's
+// total can never drift from what the shelf pages over (open question 22: the
+// header must be the TRUE total, not the ≤12 rows shown).
+const personaShelfWhere = (personaPublicId: string) =>
+  and(
+    eq(publishedChat.personaPublicId, personaPublicId),
+    eq(publishedChat.anonymous, false),
+    liveOnly(),
+  );
+const characterShelfWhere = (characterPublicId: string) =>
+  and(eq(publishedChat.characterPublicId, characterPublicId), liveOnly());
+
+/** True total behind {@link listPublishedChatsForPersona}'s first page. */
+export async function countPublishedChatsForPersona(personaPublicId: string): Promise<number> {
+  if (!isPublicId(personaPublicId)) return 0;
+  const rows = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(publishedChat)
+    .where(personaShelfWhere(personaPublicId));
+  return rows[0]?.n ?? 0;
+}
+
+/** True total behind {@link listPublishedChatsForCharacter}'s first page. */
+export async function countPublishedChatsForCharacter(characterPublicId: string): Promise<number> {
+  if (!isPublicId(characterPublicId)) return 0;
+  const rows = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(publishedChat)
+    .where(characterShelfWhere(characterPublicId));
+  return rows[0]?.n ?? 0;
 }
 
 const publishedChatCardCols = {
@@ -744,12 +770,7 @@ export async function listPublishedChatsForCharacter(
   return db
     .select(publishedChatCardCols)
     .from(publishedChat)
-    .where(
-      and(
-        eq(publishedChat.characterPublicId, characterPublicId),
-        liveOnly(),
-      ),
-    )
+    .where(characterShelfWhere(characterPublicId))
     .orderBy(...chatShelfOrder(sort))
     .limit(limit);
 }

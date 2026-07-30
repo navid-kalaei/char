@@ -14,7 +14,10 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { isFavorited } from "@/lib/community/favorites";
 import { recordView, viewContext } from "@/lib/community/views";
-import { listPublishedChatsForCharacter } from "@/lib/community/published-chats";
+import {
+  countPublishedChatsForCharacter,
+  listPublishedChatsForCharacter,
+} from "@/lib/community/published-chats";
 import {
   familyStats,
   lineageAncestors,
@@ -261,13 +264,16 @@ export default async function CharacterPage(props: PageProps) {
     recordView("character", row.publicId, row.sourceUserId, await viewContext(viewerId)),
   ]);
 
-  const [reactions, chats, ancestors, remixes, family, gallery, galleryTotal, highlights] =
+  const [reactions, chats, chatTotal, ancestors, remixes, family, gallery, galleryTotal, highlights] =
     await Promise.all([
     // Keyed to the CHARACTER, not the version being viewed — same rule as the
     // persona page: a version is a lens on one published thing, and splitting
     // the ranking currency across a timeline nobody browses would fragment it.
       readReactions({ kind: "character", id: row.publicId }, viewerId),
       listPublishedChatsForCharacter(row.publicId, chatSort),
+      // Open question 22 (closed): headers and stats show the TRUE story total,
+      // not the ≤12 rows the shelf pages over.
+      countPublishedChatsForCharacter(row.publicId),
       // Slice 5b (H4): the cross-user tree, distinct from the version history
       // below it (which is this creator's own edits over time).
       lineageAncestors(row.publicId),
@@ -339,7 +345,7 @@ export default async function CharacterPage(props: PageProps) {
       [row.viewCount, row.viewCount === 1 ? "view" : "views"],
       [row.chatStartedCount, row.chatStartedCount === 1 ? "chat" : "chats"],
       [reactionTotal, reactionTotal === 1 ? "reaction" : "reactions"],
-      [chats.length, chats.length === 1 ? "published story" : "published stories"],
+      [chatTotal, chatTotal === 1 ? "published story" : "published stories"],
     ] as Array<[number, string]>
   ).filter(([n]) => n > 0);
   const tagline = character.shortDescription || character.summary.blurb;
@@ -836,7 +842,7 @@ export default async function CharacterPage(props: PageProps) {
             <h2 className="text-sm font-semibold">
               Public chats{" "}
               <span className="ml-0.5 font-mono text-xs font-normal tabular-nums text-muted-foreground">
-                {chats.length}
+                {chatTotal}
               </span>
             </h2>
             <SortSwitch
