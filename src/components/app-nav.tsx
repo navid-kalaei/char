@@ -54,7 +54,10 @@ const PRIMARY: NavItem[] = [
  * permanent slot. Each of the THREE AppNav mounts resolves that server-side and
  * passes it, the same way the bell's unread count arrives.
  */
-const GALLERY_ITEM: NavItem = { href: GALLERY_PATH, label: "Gallery", icon: Images };
+// "Stills" is the surface's own name (Retention Surfaces Hi-Fi §1a titles the
+// page and this row alike). Nav Hi-Fi still writes "Gallery" — see the log's
+// open question; the page's own doc wins on what the page is called.
+const GALLERY_ITEM: NavItem = { href: GALLERY_PATH, label: "Stills", icon: Images };
 
 /**
  * Saved content (community slice 6a, nav entry slice 8). Unconditional, unlike

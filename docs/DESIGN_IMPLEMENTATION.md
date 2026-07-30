@@ -1762,3 +1762,195 @@ tab bar cover an empty tab's only action (now `pb-24` below `lg`).
 pointed at an existing dev image). QA server stopped, `.next-qa7` deleted,
 `tsconfig.json` reverted. `nav-qa-step2@local.dev` / `NavQaStep2!2026` remains
 the reusable browser-pass account.
+
+---
+
+## Step 8 — Retention surfaces (2026-07-30)
+
+Design doc: `Retention Surfaces Hi-Fi.dc.html` §1–§5 — the "Stills" gallery + its
+lightbox, the private ☆ favorites page, the notifications inbox, tag browse, and
+the OG link-preview cards in both the safe and blurred-18+ variants. Surfaces:
+`(public)/gallery/page.tsx`, `components/community/{image-masonry,image-tile,
+favorite-star}.tsx`, `(app)/favorites/{page,favorite-cell}.tsx`,
+`(app)/inbox/page.tsx` + `lib/community/notifications.ts`,
+`(public)/t/[tag]/page.tsx`, `og/[kind]/[id]/route.tsx`, plus the net-new
+`components/community/filter-chip.tsx` and the nav's Gallery→Stills label.
+
+### Delta list (written before coding; ✓ = already conformant)
+
+- **§1a Stills**: page + nav are titled **"Stills"**, not "Gallery"; header is
+  title · sort chips · count on ONE rule; the sort chips become the doc's `.chip`
+  (blue TINT when active, card-plane pill at rest) instead of a solid primary
+  fill; the auto-reveal draws a **spinner + "loading more…"**, not a bare gap;
+  tiles to 9px radius with the ♥ pill bottom-RIGHT (bordered, backdrop-blurred)
+  and the 18+ flag in the opposite corner. Masonry columns/gaps ✓, infinite
+  scroll ✓, "the star never appears on the grid" ✓.
+- **§1b/§1d lightbox**: already the character page's §04 view (step 4) — the doc's
+  own instruction is "restyle once", and the shared component is what both
+  surfaces render. Only the ☆ inside it changes, via the primitive below.
+- **§2a star**: saved lights the WHOLE control (gold border + 10% gold plane), not
+  just the glyph — the axis that separates it from the ♥ across a grid.
+- **§2b favorites**: 22px bold title + mono privacy line; tabs to 13px with mono
+  counts on a hairline; cards to **full-bleed art + padded name/meta foot** (the
+  step-7 character-card shape) with the star on the art; and §2b's **un-star
+  leaves the card in place, DIMMED, with "un-starred · undo in place"**.
+- **§2c empty**: 56px dashed ☆, 15px title, and the doc's **neutral** CTA.
+- **§3b inbox**: flat full-bleed list (no card frame); unread = blue dot + a 6%
+  blue plane, read rows take the dot's gutter as padding; the left affordance
+  becomes the **actor's avatar** where an actor is stored; the moderation row goes
+  **red** (dashed `!` square + a red panel carrying `Reason: …` + Guidelines ›);
+  meta lines to mono.
+- **§4a tag**: mono back link; `#tag` in the link BLUE; mono dual count; segments
+  to the same `FilterChip` (empty segment dims); character cells to `char · N
+  chats` mono meta on a 10px-radius card.
+- **§5a–§5d OG**: the kind moves INTO the wordmark (`C` + `CHAR · STORY`, tracked
+  caps) and the separate eyebrow goes; the stat becomes a bordered chip, not blue
+  text; the art panel widens to the doc's 150/380 ratio; **blurred = centred**
+  with the After Dark gradient `18+ · View on Char` pill; and **profile gets its
+  own template in both states** (§5d), blurring only the avatar.
+
+### Done
+
+**`FilterChip` is one primitive, three mounts** (gallery Top/New, tag
+All/Characters/Images). The two pages had grown identical solid-primary pills
+independently; the doc draws a tint, and a sort control must not spend the
+surface's one primary action.
+
+**The inbox read grew two fields, no new query.** `attributionUsers()` — already
+called for the actor's NAME — carries `avatarUrl` since step 1.5, so
+`actorAvatarUrl` is free. `reasonLabel` moves the removal's reason CATEGORY out of
+the sentence and into §3b's own panel. Rows with no stored actor (a reaction —
+decision 17 stores counts, never people — an anonymous publisher, a moderation
+removal) keep the event glyph.
+
+**The tag page's chat count is `listCatalog()`, the read it already runs inside
+`listPublicCharacters`** — that mapping drops `chatStartedCount`, so the page
+reads the live catalog once more rather than inventing a query. Zero renders as
+the trait chips, never as a fake "0 chats".
+
+**Two real bugs the browser pass caught** (both fixed here):
+1. `/inbox`'s moderation row nested the "Guidelines ›" `<Link>` INSIDE the row's
+   own `<Link>` — invalid HTML, and React logged a hydration error on every
+   render. The tint/padding moved onto the `<li>` so the two links are siblings.
+   Pre-existing (the old markup had the same nesting); it renders wherever a
+   `content_removed` entry exists.
+2. The OG profile card's circle mask did nothing: satori does not clip a child by
+   an ancestor's border-radius, so the square avatar showed through. The radius
+   now lives on the `<img>`.
+
+### Deviations (each marked in code where it lives)
+
+1. **No "search stills" field** (§1a draws one top-right). Search is a feature,
+   not a visual; the header keeps the live count in that slot.
+2. **Stills stays out of the mobile tab bar.** §1c draws five tabs
+   (Discover/Stills/Chats/Chars/More); `Nav Hi-Fi` 2b — the nav doc, shipped and
+   verified in step 2 — draws four with Stills in the More sheet. The nav doc
+   owns the tab bar; see open question 26 for the name clash it also creates.
+3. **The inbox has no "Mark all read".** The page marks itself read in its own
+   render (slice 6b), so the control would be a button whose work is already done
+   before it paints. The unread count still names what the visit found new.
+4. **The moderation panel sits after the row's meta line**, not between the
+   sentence and it: it has to be a SIBLING of the row link (deviation-bug 1), and
+   dropping the row's own link to win the reorder would remove behaviour.
+5. **Aggregated reactions keep the ♥ glyph, not §3b's stacked avatars.** A
+   reaction stores no actor id at all (decision 17 — "counts only, never who"),
+   so there is nobody to stack. The same rule already shapes the sentence
+   ("3 new reactions", not "3 people").
+6. **No ☆ on the tag header** (§4a draws one). Tags are not a favorite target
+   (`FAVORITE_TARGET_KINDS` is character · chat · image); adding one is a feature.
+7. **No "Top ▾" sort on the tag page** (§4a draws it). The page has one order per
+   kind and no sort parameter — a control that changed nothing would be a lie.
+8. **The favorites empty-state CTA is neutral**, per §2c, where the character
+   page's empty states are blue (§03). Flagged because the two docs differ.
+9. **OG colours are literal `hsl()`, not tokens.** satori resolves no CSS custom
+   properties; the constants are named after the tokens they copy, and the
+   gradient does not follow the per-theme `--ad-*` retints (a card has no viewer).
+10. **The lightbox is untouched.** §1b draws Start chat full-width under the
+    character chip; `Character Page Hi-Fi` §04 — the same component, restyled and
+    verified in step 4 — draws it inline in the chip row. Two docs, one component;
+    the surface's own doc keeps it.
+
+### Open questions for the designer
+
+26. **"Stills" vs "Gallery".** The retention doc titles the page AND the nav row
+    "Stills"; `Nav Hi-Fi` writes "Gallery" six times. Shipped as Stills (the
+    surface's own doc wins) — confirm, since `/gallery` stays the URL and
+    `/c/[id]`'s section is still headed "Gallery".
+27. §2b's un-star leaves the card dimmed "until you navigate away". A tab switch
+    is a navigation here, so the undo window is exactly this render. Is a real
+    undo affordance (a toast, or re-starring in place) wanted, or is re-tapping
+    the star enough?
+28. §3b's rows carry a per-event thumbnail on the right AND (now) the actor's
+    avatar on the left. On a `reacted` row there is no actor, so the row leads
+    with a grey glyph. Should an actorless row instead lead with the TARGET's art
+    and drop the right-hand thumb?
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards` (113 route-guard + 38
+  client-cleanup + community-urls + 40 migration checksums + `drizzle-kit check`),
+  `npm test` (39 files / 361 tests) — all green.
+- DB suites over real HTTP: **`test:community-favorites` 50/50**,
+  **`test:community-notifications` 54/54**, **`test:community-browse` 59/59**,
+  `test:community-images` 77/77. `test:community-share` is **79 passed / 3
+  failed** — the SAME three step 7 recorded as pre-existing (`…and resolveOgCard
+  agrees`, and the two `chat rail:` nav assertions).
+- **Browser pass** (own server on **:3018**, `NEXT_DIST_DIR=.next-qa8`,
+  `CHAR_GALLERY=on`; no other dev server was running), signed in as
+  `nav-qa-step2@local.dev` and signed out, at 1440×900 and 390×844:
+  - **Stills** desktop + mobile + signed-out: "Stills" in the sidebar, the H1 and
+    the mobile header; Top chip measured `oklab(… / 0.15)` (= `bg-primary/15`) vs
+    New on `rgb(20,23,31)` (= `--card`); 26-tile masonry (4 / 2 columns) with ♥
+    pills bottom-right and 18+ top-right; the **"loading more…" spinner** live at
+    the fold; signed-out gets `PublicShell`'s header + footer, same content.
+  - **Lightbox** (`?img=`): unchanged §04 layout, with the ☆ now measured
+    `bg oklab(…/0.1)` + `border oklab(…/0.7)` + glyph `rgb(245,199,61)` =
+    `--favorite`, and the ♥ pill in the rail — gapped, never adjacent.
+  - **Favorites** desktop + mobile: mono privacy line, tabs with mono counts,
+    full-bleed cards with the gold ★, `2 chats` meta; **un-star driven through
+    the real API** → the card measured `opacity-45` with
+    "un-starred · undo in place"; the **empty Chats tab** with the dashed ☆ card
+    and the neutral CTA.
+  - **Inbox** unread → read: mobile shows "3 unread", three blue dots, the 6%
+    blue plane, the **actor avatar** on the commented row (a temporary avatar was
+    given to the actor to prove the branch — the fallback glyph is what the other
+    rows render), and the red moderation row with
+    "Reason: Underage content. Guidelines ›". The desktop shot is the state one
+    beat later — `RefreshBadge` re-renders the page as read (slice 6b's documented
+    consequence) — so the unread markup was ALSO asserted in the raw SSR HTML
+    (3 × `left-1.5 … bg-primary`, 3 × the tinted `<li>`, `3 unread`, and **zero**
+    `<a><a>` nesting after the fix).
+  - **Tag browse**: `#human` measured `rgb(60,131,246)` = `--primary`, mono back
+    link + counts, the mixed masonry (bordered `char · human · dark` cells and one
+    `char · 2 chats` beside borderless art), and **`/t/chronomancer`**'s sparse
+    state — honest `0 characters · 0 images`, dimmed segments, the dashed teaching
+    card and six related-tag chips.
+  - **OG cards fetched directly** as 1200×630 PNGs and viewed: character (safe),
+    story (safe), image safe AND **blurred** (centred, gradient `18+ · View on
+    Char`), profile safe AND **blurred** (avatar-only blur, `creator · 18+`,
+    gradient chip). The blurred variants are decided from stored classification —
+    the image card's own `explicit`, and for the profile the §10.3 hash lookup.
+- **Not verified in the browser**: coarse-pointer 44px minimums and the mobile
+  comments sheet (headless can't emulate a coarse pointer — the step 1/2.5
+  finding; the new classes are the same `pointer-coarse:` utilities the jsdom
+  tests pin). The gallery's own EMPTY state was not re-rendered — this step did
+  not restyle it.
+
+### Dev-DB and machine residue
+
+| created | cleanup |
+|---|---|
+| 26 `generated_image` + 26 `published_image` rows (`s8qa*`), 2 flagged 18+ | deleted (**0** matching `s8qa%`; `generated_image` back to its pre-pass **13**, `published_image` back to **0**) |
+| 6 `reaction` rows on three of them | deleted (**0**) |
+| 5 `favorite` rows for the QA account (3 characters, 2 images; one un-starred through the UI during the pass) | deleted — **every** favorite row for that account, all of which this pass created (**0** left) |
+| 4 `notification` rows (`s8qan1–4`) incl. a `content_removed` with reason `underage` | deleted (**0**) |
+| 1 `published_chat` (`s8qachatzzzz`) for the §5b card | deleted (**0**) |
+| `avatar_image_hash` set on the QA user (explicit, for §5d) and on the admin (for the inbox avatar branch) | both back to NULL (**0** users with an avatar hash) |
+| 12 real PNGs copied from `docs/design_handoff_hifi/assets/` into `data/blobs/` under their sha256 | all 12 removed; `data/blobs` back to its original 4 files |
+
+The 11 `__seed_img_*` `generated_image` rows in the dev DB **predate** this pass
+(they belong to `test:community-browse`'s filler seeding) and were left alone.
+QA server stopped, `.next-qa8` deleted, `tsconfig.json` reverted (the DB suites
+append their own dist-dir type globs to it when they run).
+`nav-qa-step2@local.dev` / `NavQaStep2!2026` remains the reusable browser-pass
+account.

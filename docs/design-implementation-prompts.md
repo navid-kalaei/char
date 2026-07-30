@@ -35,8 +35,8 @@ There is no `/goal` or `/plan` slash command in this setup. What exists and what
 | 4 | Character page `/c/[id]` | Fable 5 | xhigh | **yes** | ✅ done |
 | 5 | Chat publishing + story page | Opus 5 | high | no | ✅ done |
 | 6 | Persona publishing + `/p/[id]` | Opus 5 | high | no | ✅ done |
-| 7 | Identity: handle + `/u/[handle]` | Sonnet 5 | high | no | |
-| 8 | Retention: gallery, favorites, inbox, tags, OG | Sonnet 5 | high | no | |
+| 7 | Identity: handle + `/u/[handle]` | Sonnet 5 | high | no | ✅ done |
+| 8 | Retention: gallery, favorites, inbox, tags, OG | Sonnet 5 | high | no | ✅ done |
 | 9 | Image studio + money states | Opus 5 | high | no | |
 | 10 | Admin moderation queue | Sonnet 5 | high | no | |
 | 11 | Final verification sweep | Opus 5 | high | no | |
@@ -326,7 +326,7 @@ story page signed-out AND signed-in, fork flow, owner manage + tombstone confirm
 state (persona gate or already-published).
 ```
 
-## Prompt 6 — Persona publishing + `/p/[id]`
+## Prompt 6 — Persona publishing + `/p/[id]` ✅ DONE (2026-07-30)
 
 **Model:** Opus 5 · **Effort:** high · plain prompt
 
@@ -345,7 +345,7 @@ publish modal agree-gate, /p/[id] signed-out and signed-in, the Use-persona CTA 
 the design shows (not yet used / in use / update offered), and a tombstoned persona.
 ```
 
-## Prompt 7 — Identity: handle step + `/u/[handle]`
+## Prompt 7 — Identity: handle step + `/u/[handle]` ✅ DONE (2026-07-30)
 
 **Model:** Sonnet 5 · **Effort:** high · plain prompt
 
@@ -364,7 +364,7 @@ exercising available + taken + invalid inline states, /u/[handle] as visitor (si
 as the owner, each profile tab, share sheet open/copy.
 ```
 
-## Prompt 8 — Retention surfaces: Stills, favorites, inbox, tags, OG
+## Prompt 8 — Retention surfaces: Stills, favorites, inbox, tags, OG ✅ DONE (2026-07-30)
 
 **Model:** Sonnet 5 · **Effort:** high · plain prompt
 

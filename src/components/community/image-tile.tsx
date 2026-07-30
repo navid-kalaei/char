@@ -18,7 +18,7 @@ export function ImageTile({ tile, name }: { tile: GalleryTile; name?: string }) 
   return (
     <Link
       href={characterImageUrl(tile.characterPublicId, tile.publicId, name)}
-      className="group relative mb-3 block break-inside-avoid overflow-hidden rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="group relative mb-3 block break-inside-avoid overflow-hidden rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       {/* Content-addressed bytes — immutable, so no cache-buster.
           eslint-disable-next-line @next/next/no-img-element */}
@@ -29,22 +29,20 @@ export function ImageTile({ tile, name }: { tile: GalleryTile; name?: string }) 
         loading="lazy"
         className="w-full transition-transform group-hover:scale-[1.02]"
       />
-      <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">
-        {/* One text node, not "♥ " + {count}: React splits an interpolation with
-            comment markers, which a screen reader reads as two fragments. */}
-        {tile.reactionCount > 0 ? (
-          <span className="rounded-full bg-background/85 px-1.5 py-0.5 text-[11px] font-medium tabular-nums backdrop-blur">
-            {`♥ ${tile.reactionCount}`}
-          </span>
-        ) : (
-          <span />
-        )}
-        {tile.explicit ? (
-          <span className="rounded-full bg-background/85 px-1.5 py-0.5 text-[10px] font-semibold backdrop-blur">
-            18+
-          </span>
-        ) : null}
-      </div>
+      {/* §1a: the ♥ count is a passive overlay pinned bottom-RIGHT; the 18+ flag
+          takes the opposite corner so neither ever covers the other. */}
+      {tile.reactionCount > 0 ? (
+        // One text node, not "♥ " + {count}: React splits an interpolation with
+        // comment markers, which a screen reader reads as two fragments.
+        <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-full border border-border/60 bg-background/80 px-2.5 py-[3px] text-[10.5px] tabular-nums text-foreground/90 backdrop-blur">
+          {`♥ ${tile.reactionCount}`}
+        </span>
+      ) : null}
+      {tile.explicit ? (
+        <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-full border border-border/60 bg-background/80 px-2 py-[3px] text-[10px] font-semibold backdrop-blur">
+          18+
+        </span>
+      ) : null}
     </Link>
   );
 }
