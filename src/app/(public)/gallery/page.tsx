@@ -40,7 +40,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const raw = (await props.searchParams).sort;
   const sort = parseGallerySort(typeof raw === "string" ? raw : undefined);
   return {
-    title: "Stills · Char",
+    title: "Gallery · Char",
     description: "Every image the community has published, newest and most loved.",
     alternates: { canonical: GALLERY_PATH },
     // Flag off → the page 404s, and so does its card; emitting the override
@@ -78,14 +78,15 @@ export default async function GalleryPage(props: PageProps) {
           // The sort IS the entity here: it is the only thing that varies, and
           // "do people use Top or New" is the question this page's analytics has.
           entity_id: sort,
-          entity_name: "Stills",
+          // "Gallery", not "Stills" — owner ruling on open question 26.
+          entity_name: "Gallery",
           creator_handle: null,
         }}
       />
       <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8 lg:px-8">
         {/* §1a: title · the two sort chips · the count, on one rule. */}
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border pb-3.5">
-          <h1 className="text-2xl font-bold tracking-tight">Stills</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Gallery</h1>
           <nav aria-label="Sort" className="flex gap-2">
             {GALLERY_SORTS.map((option) => (
               <FilterChip

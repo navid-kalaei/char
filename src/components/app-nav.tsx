@@ -54,10 +54,9 @@ const PRIMARY: NavItem[] = [
  * permanent slot. Each of the THREE AppNav mounts resolves that server-side and
  * passes it, the same way the bell's unread count arrives.
  */
-// "Stills" is the surface's own name (Retention Surfaces Hi-Fi §1a titles the
-// page and this row alike). Nav Hi-Fi still writes "Gallery" — see the log's
-// open question; the page's own doc wins on what the page is called.
-const GALLERY_ITEM: NavItem = { href: GALLERY_PATH, label: "Stills", icon: Images };
+// "Gallery" — owner ruling on open question 26 (2026-07-30): Nav Hi-Fi's name
+// wins over the retention doc's "Stills". The URL was /gallery all along.
+const GALLERY_ITEM: NavItem = { href: GALLERY_PATH, label: "Gallery", icon: Images };
 
 /**
  * Saved content (community slice 6a, nav entry slice 8). Unconditional, unlike
