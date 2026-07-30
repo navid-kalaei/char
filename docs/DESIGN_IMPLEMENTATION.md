@@ -1184,3 +1184,196 @@ Discover's "+N variants" chip took the doc's ▤ + `bg-background/90` form.
 - View counters on the two characters gained a handful of REAL views from the
   pass (left, as in prior steps). No comments or reactions were posted.
 - QA server stopped, `.next-qa4` deleted, `tsconfig.json` reverted.
+
+## Step 5 — Chat publishing (2026-07-30)
+
+Design doc: `Chat Publishing Hi-Fi.dc.html` §01–§04 — publish flow, the read-only
+story page `/s/[id]`, fork flow, owner states. Surfaces: `chat/[id]/publish-chat.tsx`,
+`components/community/fork-chat.tsx`, `(public)/s/[id]/[[...slug]]/page.tsx`, plus the
+owner list row and the "Forked from" banner. (`character-publish-flow.tsx` is step 4's;
+untouched.)
+
+### Delta list (written before coding; ✓ = was already conformant)
+
+- **§01 gate**: amber `!` header mark + "step 1 of 2" chip; rows become GREEN ✓ /
+  AMBER ! tinted cards with a 24px mark and a blue "Publish it" on the unmet row;
+  Continue muted until both ✓; footer moves into the modal's footer bar.
+  Behaviour (inline persona flow, never a dead end) ✓.
+- **§01 confirm**: field labels to the pack's 10px/0.08em mono-ish caps + an
+  `optional` chip; a real "what becomes visible" CARD — first two visible turns
+  rendered as the live room renders them, the frozen count, publisher, and the
+  persona as a LINKED blue chip; anonymous swaps it to "shown as ? Anonymous" +
+  a dashed grayscale snapshot chip + the "unlinked snapshot" info box; the
+  anonymous checkbox becomes a switch. Copy of the permanence lines ✓.
+- **§02 story page**: read-only ribbon from a light bar to the near-black chrome
+  plane with the AMBER mono label + mono URL + ⋯; title 21px with Share trailing;
+  character/publisher/persona chips as bordered units with 3/4 art and blue names;
+  stats to a glyph row; **transcript to the hybrid treatment** (prose + thread
+  line + "msg N" for the character, quiet pill for you) via the SHARED
+  `MessageContent`; Branch-from-here restyled quiet→primary-on-hover; the fork CTA
+  from a centered card to a full-width band on the chrome plane with the glow;
+  continuations rows gain the forker's avatar + mono meta.
+- **§03 fork**: blue ⑂ header mark (not the amber `!` — a fork is reversible);
+  `<dl>` → the character card with art + the persona pill; mid-chat entry gains
+  the blue-tinted branch-point preview card with the message and what is dropped;
+  outline Cancel; mobile-stacked footer.
+- **§03 landed**: "Forked from" banner from neutral to the primary tint.
+- **§04 owner**: manage modal gains the "Published" chip and a footer bar with a
+  red-outlined "Delete story…"; the delete confirm becomes the pack's DESTRUCTIVE
+  irreversibility variant (red `!` mark, muted-red CTA, "Keep it") and its
+  tombstone preview matches the real page; the chat-list row's Published badge
+  restyled and the frozen stats now ride along.
+
+### Done
+
+**One shared primitive extended, not forked.** `IrreversibilityModal` gained
+`tone="destructive"` (red `!` mark + a CTA that stays muted-RED until agreed, then
+solid `--destructive`), `cancelLabel` ("Keep it"), and `previewLabel={null}` for a
+preview slot that carries its own headings — the chat publish modal leads with the
+editable Title/Description, so one label at the top would have described the wrong
+thing (the duplicate-label trap step 4 hit). The amber `!` stays the default: red
+appears only on the delete confirm.
+
+**The publish preview is real data, not a mock.** `ChatPublishInfo` gained
+`characterAvatar` and `previewMessages` (the first two VISIBLE turns, macros
+already resolved by the same `tmpl()` the room uses, clipped to 160 chars in
+`chat-room.tsx`). Nothing new is queried — chat-room already had both.
+
+**The story transcript is now the live room's own component.** `MessageContent`
+(step 3's variant-aware renderer) replaces the page's `whitespace-pre-wrap` div, so
+narration is italic `--chat-body`, dialogue upright amber, and the user pill plain
+`--chat-user-bg` — the doc's stated goal ("published stories read exactly like the
+live room"). The row geometry is copied from `message-row.tsx` (24/30px avatar,
+12.5→13.5px body, 92%/72% widths) rather than the mock's absolute pixels, for the
+same reason.
+
+**The character chip is now a link.** `/s/[id]`'s comment said "unlinked until the
+public character page ships (slice 5)"; it has shipped (step 4), and §02 draws the
+name in link blue. It links only when the LIVE catalog row resolves — the same
+condition that produces the art — so an archived character drops to a plain chip
+instead of a dead blue link.
+
+**Two data fields added, both free.** `Continuation.avatarUrl` (the forker's
+profile avatar; `attributionUsers()` was already being called, so no extra query)
+and `viewCount`/`forkCount` on `livePublishedChatsBySource` (same row already
+being selected) for §04's "frozen stats ride along".
+
+### Deviations
+
+1. **No Top/New sort or "See all N →" on Continuations.** There is no
+   continuations sort and no destination route; step 4 took the same position on
+   its "See all" doors. The honest count stays in the header.
+2. **The fork confirm has no "Change" persona pill** (§03 draws one). No persona
+   switcher exists outside the chat header, and a link away from the modal drops
+   the fork. The copy names the header instead — `// DESIGN-DEVIATION:` at the row.
+3. **No hover card-lift + floating branch chip on the hovered message.** §02's
+   caption asks for "quiet, revealed on hover", which the inline chip does; the
+   lift is an overlay that would fight the reaction bar for the same corner.
+4. **No "Private" badge on unpublished chat rows.** §04's frame draws one, but its
+   own caption lists only Published / anon / View public / frozen stats — and
+   nearly every row in a real list is private, so the badge would be noise on
+   every line. Captions win over mock pixels (the pack's own rule).
+5. **The ribbon keeps the ☆ favourite and Share next to the title**, with only ⋯
+   moved into the ribbon as drawn. ☆ is a live feature the mock predates (step 4's
+   lightbox deviation, same reasoning).
+6. **Stats show ◇ messages · ◔ views · ♥ reactions · ⑂ forks · published date**
+   (real data, zero-dropped) rather than the mock's fixed views/reactions/forks
+   triplet.
+7. **The fork band is not sticky on mobile.** §02's mobile caption says "Fork &
+   continue pinned" but the frame draws it in flow after the transcript; a
+   viewport-pinned bar is interaction machinery, and step 4 already owns the one
+   sticky CTA pattern. See open question 17.
+
+### Open questions for the designer
+
+17. §02 mobile: does "Fork & continue pinned" mean a viewport-sticky bar (like the
+    character page's sticky Start chat) or just the full-width band the frame
+    draws? Shipped as the band.
+18. §02 draws a per-continuation ♥ count. `chat` is not a reaction target
+    (`REACTION_TARGET_KINDS` — only its messages are), so the rows show title ·
+    handle · branch point · added messages instead. Same gap step 4 logged for the
+    public-chats rows; confirm the rows are complete without it.
+19. §04's list row draws the stats as "4.1k views". Nothing else in the app
+    abbreviates counts, so these render as "1 view · 1 fork". Want a compact
+    formatter across all surfaces, or leave the raw numbers?
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards` (113 route-guard +
+  client-cleanup + community-urls + 40 checksums + `drizzle-kit check`),
+  `npm test` (39 files / 361 tests) — all green.
+- DB suites over real HTTP: `npm run test:chat-publish` **99/99**,
+  `npm run test:chat-fork` **71/71**, `npm run test:route-guard` **113**.
+- **Browser pass** (own server on **:3015**, `NEXT_DIST_DIR=.next-qa5`; no other
+  dev server was running), signed in as the reusable `nav-qa-step2@local.dev` and
+  signed out, at 1440×900 and 390×844. The whole flow was driven through the real
+  product, not seeded:
+  - **Gate, persona missing** — green ✓ "Character is public" (computed
+    `--success` @ 0.08 fill / 0.4 border), amber ! "Persona isn't published"
+    (`--warning` @ 0.08 / 0.35), Continue disabled and MUTED (`rgb(29,33,42)` on
+    `rgb(155,160,171)`), "step 1 of 2" chip.
+  - **Gate, persona private** — same, plus the blue "Publish it" on the amber row.
+  - **Inline persona publish** layered over it, returned with the check flipped ✓
+    and Continue enabled (`rgb(60,131,246)`). Its first attempt surfaced the REAL
+    `email_unverified` 403 in the modal — an error path exercised for free.
+  - **Confirm modal** — fields, the "what becomes visible" card with the actual
+    first two turns (italic character prose + right-aligned persona pill), the
+    frozen count, publisher, the blue underlined persona chip + "↳ linked", red ✕
+    consequence lines, muted → blue Publish across the agree checkbox.
+  - **Anonymous ON** — title retitles to "— anonymously", the card swaps to
+    "shown as ? Anonymous" + the dashed grayscale snapshot chip + "↳ snapshot ·
+    not linked" + the info box; the switch computed track `rgb(60,131,246)` with
+    the knob at `left:16px`, `#fff` (so the `peer-checked:` variants really
+    resolve — this repo had no prior `peer-*` usage).
+  - **Story page** signed-in and signed-out, both breakpoints: amber ribbon +
+    mono URL (+ ⋯ report only when not the owner), chips, `◇ 3 messages ⑂ 1 fork
+    published …`, the hybrid transcript, the fork band with the glowing CTA, the
+    comments empty state and the signed-out "Sign in" composer.
+  - **Branch chip** measured `opacity:0` at rest on ≥lg and `1` on hover; visible
+    unconditionally at 390px.
+  - **Fork flow** — the mid-chat confirm (blue ⑂ mark, character card with art,
+    the blue branch-point card: "BRANCH POINT · MESSAGE 1", the excerpt, "↓ 1
+    message carried over · messages 2–3 won't be") and the end confirm ("the end ·
+    all 3 messages"); "Start writing →" really forked (200) and landed in the live
+    room with the **"Forked from" banner** computed at `--primary`/0.06 fill,
+    /0.25 border, blue glyph and link.
+  - **Owner states** — the chats-list row (Published badge `--primary`/0.15 on
+    /0.35 border, "1 view · 1 fork", View public ↗); Manage story (Published chip,
+    editable fields, 🔒 frozen note, red-outlined Delete story…); the **tombstone
+    confirm** (red `!` mark `rgb(224,82,82)`, the ⌀ preview + attributed pill +
+    "forks & lineage keep their trail", CTA muted-red `…/0.15` while disabled →
+    solid `rgb(224,82,82)` after agreeing, "Keep it").
+  - **Deleted for real**, and `/s/[id]` then rendered the step-1 tombstone page
+    matching the confirm's preview; the chat ⋯ then showed the gated "published
+    story was removed; it can't be republished" state.
+  - **Mobile publish sheet** at 390×844: grab handle, 20px top radius, stacked
+    fields + preview, footer stacked full-width with the muted Publish thumb-side
+    above Cancel.
+- **Not verified in the browser**: touch gestures (headless can't emulate coarse
+  pointers — the step 1/2.5 finding); the anonymous story's read page (the pass
+  published attributed, and the anonymous rendering path is asserted by
+  `test:chat-publish`); a story with published forks in the Continuations shelf
+  (the pass's fork stayed private — the shelf's own query is covered by
+  `test:chat-fork`, and the avatar it gained comes from the step-1.5-verified
+  `attributionUsers()`).
+
+### Dev-DB and machine residue
+
+Everything the pass created was made through the product and then deleted; counts
+re-checked after:
+
+| created | cleanup |
+|---|---|
+| persona "Night Owl" (`a3004929…`) + its active pointer | deleted; QA user has **0** personas, `persona_pref` back to null |
+| `published_persona` `shu6rpwakme6` + its version row | deleted (**0**); the 5 remaining rows are pre-existing fixtures |
+| `published_chat` `iwm2eaw5y2qk` + 3 `published_chat_message` | deleted (**0**); the 2 remaining are the pre-existing "Doomed story" fixtures |
+| the forked chat `0c0e2342…` + its 3 messages + active pointer | deleted (**0**); QA user is back to **1** chat |
+| 1 `entity_view` row for the story | deleted (**0**) |
+| `user.emailVerified` flipped true (the community gate) | reverted to **false** |
+
+`nav-qa-step2@local.dev` / `NavQaStep2!2026` stays as the reusable browser-pass
+account. **Note for later passes:** community mutations (publish/comment/react/
+fork/report) go through `emailVerifiedGate()`, so this account needs
+`emailVerified` flipped for the duration, and the `char.session_data` cookie caches
+the old value for 5 minutes — set BOTH cookies from a fresh sign-in, or the gate
+keeps refusing. QA server stopped, `.next-qa5` deleted, `tsconfig.json` reverted.
