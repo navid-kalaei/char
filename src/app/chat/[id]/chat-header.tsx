@@ -19,52 +19,61 @@ export function PortraitPanel({
   summary,
   tags,
   onOpenSheet,
+  galleryChip,
 }: {
   name: string;
   avatarPath: string;
   summary: string;
   tags: string[];
   onOpenSheet: () => void;
+  /** The ▤ count chip (Nav Hi-Fi 10a) — a sibling of the portrait button, so
+   *  the portrait itself still opens the character sheet. */
+  galleryChip?: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onOpenSheet}
-      aria-label={`${name} — view character sheet`}
-      // Scales with the viewport so big screens don't get a skinny sliver:
-      // 300px at lg (the mock's 1180px frame), wider from xl up.
-      className="relative hidden w-[300px] shrink-0 overflow-hidden border-r border-sidebar-border text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:block xl:w-[340px] 2xl:w-[400px]"
-    >
-      <FadeInImage
-        src={avatarPath}
-        alt=""
-        fetchPriority="high"
-        className="absolute inset-0 h-full w-full object-cover"
-      />
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/55 to-transparent px-[18px] pb-[18px] pt-[72px]">
-        <span className="flex items-center gap-1.5 text-xl font-semibold text-foreground">
-          <span className="truncate">{name}</span>
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        </span>
-        {summary ? (
-          <p className="mt-0.5 line-clamp-1 text-[12.5px] text-muted-foreground">
-            {summary}
-          </p>
-        ) : null}
-        {tags.length > 0 ? (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {tags.slice(0, PORTRAIT_TAG_LIMIT).map((t) => (
-              <span
-                key={t}
-                className="rounded-full border bg-accent/80 px-2.5 py-0.5 text-[11px] text-foreground/90"
-              >
-                {t}
-              </span>
-            ))}
-          </div>
-        ) : null}
-      </div>
-    </button>
+    <div className="relative hidden w-[300px] shrink-0 overflow-hidden border-r border-sidebar-border lg:block xl:w-[340px] 2xl:w-[400px]">
+      {/* Scales with the viewport so big screens don't get a skinny sliver:
+          300px at lg (the mock's 1180px frame), wider from xl up. */}
+      <button
+        type="button"
+        onClick={onOpenSheet}
+        aria-label={`${name} — view character sheet`}
+        className="absolute inset-0 h-full w-full text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <FadeInImage
+          src={avatarPath}
+          alt=""
+          fetchPriority="high"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/55 to-transparent px-[18px] pb-[18px] pt-[72px]">
+          <span className="flex items-center gap-1.5 text-xl font-semibold text-foreground">
+            <span className="truncate">{name}</span>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          </span>
+          {summary ? (
+            <p className="mt-0.5 line-clamp-1 text-[12.5px] text-muted-foreground">
+              {summary}
+            </p>
+          ) : null}
+          {tags.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {tags.slice(0, PORTRAIT_TAG_LIMIT).map((t) => (
+                <span
+                  key={t}
+                  className="rounded-full border bg-accent/80 px-2.5 py-0.5 text-[11px] text-foreground/90"
+                >
+                  {t}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </button>
+      {galleryChip ? (
+        <span className="absolute right-3 top-3 z-10">{galleryChip}</span>
+      ) : null}
+    </div>
   );
 }
 
@@ -109,7 +118,7 @@ export function MobileArtHeader({
             else router.push("/");
           }}
           aria-label="Back"
-          className="flex h-9 w-9 items-center justify-center rounded-full text-foreground"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
@@ -163,14 +172,14 @@ export function MemoryButton({
       aria-expanded={open}
       onClick={onClick}
       className={cn(
-        "relative flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+        "relative flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11",
         className
       )}
     >
       <Brain className="h-4 w-4" />
       {loreError ? (
         <span
-          className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-amber-500"
+          className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-warning"
           aria-hidden
         />
       ) : loreCount > 0 ? (

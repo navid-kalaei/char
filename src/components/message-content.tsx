@@ -138,12 +138,14 @@ function buildComponents(): Components {
     },
     // Quoted speech (<q>) — warm amber, like ST's --SmartThemeQuoteColor.
     // Suppress the browser's automatic curly quotes so the originals survive.
+    // `not-italic` resets the character variant's italic narration base —
+    // dialogue is upright amber against italic prose (Nav Hi-Fi 5b).
     q({ node, className, children, ...rest }) {
       void node;
       return (
         <span
           className={cn(
-            "font-medium text-chat-quote [quotes:none] before:content-none after:content-none",
+            "font-medium not-italic text-chat-quote [quotes:none] before:content-none after:content-none",
             className
           )}
           {...rest}
@@ -255,7 +257,7 @@ function buildComponents(): Components {
         return (
           <code
             className={cn(
-              "block whitespace-pre rounded-md border border-border/60 bg-chat-code-bg p-3 font-mono text-xs leading-relaxed text-chat-code-fg",
+              "block whitespace-pre rounded-md border border-border/60 bg-chat-code-bg p-3 font-mono text-xs not-italic leading-relaxed text-chat-code-fg",
               className
             )}
             {...rest}
@@ -267,7 +269,7 @@ function buildComponents(): Components {
       return (
         <code
           className={cn(
-            "rounded bg-chat-code-bg px-1 py-0.5 font-mono text-[0.85em] text-chat-code-fg",
+            "rounded bg-chat-code-bg px-1 py-0.5 font-mono text-[0.85em] not-italic text-chat-code-fg",
             className
           )}
           {...rest}
@@ -281,7 +283,7 @@ function buildComponents(): Components {
       return (
         <pre
           className={cn(
-            "my-2 overflow-x-auto rounded-md border border-border/60 bg-chat-code-bg p-3 font-mono text-xs leading-relaxed text-chat-code-fg",
+            "my-2 overflow-x-auto rounded-md border border-border/60 bg-chat-code-bg p-3 font-mono text-xs not-italic leading-relaxed text-chat-code-fg",
             className
           )}
           {...rest}
@@ -349,10 +351,24 @@ export const MessageContent = memo(function MessageContent({
   variant = "character",
   className,
 }: MessageContentProps) {
-  void variant; // kept for future per-bubble tweaks; styling is shared today
-  const prepared = useMemo(() => wrapQuotes(text), [text]);
+  // Nav Hi-Fi 5b (chosen treatment): the CHARACTER turn is open prose —
+  // un-quoted narration renders italic in --chat-body, quoted dialogue upright
+  // amber (<q>, via wrapQuotes), *asterisk* attributions italic --chat-em. The
+  // USER pill stays plain: no quote-amber, no italic — short lines read as
+  // replies, not chapters.
+  const isCharacter = variant === "character";
+  const prepared = useMemo(
+    () => (isCharacter ? wrapQuotes(text) : text),
+    [text, isCharacter]
+  );
   return (
-    <div className={cn("text-sm leading-relaxed", className)}>
+    <div
+      className={cn(
+        "text-sm leading-relaxed",
+        isCharacter && "italic text-chat-body",
+        className
+      )}
+    >
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS as never}
         rehypePlugins={REHYPE_PLUGINS as never}

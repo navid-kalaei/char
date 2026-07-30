@@ -350,7 +350,7 @@
     --chat-char-bg: 222 22% 10%;        /* matches --card */
     --chat-char-fg: 220 14% 92%;
     --chat-char-border: 222 18% 18%;
-    --chat-body: 220 14% 92%;
+    --chat-body: 220 14% 88%;       /* italic narration (Nav Hi-Fi 5b) */
     --chat-em: 220 9% 60%;          /* lighter gray on dark */
     --chat-quote: 34 92% 62%;       /* warm amber, slightly brighter */
     --chat-strong: 0 0% 100%;

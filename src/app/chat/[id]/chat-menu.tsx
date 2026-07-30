@@ -149,8 +149,8 @@ export function ChatMenu({
         aria-expanded={open}
         className={
           scrim
-            ? "flex h-9 w-9 items-center justify-center rounded-full text-foreground"
-            : "flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            ? "flex h-9 w-9 items-center justify-center rounded-full text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
+            : "flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
         }
       >
         ⋯

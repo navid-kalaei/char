@@ -20,11 +20,13 @@ export function ChatErrorBanner({
   return (
     <div className="mx-4 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
       <span>{error.message}</span>
+      {/* Action links are blue (Nav Hi-Fi 4b): red stays on the failure itself,
+          the way forward reads as a link — never a second red element. */}
       {onRetry ? (
         <button
           type="button"
           onClick={onRetry}
-          className="font-medium underline underline-offset-2 hover:opacity-80"
+          className="font-medium text-primary underline-offset-2 hover:underline"
         >
           Try again
         </button>
@@ -33,13 +35,13 @@ export function ChatErrorBanner({
         <>
           <Link
             href="/settings/billing"
-            className="font-medium underline underline-offset-2 hover:opacity-80"
+            className="font-medium text-primary underline-offset-2 hover:underline"
           >
             Add funds →
           </Link>
           <Link
             href="/connection"
-            className="font-medium underline underline-offset-2 hover:opacity-80"
+            className="font-medium text-primary underline-offset-2 hover:underline"
           >
             Connect your own API key →
           </Link>
@@ -50,7 +52,7 @@ export function ChatErrorBanner({
       ) : isConnectionFixable(error.code) ? (
         <Link
           href="/connection"
-          className="font-medium underline underline-offset-2 hover:opacity-80"
+          className="font-medium text-primary underline-offset-2 hover:underline"
         >
           Check Connection settings →
         </Link>

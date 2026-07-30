@@ -318,8 +318,10 @@ export function AppNav({
   /** Whether the Gallery entry is offered (slice 6c) — `galleryNavVisible()`,
    *  resolved per mount. False hides it from the sidebar AND the More sheet. */
   showGallery?: boolean;
-  /** "rail" = forced icon rail for chat routes: no mobile chrome, no expand
-   *  toggle, the stored collapse preference is not consulted. Default "full". */
+  /** "rail" = the chat rail (Nav Hi-Fi 4a): a 52px, five-item rail (brand ·
+   *  Discover · Chats · Characters · account) — deliberately NOT the collapsed
+   *  64px sidebar. No mobile chrome, no expand toggle, the stored collapse
+   *  preference is not consulted. Default "full". */
   variant?: "full" | "rail";
   children: React.ReactNode;
 }) {
@@ -440,7 +442,14 @@ export function AppNav({
           // navigations, so it's once per session — an inline pre-paint script
           // like the theme ones is the fix if that ever grates.
           variant === "full" && "transition-[width] duration-200 ease-out",
-          collapsed ? "w-16 items-center px-0" : "w-56 px-2.5"
+          // The chat rail is frame 4a's deliberately REDUCED rail — 52px, five
+          // items — not the collapsed sidebar (64px). Settled in step 2.5;
+          // adopted in step 3.
+          collapsed
+            ? variant === "rail"
+              ? "w-[52px] items-center px-0"
+              : "w-16 items-center px-0"
+            : "w-56 px-2.5"
         )}
       >
         {/* Brand row. Both states are the same height with the toggle on the
@@ -498,12 +507,20 @@ export function AppNav({
           aria-label="Primary"
           className={cn(
             "flex min-h-0 flex-1 flex-col",
-            // The rail breathes: 4px between icon rows (design 2a). Expanded
-            // rows sit flush, so the gap is collapsed-only.
-            collapsed ? "items-center gap-1" : "w-full"
+            // The rail breathes: 4px between icon rows (design 2a), 6px on the
+            // chat rail (4a). Expanded rows sit flush, so the gap is
+            // collapsed-only.
+            collapsed
+              ? variant === "rail"
+                ? "items-center gap-1.5"
+                : "items-center gap-1"
+              : "w-full"
           )}
         >
-          {primaryItems.map((item) => (
+          {/* Frame 4a: the chat rail carries the three PRIMARY destinations
+              only — no browse extras, no WORKSHOP, no chrome cluster. Chat is
+              an immersion surface; everything else is one hop away. */}
+          {(variant === "rail" ? PRIMARY : primaryItems).map((item) => (
             <SidebarLink
               key={item.href}
               item={item}
@@ -512,26 +529,32 @@ export function AppNav({
             />
           ))}
 
-          {collapsed ? (
-            <div className="my-2 h-px w-7 bg-secondary" aria-hidden />
-          ) : (
-            <p className="px-3 pb-[5px] pt-3.5 text-[10.5px] font-semibold tracking-[0.09em] text-muted-foreground/70">
-              WORKSHOP
-            </p>
-          )}
+          {variant !== "rail" ? (
+            <>
+              {collapsed ? (
+                <div className="my-2 h-px w-7 bg-secondary" aria-hidden />
+              ) : (
+                <p className="px-3 pb-[5px] pt-3.5 text-[10.5px] font-semibold tracking-[0.09em] text-muted-foreground/70">
+                  WORKSHOP
+                </p>
+              )}
 
-          {WORKSHOP.map((item) => (
-            <SidebarLink
-              key={item.href}
-              item={item}
-              active={isActive(item)}
-              collapsed={collapsed}
-            />
-          ))}
+              {WORKSHOP.map((item) => (
+                <SidebarLink
+                  key={item.href}
+                  item={item}
+                  active={isActive(item)}
+                  collapsed={collapsed}
+                />
+              ))}
+            </>
+          ) : null}
 
           {/* Pins the community + account cluster to the bottom. */}
           <div className="flex-1" />
 
+          {variant !== "rail" ? (
+          <>
           <BellRow
             active={isActive(INBOX_PATH)}
             collapsed={collapsed}
@@ -580,6 +603,8 @@ export function AppNav({
               collapsed={collapsed}
             />
           ))}
+          </>
+          ) : null}
         </nav>
 
         {/* Account card — the only place Sign out lives on desktop. */}
