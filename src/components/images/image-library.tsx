@@ -68,11 +68,10 @@ function ImageTile({
       {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an
           authorizing route, not an optimizable static asset. */}
       <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
-      {image.explicit ? (
-        <span className="absolute left-1.5 top-1.5">
-          <ExplicitBadge className="px-1 py-px text-[8px]" />
-        </span>
-      ) : null}
+      {/* No 18+ badge on tiles — owner ruling on studio open question 14: the
+          library is the owner's private view, and at 92px the pill sat below
+          the 9px legibility floor. The viewer (headerExtra) and the studio
+          result keep the full-size badge. */}
     </button>
   );
 }
