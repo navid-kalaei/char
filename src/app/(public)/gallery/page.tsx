@@ -4,12 +4,13 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { listPublicCharacters } from "@/lib/characters/public-library";
 import { GALLERY_FEED_CAP, galleryEnabled, listGallery } from "@/lib/community/gallery";
-import { GALLERY_SORTS, GALLERY_SORT_LABELS, type GallerySort } from "@/lib/community/types";
+import { GALLERY_SORTS, GALLERY_SORT_LABELS } from "@/lib/community/types";
 import { parseGallerySort } from "@/lib/community/validators";
 import { GALLERY_PATH } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
 import { PublicShell } from "@/components/public-shell";
 import { ImageMasonry } from "@/components/community/image-masonry";
+import { FilterChip } from "@/components/community/filter-chip";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 
 /**
@@ -39,7 +40,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const raw = (await props.searchParams).sort;
   const sort = parseGallerySort(typeof raw === "string" ? raw : undefined);
   return {
-    title: "Gallery · Char",
+    title: "Stills · Char",
     description: "Every image the community has published, newest and most loved.",
     alternates: { canonical: GALLERY_PATH },
     // Flag off → the page 404s, and so does its card; emitting the override
@@ -77,32 +78,39 @@ export default async function GalleryPage(props: PageProps) {
           // The sort IS the entity here: it is the only thing that varies, and
           // "do people use Top or New" is the question this page's analytics has.
           entity_id: sort,
-          entity_name: "Gallery",
+          entity_name: "Stills",
           creator_handle: null,
         }}
       />
       <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8 lg:px-8">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <h1 className="text-2xl font-semibold tracking-tight">Gallery</h1>
-          <nav aria-label="Sort" className="flex gap-1.5">
+        {/* §1a: title · the two sort chips · the count, on one rule. */}
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border pb-3.5">
+          <h1 className="text-2xl font-bold tracking-tight">Stills</h1>
+          <nav aria-label="Sort" className="flex gap-2">
             {GALLERY_SORTS.map((option) => (
-              <SortChip key={option} option={option} active={option === sort} />
+              <FilterChip
+                key={option}
+                href={option === "top" ? GALLERY_PATH : `${GALLERY_PATH}?sort=${option}`}
+                active={option === sort}
+              >
+                {GALLERY_SORT_LABELS[option]}
+              </FilterChip>
             ))}
           </nav>
           {live.length > 0 ? (
-            <p className="ml-auto text-xs text-muted-foreground/70">
+            <p className="ml-auto font-mono text-[10px] text-muted-foreground/70">
               {live.length === GALLERY_FEED_CAP
-                ? `Showing the first ${GALLERY_FEED_CAP}.`
+                ? `showing the first ${GALLERY_FEED_CAP}`
                 : `${live.length} ${live.length === 1 ? "image" : "images"}`}
             </p>
           ) : null}
         </header>
 
-        <p className="mt-1.5 text-sm text-muted-foreground">
+        <p className="mt-3 text-xs text-muted-foreground">
           Images the community has published. Tap one to meet the character.
         </p>
 
-        <div className="mt-6">
+        <div className="mt-4">
           <ImageMasonry
             tiles={live}
             names={Object.fromEntries(names)}
@@ -136,18 +144,3 @@ export default async function GalleryPage(props: PageProps) {
   );
 }
 
-function SortChip({ option, active }: { option: GallerySort; active: boolean }) {
-  return (
-    <Link
-      href={option === "top" ? GALLERY_PATH : `${GALLERY_PATH}?sort=${option}`}
-      aria-current={active ? "true" : undefined}
-      className={
-        active
-          ? "rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground"
-          : "rounded-full border border-border px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-      }
-    >
-      {GALLERY_SORT_LABELS[option]}
-    </Link>
-  );
-}

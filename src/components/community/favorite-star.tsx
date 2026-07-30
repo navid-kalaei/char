@@ -40,6 +40,10 @@ export interface FavoriteStarProps {
   returnTo?: string;
   /** `overlay` = the translucent chip that sits on top of an image tile. */
   variant?: "default" | "overlay";
+  /** Told about every committed state change (including a rollback), so a card
+   *  can render §2b's "un-starred, undo in place" dimming. Purely visual — the
+   *  toggle itself is unchanged. */
+  onChange?: (favorited: boolean) => void;
   className?: string;
 }
 
@@ -50,9 +54,14 @@ export function FavoriteStar({
   signedIn,
   returnTo,
   variant = "default",
+  onChange,
   className,
 }: FavoriteStarProps) {
-  const [favorited, setFavorited] = React.useState(initial);
+  const [favorited, setFavoritedState] = React.useState(initial);
+  const setFavorited = (next: boolean) => {
+    setFavoritedState(next);
+    onChange?.(next);
+  };
   const [busy, setBusy] = React.useState(false);
   const [prompt, setPrompt] = React.useState<null | { signin: boolean; text: string }>(null);
 
@@ -110,13 +119,21 @@ export function FavoriteStar({
         title={favorited ? "Saved (private)" : "Save (private)"}
         className={cn(
           // SQUARE, and ≥44px of tap target on coarse pointers (wireframe §2d).
-          "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-          variant === "overlay"
-            ? "border-transparent bg-background/80 backdrop-blur-sm hover:bg-background"
-            : "border-border bg-secondary/40 hover:bg-secondary",
+          "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
           // GOLD (--favorite), the private-favorite semantic — deliberately not
           // the amber that means "irreversible" nor the blue of a public ♥.
-          favorited ? "text-favorite" : "text-muted-foreground",
+          // Saved lights the WHOLE control (hi-fi §2a `star.on`: gold border +
+          // 10% gold plane), so a glance across a grid separates saved from not
+          // without reading the glyph's fill.
+          favorited
+            ? "border-favorite/70 bg-favorite/10 text-favorite hover:bg-favorite/15"
+            : cn(
+                "text-muted-foreground",
+                variant === "overlay"
+                  ? "border-transparent bg-background/80 backdrop-blur-sm hover:bg-background"
+                  : "border-border bg-card hover:bg-secondary",
+              ),
+          variant === "overlay" && favorited && "backdrop-blur-sm",
           busy && "opacity-60",
         )}
       >

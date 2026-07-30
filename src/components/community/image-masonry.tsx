@@ -82,7 +82,15 @@ export function ImageMasonry({
       </div>
 
       {autoMode ? (
-        <div ref={sentinelRef} aria-hidden className="h-px" />
+        // §1a draws the auto-reveal as a spinner + caption rather than a bare
+        // gap, so the page reads "more is coming", not "this is the end".
+        <div ref={sentinelRef} className="flex items-center justify-center gap-2 pb-2">
+          <span
+            aria-hidden
+            className="inline-block size-3.5 animate-spin rounded-full border-2 border-border border-t-primary"
+          />
+          <span className="font-mono text-[10px] text-muted-foreground/70">loading more…</span>
+        </div>
       ) : remaining > 0 ? (
         <div className="flex justify-center">
           <Button variant="outline" onClick={() => setVisible((n) => n + STEP)}>
