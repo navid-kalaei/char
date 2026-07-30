@@ -390,16 +390,46 @@ chat. All three were exercised at runtime — an `(app)` page (`/personas`), a
 
 ### Open questions for the designer
 
-8. **Where do Gallery / Favorites / Notifications belong in 2a's grouping?**
-   Deviation 1 placed them by inference. If the intent is a fourth group (or the
-   bell moving out of the bottom cluster), say so and it's a five-line change.
-9. **The mock's tab bar is 64px including a 14px bottom pad, which reads as a
-   home-indicator allowance.** We treat it as `max(14px, safe-area-inset-bottom)`
-   — 14px on Android/desktop, 34px on a notched iPhone. Confirm that reading.
+8. ~~**Where do Gallery / Favorites / Notifications belong in 2a's grouping?**~~
+   **Closed by default** — deviation 1's placement stands (browse beside
+   Discover, chrome in the bottom cluster). Reversible in ~5 lines if the pack
+   ever grows a frame that says otherwise.
+9. ~~**The mock's 14px tab-bar bottom pad**~~ — **closed**: read as a
+   home-indicator allowance and implemented as
+   `max(14px, env(safe-area-inset-bottom))` (14px on Android/desktop, 34px on a
+   notched iPhone). Implementation detail, not a design question.
 10. **Frame 4a draws a 52px rail with a home icon, 2a a 64px rail with a compass.**
-    Assumed 4a is shorthand (deviation 4). If the chat rail really is meant to be
-    narrower and differently ordered than the collapsed sidebar, it needs its own
-    frame.
+    Assumed 4a is shorthand (deviation 4). Step 3 owns frames 4a–4f and will
+    re-read it; if the chat rail really is meant to be narrower and differently
+    ordered than the collapsed sidebar, it needs its own frame.
+
+### Decisions taken after step 2 (owner, 2026-07-29)
+
+Reviewing the accumulated list, four questions were orphaned — no later prompt
+owns their surface, so they would never have closed on their own. Answered:
+
+- **Q4 (reaction glyph mapping): keep as shipped.** The closed 7-glyph set and
+  migration 0039's ❤️→♥ / 🔥→✦ / 😂→✧ / 😭→☾ / 😳→✿ / 👀→♪ pairings stand. No
+  second migration. Question closed.
+- **Q6 (violet outside remix + wand): recoloured, done in this step.** Violet now
+  means remix-or-wand and nothing else:
+  - `personas/page.tsx`'s "published · vN" chip → **primary blue**, because the
+    README names "Published" badges as one of blue's jobs — not a neutral;
+  - `lorebooks/page.tsx`'s persona chip → a new `neutral` tone
+    (`bg-secondary text-foreground`), still legibly distinct from the dim
+    `muted` "Unlinked" chip beside it. The `violet` key is gone from `TONES`;
+  - `admin/char-models`' "reasoning" capability tag → `text-muted-foreground`.
+  Question closed.
+- **Q7 (admin analytics chart series): out of scope, left as-is.** `/admin/analytics`
+  is an internal tool with no design doc; its amber/emerald/violet stay arbitrary
+  series colours rather than being forced onto semantics. Question closed as
+  deliberately excluded — the final sweep should not flag it.
+- **Q2 (the "hidden by creator" tombstone): tombstone visible to the CREATOR
+  only.** A published image the character's creator hides keeps its slot as a
+  dashed ⌀ "hidden by creator" tombstone in the creator's own management view,
+  with a way to unhide; for everyone else the slot is simply absent. **Not built
+  here** — `/c/[id]`'s gallery is step 4's surface; this is the answer step 4
+  should implement, and it is why `tombstoneLabel()`'s fourth label exists.
 
 ### Verification
 
