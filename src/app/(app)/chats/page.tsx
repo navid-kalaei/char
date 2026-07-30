@@ -53,7 +53,12 @@ export default async function ChatsPage() {
       isEmpty,
       archived: chat.archived,
       published: publication
-        ? { url: publishedChatUrl(publication.publicId, publication.title), anonymous: publication.anonymous }
+        ? {
+            url: publishedChatUrl(publication.publicId, publication.title),
+            anonymous: publication.anonymous,
+            viewCount: publication.viewCount,
+            forkCount: publication.forkCount,
+          }
         : null,
     };
   });

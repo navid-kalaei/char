@@ -36,8 +36,9 @@ export interface ChatRow {
   isEmpty: boolean;
   archived: boolean;
   /** Live publication of this chat (slice 4a) — drives the Published badge +
-   *  the public link. `anonymous` is owner-only information (wireframe §04). */
-  published: { url: string; anonymous: boolean } | null;
+   *  the public link. `anonymous` is owner-only information (§04), and the
+   *  frozen stats ride along on the same row. */
+  published: { url: string; anonymous: boolean; viewCount: number; forkCount: number } | null;
 }
 
 interface Props {
@@ -204,17 +205,35 @@ export function ChatsView({ rows }: Props) {
                     ) : null}
                     {row.published ? (
                       <>
-                        <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary">
+                        {/* §04: primary-tinted "Published" — blue is the token
+                            for a published badge, and it is the only chip on
+                            this row anyone but you can see the effect of. */}
+                        <span className="rounded border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-primary">
                           published
                         </span>
                         {row.published.anonymous ? (
-                          <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                          <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
                             anon
                           </span>
                         ) : null}
                       </>
                     ) : null}
                   </div>
+                  {/* Frozen stats ride along (§04) — zero-dropped, as everywhere. */}
+                  {row.published && (row.published.viewCount > 0 || row.published.forkCount > 0) ? (
+                    <p className="mt-0.5 font-mono text-[10.5px] text-muted-foreground">
+                      {[
+                        row.published.viewCount > 0
+                          ? `${row.published.viewCount} ${row.published.viewCount === 1 ? "view" : "views"}`
+                          : null,
+                        row.published.forkCount > 0
+                          ? `${row.published.forkCount} ${row.published.forkCount === 1 ? "fork" : "forks"}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
                     {row.preview || "No messages yet."}
                   </p>
