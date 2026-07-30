@@ -99,6 +99,25 @@ describe("CharModelsView — modelPanel is one slot", () => {
   });
 });
 
+describe("CharModelsView — the reasoning tag is not violet", () => {
+  // The design pack reserves violet for remix + the AI wand, so this capability
+  // tag is neutral. /admin/char-models is behind admin + 2FA and could not be
+  // reached in the browser pass, so the class swap is asserted here instead.
+  it("renders the capability tag in muted-foreground", () => {
+    const catalogEntry = VIEW.catalog[0];
+    if (!catalogEntry) throw new Error("fixture model missing");
+    render(
+      <CharModelsView
+        initial={{ ...VIEW, catalog: [{ ...catalogEntry, reasoning: true }] }}
+        backendLimits={{}}
+      />
+    );
+    const tag = within(modelCard()).getByText("reasoning");
+    expect(tag).toHaveClass("text-muted-foreground");
+    expect(tag.className).not.toMatch(/purple|violet/);
+  });
+});
+
 describe("CharModelsView — backendPanel is a SEPARATE slot", () => {
   it("a backend-row form and the model's field form stay open together", () => {
     render(<CharModelsView initial={VIEW} backendLimits={{}} />);

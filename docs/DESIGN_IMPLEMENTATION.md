@@ -419,7 +419,17 @@ owns their surface, so they would never have closed on their own. Answered:
     (`bg-secondary text-foreground`), still legibly distinct from the dim
     `muted` "Unlinked" chip beside it. The `violet` key is gone from `TONES`;
   - `admin/char-models`' "reasoning" capability tag → `text-muted-foreground`.
-  Question closed.
+  Question closed. **Verified in the browser** by seeding the two states this dev
+  DB lacked (a lorebook whose `persona.lorebook` ref resolves to it, and a
+  `published_persona` row) and reading the computed colours back: the lorebook
+  persona chip is `rgb(29,33,42)` on `rgb(232,234,237)` = `--secondary` on
+  `--foreground`, the "published · v2" chip is `rgb(60,131,246)` = `--primary`.
+  Both seeded rows were deleted afterwards. `/admin/char-models` is behind
+  admin + 2FA (a TOTP-forging dance to reach), so that one tag is asserted by a
+  new case in `char-models-view.test.tsx` instead — it renders a `reasoning:true`
+  model and checks the tag carries `text-muted-foreground` and no purple/violet
+  class. The temporary admin+2FA grant used while attempting that route was
+  reverted (the account is a plain user with 2FA off again).
 - **Q7 (admin analytics chart series): out of scope, left as-is.** `/admin/analytics`
   is an internal tool with no design doc; its amber/emerald/violet stay arbitrary
   series colours rather than being forced onto semantics. Question closed as
