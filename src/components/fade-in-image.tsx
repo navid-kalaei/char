@@ -24,6 +24,15 @@ export function FadeInImage({
   ...props
 }: React.ComponentProps<"img">) {
   const [loaded, setLoaded] = React.useState(false);
+  const ref = React.useRef<HTMLImageElement>(null);
+  // The image is fetched while the SSR'd HTML parses, so it is frequently
+  // ALREADY complete by the time React hydrates and attaches onLoad below — that
+  // event then never fires and the skeleton pulses forever over an opacity-0
+  // image. Re-check on mount. `complete` is also true for a failed load, which is
+  // the same outcome we want: clear the skeleton and let onError's fallback show.
+  React.useEffect(() => {
+    if (ref.current?.complete) setLoaded(true);
+  }, []);
   return (
     <>
       {loaded ? null : (
@@ -35,6 +44,7 @@ export function FadeInImage({
       {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
       <img
         {...props}
+        ref={ref}
         decoding="async"
         onLoad={(e) => {
           setLoaded(true);

@@ -44,6 +44,13 @@ const imageBackendSchema = z.object({
   }),
 });
 
+// The two wallet wire strings a metered image generation writes: the reserve's
+// `model` prefix and the ledger-meta `kind`. WRITTEN by images/generate.ts, READ
+// by the admin Images analytics tab — one declaration so the writer and the
+// money query can't drift apart (fragility rule 3).
+export const IMAGE_RESERVE_MODEL_PREFIX = "image:";
+export const IMAGE_LEDGER_META_KIND = "image_generation";
+
 export const imageModelSchema = z.object({
   /** Branded catalog id, e.g. "realistic". */
   id: z.string().min(1),

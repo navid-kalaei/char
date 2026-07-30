@@ -89,7 +89,9 @@ export function ModelCard({
             <span className="text-xs text-muted-foreground">hidden from users</span>
           )}
           {isDefault && <span className="text-xs text-primary">default</span>}
-          {model.reasoning && <span className="text-xs text-purple-600 dark:text-purple-400">reasoning</span>}
+          {/* Neutral, not violet — the design pack reserves violet for remix and
+              the AI wand; this is a capability tag, not either of those. */}
+          {model.reasoning && <span className="text-xs text-muted-foreground">reasoning</span>}
           {model.structuredOutput && (
             <span className="text-xs text-blue-600 dark:text-blue-400">structured output</span>
           )}

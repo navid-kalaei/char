@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+  body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+  a{color:#3a3a3a}a:hover{color:#111}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .hifi{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;color:hsl(220 14% 92%);background:hsl(222 24% 7%);border-radius:14px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35);border:1px solid rgba(0,0,0,.4)}
+  .badge{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:#2c2c2c;padding:4px 7px;border-radius:4px;align-self:flex-start}
+  .badge.alt{background:#5a5a5a}
+  .note{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#8f8e8b;line-height:1.45}
+</style></helmet>
+
+<div style="padding:34px 40px 26px;max-width:1760px">
+  <div style="margin-bottom:6px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">
+    <span style="font-weight:700;font-size:26px;color:#1c1c1c">Identity — Handle &amp; Profile · Hi-Fi</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">HI-FI · app dark tokens</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">Epic D</span>
+  </div>
+  <div class="mono" style="font-size:12.5px;color:#7f7e7b;max-width:920px;line-height:1.5">Hi-fi render of <b>Profile &amp; Handle Wireframes</b> in the shipped dark theme. Permanent <b>@handle</b> + editable display name; profile at <b>/u/[handle]</b> in visitor and own modes; the shared share-sheet component. Green = valid/available, red = taken/invalid, amber = permanence warning, blue = the one primary action.</div>
+</div>
+
+<!-- ══════ 01 REGISTRATION HANDLE STEP ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">01</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Registration handle step</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">one component · two contexts · inline availability · permanence warning read before confirm</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 12px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Context A · new sign-up · available</span>
+      <div class="hifi" style="width:450px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%)">
+        <div style="padding:14px 20px 12px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <span style="font-size:11.5px;color:hsl(220 9% 55%)">Create your account</span>
+          <span style="margin-left:auto;display:flex;align-items:center;gap:5px"><span style="width:16px;height:5px;border-radius:3px;background:hsl(222 18% 20%)"></span><span style="width:16px;height:5px;border-radius:3px;background:hsl(222 18% 20%)"></span><span style="width:16px;height:5px;border-radius:3px;background:hsl(217 91% 60%)"></span><span style="font-size:10px;color:hsl(220 9% 50%);margin-left:5px">3 / 3</span></span>
+        </div>
+        <div style="padding:18px 20px 20px;display:flex;flex-direction:column;gap:16px">
+          <div>
+            <div style="font-weight:700;font-size:18px;color:hsl(220 14% 96%)">Choose your handle</div>
+            <div style="font-size:12px;color:hsl(220 9% 58%);margin-top:4px;line-height:1.5">Your permanent identity on Char — it becomes your profile URL and how you're credited everywhere.</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Handle</span>
+            <div style="display:flex;align-items:center;border:1px solid hsl(145 55% 45% / .6);border-radius:9px;background:hsl(222 24% 8%);box-shadow:0 0 0 3px hsl(145 55% 45% / .1);overflow:hidden">
+              <span class="mono" style="font-size:14px;color:hsl(220 9% 50%);padding:0 4px 0 13px">@</span>
+              <span class="mono" style="font-size:14px;color:hsl(220 14% 94%);padding:11px 0">yukidraws</span>
+              <span style="width:1.5px;height:15px;background:hsl(217 91% 65%)"></span>
+              <span style="margin-left:auto;padding:0 13px"><span style="width:18px;height:18px;border-radius:50%;background:hsl(145 55% 45% / .2);display:flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:11px">✓</span></span>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+              <span style="font-size:11px;color:hsl(145 55% 58%)">✓ @yukidraws is available</span>
+              <span style="font-size:10px;color:hsl(220 9% 45%)">3–20 · a–z 0–9 _</span>
+            </div>
+            <span style="font-size:10.5px;color:hsl(220 9% 50%)">→ your profile will live at <b style="color:hsl(220 14% 82%)">char.app/u/yukidraws</b></span>
+          </div>
+          <div style="border-top:1px solid hsl(222 18% 13%);padding-top:15px;display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Display name</span>
+              <span style="font-size:9.5px;color:hsl(220 9% 45%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:1px 6px">optional</span>
+            </div>
+            <div style="display:flex;align-items:center;border:1px solid hsl(222 18% 18%);border-radius:9px;background:hsl(222 22% 9%);padding:11px 13px">
+              <span style="font-size:13px;color:hsl(220 9% 45%)">Defaults to @yukidraws</span>
+            </div>
+            <span style="font-size:10.5px;color:hsl(220 9% 50%)">Spaces &amp; emoji allowed · change it any time in settings</span>
+          </div>
+          <div style="border:1px solid hsl(34 92% 62% / .35);border-radius:10px;padding:12px 13px;background:hsl(34 92% 62% / .07);display:flex;gap:10px;align-items:flex-start">
+            <span style="width:22px;height:22px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:12px;flex:none">!</span>
+            <span style="font-size:12px;color:hsl(220 14% 85%);line-height:1.5">Choose carefully. Your <b style="color:hsl(220 14% 95%)">@handle can never be changed</b> once set. Your display name isn't permanent — you can edit that whenever you like.</span>
+          </div>
+        </div>
+        <div style="padding:14px 20px 18px;border-top:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:10px">
+          <span style="margin-right:auto;font-size:11.5px;color:hsl(220 9% 58%)">Back</span>
+          <span style="border-radius:9px;padding:10px 19px;font-size:13px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Confirm handle</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:450px">Confirm stays disabled until the handle passes the availability check · warning sits last so it's read before the tap · display name can be left blank</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Handle field · every inline state</span>
+      <div style="width:370px;display:flex;flex-direction:column;gap:13px">
+
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:7px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 45%)">Idle · empty</span>
+          <div style="display:flex;align-items:center;border:1px solid hsl(222 18% 18%);border-radius:9px;background:hsl(222 22% 9%)"><span class="mono" style="font-size:13px;color:hsl(220 9% 50%);padding:0 4px 0 12px">@</span><span class="mono" style="font-size:13px;color:hsl(220 9% 40%);padding:10px 0">your-handle</span></div>
+          <span style="font-size:10.5px;color:hsl(220 9% 50%)">3–20 characters · letters, numbers, underscore</span>
+        </div>
+
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:7px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 45%)">Checking</span>
+          <div style="display:flex;align-items:center;border:1px solid hsl(217 91% 60% / .5);border-radius:9px;background:hsl(222 24% 8%)"><span class="mono" style="font-size:13px;color:hsl(220 9% 50%);padding:0 4px 0 12px">@</span><span class="mono" style="font-size:13px;color:hsl(220 14% 94%);padding:10px 0">yuki</span><span style="width:1.5px;height:14px;background:hsl(217 91% 65%)"></span><span style="margin-left:auto;padding:0 12px"><span style="width:14px;height:14px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(217 91% 65%);display:inline-block"></span></span></div>
+          <span style="font-size:10.5px;color:hsl(220 9% 58%)">Checking availability…</span>
+        </div>
+
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:7px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(145 55% 58%)">Available</span>
+          <div style="display:flex;align-items:center;border:1px solid hsl(145 55% 45% / .6);border-radius:9px;background:hsl(222 24% 8%)"><span class="mono" style="font-size:13px;color:hsl(220 9% 50%);padding:0 4px 0 12px">@</span><span class="mono" style="font-size:13px;color:hsl(220 14% 94%);padding:10px 0">yukidraws</span><span style="margin-left:auto;padding:0 12px"><span style="width:16px;height:16px;border-radius:50%;background:hsl(145 55% 45% / .2);display:inline-flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:10px">✓</span></span></div>
+          <span style="font-size:10.5px;color:hsl(145 55% 58%)">✓ @yukidraws is available</span>
+        </div>
+
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:7px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(0 70% 66%)">Taken · with suggestion</span>
+          <div style="display:flex;align-items:center;border:1px solid hsl(0 70% 60% / .5);border-radius:9px;background:hsl(222 24% 8%)"><span class="mono" style="font-size:13px;color:hsl(220 9% 50%);padding:0 4px 0 12px">@</span><span class="mono" style="font-size:13px;color:hsl(220 14% 94%);padding:10px 0">yuki</span><span style="margin-left:auto;padding:0 12px"><span style="width:16px;height:16px;border-radius:50%;background:hsl(0 70% 60% / .15);display:inline-flex;align-items:center;justify-content:center;color:hsl(0 70% 66%);font-size:10px">✕</span></span></div>
+          <span style="font-size:10.5px;color:hsl(0 60% 70%)">✕ @yuki is taken</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="font-size:10px;color:hsl(220 9% 50%)">try</span><span class="mono" style="font-size:11px;color:hsl(217 91% 72%);border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 9px;background:hsl(222 22% 11%)">@yuki_draws</span><span class="mono" style="font-size:11px;color:hsl(217 91% 72%);border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 9px;background:hsl(222 22% 11%)">@yuki28</span><span class="mono" style="font-size:11px;color:hsl(217 91% 72%);border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 9px;background:hsl(222 22% 11%)">@realyuki</span></div>
+        </div>
+
+        <div class="hifi" style="border-radius:12px;padding:12px 13px;display:flex;flex-direction:column;gap:7px">
+          <span class="mono" style="font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:hsl(0 70% 66%)">Invalid</span>
+          <div style="display:flex;align-items:center;border:1px solid hsl(0 70% 60% / .5);border-radius:9px;background:hsl(222 24% 8%)"><span class="mono" style="font-size:13px;color:hsl(220 9% 50%);padding:0 4px 0 12px">@</span><span class="mono" style="font-size:13px;color:hsl(220 14% 94%);padding:10px 0">Yuki Draws!</span><span style="margin-left:auto;padding:0 12px"><span style="width:16px;height:16px;border-radius:50%;background:hsl(0 70% 60% / .15);display:inline-flex;align-items:center;justify-content:center;color:hsl(0 70% 66%);font-size:10px">✕</span></span></div>
+          <span style="font-size:10.5px;color:hsl(0 60% 70%);line-height:1.4">✕ No spaces or symbols — letters, numbers and _ only</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:370px">check runs as they type (debounced) · same field, status swaps below · “too short” shares the invalid copy pattern</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Context B · existing user · one-time prompt</span>
+      <div style="width:420px;position:relative;background:hsl(222 24% 5%);border:1px solid rgba(0,0,0,.4);border-radius:16px;padding:22px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35)">
+        <span class="mono" style="position:absolute;top:9px;left:14px;font-size:9px;color:hsl(220 9% 38%);letter-spacing:.06em;text-transform:uppercase">interstitial · not dismissible</span>
+        <div style="margin-top:8px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);border-radius:13px;box-shadow:0 24px 60px rgba(0,0,0,.6);overflow:hidden;font-family:ui-sans-serif,system-ui,sans-serif;color:hsl(220 14% 92%)">
+          <div style="padding:18px 20px 16px;border-bottom:1px solid hsl(222 18% 15%)">
+            <div style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(217 91% 70%);font-weight:600;margin-bottom:6px">One-time setup</div>
+            <div style="font-weight:700;font-size:18px;color:hsl(220 14% 96%)">Claim your @handle</div>
+            <div style="font-size:12px;color:hsl(220 9% 58%);margin-top:6px;line-height:1.5">Char now uses permanent handles. Pick yours to keep your profile link and credit on everything you've made. Takes a second — then straight back to where you were.</div>
+          </div>
+          <div style="padding:16px 20px 18px;display:flex;flex-direction:column;gap:15px">
+            <div style="display:flex;flex-direction:column;gap:7px">
+              <span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Handle</span>
+              <div style="display:flex;align-items:center;border:1px solid hsl(145 55% 45% / .6);border-radius:9px;background:hsl(222 24% 8%)"><span class="mono" style="font-size:14px;color:hsl(220 9% 50%);padding:0 4px 0 13px">@</span><span class="mono" style="font-size:14px;color:hsl(220 14% 94%);padding:11px 0">yukidraws</span><span style="margin-left:auto;padding:0 13px"><span style="width:18px;height:18px;border-radius:50%;background:hsl(145 55% 45% / .2);display:inline-flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:11px">✓</span></span></div>
+              <span style="font-size:10.5px;color:hsl(145 55% 58%)">✓ Available · becomes char.app/u/yukidraws</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="display:flex;align-items:center;gap:8px"><span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Display name</span><span style="font-size:9px;color:hsl(220 9% 45%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:2px 6px">kept from account</span></div>
+              <div style="display:flex;align-items:center;border:1px solid hsl(222 18% 18%);border-radius:9px;background:hsl(222 22% 9%);padding:10px 13px"><span style="font-size:13px;color:hsl(220 14% 88%)">Yuki Nakamura</span></div>
+            </div>
+            <div style="border:1px solid hsl(34 92% 62% / .35);border-radius:10px;padding:11px 12px;background:hsl(34 92% 62% / .07);display:flex;gap:9px;align-items:flex-start">
+              <span style="width:20px;height:20px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:11px;flex:none">!</span>
+              <span style="font-size:11.5px;color:hsl(220 14% 85%);line-height:1.5">Your <b style="color:hsl(220 14% 95%)">@handle is permanent</b>. Your existing display name is carried over and stays editable.</span>
+            </div>
+          </div>
+          <div style="padding:0 20px 18px;display:flex;flex-direction:column;gap:8px">
+            <span style="border-radius:9px;padding:11px;font-size:13px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">Claim @handle &amp; continue</span>
+            <span style="font-size:10px;color:hsl(220 9% 45%);text-align:center">Handle is required · no skip · display name already set</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:420px">exact same field + warning primitive, wrapped as a blocking interstitial on next visit · shown once, then never again</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Context A · full screen</span>
+      <div class="hifi" style="width:270px;border-radius:18px;background:hsl(222 24% 7%)">
+        <div style="padding:13px 16px 10px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:8px"><span style="font-size:10.5px;color:hsl(220 9% 55%)">Sign up</span><span style="margin-left:auto;display:flex;gap:4px"><span style="width:12px;height:4px;border-radius:2px;background:hsl(222 18% 20%)"></span><span style="width:12px;height:4px;border-radius:2px;background:hsl(222 18% 20%)"></span><span style="width:12px;height:4px;border-radius:2px;background:hsl(217 91% 60%)"></span></span></div>
+        <div style="padding:15px 16px 16px;display:flex;flex-direction:column;gap:13px">
+          <div><div style="font-weight:700;font-size:16px;color:hsl(220 14% 96%)">Choose your handle</div><div style="font-size:11px;color:hsl(220 9% 58%);margin-top:4px;line-height:1.45">Your permanent identity on Char.</div></div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;align-items:center;border:1px solid hsl(145 55% 45% / .6);border-radius:9px;background:hsl(222 24% 8%)"><span class="mono" style="font-size:13px;color:hsl(220 9% 50%);padding:0 3px 0 11px">@</span><span class="mono" style="font-size:13px;color:hsl(220 14% 94%);padding:10px 0">yukidraws</span><span style="margin-left:auto;padding:0 11px"><span style="width:15px;height:15px;border-radius:50%;background:hsl(145 55% 45% / .2);display:inline-flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:9px">✓</span></span></div>
+            <span style="font-size:10px;color:hsl(145 55% 58%)">✓ Available</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;border-top:1px solid hsl(222 18% 13%);padding-top:12px">
+            <div style="display:flex;align-items:center;gap:6px"><span style="font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Display name</span><span style="font-size:8.5px;color:hsl(220 9% 45%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:1px 5px">optional</span></div>
+            <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;background:hsl(222 22% 9%);padding:10px 12px"><span style="font-size:12px;color:hsl(220 9% 45%)">Defaults to @yukidraws</span></div>
+          </div>
+          <div style="border:1px solid hsl(34 92% 62% / .35);border-radius:9px;padding:10px 11px;background:hsl(34 92% 62% / .07);display:flex;gap:8px;align-items:flex-start"><span style="width:18px;height:18px;border-radius:5px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:10px;flex:none">!</span><span style="font-size:11px;color:hsl(220 14% 85%);line-height:1.4">Your <b style="color:hsl(220 14% 95%)">@handle can never be changed</b>.</span></div>
+        </div>
+        <div style="padding:2px 16px 16px;display:flex;flex-direction:column;gap:8px">
+          <span style="border-radius:9px;padding:11px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">Confirm handle</span>
+          <span style="font-size:11px;color:hsl(220 9% 58%);text-align:center">Back</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:270px">warning fixed above the CTA so it can't scroll out of view before confirming</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Context B · one-time sheet</span>
+      <div class="hifi" style="width:270px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 2px"></div>
+        <div style="padding:10px 16px 12px;border-bottom:1px solid hsl(222 18% 15%)"><div style="font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:hsl(217 91% 70%);font-weight:600;margin-bottom:4px">One-time setup</div><div style="font-weight:700;font-size:15px;color:hsl(220 14% 96%)">Claim your @handle</div><div style="font-size:10.5px;color:hsl(220 9% 58%);margin-top:5px;line-height:1.45">Char now uses permanent handles. Pick yours to keep your credit.</div></div>
+        <div style="padding:13px 16px 14px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;flex-direction:column;gap:5px"><div style="display:flex;align-items:center;border:1px solid hsl(145 55% 45% / .6);border-radius:9px;background:hsl(222 24% 8%)"><span class="mono" style="font-size:13px;color:hsl(220 9% 50%);padding:0 3px 0 11px">@</span><span class="mono" style="font-size:13px;color:hsl(220 14% 94%);padding:10px 0">yukidraws</span><span style="margin-left:auto;padding:0 11px"><span style="width:15px;height:15px;border-radius:50%;background:hsl(145 55% 45% / .2);display:inline-flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:9px">✓</span></span></div><span style="font-size:10px;color:hsl(145 55% 58%)">✓ Available</span></div>
+          <div style="border:1px solid hsl(222 18% 18%);border-radius:9px;background:hsl(222 22% 9%);padding:9px 12px;display:flex;align-items:center;gap:8px"><span style="font-size:9px;color:hsl(220 9% 48%);text-transform:uppercase;font-weight:600">Name</span><span style="font-size:12px;color:hsl(220 14% 88%)">Yuki Nakamura</span></div>
+          <div style="border:1px solid hsl(34 92% 62% / .35);border-radius:9px;padding:9px 10px;background:hsl(34 92% 62% / .07);display:flex;gap:8px;align-items:flex-start"><span style="width:17px;height:17px;border-radius:5px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:10px;flex:none">!</span><span style="font-size:10.5px;color:hsl(220 14% 85%);line-height:1.4">Handle is <b style="color:hsl(220 14% 95%)">permanent</b>.</span></div>
+        </div>
+        <div style="padding:0 16px 18px"><span style="display:block;border-radius:9px;padding:11px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">Claim &amp; continue</span></div>
+      </div>
+      <span class="note" style="max-width:270px">rises from bottom · blocking · no skip</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 02 PROFILE HEADER ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">02</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Public profile · header</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">/u/[handle] · avatar · display name + @handle · counts · bio + link · visitor vs own</span>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop</div>
+  <div style="display:flex;flex-direction:column;gap:9px;margin-bottom:26px">
+    <span class="badge">Mode · Visitor</span>
+    <div class="hifi" style="width:920px">
+      <div style="padding:8px 18px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:8px"><span class="mono" style="font-size:11px;color:hsl(220 9% 48%)">char.app/u/</span><span class="mono" style="font-size:11px;color:hsl(220 14% 90%);font-weight:600">yukidraws</span><span style="margin-left:auto;color:hsl(220 9% 55%);font-size:16px;letter-spacing:1px">⋯</span></div>
+      <div style="padding:24px 26px;display:flex;gap:22px;align-items:flex-start">
+        <span style="width:104px;height:104px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none;border:2px solid hsl(222 18% 18%);box-shadow:0 12px 34px rgba(0,0,0,.45)"></span>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:flex-start;gap:12px">
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span style="font-weight:700;font-size:24px;color:hsl(220 14% 96%);letter-spacing:-.01em">Yuki Nakamura</span><span class="mono" style="font-size:14px;color:hsl(220 9% 55%)">@yukidraws</span></div>
+              <div style="font-size:11.5px;color:hsl(220 9% 50%);margin-top:5px">Joined March 2026</div>
+            </div>
+            <span style="display:inline-flex;align-items:center;border:1px solid hsl(222 18% 20%);border-radius:9px;padding:8px 14px;font-size:12.5px;font-weight:500;color:hsl(220 14% 88%);background:hsl(222 22% 11%);flex:none">Share</span>
+            <span style="color:hsl(220 9% 55%);font-size:16px;letter-spacing:1px;padding:4px 8px;border:1px solid hsl(222 18% 18%);border-radius:8px">⋯</span>
+          </div>
+          <div style="display:flex;gap:26px;flex-wrap:wrap">
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(220 14% 95%)">8</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">Characters</span></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(220 14% 95%)">24</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">Chats</span></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(220 14% 95%)">41</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">Images</span></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(220 14% 95%)">3</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">Personas</span></span>
+            <span style="width:1px;background:hsl(222 18% 15%);align-self:stretch"></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(217 91% 72%)">2.4k</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">♥ reactions received</span></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:640px">
+            <span style="font-size:13px;color:hsl(220 14% 84%);line-height:1.5">Soft-lit slice-of-life characters &amp; the occasional monster girl. Requests open, DMs closed.</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 10px"><span style="font-size:10px;color:hsl(220 9% 55%)">↗</span><span class="mono" style="font-size:11px;color:hsl(217 91% 72%)">pixiv.net/yuki</span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <span class="note" style="max-width:920px">display name + @handle always shown together · <b>Share</b> → share sheet (§04) · ⋯ carries <b>Report profile</b> (bio is UGC) · counts are of published content only · no follow / DM in v1</span>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:9px">
+    <span class="badge">Mode · Own profile · edit affordances</span>
+    <div class="hifi" style="width:920px">
+      <div style="padding:8px 18px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:8px"><span class="mono" style="font-size:11px;color:hsl(220 9% 48%)">char.app/u/</span><span class="mono" style="font-size:11px;color:hsl(220 14% 90%);font-weight:600">yukidraws</span><span style="margin-left:auto;font-size:9px;font-weight:600;color:hsl(217 91% 74%);border:1px solid hsl(217 91% 60% / .35);background:hsl(217 91% 60% / .12);border-radius:4px;padding:3px 8px;letter-spacing:.04em;text-transform:uppercase">This is you</span></div>
+      <div style="padding:24px 26px;display:flex;gap:22px;align-items:flex-start">
+        <span style="position:relative;width:104px;height:104px;flex:none">
+          <span style="position:absolute;inset:0;border-radius:50%;background:url('assets/kim.png') center 12%/cover;border:2px solid hsl(222 18% 18%)"></span>
+          <span style="position:absolute;bottom:0;right:0;width:30px;height:30px;border-radius:50%;background:hsl(222 20% 14%);border:1px solid hsl(222 18% 26%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,.5)">✎</span>
+        </span>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:flex-start;gap:12px">
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-weight:700;font-size:24px;color:hsl(220 14% 96%);letter-spacing:-.01em">Yuki Nakamura</span><span style="font-size:9px;font-weight:600;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 24%);background:hsl(222 20% 13%);border-radius:4px;padding:3px 8px;letter-spacing:.04em;text-transform:uppercase">Edit name</span></div>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span class="mono" style="font-size:14px;color:hsl(220 9% 55%)">@yukidraws</span><span style="font-size:10px;color:hsl(220 9% 45%);border:1px dashed hsl(222 18% 24%);border-radius:4px;padding:2px 7px">permanent · locked</span></div>
+              <div style="font-size:11.5px;color:hsl(220 9% 50%);margin-top:6px">Joined March 2026</div>
+            </div>
+            <span style="font-size:11.5px;color:hsl(220 14% 88%);border:1px solid hsl(222 18% 20%);background:hsl(222 22% 11%);border-radius:9px;padding:8px 14px">Edit profile</span>
+          </div>
+          <div style="display:flex;gap:26px;flex-wrap:wrap">
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(220 14% 95%)">8</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">Characters</span></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(220 14% 95%)">24</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">Chats</span></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(220 14% 95%)">41</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">Images</span></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(220 14% 95%)">3</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">Personas</span></span>
+            <span style="width:1px;background:hsl(222 18% 15%);align-self:stretch"></span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:17px;color:hsl(217 91% 72%)">2.4k</span><span style="font-size:10.5px;color:hsl(220 9% 50%)">♥ reactions received</span></span>
+          </div>
+          <div style="border:1px dashed hsl(222 18% 24%);border-radius:10px;padding:11px 13px;display:flex;align-items:center;gap:12px;max-width:640px;background:hsl(222 22% 9%)">
+            <div style="flex:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:13px;color:hsl(220 14% 84%);line-height:1.5">Soft-lit slice-of-life characters &amp; the occasional monster girl. Requests open, DMs closed.</span><span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 10px"><span style="font-size:10px;color:hsl(220 9% 55%)">↗</span><span class="mono" style="font-size:11px;color:hsl(217 91% 72%)">pixiv.net/yuki</span></span></div>
+            <span style="font-size:9px;font-weight:600;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 24%);background:hsl(222 20% 13%);border-radius:4px;padding:3px 8px;letter-spacing:.04em;text-transform:uppercase;flex:none">Edit bio</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <span class="note" style="max-width:920px">own view adds edit affordances for <b>avatar · display name · bio</b> only — the three things not managed elsewhere · @handle shows a locked marker, no edit · published content is managed at its source · no report on your own profile</span>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Visitor · stacked</span>
+      <div class="hifi" style="width:280px;border-radius:26px">
+        <div style="padding:7px 14px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:6px"><span class="mono" style="font-size:10px;color:hsl(220 9% 48%)">/u/</span><span class="mono" style="font-size:10px;color:hsl(220 14% 90%);font-weight:600">yukidraws</span><span style="margin-left:auto;color:hsl(220 9% 55%);font-size:15px">⋯</span></div>
+        <div style="padding:20px 16px 16px;display:flex;flex-direction:column;align-items:center;gap:11px;text-align:center">
+          <span style="width:78px;height:78px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;border:2px solid hsl(222 18% 18%);box-shadow:0 10px 26px rgba(0,0,0,.45)"></span>
+          <div><div style="font-weight:700;font-size:18px;color:hsl(220 14% 96%)">Yuki Nakamura</div><div class="mono" style="font-size:12px;color:hsl(220 9% 55%);margin-top:3px">@yukidraws</div><div style="font-size:10px;color:hsl(220 9% 45%);margin-top:5px">Joined March 2026</div></div>
+          <div style="display:flex;gap:16px">
+            <span style="display:flex;flex-direction:column"><span style="font-weight:700;font-size:14px;color:hsl(220 14% 95%)">8</span><span style="font-size:9px;color:hsl(220 9% 50%)">Chars</span></span>
+            <span style="display:flex;flex-direction:column"><span style="font-weight:700;font-size:14px;color:hsl(220 14% 95%)">24</span><span style="font-size:9px;color:hsl(220 9% 50%)">Chats</span></span>
+            <span style="display:flex;flex-direction:column"><span style="font-weight:700;font-size:14px;color:hsl(220 14% 95%)">41</span><span style="font-size:9px;color:hsl(220 9% 50%)">Images</span></span>
+            <span style="display:flex;flex-direction:column"><span style="font-weight:700;font-size:14px;color:hsl(217 91% 72%)">2.4k</span><span style="font-size:9px;color:hsl(220 9% 50%)">♥</span></span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:7px;align-items:center"><span style="font-size:12px;color:hsl(220 14% 84%);line-height:1.45">Soft-lit slice-of-life characters &amp; the occasional monster girl.</span><span style="display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 10px"><span style="font-size:9px;color:hsl(220 9% 55%)">↗</span><span class="mono" style="font-size:10px;color:hsl(217 91% 72%)">pixiv.net/yuki</span></span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:280px">centred · counts collapse to a compact row · ⋯ = report</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Own · edit affordances</span>
+      <div class="hifi" style="width:280px;border-radius:26px">
+        <div style="padding:7px 14px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:6px"><span class="mono" style="font-size:10px;color:hsl(220 9% 48%)">/u/</span><span class="mono" style="font-size:10px;color:hsl(220 14% 90%);font-weight:600">yukidraws</span><span style="margin-left:auto;font-size:8px;font-weight:600;color:hsl(217 91% 74%);border:1px solid hsl(217 91% 60% / .35);background:hsl(217 91% 60% / .12);border-radius:4px;padding:2px 6px;letter-spacing:.04em;text-transform:uppercase">You</span></div>
+        <div style="padding:20px 16px 16px;display:flex;flex-direction:column;align-items:center;gap:11px;text-align:center">
+          <span style="position:relative;width:78px;height:78px"><span style="position:absolute;inset:0;border-radius:50%;background:url('assets/kim.png') center 12%/cover;border:2px solid hsl(222 18% 18%)"></span><span style="position:absolute;bottom:0;right:0;width:26px;height:26px;border-radius:50%;background:hsl(222 20% 14%);border:1px solid hsl(222 18% 26%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:11px">✎</span></span>
+          <div><div style="font-weight:700;font-size:18px;color:hsl(220 14% 96%)">Yuki Nakamura</div><div style="display:flex;align-items:center;gap:5px;justify-content:center;margin-top:3px"><span class="mono" style="font-size:12px;color:hsl(220 9% 55%)">@yukidraws</span><span style="font-size:8px;color:hsl(220 9% 45%);border:1px dashed hsl(222 18% 24%);border-radius:4px;padding:1px 5px">locked</span></div></div>
+          <span style="font-size:11px;color:hsl(220 14% 88%);border:1px solid hsl(222 18% 20%);background:hsl(222 22% 11%);border-radius:9px;padding:8px 16px">Edit profile</span>
+          <div style="border:1px dashed hsl(222 18% 24%);border-radius:9px;padding:9px 11px;background:hsl(222 22% 9%);display:flex;flex-direction:column;gap:6px;align-items:center"><span style="font-size:12px;color:hsl(220 14% 84%);line-height:1.45">Soft-lit slice-of-life characters &amp; the occasional monster girl.</span><span style="font-size:8px;font-weight:600;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 24%);background:hsl(222 20% 13%);border-radius:4px;padding:2px 7px;letter-spacing:.04em;text-transform:uppercase">Edit bio</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:280px">avatar ✎ · Edit profile opens name + bio · handle locked</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 03 TABS & CONTENT ══════ -->
+<section style="padding:0 40px 64px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">03</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Public profile · tabs &amp; content</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">Characters · Chats · Images · Personas · published-only · intentional empty states</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Populated · Characters · visitor</span>
+      <div class="hifi" style="width:620px">
+        <div style="display:flex;border-bottom:1px solid hsl(222 18% 14%);padding:0 8px">
+          <span style="padding:13px 16px;font-size:13px;font-weight:600;color:hsl(220 14% 95%);border-bottom:2px solid hsl(217 91% 60%);display:flex;align-items:center;gap:6px">Characters <span style="font-size:11px;color:hsl(220 9% 50%);font-weight:400">8</span></span>
+          <span style="padding:13px 16px;font-size:13px;color:hsl(220 9% 58%);display:flex;align-items:center;gap:6px">Chats <span style="font-size:11px;color:hsl(220 9% 42%)">24</span></span>
+          <span style="padding:13px 16px;font-size:13px;color:hsl(220 9% 58%);display:flex;align-items:center;gap:6px">Images <span style="font-size:11px;color:hsl(220 9% 42%)">41</span></span>
+          <span style="padding:13px 16px;font-size:13px;color:hsl(220 9% 58%);display:flex;align-items:center;gap:6px">Personas <span style="font-size:11px;color:hsl(220 9% 42%)">3</span></span>
+        </div>
+        <div style="padding:12px 16px 4px;display:flex;align-items:center;gap:3px"><span style="display:flex;gap:3px;background:hsl(222 20% 11%);border:1px solid hsl(222 18% 16%);border-radius:8px;padding:3px"><span style="font-size:11.5px;font-weight:500;color:hsl(220 14% 90%);background:hsl(222 18% 17%);border-radius:6px;padding:4px 12px">Top</span><span style="font-size:11.5px;color:hsl(220 9% 55%);padding:4px 12px">New</span></span></div>
+        <div style="padding:14px 16px 18px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:150px;background:url('assets/seoyeon.png') center 15%/cover"></div><div style="padding:9px 11px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Aoi, the rooftop ghost</span><div style="display:flex;align-items:center;gap:9px"><span style="font-size:10px;color:hsl(220 9% 55%)">♥ 512</span><span style="font-size:10px;color:hsl(220 9% 55%)">◔ 4.1k</span></div></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:150px;background:url('assets/michika.png') center 15%/cover"></div><div style="padding:9px 11px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Rin — café shift</span><div style="display:flex;align-items:center;gap:9px"><span style="font-size:10px;color:hsl(220 9% 55%)">♥ 318</span><span style="font-size:10px;color:hsl(220 9% 55%)">◔ 2.7k</span></div></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:150px;background:url('assets/azalea.png') center 12%/cover"></div><div style="padding:9px 11px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Mothgirl Nao</span><div style="display:flex;align-items:center;gap:9px"><span style="font-size:10px;color:hsl(220 9% 55%)">♥ 204</span><span style="font-size:10px;color:hsl(220 9% 55%)">◔ 1.9k</span></div></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:150px;background:url('assets/freya.png') center 12%/cover"></div><div style="padding:9px 11px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Kaede (v4)</span><div style="display:flex;align-items:center;gap:9px"><span style="font-size:10px;color:hsl(220 9% 55%)">♥ 176</span><span style="font-size:10px;color:hsl(220 9% 55%)">◔ 1.4k</span></div></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:150px;background:url('assets/xyris.png') center 12%/cover"></div><div style="padding:9px 11px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Sora, storm caller</span><div style="display:flex;align-items:center;gap:9px"><span style="font-size:10px;color:hsl(220 9% 55%)">♥ 149</span><span style="font-size:10px;color:hsl(220 9% 55%)">◔ 1.1k</span></div></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:150px;background:url('assets/rosalia.png') center 12%/cover"></div><div style="padding:9px 11px;display:flex;flex-direction:column;gap:6px"><span style="font-weight:600;font-size:12.5px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Yuki-onna study</span><div style="display:flex;align-items:center;gap:9px"><span style="font-size:10px;color:hsl(220 9% 55%)">♥ 98</span><span style="font-size:10px;color:hsl(220 9% 55%)">◔ 840</span></div></div></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:620px">grid of the user's <b>published</b> characters · each card → the character page · same Top / New sort vocabulary as the rest of the community layer</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:22px">
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <span class="badge alt">Empty tab · Personas · visitor</span>
+        <div class="hifi" style="width:410px">
+          <div style="display:flex;border-bottom:1px solid hsl(222 18% 14%);padding:0 6px">
+            <span style="padding:12px 12px;font-size:12.5px;color:hsl(220 9% 58%)">Characters <span style="font-size:10px;color:hsl(220 9% 42%)">8</span></span>
+            <span style="padding:12px 12px;font-size:12.5px;color:hsl(220 9% 58%)">Chats <span style="font-size:10px;color:hsl(220 9% 42%)">24</span></span>
+            <span style="padding:12px 12px;font-size:12.5px;color:hsl(220 9% 58%)">Images <span style="font-size:10px;color:hsl(220 9% 42%)">41</span></span>
+            <span style="padding:12px 12px;font-size:12.5px;font-weight:600;color:hsl(220 14% 95%);border-bottom:2px solid hsl(217 91% 60%)">Personas <span style="font-size:10px;color:hsl(220 9% 50%);font-weight:400">0</span></span>
+          </div>
+          <div style="padding:44px 26px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center">
+            <span style="width:52px;height:52px;border-radius:12px;border:1.5px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 40%);font-size:22px">◇</span>
+            <div style="display:flex;flex-direction:column;gap:5px;align-items:center"><span style="font-weight:600;font-size:14px;color:hsl(220 9% 68%)">No public personas yet</span><span style="font-size:11px;color:hsl(220 9% 50%);max-width:260px;line-height:1.5">Yuki hasn't published any personas. Published personas would appear here.</span></div>
+          </div>
+        </div>
+        <span class="note" style="max-width:410px">intentional, not broken · icon + one calm line · tab count reads 0 · same frame for any empty tab, label swaps</span>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <span class="badge alt">Empty tab · own view · adds a source pointer</span>
+        <div class="hifi" style="width:410px">
+          <div style="padding:38px 26px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center">
+            <span style="width:52px;height:52px;border-radius:12px;border:1.5px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 40%);font-size:22px">◇</span>
+            <div style="display:flex;flex-direction:column;gap:5px;align-items:center"><span style="font-weight:600;font-size:14px;color:hsl(220 9% 68%)">Nothing published here yet</span><span style="font-size:11px;color:hsl(220 9% 50%);max-width:280px;line-height:1.5">Publish a persona and it lands on your profile automatically. Content is managed where you made it — not here.</span></div>
+            <span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:8px 15px;font-size:12px;font-weight:500;color:hsl(217 91% 72%);background:hsl(222 22% 11%)">Go to your personas →</span>
+          </div>
+        </div>
+        <span class="note" style="max-width:410px">only own view gets the pointer to the source · profile never edits published content, it just reflects it</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Desktop · Images tab · populated (masonry)</div>
+  <div style="display:flex;flex-direction:column;gap:9px">
+    <div class="hifi" style="width:620px">
+      <div style="display:flex;border-bottom:1px solid hsl(222 18% 14%);padding:0 8px">
+        <span style="padding:12px 15px;font-size:12.5px;color:hsl(220 9% 58%)">Characters</span>
+        <span style="padding:12px 15px;font-size:12.5px;color:hsl(220 9% 58%)">Chats</span>
+        <span style="padding:12px 15px;font-size:12.5px;font-weight:600;color:hsl(220 14% 95%);border-bottom:2px solid hsl(217 91% 60%)">Images <span style="font-size:10px;color:hsl(220 9% 50%);font-weight:400">41</span></span>
+        <span style="padding:12px 15px;font-size:12.5px;color:hsl(220 9% 58%)">Personas</span>
+      </div>
+      <div style="padding:14px 16px;columns:4;column-gap:12px">
+        <div style="break-inside:avoid;margin-bottom:12px;position:relative;height:150px;border-radius:10px;background:url('assets/seoyeon.png') center top/cover;overflow:hidden"><span style="position:absolute;left:7px;bottom:7px;font-size:10px;color:hsl(220 14% 90%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:2px 7px">♥ 88</span></div>
+        <div style="break-inside:avoid;margin-bottom:12px;position:relative;height:104px;border-radius:10px;background:url('assets/luna.png') center top/cover;overflow:hidden"><span style="position:absolute;left:7px;bottom:7px;font-size:10px;color:hsl(220 14% 90%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:2px 7px">♥ 52</span></div>
+        <div style="break-inside:avoid;margin-bottom:12px;position:relative;height:130px;border-radius:10px;background:url('assets/michika.png') center top/cover;overflow:hidden"><span style="position:absolute;left:7px;bottom:7px;font-size:10px;color:hsl(220 14% 90%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:2px 7px">♥ 44</span></div>
+        <div style="break-inside:avoid;margin-bottom:12px;position:relative;height:170px;border-radius:10px;background:url('assets/azalea.png') center top/cover;overflow:hidden"><span style="position:absolute;left:7px;bottom:7px;font-size:10px;color:hsl(220 14% 90%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:2px 7px">♥ 39</span></div>
+        <div style="break-inside:avoid;margin-bottom:12px;position:relative;height:120px;border-radius:10px;background:url('assets/freya.png') center top/cover;overflow:hidden"><span style="position:absolute;left:7px;bottom:7px;font-size:10px;color:hsl(220 14% 90%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:2px 7px">♥ 31</span></div>
+        <div style="break-inside:avoid;margin-bottom:12px;position:relative;height:150px;border-radius:10px;background:url('assets/grimya.png') center top/cover;overflow:hidden"><span style="position:absolute;left:7px;bottom:7px;font-size:10px;color:hsl(220 14% 90%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:2px 7px">♥ 27</span></div>
+        <div style="break-inside:avoid;margin-bottom:12px;position:relative;height:110px;border-radius:10px;background:url('assets/xyris.png') center top/cover;overflow:hidden"><span style="position:absolute;left:7px;bottom:7px;font-size:10px;color:hsl(220 14% 90%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:2px 7px">♥ 19</span></div>
+        <div style="break-inside:avoid;margin-bottom:12px;position:relative;height:140px;border-radius:10px;background:url('assets/rosalia.png') center top/cover;overflow:hidden"><span style="position:absolute;left:7px;bottom:7px;font-size:10px;color:hsl(220 14% 90%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:2px 7px">♥ 12</span></div>
+      </div>
+    </div>
+    <span class="note" style="max-width:620px">reuses the gallery grid + reaction count · each opens the shared lightbox · published (generated-only) images</span>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Populated · Characters · 2-up</span>
+      <div class="hifi" style="width:280px;border-radius:14px">
+        <div style="display:flex;border-bottom:1px solid hsl(222 18% 14%);overflow:hidden"><span style="padding:11px 13px;font-size:12px;font-weight:600;color:hsl(220 14% 95%);border-bottom:2px solid hsl(217 91% 60%);white-space:nowrap">Characters</span><span style="padding:11px 13px;font-size:12px;color:hsl(220 9% 58%);white-space:nowrap">Chats</span><span style="padding:11px 13px;font-size:12px;color:hsl(220 9% 58%);white-space:nowrap">Images</span><span style="padding:11px 6px;font-size:12px;color:hsl(220 9% 42%);white-space:nowrap">›</span></div>
+        <div style="padding:11px 12px;display:flex;align-items:center"><span style="display:flex;gap:3px;background:hsl(222 20% 11%);border:1px solid hsl(222 18% 16%);border-radius:7px;padding:3px"><span style="font-size:11px;font-weight:500;color:hsl(220 14% 90%);background:hsl(222 18% 17%);border-radius:5px;padding:3px 10px">Top</span><span style="font-size:11px;color:hsl(220 9% 55%);padding:3px 10px">New</span></span></div>
+        <div style="padding:2px 12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:100px;background:url('assets/seoyeon.png') center 15%/cover"></div><div style="padding:7px 9px;display:flex;flex-direction:column;gap:4px"><span style="font-weight:600;font-size:11px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Aoi, rooftop ghost</span><span style="font-size:9px;color:hsl(220 9% 55%)">♥ 512</span></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:100px;background:url('assets/michika.png') center 15%/cover"></div><div style="padding:7px 9px;display:flex;flex-direction:column;gap:4px"><span style="font-weight:600;font-size:11px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Rin — café shift</span><span style="font-size:9px;color:hsl(220 9% 55%)">♥ 318</span></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:100px;background:url('assets/azalea.png') center 12%/cover"></div><div style="padding:7px 9px;display:flex;flex-direction:column;gap:4px"><span style="font-weight:600;font-size:11px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Mothgirl Nao</span><span style="font-size:9px;color:hsl(220 9% 55%)">♥ 204</span></div></div>
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;overflow:hidden;background:hsl(222 22% 9%)"><div style="height:100px;background:url('assets/freya.png') center 12%/cover"></div><div style="padding:7px 9px;display:flex;flex-direction:column;gap:4px"><span style="font-weight:600;font-size:11px;color:hsl(220 14% 92%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Kaede (v4)</span><span style="font-size:9px;color:hsl(220 9% 55%)">♥ 176</span></div></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:280px">tabs scroll horizontally · 2-up grid · sort chips kept</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Empty tab · Personas</span>
+      <div class="hifi" style="width:280px;border-radius:14px">
+        <div style="display:flex;border-bottom:1px solid hsl(222 18% 14%);overflow:hidden"><span style="padding:11px 12px;font-size:12px;color:hsl(220 9% 58%);white-space:nowrap">Images</span><span style="padding:11px 12px;font-size:12px;font-weight:600;color:hsl(220 14% 95%);border-bottom:2px solid hsl(217 91% 60%);white-space:nowrap">Personas</span></div>
+        <div style="padding:38px 20px;display:flex;flex-direction:column;align-items:center;gap:11px;text-align:center">
+          <span style="width:46px;height:46px;border-radius:11px;border:1.5px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 40%);font-size:19px">◇</span>
+          <div style="display:flex;flex-direction:column;gap:4px;align-items:center"><span style="font-weight:600;font-size:13px;color:hsl(220 9% 68%)">No public personas yet</span><span style="font-size:10px;color:hsl(220 9% 50%);line-height:1.5;max-width:190px">Published personas would appear here.</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:280px">same calm empty pattern, tightened</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 04 SHARE SHEET ══════ -->
+<section style="padding:0 40px 64px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">04</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Share sheet</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">one component · five public surfaces · Copy link → Discord → Reddit → X · mobile adds More… → native share</span>
+  </div>
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop</div>
+  <div style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Placement · character page header (example surface)</span>
+      <div class="hifi" style="width:570px">
+        <div style="padding:8px 18px;border-bottom:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;align-items:center;gap:8px"><span class="mono" style="font-size:11px;color:hsl(220 9% 48%)">char.app/c/</span><span class="mono" style="font-size:11px;color:hsl(220 14% 90%);font-weight:600">aoi-rooftop-ghost</span></div>
+        <div style="padding:20px 22px;display:flex;gap:16px;align-items:flex-start">
+          <span style="width:76px;height:96px;border-radius:14px;background:url('assets/seoyeon.png') center top/cover;flex:none;border:1px solid hsl(222 18% 20%);box-shadow:0 10px 26px rgba(0,0,0,.4)"></span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+            <div style="font-weight:700;font-size:19px;color:hsl(220 14% 96%)">Aoi, the rooftop ghost</div>
+            <div style="display:flex;align-items:center;gap:7px"><span style="width:18px;height:18px;border-radius:50%;background:url('assets/kim.png') center 12%/cover"></span><span style="font-size:12px;color:hsl(217 91% 72%)">Yuki Nakamura</span><span class="mono" style="font-size:11px;color:hsl(220 9% 50%)">@yukidraws</span></div>
+            <div style="display:flex;align-items:center;gap:9px;margin-top:2px">
+              <span style="border-radius:9px;padding:9px 20px;font-size:13px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Chat</span>
+              <span style="display:inline-flex;align-items:center;gap:6px;border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 14px;font-size:12.5px;font-weight:500;color:hsl(220 14% 88%);background:hsl(222 22% 11%);box-shadow:0 0 0 3px hsl(217 91% 60% / .25)"><span style="font-size:12px;color:hsl(220 9% 60%)">↗</span>Share</span>
+              <span style="font-size:10.5px;color:hsl(220 9% 55%)">♥ 512</span>
+              <span style="color:hsl(220 9% 55%);font-size:15px;letter-spacing:1px;padding:3px 7px;border:1px solid hsl(222 18% 18%);border-radius:8px">⋯</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:570px">same button, same spot in the action row on all five public surfaces: <b>character page · published-chat header · image lightbox · profile header · persona page</b> · always visible — explicit content is protected by the blurred OG-card variant, never by hiding Share</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Desktop · popover · open</span>
+      <div style="width:320px;display:flex;flex-direction:column">
+        <span style="display:inline-flex;align-items:center;gap:6px;border-radius:9px;padding:9px 15px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);align-self:flex-start;font-family:ui-sans-serif,system-ui,sans-serif"><span style="font-size:12px">↗</span>Share</span>
+        <div style="margin-top:8px;width:290px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.55);overflow:hidden;font-family:ui-sans-serif,system-ui,sans-serif;color:hsl(220 14% 92%)">
+          <div style="padding:12px 14px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px">
+            <span style="width:28px;height:28px;border-radius:7px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:13px;flex:none">⧉</span>
+            <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:hsl(220 14% 94%)">Copy link</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">char.app/c/aoi-rooftop-ghost</span></span>
+          </div>
+          <div style="padding:11px 14px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:9px">
+            <span style="width:28px;height:28px;border-radius:7px;background:hsl(227 58% 65% / .15);border:1px solid hsl(227 58% 65% / .35);display:flex;align-items:center;justify-content:center;color:hsl(227 58% 72%);font-size:12px;font-weight:700;flex:none">D</span>
+            <span style="flex:1;display:flex;flex-direction:column;gap:1px"><span style="font-size:13px;color:hsl(220 14% 88%)">Share to Discord</span><span style="font-size:9.5px;color:hsl(220 9% 50%)">copies link · opens Discord</span></span>
+            <span style="font-size:11px;color:hsl(220 9% 42%)">⧉</span>
+          </div>
+          <div style="padding:11px 14px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:9px">
+            <span style="width:28px;height:28px;border-radius:7px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px;font-weight:700;flex:none">R</span>
+            <span style="font-size:13px;color:hsl(220 14% 88%)">Share to Reddit</span>
+            <span style="margin-left:auto;font-size:11px;color:hsl(220 9% 42%)">↗</span>
+          </div>
+          <div style="padding:11px 14px;display:flex;align-items:center;gap:9px">
+            <span style="width:28px;height:28px;border-radius:7px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px;font-weight:700;flex:none">X</span>
+            <span style="font-size:13px;color:hsl(220 14% 88%)">Share to X</span>
+            <span style="margin-left:auto;font-size:11px;color:hsl(220 9% 42%)">↗</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:320px">anchored to the button · dismiss on outside click / Esc · Reddit and X open their web intent prefilled · Discord copies the link and opens Discord · no More… on desktop</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">State · link copied</span>
+      <div style="width:320px;display:flex;flex-direction:column">
+        <span style="display:inline-flex;align-items:center;gap:6px;border-radius:9px;padding:9px 15px;font-size:12.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);align-self:flex-start;font-family:ui-sans-serif,system-ui,sans-serif"><span style="font-size:12px">↗</span>Share</span>
+        <div style="margin-top:8px;width:290px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.55);overflow:hidden;font-family:ui-sans-serif,system-ui,sans-serif;color:hsl(220 14% 92%)">
+          <div style="padding:12px 14px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px;background:hsl(145 55% 45% / .08)">
+            <span style="width:28px;height:28px;border-radius:7px;background:hsl(145 55% 45% / .2);display:flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:13px;flex:none">✓</span>
+            <span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600;color:hsl(145 55% 62%)">Link copied</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%)">char.app/c/aoi-rooftop-ghost</span></span>
+          </div>
+          <div style="padding:11px 14px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:9px">
+            <span style="width:28px;height:28px;border-radius:7px;background:hsl(227 58% 65% / .15);border:1px solid hsl(227 58% 65% / .35);display:flex;align-items:center;justify-content:center;color:hsl(227 58% 72%);font-size:12px;font-weight:700;flex:none">D</span>
+            <span style="flex:1;display:flex;flex-direction:column;gap:1px"><span style="font-size:13px;color:hsl(220 14% 88%)">Share to Discord</span><span style="font-size:9.5px;color:hsl(220 9% 50%)">copies link · opens Discord</span></span>
+            <span style="font-size:11px;color:hsl(220 9% 42%)">⧉</span>
+          </div>
+          <div style="padding:11px 14px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:9px">
+            <span style="width:28px;height:28px;border-radius:7px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px;font-weight:700;flex:none">R</span>
+            <span style="font-size:13px;color:hsl(220 14% 88%)">Share to Reddit</span>
+            <span style="margin-left:auto;font-size:11px;color:hsl(220 9% 42%)">↗</span>
+          </div>
+          <div style="padding:11px 14px;display:flex;align-items:center;gap:9px">
+            <span style="width:28px;height:28px;border-radius:7px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px;font-weight:700;flex:none">X</span>
+            <span style="font-size:13px;color:hsl(220 14% 88%)">Share to X</span>
+            <span style="margin-left:auto;font-size:11px;color:hsl(220 9% 42%)">↗</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:320px">row swaps in place to ✓ Link copied (green tint) for ~2s, then reverts · popover stays open — copy shouldn't feel like the end of the interaction</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Bottom sheet · open</span>
+      <div class="hifi" style="width:280px;border-radius:16px;background:hsl(222 24% 5%);padding:14px 10px 0;display:flex;flex-direction:column;justify-content:flex-end;min-height:320px">
+        <span class="mono" style="font-size:9px;color:hsl(220 9% 35%);letter-spacing:.06em;text-transform:uppercase;align-self:center;margin-bottom:10px">page dimmed behind</span>
+        <div style="background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none;border-radius:18px 18px 0 0;overflow:hidden">
+          <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 4px"></div>
+          <div style="padding:6px 16px 10px;border-bottom:1px solid hsl(222 18% 15%);display:flex;flex-direction:column;gap:3px">
+            <span style="font-weight:700;font-size:14px;color:hsl(220 14% 95%)">Share</span>
+            <span class="mono" style="font-size:10px;color:hsl(220 9% 50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">char.app/c/aoi-rooftop-ghost</span>
+          </div>
+          <div style="padding:11px 16px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:10px;min-height:44px;box-sizing:border-box">
+            <span style="width:28px;height:28px;border-radius:7px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:13px;flex:none">⧉</span>
+            <span style="font-size:13px;font-weight:600;color:hsl(220 14% 92%)">Copy link</span>
+          </div>
+          <div style="padding:11px 16px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:10px;min-height:44px;box-sizing:border-box">
+            <span style="width:28px;height:28px;border-radius:7px;background:hsl(227 58% 65% / .15);border:1px solid hsl(227 58% 65% / .35);display:flex;align-items:center;justify-content:center;color:hsl(227 58% 72%);font-size:12px;font-weight:700;flex:none">D</span>
+            <span style="flex:1;display:flex;flex-direction:column;gap:1px"><span style="font-size:13px;color:hsl(220 14% 88%)">Share to Discord</span><span style="font-size:9.5px;color:hsl(220 9% 50%)">copies link · opens Discord</span></span>
+            <span style="font-size:11px;color:hsl(220 9% 42%)">⧉</span>
+          </div>
+          <div style="padding:11px 16px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:10px;min-height:44px;box-sizing:border-box">
+            <span style="width:28px;height:28px;border-radius:7px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px;font-weight:700;flex:none">R</span>
+            <span style="font-size:13px;color:hsl(220 14% 88%)">Share to Reddit</span>
+          </div>
+          <div style="padding:11px 16px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:10px;min-height:44px;box-sizing:border-box">
+            <span style="width:28px;height:28px;border-radius:7px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px;font-weight:700;flex:none">X</span>
+            <span style="font-size:13px;color:hsl(220 14% 88%)">Share to X</span>
+          </div>
+          <div style="padding:11px 16px;border-bottom:1px solid hsl(222 18% 13%);display:flex;align-items:center;gap:10px;min-height:44px;box-sizing:border-box">
+            <span style="width:28px;height:28px;border-radius:7px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:13px;flex:none">⋯</span>
+            <span style="flex:1;display:flex;flex-direction:column;gap:1px"><span style="font-size:13px;color:hsl(220 14% 88%)">More…</span><span style="font-size:9.5px;color:hsl(220 9% 50%)">native share sheet</span></span>
+            <span style="font-size:11px;color:hsl(220 9% 42%)">↗</span>
+          </div>
+          <div style="padding:12px 16px 18px"><span style="display:block;text-align:center;font-size:13px;color:hsl(220 9% 62%);border:1px solid hsl(222 18% 16%);border-radius:9px;padding:10px">Cancel</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:280px">rises from bottom · swipe down / Cancel / scrim tap to dismiss · <b>More…</b> hands off to the OS share sheet · Copy link swaps to ✓ Link copied in place, same as desktop</span>
+    </div>
+  </div>
+</section>
+</x-dc>
+</body>
+</html>

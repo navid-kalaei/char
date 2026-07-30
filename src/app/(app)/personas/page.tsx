@@ -81,7 +81,10 @@ export default async function PersonasPage() {
                         {published ? (
                           <Link
                             href={personaUrl(published.publicId, p.name)}
-                            className="rounded-full bg-violet-500/15 px-2 py-0.5 text-xs font-medium text-violet-300 hover:underline"
+                            // Blue, not violet: the pack reserves violet for remix
+                            // + the AI wand, and names "Published" badges as one of
+                            // primary blue's jobs (README §Color semantics).
+                            className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary hover:underline"
                           >
                             published · v{published.currentSeq}
                           </Link>

@@ -50,7 +50,14 @@ export function ConfirmDialog({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={() => !busy && onCancel()}
+      // stopPropagation: a portal leaves the DOM tree but NOT the React tree, so
+      // a backdrop click still bubbles to whatever rendered this. ChatActions
+      // mounts it inside a row that is wrapped in a <Link>, where dismissing the
+      // dialog would otherwise navigate into the chat.
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!busy) onCancel();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
     >
       <div

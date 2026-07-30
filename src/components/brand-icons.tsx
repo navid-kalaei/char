@@ -3,7 +3,30 @@
  * x/twitter icons are deprecated, so the official marks live here as inline
  * paths (simple-icons, CC0). All inherit color via `currentColor` and size via
  * className, matching the lucide sizing convention (h-4 w-4 etc.).
+ *
+ * Char's own mark lives here too — see BrandMark below.
  */
+import { cn } from "@/lib/utils";
+
+/**
+ * The blue "C" tile — Char's mark in every shell: the sidebar and its rail, the
+ * mobile header, the logged-out PublicHeader, and the footer. ONE definition,
+ * and it sits in this server-safe module rather than in `app-nav.tsx` so the
+ * logged-out chrome doesn't drag the whole client-side nav into its bundle.
+ */
+export function BrandMark({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "grid shrink-0 place-items-center rounded-sm bg-primary font-bold text-primary-foreground",
+        className
+      )}
+    >
+      C
+    </span>
+  );
+}
 
 function BrandSvg({
   className,

@@ -224,7 +224,16 @@ function ActionSheet({
   };
   return createPortal(
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden />
+      {/* stopPropagation: a portal escapes the DOM tree but not the React tree,
+          so a backdrop click still bubbles to the message row that rendered it. */}
+      <div
+        className="absolute inset-0 bg-black/60"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+        aria-hidden
+      />
       <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border-t bg-card p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl">
         <div className="mx-auto mb-1 mt-1 h-1 w-9 rounded-full bg-muted" aria-hidden />
         {actions.onRegenerate ? (

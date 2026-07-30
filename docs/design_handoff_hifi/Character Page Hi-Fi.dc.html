@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+  body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+  a{color:#3a3a3a}a:hover{color:#111}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .hifi{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;color:hsl(220 14% 92%);background:hsl(222 24% 7%);border-radius:14px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35);border:1px solid rgba(0,0,0,.4)}
+  .badge{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:#2c2c2c;padding:4px 7px;border-radius:4px;align-self:flex-start}
+  .badge.alt{background:#5a5a5a}
+  .note{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#8f8e8b;line-height:1.5}
+  .note b{color:#4a4a48;font-weight:600}
+  .anno{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#8f8e8b;line-height:1.5;border-left:2px solid #d6d6d3;padding-left:11px}
+  .anno b{color:#5a5854;font-weight:600}
+  .tag{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:hsl(217 91% 74%);border:1px solid hsl(222 18% 22%);border-radius:999px;padding:4px 11px;background:hsl(222 22% 10%)}
+  .rmx{display:inline-flex;align-items:center;gap:6px;border:1px solid hsl(265 60% 60% / .4);border-radius:999px;background:hsl(265 60% 60% / .12);color:hsl(265 75% 80%)}
+  .sechd{font-weight:600;font-size:15px;color:hsl(220 14% 94%)}
+  .sort{display:flex;gap:3px;background:hsl(222 20% 11%);border:1px solid hsl(222 18% 16%);border-radius:8px;padding:3px}
+  .sort span{font-size:11px;color:hsl(220 9% 55%);padding:3px 10px}
+  .sort span.on{font-weight:500;color:hsl(220 14% 90%);background:hsl(222 18% 17%);border-radius:6px}
+  .heart{display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:3px 9px;font-size:11px;color:hsl(220 14% 84%);background:hsl(222 24% 7% / .85)}
+</style></helmet>
+
+<div style="padding:34px 40px 26px;max-width:1820px">
+  <div style="margin-bottom:6px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">
+    <span style="font-weight:700;font-size:26px;color:#1c1c1c">Character Page — Hi-Fi</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">HI-FI · app dark tokens</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">Epic A · C2 · H</span>
+  </div>
+  <div class="mono" style="font-size:12.5px;color:#7f7e7b;max-width:1000px;line-height:1.5">Hi-fi render of <b>Character Page Wireframes</b> in the shipped dark theme. Example character <b>Seraphine, the fallen star-priestess</b> (itself a remix → shows the remix badge + Lineage). 10-second rule: identity + <b>Start chat</b> (the one primary blue) above the fold. Remix identity = violet ↗ chip everywhere. Frame ids match the wireframe doc's sections 01–07.</div>
+</div>
+
+<!-- ══════ 01 FULL PAGE DESKTOP ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">01</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Full page · desktop · populated</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">hero → about → gallery → public chats → highlights → versions → lineage → comments</span>
+  </div>
+
+  <div style="display:flex;gap:26px;align-items:flex-start;flex-wrap:wrap;margin-top:22px">
+  <div class="hifi" style="width:900px">
+
+    <div style="padding:26px;display:flex;gap:24px;border-bottom:1px solid hsl(222 18% 14%)">
+      <div style="width:250px;flex:none">
+        <div style="width:250px;height:322px;border-radius:14px;background:url('assets/azalea.png') center top/cover;border:1px solid hsl(222 18% 20%);box-shadow:0 16px 40px rgba(0,0,0,.45)"></div>
+      </div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;align-items:flex-start;gap:10px">
+          <div style="flex:1;display:flex;flex-direction:column;gap:9px">
+            <span class="rmx" style="align-self:flex-start;padding:4px 12px 4px 9px"><span style="font-size:12px">↗</span><span class="mono" style="font-size:10.5px">remix of <b style="text-decoration:underline;text-underline-offset:2px">Astrid, the oracle</b> by <b style="text-decoration:underline;text-underline-offset:2px">@yukidraws</b></span></span>
+            <span style="font-weight:700;font-size:27px;color:hsl(220 14% 96%);line-height:1.1;letter-spacing:-.01em">Seraphine, the fallen star-priestess</span>
+            <span style="font-size:14px;color:hsl(220 9% 64%);line-height:1.5;max-width:520px">She traded her wings for a mortal season — and she's decided you're the reason to stay.</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:7px;flex:none">
+            <span style="width:38px;height:38px;border:1px solid hsl(222 18% 22%);border-radius:10px;display:flex;align-items:center;justify-content:center;color:hsl(45 90% 62%);font-size:16px;background:hsl(222 22% 10%)">☆</span>
+            <span style="height:38px;display:inline-flex;align-items:center;padding:0 14px;border:1px solid hsl(222 18% 22%);border-radius:10px;font-size:12.5px;font-weight:500;color:hsl(220 14% 88%);background:hsl(222 22% 11%)">Share</span>
+            <span style="width:38px;height:38px;border:1px solid hsl(222 18% 22%);border-radius:10px;display:flex;align-items:center;justify-content:center;color:hsl(220 9% 60%);font-size:16px;letter-spacing:1px;background:hsl(222 22% 10%)">⋯</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <span style="display:inline-flex;align-items:center;gap:8px;border:1px solid hsl(222 18% 18%);border-radius:9px;padding:5px 12px 5px 6px;background:hsl(222 22% 10%)"><span style="width:28px;height:28px;border-radius:50%;background:url('assets/michika.png') center 8%/cover;flex:none"></span><span style="display:flex;flex-direction:column;gap:1px"><span style="font-size:8.5px;color:hsl(220 9% 48%);text-transform:uppercase;letter-spacing:.05em;font-weight:600">created by</span><span style="display:flex;align-items:baseline;gap:5px"><span style="font-weight:600;font-size:12.5px;color:hsl(217 91% 72%)">Mika</span><span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">@mikadraws</span></span></span></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+          <span class="tag">＃fantasy</span><span class="tag">＃priestess</span><span class="tag">＃slow-burn</span><span class="tag">＃angst</span>
+        </div>
+        <div style="display:flex;gap:22px;padding:12px 0;border-top:1px solid hsl(222 18% 13%);border-bottom:1px solid hsl(222 18% 13%)">
+          <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:18px;color:hsl(220 14% 95%)">8.4k</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%);text-transform:uppercase;letter-spacing:.04em">chats</span></span>
+          <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:18px;color:hsl(220 14% 95%)">1.2k</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%);text-transform:uppercase;letter-spacing:.04em">♥ reactions</span></span>
+          <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:700;font-size:18px;color:hsl(220 14% 95%)">14</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%);text-transform:uppercase;letter-spacing:.04em">⑂ forks</span></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:11px;margin-top:2px">
+          <span style="flex:1;border-radius:12px;padding:14px;font-size:15.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center;box-shadow:0 10px 30px hsl(217 91% 60% / .3)">Start chat →</span>
+          <span style="border:1px solid hsl(265 60% 60% / .45);border-radius:12px;padding:14px 20px;font-size:14px;font-weight:500;color:hsl(265 75% 80%);background:hsl(265 60% 60% / .08)">↗ Remix</span>
+        </div>
+        <span class="mono" style="font-size:10px;color:hsl(220 9% 45%);line-height:1.4">Start chat → newest version (v3) · re-pins to a sticky bar on scroll · Remix stays secondary (violet outline)</span>
+      </div>
+    </div>
+
+    <div style="padding:20px 26px;border-bottom:1px solid hsl(222 18% 14%)">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:12px"><span class="sechd">About</span><span class="mono" style="font-size:10px;color:hsl(220 9% 45%)">curated view — not the raw prompt card</span></div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;gap:22px;flex-wrap:wrap">
+          <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:6px"><span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Who she is</span><span style="font-size:12.5px;color:hsl(220 14% 82%);line-height:1.6">Once the voice of a dying constellation. Serene on the surface, starving for warmth underneath; speaks in near-liturgy until you make her laugh.</span></div>
+          <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:6px"><span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Scenario</span><span style="font-size:12.5px;color:hsl(220 14% 82%);line-height:1.6">She fell into your orchard on the last night of summer, wings first. She has one mortal season — and a list of things she's never done.</span></div>
+        </div>
+        <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;padding:12px 14px;background:hsl(222 22% 9%);display:flex;flex-direction:column;gap:6px">
+          <span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Opening line · preview</span>
+          <span style="font-size:12.5px;line-height:1.65"><span style="font-style:italic;color:hsl(220 14% 84%)">The starlight hasn't quite left her skin when she looks up from the fallen apples.</span> <span style="color:hsl(34 92% 62%)">"You weren't supposed to see me land."</span></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px"><span style="font-size:11.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:8px;padding:7px 14px;background:hsl(222 22% 11%)">Expand full description ⌄</span><span class="mono" style="font-size:10px;color:hsl(220 9% 45%);line-height:1.4">expand reveals personality &amp; example dialogue in a scroll region</span></div>
+      </div>
+    </div>
+
+    <div style="padding:20px 26px;border-bottom:1px solid hsl(222 18% 14%)">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:12px"><span class="sechd">Gallery</span><span class="mono" style="font-size:12px;color:hsl(220 9% 50%)">23</span><span style="margin-left:auto;font-size:11px;color:hsl(217 91% 72%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:4px 11px;background:hsl(222 22% 11%)">＋ Publish an image</span></div>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:9px">
+        <div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/azalea.png') center top/cover;position:relative;overflow:hidden"><span class="heart" style="position:absolute;bottom:6px;left:6px">♥ <span class="mono" style="font-size:9.5px">88</span></span></div>
+        <div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/azalea.png') center 35%/cover;position:relative;overflow:hidden"><span class="heart" style="position:absolute;bottom:6px;left:6px">♥ <span class="mono" style="font-size:9.5px">51</span></span></div>
+        <div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/azalea.png') center 65%/cover;position:relative;overflow:hidden"><span class="heart" style="position:absolute;bottom:6px;left:6px">♥ <span class="mono" style="font-size:9.5px">34</span></span></div>
+        <div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/azalea.png') left top/cover;position:relative;overflow:hidden"><span class="heart" style="position:absolute;bottom:6px;left:6px">♥ <span class="mono" style="font-size:9.5px">27</span></span></div>
+        <div style="aspect-ratio:3/4;border-radius:10px;border:1.5px dashed hsl(222 18% 24%);background:hsl(222 22% 9%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:hsl(220 9% 55%)"><span style="font-size:20px;color:hsl(265 65% 72%)">✦</span><span class="mono" style="font-size:9.5px;text-align:center;line-height:1.3">generate<br>&amp; publish</span></div>
+      </div>
+      <span class="mono" style="font-size:10px;color:hsl(220 9% 45%);display:block;margin-top:9px">tap any image → lightbox (§04) · Publish + the ✦ tile only appear for eligible users · creator can hide images (§04)</span>
+    </div>
+
+    <div style="padding:20px 26px;border-bottom:1px solid hsl(222 18% 14%)">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:12px">
+        <span class="sechd">Public chats</span><span class="mono" style="font-size:12px;color:hsl(220 9% 50%)">37</span>
+        <span class="sort" style="margin-left:auto"><span class="on">Top</span><span>Most viewed</span><span>New</span></span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div style="display:flex;align-items:center;gap:13px;border:1px solid hsl(222 18% 16%);border-radius:11px;padding:11px 14px;background:hsl(222 22% 9%)">
+          <span style="width:40px;height:50px;border-radius:9px;background:url('assets/azalea.png') center top/cover;flex:none"></span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 93%)">The night she almost left</span><span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">@rin_writes · 42 messages</span></div>
+          <div style="display:flex;align-items:center;gap:14px;color:hsl(220 9% 55%);flex:none"><span style="font-size:11px">♥ 512</span><span style="font-size:11px">◔ 4.1k</span><span style="font-size:12px;color:hsl(220 9% 42%)">›</span></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:13px;border:1px solid hsl(222 18% 16%);border-radius:11px;padding:11px 14px;background:hsl(222 22% 9%)">
+          <span style="width:40px;height:50px;border-radius:9px;background:url('assets/azalea.png') center 40%/cover;flex:none"></span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 93%)">tea on the temple steps</span><span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">Anonymous · 18 messages</span></div>
+          <div style="display:flex;align-items:center;gap:14px;color:hsl(220 9% 55%);flex:none"><span style="font-size:11px">♥ 210</span><span style="font-size:11px">◔ 2.7k</span><span style="font-size:12px;color:hsl(220 9% 42%)">›</span></div>
+        </div>
+      </div>
+      <div style="margin-top:10px;text-align:center"><span style="font-size:11.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 18%);border-radius:8px;padding:7px 16px;background:hsl(222 22% 11%)">See all 37 →</span></div>
+    </div>
+
+    <div style="padding:20px 26px;border-bottom:1px solid hsl(222 18% 14%)">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:12px">
+        <span class="sechd">Message highlights</span>
+        <span class="mono" style="font-size:10px;color:hsl(220 9% 45%)">most-reacted moments across public chats</span>
+        <span class="sort" style="margin-left:auto"><span class="on">Most reacted</span><span>Most viewed</span></span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">
+        <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;padding:13px 15px;display:flex;flex-direction:column;gap:10px;background:hsl(222 22% 9%)">
+          <span style="font-size:26px;color:hsl(217 91% 60% / .4);line-height:.4;height:12px">“</span>
+          <div style="font-size:12.5px;line-height:1.65"><span style="color:hsl(34 92% 62%)">"I have watched ten thousand dawns from above,"</span> <span style="font-style:italic;color:hsl(220 14% 84%)">she says, not looking away from you,</span> <span style="color:hsl(34 92% 62%)">"and not one of them made me want to stay."</span></div>
+          <div style="display:flex;align-items:center;gap:8px"><span class="mono" style="font-size:10px;color:hsl(220 9% 50%)">from</span><span class="mono" style="font-size:10.5px;color:hsl(217 91% 72%)">The night she almost left</span></div>
+          <div style="display:flex;align-items:center;gap:9px;border-top:1px solid hsl(222 18% 13%);padding-top:9px">
+            <span class="heart">♥ <span class="mono" style="font-size:10px">312</span></span>
+            <span style="margin-left:auto;font-size:10.5px;color:hsl(217 91% 72%)">Read in context ›</span>
+            <span style="font-size:10.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:4px 10px;background:hsl(222 22% 11%)">⑂ Branch from here</span>
+          </div>
+        </div>
+        <div style="border:1px solid hsl(222 18% 16%);border-radius:11px;padding:13px 15px;display:flex;flex-direction:column;gap:10px;background:hsl(222 22% 9%)">
+          <span style="font-size:26px;color:hsl(217 91% 60% / .4);line-height:.4;height:12px">“</span>
+          <div style="font-size:12.5px;line-height:1.65"><span style="font-style:italic;color:hsl(220 14% 84%)">She burns her tongue on the tea and laughs — actually laughs — for the first time all season.</span></div>
+          <div style="display:flex;align-items:center;gap:8px"><span class="mono" style="font-size:10px;color:hsl(220 9% 50%)">from</span><span class="mono" style="font-size:10.5px;color:hsl(217 91% 72%)">tea on the temple steps</span></div>
+          <div style="display:flex;align-items:center;gap:9px;border-top:1px solid hsl(222 18% 13%);padding-top:9px">
+            <span class="heart">♥ <span class="mono" style="font-size:10px">204</span></span>
+            <span style="margin-left:auto;font-size:10.5px;color:hsl(217 91% 72%)">Read in context ›</span>
+            <span style="font-size:10.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:4px 10px;background:hsl(222 22% 11%)">⑂ Branch from here</span>
+          </div>
+        </div>
+      </div>
+      <span class="mono" style="font-size:10px;color:hsl(220 9% 45%);display:block;margin-top:9px">highlights are playable — "Branch from here" drops into the fork flow pinned to that message's character version</span>
+    </div>
+
+    <div style="padding:20px 26px;border-bottom:1px solid hsl(222 18% 14%)">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:14px"><span class="sechd">Version history</span><span class="mono" style="font-size:10px;color:hsl(220 9% 45%)">every version is chattable · hero CTA always starts the latest</span></div>
+      <div style="display:flex;flex-direction:column">
+        <div style="display:flex;gap:14px">
+          <div style="display:flex;flex-direction:column;align-items:center;flex:none;width:16px"><span style="width:13px;height:13px;border-radius:50%;background:hsl(217 91% 60%);box-shadow:0 0 0 3px hsl(217 91% 60% / .2);flex:none"></span><span style="flex:1;width:2px;background:hsl(222 18% 17%)"></span></div>
+          <div style="flex:1;padding-bottom:18px;display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;align-items:center;gap:8px"><span style="font-weight:700;font-size:13.5px;color:hsl(220 14% 93%)">v3</span><span style="font-size:8.5px;font-weight:600;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .15);border:1px solid hsl(217 91% 60% / .35);border-radius:4px;padding:2px 7px;letter-spacing:.04em;text-transform:uppercase">Current</span><span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">· Mika · 3 days ago</span></div>
+            <span style="font-size:11.5px;color:hsl(220 9% 60%)">Rewrote the third act of her scenario; softened the liturgy voice.</span>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:3px"><span style="font-size:10.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:5px 11px;background:hsl(222 22% 11%)">View card</span><span style="font-size:10.5px;color:hsl(220 9% 45%);border:1px dashed hsl(222 18% 22%);border-radius:7px;padding:5px 11px">Chatting this version — it's the latest</span></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:14px">
+          <div style="display:flex;flex-direction:column;align-items:center;flex:none;width:16px"><span style="width:11px;height:11px;border-radius:50%;background:hsl(222 24% 7%);border:2px solid hsl(222 18% 26%);flex:none;margin-top:2px"></span><span style="flex:1;width:2px;background:hsl(222 18% 17%)"></span></div>
+          <div style="flex:1;padding-bottom:18px;display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;align-items:center;gap:8px"><span style="font-weight:700;font-size:13.5px;color:hsl(220 9% 62%)">v2</span><span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">· Mika · 3 weeks ago</span></div>
+            <span style="font-size:11.5px;color:hsl(220 9% 52%)">Added the orchard opening and two alternate greetings.</span>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:3px"><span style="font-size:10.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:5px 11px;background:hsl(222 22% 11%)">View card</span><span style="font-size:10.5px;color:hsl(217 91% 72%);border:1px solid hsl(217 91% 60% / .35);border-radius:7px;padding:5px 11px;background:hsl(217 91% 60% / .08)">Chat with this version →</span></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:14px">
+          <div style="display:flex;flex-direction:column;align-items:center;flex:none;width:16px"><span style="width:11px;height:11px;border-radius:50%;background:hsl(222 24% 7%);border:2px solid hsl(222 18% 26%);flex:none;margin-top:2px"></span></div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;align-items:center;gap:8px"><span style="font-weight:700;font-size:13.5px;color:hsl(220 9% 62%)">v1</span><span class="mono" style="font-size:8.5px;color:hsl(265 75% 78%);border:1px solid hsl(265 60% 60% / .4);background:hsl(265 60% 60% / .1);border-radius:4px;padding:2px 6px;text-transform:uppercase">Remixed from Astrid v3</span><span class="mono" style="font-size:10.5px;color:hsl(220 9% 50%)">· 2 months ago</span></div>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:3px"><span style="font-size:10.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:5px 11px;background:hsl(222 22% 11%)">View card</span><span style="font-size:10.5px;color:hsl(217 91% 72%);border:1px solid hsl(217 91% 60% / .35);border-radius:7px;padding:5px 11px;background:hsl(217 91% 60% / .08)">Chat with this version →</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="padding:20px 26px;border-bottom:1px solid hsl(222 18% 14%)">
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:12px"><span class="sechd">Lineage &amp; remixes</span><span class="mono" style="font-size:10px;color:hsl(220 9% 45%)">the cross-user tree — distinct from version history above</span></div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid hsl(222 18% 16%);border-radius:10px;padding:11px 13px;background:hsl(222 22% 9%);margin-bottom:14px">
+        <span style="display:inline-flex;align-items:center;gap:7px;border:1px solid hsl(222 18% 20%);border-radius:9px;padding:5px 10px 5px 6px;background:hsl(222 22% 11%)"><span style="width:22px;height:28px;border-radius:5px;background:url('assets/freya.png') center 30%/cover;flex:none"></span><span style="display:flex;flex-direction:column;gap:1px"><span style="font-size:8.5px;color:hsl(220 9% 48%);text-transform:uppercase;font-weight:600">origin</span><span style="font-weight:600;font-size:11.5px;color:hsl(217 91% 72%)">The Oracle of Vael</span></span></span>
+        <span style="color:hsl(220 9% 42%);font-size:13px">→</span>
+        <span class="mono" style="font-size:10px;color:hsl(220 9% 50%);border:1px dashed hsl(222 18% 24%);border-radius:999px;padding:4px 10px">via 2 remixes</span>
+        <span style="color:hsl(220 9% 42%);font-size:13px">→</span>
+        <span style="display:inline-flex;align-items:center;gap:7px;border:1px solid hsl(222 18% 20%);border-radius:9px;padding:5px 10px 5px 6px;background:hsl(222 22% 11%)"><span style="width:22px;height:28px;border-radius:5px;background:url('assets/freya.png') center top/cover;flex:none"></span><span style="display:flex;flex-direction:column;gap:1px"><span style="font-size:8.5px;color:hsl(220 9% 48%);text-transform:uppercase;font-weight:600">parent</span><span style="font-weight:600;font-size:11.5px;color:hsl(217 91% 72%)">Astrid, the oracle · v3</span></span></span>
+        <span style="color:hsl(220 9% 42%);font-size:13px">→</span>
+        <span style="display:inline-flex;align-items:center;gap:7px;border:1px solid hsl(217 91% 60% / .5);border-radius:9px;padding:5px 10px 5px 6px;background:hsl(217 91% 60% / .1)"><span style="width:22px;height:28px;border-radius:5px;background:url('assets/azalea.png') center top/cover;flex:none"></span><span style="display:flex;flex-direction:column;gap:1px"><span style="font-size:8.5px;color:hsl(217 91% 70%);text-transform:uppercase;font-weight:600">this</span><span style="font-weight:700;font-size:11.5px;color:hsl(220 14% 94%)">Seraphine</span></span></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:10px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 88%)">Remixes of Seraphine</span><span class="mono" style="font-size:11px;color:hsl(220 9% 50%)">remixed 6×</span><span class="mono" style="margin-left:auto;font-size:10.5px;color:hsl(220 9% 58%);background:hsl(222 22% 10%);border:1px solid hsl(222 18% 16%);border-radius:6px;padding:4px 10px">family: 6 remixes · 9.7k chats across the family</span></div>
+      <div style="display:flex;gap:9px;overflow:hidden">
+        <div style="width:160px;flex:none;border:1px solid hsl(222 18% 16%);border-radius:11px;padding:9px;display:flex;flex-direction:column;gap:8px;background:hsl(222 22% 9%)">
+          <div style="height:96px;border-radius:8px;background:url('assets/seoyeon.png') center top/cover;position:relative;overflow:hidden"><span class="rmx" style="position:absolute;top:5px;left:5px;padding:2px 7px;font-size:9px;gap:3px"><span style="font-size:9px">↗</span><span class="mono" style="font-size:8.5px">remix</span></span></div>
+          <div style="display:flex;flex-direction:column;gap:3px"><span style="font-weight:600;font-size:11.5px;color:hsl(220 14% 92%)">Seraphine, unchained</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">@kaeru · 2.1k chats</span></div>
+        </div>
+        <div style="width:160px;flex:none;border:1px solid hsl(222 18% 16%);border-radius:11px;padding:9px;display:flex;flex-direction:column;gap:8px;background:hsl(222 22% 9%)">
+          <div style="height:96px;border-radius:8px;background:url('assets/olivia.png') center top/cover;position:relative;overflow:hidden"><span class="rmx" style="position:absolute;top:5px;left:5px;padding:2px 7px;font-size:9px;gap:3px"><span style="font-size:9px">↗</span><span class="mono" style="font-size:8.5px">remix</span></span></div>
+          <div style="display:flex;flex-direction:column;gap:3px"><span style="font-weight:600;font-size:11.5px;color:hsl(220 14% 92%)">star-priestess (SFW)</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">@lio · 780 chats</span></div>
+        </div>
+        <div style="width:160px;flex:none;border:1px solid hsl(222 18% 16%);border-radius:11px;padding:9px;display:flex;flex-direction:column;gap:8px;background:hsl(222 22% 9%)">
+          <div style="height:96px;border-radius:8px;background:url('assets/rosalia.png') center top/cover;position:relative;overflow:hidden"><span class="rmx" style="position:absolute;top:5px;left:5px;padding:2px 7px;font-size:9px;gap:3px"><span style="font-size:9px">↗</span><span class="mono" style="font-size:8.5px">remix</span></span></div>
+          <div style="display:flex;flex-direction:column;gap:3px"><span style="font-weight:600;font-size:11.5px;color:hsl(220 14% 92%)">Seraphine, reborn</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">@nova · 410 chats</span></div>
+        </div>
+        <div style="width:96px;flex:none;border:1px dashed hsl(222 18% 22%);border-radius:11px;display:flex;align-items:center;justify-content:center;background:hsl(222 22% 9%)"><span class="mono" style="font-size:10.5px;color:hsl(220 9% 55%);text-align:center;line-height:1.4">See all<br>6 →</span></div>
+      </div>
+      <span class="mono" style="font-size:10px;color:hsl(220 9% 45%);display:block;margin-top:9px">same shelf pattern as chat Continuations · a popular remix keeps advertising its origin, funneling traffic up the chain</span>
+    </div>
+
+    <div style="padding:20px 26px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><span class="sechd">Comments</span><span class="mono" style="font-size:12px;color:hsl(220 9% 50%)">48</span><span class="sort" style="margin-left:auto"><span class="on">Top</span><span>New</span></span></div>
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><span style="width:32px;height:32px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span><div style="flex:1;border:1px solid hsl(222 18% 18%);border-radius:10px;padding:9px 12px;background:hsl(222 22% 10%);display:flex;align-items:center;justify-content:space-between"><span style="font-size:12px;color:hsl(220 9% 45%)">Add a comment…</span><span style="border-radius:7px;padding:5px 13px;font-size:11px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Post</span></div></div>
+      <div style="padding:11px 0;border-top:1px solid hsl(222 18% 13%);display:flex;gap:10px"><span style="width:30px;height:30px;border-radius:50%;background:url('assets/rosalia.png') center 8%/cover;flex:none"></span><div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:7px"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 92%)">Rin</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%)">@rin_writes · 2h</span><span style="margin-left:auto;color:hsl(220 9% 45%);font-size:14px">⋯</span></div><span style="font-size:12px;color:hsl(220 14% 82%);line-height:1.55">the "one mortal season" premise is such a quiet time bomb. best remix of Astrid by far.</span><span class="mono" style="font-size:10px;color:hsl(220 9% 55%)">Reply</span></div></div>
+      <span class="mono" style="font-size:10px;color:hsl(220 9% 45%);display:block;margin-top:6px">↳ shared comments component — same one on published chats &amp; the image lightbox</span>
+    </div>
+
+  </div>
+
+  <div style="width:250px;flex:none;display:flex;flex-direction:column;gap:14px;padding-top:6px">
+    <div class="anno"><b>Reading order</b> is tuned for the 10-second goal: identity + <b>Start chat</b> visible without scrolling, then the most persuasive proof (images, real chats, quotable moments) before the archival material and discussion.</div>
+    <div class="anno"><b>Start chat</b> is the page's only primary blue; it re-pins as a sticky bottom bar on scroll.</div>
+    <div class="anno"><b>Remix</b> is violet everywhere — badge, button, "remixed from" markers — one hue owns the remix concept.</div>
+    <div class="anno"><b>Everything public</b> carries a ⋯ → Report; the whole page is reachable logged-out (§03).</div>
+  </div>
+  </div>
+</section>
+
+<!-- ══════ 02 FULL PAGE MOBILE ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">02</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Full page · mobile · populated</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">one column, same order · portrait leads · Start chat pinned as a sticky bottom bar</span>
+  </div>
+  <div style="display:flex;gap:26px;align-items:flex-start;flex-wrap:wrap;margin-top:22px">
+    <div class="hifi" style="width:300px;border-radius:26px;position:relative">
+      <div style="position:relative;height:310px">
+        <div style="position:absolute;inset:0;background:url('assets/azalea.png') center top/cover"></div>
+        <div style="position:absolute;inset:0;background:linear-gradient(hsl(222 24% 7% / .55),transparent 25%,transparent 55%,hsl(222 24% 7%) 96%)"></div>
+        <div style="position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between"><span style="width:30px;height:30px;border-radius:9px;background:hsl(222 24% 7% / .7);border:1px solid hsl(222 18% 26% / .7);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 90%)">‹</span><span style="display:flex;gap:6px"><span style="width:30px;height:30px;border-radius:9px;background:hsl(222 24% 7% / .7);border:1px solid hsl(222 18% 26% / .7);display:flex;align-items:center;justify-content:center;color:hsl(45 90% 62%)">☆</span><span style="width:30px;height:30px;border-radius:9px;background:hsl(222 24% 7% / .7);border:1px solid hsl(222 18% 26% / .7);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 90%);letter-spacing:1px">⋯</span></span></div>
+        <span class="rmx" style="position:absolute;bottom:10px;left:10px;padding:3px 10px 3px 8px"><span style="font-size:11px">↗</span><span class="mono" style="font-size:9.5px">remix of Astrid</span></span>
+      </div>
+      <div style="padding:13px 15px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid hsl(222 18% 14%)">
+        <span style="font-weight:700;font-size:18px;color:hsl(220 14% 96%);line-height:1.15">Seraphine, the fallen star-priestess</span>
+        <span style="font-size:12px;color:hsl(220 9% 62%);line-height:1.45">She traded her wings for a mortal season — and decided you're the reason to stay.</span>
+        <span style="display:inline-flex;align-self:flex-start;align-items:center;gap:6px;border:1px solid hsl(222 18% 18%);border-radius:8px;padding:4px 9px 4px 5px;background:hsl(222 22% 10%)"><span style="width:20px;height:20px;border-radius:50%;background:url('assets/michika.png') center 8%/cover;flex:none"></span><span style="font-weight:600;font-size:11px;color:hsl(217 91% 72%)">Mika</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">@mikadraws</span></span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="tag" style="font-size:10px;padding:3px 9px">＃fantasy</span><span class="tag" style="font-size:10px;padding:3px 9px">＃priestess</span><span class="tag" style="font-size:10px;padding:3px 9px">＃slow-burn</span></div>
+        <div style="display:flex;gap:16px;padding-top:6px;border-top:1px solid hsl(222 18% 13%)"><span style="font-size:11px;color:hsl(220 9% 58%)"><b style="color:hsl(220 14% 94%);font-size:13px">8.4k</b> chats</span><span style="font-size:11px;color:hsl(220 9% 58%)"><b style="color:hsl(220 14% 94%);font-size:13px">1.2k</b> ♥</span><span style="font-size:11px;color:hsl(220 9% 58%)"><b style="color:hsl(220 14% 94%);font-size:13px">14</b> ⑂</span></div>
+      </div>
+      <div style="padding:13px 15px;border-bottom:1px solid hsl(222 18% 14%);display:flex;flex-direction:column;gap:8px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 92%)">About</span><span style="font-size:11.5px;color:hsl(220 14% 80%);line-height:1.55">Once the voice of a dying constellation. Serene on the surface, starving for warmth underneath…</span><span style="font-size:10.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:7px;padding:5px 11px;background:hsl(222 22% 11%);align-self:flex-start">Expand ⌄</span></div>
+      <div style="padding:13px 15px;border-bottom:1px solid hsl(222 18% 14%)"><div style="display:flex;align-items:center;gap:7px;margin-bottom:9px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 92%)">Gallery</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%)">23</span><span style="margin-left:auto;font-size:9.5px;color:hsl(217 91% 72%);border:1px solid hsl(222 18% 20%);border-radius:6px;padding:3px 8px;background:hsl(222 22% 11%)">＋ Publish</span></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px"><div style="aspect-ratio:3/4;border-radius:8px;background:url('assets/azalea.png') center top/cover"></div><div style="aspect-ratio:3/4;border-radius:8px;background:url('assets/azalea.png') center 40%/cover"></div><div style="aspect-ratio:3/4;border-radius:8px;background:url('assets/azalea.png') left top/cover"></div></div></div>
+      <div style="padding:13px 15px;border-bottom:1px solid hsl(222 18% 14%)"><div style="display:flex;align-items:center;gap:7px;margin-bottom:9px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 92%)">Public chats</span><span class="sort" style="margin-left:auto"><span class="on" style="font-size:9.5px;padding:2px 7px">Top</span><span style="font-size:9.5px;padding:2px 7px">Viewed</span><span style="font-size:9.5px;padding:2px 7px">New</span></span></div><div style="display:flex;align-items:center;gap:9px;border:1px solid hsl(222 18% 16%);border-radius:9px;padding:9px 10px;background:hsl(222 22% 9%)"><span style="width:30px;height:38px;border-radius:7px;background:url('assets/azalea.png') center top/cover;flex:none"></span><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font-weight:600;font-size:11.5px;color:hsl(220 14% 92%)">The night she almost left</span><span class="mono" style="font-size:9px;color:hsl(220 9% 50%)">@rin_writes · 42 msgs · ♥512 · ◔4.1k</span></div></div></div>
+      <div style="padding:13px 15px;border-bottom:1px solid hsl(222 18% 14%)"><div style="display:flex;align-items:center;gap:7px;margin-bottom:9px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 92%)">Highlights</span><span class="sort" style="margin-left:auto"><span class="on" style="font-size:9.5px;padding:2px 7px">Reacted</span><span style="font-size:9.5px;padding:2px 7px">Viewed</span></span></div><div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:10px 11px;background:hsl(222 22% 9%);display:flex;flex-direction:column;gap:8px"><span style="font-size:11px;line-height:1.55;color:hsl(34 92% 62%)">"…not one of them made me want to stay."</span><div style="display:flex;align-items:center;gap:7px;border-top:1px solid hsl(222 18% 13%);padding-top:8px"><span class="heart" style="font-size:10px;padding:2px 8px">♥ <span class="mono" style="font-size:9px">312</span></span><span style="margin-left:auto;font-size:9.5px;color:hsl(220 14% 85%);border:1px solid hsl(222 18% 20%);border-radius:6px;padding:3px 7px;background:hsl(222 22% 11%)">⑂ Branch</span></div></div></div>
+      <div style="padding:13px 15px;border-bottom:1px solid hsl(222 18% 14%)"><div style="display:flex;align-items:center;gap:7px;margin-bottom:9px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 92%)">Versions</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 45%)">3 · latest is live</span></div><div style="display:flex;align-items:center;gap:8px;border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;margin-bottom:6px;background:hsl(222 22% 9%)"><span style="font-weight:700;font-size:11.5px;color:hsl(220 14% 93%)">v3</span><span style="font-size:8px;font-weight:600;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .15);border-radius:3px;padding:1px 5px;text-transform:uppercase">Current</span><span class="mono" style="font-size:9px;color:hsl(220 9% 50%)">Mika · 3d</span></div><div style="display:flex;align-items:center;gap:8px;border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 10px;background:hsl(222 22% 9%)"><span style="font-weight:700;font-size:11.5px;color:hsl(220 9% 62%)">v2</span><span class="mono" style="font-size:9px;color:hsl(220 9% 50%);flex:1">Mika · 3w</span><span style="font-size:9px;color:hsl(217 91% 72%);border:1px solid hsl(217 91% 60% / .35);border-radius:5px;padding:3px 7px;background:hsl(217 91% 60% / .08)">Chat →</span></div></div>
+      <div style="padding:13px 15px;border-bottom:1px solid hsl(222 18% 14%)"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 92%);display:block;margin-bottom:9px">Lineage &amp; remixes</span><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;border:1px solid hsl(222 18% 16%);border-radius:9px;padding:8px 9px;background:hsl(222 22% 9%);margin-bottom:9px"><span class="mono" style="font-size:9.5px;color:hsl(217 91% 72%);border:1px solid hsl(222 18% 20%);border-radius:6px;padding:3px 7px;background:hsl(222 22% 11%)">Oracle of Vael</span><span style="color:hsl(220 9% 42%)">→</span><span class="mono" style="font-size:9px;color:hsl(220 9% 50%);border:1px dashed hsl(222 18% 24%);border-radius:999px;padding:2px 7px">via 2</span><span style="color:hsl(220 9% 42%)">→</span><span class="mono" style="font-size:9.5px;color:hsl(217 91% 72%);border:1px solid hsl(222 18% 20%);border-radius:6px;padding:3px 7px;background:hsl(222 22% 11%)">Astrid v3</span><span style="color:hsl(220 9% 42%)">→</span><span class="mono" style="font-size:9.5px;color:hsl(220 14% 94%);font-weight:700;border:1px solid hsl(217 91% 60% / .5);border-radius:6px;padding:3px 7px;background:hsl(217 91% 60% / .1)">this</span></div><span class="mono" style="font-size:10px;color:hsl(220 9% 55%);background:hsl(222 22% 10%);border:1px solid hsl(222 18% 16%);border-radius:6px;padding:5px 9px;display:block">remixed 6× · 9.7k chats across the family →</span></div>
+      <div style="padding:13px 15px 70px"><div style="display:flex;align-items:center;gap:7px;margin-bottom:9px"><span style="font-weight:600;font-size:13px;color:hsl(220 14% 92%)">Comments</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%)">48</span></div><div style="border:1px solid hsl(222 18% 18%);border-radius:9px;padding:9px 10px;background:hsl(222 22% 10%)"><span style="font-size:10.5px;color:hsl(220 9% 45%)">Add a comment…</span></div></div>
+      <div style="position:absolute;left:0;right:0;bottom:0;padding:10px 13px 14px;background:hsl(222 24% 7% / .92);border-top:1px solid hsl(222 18% 16%);display:flex;gap:9px;align-items:center;backdrop-filter:blur(6px);border-radius:0 0 26px 26px">
+        <span style="flex:1;border-radius:11px;padding:12px;font-size:13.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">Start chat →</span>
+        <span style="width:46px;height:46px;border:1px solid hsl(265 60% 60% / .45);border-radius:11px;display:flex;align-items:center;justify-content:center;color:hsl(265 75% 80%);font-size:16px;background:hsl(265 60% 60% / .08);flex:none">↗</span>
+      </div>
+    </div>
+    <div style="width:230px;flex:none;display:flex;flex-direction:column;gap:14px;padding-top:6px">
+      <div class="anno">The portrait <b>is</b> the hero on mobile — full-bleed art with overlaid back / ☆ / ⋯ and the violet remix badge, exactly like the chat art header.</div>
+      <div class="anno">The <b>Start chat bar floats</b> over the scroll the whole way down; content gets bottom padding. Remix is the violet square beside it.</div>
+      <div class="anno">Shelves (gallery, chats, remixes) scroll horizontally; everything else stacks.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 03 STATES ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">03</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">States</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">logged-out visitor · empty gallery / chats / comments · single-version character</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start;margin-top:22px">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Logged-out visitor · hero</span>
+      <div class="hifi" style="width:490px">
+        <div style="padding:9px 14px;background:hsl(217 91% 60% / .08);border-bottom:1px solid hsl(217 91% 60% / .25);display:flex;align-items:center;gap:8px"><span style="font-size:10.5px;color:hsl(220 14% 82%);flex:1">You're browsing as a guest — the page is fully readable.</span><span style="border-radius:7px;padding:5px 12px;font-size:10.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Sign in</span></div>
+        <div style="padding:18px;display:flex;gap:16px">
+          <div style="width:130px;height:168px;border-radius:11px;background:url('assets/azalea.png') center top/cover;flex:none;border:1px solid hsl(222 18% 20%)"></div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:10px">
+            <span style="font-weight:700;font-size:19px;color:hsl(220 14% 96%);line-height:1.15">Seraphine, the fallen star-priestess</span>
+            <span style="display:inline-flex;align-self:flex-start;align-items:center;gap:6px;border:1px solid hsl(222 18% 18%);border-radius:8px;padding:4px 9px 4px 5px;background:hsl(222 22% 10%)"><span style="width:20px;height:20px;border-radius:50%;background:url('assets/michika.png') center 8%/cover;flex:none"></span><span style="font-weight:600;font-size:11px;color:hsl(217 91% 72%)">Mika</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">@mikadraws</span></span>
+            <div style="display:flex;gap:14px"><span style="font-size:11px;color:hsl(220 9% 55%)">8.4k chats</span><span style="font-size:11px;color:hsl(220 9% 55%)">♥ 1.2k</span></div>
+            <div style="display:flex;align-items:center;gap:9px;margin-top:2px"><span style="flex:1;border-radius:10px;padding:12px;font-size:14px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">Start chat →</span><span style="border:1px solid hsl(265 60% 60% / .45);border-radius:10px;padding:12px 16px;font-size:13px;font-weight:500;color:hsl(265 75% 80%);background:hsl(265 60% 60% / .08)">↗ Remix</span></div>
+            <div style="border:1px solid hsl(217 91% 60% / .4);border-radius:10px;padding:11px 12px;background:hsl(217 91% 60% / .07);display:flex;align-items:center;gap:10px;box-shadow:0 10px 26px rgba(0,0,0,.35)"><span style="width:26px;height:26px;border-radius:8px;background:hsl(217 91% 60% / .18);display:flex;align-items:center;justify-content:center;color:hsl(217 91% 70%);font-size:13px;flex:none">→</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:11.5px;font-weight:600;color:hsl(220 14% 94%)">Sign in to start chatting</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 55%)">free · takes a few seconds</span></div><span style="border-radius:7px;padding:6px 12px;font-size:10.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Continue</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:490px">CTAs render normally · pressing <b>Start chat / Remix / react / comment</b> raises the in-place sign-in prompt (shown) — never a hard wall, never a redirect that loses the page</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Single-version character</span>
+      <div class="hifi" style="width:350px">
+        <div style="padding:14px 16px;border-bottom:1px solid hsl(222 18% 14%)"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Version history</span></div>
+        <div style="padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;gap:11px"><span style="width:11px;height:11px;border-radius:50%;background:hsl(217 91% 60%);flex:none"></span><div style="flex:1;display:flex;flex-direction:column;gap:3px"><div style="display:flex;align-items:center;gap:7px"><span style="font-weight:700;font-size:13px;color:hsl(220 14% 93%)">v1</span><span style="font-size:8.5px;font-weight:600;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .15);border-radius:3px;padding:2px 6px;text-transform:uppercase">Current</span></div><span class="mono" style="font-size:10px;color:hsl(220 9% 50%)">Mika · created 5 days ago</span></div></div>
+          <div style="border:1px dashed hsl(222 18% 22%);border-radius:9px;padding:11px 12px;background:hsl(222 22% 9%)"><span class="mono" style="font-size:10.5px;color:hsl(220 9% 55%);line-height:1.5">Only one version so far. The timeline treatment appears once there's a second — no empty rail, no fake "v0".</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:350px">collapses to a single current row · "Chat with this version" is omitted — Start chat already covers it</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Empty gallery</span>
+      <div class="hifi" style="width:350px">
+        <div style="padding:14px 16px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Gallery</span><span class="mono" style="font-size:11px;color:hsl(220 9% 50%)">0</span></div>
+        <div style="padding:28px 16px;display:flex;flex-direction:column;align-items:center;gap:11px;text-align:center">
+          <span style="width:46px;height:46px;border-radius:11px;border:1.5px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;color:hsl(265 65% 72%);font-size:18px">✦</span>
+          <span class="mono" style="font-size:11px;color:hsl(220 9% 55%);line-height:1.5;max-width:220px">No images yet.<br>Generate one of Seraphine and be the first to publish it.</span>
+          <span style="border-radius:8px;padding:8px 15px;font-size:11.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Generate an image</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:350px">teaches the action · guest sees the same copy, the button prompts sign-in</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Empty public chats</span>
+      <div class="hifi" style="width:350px">
+        <div style="padding:14px 16px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Public chats</span><span class="mono" style="font-size:11px;color:hsl(220 9% 50%)">0</span></div>
+        <div style="padding:26px 16px;display:flex;flex-direction:column;align-items:center;gap:11px;text-align:center">
+          <span style="width:46px;height:46px;border-radius:11px;border:1.5px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 42%);font-size:16px">◱</span>
+          <span class="mono" style="font-size:11px;color:hsl(220 9% 55%);line-height:1.5;max-width:230px">No published chats featuring Seraphine yet — your story could be the first.</span>
+          <span style="border-radius:8px;padding:8px 15px;font-size:11.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Start chat →</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:350px">the empty state doubles as a funnel back to the primary action · same shape for empty highlights</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Empty comments</span>
+      <div class="hifi" style="width:350px">
+        <div style="padding:13px 16px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:10px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Comments</span><span class="mono" style="font-size:12px;color:hsl(220 9% 50%)">0</span></div>
+        <div style="padding:13px 16px;border-bottom:1px solid hsl(222 18% 14%);display:flex;gap:10px;align-items:flex-start"><span style="width:32px;height:32px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span><div style="flex:1;border:1px solid hsl(222 18% 18%);border-radius:10px;padding:11px 12px;background:hsl(222 22% 10%)"><span style="font-size:11.5px;color:hsl(220 9% 45%)">Add a comment…</span></div></div>
+        <div style="padding:28px 16px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center"><span style="width:40px;height:40px;border-radius:10px;border:1.5px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 42%);font-size:17px">✎</span><span class="mono" style="font-size:11px;color:hsl(220 9% 55%);line-height:1.5">No comments yet.<br>Be the first to say something.</span></div>
+      </div>
+      <span class="note" style="max-width:350px">shared comments component's own empty state — composer stays visible above it</span>
+    </div>
+  </div>
+  <div style="margin-top:18px;border:1px dashed #cececb;border-radius:9px;padding:12px 15px;background:#fbfbfa;max-width:1000px"><span class="note">A character with <b>everything sparse at once</b> must still read as intentional: hero + About carry the page, and each empty section is a single teaching card with one clear action — never a run of blank rows or skeleton shimmer.</span></div>
+</section>
+
+<!-- ══════ 04 LIGHTBOX + PUBLISH ENTRY + CREATOR MGMT ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">04</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Image gallery · lightbox &amp; management</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">lightbox = image + reaction bar + comments · publish entry points · creator can hide</span>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:22px 0 14px">Desktop · lightbox (opens over the page)</div>
+  <div style="display:flex;gap:26px;align-items:flex-start;flex-wrap:wrap">
+    <div class="hifi" style="width:740px;display:flex;background:hsl(222 24% 4%)">
+      <div style="flex:1;position:relative;display:flex;align-items:center;justify-content:center;min-height:460px;padding:30px">
+        <div style="height:400px;aspect-ratio:3/4;border-radius:10px;background:url('assets/azalea.png') center top/cover;box-shadow:0 24px 60px rgba(0,0,0,.6)"></div>
+        <span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;background:hsl(222 24% 10% / .85);border:1px solid hsl(222 18% 24%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 88%)">‹</span>
+        <span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;background:hsl(222 24% 10% / .85);border:1px solid hsl(222 18% 24%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 88%)">›</span>
+        <span style="position:absolute;top:12px;left:12px" class="mono"><span style="font-size:10px;color:hsl(220 9% 62%);background:hsl(222 24% 7% / .8);border-radius:5px;padding:3px 8px">4 / 23</span></span>
+        <span style="position:absolute;top:12px;right:12px;display:flex;gap:7px"><span style="height:30px;display:inline-flex;align-items:center;padding:0 12px;border-radius:8px;background:hsl(222 22% 12% / .9);border:1px solid hsl(222 18% 24%);color:hsl(220 14% 88%);font-size:11px;font-weight:500">Share</span><span style="width:30px;height:30px;border-radius:8px;background:hsl(222 22% 12% / .9);border:1px solid hsl(222 18% 24%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 88%);letter-spacing:1px">⋯</span><span style="width:30px;height:30px;border-radius:8px;background:hsl(222 22% 12% / .9);border:1px solid hsl(222 18% 24%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 88%)">✕</span></span>
+      </div>
+      <div style="width:280px;flex:none;background:hsl(222 24% 7%);border-left:1px solid hsl(222 18% 14%);display:flex;flex-direction:column;max-height:520px;overflow:hidden">
+        <div style="padding:13px 15px;border-bottom:1px solid hsl(222 18% 14%);display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;gap:9px"><span style="width:36px;height:44px;border-radius:8px;background:url('assets/azalea.png') center top/cover;flex:none"></span><div style="flex:1;min-width:0"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 94%);display:block">Seraphine</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">the fallen star-priestess</span></div><span style="border-radius:8px;padding:6px 12px;font-size:10.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);flex:none">Start chat</span></div>
+          <div style="display:flex;align-items:center;gap:8px"><span style="width:22px;height:22px;border-radius:50%;background:url('assets/michika.png') center 8%/cover;flex:none"></span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">published by</span><span style="font-weight:600;font-size:11px;color:hsl(217 91% 72%)">Mika</span></div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap"><span class="tag" style="font-size:9.5px;padding:2px 8px">＃fantasy</span><span class="tag" style="font-size:9.5px;padding:2px 8px">＃starlight</span></div>
+          <div style="display:flex;align-items:center;gap:5px"><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(217 91% 60% / .5);border-radius:999px;padding:4px 10px;font-size:11.5px;color:hsl(217 91% 74%);background:hsl(217 91% 60% / .12);font-weight:600">♥ <span class="mono" style="font-size:10px">88</span></span><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid hsl(222 18% 20%);border-radius:999px;padding:4px 10px;font-size:11.5px;color:hsl(220 14% 84%);background:hsl(222 22% 10%)">✧ <span class="mono" style="font-size:10px">12</span></span><span style="width:28px;height:26px;border:1px dashed hsl(222 18% 26%);border-radius:999px;display:flex;align-items:center;justify-content:center;color:hsl(220 9% 50%);font-size:14px">+</span></div>
+        </div>
+        <div style="flex:1;overflow:hidden;display:flex;flex-direction:column">
+          <div style="padding:10px 15px 6px;display:flex;align-items:center;gap:8px"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 92%)">Comments</span><span class="mono" style="font-size:10px;color:hsl(220 9% 50%)">9</span><span class="sort" style="margin-left:auto"><span class="on" style="font-size:9.5px;padding:2px 7px">Top</span><span style="font-size:9.5px;padding:2px 7px">New</span></span></div>
+          <div style="padding:6px 15px;display:flex;gap:8px"><span style="width:26px;height:26px;border-radius:50%;background:url('assets/rosalia.png') center 8%/cover;flex:none"></span><div style="flex:1;display:flex;flex-direction:column;gap:3px"><span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">@rin_writes · 1h</span><span style="font-size:11px;color:hsl(220 14% 82%);line-height:1.5">the halo dissolving into fireflies…</span></div></div>
+          <div style="padding:6px 15px 12px;display:flex;gap:8px;align-items:center;border-top:1px solid hsl(222 18% 13%);margin-top:4px"><div style="flex:1;border:1px solid hsl(222 18% 18%);border-radius:8px;padding:8px 10px;background:hsl(222 22% 10%)"><span style="font-size:9.5px;color:hsl(220 9% 45%)">Add a comment…</span></div><span style="border-radius:6px;padding:6px 11px;font-size:10px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Post</span></div>
+        </div>
+      </div>
+    </div>
+    <div style="width:250px;flex:none;display:flex;flex-direction:column;gap:12px;padding-top:6px">
+      <span class="badge">Lightbox · reactions + comments inside</span>
+      <div class="anno">Near-black chrome so the image reads; the rail carries the <b>reaction bar</b> and the <b>shared comments component</b> — its third surface. ‹ › or arrow keys page the gallery; ✕ / backdrop / swipe-down dismisses.</div>
+      <div class="anno">Every image is a funnel: character chip + <b>Start chat</b> pinned in the rail, publisher chip links to their profile, <b>Share</b> → share sheet, ⋯ → Report.</div>
+      <div class="anno">Mobile: image full-bleed, rail becomes a bottom sheet that drags up over the image.</div>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:30px 0 14px">Publish-image entry points (two)</div>
+  <div style="display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">A · from the generation result</span>
+      <div class="hifi" style="width:310px">
+        <div style="padding:14px;display:flex;flex-direction:column;align-items:center;gap:12px">
+          <div style="width:150px;height:196px;border-radius:11px;background:url('assets/azalea.png') center 20%/cover;border:1px solid hsl(222 18% 20%);box-shadow:0 12px 30px rgba(0,0,0,.4)"></div>
+          <span class="mono" style="font-size:10px;color:hsl(220 9% 55%);text-align:center;line-height:1.4">Just generated · of Seraphine (public)</span>
+          <div style="display:flex;gap:8px;width:100%"><span style="flex:1;border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px;font-size:11.5px;font-weight:500;color:hsl(220 14% 85%);background:hsl(222 22% 11%);text-align:center">Save</span><span style="flex:1;border-radius:9px;padding:9px;font-size:11.5px;font-weight:600;color:#fff;background:hsl(217 91% 60%);text-align:center">↗ Publish</span></div>
+        </div>
+      </div>
+      <span class="note" style="max-width:310px">appears only for images of a <b>public</b> character · opens the publish modal (§05)</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">B · from the gallery ✦ tile</span>
+      <div class="hifi" style="width:310px;padding:14px;display:flex;flex-direction:column;gap:10px">
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+          <div style="aspect-ratio:3/4;border-radius:9px;background:url('assets/azalea.png') center top/cover"></div>
+          <div style="aspect-ratio:3/4;border-radius:9px;background:url('assets/azalea.png') center 45%/cover"></div>
+          <div style="aspect-ratio:3/4;border-radius:9px;border:1.5px dashed hsl(222 18% 24%);background:hsl(222 22% 9%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:hsl(220 9% 55%)"><span style="font-size:16px;color:hsl(265 65% 72%)">✦</span><span class="mono" style="font-size:8.5px;text-align:center;line-height:1.2">generate<br>&amp; publish</span></div>
+        </div>
+        <span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%);line-height:1.4">✦ tile → in-app generator (pre-seeded with the character) → publish modal</span>
+      </div>
+      <span class="note" style="max-width:310px">no uploads — generated-only, so provenance &amp; the explicit/safe flag are known</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:30px 0 14px">Creator's management view · hide from this page</div>
+  <div style="display:flex;gap:26px;align-items:flex-start;flex-wrap:wrap">
+    <div class="hifi" style="width:620px">
+      <div style="padding:12px 16px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px"><span style="font-weight:600;font-size:14px;color:hsl(220 14% 94%)">Manage gallery</span><span style="font-size:8.5px;font-weight:600;color:hsl(217 91% 74%);border:1px solid hsl(217 91% 60% / .35);background:hsl(217 91% 60% / .12);border-radius:4px;padding:2px 7px;text-transform:uppercase">Creator only</span><span class="mono" style="margin-left:auto;font-size:10px;color:hsl(220 9% 50%)">23 shown · 2 hidden</span></div>
+      <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/azalea.png') center top/cover;position:relative;overflow:hidden"><span style="position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:7px;background:hsl(222 24% 7% / .85);border:1px solid hsl(222 18% 26%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px">◌</span></div>
+          <span class="mono" style="font-size:9px;color:hsl(220 9% 50%);text-align:center">Shown · tap ◌ to hide</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px"><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/azalea.png') center 35%/cover;position:relative;overflow:hidden"><span style="position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:7px;background:hsl(222 24% 7% / .85);border:1px solid hsl(222 18% 26%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px">◌</span></div><span class="mono" style="font-size:9px;color:hsl(220 9% 50%);text-align:center">Shown</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div style="aspect-ratio:3/4;border-radius:10px;border:1.5px dashed hsl(222 18% 26%);position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden">
+            <div style="position:absolute;inset:0;background:url('assets/azalea.png') center 60%/cover;opacity:.22;filter:grayscale(.8)"></div>
+            <span style="position:relative;color:hsl(220 9% 55%);font-size:17px">⊘</span>
+            <span style="position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:7px;background:hsl(217 91% 60%);display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px">●</span>
+          </div>
+          <span class="mono" style="font-size:9px;color:hsl(220 9% 62%);text-align:center;font-weight:600">Hidden by creator</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px"><div style="aspect-ratio:3/4;border-radius:10px;background:url('assets/azalea.png') left top/cover;position:relative;overflow:hidden"><span style="position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:7px;background:hsl(222 24% 7% / .85);border:1px solid hsl(222 18% 26%);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px">◌</span></div><span class="mono" style="font-size:9px;color:hsl(220 9% 50%);text-align:center">Shown</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><div style="aspect-ratio:3/4;border-radius:10px;border:1.5px dashed hsl(222 18% 26%);position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden"><div style="position:absolute;inset:0;background:url('assets/azalea.png') right 30%/cover;opacity:.22;filter:grayscale(.8)"></div><span style="position:relative;color:hsl(220 9% 55%);font-size:17px">⊘</span><span style="position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:7px;background:hsl(217 91% 60%);display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px">●</span></div><span class="mono" style="font-size:9px;color:hsl(220 9% 62%);text-align:center;font-weight:600">Hidden</span></div>
+      </div>
+    </div>
+    <div style="width:250px;flex:none;display:flex;flex-direction:column;gap:12px;padding-top:6px">
+      <span class="badge">Hide ≠ delete</span>
+      <div class="anno">A quiet ◌/● toggle per image, visible <b>only to the character's creator</b>. Hiding removes an image from this page only — it <b>survives</b> in the global gallery and the publisher's profile.</div>
+      <div class="anno">Uses the shared tombstone language (dashed frame, desaturated ghost of the art) with the "Hidden by creator" label. Reversible — tap ● to show again.</div>
+      <div class="anno">Genuine violations go through <b>Report → moderation</b>, not hide.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 05 IMAGE PUBLISH MODAL ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">05</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Image publish modal</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">the irreversibility pattern instantiated for an image · shorter copy, same language</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start;margin-top:22px">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Publish this image</span>
+      <div class="hifi" style="width:410px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:16px 18px 12px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px">
+          <span style="width:22px;height:22px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:12px">!</span>
+          <span style="font-weight:600;font-size:15px;color:hsl(220 14% 95%)">Publish this image — permanently</span>
+        </div>
+        <div style="padding:16px 18px;display:flex;flex-direction:column;gap:14px">
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:10px;padding:12px;background:hsl(222 24% 8%);display:flex;gap:12px;align-items:center">
+            <div style="width:74px;height:96px;border-radius:9px;background:url('assets/azalea.png') center 20%/cover;flex:none"></div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:7px">
+              <span style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">what becomes visible</span>
+              <div style="display:flex;align-items:center;gap:7px"><span style="width:20px;height:24px;border-radius:5px;background:url('assets/azalea.png') center top/cover;flex:none"></span><span style="font-size:11.5px;color:hsl(220 14% 84%)">of <b style="color:hsl(220 14% 94%)">Seraphine</b></span></div>
+              <div style="display:flex;align-items:center;gap:6px"><span class="mono" style="font-size:9.5px;color:hsl(220 9% 55%)">appears in:</span><span class="mono" style="font-size:9px;color:hsl(220 14% 82%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:1px 6px">gallery</span><span class="mono" style="font-size:9px;color:hsl(220 14% 82%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:1px 6px">your profile</span></div>
+              <span class="mono" style="font-size:9px;color:hsl(145 55% 60%);border:1px solid hsl(145 50% 35% / .4);background:hsl(145 55% 45% / .08);border-radius:4px;padding:2px 7px;align-self:flex-start">flagged safe at generation</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;gap:9px;align-items:flex-start"><span style="color:hsl(0 70% 64%);font-size:12px;line-height:1.4">✕</span><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.45">Permanent — can't be unpublished.</span></div>
+            <div style="display:flex;gap:9px;align-items:flex-start"><span style="color:hsl(220 9% 55%);font-size:12px;line-height:1.4">◱</span><span style="font-size:11.5px;color:hsl(220 14% 78%);line-height:1.45">Public &amp; attributed to you; deleting leaves an attributed record.</span></div>
+          </div>
+          <label style="border:1px solid hsl(222 18% 22%);border-radius:9px;padding:11px 12px;display:flex;align-items:center;gap:10px;background:hsl(222 20% 12%)">
+            <span style="width:18px;height:18px;border-radius:5px;background:hsl(217 91% 60%);flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700">✓</span>
+            <span style="font-size:12.5px;color:hsl(220 14% 90%)">I understand publishing is permanent.</span>
+          </label>
+        </div>
+        <div style="padding:12px 18px 16px;border-top:1px solid hsl(222 18% 15%);display:flex;justify-content:flex-end;gap:10px">
+          <span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span>
+          <span style="border-radius:9px;padding:9px 15px;font-size:12px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Publish</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:410px">same 4-part template (title · preview · consequences · agree) — <b>shorter</b> than the chat modal: no persona gate, no title field · no anonymous toggle (images always attributed in v1) · the safe/explicit flag is shown, not chosen — stamped at generation</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Mobile · bottom sheet</span>
+      <div class="hifi" style="width:260px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 0"></div>
+        <div style="padding:12px 16px 10px;display:flex;align-items:center;gap:8px;border-bottom:1px solid hsl(222 18% 15%)"><span style="width:20px;height:20px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:11px">!</span><span style="font-weight:600;font-size:13.5px;color:hsl(220 14% 95%)">Publish image — permanently</span></div>
+        <div style="padding:13px 16px;display:flex;flex-direction:column;gap:11px">
+          <div style="border:1px solid hsl(222 18% 16%);border-radius:9px;padding:10px;background:hsl(222 24% 8%);display:flex;gap:10px;align-items:center"><div style="width:52px;height:68px;border-radius:8px;background:url('assets/azalea.png') center 20%/cover;flex:none"></div><div style="flex:1;display:flex;flex-direction:column;gap:5px"><span style="font-size:11px;color:hsl(220 14% 84%)">of Seraphine</span><span class="mono" style="font-size:9px;color:hsl(220 9% 55%)">gallery · your profile</span><span class="mono" style="font-size:8.5px;color:hsl(145 55% 60%);border:1px solid hsl(145 50% 35% / .4);border-radius:4px;padding:1px 6px;align-self:flex-start">safe</span></div></div>
+          <div style="display:flex;flex-direction:column;gap:5px"><div style="display:flex;gap:6px"><span style="color:hsl(0 70% 64%);font-size:11px">✕</span><span style="font-size:10px;color:hsl(220 14% 78%)">Can't be unpublished.</span></div><div style="display:flex;gap:6px"><span style="color:hsl(220 9% 55%);font-size:11px">◱</span><span style="font-size:10px;color:hsl(220 14% 78%)">Public &amp; attributed to you.</span></div></div>
+          <label style="border:1px solid hsl(222 18% 22%);border-radius:9px;padding:9px 11px;display:flex;align-items:center;gap:9px;background:hsl(222 20% 12%)"><span style="width:17px;height:17px;border:1.5px solid hsl(222 18% 30%);border-radius:4px;flex:none"></span><span style="font-size:11px;color:hsl(220 14% 88%)">I understand this is permanent.</span></label>
+        </div>
+        <div style="padding:2px 16px 18px;display:flex;flex-direction:column;gap:8px"><span style="border-radius:10px;padding:11px;font-size:12px;font-weight:600;color:hsl(220 9% 45%);background:hsl(222 18% 15%);text-align:center">Publish</span><span style="padding:8px;font-size:12px;font-weight:500;color:hsl(220 9% 60%);text-align:center">Cancel</span></div>
+      </div>
+      <span class="note" style="max-width:260px">rises from bottom · CTA muted until agree checked</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 06 REMIX DISTINCTNESS GATE ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">06</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Remix publish · distinctness gate</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">can't publish with the original's name AND avatar · duplication resolves inline, never a detour</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start;margin-top:22px">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Clean · already distinct</span>
+      <div class="hifi" style="width:440px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:16px 18px 12px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px"><span style="width:22px;height:22px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:12px">!</span><span style="font-weight:600;font-size:15px;color:hsl(220 14% 95%)">Publish your remix — permanently</span></div>
+        <div style="padding:16px 18px;display:flex;flex-direction:column;gap:14px">
+          <div>
+            <div style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600;margin-bottom:8px">must be tellable apart from the original</div>
+            <div style="display:flex;gap:10px;align-items:stretch">
+              <div style="flex:1;border:1px solid hsl(217 91% 60% / .5);border-radius:10px;padding:11px;background:hsl(217 91% 60% / .06);display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center"><span style="font-size:8.5px;color:hsl(217 91% 70%);text-transform:uppercase;letter-spacing:.05em;font-weight:600">yours</span><span style="width:52px;height:64px;border-radius:11px;background:url('assets/azalea.png') center top/cover"></span><span style="font-weight:600;font-size:11.5px;color:hsl(220 14% 93%);line-height:1.25">Seraphine, fallen priestess</span></div>
+              <div style="display:flex;align-items:center;color:hsl(220 9% 42%);font-size:12px" class="mono">vs</div>
+              <div style="flex:1;border:1px solid hsl(222 18% 18%);border-radius:10px;padding:11px;background:hsl(222 24% 8%);display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center;opacity:.8"><span style="font-size:8.5px;color:hsl(220 9% 48%);text-transform:uppercase;letter-spacing:.05em;font-weight:600">original</span><span style="width:52px;height:64px;border-radius:11px;background:url('assets/freya.png') center top/cover"></span><span style="font-weight:600;font-size:11.5px;color:hsl(220 9% 62%);line-height:1.25">Astrid, the oracle</span></div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;border:1px solid hsl(145 50% 35% / .4);border-radius:9px;padding:10px 12px;background:hsl(145 55% 45% / .07)"><span style="width:22px;height:22px;border-radius:50%;background:hsl(145 55% 45% / .18);display:flex;align-items:center;justify-content:center;color:hsl(145 55% 58%);font-size:12px;flex:none">✓</span><span style="font-size:11px;color:hsl(220 14% 82%);line-height:1.4">Name <b style="color:hsl(220 14% 94%)">and</b> avatar both differ — good to go.</span></div>
+          <div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:8px"><span style="color:hsl(0 70% 64%);font-size:12px">✕</span><span style="font-size:11px;color:hsl(220 14% 78%)">Permanent · remixable by others in turn.</span></div><div style="display:flex;gap:8px"><span style="color:hsl(265 75% 74%);font-size:12px">↗</span><span style="font-size:11px;color:hsl(220 14% 78%);line-height:1.4">Keeps "remixed from Astrid" forever.</span></div></div>
+          <label style="border:1px solid hsl(222 18% 22%);border-radius:9px;padding:10px 12px;display:flex;align-items:center;gap:10px;background:hsl(222 20% 12%)"><span style="width:18px;height:18px;border-radius:5px;background:hsl(217 91% 60%);flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700">✓</span><span style="font-size:12px;color:hsl(220 14% 90%)">I understand publishing is permanent.</span></label>
+        </div>
+        <div style="padding:12px 18px 16px;border-top:1px solid hsl(222 18% 15%);display:flex;justify-content:flex-end;gap:10px"><span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span><span style="border-radius:9px;padding:9px 15px;font-size:12px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Publish</span></div>
+      </div>
+      <span class="note" style="max-width:440px">the common case: the user already renamed / re-generated during editing · the gate confirms distinctness (green check) and gets out of the way</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Duplication hit · resolve inline</span>
+      <div class="hifi" style="width:440px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:16px 18px 12px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px"><span style="width:22px;height:22px;border-radius:6px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:12px">!</span><span style="font-weight:600;font-size:15px;color:hsl(220 14% 95%)">Make it tellable apart</span></div>
+        <div style="padding:16px 18px;display:flex;flex-direction:column;gap:13px">
+          <div style="display:flex;gap:10px;align-items:stretch">
+            <div style="flex:1;border:1px solid hsl(34 92% 62% / .4);border-radius:10px;padding:11px;background:hsl(34 92% 62% / .06);display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center"><span style="font-size:8.5px;color:hsl(34 92% 66%);text-transform:uppercase;letter-spacing:.05em;font-weight:600">yours</span><span style="width:52px;height:64px;border-radius:11px;background:url('assets/freya.png') center top/cover"></span><span style="font-weight:600;font-size:11.5px;color:hsl(220 14% 93%)">Astrid, the oracle</span></div>
+            <div style="display:flex;align-items:center;color:hsl(34 92% 66%);font-size:13px">≈</div>
+            <div style="flex:1;border:1px solid hsl(222 18% 18%);border-radius:10px;padding:11px;background:hsl(222 24% 8%);display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center;opacity:.8"><span style="font-size:8.5px;color:hsl(220 9% 48%);text-transform:uppercase;letter-spacing:.05em;font-weight:600">original</span><span style="width:52px;height:64px;border-radius:11px;background:url('assets/freya.png') center top/cover"></span><span style="font-weight:600;font-size:11.5px;color:hsl(220 9% 62%)">Astrid, the oracle</span></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:9px;border:1px solid hsl(34 92% 62% / .35);border-radius:9px;padding:9px 11px;background:hsl(34 92% 62% / .07)"><span style="width:20px;height:20px;border-radius:50%;border:1.5px solid hsl(34 92% 62% / .6);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:12px;flex:none">!</span><span style="font-size:11px;color:hsl(220 14% 82%);line-height:1.4">Same <b style="color:hsl(220 14% 94%)">name</b> and <b style="color:hsl(220 14% 94%)">avatar</b> as the original. Change at least one.</span></div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;align-items:center;gap:7px"><span style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Name</span><span style="width:16px;height:16px;border-radius:50%;border:1.5px solid hsl(34 92% 62% / .6);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:10px">!</span></div>
+            <div style="border:1px solid hsl(217 91% 60% / .55);border-radius:9px;padding:9px 11px;background:hsl(222 24% 8%);box-shadow:0 0 0 3px hsl(217 91% 60% / .12);display:flex;align-items:center"><span style="font-size:12.5px;color:hsl(220 14% 93%)">Astrid, the oracle</span><span style="width:1.5px;height:14px;background:hsl(217 91% 65%);margin-left:2px"></span></div>
+            <div style="display:flex;align-items:center;gap:7px"><span class="mono" style="font-size:9.5px;color:hsl(220 9% 55%)">one tap:</span><span class="mono" style="font-size:10.5px;color:hsl(217 91% 72%);border:1px solid hsl(217 91% 60% / .35);border-radius:999px;padding:4px 10px;background:hsl(217 91% 60% / .08)">＋ Astrid — Mika's remix</span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;align-items:center;gap:7px"><span style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Avatar</span><span style="width:16px;height:16px;border-radius:50%;border:1.5px solid hsl(34 92% 62% / .6);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:10px">!</span></div>
+            <div style="display:flex;gap:8px">
+              <span style="border:1px solid hsl(265 60% 60% / .45);border-radius:9px;padding:9px 12px;font-size:11px;font-weight:500;color:hsl(265 75% 80%);background:hsl(265 60% 60% / .08);display:flex;align-items:center;gap:6px">✦ Generate new</span>
+              <span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 12px;font-size:11px;font-weight:500;color:hsl(220 14% 85%);background:hsl(222 22% 11%);display:flex;align-items:center;gap:6px">▤ Pick from your images</span>
+            </div>
+          </div>
+        </div>
+        <div style="padding:12px 18px 16px;border-top:1px solid hsl(222 18% 15%);display:flex;justify-content:flex-end;gap:10px"><span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Cancel</span><span style="border-radius:9px;padding:9px 15px;font-size:12px;font-weight:600;color:hsl(220 9% 45%);background:hsl(222 18% 15%)">Publish</span></div>
+      </div>
+      <span class="note" style="max-width:440px"><b>never a dead-end</b> — the same modal grows the fix in place (amber = unresolved) · Publish stays disabled until name OR avatar differs · one-tap suggestion does the rename instantly</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Avatar picker · in-modal (generate + pick)</span>
+      <div class="hifi" style="width:410px;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 20%);box-shadow:0 24px 60px rgba(0,0,0,.5)">
+        <div style="padding:14px 18px 11px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:9px"><span style="color:hsl(220 9% 55%);font-size:14px">‹</span><span style="font-weight:600;font-size:14px;color:hsl(220 14% 95%)">New avatar</span><span class="mono" style="margin-left:auto;font-size:9px;color:hsl(220 9% 50%);border:1px solid hsl(222 18% 20%);border-radius:4px;padding:2px 7px">stays in this flow</span></div>
+        <div style="padding:15px 18px;display:flex;flex-direction:column;gap:14px">
+          <div style="border:1px solid hsl(265 60% 60% / .4);border-radius:10px;padding:12px;background:hsl(265 60% 60% / .06);display:flex;flex-direction:column;gap:9px">
+            <div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;color:hsl(265 75% 78%)">✦</span><span style="font-weight:600;font-size:12px;color:hsl(220 14% 94%)">Generate new</span><span class="mono" style="margin-left:auto;font-size:9.5px;color:hsl(220 9% 50%)">seeded with the character</span></div>
+            <div style="display:flex;gap:9px;align-items:center">
+              <div style="width:60px;height:78px;border-radius:9px;background:hsl(222 20% 12%);border:1px solid hsl(222 18% 18%);display:flex;align-items:center;justify-content:center;flex:none"><span style="width:14px;height:14px;border-radius:50%;border:2px solid hsl(222 18% 24%);border-top-color:hsl(265 65% 70%);display:inline-block"></span></div>
+              <div style="flex:1;display:flex;flex-direction:column;gap:7px">
+                <span class="mono" style="font-size:10px;color:hsl(220 14% 78%)">Generating… ~8s</span>
+                <div style="height:7px;border-radius:4px;background:hsl(222 18% 15%);overflow:hidden"><div style="width:58%;height:100%;background:linear-gradient(to right,hsl(265 65% 60%),hsl(217 91% 60%))"></div></div>
+                <span class="mono" style="font-size:9px;color:hsl(220 9% 45%)">you can pick an existing image instead while this runs ↓</span>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">or pick from your images of it</span>
+            <div style="display:flex;gap:8px">
+              <div style="width:58px;height:74px;border-radius:9px;background:url('assets/freya.png') center top/cover;flex:none;opacity:.85"></div>
+              <div style="width:58px;height:74px;border-radius:9px;background:url('assets/freya.png') center 40%/cover;flex:none;position:relative;outline:2px solid hsl(217 91% 60%);outline-offset:2px"><span style="position:absolute;top:-7px;right:-7px;width:18px;height:18px;border-radius:50%;background:hsl(217 91% 60%);color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px">✓</span></div>
+              <div style="width:58px;height:74px;border-radius:9px;background:url('assets/freya.png') left top/cover;flex:none;opacity:.85"></div>
+              <div style="width:58px;height:74px;border-radius:9px;background:url('assets/freya.png') right 30%/cover;flex:none;opacity:.85"></div>
+            </div>
+          </div>
+        </div>
+        <div style="padding:11px 18px 15px;border-top:1px solid hsl(222 18% 15%);display:flex;justify-content:flex-end;gap:10px"><span style="border:1px solid hsl(222 18% 20%);border-radius:9px;padding:9px 15px;font-size:12px;font-weight:500;color:hsl(220 14% 82%);background:hsl(222 22% 12%)">Back</span><span style="border-radius:9px;padding:9px 15px;font-size:12px;font-weight:600;color:#fff;background:hsl(217 91% 60%)">Use this avatar</span></div>
+      </div>
+      <span class="note" style="max-width:410px">the "one extra screen" · generation runs <b>in-modal</b> with a progress bar and never blocks the pick-existing path · "Use this avatar" returns to the gate with the avatar row now ✓</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile · duplication hit sheet</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Resolve inline · sheet</span>
+      <div class="hifi" style="width:270px;border-radius:20px 20px 0 0;background:hsl(222 22% 10%);border:1px solid hsl(222 18% 18%);border-bottom:none">
+        <div style="height:4px;width:36px;border-radius:2px;background:hsl(222 18% 22%);margin:10px auto 4px"></div>
+        <div style="padding:6px 16px 10px;border-bottom:1px solid hsl(222 18% 15%);display:flex;align-items:center;gap:7px"><span style="width:18px;height:18px;border-radius:5px;background:hsl(34 92% 62% / .14);border:1px solid hsl(34 92% 62% / .4);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:11px">!</span><span style="font-weight:600;font-size:13px;color:hsl(220 14% 95%)">Make it tellable apart</span></div>
+        <div style="padding:12px 16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;gap:8px;border:1px solid hsl(34 92% 62% / .35);border-radius:9px;padding:8px 10px;background:hsl(34 92% 62% / .07)"><span style="width:18px;height:18px;border-radius:50%;border:1.5px solid hsl(34 92% 62% / .6);display:flex;align-items:center;justify-content:center;color:hsl(34 92% 66%);font-size:11px;flex:none">!</span><span style="font-size:10px;color:hsl(220 14% 82%);line-height:1.35">Same name &amp; avatar as the original.</span></div>
+          <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:9px;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Name</span><div style="border:1px solid hsl(217 91% 60% / .55);border-radius:8px;padding:8px 10px;background:hsl(222 24% 8%)"><span style="font-size:11.5px;color:hsl(220 14% 93%)">Astrid, the oracle</span></div><span class="mono" style="font-size:9.5px;color:hsl(217 91% 72%);border:1px solid hsl(217 91% 60% / .35);border-radius:999px;padding:4px 9px;background:hsl(217 91% 60% / .08);align-self:flex-start">＋ Astrid — Mika's remix</span></div>
+          <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:9px;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600">Avatar</span><div style="display:flex;gap:7px"><span style="flex:1;border:1px solid hsl(265 60% 60% / .45);border-radius:8px;padding:8px;font-size:10px;font-weight:500;color:hsl(265 75% 80%);background:hsl(265 60% 60% / .08);text-align:center">✦ Generate</span><span style="flex:1;border:1px solid hsl(222 18% 20%);border-radius:8px;padding:8px;font-size:10px;font-weight:500;color:hsl(220 14% 85%);background:hsl(222 22% 11%);text-align:center">▤ Pick</span></div></div>
+        </div>
+        <div style="padding:2px 16px 18px"><span style="display:block;border-radius:10px;padding:11px;font-size:12px;font-weight:600;color:hsl(220 9% 45%);background:hsl(222 18% 15%);text-align:center">Publish</span></div>
+      </div>
+      <span class="note" style="max-width:270px">same fixes stacked · generate / pick open a full-screen step, return here · CTA enables the moment one differs</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════ 07 REMIX BADGE VARIANTS ══════ -->
+<section style="padding:0 40px 64px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 6px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">07</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Remix badge · variants</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">non-optional, never absent · full chip · corner glyph for dense grids · "+N variants" stacking</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start;margin-top:22px">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Full · hero &amp; roomy cards</span>
+      <div class="hifi" style="width:300px;padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start">
+        <span class="rmx" style="padding:5px 13px 5px 10px"><span style="font-size:12px">↗</span><span class="mono" style="font-size:10.5px">remix of <b style="text-decoration:underline;text-underline-offset:2px">Astrid, the oracle</b> by <b style="text-decoration:underline;text-underline-offset:2px">@yukidraws</b></span></span>
+        <span class="rmx" style="padding:4px 11px 4px 8px"><span style="font-size:11px">↗</span><span class="mono" style="font-size:9.5px">remix of <b style="text-decoration:underline;text-underline-offset:2px">Astrid</b></span></span>
+      </div>
+      <span class="note" style="max-width:300px">links: original → its page, @handle → profile · truncates to just the original's name where tight · the original's name is <b>always</b> present · violet owns the remix concept</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Corner glyph · dense grids</span>
+      <div style="display:flex;gap:12px;align-items:flex-start">
+        <div style="width:130px;display:flex;flex-direction:column;gap:6px">
+          <div class="hifi" style="height:150px;border-radius:10px;background:url('assets/azalea.png') center top/cover;position:relative;box-shadow:0 10px 26px rgba(0,0,0,.3)"><span style="position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:7px;background:hsl(265 60% 30% / .8);border:1px solid hsl(265 60% 62% / .5);display:flex;align-items:center;justify-content:center;color:hsl(265 78% 84%);font-size:12px">↗</span></div>
+          <span style="font-weight:600;font-size:11px;color:#2a2a2a">Seraphine</span>
+          <span class="mono" style="font-size:9px;color:#9a9a97">@mika</span>
+        </div>
+        <div style="width:150px;display:flex;flex-direction:column;gap:6px">
+          <div class="hifi" style="height:150px;border-radius:10px;background:url('assets/azalea.png') center top/cover;position:relative;box-shadow:0 10px 26px rgba(0,0,0,.3)"><span class="rmx" style="position:absolute;top:6px;right:6px;left:6px;padding:3px 8px;background:hsl(265 60% 30% / .85)"><span style="font-size:10px">↗</span><span class="mono" style="font-size:8.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">remix of Astrid</span></span></div>
+          <span class="mono" style="font-size:9px;color:#9a9a97">↑ hover / tap → expands</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:290px">a single ↗ corner glyph when space is scarce · reveals the full "remix of …" on hover/tap · <b>shrinks, never disappears</b></span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:30px 0 14px">"+N variants" stacking · when an original and its remixes rank in the same grid</div>
+  <div style="display:flex;flex-wrap:wrap;gap:34px;align-items:flex-start">
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Without · near-identical flood ✕</span>
+      <div style="display:flex;gap:9px">
+        <div style="width:104px;display:flex;flex-direction:column;gap:5px"><div class="hifi" style="height:120px;border-radius:9px;background:url('assets/freya.png') center top/cover"></div><span style="font-size:9.5px;font-weight:600;color:#2a2a2a">Astrid</span></div>
+        <div style="width:104px;display:flex;flex-direction:column;gap:5px"><div class="hifi" style="height:120px;border-radius:9px;background:url('assets/freya.png') center 15%/cover;position:relative"><span style="position:absolute;top:5px;right:5px;width:18px;height:18px;border-radius:5px;background:hsl(265 60% 30% / .8);border:1px solid hsl(265 60% 62% / .5);display:flex;align-items:center;justify-content:center;color:hsl(265 78% 84%);font-size:10px">↗</span></div><span style="font-size:9.5px;font-weight:600;color:#2a2a2a">Astrid (remix)</span></div>
+        <div style="width:104px;display:flex;flex-direction:column;gap:5px"><div class="hifi" style="height:120px;border-radius:9px;background:url('assets/freya.png') center 30%/cover;position:relative"><span style="position:absolute;top:5px;right:5px;width:18px;height:18px;border-radius:5px;background:hsl(265 60% 30% / .8);border:1px solid hsl(265 60% 62% / .5);display:flex;align-items:center;justify-content:center;color:hsl(265 78% 84%);font-size:10px">↗</span></div><span style="font-size:9.5px;font-weight:600;color:#2a2a2a">Astrid (remix)</span></div>
+      </div>
+      <span class="note" style="max-width:330px">the anti-pattern — the family floods a row with lookalikes, burying everything else</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">With · one card, +N variants ✓</span>
+      <div style="display:flex;gap:9px;align-items:flex-start">
+        <div style="width:150px;display:flex;flex-direction:column;gap:6px;padding-top:6px;padding-right:6px">
+          <div style="position:relative;height:174px">
+            <div style="position:absolute;top:-5px;right:-5px;width:138px;height:174px;border-radius:10px;background:hsl(222 20% 16%);border:1px solid rgba(0,0,0,.4)"></div>
+            <div style="position:absolute;top:-2px;right:-2px;width:141px;height:174px;border-radius:10px;background:hsl(222 20% 12%);border:1px solid rgba(0,0,0,.4)"></div>
+            <div class="hifi" style="position:absolute;top:0;left:0;width:144px;height:174px;border-radius:10px;background:url('assets/freya.png') center top/cover">
+              <span style="position:absolute;bottom:7px;left:7px;display:inline-flex;align-items:center;gap:5px;background:hsl(222 24% 7% / .9);border:1px solid hsl(222 18% 28%);border-radius:999px;padding:4px 10px"><span style="color:hsl(220 14% 90%);font-size:10px">▤</span><span class="mono" style="font-size:9.5px;color:hsl(220 14% 92%);font-weight:600">+3 variants</span></span>
+            </div>
+          </div>
+          <span style="font-weight:600;font-size:11.5px;color:#2a2a2a;margin-top:4px">Astrid, the oracle</span>
+          <span class="mono" style="font-size:9px;color:#9a9a97">@yukidraws · original + 3 remixes</span>
+        </div>
+        <div class="hifi" style="width:240px;border-radius:11px;padding:11px;display:flex;flex-direction:column;gap:9px">
+          <span class="mono" style="font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:hsl(220 9% 48%)">tap → the family expands</span>
+          <div style="display:flex;gap:7px">
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="height:64px;border-radius:7px;background:url('assets/freya.png') center top/cover;position:relative"><span style="position:absolute;top:3px;left:3px;font-size:7px;color:#fff;background:hsl(217 91% 60%);border-radius:3px;padding:1px 4px" class="mono">orig</span></div><span class="mono" style="font-size:8px;color:hsl(220 9% 55%);text-align:center">Astrid</span></div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="height:64px;border-radius:7px;background:url('assets/azalea.png') center top/cover;position:relative"><span style="position:absolute;top:3px;right:3px;font-size:8px;color:hsl(265 78% 84%)">↗</span></div><span class="mono" style="font-size:8px;color:hsl(220 9% 55%);text-align:center">Seraphine</span></div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="height:64px;border-radius:7px;background:url('assets/seoyeon.png') center top/cover;position:relative"><span style="position:absolute;top:3px;right:3px;font-size:8px;color:hsl(265 78% 84%)">↗</span></div><span class="mono" style="font-size:8px;color:hsl(220 9% 55%);text-align:center">unchained</span></div>
+          </div>
+          <span class="mono" style="font-size:9px;color:hsl(220 9% 45%);text-align:center">best performer shown on the stack face</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:400px">the best-performing member fronts the stack; <b>+N variants</b> expands the family in place · one row slot instead of four</span>
+    </div>
+  </div>
+
+  <div class="mono" style="font-size:10px;letter-spacing:.1em;color:#a5a5a2;text-transform:uppercase;margin:28px 0 12px">Mobile</div>
+  <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Badge under a list row</span>
+      <div class="hifi" style="width:270px;border-radius:12px;padding:11px 12px;display:flex;align-items:center;gap:10px">
+        <span style="width:40px;height:50px;border-radius:9px;background:url('assets/azalea.png') center top/cover;flex:none"></span>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span style="font-weight:600;font-size:12px;color:hsl(220 14% 93%)">Seraphine</span><span class="rmx" style="align-self:flex-start;padding:2px 8px 2px 6px"><span style="font-size:9px">↗</span><span class="mono" style="font-size:8.5px">remix of Astrid</span></span></div>
+        <span style="color:hsl(220 9% 42%);font-size:13px">›</span>
+      </div>
+      <span class="note" style="max-width:270px">badge sits under the name · never dropped, even on the tightest row</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">Stacked tile</span>
+      <div style="width:132px;display:flex;flex-direction:column;gap:6px;padding:6px 6px 0 0">
+        <div style="position:relative;height:150px">
+          <div style="position:absolute;top:-4px;right:-4px;width:118px;height:150px;border-radius:9px;background:hsl(222 20% 14%);border:1px solid rgba(0,0,0,.4)"></div>
+          <div class="hifi" style="position:absolute;top:0;left:0;width:122px;height:150px;border-radius:9px;background:url('assets/freya.png') center top/cover"><span style="position:absolute;bottom:6px;left:6px;display:inline-flex;align-items:center;gap:4px;background:hsl(222 24% 7% / .9);border:1px solid hsl(222 18% 28%);border-radius:999px;padding:3px 8px"><span style="color:hsl(220 14% 90%);font-size:9px">▤</span><span class="mono" style="font-size:8.5px;color:hsl(220 14% 92%);font-weight:600">+3</span></span></div>
+        </div>
+        <span style="font-weight:600;font-size:10.5px;color:#2a2a2a;margin-top:3px">Astrid family</span>
+      </div>
+      <span class="note" style="max-width:150px">tap opens the family sheet</span>
+    </div>
+  </div>
+</section>
+</x-dc>
+</body>
+</html>

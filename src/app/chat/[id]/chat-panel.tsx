@@ -510,6 +510,14 @@ export function ChatPanel({
                 onSwitched={onPersonaSwitched}
                 scrim
               />
+              <ContextInfoButton
+                characterId={characterId}
+                chatId={chatId}
+                draft={draft}
+                messageCount={messages.length}
+                paused={pending}
+                className="text-foreground hover:bg-background/40"
+              />
               <MemoryButton
                 loreError={loreError}
                 loreCount={loreCount}
@@ -533,6 +541,13 @@ export function ChatPanel({
             personas={personas}
             activeId={activePersonaId}
             onSwitched={onPersonaSwitched}
+          />
+          <ContextInfoButton
+            characterId={characterId}
+            chatId={chatId}
+            draft={draft}
+            messageCount={messages.length}
+            paused={pending}
           />
           <MemoryButton
             loreError={loreError}
@@ -770,6 +785,14 @@ export function ChatPanel({
             ) : null}
             </div>
           </div>
+          {/* The seam between transcript and composer. A short gradient, not a
+              rule: text dissolves into the composer strip instead of being cut by
+              a line, which is what keeps the room reading as one surface. Purely
+              decorative and click-through, so it never eats a message action. */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-background to-transparent"
+          />
           {/* Jump to latest: appears only when scrolled up, so a streaming reply
               no longer yanks a reader back down. */}
           {!atBottom ? (
@@ -805,9 +828,13 @@ export function ChatPanel({
           ) : null}
         </div>
 
-        {/* pb clears the home indicator on notched phones; env() is 0 on desktop
-            so this stays exactly p-3 (0.75rem) there. */}
-        <div className="border-t border-sidebar-border p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {/* No border-t: a full-bleed hairline above a max-w-4xl composer reads as
+            two stacked panels, and looked worse the wider the screen got. The
+            transcript now fades into this strip instead (the gradient above), so
+            the room stays one surface — the convention every mainstream chat UI
+            follows. pb clears the home indicator on notched phones; env() is 0 on
+            desktop so this stays exactly p-3 (0.75rem) there. */}
+        <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {/* The border-t strip spans the column; the input itself stays at a
               comfortable width, aligned with the thread, on big screens. */}
           <div className="mx-auto w-full lg:max-w-4xl">
@@ -834,7 +861,10 @@ export function ChatPanel({
               disabled={!draft.trim() || pending}
               aria-label="Send message"
               title="Send"
-              className="h-11 w-11 shrink-0 rounded-full p-0 sm:h-10 sm:w-auto sm:rounded-md sm:px-4"
+              // h-11 on BOTH breakpoints: the textarea's min-h-[44px] is meant to
+              // match this button, and the old sm:h-10 quietly broke that — the
+              // row is items-end, so desktop showed a button 4px short of the input.
+              className="h-11 w-11 shrink-0 rounded-full p-0 sm:w-auto sm:rounded-md sm:px-4"
             >
               <span className="sm:hidden" aria-hidden>
                 {pending ? (
@@ -846,6 +876,11 @@ export function ChatPanel({
               <span className="hidden sm:inline">{pending ? "…" : "Send"}</span>
             </Button>
           </div>
+          {/* Hint text only. The context ⓘ used to sit here under `ml-auto`, but
+              this row wraps — so once the hint filled it, the icon dropped onto a
+              line of its own under Send. It now lives beside ⋯ in both headers,
+              which is also where its popover can open downward without pushing
+              past the bottom of the viewport. */}
           <div className="mt-2 hidden flex-wrap items-center gap-x-2 text-xs text-muted-foreground sm:flex">
             <span>
               {coarse ? "Tap Send to send." : "Enter to send, Shift+Enter for newline."}
@@ -854,15 +889,6 @@ export function ChatPanel({
                   {" · "}Speaking as <span className="font-medium">{personaName}</span>
                 </>
               ) : null}
-            </span>
-            <span className="ml-auto">
-              <ContextInfoButton
-                characterId={characterId}
-                chatId={chatId}
-                draft={draft}
-                messageCount={messages.length}
-                paused={pending}
-              />
             </span>
           </div>
           </div>

@@ -77,3 +77,9 @@ skills-lock.json
 # Isolated build dir for the admin-UI verification server.
 .next-admin/
 /.next-wandqa/
+
+# Hi-fi design pack: the .dc.html docs ARE tracked (they are the redesign's
+# reference), but their placeholder character art is 40 MB of PNGs that would
+# live in git history forever. Keep the folder locally — the frames need it to
+# render — and see docs/design_handoff_hifi/README.md.
+docs/design_handoff_hifi/assets/

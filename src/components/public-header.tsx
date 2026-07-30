@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { MessagesSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DiscordIcon } from "@/components/brand-icons";
+import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
 
 // Minimal chrome for logged-out visitors — the full AppNav is authenticated
@@ -19,10 +18,8 @@ export function PublicHeader({ discordOnline }: { discordOnline: number | null }
           href="/"
           className="flex shrink-0 items-center gap-2 text-foreground transition-opacity hover:opacity-80"
         >
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-br from-primary to-primary/70 text-primary-foreground shadow-xs shadow-primary/25">
-            <MessagesSquare className="h-4 w-4" />
-          </span>
-          <span className="text-lg font-semibold tracking-tight">Char</span>
+          <BrandMark className="h-[26px] w-[26px] text-[14px]" />
+          <span className="text-[15.5px] font-semibold -tracking-[0.01em]">Char</span>
         </Link>
         <div className="flex flex-1 items-center justify-end gap-2">
           {/* Branded to match the AppNav Discord button — community zone
@@ -31,13 +28,13 @@ export function PublicHeader({ discordOnline }: { discordOnline: number | null }
             platform="discord"
             location="nav"
             label="Join the Char Discord"
-            className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/15 px-2.5 text-sm font-medium text-[#a5aef9] transition-colors hover:bg-[#5865F2]/30 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-discord/50 bg-discord/15 px-2.5 text-sm font-medium text-discord transition-colors hover:bg-discord/30 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <DiscordIcon className="h-4 w-4 text-[#7984f5]" />
+            <DiscordIcon className="h-4 w-4" />
             <span className="hidden sm:inline">
               Discord
               {discordOnline != null && (
-                <span className="text-[#a5aef9]/70">
+                <span className="text-discord/70">
                   {" "}
                   · {discordOnline.toLocaleString()} online
                 </span>
@@ -47,13 +44,17 @@ export function PublicHeader({ discordOnline }: { discordOnline: number | null }
           {process.env.NEXT_PUBLIC_DISCORD_INVITE_URL && (
             <div className="mx-1 h-6 w-px bg-border" aria-hidden />
           )}
+          {/* h-11 across the row: these are the logged-out shell's only
+              controls and they have to clear the 44px touch target. */}
           <Link href="/login">
-            <Button variant="ghost" size="sm">
+            <Button variant="ghost" size="sm" className="h-11">
               Sign in
             </Button>
           </Link>
           <Link href="/signup">
-            <Button size="sm">Create account</Button>
+            <Button size="sm" className="h-11">
+              Create account
+            </Button>
           </Link>
         </div>
       </div>

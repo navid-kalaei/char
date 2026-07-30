@@ -87,7 +87,7 @@ export default async function LorebooksPage() {
                             <Chip tone="sky">👤 {charNames.join(", ")}</Chip>
                           ) : null}
                           {personaNames.length ? (
-                            <Chip tone="violet">
+                            <Chip tone="neutral">
                               🎭 Persona: {personaNames.join(", ")}
                             </Chip>
                           ) : null}
@@ -121,10 +121,12 @@ export default async function LorebooksPage() {
 // by the token sweep — `tone="emerald"` names a colour, not a meaning, so wiring
 // one entry to --success would make the map lie (same call as the /admin/analytics
 // chart series). Becomes tokens the day these chips get semantic names.
+// No `violet` entry on purpose: the design pack reserves violet for remix + the
+// AI wand, so the persona chip that used it is neutral now (owner's call, step 2).
 const TONES: Record<string, string> = {
   emerald: "bg-emerald-500/15 text-emerald-300",
   sky: "bg-sky-500/15 text-sky-300",
-  violet: "bg-violet-500/15 text-violet-300",
+  neutral: "bg-secondary text-foreground",
   muted: "bg-muted text-muted-foreground",
 };
 

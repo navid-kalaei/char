@@ -12,8 +12,15 @@ import {
   demographicsPerCharacter,
   dailySeries,
   chatRunStats,
+  imageGenerationStats,
+  imageDailySeries,
+  imageModelCounts,
+  imageSpend,
+  imageReserveOutcomes,
+  topImageCharacters,
   type Range,
 } from "@/lib/analytics/admin-analytics";
+import { IMAGE_SCREEN_VERDICTS } from "@/lib/community/types";
 import {
   behavioralOverview,
   memoryExtractionStats,
@@ -76,6 +83,7 @@ const TABS = [
   { key: "characters", label: "Characters" },
   { key: "models", label: "Models" },
   { key: "prompts", label: "Prompts" },
+  { key: "images", label: "Images" },
 ];
 
 const PALETTE = [
@@ -558,6 +566,109 @@ async function PromptsTab({ range }: { range: Range }) {
   );
 }
 
+async function ImagesTab({ range }: { range: Range }) {
+  const [stats, daily, chars, modelCounts, spend, reserves] = await Promise.all([
+    imageGenerationStats(range),
+    imageDailySeries(range),
+    topImageCharacters(range, 8),
+    imageModelCounts(range),
+    imageSpend(range),
+    imageReserveOutcomes(range),
+  ]);
+
+  const spendUsd = spend.totalMicro / MICRO_PER_USD;
+  // Real money ÷ delivered images — NOT the catalog price. They diverge the
+  // moment a price changes mid-range, and this side is the billed one.
+  const avgMicro = spend.debits > 0 ? spend.totalMicro / spend.debits : null;
+  const refusalRate = stats.total > 0 ? stats.refused / stats.total : null;
+  // A released reserve is a refund: a screen refusal OR a generation that died
+  // before it could be screened. The refusals are counted exactly (their rows
+  // survive), so the remainder is the failure signal. Clamped: the two sources
+  // are separate tables and a row can straddle the range boundary.
+  const released = reserves.find((x) => x.status === "released")?.count ?? 0;
+  const failed = Math.max(0, released - stats.refused);
+
+  const spendByModel = new Map(spend.perModel.map((m) => [m.modelId, m.micro]));
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <StatCard
+          label="Images"
+          value={fmtNum(stats.delivered)}
+          sub={`${fmtNum(stats.total)} generated · ${fmtNum(stats.users)} users`}
+        />
+        {/* The ledger debits, not price × count: a refusal or a failure releases
+            the reserve and never writes one, so this is money actually taken. */}
+        <StatCard label="Spend (billed)" value={fmtUsd(spendUsd)} sub={`${fmtNum(spend.debits)} debits`} />
+        <StatCard label="Avg / image" value={fmtMicroUsd(avgMicro)} sub="billed ÷ debits" />
+        <StatCard
+          label="Refusal rate"
+          value={refusalRate == null ? "—" : fmtPct(refusalRate)}
+          sub={`${fmtNum(stats.refused)} refused, refunded`}
+        />
+        <StatCard label="Failed" value={fmtNum(failed)} sub="refunded, never delivered" />
+        <StatCard label="Persona images" value={fmtNum(stats.personaImages)} sub="avatars, not ranked below" />
+      </div>
+      <Grid>
+        <Card title="Generations over time" subtitle="Every generation per day, refusals included">
+          <LineChart points={daily.map((d) => ({ label: d.day.slice(5), value: d.images }))} />
+        </Card>
+        <Card title="Top characters" subtitle="By image generations in range — persona images excluded">
+          <BarList
+            emptyLabel="No character images in range"
+            items={chars.map((c) => ({
+              label: c.character,
+              value: c.images,
+              note: `${c.users} ${c.users === 1 ? "user" : "users"}`,
+            }))}
+          />
+        </Card>
+        <Card title="By model" subtitle="Requests, share of demand, and billed spend">
+          {modelCounts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No generations in range</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="py-1 font-medium">Model</th>
+                  <th className="py-1 text-right font-medium">Images</th>
+                  <th className="py-1 text-right font-medium">Share</th>
+                  <th className="py-1 text-right font-medium">Spend</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {modelCounts.map((m) => (
+                  <tr key={m.modelId}>
+                    <td className="py-1.5 pr-2 truncate">{m.modelId}</td>
+                    <td className="py-1.5 text-right tabular-nums">{fmtNum(m.images)}</td>
+                    <td className="py-1.5 text-right tabular-nums text-muted-foreground">
+                      {stats.total > 0 ? fmtPct(m.images / stats.total) : "—"}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums">
+                      {fmtUsd((spendByModel.get(m.modelId) ?? 0) / MICRO_PER_USD)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+        <Card title="Screen outcomes" subtitle="Fail-closed screen verdict on every generation (§10.1)">
+          <Breakdown
+            total={stats.total}
+            emptyLabel="No generations in range"
+            items={IMAGE_SCREEN_VERDICTS.map((v) => ({
+              label: v,
+              value: stats.byVerdict.find((b) => b.verdict === v)?.images ?? 0,
+            }))}
+          />
+        </Card>
+      </Grid>
+    </div>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default async function AdminAnalyticsPage(
@@ -635,6 +746,7 @@ export default async function AdminAnalyticsPage(
       {tab === "characters" && <CharactersTab range={range} rangeKey={rangeKey} />}
       {tab === "models" && <ModelsTab range={range} rangeKey={rangeKey} />}
       {tab === "prompts" && <PromptsTab range={range} />}
+      {tab === "images" && <ImagesTab range={range} />}
     </main>
   );
 }

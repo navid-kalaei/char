@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+a{color:#3a3a3a}a:hover{color:#111}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+.dv-turn{padding:44px 48px 36px;border-bottom:1px solid rgba(0,0,0,.09)}
+.dv-thd{display:flex;align-items:baseline;gap:11px;margin:0 0 22px;max-width:1180px}
+.dv-tid{font:600 11px ui-monospace,Menlo,monospace;padding:3px 8px;background:#1a1a1a;color:#fff;border-radius:5px;text-decoration:none;flex:none}
+.dv-tname{font:400 15px/1.45 system-ui,sans-serif;color:#1a1a1a}
+.dv-opts{display:flex;flex-wrap:wrap;gap:36px;align-items:flex-start}
+.dv-opt{flex:none;display:flex;flex-direction:column;gap:11px;scroll-margin-top:16px;max-width:100%}
+.dv-oid{font:600 11px ui-monospace,Menlo,monospace;padding:3px 8px;background:rgba(0,0,0,.09);color:#1a1a1a;border-radius:6px;text-decoration:none;flex:none}
+.dv-olabel{display:flex;align-items:baseline;gap:9px;font:400 13.5px/1.3 system-ui,sans-serif;color:rgba(0,0,0,.62)}
+.dv-opt:target .dv-oid{background:#2a63b8;color:#fff}
+.note{font:12.5px/1.55 ui-monospace,Menlo,monospace;color:#8f8e8b;max-width:640px}
+.note b{color:#4a4a48;font-weight:600}
+/* dark hi-fi kit */
+.wf{background:hsl(222 24% 7%);border:1px solid rgba(0,0,0,.4);border-radius:13px;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;color:hsl(220 14% 92%);overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(222 18% 22%);border-radius:999px;padding:5px 11px;font-size:12px;color:hsl(220 14% 84%);background:hsl(222 22% 10%);white-space:nowrap}
+.chip.on{background:hsl(217 91% 60% / .16);color:hsl(217 91% 76%);border-color:hsl(217 91% 60% / .45);font-weight:500}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid hsl(222 18% 24%);border-radius:9px;padding:8px 14px;font-size:12.5px;font-weight:600;color:hsl(220 14% 90%);background:hsl(222 20% 13%);white-space:nowrap}
+.btn.solid{background:hsl(217 91% 60%);color:#fff;border-color:hsl(217 91% 60%)}
+.nv{display:flex;align-items:center;gap:10px;padding:7px 11px;border-radius:8px;font-size:13px;color:hsl(220 9% 62%);white-space:nowrap}
+.nv.on{background:hsl(222 18% 17%);color:hsl(220 14% 94%);font-weight:600}
+.badge{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:hsl(217 91% 60%);color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+.dot{width:8px;height:8px;border-radius:50%;background:hsl(217 91% 62%);flex:none}
+.shdr{font:600 10px ui-sans-serif,system-ui,sans-serif;letter-spacing:.11em;color:hsl(220 9% 42%);padding:14px 12px 5px}
+.star{width:26px;height:26px;border-radius:8px;border:1.5px solid hsl(222 18% 28%);display:flex;align-items:center;justify-content:center;font-size:14px;color:hsl(220 9% 62%);background:hsl(222 22% 10%);box-sizing:border-box}
+.star.on{border-color:hsl(45 90% 58%);color:hsl(45 90% 62%);background:hsl(45 90% 55% / .1)}
+.heart{width:26px;height:26px;border-radius:999px;border:1px solid hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;font-size:13px;color:hsl(220 14% 84%);background:hsl(222 22% 10%);box-sizing:border-box}
+.heart.on{border-color:hsl(217 91% 60% / .5);color:hsl(217 91% 74%);background:hsl(217 91% 60% / .12)}
+.cap{font:10px ui-monospace,Menlo,monospace;color:hsl(220 9% 48%)}
+.phone{width:300px;border:1px solid rgba(0,0,0,.4);border-radius:30px;background:hsl(222 24% 7%);box-shadow:0 20px 50px rgba(0,0,0,.35);overflow:hidden;display:flex;flex-direction:column;font-family:ui-sans-serif,system-ui,sans-serif;color:hsl(220 14% 92%)}
+.tile{border-radius:9px;margin-bottom:12px;break-inside:avoid;position:relative;overflow:hidden}
+.pill{position:absolute;bottom:6px;right:6px;display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 9px;font-size:10.5px;color:hsl(220 14% 90%);background:hsl(222 24% 7% / .8);border:1px solid hsl(222 18% 30% / .6)}
+.card{border:1px solid hsl(222 18% 16%);border-radius:10px;overflow:hidden;background:hsl(222 22% 9%)}
+</style></helmet>
+
+<section class="dv-turn" id="t0" style="background:#f4f2ec">
+<div class="dv-thd"><a class="dv-tid" href="#t0">SET</a><span class="dv-tname">Char — browsing &amp; retention surfaces · <b>HI-FI</b>, rendered in the app's dark theme with real art. Reuses the app shell from Nav Hi-Fi (224px sidebar / mobile bottom tabs). ♥ public reaction = blue tint · ☆ private favorite = gold square outline · frame ids match the wireframe doc.</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:10px;max-width:900px;font:13.5px system-ui,sans-serif;color:rgba(0,0,0,.6)">
+<a class="dv-oid" href="#1a" style="text-decoration:none">1</a><span>Gallery “Stills”</span>
+<a class="dv-oid" href="#2a" style="text-decoration:none">2</a><span>Favorites</span>
+<a class="dv-oid" href="#3a" style="text-decoration:none">3</a><span>Notifications inbox</span>
+<a class="dv-oid" href="#4a" style="text-decoration:none">4</a><span>Tag browse</span>
+<a class="dv-oid" href="#5a" style="text-decoration:none">5</a><span>Share / OG cards</span>
+</div>
+</section>
+
+<section class="dv-turn" id="t1">
+<div class="dv-thd"><a class="dv-tid" href="#t1">1</a><span class="dv-tname">Global image gallery — <b>“Stills”</b>. Masonry, infinite scroll, Top / New. Every image funnels into a chat.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="1a">
+<div class="dv-olabel"><a class="dv-oid" href="#1a">1a</a>Desktop — masonry page, sort chips, infinite scroll</div>
+<div class="wf" style="width:960px;height:660px;display:flex">
+<div style="width:210px;flex:none;border-right:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;flex-direction:column;padding:12px 9px">
+<div style="display:flex;align-items:center;gap:9px;padding:4px 10px 14px"><div style="width:24px;height:24px;border-radius:7px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff">C</div><span style="font-weight:650;font-size:15px">Char</span></div>
+<div class="nv">Discover</div>
+<div class="nv on">Stills</div>
+<div class="nv">Chats</div>
+<div class="nv">My characters</div>
+<div class="nv">Favorites</div>
+<div class="shdr">WORKSHOP</div>
+<div class="nv">Personas</div>
+<div class="nv">Lorebooks</div>
+<div class="nv">Import</div>
+<div style="flex:1"></div>
+<div class="nv">Notifications<span class="badge" style="margin-left:auto">3</span></div>
+<div class="nv">Settings</div>
+<div style="display:flex;align-items:center;gap:9px;border:1px solid hsl(222 18% 15%);border-radius:9px;padding:8px 9px;margin-top:6px;background:hsl(222 22% 10%)"><div style="width:24px;height:24px;border-radius:50%;background:hsl(217 91% 60% / .25);color:hsl(217 91% 72%);display:grid;place-items:center;font-size:9px;font-weight:600">RK</div><div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:550">rin</div><div style="font-size:10px;color:hsl(220 9% 50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">rin@gmail.com</div></div></div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;min-width:0">
+<div style="display:flex;align-items:center;gap:14px;padding:20px 24px 14px;border-bottom:1px solid hsl(222 18% 13%)">
+<div style="font-size:22px;font-weight:700;letter-spacing:-.01em">Stills</div>
+<div style="margin-left:6px;display:flex;gap:8px"><span class="chip on">Top</span><span class="chip">New</span></div>
+<div style="margin-left:auto"><div style="width:170px;height:30px;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:9px;display:flex;align-items:center;padding:0 10px;gap:7px"><span style="color:hsl(220 9% 50%);font-size:11px">⌕</span><span class="cap">search stills</span></div></div>
+</div>
+<div style="flex:1;overflow:hidden;padding:16px 24px 0">
+<div style="column-count:4;column-gap:12px">
+<div class="tile" style="height:180px"><div style="position:absolute;inset:0;background:url('assets/seoyeon.png') center top/cover"></div><span class="pill">♥ 214</span></div>
+<div class="tile" style="height:120px"><div style="position:absolute;inset:0;background:url('assets/kim.png') center 20%/cover"></div></div>
+<div class="tile" style="height:150px"><div style="position:absolute;inset:0;background:url('assets/luna.png') center top/cover"></div><span class="pill">♥ 88</span></div>
+<div class="tile" style="height:200px"><div style="position:absolute;inset:0;background:url('assets/azalea.png') center top/cover"></div></div>
+<div class="tile" style="height:140px"><div style="position:absolute;inset:0;background:url('assets/michika.png') center top/cover"></div></div>
+<div class="tile" style="height:170px"><div style="position:absolute;inset:0;background:url('assets/freya.png') center top/cover"></div><span class="pill">♥ 502</span></div>
+<div class="tile" style="height:130px"><div style="position:absolute;inset:0;background:url('assets/grimya.png') center top/cover"></div></div>
+<div class="tile" style="height:190px"><div style="position:absolute;inset:0;background:url('assets/rosalia.png') center top/cover"></div></div>
+<div class="tile" style="height:160px"><div style="position:absolute;inset:0;background:url('assets/serena.png') center top/cover"></div></div>
+<div class="tile" style="height:110px"><div style="position:absolute;inset:0;background:url('assets/xyris.png') center top/cover"></div></div>
+<div class="tile" style="height:150px"><div style="position:absolute;inset:0;background:url('assets/subaru.png') center top/cover"></div></div>
+<div class="tile" style="height:175px"><div style="position:absolute;inset:0;background:url('assets/olivia.png') center top/cover"></div></div>
+</div>
+<div style="display:flex;align-items:center;justify-content:center;gap:8px;padding:6px 0 14px"><span style="width:14px;height:14px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(217 91% 65%);display:inline-block"></span><span class="cap">loading more…</span></div>
+</div>
+</div>
+</div>
+<div class="note">New primary nav entry. Two sort chips only — <b>Top</b> (default) and <b>New</b>. Masonry keeps portrait art uncropped. Each tile carries the public reaction count as a passive overlay — the star never appears on the grid, only in the lightbox. Click any tile → lightbox 1b.</div>
+</div>
+
+<div class="dv-opt" id="1b">
+<div class="dv-olabel"><a class="dv-oid" href="#1b">1b</a>Desktop lightbox — attribution, Start chat CTA, reactions, comments</div>
+<div class="wf" style="width:900px;height:600px;display:flex">
+<div style="flex:1;position:relative;background:hsl(222 24% 4%);display:flex;align-items:center;justify-content:center;padding:28px;min-width:0">
+<div style="height:100%;aspect-ratio:3/4;border-radius:8px;background:url('assets/seoyeon.png') center top/cover;box-shadow:0 20px 60px rgba(0,0,0,.6)"></div>
+<div style="position:absolute;top:16px;left:16px" class="cap">4 / ∞</div>
+<div style="position:absolute;top:14px;right:16px;color:hsl(220 14% 85%);font-size:14px">✕</div>
+<div style="position:absolute;top:50%;left:12px;transform:translateY(-50%);width:30px;height:30px;border:1px solid hsl(222 18% 24%);border-radius:50%;background:hsl(222 24% 10% / .85);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px">‹</div>
+<div style="position:absolute;top:50%;right:12px;transform:translateY(-50%);width:30px;height:30px;border:1px solid hsl(222 18% 24%);border-radius:50%;background:hsl(222 24% 10% / .85);display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px">›</div>
+</div>
+<div style="width:320px;flex:none;border-left:1px solid hsl(222 18% 14%);display:flex;flex-direction:column;background:hsl(222 24% 7%)">
+<div style="padding:16px 18px;border-bottom:1px solid hsl(222 18% 14%)">
+<div style="display:flex;align-items:center;gap:10px"><div style="width:38px;height:48px;border-radius:8px;background:url('assets/seoyeon.png') center top/cover;flex:none;border:1px solid hsl(222 18% 20%)"></div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">Aoi, the rooftop ghost</div><div class="cap">character</div></div></div>
+<div class="btn solid" style="width:100%;margin-top:12px;padding:11px;box-sizing:border-box;box-shadow:0 8px 24px hsl(217 91% 60% / .25)">Start chat →</div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:12px">
+<div class="heart on" style="width:auto;height:auto;padding:6px 12px;gap:6px">♥ <span style="font-size:12px;font-variant-numeric:tabular-nums">214</span></div>
+<div class="star" style="width:auto;height:auto;padding:6px 12px;gap:6px;font-size:12px">☆ Favorite</div>
+<div style="margin-left:auto;color:hsl(220 9% 55%);font-size:14px">⋯</div>
+</div>
+<div style="display:flex;align-items:center;gap:7px;margin-top:12px" class="cap"><span style="width:16px;height:16px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;display:inline-block"></span>posted by <span style="color:hsl(217 91% 72%)">@mirawrites</span> · 2d</div>
+</div>
+<div style="flex:1;overflow:hidden;padding:14px 18px">
+<div style="font-size:12px;font-weight:600;color:hsl(220 9% 62%);margin-bottom:10px">Comments · 12</div>
+<div style="display:flex;gap:9px;margin-bottom:12px"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/rosalia.png') center 8%/cover;flex:none"></span><div style="flex:1"><div style="font-size:11.5px;font-weight:600">@rin_writes <span class="cap" style="font-weight:400">· 2h</span></div><div style="font-size:12px;color:hsl(220 14% 80%);line-height:1.5;margin-top:2px">the moonlight on the railing… how did you prompt this??</div></div></div>
+<div style="display:flex;gap:9px;margin-bottom:12px"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;flex:none"></span><div style="flex:1"><div style="font-size:11.5px;font-weight:600">@moonlark <span class="cap" style="font-weight:400">· 5h</span></div><div style="font-size:12px;color:hsl(220 14% 80%);line-height:1.5;margin-top:2px">instant wallpaper</div></div></div>
+<div style="display:flex;gap:9px"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span><div style="flex:1"><div style="font-size:11.5px;font-weight:600">@lio <span class="cap" style="font-weight:400">· 1d</span></div><div style="font-size:12px;color:hsl(220 14% 80%);line-height:1.5;margin-top:2px">forked the chat this came from, no regrets</div></div></div>
+</div>
+<div style="border-top:1px solid hsl(222 18% 14%);padding:12px 18px;display:flex;gap:8px;align-items:center"><div style="flex:1;height:34px;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:999px;display:flex;align-items:center;padding:0 12px" class="cap">Add a comment…</div><div class="btn solid" style="padding:8px 13px">Post</div></div>
+</div>
+</div>
+<div class="note">The image is the funnel: <b>Start chat</b> is the loudest control, directly under the character chip. <b>♥ public</b> (blue pill, counted) and <b>☆ private favorite</b> (gold square, silent) sit side by side but shaped differently and gapped, per the §2 rule. Publisher attribution is distinct from character attribution. ← → and Esc navigate.</div>
+</div>
+
+<div class="dv-opt" id="1c">
+<div class="dv-olabel"><a class="dv-oid" href="#1c">1c</a>Mobile — masonry + bottom tabs</div>
+<div class="phone" style="height:600px">
+<div style="padding:12px 14px 8px;display:flex;align-items:center;gap:10px;border-bottom:1px solid hsl(222 18% 14%)"><div style="width:22px;height:22px;border-radius:6px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:11px;color:#fff">C</div><span style="font-weight:650;font-size:15px">Stills</span><div style="margin-left:auto;display:flex;gap:12px;align-items:center"><span style="position:relative;color:hsl(220 9% 62%);font-size:14px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg><span class="badge" style="position:absolute;top:-6px;right:-8px;min-width:14px;height:14px">3</span></span><div style="width:24px;height:24px;border-radius:50%;background:hsl(217 91% 60% / .25);color:hsl(217 91% 72%);display:grid;place-items:center;font-size:9px;font-weight:600">RK</div></div></div>
+<div style="padding:10px 14px;display:flex;gap:8px;border-bottom:1px solid hsl(222 18% 14%)"><span class="chip on">Top</span><span class="chip">New</span></div>
+<div style="flex:1;overflow:hidden;padding:12px 14px">
+<div style="column-count:2;column-gap:10px">
+<div class="tile" style="height:150px"><div style="position:absolute;inset:0;background:url('assets/seoyeon.png') center top/cover"></div><span class="pill">♥ 214</span></div>
+<div class="tile" style="height:110px"><div style="position:absolute;inset:0;background:url('assets/kim.png') center 20%/cover"></div></div>
+<div class="tile" style="height:130px"><div style="position:absolute;inset:0;background:url('assets/luna.png') center top/cover"></div></div>
+<div class="tile" style="height:170px"><div style="position:absolute;inset:0;background:url('assets/azalea.png') center top/cover"></div></div>
+<div class="tile" style="height:120px"><div style="position:absolute;inset:0;background:url('assets/michika.png') center top/cover"></div></div>
+<div class="tile" style="height:140px"><div style="position:absolute;inset:0;background:url('assets/freya.png') center top/cover"></div></div>
+</div>
+</div>
+<div style="border-top:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;padding:8px 6px 14px">
+<div style="flex:1;text-align:center;color:hsl(220 9% 48%)"><div style="display:flex;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"></polygon></svg></div><div style="font-size:9.5px;margin-top:2px">Discover</div></div>
+<div style="flex:1;text-align:center;color:hsl(217 91% 68%)"><div style="display:flex;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="M21 15l-3.1-3.1a2 2 0 0 0-2.8 0L6 21"></path></svg></div><div style="font-size:9.5px;margin-top:2px;font-weight:600">Stills</div></div>
+<div style="flex:1;text-align:center;color:hsl(220 9% 48%)"><div style="display:flex;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg></div><div style="font-size:9.5px;margin-top:2px">Chats</div></div>
+<div style="flex:1;text-align:center;color:hsl(220 9% 48%)"><div style="display:flex;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></div><div style="font-size:9.5px;margin-top:2px">Chars</div></div>
+<div style="flex:1;text-align:center;color:hsl(220 9% 48%)"><div style="display:flex;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"></circle><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"></circle></svg></div><div style="font-size:9.5px;margin-top:2px">More</div></div>
+</div>
+</div>
+<div class="note">Bottom tabs become Discover / Stills / Chats / Chars / More. Bell + badge live top-right of the header.</div>
+</div>
+
+<div class="dv-opt" id="1d">
+<div class="dv-olabel"><a class="dv-oid" href="#1d">1d</a>Mobile lightbox — full-bleed image, sticky CTA</div>
+<div class="phone" style="height:600px;position:relative;background:hsl(222 24% 4%)">
+<div style="position:absolute;inset:0;background:url('assets/seoyeon.png') center top/cover"></div>
+<div style="position:absolute;inset:0;background:linear-gradient(hsl(222 24% 7% / .5),transparent 20%,transparent 60%,hsl(222 24% 7% / .3))"></div>
+<div style="position:absolute;top:0;left:0;right:0;padding:14px;display:flex;align-items:center;justify-content:space-between"><span class="chip" style="background:hsl(222 24% 7% / .7)">‹ back</span><span class="cap" style="background:hsl(222 24% 7% / .7);padding:3px 9px;border-radius:999px;color:hsl(220 14% 85%)">4 / ∞</span></div>
+<div style="position:absolute;left:0;right:0;bottom:0;background:hsl(222 22% 10%);border-top:1px solid hsl(222 18% 16%);border-radius:18px 18px 0 0;padding:14px 16px">
+<div style="display:flex;align-items:center;gap:10px"><div style="width:34px;height:42px;border-radius:8px;background:url('assets/seoyeon.png') center top/cover;flex:none"></div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13.5px">Aoi, the rooftop ghost</div><div class="cap">by <span style="color:hsl(217 91% 72%)">@mirawrites</span></div></div><div class="btn solid" style="padding:9px 14px">Start chat →</div></div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:12px"><div class="heart on" style="width:auto;padding:6px 12px;gap:6px;font-size:12px">♥ 214</div><div class="star" style="width:auto;padding:6px 12px;gap:6px;font-size:12px">☆</div><div style="margin-left:auto" class="cap">▾ 12 comments</div></div>
+</div>
+</div>
+<div class="note">Comments open as a bottom sheet over the image (swipe up on the pinned bar). Sticky action bar keeps Start chat + the two reaction controls always in reach.</div>
+</div>
+
+</div>
+</section>
+
+<section class="dv-turn" id="t2">
+<div class="dv-thd"><a class="dv-tid" href="#t2">2</a><span class="dv-tname">Favorites — a private ☆ star, kept visually &amp; physically distinct from the public ♥ heart. No counts, never public, no creator notification.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="2a">
+<div class="dv-olabel"><a class="dv-oid" href="#2a">2a</a>The two controls — never confused</div>
+<div class="wf" style="width:580px;padding:20px 22px">
+<div style="display:flex;gap:26px;margin-bottom:20px">
+<div style="text-align:center"><div class="heart on" style="width:44px;height:44px;font-size:18px;margin:0 auto">♥</div><div class="cap" style="margin-top:8px;max-width:130px;line-height:1.5">PUBLIC reaction<br>round · blue tint · counts<br>creator sees it</div></div>
+<div style="width:1px;background:hsl(0 0% 0% / .15)"></div>
+<div style="text-align:center"><div class="star on" style="width:44px;height:44px;font-size:20px;margin:0 auto">★</div><div class="cap" style="margin-top:8px;max-width:130px;line-height:1.5">PRIVATE favorite<br>square · gold outline · silent<br>only you see it</div></div>
+</div>
+<div style="font-size:12px;font-weight:600;color:hsl(220 9% 62%);margin-bottom:10px">Placement per surface — separated by a gap, different shape:</div>
+<div style="display:flex;gap:12px">
+<div class="card" style="flex:1">
+<div style="height:80px;background:url('assets/milena.png') center top/cover"></div>
+<div style="padding:9px"><div style="font-size:11.5px;font-weight:600">Mrs Graves</div><div style="display:flex;align-items:center;gap:8px;margin-top:9px"><div class="heart on" style="width:auto;height:auto;padding:4px 9px;font-size:11px;gap:4px">♥ 1.2k</div><div style="flex:1"></div><div class="star" style="width:24px;height:24px;font-size:12px">☆</div></div></div>
+</div>
+<div class="card" style="flex:1">
+<div style="padding:9px"><div class="cap">published chat</div><div style="font-size:11.5px;font-weight:600;margin-top:6px">Rooftop at 3am</div><div style="font-size:10.5px;color:hsl(220 9% 55%);margin-top:3px">w/ Aoi · 18 msgs</div><div style="display:flex;align-items:center;gap:8px;margin-top:10px"><div class="heart on" style="width:auto;height:auto;padding:4px 9px;font-size:11px;gap:4px">♥ 340</div><div style="flex:1"></div><div class="star" style="width:24px;height:24px;font-size:12px">☆</div></div></div>
+</div>
+<div class="card" style="flex:1;position:relative">
+<div style="height:124px;background:url('assets/seoyeon.png') center top/cover"></div>
+<div class="star" style="position:absolute;top:7px;right:7px;width:24px;height:24px;font-size:12px;background:hsl(222 24% 7% / .85)">☆</div>
+<div class="heart on" style="position:absolute;bottom:7px;left:7px;width:auto;height:auto;padding:3px 8px;font-size:10px;gap:4px;background:hsl(222 24% 7% / .85)">♥ 88</div>
+</div>
+</div>
+</div>
+<div class="note">The heart is <b>round, blue-tinted, counted</b> — a public act the creator is notified of. The star is a <b>gold square outline with no number</b>; toggling it fires nothing. Always spaced apart (heart bottom-left / lead-side, star top-right or trailing), never adjacent in the same cluster.</div>
+</div>
+
+<div class="dv-opt" id="2b">
+<div class="dv-olabel"><a class="dv-oid" href="#2b">2b</a>Desktop Favorites page — tab per type, recently-saved order</div>
+<div class="wf" style="width:720px;height:520px;display:flex;flex-direction:column">
+<div style="padding:20px 24px 0"><div style="font-size:22px;font-weight:700">Favorites</div><div class="cap" style="margin-top:4px">Private to you · sorted by recently saved</div></div>
+<div style="display:flex;gap:20px;padding:16px 24px 0;border-bottom:1px solid hsl(222 18% 13%)">
+<div style="padding-bottom:12px;border-bottom:2px solid hsl(217 91% 60%);font-size:13px;font-weight:600">Characters <span class="cap">18</span></div>
+<div style="padding-bottom:12px;font-size:13px;color:hsl(220 9% 55%)">Chats <span class="cap">7</span></div>
+<div style="padding-bottom:12px;font-size:13px;color:hsl(220 9% 55%)">Images <span class="cap">42</span></div>
+</div>
+<div style="flex:1;overflow:hidden;padding:18px 24px;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;align-content:start">
+<div class="card"><div style="height:110px;background:url('assets/milena.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:22px;height:22px;font-size:11px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Mrs Graves</div><div class="cap" style="margin-top:3px">strict · teacher</div></div></div>
+<div class="card"><div style="height:110px;background:url('assets/seoyeon.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:22px;height:22px;font-size:11px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Aoi, rooftop ghost</div><div class="cap" style="margin-top:3px">ghost · mystery</div></div></div>
+<div class="card"><div style="height:110px;background:url('assets/serena.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:22px;height:22px;font-size:11px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Capt. Serena</div><div class="cap" style="margin-top:3px">pirate</div></div></div>
+<div class="card"><div style="height:110px;background:url('assets/dragon-prince.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:22px;height:22px;font-size:11px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Dragon Prince</div><div class="cap" style="margin-top:3px">royal · fantasy</div></div></div>
+<div class="card"><div style="height:110px;background:url('assets/xyris.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:22px;height:22px;font-size:11px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Xyris</div><div class="cap" style="margin-top:3px">android</div></div></div>
+<div class="card" style="opacity:.45"><div style="height:110px;background:url('assets/kim.png') center 20%/cover;position:relative"><div class="star" style="position:absolute;top:6px;right:6px;width:22px;height:22px;font-size:11px">☆</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Kim Pine</div><div class="cap" style="margin-top:3px">un-starred · undo in place</div></div></div>
+<div class="card"><div style="height:110px;background:url('assets/grimya.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:22px;height:22px;font-size:11px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Grimya</div><div class="cap" style="margin-top:3px">knight</div></div></div>
+<div class="card"><div style="height:110px;background:url('assets/freya.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:22px;height:22px;font-size:11px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Freya</div><div class="cap" style="margin-top:3px">branching heart</div></div></div>
+</div>
+</div>
+<div class="note">One page, three tabs — Characters / Chats / Images, each in its own recently-saved order. Un-starring leaves the card in place (dimmed, star hollow) until you navigate away, so an accidental un-save is instantly reversible.</div>
+</div>
+
+<div class="dv-opt" id="2c">
+<div class="dv-olabel"><a class="dv-oid" href="#2c">2c</a>Empty state — teaches the star</div>
+<div class="wf" style="width:340px;height:440px;display:flex;flex-direction:column">
+<div style="padding:18px 20px 0"><div style="font-size:19px;font-weight:700">Favorites</div></div>
+<div style="display:flex;gap:18px;padding:14px 20px 0;border-bottom:1px solid hsl(222 18% 13%)"><div style="padding-bottom:10px;border-bottom:2px solid hsl(217 91% 60%);font-size:12.5px;font-weight:600">Characters</div><div style="padding-bottom:10px;font-size:12.5px;color:hsl(220 9% 55%)">Chats</div><div style="padding-bottom:10px;font-size:12.5px;color:hsl(220 9% 55%)">Images</div></div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px">
+<div class="star" style="width:56px;height:56px;font-size:26px;border-style:dashed">☆</div>
+<div style="font-size:15px;font-weight:600;margin-top:16px">Nothing saved yet</div>
+<div class="cap" style="margin-top:8px;max-width:220px;line-height:1.6">Tap the ☆ star on any character, chat, or image to keep it here — privately. No one is notified.</div>
+<div class="btn" style="margin-top:16px">Browse Discover</div>
+</div>
+</div>
+<div class="note">The empty state <b>shows the exact glyph</b> the user is looking for and states the privacy promise in one line. CTA routes to Discover.</div>
+</div>
+
+<div class="dv-opt" id="2d">
+<div class="dv-olabel"><a class="dv-oid" href="#2d">2d</a>Mobile — page + star toggle</div>
+<div class="phone" style="height:560px">
+<div style="padding:12px 14px 10px;border-bottom:1px solid hsl(222 18% 14%)"><span style="font-weight:700;font-size:16px">Favorites</span></div>
+<div style="display:flex;padding:10px 14px 0;gap:18px;border-bottom:1px solid hsl(222 18% 14%)"><div style="padding-bottom:10px;border-bottom:2px solid hsl(217 91% 60%);font-size:13px;font-weight:600">Characters</div><div style="padding-bottom:10px;font-size:13px;color:hsl(220 9% 55%)">Chats</div><div style="padding-bottom:10px;font-size:13px;color:hsl(220 9% 55%)">Images</div></div>
+<div style="flex:1;padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start">
+<div class="card"><div style="height:110px;background:url('assets/milena.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:26px;height:26px;font-size:13px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600">Mrs Graves</div></div></div>
+<div class="card"><div style="height:110px;background:url('assets/seoyeon.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:26px;height:26px;font-size:13px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600">Aoi</div></div></div>
+<div class="card"><div style="height:110px;background:url('assets/serena.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:26px;height:26px;font-size:13px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600">Capt. Serena</div></div></div>
+<div class="card"><div style="height:110px;background:url('assets/xyris.png') center top/cover;position:relative"><div class="star on" style="position:absolute;top:6px;right:6px;width:26px;height:26px;font-size:13px">★</div></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600">Xyris</div></div></div>
+</div>
+</div>
+<div class="note">Favorites reached from the More sheet / account, not a bottom tab. Star tap-target ≥44px on mobile.</div>
+</div>
+
+</div>
+</section>
+
+<section class="dv-turn" id="t3">
+<div class="dv-thd"><a class="dv-tid" href="#t3">3</a><span class="dv-tname">Notifications inbox — a bell + unread badge in the chrome opens a plain reverse-chronological list. Aggregated entries, read/unread, empty state. No settings screen.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="3a">
+<div class="dv-olabel"><a class="dv-oid" href="#3a">3a</a>The bell — where it lives, badge states</div>
+<div style="display:flex;gap:16px;align-items:flex-start">
+<div class="wf" style="width:240px;padding:14px 12px">
+<div class="cap" style="margin-bottom:10px">desktop · sidebar row</div>
+<div class="nv on">Notifications<span class="badge" style="margin-left:auto">3</span></div>
+<div class="nv" style="margin-top:4px">Notifications <span class="cap" style="margin-left:auto">— all read</span></div>
+<div class="nv" style="margin-top:4px">Notifications<span class="badge" style="margin-left:auto">9+</span></div>
+</div>
+<div class="wf" style="width:220px;padding:12px 14px">
+<div class="cap" style="margin-bottom:10px">mobile · top-right of header</div>
+<div style="display:flex;align-items:center;justify-content:space-between"><div style="display:flex;align-items:center;gap:8px"><div style="width:22px;height:22px;border-radius:6px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:11px;color:#fff">C</div><b style="font-size:14px">Char</b></div><div style="display:flex;gap:12px;align-items:center"><span style="position:relative;color:hsl(220 9% 62%);font-size:14px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg><span class="badge" style="position:absolute;top:-6px;right:-8px;min-width:14px;height:14px">3</span></span><div style="width:24px;height:24px;border-radius:50%;background:hsl(217 91% 60% / .25);color:hsl(217 91% 72%);display:grid;place-items:center;font-size:9px;font-weight:600">RK</div></div></div>
+</div>
+</div>
+<div class="note">Bell lives in the sidebar's bottom cluster on desktop (a labelled row, badge right-aligned) and top-right of the mobile header. Badge shows the unread <b>count</b> (caps at 9+); disappears at zero.</div>
+</div>
+
+<div class="dv-opt" id="3b">
+<div class="dv-olabel"><a class="dv-oid" href="#3b">3b</a>Inbox — populated, every event type</div>
+<div class="wf" style="width:440px;height:600px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;padding:16px 18px;border-bottom:1px solid hsl(222 18% 13%)"><div style="font-size:17px;font-weight:700">Notifications</div><div class="cap" style="margin-left:10px">3 unread</div><div style="margin-left:auto;font-size:12px;color:hsl(217 91% 72%)">Mark all read</div></div>
+<div style="flex:1;overflow:hidden">
+<div style="display:flex;gap:11px;padding:13px 18px;background:hsl(217 91% 60% / .06);border-bottom:1px solid hsl(222 18% 12%);position:relative"><div class="dot" style="position:absolute;left:7px;top:20px"></div>
+<div style="display:flex;flex:none"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/rosalia.png') center 8%/cover;border:2px solid hsl(222 24% 7%)"></span><span style="width:24px;height:24px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;margin-left:-8px;border:2px solid hsl(222 24% 7%)"></span><span style="width:24px;height:24px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;margin-left:-8px;border:2px solid hsl(222 24% 7%)"></span></div>
+<div style="flex:1"><div style="font-size:12.5px;line-height:1.45"><b style="font-weight:600">3 people</b> reacted to your image</div><div class="cap" style="margin-top:3px">reacted · 12m</div></div>
+<span style="width:34px;height:44px;border-radius:6px;background:url('assets/seoyeon.png') center top/cover;flex:none"></span></div>
+<div style="display:flex;gap:11px;padding:13px 18px;background:hsl(217 91% 60% / .06);border-bottom:1px solid hsl(222 18% 12%);position:relative"><div class="dot" style="position:absolute;left:7px;top:20px"></div>
+<span style="width:24px;height:24px;border-radius:50%;background:url('assets/rosalia.png') center 8%/cover;flex:none"></span>
+<div style="flex:1"><div style="font-size:12.5px;line-height:1.45"><b style="font-weight:600">@rin</b> commented: “this greeting is perfect…”</div><div class="cap" style="margin-top:3px">commented · 40m</div></div>
+<span style="width:34px;height:44px;border-radius:6px;background:url('assets/milena.png') center top/cover;flex:none"></span></div>
+<div style="display:flex;gap:11px;padding:13px 18px;background:hsl(217 91% 60% / .06);border-bottom:1px solid hsl(222 18% 12%);position:relative"><div class="dot" style="position:absolute;left:7px;top:20px"></div>
+<span style="width:26px;height:26px;border-radius:7px;border:1.5px dashed hsl(0 70% 60% / .5);background:hsl(0 70% 60% / .08);color:hsl(0 70% 68%);display:flex;align-items:center;justify-content:center;font-size:12px;flex:none">!</span>
+<div style="flex:1"><div style="font-size:12.5px;line-height:1.45"><b style="font-weight:600">An image was removed</b> by moderation</div><div style="font-size:11px;color:hsl(220 14% 78%);margin-top:4px;border:1px solid hsl(0 70% 60% / .3);border-radius:7px;padding:5px 9px;background:hsl(0 70% 60% / .06)">Reason: violates the realistic-minor policy. <span style="text-decoration:underline;color:hsl(217 91% 72%)">Guidelines ›</span></div><div class="cap" style="margin-top:4px">moderation · 2h</div></div></div>
+<div style="display:flex;gap:11px;padding:13px 18px 13px 26px;border-bottom:1px solid hsl(222 18% 12%)"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span>
+<div style="flex:1"><div style="font-size:12.5px;line-height:1.45;color:hsl(220 14% 82%)"><b style="font-weight:600">@lio</b> forked your chat “Detention, again”</div><div class="cap" style="margin-top:3px">forked chat · 5h</div></div>
+<span style="width:34px;height:44px;border-radius:6px;background:url('assets/michika.png') center top/cover;flex:none;opacity:.8"></span></div>
+<div style="display:flex;gap:11px;padding:13px 18px 13px 26px;border-bottom:1px solid hsl(222 18% 12%)"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span>
+<div style="flex:1"><div style="font-size:12.5px;line-height:1.45;color:hsl(220 14% 82%)"><b style="font-weight:600">@lio</b> published a fork of your chat</div><div class="cap" style="margin-top:3px">published fork · 6h</div></div>
+<span style="width:34px;height:44px;border-radius:6px;background:url('assets/michika.png') center 30%/cover;flex:none;opacity:.8"></span></div>
+<div style="display:flex;gap:11px;padding:13px 18px 13px 26px;border-bottom:1px solid hsl(222 18% 12%)"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/freya.png') center 8%/cover;flex:none"></span>
+<div style="flex:1"><div style="font-size:12.5px;line-height:1.45;color:hsl(220 14% 82%)"><b style="font-weight:600">@nova</b> remixed your character “Mrs Graves”</div><div class="cap" style="margin-top:3px">remixed character · 1d</div></div>
+<span style="width:34px;height:44px;border-radius:6px;background:url('assets/milena.png') center 30%/cover;flex:none;opacity:.8"></span></div>
+<div style="display:flex;gap:11px;padding:13px 18px 13px 26px"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;flex:none"></span>
+<div style="flex:1"><div style="font-size:12.5px;line-height:1.45;color:hsl(220 14% 82%)"><b style="font-weight:600">8 people</b> reacted to your persona</div><div class="cap" style="margin-top:3px">reacted · 1d</div></div></div>
+</div>
+</div>
+<div class="note">A single flat list, newest first — no tabs, no filters, no settings. <b>Unread rows</b> carry a blue dot + faint blue tint; reads are plain. Like-events <b>aggregate</b> (stacked avatars). Moderation removals are inline, red-tinted, and carry the <b>reason</b> + guidelines link. The whole row deep-links to its object.</div>
+</div>
+
+<div class="dv-opt" id="3c">
+<div class="dv-olabel"><a class="dv-oid" href="#3c">3c</a>Empty state</div>
+<div class="wf" style="width:340px;height:420px;display:flex;flex-direction:column">
+<div style="padding:16px 18px;border-bottom:1px solid hsl(222 18% 13%);font-size:17px;font-weight:700">Notifications</div>
+<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px">
+<div style="width:52px;height:52px;border-radius:14px;border:1.5px dashed hsl(222 18% 22%);display:flex;align-items:center;justify-content:center;color:hsl(220 9% 45%);font-size:20px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg></div>
+<div style="font-size:15px;font-weight:600;margin-top:16px">You’re all caught up</div>
+<div class="cap" style="margin-top:8px;max-width:210px;line-height:1.6">Reactions, comments, forks, and remixes of your work will show up here.</div>
+</div>
+</div>
+<div class="note">No CTA — nothing for the user to <i>do</i>; it reassures and previews what will land here.</div>
+</div>
+
+<div class="dv-opt" id="3d">
+<div class="dv-olabel"><a class="dv-oid" href="#3d">3d</a>Mobile inbox</div>
+<div class="phone" style="height:560px">
+<div style="padding:12px 14px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center"><span style="font-size:15px;color:hsl(220 9% 62%)">‹</span><span style="font-weight:700;font-size:15px;margin-left:10px">Notifications</span><span class="cap" style="margin-left:auto;color:hsl(217 91% 72%)">Mark all read</span></div>
+<div style="flex:1;overflow:hidden">
+<div style="display:flex;gap:10px;padding:13px 14px;background:hsl(217 91% 60% / .06);border-bottom:1px solid hsl(222 18% 12%);position:relative"><div class="dot" style="position:absolute;left:5px;top:20px"></div><div style="display:flex;flex:none"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/rosalia.png') center 8%/cover;border:2px solid hsl(222 24% 7%)"></span><span style="width:24px;height:24px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;margin-left:-8px;border:2px solid hsl(222 24% 7%)"></span></div><div style="flex:1"><div style="font-size:12.5px;line-height:1.4"><b style="font-weight:600">3 people</b> reacted to your image</div><div class="cap" style="margin-top:3px">reacted · 12m</div></div><span style="width:30px;height:40px;border-radius:5px;background:url('assets/seoyeon.png') center top/cover;flex:none"></span></div>
+<div style="display:flex;gap:10px;padding:13px 14px;background:hsl(217 91% 60% / .06);border-bottom:1px solid hsl(222 18% 12%);position:relative"><div class="dot" style="position:absolute;left:5px;top:20px"></div><span style="width:24px;height:24px;border-radius:50%;background:url('assets/rosalia.png') center 8%/cover;flex:none"></span><div style="flex:1"><div style="font-size:12.5px;line-height:1.4"><b style="font-weight:600">@rin</b> commented on your character</div><div class="cap" style="margin-top:3px">commented · 40m</div></div></div>
+<div style="display:flex;gap:10px;padding:13px 14px;background:hsl(217 91% 60% / .06);border-bottom:1px solid hsl(222 18% 12%);position:relative"><div class="dot" style="position:absolute;left:5px;top:20px"></div><span style="width:24px;height:24px;border-radius:7px;border:1.5px dashed hsl(0 70% 60% / .5);background:hsl(0 70% 60% / .08);color:hsl(0 70% 68%);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">!</span><div style="flex:1"><div style="font-size:12.5px;line-height:1.4"><b style="font-weight:600">Image removed</b> by moderation</div><div class="cap" style="margin-top:3px">reason: policy · 2h</div></div></div>
+<div style="display:flex;gap:10px;padding:13px 14px 13px 20px;border-bottom:1px solid hsl(222 18% 12%)"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/luna.png') center 8%/cover;flex:none"></span><div style="flex:1"><div style="font-size:12.5px;line-height:1.4;color:hsl(220 14% 82%)"><b style="font-weight:600">@lio</b> forked your chat</div><div class="cap" style="margin-top:3px">forked chat · 5h</div></div></div>
+<div style="display:flex;gap:10px;padding:13px 14px 13px 20px"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/freya.png') center 8%/cover;flex:none"></span><div style="flex:1"><div style="font-size:12.5px;line-height:1.4;color:hsl(220 14% 82%)"><b style="font-weight:600">@nova</b> remixed your character</div><div class="cap" style="margin-top:3px">remixed · 1d</div></div></div>
+</div>
+</div>
+<div class="note">Same list, full-screen. Reached from the header bell. Tap a row → the object; “Mark all read” clears dots.</div>
+</div>
+
+</div>
+</section>
+
+<section class="dv-turn" id="t4">
+<div class="dv-thd"><a class="dv-tid" href="#t4">4</a><span class="dv-tname">Tag browse — every tag chip anywhere routes here: that tag's characters + images, mixed, with a segment to narrow. Empty state for sparse tags.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="4a">
+<div class="dv-olabel"><a class="dv-oid" href="#4a">4a</a>Desktop — tag header + mixed results, segment to narrow</div>
+<div class="wf" style="width:860px;height:600px;display:flex">
+<div style="width:210px;flex:none;border-right:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;flex-direction:column;padding:12px 9px">
+<div style="display:flex;align-items:center;gap:9px;padding:4px 10px 14px"><div style="width:24px;height:24px;border-radius:7px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff">C</div><span style="font-weight:650;font-size:15px">Char</span></div>
+<div class="nv on">Discover</div>
+<div class="nv">Stills</div>
+<div class="nv">Chats</div>
+<div class="nv">My characters</div>
+<div class="nv">Favorites</div>
+<div style="flex:1"></div>
+<div class="nv">Notifications<span class="badge" style="margin-left:auto">3</span></div>
+<div class="nv">Settings</div>
+</div>
+<div style="flex:1;display:flex;flex-direction:column;min-width:0">
+<div style="padding:18px 24px 0"><div class="cap">‹ back to Discover</div><div style="display:flex;align-items:baseline;gap:12px;margin-top:8px"><div style="font-size:24px;font-weight:700;color:hsl(217 91% 74%)">#tsundere</div><div class="cap">312 characters · 1.4k images</div><div class="star" style="width:26px;height:26px;font-size:12px;margin-left:4px">☆</div></div></div>
+<div style="display:flex;gap:8px;padding:16px 24px 12px;border-bottom:1px solid hsl(222 18% 13%)"><span class="chip on">All</span><span class="chip">Characters</span><span class="chip">Images</span><span style="margin-left:auto" class="chip">Top ▾</span></div>
+<div style="flex:1;overflow:hidden;padding:16px 24px 0">
+<div style="column-count:4;column-gap:12px">
+<div class="card" style="margin-bottom:12px;break-inside:avoid"><div style="height:120px;background:url('assets/subaru.png') center top/cover"></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600">Subaru Hoshina</div><div class="cap" style="margin-top:4px">char · 44k chats</div></div></div>
+<div class="tile" style="height:150px"><div style="position:absolute;inset:0;background:url('assets/kim.png') center 15%/cover"></div><span class="pill">♥ 88</span></div>
+<div class="tile" style="height:110px"><div style="position:absolute;inset:0;background:url('assets/freya.png') center top/cover"></div></div>
+<div class="card" style="margin-bottom:12px;break-inside:avoid"><div style="height:140px;background:url('assets/azalea.png') center top/cover"></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600">Empress Azalea</div><div class="cap" style="margin-top:4px">char · 12k chats</div></div></div>
+<div class="tile" style="height:170px"><div style="position:absolute;inset:0;background:url('assets/seoyeon.png') center top/cover"></div></div>
+<div class="tile" style="height:130px"><div style="position:absolute;inset:0;background:url('assets/luna.png') center top/cover"></div></div>
+<div class="card" style="margin-bottom:12px;break-inside:avoid"><div style="height:120px;background:url('assets/michika.png') center top/cover"></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600">Michika</div><div class="cap" style="margin-top:4px">char · 8k chats</div></div></div>
+<div class="tile" style="height:150px"><div style="position:absolute;inset:0;background:url('assets/serena.png') center top/cover"></div></div>
+</div>
+</div>
+</div>
+</div>
+<div class="note">One header for the tag: title (in the tag's blue), dual count, and a ☆ to favorite the tag itself. Results are <b>mixed by default</b> — characters (carded, named, with chat count) and images (borderless art) interleave in one masonry, so a tag reads as a place, not two lists. <b>All / Characters / Images</b> narrows without leaving.</div>
+</div>
+
+<div class="dv-opt" id="4b">
+<div class="dv-olabel"><a class="dv-oid" href="#4b">4b</a>Empty / sparse tag</div>
+<div class="wf" style="width:420px;height:400px;display:flex;flex-direction:column">
+<div style="padding:18px 22px 0"><div class="cap">‹ back</div><div style="display:flex;align-items:baseline;gap:10px;margin-top:8px"><div style="font-size:21px;font-weight:700;color:hsl(217 91% 74%)">#chronomancer</div><div class="cap">2 characters · 0 images</div></div></div>
+<div style="display:flex;gap:8px;padding:14px 22px 12px;border-bottom:1px solid hsl(222 18% 13%)"><span class="chip on">All</span><span class="chip">Characters</span><span class="chip" style="opacity:.45">Images</span></div>
+<div style="flex:1;padding:16px 22px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;gap:12px">
+<div class="card" style="flex:1"><div style="height:90px;background:url('assets/jade.png') center top/cover"></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600">Jade</div></div></div>
+<div class="card" style="flex:1"><div style="height:90px;background:url('assets/dragon-prince.png') center top/cover"></div><div style="padding:8px"><div style="font-size:11.5px;font-weight:600">Prince of Sollecael</div></div></div>
+</div>
+<div style="border:1px dashed hsl(222 18% 24%);border-radius:11px;padding:18px;text-align:center;background:hsl(222 24% 8%)">
+<div class="cap" style="line-height:1.6;max-width:260px;margin:0 auto">Not much under <b style="color:hsl(220 14% 82%)">#chronomancer</b> yet — no images at all. Be the first to add one, or explore a related tag.</div>
+<div style="display:flex;gap:7px;justify-content:center;margin-top:12px"><span class="chip">#timetravel</span><span class="chip">#mage</span><span class="chip">#fantasy</span></div>
+</div>
+</div>
+</div>
+<div class="note">A sparse tag still shows what it <i>has</i> (2 characters) and is honest about what it lacks (0 images — that segment dims). Instead of a dead end it offers <b>related tags</b> and an invitation to contribute.</div>
+</div>
+
+<div class="dv-opt" id="4c">
+<div class="dv-olabel"><a class="dv-oid" href="#4c">4c</a>Mobile</div>
+<div class="phone" style="height:560px">
+<div style="padding:12px 14px 10px;border-bottom:1px solid hsl(222 18% 14%)"><div class="cap">‹ back</div><div style="display:flex;align-items:baseline;gap:8px;margin-top:6px"><span style="font-weight:700;font-size:18px;color:hsl(217 91% 74%)">#tsundere</span><div class="star" style="width:22px;height:22px;font-size:11px;margin-left:auto">☆</div></div><div class="cap" style="margin-top:2px">312 characters · 1.4k images</div></div>
+<div style="display:flex;gap:7px;padding:10px 14px;border-bottom:1px solid hsl(222 18% 14%)"><span class="chip on">All</span><span class="chip">Characters</span><span class="chip">Images</span></div>
+<div style="flex:1;padding:12px 14px;overflow:hidden"><div style="column-count:2;column-gap:10px">
+<div class="card" style="margin-bottom:10px;break-inside:avoid"><div style="height:110px;background:url('assets/subaru.png') center top/cover"></div><div style="padding:7px"><div style="font-size:11px;font-weight:600">Subaru Hoshina</div></div></div>
+<div class="tile" style="height:140px;border-radius:8px;margin-bottom:10px"><div style="position:absolute;inset:0;background:url('assets/kim.png') center 15%/cover"></div></div>
+<div class="tile" style="height:100px;border-radius:8px;margin-bottom:10px"><div style="position:absolute;inset:0;background:url('assets/freya.png') center top/cover"></div></div>
+<div class="card" style="margin-bottom:10px;break-inside:avoid"><div style="height:120px;background:url('assets/azalea.png') center top/cover"></div><div style="padding:7px"><div style="font-size:11px;font-weight:600">Empress Azalea</div></div></div>
+</div></div>
+</div>
+<div class="note">Same mixed masonry at 2 columns; segment scrolls horizontally if needed.</div>
+</div>
+
+</div>
+</section>
+
+<section class="dv-turn" id="t5">
+<div class="dv-thd"><a class="dv-tid" href="#t5">5</a><span class="dv-tname">Share / OG link-preview cards — one template per surface (character · chat · image · profile). Explicit content uses the <b>blurred variant</b>: real image under heavy blur, wordmark + title overlay.</span></div>
+<div class="dv-opts">
+
+<div class="dv-opt" id="5a">
+<div class="dv-olabel"><a class="dv-oid" href="#5a">5a</a>Character — safe + blurred</div>
+<div style="display:flex;gap:16px;flex-wrap:wrap">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="wf" style="width:380px;height:200px;display:flex;border-radius:14px">
+<div style="width:150px;flex:none;background:url('assets/milena.png') center top/cover"></div>
+<div style="flex:1;padding:16px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:6px"><div style="width:16px;height:16px;border-radius:5px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:9px;color:#fff">C</div><span style="font:700 11px ui-sans-serif,sans-serif;letter-spacing:.08em;color:hsl(220 14% 88%)">CHAR</span></div>
+<div style="font-size:19px;font-weight:700;margin-top:12px;line-height:1.2">Mrs Graves</div>
+<div class="cap" style="margin-top:6px">strict · teacher · by @mirawrites</div>
+<div style="flex:1"></div><span class="chip" style="align-self:flex-start">44k chats</span>
+</div>
+</div>
+<div class="cap" style="text-align:center">safe</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="wf" style="width:380px;height:200px;position:relative;border-radius:14px">
+<div style="position:absolute;inset:0;background:url('assets/milena.png') center top/cover;filter:blur(16px);transform:scale(1.15)"></div>
+<div style="position:absolute;inset:0;background:hsl(222 24% 7% / .55)"></div>
+<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px">
+<div style="display:flex;align-items:center;gap:6px"><div style="width:16px;height:16px;border-radius:5px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:9px;color:#fff">C</div><span style="font:700 11px ui-sans-serif,sans-serif;letter-spacing:.08em;color:#fff">CHAR</span></div>
+<div style="font-size:20px;font-weight:700;margin-top:12px;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.5)">Mrs Graves</div>
+<div class="cap" style="margin-top:5px;color:hsl(220 14% 80%)">strict · teacher</div>
+<span class="chip" style="margin-top:14px;background:linear-gradient(to right,hsl(350 85% 62%),hsl(300 80% 62%));color:#fff;border:none;font-weight:600">18+ · View on Char</span>
+</div>
+</div>
+<div class="cap" style="text-align:center">blurred (explicit)</div>
+</div>
+</div>
+<div class="note">Fixed OG box (≈1.9:1), dark brand card. Safe: portrait left, title + attribution + one stat right, wordmark top-left. Blurred: the <b>real art, heavily blurred</b> — an enticing silhouette — with wordmark, title, and the After-Dark-gradient 18+ pill. Same template, one flag flips it.</div>
+</div>
+
+<div class="dv-opt" id="5b">
+<div class="dv-olabel"><a class="dv-oid" href="#5b">5b</a>Chat — safe + blurred</div>
+<div style="display:flex;gap:16px;flex-wrap:wrap">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="wf" style="width:380px;height:200px;display:flex;border-radius:14px">
+<div style="width:150px;flex:none;background:url('assets/seoyeon.png') center top/cover"></div>
+<div style="flex:1;padding:16px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:6px"><div style="width:16px;height:16px;border-radius:5px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:9px;color:#fff">C</div><span style="font:700 11px ui-sans-serif,sans-serif;letter-spacing:.08em;color:hsl(220 14% 88%)">CHAR · CHAT</span></div>
+<div style="font-size:18px;font-weight:700;margin-top:12px;line-height:1.25">“Rooftop at 3am”</div>
+<div class="cap" style="margin-top:6px">with Aoi · shared by @yukidraws</div>
+<div style="flex:1"></div><span class="chip" style="align-self:flex-start">4.1k reads</span>
+</div>
+</div>
+<div class="cap" style="text-align:center">safe</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="wf" style="width:380px;height:200px;position:relative;border-radius:14px">
+<div style="position:absolute;inset:0;background:url('assets/seoyeon.png') center top/cover;filter:blur(16px);transform:scale(1.15)"></div>
+<div style="position:absolute;inset:0;background:hsl(222 24% 7% / .55)"></div>
+<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px">
+<div style="display:flex;align-items:center;gap:6px"><div style="width:16px;height:16px;border-radius:5px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:9px;color:#fff">C</div><span style="font:700 11px ui-sans-serif,sans-serif;letter-spacing:.08em;color:#fff">CHAR · CHAT</span></div>
+<div style="font-size:18px;font-weight:700;margin-top:12px;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.5)">“Rooftop at 3am”</div>
+<div class="cap" style="margin-top:5px;color:hsl(220 14% 80%)">with Aoi</div>
+<span class="chip" style="margin-top:14px;background:linear-gradient(to right,hsl(350 85% 62%),hsl(300 80% 62%));color:#fff;border:none;font-weight:600">18+ · View on Char</span>
+</div>
+</div>
+<div class="cap" style="text-align:center">blurred (explicit)</div>
+</div>
+</div>
+<div class="note">Chat title in quotes, character + sharer as attribution, read count as the stat.</div>
+</div>
+
+<div class="dv-opt" id="5c">
+<div class="dv-olabel"><a class="dv-oid" href="#5c">5c</a>Image — safe + blurred</div>
+<div style="display:flex;gap:16px;flex-wrap:wrap">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="wf" style="width:380px;height:200px;display:flex;border-radius:14px">
+<div style="width:150px;flex:none;background:url('assets/freya.png') center top/cover"></div>
+<div style="flex:1;padding:16px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:6px"><div style="width:16px;height:16px;border-radius:5px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:9px;color:#fff">C</div><span style="font:700 11px ui-sans-serif,sans-serif;letter-spacing:.08em;color:hsl(220 14% 88%)">CHAR</span></div>
+<div style="font-size:18px;font-weight:700;margin-top:12px;line-height:1.25">Freya</div>
+<div class="cap" style="margin-top:6px">image by @mirawrites</div>
+<div style="flex:1"></div><span class="chip" style="align-self:flex-start">♥ 214</span>
+</div>
+</div>
+<div class="cap" style="text-align:center">safe</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="wf" style="width:380px;height:200px;position:relative;border-radius:14px">
+<div style="position:absolute;inset:0;background:url('assets/freya.png') center top/cover;filter:blur(18px);transform:scale(1.15)"></div>
+<div style="position:absolute;inset:0;background:hsl(222 24% 7% / .5)"></div>
+<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px">
+<div style="display:flex;align-items:center;gap:6px"><div style="width:16px;height:16px;border-radius:5px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:9px;color:#fff">C</div><span style="font:700 11px ui-sans-serif,sans-serif;letter-spacing:.08em;color:#fff">CHAR</span></div>
+<div style="font-size:18px;font-weight:700;margin-top:12px;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.5)">Freya</div>
+<span class="chip" style="margin-top:14px;background:linear-gradient(to right,hsl(350 85% 62%),hsl(300 80% 62%));color:#fff;border:none;font-weight:600">18+ · View on Char</span>
+</div>
+</div>
+<div class="cap" style="text-align:center">blurred (explicit)</div>
+</div>
+</div>
+<div class="note">The image <i>is</i> the card. Blurred: same image, full-bleed and blurred — the strongest silhouette case, since the art was the whole point.</div>
+</div>
+
+<div class="dv-opt" id="5d">
+<div class="dv-olabel"><a class="dv-oid" href="#5d">5d</a>Profile — safe + blurred</div>
+<div style="display:flex;gap:16px;flex-wrap:wrap">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="wf" style="width:380px;height:200px;display:flex;align-items:center;padding:20px;gap:18px;border-radius:14px;box-sizing:border-box">
+<div style="width:96px;height:96px;border-radius:50%;background:url('assets/kim.png') center 12%/cover;flex:none;border:2px solid hsl(222 18% 20%)"></div>
+<div style="flex:1">
+<div style="display:flex;align-items:center;gap:6px"><div style="width:16px;height:16px;border-radius:5px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:9px;color:#fff">C</div><span style="font:700 11px ui-sans-serif,sans-serif;letter-spacing:.08em;color:hsl(220 14% 88%)">CHAR</span></div>
+<div style="font-size:20px;font-weight:700;margin-top:10px">@yukidraws</div>
+<div class="cap" style="margin-top:5px">creator</div>
+<span class="chip" style="margin-top:12px">8 characters · 190k chats</span>
+</div>
+</div>
+<div class="cap" style="text-align:center">safe</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="wf" style="width:380px;height:200px;display:flex;align-items:center;padding:20px;gap:18px;border-radius:14px;box-sizing:border-box">
+<div style="position:relative;width:96px;height:96px;flex:none;border-radius:50%;overflow:hidden"><div style="position:absolute;inset:0;background:url('assets/kim.png') center 12%/cover;filter:blur(10px);transform:scale(1.2)"></div></div>
+<div style="flex:1">
+<div style="display:flex;align-items:center;gap:6px"><div style="width:16px;height:16px;border-radius:5px;background:hsl(217 91% 60%);display:grid;place-items:center;font-weight:700;font-size:9px;color:#fff">C</div><span style="font:700 11px ui-sans-serif,sans-serif;letter-spacing:.08em;color:hsl(220 14% 88%)">CHAR</span></div>
+<div style="font-size:20px;font-weight:700;margin-top:10px">@yukidraws</div>
+<div class="cap" style="margin-top:5px">creator · 18+</div>
+<span class="chip" style="margin-top:12px;background:linear-gradient(to right,hsl(350 85% 62%),hsl(300 80% 62%));color:#fff;border:none;font-weight:600">View on Char</span>
+</div>
+</div>
+<div class="cap" style="text-align:center">blurred (explicit avatar)</div>
+</div>
+</div>
+<div class="note">Profile uses a horizontal layout: round avatar + handle + a two-part stat. Only the <b>avatar</b> blurs when flagged; handle and stats stay legible.</div>
+</div>
+
+<div class="dv-opt" id="5e">
+<div class="dv-olabel"><a class="dv-oid" href="#5e">5e</a>In-page Share action — popover + mobile sheet</div>
+<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
+<div class="wf" style="width:310px;padding:16px">
+<div class="cap" style="margin-bottom:10px">desktop · Share popover</div>
+<div style="font-size:14px;font-weight:600;margin-bottom:12px">Share this character</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:10px;overflow:hidden;margin-bottom:12px;display:flex;height:64px;background:hsl(222 22% 9%)"><div style="width:52px;flex:none;background:url('assets/milena.png') center top/cover"></div><div style="flex:1;padding:8px"><div style="font-size:11.5px;font-weight:600">Mrs Graves</div><div class="cap" style="margin-top:4px">strict · teacher</div><div class="cap" style="margin-top:4px">preview · uses the OG card ↑</div></div></div>
+<div style="display:flex;gap:8px;margin-bottom:12px"><div style="flex:1;height:34px;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:8px;display:flex;align-items:center;padding:0 10px" class="cap">char.app/c/mrs-graves</div><div class="btn solid" style="padding:8px 13px">Copy</div></div>
+<div style="display:flex;gap:8px"><div style="flex:1;height:40px;border:1px solid hsl(222 18% 18%);border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:11px;color:hsl(220 14% 84%)">X</div><div style="flex:1;height:40px;border:1px solid hsl(222 18% 18%);border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:11px;color:hsl(220 14% 84%)">Reddit</div><div style="flex:1;height:40px;border:1px solid hsl(227 58% 65% / .4);background:hsl(227 58% 65% / .1);border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:11px;color:hsl(227 58% 74%)">Discord</div><div style="flex:1;height:40px;border:1px solid hsl(222 18% 18%);border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:11px;color:hsl(220 14% 84%)">More</div></div>
+</div>
+<div class="phone" style="width:290px;height:auto">
+<div style="padding:12px 14px;display:flex;align-items:center;justify-content:center"><div style="width:36px;height:4px;border-radius:2px;background:hsl(222 18% 22%)"></div></div>
+<div style="padding:0 16px 8px;font-size:14px;font-weight:600">Share</div>
+<div style="border:1px solid hsl(222 18% 16%);border-radius:10px;overflow:hidden;margin:0 16px 14px;display:flex;height:60px;background:hsl(222 22% 9%)"><div style="width:48px;flex:none;background:url('assets/milena.png') center top/cover"></div><div style="flex:1;padding:8px"><div style="font-size:11.5px;font-weight:600">Mrs Graves</div><div class="cap" style="margin-top:6px">char.app/c/mrs-graves</div></div></div>
+<div style="display:flex;padding:0 10px 6px">
+<div style="flex:1;text-align:center"><div style="width:40px;height:40px;border-radius:12px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);margin:0 auto 5px;display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:14px">⧉</div><div class="cap">Copy link</div></div>
+<div style="flex:1;text-align:center"><div style="width:40px;height:40px;border-radius:12px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);margin:0 auto 5px;display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px;font-weight:700">✉</div><div class="cap">Messages</div></div>
+<div style="flex:1;text-align:center"><div style="width:40px;height:40px;border-radius:12px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);margin:0 auto 5px;display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:12px;font-weight:700">X</div><div class="cap">X</div></div>
+<div style="flex:1;text-align:center"><div style="width:40px;height:40px;border-radius:12px;border:1px solid hsl(222 18% 20%);background:hsl(222 20% 13%);margin:0 auto 5px;display:flex;align-items:center;justify-content:center;color:hsl(220 14% 85%);font-size:14px">⋯</div><div class="cap">More</div></div>
+</div>
+<div style="border-top:1px solid hsl(222 18% 14%);margin-top:8px;padding:12px 16px"><div class="cap" style="line-height:1.6">Explicit? The preview shows the <b style="color:hsl(220 14% 82%)">blurred card</b> — links stay SFW-safe to paste anywhere.</div></div>
+</div>
+</div>
+<div class="note">Every surface has a <b>Share</b> action opening this. It previews the exact OG card that will unfurl (users see the blur before posting explicit links), a copyable canonical URL, and native destinations. Mobile hands off to the OS share sheet after the in-app preview.</div>
+</div>
+
+</div>
+</section>
+</x-dc>
+</body>
+</html>

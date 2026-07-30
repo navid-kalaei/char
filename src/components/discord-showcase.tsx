@@ -51,7 +51,7 @@ export function DiscordShowcase({ onlineCount }: { onlineCount: number | null })
       }}
       className="group flex items-center gap-4 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-colors hover:bg-accent/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#5865F2]/12 text-[#7984f5]">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-discord/15 text-discord">
         <DiscordIcon className="h-5 w-5" />
       </span>
       <span className="min-w-0 flex-1">
@@ -91,7 +91,7 @@ export function DiscordStartAttribution() {
           recordDiscordClick();
           track("discord_showcase_joined", { placement: "start" });
         }}
-        className="font-medium text-[#5865F2] underline-offset-2 hover:underline"
+        className="font-medium text-discord underline-offset-2 hover:underline"
       >
         Join the Discord
       </a>

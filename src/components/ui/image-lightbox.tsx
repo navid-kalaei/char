@@ -141,7 +141,17 @@ export function ImageLightbox({ src, alt, open, onClose, caption }: ImageLightbo
       role="dialog"
       aria-modal="true"
       aria-label={caption ? `${caption} — full image` : "Full image"}
-      onClick={onClose}
+      // stopPropagation is load-bearing, not defensive: a portal escapes the DOM
+      // tree but NOT the React tree, so every click in here still bubbles to
+      // whatever React ancestor rendered the lightbox. CharacterPortrait is
+      // rendered inside the card's <Link> on /library and /characters/archived,
+      // so closing the lightbox was navigating to the chat instead of just
+      // closing. Runs on bubble, after the inner handlers below, so Close and
+      // backdrop-to-dismiss still work.
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
       className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-4 backdrop-blur-xs animate-in fade-in duration-150 sm:p-8"
     >
       <button

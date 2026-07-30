@@ -75,6 +75,31 @@ defaulting to last 30 days.
 Items 1–9 are pure SQL over existing columns. Item 10 currently needs reading
 chat files; see "Chat metadata → PG" below.
 
+### Images sub-tab (`?tab=images`)
+
+Image-generation demand and **real** cost, from three tables — each answering
+only what it can answer honestly (`imageGenerationStats`, `imageDailySeries`,
+`imageModelCounts`, `topImageCharacters`, `imageSpend`, `imageReserveOutcomes`):
+
+| Source | Answers | Why that one |
+|---|---|---|
+| `generated_image` | volume/day, per-character, per-model counts, screen verdicts | one row per screened generation; a **refused** row is kept (the abuse trail), so the refusal rate is exact |
+| `wallet_ledger` (`kind='debit'`, `meta->>'kind'='image_generation'`) | spend | `settleTurn` only runs on delivery — a refusal or failure releases the reserve and writes nothing, so debits ARE what was charged. Never price × count |
+| `wallet_reserve` (`model LIKE 'image:%'`) | the failure signal | the only trace of a generation that died before screening: `released` = refunded, so **failed ≈ released − refused**. Covers post-wallet-gate attempts only |
+
+The `image:` reserve prefix and the `image_generation` meta kind are declared
+once in `lib/images/image-catalog.ts` and imported by both the writer
+(`images/generate.ts`) and this reader. Characters are resolved
+lineage → current card → `card->>'name'` and grouped BY NAME (the `CHAR_KEY`
+convention); persona-rooted images are a single bucket, not ranked.
+
+`generated_image.created_at` is bigint epoch-ms, so the range predicate compares
+the bare column (`rangeMsSql`) rather than wrapping it in `to_timestamp()` —
+wrapping works but is non-sargable, which would silently ignore any future index
+on that column. All six aggregates seq-scan at 200k synthetic rows (~12–35 ms,
+`npm run db:explain`); no index added — this is an admin-only page rendered on
+demand, the same trade the `usage_event` tabs make.
+
 ---
 
 ## Phase 1 — Behavioral (partly landed; remainder pending)

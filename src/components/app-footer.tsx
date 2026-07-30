@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { MessagesSquare } from "lucide-react";
 import {
+  BrandMark,
   DiscordIcon,
   GithubIcon,
   RedditIcon,
@@ -108,9 +108,13 @@ export function AppFooter({
 
   // Signed-in: a single legal micro-row. The mobile tab-bar clearance stays on
   // this footer element (root-layout sibling of the shell — see full variant).
+  // 72px is the measured height of AppNav's bar (design 2b: ~64px of content +
+  // its 14px bottom pad) rounded UP: over-reserving costs invisible blank space,
+  // under-reserving puts the legal line behind a fixed bar. Re-measure if that
+  // bar's padding or label size changes.
   if (signedIn) {
     return (
-      <footer className="max-lg:pb-[calc(64px+env(safe-area-inset-bottom))]">
+      <footer className="max-lg:pb-[calc(72px+env(safe-area-inset-bottom))]">
         <div className="container mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-6 text-center text-xs text-muted-foreground">
           <span className="whitespace-nowrap">
             <span className="font-semibold text-foreground/80">18+</span> ·
@@ -139,7 +143,7 @@ export function AppFooter({
     // AppFooter renders in the ROOT layout, a sibling of (and outside) AppNav,
     // so padding applied within the shell can never reach it. Signed-out pages
     // have no tab bar and just get a little extra space under the footer.
-    <footer className="border-t border-border/60 bg-card/30 max-lg:pb-[calc(64px+env(safe-area-inset-bottom))]">
+    <footer className="border-t border-border/60 bg-card/30 max-lg:pb-[calc(72px+env(safe-area-inset-bottom))]">
       <div className="container mx-auto py-10">
         <div className="grid gap-10 md:grid-cols-[minmax(0,1fr)_auto] md:gap-16">
           {/* Brand block: who we are, plus the social row at a size you can
@@ -149,10 +153,8 @@ export function AppFooter({
               href="/"
               className="inline-flex items-center gap-2 text-foreground transition-opacity hover:opacity-80"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-linear-to-br from-primary to-primary/70 text-primary-foreground shadow-xs shadow-primary/25">
-                <MessagesSquare className="h-4 w-4" />
-              </span>
-              <span className="text-lg font-semibold tracking-tight">Char</span>
+              <BrandMark className="h-5 w-5 text-[11px]" />
+              <span className="text-sm font-semibold tracking-tight">Char</span>
             </Link>
             <p className="mt-3 text-sm text-muted-foreground">
               Chat with characters you love — or create your own and share
@@ -194,7 +196,7 @@ export function AppFooter({
                       label="Join the Char Discord"
                       className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
                     >
-                      <DiscordIcon className="h-4 w-4 shrink-0 text-[#7984f5]" />
+                      <DiscordIcon className="h-4 w-4 shrink-0 " />
                       Join our Discord
                       {discordOnline != null && (
                         <span className="text-xs text-muted-foreground/70">
@@ -264,7 +266,7 @@ export function AppFooter({
                 platform="discord"
                 location="footer"
                 label="Contact us on Discord"
-                className="font-medium text-[#a5aef9] transition-colors hover:text-white"
+                className="font-medium text-discord transition-colors hover:text-foreground"
               >
                 Contact us on Discord
               </SocialIconLink>
