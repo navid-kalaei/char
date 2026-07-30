@@ -128,6 +128,14 @@ export async function clonePublicCharacter(
 }
 
 export type PublishOutcome =
+  // seq + url ride along so this door returns the SAME shape as the user-facing
+  // one (`CharacterPublishedSchema`) — the publish flow is one component with one
+  // success handler, and it should not care which door answered it.
+  | { ok: true; publicId: string; seq: number; url: string }
+  | { ok: false; status: number; error: string };
+
+/** Unpublish answers with the archived id alone — there is no version to report. */
+export type UnpublishOutcome =
   | { ok: true; publicId: string }
   | { ok: false; status: number; error: string };
 
@@ -150,7 +158,7 @@ export async function publishCharacter(
   // `changed: false` (unchanged card) is deliberately reported as success here:
   // "Update on Discover" is an idempotent sync, and it has always returned the
   // stable public id. Only the user-facing door turns a no-op into a 409.
-  if (result.ok) return { ok: true, publicId: result.publicId };
+  if (result.ok) return { ok: true, publicId: result.publicId, seq: result.seq, url: result.url };
   switch (result.code) {
     case "not_found":
       return { ok: false, status: 404, error: "Character not found in your library." };
@@ -186,7 +194,7 @@ export async function publishCharacter(
 export async function unpublishCharacter(
   adminUserId: string,
   lineageId: string,
-): Promise<PublishOutcome> {
+): Promise<UnpublishOutcome> {
   const publicId = await archivePublished(adminUserId, lineageId);
   if (!publicId) {
     return { ok: false, status: 404, error: "This character is not published." };

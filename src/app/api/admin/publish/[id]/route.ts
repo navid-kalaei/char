@@ -28,7 +28,10 @@ export const POST = withAdmin(async (_req, { params }: { params: Promise<{ id: s
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
-    return NextResponse.json({ ok: true, publicId: result.publicId });
+    // Same body as the user-facing door (`CharacterPublishedSchema`) so the one
+    // publish flow can parse either answer — the admin bypass is a different
+    // GATE, not a different result.
+    return NextResponse.json({ publicId: result.publicId, seq: result.seq, url: result.url });
   } catch (err) {
     const message = publicErrorMessage(err, "Publish failed. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });

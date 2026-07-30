@@ -26,10 +26,14 @@ interface CharacterActionsProps {
    * passes this for admin sessions, so non-admins never receive it (and the
    * /api/admin/publish endpoints reject them anyway).
    *
-   * The admin door and the user door (`communityPublish`) publish the SAME way
-   * since slice 5a — same version rows, same §10.1 screen. The admin one waives
-   * only the §10.2 avatar-provenance gate (grandfathered curation), which is
-   * what keeps the manual cold-start runbook workable.
+   * Since slice 5a both doors publish the SAME way — same version rows, same
+   * §10.1 screen — differing only in the §10.2 avatar-provenance waiver. Two
+   * near-identical Globe/"Publish…" entries in one menu was a genuine trap (an
+   * admin hit the gate and reasonably believed they HAD used the admin door),
+   * so the publish/update items were removed from here: `communityPublish` is
+   * the single door and it carries the waiver at its avatar gate. What remains
+   * under this prop are the admin verbs that are not publishing — feature and
+   * unpublish.
    */
   publish?: {
     published: boolean;
@@ -312,13 +316,13 @@ export function CharacterActions({
                   <Globe className="h-3.5 w-3.5" />
                   Published ✓
                 </div>
-                <MenuItem
-                  icon={<RefreshCw className="h-4 w-4" />}
-                  onClick={() => doPublish("POST")}
-                  disabled={busy}
-                >
-                  Update on Discover
-                </MenuItem>
+                {/* "Update on Discover" lived here and was a second RefreshCw
+                    item one line from the community door's "Publish update…" —
+                    the same collision as the two Publish entries. Both ran the
+                    same core; the community one is now the only publish/update
+                    door, and the admin's gate waiver is offered inside its avatar
+                    gate. What stays here are the verbs that are genuinely
+                    admin-only and NOT publishing: feature and unpublish. */}
                 {publish.featured ? (
                   <MenuItem
                     icon={<Star className={cn("h-4 w-4", publish.featured.on && "fill-current")} />}
@@ -336,15 +340,8 @@ export function CharacterActions({
                   Unpublish
                 </MenuItem>
               </>
-            ) : (
-              <MenuItem
-                icon={<Globe className="h-4 w-4" />}
-                onClick={() => doPublish("POST")}
-                disabled={busy}
-              >
-                Publish to Discover
-              </MenuItem>
-            )
+            ) : null // Unpublished + admin: nothing here. "Publish…" below is the
+            // one door for everyone, and it carries the admin waiver.
           ) : null}
           {communityPublish && !archived ? (
             communityPublish.published ? (
@@ -446,6 +443,9 @@ export function CharacterActions({
           character={{ id: characterId, ...communityPublish.target }}
           publisher={communityPublish.publisher}
           nextSeq={communityPublish.nextSeq}
+          // The §10.2 waiver rides the one door now; `publish` is only ever
+          // passed for an active-admin session (server-gated at the mount site).
+          adminBypass={!!publish}
           onClose={() => setPublishFlow(false)}
           onPublished={(res) => {
             setPublishFlow(false);

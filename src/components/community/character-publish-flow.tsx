@@ -56,6 +56,14 @@ export interface CharacterPublishFlowProps {
   nextSeq: number;
   /** Mounting with `active` starts at the confirm step with fresh state. */
   active: boolean;
+  /**
+   * Offer the §10.2 provenance waiver at the avatar gate (admin curation).
+   * Server-gated by `isActiveAdmin` at the mount site; `POST /api/admin/publish`
+   * is `withAdmin`, so a forged `true` buys nothing. This is what replaced the
+   * separate "Publish to Discover" menu item: the same waiver, offered at the
+   * moment it is needed rather than as a second look-alike door.
+   */
+  adminBypass?: boolean;
   onClose: () => void;
   onPublished: (res: CharacterPublished) => void;
 }
@@ -69,9 +77,18 @@ export function CharacterPublishFlow(props: CharacterPublishFlowProps) {
 
 type Step = "confirm" | "avatarGate" | "generate" | "distinctness";
 
-function Flow({ character, publisher, nextSeq, onClose, onPublished }: CharacterPublishFlowProps) {
+function Flow({
+  character,
+  publisher,
+  nextSeq,
+  onClose,
+  onPublished,
+  adminBypass = false,
+}: CharacterPublishFlowProps) {
   const router = useRouter();
   const [step, setStep] = React.useState<Step>("confirm");
+  const [bypassing, setBypassing] = React.useState(false);
+  const [bypassError, setBypassError] = React.useState<string | null>(null);
   // What the H2 refusal sent along: the original to compare against + the
   // one-tap rename. Held so the resolution screen can render without a
   // second round-trip.
@@ -114,6 +131,32 @@ function Flow({ character, publisher, nextSeq, onClose, onPublished }: Character
         }
       }
       throw err;
+    }
+  }, [character.id, router, onPublished]);
+
+  /**
+   * The admin curation waiver: publish through the admin door, which runs the
+   * SAME core with `avatarGate: false`. Everything else — the §10.1 safety
+   * screen, the H2 distinctness gate, version rows — is identical, so this skips
+   * provenance and nothing more.
+   */
+  const publishAsAdmin = React.useCallback(async () => {
+    setBypassing(true);
+    setBypassError(null);
+    try {
+      const res = await apiSend(
+        "POST",
+        `/api/admin/publish/${encodeURIComponent(character.id)}`,
+        {},
+        CharacterPublishedSchema,
+      );
+      router.refresh();
+      onPublished(res);
+    } catch (err) {
+      setBypassing(false);
+      setBypassError(
+        err instanceof ApiError ? err.message : "Couldn't publish. Try again."
+      );
     }
   }, [character.id, router, onPublished]);
 
@@ -207,12 +250,18 @@ function Flow({ character, publisher, nextSeq, onClose, onPublished }: Character
             <span className="font-medium text-foreground">{character.name}</span>, or pick one you
             already made.
           </p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
+          {bypassError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {bypassError}
+            </p>
+          ) : null}
+          <div className="flex items-center justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onClose} disabled={bypassing}>
               Cancel
             </Button>
             <Button
               type="button"
+              disabled={bypassing}
               onClick={() => {
                 setAvatarFrom("avatarGate");
                 setStep("generate");
@@ -221,6 +270,24 @@ function Flow({ character, publisher, nextSeq, onClose, onPublished }: Character
               Generate or pick an avatar
             </Button>
           </div>
+          {/* The curation waiver, offered HERE — at the wall — instead of as a
+              second look-alike "Publish" in the ⋯ menu. Admin-only; the route
+              is withAdmin regardless. Tertiary row: three buttons don't fit the
+              max-w-md footer, and the waiver shouldn't compete with the real
+              way forward anyway. */}
+          {adminBypass ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="w-full text-muted-foreground"
+              onClick={() => void publishAsAdmin()}
+              disabled={bypassing}
+              title="Admin curation: publish without the generated-avatar requirement"
+            >
+              {bypassing ? "Publishing…" : "Publish anyway (admin)"}
+            </Button>
+          ) : null}
         </div>
       </Modal>
 
