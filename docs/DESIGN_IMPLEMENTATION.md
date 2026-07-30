@@ -129,10 +129,11 @@ record beside the renderer, exhaustive over the union.
   state on a character with none), the publish modal desktop + mobile (muted →
   enabled CTA, red ✕ consequence lines), and the account-deletion **tombstone page**
   at `/s/[id]`.
-- **Not verified in the browser:** the coarse-pointer bottom-sheet picker and the
+- ~~**Not verified in the browser:** the coarse-pointer bottom-sheet picker and the
   `pointer-coarse:` 44px targets — headless Chromium can't be put into
-  `(pointer: coarse)` (the CDP touch-emulation method is not on browse's allowlist).
-  Both are code-reviewed and typechecked only.
+  `(pointer: coarse)` (the CDP touch-emulation method is not on browse's allowlist).~~
+  **Closed in step 2.5** by `reaction-bar.test.tsx`, which stubs `matchMedia` and
+  asserts both branches. Do not re-list this as unverified.
 
 ---
 
@@ -398,10 +399,11 @@ chat. All three were exercised at runtime — an `(app)` page (`/personas`), a
    home-indicator allowance and implemented as
    `max(14px, env(safe-area-inset-bottom))` (14px on Android/desktop, 34px on a
    notched iPhone). Implementation detail, not a design question.
-10. **Frame 4a draws a 52px rail with a home icon, 2a a 64px rail with a compass.**
-    Assumed 4a is shorthand (deviation 4). Step 3 owns frames 4a–4f and will
-    re-read it; if the chat rail really is meant to be narrower and differently
-    ordered than the collapsed sidebar, it needs its own frame.
+10. ~~**Frame 4a draws a 52px rail with a home icon, 2a a 64px rail with a
+    compass.**~~ — **closed in step 2.5**: 4a is NOT shorthand, and 2a draws no
+    rail at all. See step 2.5 item 3 below. Adopting 4a's rail is step 3's call
+    (it changes what is reachable from a chat, not just a width); the shipped
+    64px stands until then.
 
 ### Decisions taken after step 2 (owner, 2026-07-29)
 
@@ -469,18 +471,21 @@ owns their surface, so they would never have closed on their own. Answered:
   - **Signed out:** `PublicHeader` with the blue "C" mark and the tokenised
     Discord button, and the full 6a footer (brand blurb, Explore/Create/Community,
     18+ strip, © + Terms) — the state that proves the footer's auth branch.
-- **Not verified in the browser:** the Gallery entry (its launch flag + 24-image
+- ~~**Not verified in the browser:** the Gallery entry (its launch flag + 24-image
   volume gate are off in this dev DB, so `showGallery` is false — the code path
   is the same `SidebarLink`/`SheetLink` as Favorites, which was verified), the
   Discord *count* badge in the sidebar and sheet (the widget returns null here,
   so only the no-count branch rendered), and the unread bell badge (no
   notifications). Coarse-pointer behaviour is still unverifiable headlessly, as
-  in step 1.
+  in step 1.~~ **All closed in step 2.5** — see that section for the computed
+  values read back off each one.
 - **Dev-DB residue:** the throwaway `nav-qa-step2@local.dev` user (handle
   `navqastep2`, one character added to its library by the `/start` flow) is still
   in the dev database. Later sessions should reuse it rather than signing up again.
 
 ### Gaps carried out of step 2 → owned by prompt 2.5
+
+> **All five closed — see "Step 2.5" below.** The list is kept for the record.
 
 The unverified list above is not "we ran out of time" — each item needs data this
 dev database doesn't have, or a harness capability `/browse` lacks. They are
@@ -501,3 +506,238 @@ BEFORE step 3, with a pass criterion each:
    and the bar starts covering the legal micro-footer (fragility rule 3).
 5. The `pointer-coarse:` 44px rules from steps 1 and 2, still unverifiable
    headlessly — to be closed by assertion so later sessions stop re-listing them.
+
+---
+
+## Step 2.5 — Closing step 2's unverified list (2026-07-29)
+
+A verify-and-fix pass, not a restyle. Step 2's "Not verified in the browser"
+list is rewritten here item by item. **All five items closed.** Two produced a
+code change (both tests, no product code); three are evidence-only.
+
+The whole pass ran against a **separate** dev server on **:3011** with an
+isolated `NEXT_DIST_DIR=.next-qa25` and two QA-only env values
+(`CHAR_GALLERY=1`, `DISCORD_GUILD_ID=<a public guild whose widget is enabled>`).
+The project's own `next dev --webpack -p 3001` was left running and untouched.
+Signed in as the reusable `nav-qa-step2@local.dev` account. The QA server was
+stopped afterwards, `.next-qa25` deleted and the `tsconfig.json` include it
+appends reverted.
+
+### 1. The three nav states that had never rendered — all three now have
+
+Seeded in Postgres, rendered, read back as **computed** values, then deleted.
+
+**a. Gallery entry (`galleryNavVisible()`).** The real predicate is
+`galleryEnabled()` (the `CHAR_GALLERY` truthy-env launch flag) **AND**
+`GALLERY_NAV_MIN_IMAGES = 24` live `published_image` rows — implemented as an
+`OFFSET 23 LIMIT 1` existence probe, so the boundary is "the 24th row exists",
+not "≥ 24". Seeded 24 rows; with the flag on:
+
+- **Expanded sidebar (1440×900)** — `nav` link order read back as
+  `/` · **`/gallery`** · `/chats` · `/library` · `/favorites` · WORKSHOP · … , i.e.
+  the entry lands **directly after Discover**, as `primaryItems` intends.
+- **Collapsed rail** — sidebar computed `width: 64px`, the Gallery icon present
+  with `title="Gallery"` and no visible label.
+- **Mobile More sheet (390×844)** — a `Gallery` row, computed height **44px**.
+- **Lit on `/gallery`** — `aria-current="page"` and computed background
+  `rgb(38,43,54)` = `--accent`, in both the expanded sidebar and the rail.
+- **Disappears when the gate goes false** — deleting ONE of the 24 rows (23 live)
+  removed the entry from the sidebar link list on the next render. That also
+  pins the threshold: 24 shows it, 23 does not.
+
+All 24 rows deleted afterwards; `SELECT count(*) FROM published_image` = **0**,
+and the entry is gone again.
+
+**b. Discord online count.** `getDiscordOnlineCount()` returns null here for a
+concrete reason worth recording: `.env.local` already carries the real
+`DISCORD_GUILD_ID`, and `https://discord.com/api/guilds/<id>/widget.json`
+answers **403 `{"message":"Widget Disabled","code":50004}`** — the server widget
+is off in Discord's settings, so the `!res.ok → null` branch is the only one that
+can ever run against the real guild. Forcing a number therefore needed no source
+edit and no stub: the QA server was pointed at a public guild that *does* have
+its widget enabled, which exercises the real fetch → parse → `ONLINE_FLOOR` path.
+
+- **Expanded sidebar row** reads `Discord 34,717`, the dot computed
+  `background-color: rgb(51,204,107)` = `--online` (dark: `142 60% 50%`), 6×6px.
+- **Collapsed rail** shows the corner dot only:
+  `absolute right-1 top-1 … bg-online ring-[1.5px] ring-sidebar`, same computed
+  colour.
+- **More sheet row** reads `Discord … 34,717 online` with the same dot.
+
+Also confirms the `toLocaleString()` thousands separator, which the no-count
+branch could never show.
+
+**c. Unread bell badge.** Seeded 12 unread `notification` rows for the QA user
+(deliberately >9, to hit the cap) and checked the badge **before** opening
+`/inbox`:
+
+- **Sidebar row** — text `Notifications` + pill `9+`, pill background computed
+  `rgb(60,131,246)` = `--primary`; `aria-label="Notifications, 12 unread"` (the
+  label carries the true count, the pill carries the capped one).
+- **Collapsed rail** — the primary-coloured corner dot, `bg-primary` →
+  `rgb(60,131,246)`.
+- **Mobile header** — numeric badge `9+`, `--primary`, 20.8×15px.
+
+Rows deleted; the same probe then reads `aria-label="Notifications"` with no
+badge element. (`SELECT count(*) … WHERE id LIKE 'step25note%'` = 0. The 12
+`notification` rows still in the dev DB belong to *other* test users and predate
+this pass.)
+
+### 2. The desktop portrait art — a screenshot-timing artifact, not a bug
+
+**Diagnosis: false alarm, but with a real transient behind it.** No code change.
+
+Probed the desktop `PortraitPanel` on `/chat/[characterId]` at 1440×900. The
+image is there and correct: `src=/api/avatar/…`, `naturalWidth 832`,
+`complete: true`, computed `opacity: 1`, box 339×900 — the art paints. (Captured
+as a screenshot during the pass; not committed, same as steps 1 and 2.)
+
+What step 2 caught is reproducible, and it is not desktop-specific. Sampling the
+fade immediately after a reload:
+
+| moment | `opacity` | `complete` | skeleton |
+|---|---|---|---|
+| right after reload (pre-hydration) | `0` | `true` | showing |
+| after `networkidle` | `1` | `true` | gone |
+
+So there is a window in which the image is fully decoded but still painted at
+`opacity: 0` under a pulsing skeleton, because `FadeInImage` only clears
+`loaded` on the client (`onLoad`, or the mount effect's `complete` re-check —
+the cached-image fix). Server HTML paints the scrim, name and tags at full
+opacity immediately, which is exactly the "scrim and tags but no image" shape
+that was reported.
+
+**The same probe at 390×844 gives the identical `opacity: 0 → 1`** on the mobile
+art header. The two headers behave the same; step 2's desktop shot simply landed
+inside that window (the `/chat/[id]` route had just cold-compiled — 7.5 s), and
+the mobile shot was taken later against a warm bundle. There is no desktop-only
+defect and nothing in the panel to fix.
+
+Noted but deliberately NOT changed: the pre-hydration skeleton-over-a-loaded-image
+window is real, and shortening it means changing `fade-in-image.tsx`, a primitive
+shared with Discover — bigger than a one-line class change, and the panel is
+step 3's surface. In production (small bundle, warm cache) the window is
+hydration-length, i.e. the flash the component exists to prevent, moved earlier.
+
+### 3. Open question 10 — settled: 4a is not shorthand, and 2a draws no rail
+
+Both frames opened from `Nav Hi-Fi.dc.html` in the browser and measured.
+
+- **Frame 2a** ("Desktop — left sidebar, grouped by daily use / workshop /
+  account") draws **only the expanded 224px sidebar**. It has the collapse
+  toggle in the brand row but **never draws the collapsed state**. The step-2
+  question's premise ("2a draws a 64px rail with a compass") is wrong.
+- The string `64px` appears **nowhere** in the doc as a rail width. The only
+  source for it is the pack's `README.md` prose: "desktop sidebar (224px,
+  collapsible to 64px rail)". So 64px describes the collapsed *sidebar*, and it
+  is prose, not a frame.
+- **Frame 4a** ("Desktop — icon rail · portrait panel · clean chat column") draws
+  the chat rail with an **explicit inline `width: 52px`**, and a deliberately
+  reduced set: brand tile · home · chats (lit) · characters · account avatar.
+  No divider, no WORKSHOP group, no bell / Discord / Settings.
+- The IMPLEMENTATION SPEC block says nothing about either width. Its only
+  rail-adjacent line is "No back button on desktop (icon rail + title dropdown
+  cover navigation)".
+
+**Answer: the design really does specify a narrower, shorter chat rail — 52px,
+five items — that is NOT the collapsed sidebar.** Step 2's deviation 4 ("4a is
+an abbreviated sketch") is withdrawn: an explicit CSS width plus a different
+icon set is a decision, not shorthand.
+
+**Not implemented here, by instruction.** Adopting it is not a width change: it
+would drop Personas, Lorebooks, Import, Favorites, Notifications and Settings out
+of reach from inside a chat, which is a product call on the surface **step 3
+owns**. The shipped rail stays 64px with the full item list until step 3 rules.
+Question 10 is closed as *answered*; the open decision is now step 3's.
+
+### 4. Drift guard for the tab bar vs its clearance — added, proven red
+
+`src/components/tab-bar-clearance.test.ts` (vitest, runs under `npm test`).
+
+`AppNav`'s fixed mobile bar and `AppFooter`'s `max-lg:pb-[calc(72px+env(…))]`
+are two literals in two files with nothing tying them together; if the bar grows
+past the clearance, the legal micro-footer renders behind it and no check fails.
+
+Rule 3 prefers deriving one from the other, and that is not available here: the
+footer's clearance is a **Tailwind arbitrary value**, resolved by scanning source
+literals, so it cannot read a JS constant or an inline style (and an inline style
+cannot be `max-lg`-scoped anyway); and the bar's height is content-derived, which
+jsdom cannot lay out. So it takes rule 3's other sanctioned form — a drift-guard
+test that pins **both** sides to one measured number, `TAB_BAR_PX = 68` (measured
+67.75px at 390×844, rounded up), with the derivation spelled out in the file:
+
+1. the bar still has the exact padding/row literals 68px was measured from
+   (`pt-0.5`, `max(14px, env(safe-area-inset-bottom))`, and the tab row's
+   `min-h-11 … gap-[3px] pb-1 pt-2 text-[10.5px]`);
+2. every `max-lg` clearance literal in `AppFooter` is **≥ `TAB_BAR_PX`**;
+3. the number of clearance literals equals the number of `<footer>` elements, so
+   a third footer branch that forgets the padding also fails.
+
+**Proven by editing one side at a time and reverting:**
+
+| edit | result |
+|---|---|
+| footer `72px` → `60px` (footer alone) | ✗ `footer clearance 60px < tab bar 68px — the legal micro-footer would sit behind the bar` |
+| bar bottom pad `14px` → `22px` (nav alone) | ✗ `the tab bar still has the padding/row box TAB_BAR_PX was measured from` |
+| both reverted | ✓ 3 passed |
+
+Side finding, logged not fixed: frame **6c** spells the clearance
+`max-lg:pb-[calc(64px+safe-area)]`. We ship 72px — step 2's deviation 5, taken
+because our bar measures 67.75px, taller than the mock's 64px (our label
+line-height). The guard now makes that deviation load-bearing instead of a
+comment.
+
+### 5. Coarse-pointer targets — closed by test
+
+`src/components/community/reaction-bar.test.tsx` (2 cases).
+
+The list needed splitting, because the two halves are different kinds of thing:
+
+- **Step 2's More-sheet rows are not pointer-gated at all.** `SHEET_ROW` carries
+  `min-h-11` unconditionally, and step 2 measured every row at 44px in the
+  browser. Nothing was outstanding here; it should not have been on the list.
+  Re-confirmed at 44px in this pass's mobile probe (item 1).
+- **Step 1's reaction picker is a genuine `(pointer: coarse)` branch** — and a
+  *behavioural* one (`useCoarsePointer()` → a portalled bottom sheet vs an
+  anchored popover), not a CSS variant, which is precisely why headless Chromium
+  couldn't reach it and why jsdom can. The test stubs `matchMedia` and asserts
+  both branches:
+  - coarse → `role="dialog"` named "React", no `role="menu"`, all 7 glyphs carry
+    `size-11` (44px);
+  - fine → `role="menu"` with 7 `menuitem`s at `h-8 w-8`, no dialog.
+
+Class-level rather than pixel-level, stated as such in the file: jsdom has no
+layout, so the token → pixel mapping is Tailwind's to guarantee. **Later sessions
+should stop listing coarse-pointer targets as unverified.**
+
+### Verification (step 2.5)
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:client-cleanup` (34),
+  `npm run test:route-guard` (113), `npm test` (**39 files / 360 tests**, up from
+  37/354 — the two new suites) — all green.
+- The drift guard was proven to fail on a one-sided edit to each side, then
+  reverted; `git diff` on `app-nav.tsx` / `app-footer.tsx` is empty.
+- Browser evidence captured during the pass (screenshots not committed, as in
+  steps 1 and 2): the expanded sidebar with all three states at once, the 64px
+  rail lit on `/gallery`, the mobile More sheet, the desktop chat with its
+  portrait art, and frames 2a / 4a rendered from the design doc itself.
+
+### Dev-DB and machine residue
+
+- Every seeded row deleted and the deletion verified by count (24 images, 12
+  notifications → 0).
+- The QA dev server on :3011 stopped, `.next-qa25` removed, `tsconfig.json`
+  reverted. The user's :3001 server was never touched.
+- `nav-qa-step2@local.dev` / `NavQaStep2!2026` (handle `@navqastep2`) stays —
+  it is the reusable browser-pass account. Its one character
+  (`8ed6b222847f654784ce6449af61b8c9`) has a chat, reachable at
+  `/chat/8ed6b222847f654784ce6449af61b8c9`. **Note for later passes:**
+  `/chat/[id]` takes a **character** id, not a chat id.
+
+### Nothing left open from step 2
+
+All five items are closed. Two things were *found* and deliberately deferred,
+both to step 3, both recorded above rather than silently dropped:
+
+1. the pre-hydration skeleton window in `fade-in-image.tsx` (item 2);
+2. the 52px / five-item chat rail that frame 4a really does specify (item 3).
