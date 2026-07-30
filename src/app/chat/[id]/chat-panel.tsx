@@ -15,7 +15,12 @@ import type {
   PickerProfile,
 } from "@/components/model-picker-dialog";
 import { apiGet, apiSend } from "@/lib/api-client";
-import { MemoryViewSchema, AuthoredLoreViewSchema } from "@/lib/validators";
+import {
+  MemoryViewSchema,
+  AuthoredLoreViewSchema,
+  ImageListResponseSchema,
+} from "@/lib/validators";
+import { imageListKey } from "@/components/images/image-library";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { recordMessageSent } from "@/lib/discord/discord-funnel";
@@ -34,9 +39,11 @@ import { HistoryDropdown, type SiblingChatRef } from "./history-dropdown";
 import { PersonaPicker, type PersonaRef } from "./persona-picker";
 import { CharacterSheet, type CharacterSheetData } from "./character-sheet";
 import { PortraitPanel, MobileArtHeader, MemoryButton } from "./chat-header";
+import { GalleryChip, type GalleryData } from "./gallery-panel";
 // The Memory panel and the model picker are opened on demand — load them only
 // when first needed.
 const MemoryDrawer = dynamic(() => import("@/components/memory-drawer").then((m) => m.MemoryDrawer));
+const GalleryPanel = dynamic(() => import("./gallery-panel").then((m) => m.GalleryPanel));
 const MemorySelectionToolbar = dynamic(() =>
   import("./memory-selection-toolbar").then((m) => m.MemorySelectionToolbar)
 );
@@ -268,11 +275,35 @@ export function ChatPanel({
   // Shift+Enter), and auto-focusing would pop the keyboard over the chat.
   const coarse = useCoarsePointer();
 
-  // The in-chat "Memory" panel + its capture entry points. memoryRefresh forces
+  // The right-hand slot holds ONE panel at a time (Nav Hi-Fi 10a): the Memory
+  // drawer or the Gallery — opening one closes the other. memoryRefresh forces
   // the drawer to re-fetch after an external capture.
-  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [openPanel, setOpenPanel] = useState<"memory" | "gallery" | null>(null);
+  const memoryOpen = openPanel === "memory";
+  const togglePanel = (panel: "memory" | "gallery") =>
+    setOpenPanel((p) => (p === panel ? null : panel));
   const [memoryRefresh, setMemoryRefresh] = useState(0);
   const memoryBase = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory`;
+
+  // The in-chat gallery (10a–10c/11a–11b): the card art plus the viewer's own
+  // private generations for this character — fetched here because the ▤ count
+  // chip needs the number without opening the panel. A failed load is a third
+  // state (rule 13): the chip drops its count and the panel offers a retry,
+  // never a fake "1".
+  const { data: imagesData, error: imagesError, isLoading: imagesLoading, mutate: retryImages } =
+    useApiQuery(imageListKey({ kind: "character", lineageId: characterId }), ImageListResponseSchema);
+  const galleryData: GalleryData = {
+    images: imagesData?.images ?? [],
+    error: !!imagesError,
+    loading: imagesLoading,
+    retry: () => void retryImages(),
+  };
+  const galleryCount = imagesData ? imagesData.images.length + 1 : null;
+
+  // "Use as chat portrait" swaps the portrait/art-header art for THIS SESSION
+  // only (10a's caption) — never persisted, reset on chat switch.
+  const [portraitOverride, setPortraitOverride] = useState<string | null>(null);
+  const portraitSrc = portraitOverride ?? avatarPath;
   // Authored lore (read-only) for this chat's character — drives the lore dot on
   // the brain button and the drawer's authored-lore section. Fetched here (not in
   // the drawer) so the dot shows without opening the panel. A failed load is NOT
@@ -297,7 +328,7 @@ export function ChatPanel({
       try {
         await apiSend("POST", memoryBase, { type: "fact", name, description: clean });
         setMemoryRefresh((n) => n + 1);
-        setMemoryOpen(true);
+        setOpenPanel("memory");
       } catch {
         /* best-effort */
       }
@@ -362,6 +393,8 @@ export function ChatPanel({
     );
     setDraft("");
     setPersonaSwitches([]);
+    setPortraitOverride(null);
+    setOpenPanel(null);
     resetStreaming();
   }
   // Focus the composer on chat switch (the scroll latch reset lives in
@@ -486,13 +519,15 @@ export function ChatPanel({
 
   return (
     <div className="flex h-full min-h-0 w-full">
-      {/* Desktop portrait panel — one button, opens the character sheet. */}
+      {/* Desktop portrait panel — the portrait opens the character sheet; the
+          ▤ count chip (10a) opens the gallery without stealing that tap. */}
       <PortraitPanel
         name={characterName}
-        avatarPath={avatarPath}
+        avatarPath={portraitSrc}
         summary={shortDescription}
         tags={tags}
         onOpenSheet={() => setSheetOpen(true)}
+        galleryChip={<GalleryChip count={galleryCount} onClick={() => togglePanel("gallery")} />}
       />
 
       <section className="flex h-full min-w-0 flex-1 flex-col bg-background">
@@ -500,7 +535,7 @@ export function ChatPanel({
             name (→ sheet) and chat title (→ history) on the bottom scrim. */}
         <MobileArtHeader
           name={characterName}
-          avatarPath={avatarPath}
+          avatarPath={portraitSrc}
           onOpenSheet={() => setSheetOpen(true)}
           controls={
             <div className="flex items-center gap-1.5">
@@ -516,13 +551,14 @@ export function ChatPanel({
                 draft={draft}
                 messageCount={messages.length}
                 paused={pending}
-                className="text-foreground hover:bg-background/40"
+                className="text-foreground hover:bg-background/40 pointer-coarse:h-11 pointer-coarse:w-11"
               />
+              <GalleryChip count={galleryCount} onClick={() => togglePanel("gallery")} />
               <MemoryButton
                 loreError={loreError}
                 loreCount={loreCount}
                 open={memoryOpen}
-                onClick={() => setMemoryOpen((v) => !v)}
+                onClick={() => togglePanel("memory")}
                 className="text-foreground hover:bg-background/40"
               />
               {menu(true)}
@@ -553,10 +589,16 @@ export function ChatPanel({
             loreError={loreError}
             loreCount={loreCount}
             open={memoryOpen}
-            onClick={() => setMemoryOpen((v) => !v)}
+            onClick={() => togglePanel("memory")}
           />
           {menu(false)}
         </header>
+
+        {/* Positioning context for the right-hand panels (memory / gallery):
+            on desktop they start BELOW the header (Nav Hi-Fi 4e/10a — the
+            header's memory button and title stay visible and tappable), so
+            everything under the header lives in this relative wrapper. */}
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
 
         {/* "Forked from …" (slice 4b, wireframe §03 "Landed") — persistent, not
             dismissable: it is this chat's provenance, and the one way back to the
@@ -893,6 +935,32 @@ export function ChatPanel({
           </div>
           </div>
         </div>
+
+        {/* The right-hand slot (4e/10a): memory or gallery, never both. Their
+            desktop `absolute` boxes resolve against the wrapper above, so they
+            start below the header; on mobile each takes the whole screen. */}
+        <MemoryDrawer
+          chatId={chatId}
+          characterId={characterId}
+          open={memoryOpen}
+          onClose={() => setOpenPanel(null)}
+          refreshKey={memoryRefresh}
+          lore={lore ?? null}
+          loreError={loreError}
+          onRetryLore={retryLore}
+        />
+        <GalleryPanel
+          open={openPanel === "gallery"}
+          onClose={() => setOpenPanel(null)}
+          characterName={characterName}
+          lineageId={characterId}
+          cardArt={avatarPath}
+          currentPortrait={portraitSrc}
+          onUsePortrait={(src) => setPortraitOverride(src === avatarPath ? null : src)}
+          studioHref={`/characters/${encodeURIComponent(characterId)}/images`}
+          data={galleryData}
+        />
+        </div>
       </section>
 
       {/* Desktop-only: select text in a reply → a floating "Remember this".
@@ -900,16 +968,6 @@ export function ChatPanel({
       {!coarse ? (
         <MemorySelectionToolbar scrollRef={scrollRef} onRemember={rememberText} />
       ) : null}
-      <MemoryDrawer
-        chatId={chatId}
-        characterId={characterId}
-        open={memoryOpen}
-        onClose={() => setMemoryOpen(false)}
-        refreshKey={memoryRefresh}
-        lore={lore ?? null}
-        loreError={loreError}
-        onRetryLore={retryLore}
-      />
       <CharacterSheet data={sheet} open={sheetOpen} onClose={() => setSheetOpen(false)} />
       <ChatPublishModals
         info={publish}
