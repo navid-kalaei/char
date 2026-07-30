@@ -100,15 +100,26 @@ export function PublishPersonaSection({
         }}
       />
 
-      {/* Success card (wireframe §01): quiet, links the new public page. */}
+      {/* Success card (hi-fi §01): quiet — a green ✓, the new URL, and the one
+          blue action that takes them to it. */}
       <Modal
         open={done !== null}
         onClose={() => setDone(null)}
-        title={`${persona.name} is live`}
+        title={
+          <span className="flex items-center gap-2.5">
+            <span
+              aria-hidden
+              className="flex size-6.5 shrink-0 items-center justify-center rounded-[7px] bg-success/20 text-[13px] text-success"
+            >
+              ✓
+            </span>
+            {persona.name} is live
+          </span>
+        }
         className="sm:max-w-md"
       >
         {done ? (
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             <p className="text-sm text-muted-foreground">
               {done.seq === 1 ? (
                 <>Your persona now has a public page.</>
@@ -119,13 +130,21 @@ export function PublishPersonaSection({
                 </>
               )}
             </p>
-            <p className="rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground">
-              {done.url}
-            </p>
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10.5px] text-muted-foreground/70">now at</span>
+              <span className="min-w-0 truncate rounded-md border border-primary/30 bg-primary/10 px-2 py-1 font-mono text-[11px] text-primary">
+                {done.url}
+              </span>
+            </div>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+              {/* DESIGN-DEVIATION: §01's second button is "Share". The share
+                  sheet needs the §9 entity contract (kind/id/name/handle), which
+                  this editor doesn't have in scope — and on this screen the one
+                  thing a publisher wants is the link. So it copies it. */}
               <Button
                 type="button"
                 variant="outline"
+                className="w-full sm:w-auto"
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(new URL(done.url, window.location.origin).href);
@@ -137,8 +156,10 @@ export function PublishPersonaSection({
               >
                 {copied ? "Copied ✓" : "Copy link"}
               </Button>
-              <Link href={done.url}>
-                <Button type="button">View persona page</Button>
+              <Link href={done.url} className="sm:flex-1">
+                <Button type="button" className="w-full">
+                  View persona page
+                </Button>
               </Link>
             </div>
           </div>
