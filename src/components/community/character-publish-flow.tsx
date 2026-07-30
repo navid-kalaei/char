@@ -388,6 +388,14 @@ function DistinctnessStep({
   // The name the SERVER has. Renaming is a real save (a new card snapshot), so
   // the row can say "saved" honestly instead of implying an unsaved edit.
   const [savedName, setSavedName] = React.useState(name);
+  // What the gate refused — the avatar at mount matched the original, so any
+  // later value means the picker applied a new one. Drives the §06 muted-CTA /
+  // per-fix ✓ states only; the server re-runs the real gate on Publish.
+  // State-captured (not a ref): it is read during render.
+  const [initialAvatar] = React.useState(avatarPath);
+  const nameDiffers = savedName !== hit.original.name;
+  const avatarDiffers = avatarPath !== initialAvatar;
+  const resolved = nameDiffers || avatarDiffers;
 
   const ctrlRef = React.useRef<AbortController | null>(null);
   React.useEffect(() => () => ctrlRef.current?.abort(), []);
@@ -439,38 +447,97 @@ function DistinctnessStep({
     <Modal
       open={open}
       onClose={onClose}
-      title="Make it tellable apart"
+      // §06: the amber ! header — this is an unresolved gate, not a failure.
+      title={
+        <span className="flex items-center gap-2.5">
+          <span
+            aria-hidden
+            className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md border border-warning/40 bg-warning/15 text-xs text-warning"
+          >
+            !
+          </span>
+          Make it tellable apart
+        </span>
+      }
       className="sm:max-w-lg"
       footer={
         <>
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button type="button" onClick={() => void publish()} disabled={busy}>
+          {/* §06: "Publish stays disabled until name OR avatar differs" — the
+              muted CTA is the visual gate; the server still re-runs the real
+              one, so an enabled Publish can still come back refused. */}
+          <Button type="button" onClick={() => void publish()} disabled={busy || !resolved}>
             {busy ? "Working…" : confirmLabel}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
-        <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
-          Same <strong>name</strong> and <strong>avatar</strong> as the original. Change at least
-          one — every published remix has to be recognisably its own.
-        </p>
+        {resolved ? (
+          <p className="flex items-center gap-2.5 rounded-lg border border-success/40 bg-success/8 px-3 py-2 text-sm">
+            <span
+              aria-hidden
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success/15 text-xs text-success"
+            >
+              ✓
+            </span>
+            <span>
+              {nameDiffers && avatarDiffers ? (
+                <>
+                  Name <strong>and</strong> avatar both differ — good to go.
+                </>
+              ) : nameDiffers ? (
+                <>The name differs now — good to go.</>
+              ) : (
+                <>The avatar differs now — good to go.</>
+              )}
+            </span>
+          </p>
+        ) : (
+          // Amber, not red: unresolved is a pending state, and red is reserved
+          // for the destructive moment (hi-fi README §Color semantics).
+          <p
+            role="alert"
+            className="flex items-center gap-2.5 rounded-lg border border-warning/35 bg-warning/8 px-3 py-2 text-sm"
+          >
+            <span
+              aria-hidden
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-warning/60 text-xs text-warning"
+            >
+              !
+            </span>
+            <span>
+              Same <strong>name</strong> and <strong>avatar</strong> as the original. Change at
+              least one — every published remix has to be recognisably its own.
+            </span>
+          </p>
+        )}
 
-        {/* Side by side: yours vs the original (wireframe §06). */}
+        {/* Side by side: yours vs the original (wireframe §06) — yours carries
+            the amber tint until it differs. */}
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-          <Side label="yours" name={savedName} avatarPath={avatarPath} />
-          <span aria-hidden className="text-lg text-muted-foreground">
+          <Side label="yours" name={savedName} avatarPath={avatarPath} pending={!resolved} />
+          <span aria-hidden className={resolved ? "text-lg text-muted-foreground" : "text-lg text-warning"}>
             ≈
           </span>
-          <Side label="original" name={hit.original.name} avatarPath={hit.original.avatarPath} href={hit.original.url} />
+          <Side
+            label="original"
+            name={hit.original.name}
+            avatarPath={hit.original.avatarPath}
+            href={hit.original.url}
+          />
         </div>
 
         {/* Fix 1 — the name, with the one-tap suggestion. */}
         <div className="space-y-1.5">
-          <label htmlFor="remix-name" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <label
+            htmlFor="remix-name"
+            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+          >
             Name
+            <FixMark done={nameDiffers} />
           </label>
           <div className="flex flex-wrap gap-2">
             <input
@@ -490,23 +557,34 @@ function DistinctnessStep({
               Save name
             </Button>
           </div>
+          {/* The one-tap rename (§06): a blue suggestion chip, applied as a
+              real save the moment it is tapped. */}
           <button
             type="button"
             disabled={busy}
             onClick={() => void rename(hit.suggestion)}
-            className="text-left text-xs text-primary underline underline-offset-4 hover:text-primary/80 disabled:opacity-60"
+            className="rounded-full border border-primary/35 bg-primary/8 px-2.5 py-1 text-left font-mono text-[11px] text-primary transition-colors hover:bg-primary/15 disabled:opacity-60"
           >
             ＋ {hit.suggestion}
           </button>
         </div>
 
-        {/* Fix 2 — the portrait, through the same picker the §10.2 gate uses. */}
+        {/* Fix 2 — the portrait, through the same picker the §10.2 gate uses.
+            Violet: the ✦ wand is the remix family's hue. */}
         <div className="space-y-1.5">
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Avatar
+            <FixMark done={avatarDiffers} />
           </span>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onPickAvatar}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={onPickAvatar}
+              className="border-remix/45 bg-remix/10 text-remix hover:bg-remix/15 hover:text-remix"
+            >
               ✦ Generate or pick a new avatar
             </Button>
           </div>
@@ -522,19 +600,48 @@ function DistinctnessStep({
   );
 }
 
+/** The per-fix state dot (§06): amber ! while that half still matches the
+ *  original, green ✓ once it differs. */
+function FixMark({ done }: { done: boolean }) {
+  return done ? (
+    <span
+      aria-hidden
+      className="flex h-4 w-4 items-center justify-center rounded-full bg-success/15 text-[10px] text-success"
+    >
+      ✓
+    </span>
+  ) : (
+    <span
+      aria-hidden
+      className="flex h-4 w-4 items-center justify-center rounded-full border-[1.5px] border-warning/60 text-[10px] text-warning"
+    >
+      !
+    </span>
+  );
+}
+
 function Side({
   label,
   name,
   avatarPath,
   href,
+  pending = false,
 }: {
   label: string;
   name: string;
   avatarPath: string;
   href?: string;
+  /** §06: the "yours" card carries the amber tint while it still matches. */
+  pending?: boolean;
 }) {
   const body = (
-    <span className="flex min-w-0 items-center gap-2.5 rounded-lg border bg-muted/30 p-2.5">
+    <span
+      className={
+        pending
+          ? "flex min-w-0 items-center gap-2.5 rounded-lg border border-warning/40 bg-warning/6 p-2.5"
+          : "flex min-w-0 items-center gap-2.5 rounded-lg border bg-muted/30 p-2.5 opacity-90"
+      }
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={avatarPath}
@@ -544,7 +651,15 @@ function Side({
         className="h-12 w-9 shrink-0 rounded-md border border-border object-cover"
       />
       <span className="flex min-w-0 flex-col">
-        <span className="text-[10px] uppercase tracking-wide text-muted-foreground/70">{label}</span>
+        <span
+          className={
+            pending
+              ? "text-[10px] font-semibold uppercase tracking-wide text-warning"
+              : "text-[10px] uppercase tracking-wide text-muted-foreground/70"
+          }
+        >
+          {label}
+        </span>
         <span className="truncate text-sm font-medium">{name}</span>
       </span>
     </span>

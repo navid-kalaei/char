@@ -126,18 +126,32 @@ function PublishImageModal({
             src={url}
             alt=""
             width={72}
-            height={72}
-            className="h-[72px] w-[72px] shrink-0 rounded-md border border-border object-cover"
+            height={96}
+            className="h-24 w-[72px] shrink-0 rounded-lg border border-border object-cover"
           />
-          <div className="flex min-w-0 flex-col gap-1 text-sm">
+          <div className="flex min-w-0 flex-col gap-1.5 text-sm">
             <span className="truncate font-medium">of {characterName}</span>
-            <span className="text-xs text-muted-foreground">
-              Appears in: the character&rsquo;s gallery · your profile
+            <span className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+              appears in:
+              <span className="rounded border border-border px-1.5 py-px text-foreground/85">
+                gallery
+              </span>
+              <span className="rounded border border-border px-1.5 py-px text-foreground/85">
+                your profile
+              </span>
             </span>
-            <span className="text-[11px] text-muted-foreground/80">
-              {/* Shown, never chosen — stamped at generation (decision 15). */}
-              Flagged {explicit ? "18+" : "safe"} at generation
-            </span>
+            {/* Shown, never chosen — stamped at generation (decision 15). The
+                safe verdict is the green "all clear"; 18+ is a fact, not a
+                warning, so it stays neutral. */}
+            {explicit ? (
+              <span className="w-fit rounded border border-border px-1.5 py-px font-mono text-[10px] text-foreground/85">
+                flagged 18+ at generation
+              </span>
+            ) : (
+              <span className="w-fit rounded border border-success/40 bg-success/10 px-1.5 py-px font-mono text-[10px] text-success">
+                flagged safe at generation
+              </span>
+            )}
           </div>
         </div>
       }

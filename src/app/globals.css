@@ -70,6 +70,10 @@
   --color-warning: hsl(var(--warning));
   --color-success: hsl(var(--success));
   --color-remix: hsl(var(--remix));
+  /* The remix badge's backdrop when it sits ON artwork (character §07 corner
+     glyph, shelf mini-chips): a deep violet the light --remix text reads on.
+     Same value in both blocks — art is dark regardless of theme. */
+  --color-remix-deep: hsl(var(--remix-deep));
   --color-favorite: hsl(var(--favorite));
 
   /* Reaction palette — one fixed hue per glyph in the closed 7-set
@@ -267,6 +271,7 @@
     --warning: 32 90% 38%;
     --success: 145 60% 30%;
     --remix: 265 62% 48%;
+    --remix-deep: 265 60% 30%;
     --favorite: 42 88% 38%;
 
     /* Reaction glyph hues, light variant. */
@@ -332,6 +337,7 @@
     --warning: 34 92% 62%;
     --success: 145 55% 58%;
     --remix: 265 72% 72%;
+    --remix-deep: 265 60% 30%;
     --favorite: 45 90% 60%;
 
     /* Reaction glyph hues, dark variant (the doc's per-glyph colours). */
