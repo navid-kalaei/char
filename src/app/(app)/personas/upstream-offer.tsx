@@ -1,12 +1,13 @@
 "use client";
 
 // The upstream update offer on a persona COPY (community §10.4 offer-never-push,
-// persona wireframe §04). It surfaces in the roster because that's where a copy
+// persona hi-fi §04). It surfaces in the roster because that's where a copy
 // lives; the source's page never pushes anything.
 //
 // Two shapes, decided by whether the copy has been edited:
 //
-//   unedited → one decision: "Update to vN" / "Keep vM". No conflict exists.
+//   unedited → one decision: "Update to vN" / "Keep vM", with a "what changes"
+//              panel so the tap is informed rather than blind.
 //   edited   → three choices, nothing default-applied: apply theirs (my edits
 //              go), keep mine, or save theirs as a SEPARATE persona.
 //
@@ -14,12 +15,18 @@
 // and refuses the one-tap `update` on an edited copy (409 `edited`). So even a
 // stale roster, an open second tab, or a hand-crafted request can't overwrite
 // edits through the quiet path.
+//
+// Colour: the badge is PRIMARY BLUE, not amber. An available update is an offer,
+// not a permanence warning — README §Color semantics reserves amber for
+// irreversibility, and §04 draws the dot and the pill blue. Amber appears once,
+// on the "you've edited this copy" flag, where it means "pending conflict".
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiSend } from "@/lib/api-client";
+import type { UpstreamChange } from "@/lib/community/persona-copies";
 import type { UpstreamMode } from "@/lib/community/types";
 import { cn } from "@/lib/utils";
 
@@ -29,27 +36,43 @@ export interface UpstreamOfferProps {
   basedOnSeq: number;
   currentSeq: number;
   edited: boolean;
+  /** §04's "what changes" — baseline vs offered. May be empty. */
+  changes: UpstreamChange[];
 }
 
-const EDITED_CHOICES: { mode: UpstreamMode; label: string; detail: string }[] = [
-  {
-    mode: "overwrite",
-    label: "Apply the creator's version",
-    detail: "Takes their latest — your edits to this copy are overwritten.",
-  },
-  {
-    mode: "dismiss",
-    label: "Keep mine",
-    detail: "Ignore this version. The badge returns when they publish the next one.",
-  },
-  {
-    mode: "separate",
-    label: "Save theirs as a separate persona",
-    detail: "Keeps your copy untouched and adds a second persona at the new version.",
-  },
-];
+/** §04's three choices. The labels name the version so the row reads the same as
+ *  the header chip; the details are the design's, minus one clause — see below. */
+function editedChoices(seq: number): { mode: UpstreamMode; label: string; detail: string }[] {
+  return [
+    {
+      mode: "overwrite",
+      label: `Apply v${seq} as a new version`,
+      // DESIGN-DEVIATION: §04's copy is "keeps your history". A private persona
+      // has no version history — only PUBLISHED personas are versioned — so
+      // promising it would be a lie about what the button does. The rest of the
+      // line is the design's.
+      detail: `Takes the creator's v${seq} — your edits to this copy are overwritten.`,
+    },
+    {
+      mode: "dismiss",
+      label: "Keep mine",
+      detail: `Ignore v${seq} · dismisses the badge until the next version.`,
+    },
+    {
+      mode: "separate",
+      label: `Save v${seq} as a separate copy`,
+      detail: `Keeps yours untouched · adds a second persona for v${seq}.`,
+    },
+  ];
+}
 
-export function UpstreamOffer({ personaId, basedOnSeq, currentSeq, edited }: UpstreamOfferProps) {
+export function UpstreamOffer({
+  personaId,
+  basedOnSeq,
+  currentSeq,
+  edited,
+  changes,
+}: UpstreamOfferProps) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [choice, setChoice] = React.useState<UpstreamMode>("overwrite");
@@ -94,63 +117,109 @@ export function UpstreamOffer({ personaId, basedOnSeq, currentSeq, edited }: Ups
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-        Update available · v{currentSeq}
-      </button>
+      {/* §04's roster row: the copy's version, the quiet dot-badge, and Review as
+          the thing you press. The badge is a LABEL — making it the button made
+          "there is news" and "act on it" the same target. */}
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="rounded border border-border px-1.5 py-0.5 text-[9.5px] font-normal text-muted-foreground">
+          copy · v{basedOnSeq}
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5">
+          <span aria-hidden className="size-1.5 rounded-full bg-primary" />
+          <span className="text-[10px] font-semibold text-primary">
+            Update available · v{currentSeq}
+          </span>
+        </span>
+        <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+          Review
+        </Button>
+      </span>
 
       <Modal
         open={open}
-        title={showChoices ? `Update to v${currentSeq}` : `Update available · v${basedOnSeq} → v${currentSeq}`}
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{showChoices ? `Update to v${currentSeq}` : "Update available"}</span>
+            <span className="rounded border border-primary/35 bg-primary/12 px-1.5 py-0.5 font-mono text-[10px] font-normal text-primary">
+              {showChoices ? `v${currentSeq}` : `v${basedOnSeq} → v${currentSeq}`}
+            </span>
+          </span>
+        }
+        headerExtra={
+          showChoices ? (
+            // Amber, and only here: an edited copy is an unresolved conflict —
+            // the one "pending" moment on this surface.
+            <span className="hidden shrink-0 rounded border border-warning/35 bg-warning/10 px-1.5 py-0.5 text-[9px] font-medium text-warning sm:block">
+              you&apos;ve edited this copy
+            </span>
+          ) : undefined
+        }
         onClose={() => setOpen(false)}
         className="sm:max-w-md"
         footer={
           showChoices ? (
-            <>
-              <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={busy}>
+            <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOpen(false)}
+                disabled={busy}
+                className="w-full sm:w-auto"
+              >
                 Cancel
               </Button>
-              <Button type="button" onClick={() => void apply(choice)} disabled={busy}>
+              <Button
+                type="button"
+                onClick={() => void apply(choice)}
+                disabled={busy}
+                className="w-full sm:w-auto"
+              >
                 {busy ? "Applying…" : "Continue"}
               </Button>
-            </>
+            </div>
           ) : (
-            <>
+            // §04: "Keep vN" is a quiet opt-out on the far side of the footer;
+            // "Update" is the one blue action.
+            <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center">
               <Button
                 type="button"
                 variant="ghost"
                 onClick={() => void apply("dismiss")}
                 disabled={busy}
+                className="w-full sm:mr-auto sm:w-auto"
               >
                 Keep v{basedOnSeq}
               </Button>
-              <Button type="button" onClick={() => void apply("update")} disabled={busy}>
+              <Button
+                type="button"
+                onClick={() => void apply("update")}
+                disabled={busy}
+                className="w-full sm:w-auto"
+              >
                 {busy ? "Updating…" : `Update to v${currentSeq}`}
               </Button>
-            </>
+            </div>
           )
         }
       >
         <div className="flex flex-col gap-3">
           {showChoices ? (
             <>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-[12.5px] leading-relaxed text-muted-foreground">
                 You&apos;ve changed your copy since v{basedOnSeq}. Choose how to bring in the
                 creator&apos;s v{currentSeq} — nothing happens without your pick.
               </p>
-              <fieldset className="flex flex-col gap-1.5">
+              <fieldset className="flex flex-col gap-2">
                 <legend className="sr-only">How to apply the update</legend>
-                {EDITED_CHOICES.map((c) => (
+                {editedChoices(currentSeq).map((c) => (
                   <label
                     key={c.mode}
                     className={cn(
-                      "flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-2.5 transition-colors",
+                      // ≥44px rows: §04's mobile sheet is "three tappable 44px
+                      // rows", and the same height is right under a thumb here.
+                      "flex min-h-11 cursor-pointer items-start gap-2.5 rounded-[10px] border px-3 py-2.5 transition-colors",
                       choice === c.mode
-                        ? "border-primary/60 bg-primary/10"
+                        ? "border-primary/55 bg-primary/8"
                         : "border-border hover:bg-secondary/50",
                     )}
                   >
@@ -161,21 +230,55 @@ export function UpstreamOffer({ personaId, basedOnSeq, currentSeq, edited }: Ups
                       checked={choice === c.mode}
                       onChange={() => setChoice(c.mode)}
                       disabled={busy}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                      className="mt-0.5 size-4 shrink-0 accent-primary"
                     />
                     <span className="flex flex-col gap-0.5">
-                      <span className="text-sm font-medium">{c.label}</span>
-                      <span className="text-xs text-muted-foreground">{c.detail}</span>
+                      <span className="text-[12.5px] font-semibold">{c.label}</span>
+                      <span className="text-[10.5px] leading-snug text-muted-foreground">
+                        {c.detail}
+                      </span>
                     </span>
                   </label>
                 ))}
               </fieldset>
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              The creator published v{currentSeq}. You haven&apos;t changed your copy, so it
-              can update cleanly — chats keep using it exactly as before.
-            </p>
+            <>
+              <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+                The creator published{" "}
+                <strong className="font-semibold text-foreground/90">v{currentSeq}</strong>. You
+                haven&apos;t changed your copy, so it can update cleanly — chats keep using it
+                exactly as before.
+              </p>
+              {/* §04's "what changes": the creator's edit, before → after, so
+                  the one-tap update isn't a blind one. A version can also change
+                  only the avatar, in which case there is nothing to list. */}
+              <div className="overflow-hidden rounded-[10px] border border-border">
+                <p className="border-b border-border bg-background px-3 py-2 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/70">
+                  what changes
+                </p>
+                <div className="flex flex-col gap-2 px-3 py-2.5">
+                  {changes.length === 0 ? (
+                    <p className="text-[11.5px] text-muted-foreground">
+                      Name and description are unchanged — this version updates the avatar.
+                    </p>
+                  ) : (
+                    changes.map((c) => (
+                      <p key={c.field} className="text-[11.5px] leading-relaxed">
+                        <span className="text-muted-foreground">{c.field}: </span>
+                        <span className="text-destructive line-through">
+                          &ldquo;{clip(c.from)}&rdquo;
+                        </span>{" "}
+                        <span aria-hidden className="text-muted-foreground/60">
+                          →
+                        </span>{" "}
+                        <span className="text-success">&ldquo;{clip(c.to)}&rdquo;</span>
+                      </p>
+                    ))
+                  )}
+                </div>
+              </div>
+            </>
           )}
 
           {error ? (
@@ -187,4 +290,10 @@ export function UpstreamOffer({ personaId, basedOnSeq, currentSeq, edited }: Ups
       </Modal>
     </>
   );
+}
+
+/** A description can be paragraphs long; the panel is a diff, not the content. */
+function clip(s: string): string {
+  const flat = s.replace(/\s+/g, " ").trim();
+  return flat.length > 140 ? `${flat.slice(0, 139)}…` : flat || "—";
 }

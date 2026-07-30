@@ -95,6 +95,7 @@ export default async function PersonasPage() {
                             basedOnSeq={offer.basedOnSeq}
                             currentSeq={offer.currentSeq}
                             edited={offer.edited}
+                            changes={offer.changes}
                           />
                         ) : null}
                       </CardTitle>

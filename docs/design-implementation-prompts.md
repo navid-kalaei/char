@@ -26,20 +26,23 @@ There is no `/goal` or `/plan` slash command in this setup. What exists and what
 
 ### Session settings summary
 
-| # | Surface | Model | Effort | Plan mode |
-|---|---|---|---|---|
-| 1 | Tokens + community primitives | Sonnet 5 | high | no |
-| 2 | Nav shell (sidebar + mobile tabs) | Opus 5 | high | **yes** |
-| 2.5 | Close step 2's gaps (states that never rendered) | Opus 5 | high | no |
-| 3 | Chat page (messages, drawer, gallery) | Fable 5 | xhigh | **yes** |
-| 4 | Character page `/c/[id]` | Fable 5 | xhigh | **yes** |
-| 5 | Chat publishing + story page | Opus 5 | high | no |
-| 6 | Persona publishing + `/p/[id]` | Opus 5 | high | no |
-| 7 | Identity: handle + `/u/[handle]` | Sonnet 5 | high | no |
-| 8 | Retention: gallery, favorites, inbox, tags, OG | Sonnet 5 | high | no |
-| 9 | Image studio + money states | Opus 5 | high | no |
-| 10 | Admin moderation queue | Sonnet 5 | high | no |
-| 11 | Final verification sweep | Opus 5 | high | no |
+| # | Surface | Model | Effort | Plan mode | Status |
+|---|---|---|---|---|---|
+| 1 | Tokens + community primitives | Sonnet 5 | high | no | ✅ done |
+| 2 | Nav shell (sidebar + mobile tabs) | Opus 5 | high | **yes** | ✅ done |
+| 2.5 | Close step 2's gaps (states that never rendered) | Opus 5 | high | no | ✅ done |
+| 3 | Chat page (messages, drawer, gallery) | Fable 5 | xhigh | **yes** | ✅ done |
+| 4 | Character page `/c/[id]` | Fable 5 | xhigh | **yes** | ✅ done |
+| 5 | Chat publishing + story page | Opus 5 | high | no | ✅ done |
+| 6 | Persona publishing + `/p/[id]` | Opus 5 | high | no | ✅ done |
+| 7 | Identity: handle + `/u/[handle]` | Sonnet 5 | high | no | |
+| 8 | Retention: gallery, favorites, inbox, tags, OG | Sonnet 5 | high | no | |
+| 9 | Image studio + money states | Opus 5 | high | no | |
+| 10 | Admin moderation queue | Sonnet 5 | high | no | |
+| 11 | Final verification sweep | Opus 5 | high | no | |
+
+Status source: `docs/DESIGN_IMPLEMENTATION.md` — mark a step done here only once its
+section lands there. (Step 1.5, a follow-up to step 1, is also logged and done.)
 
 Rationale: Fable 5 xhigh only where ambiguity × blast radius is highest (chat is the most
 behavioral surface; the character page is the anchor everything links to). Opus high where flows
@@ -109,7 +112,7 @@ Working method:
 
 ---
 
-## Prompt 1 — Semantic tokens + community primitives
+## Prompt 1 — Semantic tokens + community primitives ✅ DONE (2026-07-29)
 
 **Model:** Sonnet 5 · **Effort:** high · plain prompt
 
@@ -135,7 +138,7 @@ story page (reactions, comments, attribution, a tombstoned item if one exists �
 it as unverified). Run `npm test` for the component test files next to anything you touched.
 ```
 
-## Prompt 2 — Nav shell: sidebar, rail, mobile tabs
+## Prompt 2 — Nav shell: sidebar, rail, mobile tabs ✅ DONE (2026-07-29)
 
 **Model:** Opus 5 · **Effort:** high · **plan mode**
 
@@ -163,7 +166,7 @@ active-state highlighting when navigating between sections. Run npm run test:cli
 npm run test:route-guard.
 ```
 
-## Prompt 2.5 — Close step 2's gaps (states that never rendered)
+## Prompt 2.5 — Close step 2's gaps (states that never rendered) ✅ DONE (2026-07-29)
 
 **Model:** Opus 5 · **Effort:** high · plain prompt
 
@@ -237,7 +240,7 @@ Verify per the preamble, plus npm run test:client-cleanup and npm run test:route
 by item, and state plainly which of the five items you could not close. Commit; do not push.
 ```
 
-## Prompt 3 — Chat page: message treatment, memory drawer, gallery
+## Prompt 3 — Chat page: message treatment, memory drawer, gallery ✅ DONE (2026-07-30)
 
 **Model:** Fable 5 · **Effort:** xhigh · **plan mode**
 
@@ -276,7 +279,7 @@ sheet + horizontal swipe at ~390px, memory drawer open/edit, gallery panel + lig
 open/Esc/swipe-dismiss, and one error state (e.g. failed send banner).
 ```
 
-## Prompt 4 — Character page `/c/[id]`
+## Prompt 4 — Character page `/c/[id]` ✅ DONE (2026-07-30)
 
 **Model:** Fable 5 · **Effort:** xhigh · **plan mode**
 
@@ -301,7 +304,7 @@ desktop + ~390px: sticky Start-chat bar, gallery lightbox keyboard/Esc, image pu
 agree-gate (CTA disabled until checked), remix gate, a tombstoned/empty section, comments.
 ```
 
-## Prompt 5 — Chat publishing flow + story page
+## Prompt 5 — Chat publishing flow + story page ✅ DONE (2026-07-30)
 
 **Model:** Opus 5 · **Effort:** high · plain prompt
 

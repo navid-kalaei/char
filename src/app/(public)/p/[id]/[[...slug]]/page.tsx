@@ -13,6 +13,9 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { existingCopyOf } from "@/lib/community/persona-copies";
 import { listPublishedChatsForPersona } from "@/lib/community/published-chats";
+import { liveCardIdsFor } from "@/lib/characters/published-catalog";
+import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS } from "@/lib/community/types";
+import { parsePublishedChatSort } from "@/lib/community/validators";
 import { ogImageUrl, personaUrl, publishedChatUrl, slugify } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
 import type { EntityViewProps } from "@/lib/community/analytics";
@@ -24,7 +27,8 @@ import { AttributionChip, type Attribution } from "@/components/community/attrib
 import { Tombstone } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
 import { ReportMenu } from "@/components/community/report-modal";
-import { UsePersonaButton } from "@/components/community/use-persona";
+import { SortSwitch } from "@/components/community/sort-switch";
+import { OwnPersonaCta, UsePersonaButton } from "@/components/community/use-persona";
 
 /**
  * The public persona page — `/p/[id]` (community §3.4/§7, persona wireframe
@@ -110,7 +114,11 @@ export default async function PersonaPage(props: PageProps) {
     return <TombstonedPersona persona={persona} removedKind={persona.removedKind} />;
   }
 
-  const versionParam = firstValue((await props.searchParams).v);
+  const search = await props.searchParams;
+  const versionParam = firstValue(search.v);
+  // Unknown/garbage `?t=` falls back to the default rather than 400ing a crawler
+  // out of a perfectly good page (the story page's rule).
+  const chatSort = parsePublishedChatSort(firstValue(search.t));
   const requestedSeq = versionParam === undefined ? persona.currentSeq : parseSeq(versionParam);
   if (requestedSeq === null || requestedSeq > persona.currentSeq) notFound();
 
@@ -163,11 +171,16 @@ export default async function PersonaPage(props: PageProps) {
   const [reactions, existingCopy, personaChats] = await Promise.all([
     readReactions({ kind: "persona", id: persona.publicId }, viewerId),
     viewerId && !isOwn ? existingCopyOf(viewerId, persona.publicId) : Promise.resolve(null),
-    listPublishedChatsForPersona(persona.publicId),
+    listPublishedChatsForPersona(persona.publicId, chatSort),
   ]);
-  const chatPublishers = await attributionUsers(
-    personaChats.map((c) => c.publisherUserId).filter((id): id is string => id !== null),
-  );
+  const [chatPublishers, chatCards] = await Promise.all([
+    attributionUsers(
+      personaChats.map((c) => c.publisherUserId).filter((id): id is string => id !== null),
+    ),
+    // §02 draws every shelf card with its character's art. One query for the
+    // whole shelf; an archived character just drops its image.
+    liveCardIdsFor(personaChats.map((c) => c.characterPublicId)),
+  ]);
   const canonicalPath = personaUrl(persona.publicId, current.name);
 
   // The §9 entity contract, hoisted so TrackEntityView and ShareSheet aggregate
@@ -182,7 +195,9 @@ export default async function PersonaPage(props: PageProps) {
   return (
     <PublicShell>
       <TrackEntityView entity={entity} />
-      <main className="mx-auto w-full max-w-3xl px-4 pb-12 pt-8 lg:px-8">
+      {/* pb-24 below sm: the "Use this persona" bar is pinned to the viewport
+          there (§02 mobile), so the last section needs room to clear it. */}
+      <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-8 sm:pb-12 lg:px-8">
         {isOldVersion ? (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/50 px-4 py-2.5 text-sm">
             <span className="text-muted-foreground">
@@ -210,12 +225,12 @@ export default async function PersonaPage(props: PageProps) {
               alt={`${viewing.name} avatar`}
               width={96}
               height={96}
-              className="h-20 w-20 shrink-0 rounded-full border border-border object-cover sm:h-24 sm:w-24"
+              className="h-20 w-20 shrink-0 rounded-full border-2 border-border object-cover shadow-xl shadow-black/40 sm:h-24 sm:w-24"
             />
           ) : (
             <span
               aria-hidden
-              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-border bg-primary/15 text-2xl font-semibold text-primary sm:h-24 sm:w-24"
+              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border-2 border-border bg-primary/15 text-2xl font-semibold text-primary shadow-xl shadow-black/40 sm:h-24 sm:w-24"
             >
               {(viewing.name || "?").slice(0, 2).toUpperCase()}
             </span>
@@ -223,11 +238,13 @@ export default async function PersonaPage(props: PageProps) {
 
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             <div className="flex flex-col gap-1.5">
-              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 sm:justify-start">
-                <h1 className="min-w-0 truncate text-2xl font-semibold -tracking-[0.02em]">
+              <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 sm:justify-start">
+                <h1 className="min-w-0 truncate text-2xl font-bold -tracking-[0.01em]">
                   {viewing.name}
                 </h1>
-                <span className="rounded-md border border-border bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {/* Blue, per §02: the kind badge is the same primary family as
+                    the "Published" badges (README §Color semantics). */}
+                <span className="rounded-md border border-primary/35 bg-primary/12 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-primary">
                   Persona
                 </span>
                 {/* Share (slice 8) sits beside the ⋯ rather than inside it —
@@ -263,18 +280,24 @@ export default async function PersonaPage(props: PageProps) {
               </p>
             </div>
 
-            <div className="flex items-center justify-center gap-2 sm:justify-start">
-              <span className="text-[11px] uppercase tracking-wide text-muted-foreground/70">by</span>
-              <AttributionChip attribution={attribution} size="compact" />
+            {/* §02: label + identity as ONE bordered unit — the same shape the
+                story page's "published by" and the character page's "created
+                by" use. */}
+            <div className="flex justify-center sm:justify-start">
+              <span className="inline-flex items-center gap-2.5 rounded-[10px] border border-border bg-card py-1.5 pl-2 pr-3.5">
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                  by
+                </span>
+                <AttributionChip attribution={attribution} size="compact" />
+              </span>
             </div>
-
           </div>
         </section>
 
         {/* ── Description (the frozen version's) ── */}
         <section className="mt-6">
           {viewing.description ? (
-            <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90">
+            <p className="whitespace-pre-wrap text-sm leading-[1.65] text-foreground/85">
               {viewing.description}
             </p>
           ) : (
@@ -282,16 +305,15 @@ export default async function PersonaPage(props: PageProps) {
           )}
         </section>
 
-        {/* ── CTA + reactions (wireframe §02 order: description → primary action
-            → reactions). State C (it's yours) replaces the copy CTA. ── */}
-        <section className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        {/* ── CTA + reactions (§02 order: description → the ONE primary action →
+            reactions, on one line). State C (it's yours) replaces the copy CTA
+            in the same slot — including the mobile pinned bar. ── */}
+        <section className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:justify-center">
           {isOwn ? (
-            <Link
-              href={`/personas/${encodeURIComponent(persona.sourcePersonaId)}`}
-              className="rounded-lg border border-border bg-secondary/50 px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              This is yours — edit persona →
-            </Link>
+            <OwnPersonaCta
+              editHref={`/personas/${encodeURIComponent(persona.sourcePersonaId)}`}
+              signedIn={!!viewerId}
+            />
           ) : (
             <UsePersonaButton
               publicId={persona.publicId}
@@ -307,7 +329,6 @@ export default async function PersonaPage(props: PageProps) {
             mine={reactions.mine}
             signedIn={!!viewerId}
             returnTo={canonicalPath}
-            className="sm:items-end"
           />
         </section>
 
@@ -325,37 +346,41 @@ export default async function PersonaPage(props: PageProps) {
               return (
                 <li key={v.seq} className="flex gap-3.5">
                   <div aria-hidden className="flex w-4 flex-col items-center">
+                    {/* The current dot carries §02's soft primary halo — the one
+                        place the timeline says "you are looking at this one". */}
                     <span
                       className={
                         isCurrent
-                          ? "mt-1 h-3 w-3 rounded-full bg-primary"
-                          : "mt-1 h-3 w-3 rounded-full border-2 border-border bg-background"
+                          ? "mt-1 size-3 rounded-full bg-primary ring-[3px] ring-primary/20"
+                          : "mt-1 size-3 rounded-full border-2 border-border bg-background"
                       }
                     />
-                    {i < versions.length - 1 ? <span className="w-px flex-1 bg-border" /> : null}
+                    {i < versions.length - 1 ? <span className="w-0.5 flex-1 bg-border" /> : null}
                   </div>
-                  <div className="flex-1 pb-5">
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <div className="flex-1 pb-4">
+                    <div className="flex flex-wrap items-center gap-2 text-[13px]">
                       <span className={isCurrent ? "font-semibold" : "font-medium text-muted-foreground"}>
                         v{v.seq}
                       </span>
                       {isCurrent ? (
-                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
-                          Current
+                        <span className="rounded border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.04em] text-primary">
+                          {isOldVersion ? "Current" : "Current · shown above"}
                         </span>
                       ) : null}
                       {v.seq === 1 ? (
-                        <span className="rounded border border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                        <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
                           First publish
                         </span>
                       ) : null}
-                      <span className="text-xs text-muted-foreground/70">
+                      <span className="text-[10.5px] text-muted-foreground/70">
                         {DATE_FORMAT_FULL.format(new Date(v.publishedAt))}
                       </span>
                       {!isCurrent && v.seq !== viewing.seq ? (
+                        // §02 draws this as a quiet chip button, not a link —
+                        // it sits inside a dense row of metadata.
                         <Link
                           href={`${personaUrl(persona.publicId, current.name)}?v=${v.seq}`}
-                          className="text-xs font-medium underline underline-offset-4 hover:text-foreground"
+                          className="flex min-h-6 items-center rounded-md border border-border bg-secondary/60 px-2 py-0.5 text-[10px] font-medium text-foreground/90 transition-colors hover:bg-secondary pointer-coarse:min-h-11"
                         >
                           View this version
                         </Link>
@@ -371,23 +396,40 @@ export default async function PersonaPage(props: PageProps) {
               );
             })}
           </ol>
-          <p className="text-[11px] leading-relaxed text-muted-foreground/60">
-            Viewing an old version is read-only — every published version stays frozen and public.
+          <p className="pl-7 text-[10px] leading-relaxed text-muted-foreground/60">
+            Viewing an old version is read-only · a copy someone took from an older version stays on
+            it until they choose to update.
           </p>
         </section>
 
         {/* ── Published-chats shelf (slice 4a). Anonymous stories are excluded
             at the query — listing one here would out its publisher (§3.4). ── */}
-        <section className="mt-8 border-t pt-6">
-          <div className="mb-4 flex items-baseline gap-2.5">
-            <h2 className="text-sm font-semibold">Published chats using this persona</h2>
-            <span className="text-xs tabular-nums text-muted-foreground">{personaChats.length}</span>
+        <section id="chats" className="mt-8 border-t pt-6">
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <h2 className="text-sm font-semibold">
+              <span className="sm:hidden">Chats using this</span>
+              <span className="hidden sm:inline">Published chats using this persona</span>{" "}
+              <span className="ml-0.5 font-mono text-xs font-normal tabular-nums text-muted-foreground">
+                {personaChats.length}
+              </span>
+            </h2>
+            {personaChats.length > 0 ? (
+              <SortSwitch
+                ariaLabel="Sort chats"
+                options={PUBLISHED_CHAT_SORTS}
+                labels={PUBLISHED_CHAT_SORT_LABELS}
+                current={chatSort}
+                hrefFor={(s) => `${canonicalPath}${s === "top" ? "" : `?t=${s}`}#chats`}
+              />
+            ) : null}
           </div>
           {personaChats.length === 0 ? (
+            // §05: a calm, intentional empty — one teaching line, no action,
+            // because nothing here is the VIEWER's to do.
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
               <span
                 aria-hidden
-                className="flex h-11 w-11 items-center justify-center rounded-xl border-[1.5px] border-dashed border-border text-lg text-muted-foreground/50"
+                className="flex size-13 items-center justify-center rounded-xl border-[1.5px] border-dashed border-border text-xl text-muted-foreground/50"
               >
                 ◇
               </span>
@@ -399,30 +441,49 @@ export default async function PersonaPage(props: PageProps) {
               </div>
             </div>
           ) : (
-            <ul className="flex flex-col gap-2.5">
+            // §02: poster cards, three up on desktop; below sm the shelf becomes
+            // the sideways scroller the mobile frame draws.
+            <ul className="-mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
               {personaChats.map((c) => {
                 const publisher = c.publisherUserId
                   ? chatPublishers.get(c.publisherUserId)
                   : undefined;
+                const cardId = chatCards.get(c.characterPublicId);
                 return (
-                  <li key={c.publicId}>
+                  <li key={c.publicId} className="w-[62%] shrink-0 snap-start sm:w-auto">
                     <Link
                       href={publishedChatUrl(c.publicId, c.title)}
-                      className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 transition-colors hover:bg-secondary/40"
+                      className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card/60 transition-colors hover:bg-secondary/40"
                     >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">{c.title}</p>
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          with {c.characterName}
+                      {cardId ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={`/api/public-avatar/${encodeURIComponent(cardId)}`}
+                          alt=""
+                          width={240}
+                          height={120}
+                          className="h-[88px] w-full object-cover object-top sm:h-[120px]"
+                        />
+                      ) : (
+                        // The character was archived or removed: the story is
+                        // still live and readable, so the card keeps its slot
+                        // with a neutral plate rather than a broken image.
+                        <span
+                          aria-hidden
+                          className="flex h-[88px] w-full items-center justify-center bg-secondary/60 text-xl text-muted-foreground/40 sm:h-[120px]"
+                        >
+                          ◱
+                        </span>
+                      )}
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5 px-3 py-2.5">
+                        <p className="truncate text-xs font-semibold">{c.title}</p>
+                        <p className="mt-auto truncate font-mono text-[10px] text-muted-foreground">
+                          w/ {c.characterName}
                           {publisher && !publisher.banned && publisher.handle
                             ? ` · @${publisher.handle}`
                             : ""}
-                          {` · ${c.messageCount} ${c.messageCount === 1 ? "message" : "messages"}`}
                         </p>
                       </div>
-                      <span aria-hidden className="text-muted-foreground/50">
-                        ›
-                      </span>
                     </Link>
                   </li>
                 );
@@ -489,14 +550,35 @@ async function TombstonedPersona({
           : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
   }
 
+  // §05: "reaction counts frozen". Removal is a soft mark, so the reactions
+  // people left are still there — they are the last thing that survived, and the
+  // frame shows them under the chip. A moderation removal shows none: the whole
+  // record is scrubbed, chip included.
+  const frozen = showChip
+    ? Object.entries((await readReactions({ kind: "persona", id: persona.publicId }, null)).counts)
+    : [];
+
   return (
     <PublicShell>
       <main className="mx-auto w-full max-w-2xl px-4 pb-12 pt-10 lg:px-8">
         <Tombstone title={title} detail={detail}>
           {attribution ? (
-            <div className="rounded-lg border border-border bg-background px-3.5 py-2">
+            <div className="rounded-[10px] border border-border bg-card px-3.5 py-2">
               <AttributionChip attribution={attribution} size="compact" />
             </div>
+          ) : null}
+          {frozen.length > 0 ? (
+            <dl className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[11px] tabular-nums text-muted-foreground/70">
+              {frozen.map(([emoji, n]) => (
+                <div key={emoji} className="flex items-center gap-1.5">
+                  <dt aria-hidden>{emoji}</dt>
+                  <dd>
+                    {n}
+                    <span className="sr-only"> {emoji} reactions</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
           ) : null}
         </Tombstone>
       </main>

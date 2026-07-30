@@ -1377,3 +1377,212 @@ fork/report) go through `emailVerifiedGate()`, so this account needs
 `emailVerified` flipped for the duration, and the `char.session_data` cookie caches
 the old value for 5 minutes — set BOTH cookies from a fresh sign-in, or the gate
 keeps refusing. QA server stopped, `.next-qa5` deleted, `tsconfig.json` reverted.
+
+---
+
+## Step 6 — Persona publishing (2026-07-30)
+
+Design doc: `Persona Publishing Hi-Fi.dc.html` §01–§05 — publish flow, the public
+persona page `/p/[id]`, the stateful "Use this persona" CTA, update offers, and the
+tombstone/empty states. Surfaces: `components/community/persona-publish-flow.tsx`,
+`components/community/use-persona.tsx`, `(public)/p/[id]/[[...slug]]/page.tsx`,
+`(app)/personas/publish-persona.tsx`, `(app)/personas/upstream-offer.tsx` (the
+last one was on step 1.5's "deliberately NOT swept, owned by prompt 6" list —
+resolved here: its amber badge is now blue).
+
+### Delta list (written before coding; ✓ = was already conformant)
+
+- **§01 modal**: preview card onto the page plane (`bg-background`, 10px radius,
+  46px avatar, bold name); "published as" moves OUT of the card into a bordered
+  pill below it; consequence 3's copy updated to the design's ("…and copy it into
+  their own personas" — the copy feature has shipped since that line was written);
+  amber `!`, agree-gated CTA, mobile sheet all ✓ (steps 1 / 1.5).
+- **§01 success**: title gains the green ✓ mark, the URL becomes the blue mono
+  pill under a "now at" label, and the footer becomes primary "View persona page"
+  + outline secondary, stacking on mobile.
+- **§02 page**: hero avatar to `border-2` + drop shadow; name to `font-bold`;
+  the PERSONA badge from neutral to **blue**; "by" + chip fused into ONE bordered
+  unit (the story page's "published by" shape); description to 14px/1.65; CTA and
+  reactions onto ONE wrapped row (was `justify-between`); version timeline dot
+  gains the primary halo, "Current · shown above", "View this version" from a
+  link to a quiet chip, footnote re-copied and indented to the rail; the chats
+  shelf from a row list to the **poster grid with character art**, a Top/Most
+  viewed/New switch, and a sideways scroller below `sm`; empty state ◇ mark to
+  52px.
+- **§02/§03 mobile**: the CTA becomes a **pinned bottom bar**, contents swapping
+  with the state.
+- **§03 CTA**: A = the big blue button with the glow; the tap acknowledgement
+  becomes the design's toast content (green ✓ · copy · blue Open); B = ONE green
+  box that IS the link ("In your personas … Open →"); C moves out of the page into
+  `OwnPersonaCta` — the bordered "Edit persona" box with the blue THIS IS YOURS
+  chip — so it lands in the same pinned slot.
+- **§04 offer**: the roster badge from **amber to blue**, split into a static
+  `copy · vN` chip + the dot-pill + a real `Review` button; the unedited modal
+  gains the mono `v2 → v3` header chip and the **"what changes" diff panel**
+  (strikethrough red → green); the edited modal gains the amber "you've edited
+  this copy" header flag and the design's three labels; Cancel from ghost to
+  outline; footers stack on mobile with the primary thumb-side.
+- **§05 tombstone**: chip container to `bg-card`, plus §05's **frozen reaction
+  counts** under it.
+
+### Done
+
+**Two shared reads grew, no queries were invented.** `PublishedChatCard` gained
+`characterPublicId` (already on the row) and `liveCardIdsFor()` joined
+`characters/published-catalog.ts` — the ONE place that knows how a catalog row is
+addressed — so the persona shelf resolves art for a shelf spanning MANY characters
+in one query. It goes through the same `liveOnly()` predicate as every other
+catalog read, so an archived character drops its art and keeps its slot (a neutral
+◱ plate) rather than rendering a 404ing `<img>`.
+
+**`SortSwitch` became a primitive** (`components/community/sort-switch.tsx`). It
+was a private function in `/c/[id]`; the persona shelf is its second mount, and
+the rule is reuse, not fork. `/c/[id]` now imports it — same markup, no visual
+change there.
+
+**`listPublishedChatsForPersona` takes a sort**, reusing `chatShelfOrder` and
+`parsePublishedChatSort` (unknown `?t=` falls back rather than 400ing a crawler).
+The limit dropped 20 → 12 to match the character shelf, since the rows are now
+posters.
+
+**The offer knows what changed.** `loadOffers` aliases
+`published_persona_version` a second time (the OFFERED version beside the existing
+BASELINE join) and diffs name/description in one round trip — the panel is
+baseline-vs-offered, i.e. "what did the creator change", which is the question the
+one-tap update turns on. A version that only swaps the avatar says so.
+
+**Rule 14 (EXPLAIN at 200k rows)**: the persona shelf's new ORDER BY →
+`Index Scan` (0.019 ms exec), and `liveCardIdsFor` → `Index Scan using
+published_character_live_idx` (0.006 ms). No seq scans.
+
+**One copy bug fixed on the way past**: the version consequence read "This becomes
+version 1— future edits" (JSX was eating the space after `</strong>`). Now an
+explicit `{" — "}`.
+
+### Deviations
+
+1. **No "publish anonymously" switch** in §01's footer options slot.
+   `published_persona` has no `anonymous` column — unlike a chat, a persona page
+   exists to be copied and attributed. Adding the toggle would be inventing a
+   feature, not restyling one. `// DESIGN-DEVIATION:` at the mount.
+2. **No publisher PHOTO in the "published as" chip** — initials instead. The
+   profile avatar is a provenance-verified read (`attributionUsers`), and this
+   flow's other mount is the chat room, whose server render is the app's hottest
+   path; a query per room paint to fill a 16px circle inside a modal that usually
+   never opens isn't worth it. Everything else about the chip matches.
+3. **No `char.app/p/…` URL bar** above the page. The same generic bar (URL + a
+   plain ⋯) appears at the top of every "full page" frame in this doc AND in
+   `Profile and Handle Hi-Fi`, which reads as a browser-chrome mock rather than
+   page chrome — and `/c/[id]` (step 4) shipped without one. Step 5's ribbon on
+   `/s/[id]` is a different thing: it carries the amber READ-ONLY semantic. The ⋯
+   is the ReportMenu, mounted in the header row exactly as §02's second ⋯ draws
+   it. See open question 20.
+4. **"keeps your history" dropped** from §04's "Apply as a new version" detail.
+   Only PUBLISHED personas are versioned; a private copy has no history to keep,
+   so the clause would be a lie about what the button does. The rest of the line
+   is the design's. `// DESIGN-DEVIATION:` at the choice.
+5. **Shelf cards show `w/ {character} · @handle`, not a ♥ count.** `chat` is not
+   a reaction target (`REACTION_TARGET_KINDS` — only its messages are). Same gap
+   steps 4 and 5 logged; see open question 18.
+6. **No "See all N →" under the shelf.** There is no destination route; steps 4
+   and 5 took the same position on their "See all" doors. The honest count sits
+   in the header.
+7. **The edited-offer choice sheet keeps its radios on mobile** (§04's caption
+   says "no radios needed"). The rows are the required ≥44px (measured 57–72px);
+   the radio is the accessible control that makes the group a real `fieldset`, and
+   removing it below `sm` would mean two implementations of one decision.
+8. **The unedited offer opens the same modal on mobile**, rather than §04's inline
+   roster banner. One implementation; the modal is already a bottom sheet there
+   (step 1.5) and carries the same two choices.
+9. **The tombstone shows frozen REACTION counts but no "⎘ N copies".** Reactions
+   are already read for the live page; a copies count would be a new aggregate over
+   the private `persona` table, which is the one table this page must never read.
+   See open question 21.
+10. **Share stays the shared `ShareSheet` icon button**, not §02's bordered
+    "Share" text button — it is the same component `/c` and `/s` mount, and
+    forking it for one surface is what the reuse rule forbids.
+
+### Open questions for the designer
+
+20. Is the `char.app/p/…` bar at the top of §02/§05 (and §02 of *Profile and
+    Handle*) meant to be **page chrome we render**, or a browser mock? Shipped
+    without it — the browser already shows the URL, and the two ⋯ menus in the
+    same frame suggest one of them is the browser's.
+21. §05's tombstone draws "⎘ 24 copies". Copy counts live in the private persona
+    table; do you want that number surfaced publicly (it leaks how many people
+    took a persona), and if so should it be a denormalized counter on
+    `published_persona`?
+22. §02's shelf header count is the number of chats the shelf actually shows (12
+    max). If a persona has 40, the header will read 12. Want a true total, or is
+    "what's on screen" right?
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards` (113 route-guard + 38
+  client-cleanup + community-urls + 40 migration checksums + `drizzle-kit check`),
+  `npm test` (39 files / 361 tests) — all green.
+- DB suites over real HTTP: `npm run test:persona-publish` **83/83**,
+  `npm run test:community-social` **77/77**, `npm run test:chat-publish` **99/99**,
+  `npm run test:chat-fork` **71/71**, `npm run test:community-browse` **59/59**,
+  `npm run test:route-guard` **113**.
+- **Browser pass** (own server on **:3016**, `NEXT_DIST_DIR=.next-qa6`; no other
+  dev server was running), at 1440×900 and 390×844, as the publisher, as a second
+  signed-in user, and signed out. The flow was driven through the real product
+  except where noted under "residue":
+  - **Publish modal, first publish** — amber `!`, "WHAT BECOMES VISIBLE", the
+    preview card, the "published as" pill, red ✕ consequence lines, and the agree
+    gate measured both ways: disabled = `rgb(29,33,42)` on `rgb(155,160,171)`
+    (muted), checked = `rgb(60,131,246)` (primary).
+  - **Success card** — green ✓ in the title, "now at" + the blue mono URL pill,
+    outline Copy link + primary View persona page.
+  - **Publish sheet at 390px** — grab handle, 20px top radius, muted "Publish v4"
+    stacked thumb-side above Cancel.
+  - **/p/[id] desktop** — hero, blue PERSONA badge, the bordered `by` unit, the
+    3-version timeline (halo dot, "CURRENT · SHOWN ABOVE", chip links), and the
+    poster shelf rendering three real characters' art under Top/Most viewed/New.
+  - **CTA states A → toast → B** — A measured `rgb(60,131,246)` / 44px high, the
+    tap went through "Adding…", and the acknowledgement rendered with the ✓ at
+    `rgb(89,207,138)` (`--success`) and a blue Open; the slot became the green
+    "In your personas · Open →" box. **State C** (owner) rendered the "Edit
+    persona" box with the blue THIS IS YOURS chip at `rgb(60,131,246)`.
+  - **Signed out** — the CTA renders and a tap becomes the in-place "Sign in to
+    add this persona to yours."
+  - **Mobile** — the pinned bar measured `position:fixed`, `bottom:68px` signed
+    in (docked above the app's tab bar) and `bottom:0` with the safe-area padding
+    signed out; the page's `pb-24` clears it (verified scrolled to the bottom);
+    the shelf scrolls sideways; the hero and reactions centre.
+  - **Update offers** — the roster row (`copy · v2` chip + blue dot-pill +
+    Review); the **unedited** modal with the `v2 → v3` chip and the WHAT CHANGES
+    panel (red strikethrough → green), and "Update to v3" really applied
+    (`based_on_seq` 2 → 3 in the DB, badge gone); the **edited** 3-way with the
+    amber "you've edited this copy" flag and "Apply v3 as a new version"
+    preselected; the same sheet at 390px with 57–72px rows and a stacked footer.
+  - **Old version** (`?v=2`) — the frozen banner, v2's description, and the
+    timeline without the "shown above" suffix.
+  - **Tombstone** — deleted a live published persona for real; `/p/[id]` rendered
+    the dashed ⌀ page, "This persona was deleted by its author", the linked
+    attribution chip, and the frozen `☾ 1  ♥ 1`.
+- **Not verified in the browser**: the **moderation-removed** persona page (a
+  moderation removal needs an admin+2FA session; `test:persona-publish` asserts
+  both its copy and its scrubbed chip, and it renders through the same
+  `Tombstone`); the §10.2 avatar gate and the inline generation step (untouched
+  this step, covered by `test:persona-publish`); touch gestures (headless can't
+  emulate coarse pointers — the step 1/2.5 finding).
+
+### Dev-DB and machine residue
+
+Driven through the product unless marked **seeded**; every row is gone.
+
+| created | cleanup |
+|---|---|
+| persona "Night Owl" + its publication `xcisc384g9zj` (v1–v3) | deleted; `published_persona` back to its **7** pre-existing rows |
+| persona "Dawn Chorus" + publication `7n2gaz9n3bc3` (published then deleted, to reach the tombstone) | deleted (parent + version rows) |
+| 2 reactions on `7n2gaz9n3bc3` (♥ ☾) | deleted (**0**) |
+| a second account `persona-qa-step6@local.dev` (signed up through the product; birthdate/gender/handle/`emailVerified` set in SQL to clear the onboarding + community gates) | user, account, session and its persona copy all deleted (**0**) |
+| **seeded** 3 `published_chat` rows pinning the persona (to render the shelf; the publish path itself is covered by `test:chat-publish`) | deleted; `published_chat` back to its **3** pre-existing "Doomed story" fixtures |
+| **seeded** `persona.based_on_seq` forced to 2 twice, to reach the two offer shapes | the persona holding it is deleted |
+| `nav-qa-step2@local.dev`'s `emailVerified` flipped true (the community gate) | reverted to **false** |
+
+QA server stopped, `.next-qa6` deleted, `tsconfig.json` reverted (the QA dist dir
+adds itself to `include`). `nav-qa-step2@local.dev` / `NavQaStep2!2026` remains
+the reusable browser-pass account.

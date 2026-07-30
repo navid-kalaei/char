@@ -69,27 +69,47 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
   );
 
   const preview = (
-    <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3">
-      <Avatar className="h-11 w-11 shrink-0 border border-border">
-        {persona.avatarPath ? <AvatarImage src={persona.avatarPath} alt="" /> : null}
-        <AvatarFallback className="text-sm font-semibold">
-          {(persona.name || "?").slice(0, 2).toUpperCase()}
-        </AvatarFallback>
-      </Avatar>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold">{persona.name}</p>
-        <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-          {persona.description || <span className="italic">No description.</span>}
-        </p>
-        <p className="mt-1.5 text-[11px] text-muted-foreground/70">
-          published as{" "}
-          <span className="font-medium text-muted-foreground">
+    <>
+      {/* The card is EXACTLY what goes public: avatar, name, description, on the
+          page plane rather than the modal's, so it reads as a cut-out of the
+          public page (§01). */}
+      <div className="flex items-start gap-3 rounded-[10px] border border-border bg-background p-3">
+        <Avatar className="size-[46px] shrink-0">
+          {persona.avatarPath ? <AvatarImage src={persona.avatarPath} alt="" /> : null}
+          <AvatarFallback className="text-sm font-semibold">
+            {(persona.name || "?").slice(0, 2).toUpperCase()}
+          </AvatarFallback>
+        </Avatar>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-bold">{persona.name}</p>
+          <p className="mt-1 line-clamp-3 text-[11.5px] leading-relaxed text-muted-foreground">
+            {persona.description || <span className="italic">No description.</span>}
+          </p>
+        </div>
+      </div>
+      {/* Attribution rides BELOW the card, not inside it: it is not part of what
+          goes on the page, it is who the page will say published it. */}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span className="text-[10.5px] text-muted-foreground/70">published as</span>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-border py-0.5 pl-1 pr-2.5">
+          <Avatar className="size-4 shrink-0">
+            {/* DESIGN-DEVIATION: §01 draws the publisher's photo here. The
+                profile avatar is a provenance-verified read (attributionUsers)
+                and this flow's other mount is the CHAT ROOM, whose server render
+                is the app's hottest path — a query per room paint to fill a
+                16px circle inside a modal that usually never opens isn't worth
+                it. Initials, which is what a handle-less publisher gets anyway. */}
+            <AvatarFallback className="text-[8px] font-semibold">
+              {(publisher.name || "?").slice(0, 2).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          <span className="text-[10.5px] text-foreground/85">
             {publisher.name}
             {publisher.handle ? ` · @${publisher.handle}` : ""}
           </span>
-        </p>
+        </span>
       </div>
-    </div>
+    </>
   );
 
   return (
@@ -102,17 +122,24 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
         consequences={[
           { icon: "✕", tone: "danger", text: <>Can <strong>never</strong> be made private again.</> },
           { icon: "✕", tone: "danger", text: "Deleting later leaves a permanent, attributed tombstone." },
-          { icon: "◱", text: "Anyone can view it, and future community features let anyone copy it." },
+          { icon: "◱", text: "Anyone can view it and copy it into their own personas." },
           {
             icon: "⎘",
             text: (
               <>
-                This becomes <strong>version {nextSeq}</strong> — future edits publish as new
+                {/* Explicit {" — "}: JSX was eating the space after </strong>,
+                    so this read "version 1— future edits". */}
+                This becomes <strong>version {nextSeq}</strong>{" — "}future edits publish as new
                 versions; every version stays frozen &amp; public.
               </>
             ),
           },
         ]}
+        // DESIGN-DEVIATION: §01's footer draws a "publish anonymously" switch in
+        // the options slot. A published persona has no anonymity: unlike a chat,
+        // `published_persona` carries no `anonymous` column, and the whole point
+        // of the page is that someone can copy it and see whose it is. Adding
+        // the toggle would mean inventing a feature, so the slot stays empty.
         agreeLabel="I understand publishing is permanent."
         confirmLabel={isRepublish ? `Publish v${nextSeq}` : "Publish persona"}
         onConfirm={async () => {

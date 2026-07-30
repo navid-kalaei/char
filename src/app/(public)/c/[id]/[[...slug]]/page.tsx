@@ -68,6 +68,7 @@ import { LightboxKeys } from "@/components/community/lightbox-keys";
 import { ReportMenu } from "@/components/community/report-modal";
 import { Comments } from "@/components/community/comments";
 import { TagChip } from "@/components/community/tag-chip";
+import { SortSwitch } from "@/components/community/sort-switch";
 import { MessageContent } from "@/components/message-content";
 import { displayTags } from "@/lib/community/tags";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -1285,44 +1286,6 @@ function ChainNode({
  * (step 1): a view switch, never two blue pills, so the surface keeps one
  * primary action.
  */
-function SortSwitch<S extends string>({
-  ariaLabel,
-  options,
-  labels,
-  current,
-  hrefFor,
-}: {
-  ariaLabel: string;
-  options: readonly S[];
-  labels: Record<S, string>;
-  current: S;
-  hrefFor: (s: S) => string;
-}) {
-  return (
-    <div
-      className="ml-auto flex items-center gap-0.5 rounded-lg border border-border/70 bg-card p-0.5"
-      role="group"
-      aria-label={ariaLabel}
-    >
-      {options.map((s) => (
-        <Link
-          key={s}
-          href={hrefFor(s)}
-          scroll={false}
-          aria-current={s === current ? "true" : undefined}
-          className={
-            s === current
-              ? "flex items-center rounded-md bg-accent px-3 py-1 text-[11.5px] font-medium text-foreground transition-colors pointer-coarse:min-h-11"
-              : "flex items-center rounded-md px-3 py-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground pointer-coarse:min-h-11"
-          }
-        >
-          {labels[s]}
-        </Link>
-      ))}
-    </div>
-  );
-}
-
 function Arrow() {
   return (
     <li aria-hidden className="text-muted-foreground/50">
