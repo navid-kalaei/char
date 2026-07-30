@@ -94,7 +94,14 @@ export function DiscoverCard({
     <div
       className={cn(
         "group relative overflow-hidden rounded-xl bg-muted shadow-md ring-1 ring-white/10 transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-primary/30 hover:ring-2 hover:ring-primary/60 focus-within:-translate-y-1.5 focus-within:ring-2 focus-within:ring-primary/60",
-        spotlight ? "h-full" : "aspect-3/4"
+        // The spotlight keeps aspect-3/4 too: its row-span-2 cell only gets its
+        // height from NEIGHBORS, and with a near-empty catalog the second
+        // spanned row has no other cards, collapses, and the cell goes
+        // wide-and-short — the scaled-up copy then overflows the art. The
+        // aspect is the cell's intrinsic height in that case; in a full grid
+        // the stretched h-full wins and it lines up with two rows exactly.
+        "aspect-3/4",
+        spotlight && "h-full"
       )}
     >
       {/* Artwork — zooms and warms on hover so the card reads as "live". */}
