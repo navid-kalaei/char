@@ -109,7 +109,7 @@ describe("ImageStudio — the priced generate action", () => {
     setup({ initialPrompt: undefined });
     fireEvent.click(screen.getByRole("button", { name: /suggest a prompt/i }));
     expect(screen.getByLabelText(/image prompt/i)).toHaveValue(SUGGESTED);
-    expect(screen.getByText(/suggested from this subject/i)).toBeInTheDocument();
+    expect(screen.getByText(/suggested from the character/i)).toBeInTheDocument();
     generate();
     await waitFor(() => expect(recordOutcome).toHaveBeenCalledWith("accepted", SUGGESTED));
   });
@@ -121,7 +121,7 @@ describe("ImageStudio — the priced generate action", () => {
     fireEvent.change(screen.getByLabelText(/image prompt/i), {
       target: { value: `${SUGGESTED} and a scar` },
     });
-    expect(screen.getByText(/edited — your own text/i)).toBeInTheDocument();
+    expect(screen.getByText(/your own text · regenerate replaces it/i)).toBeInTheDocument();
     generate();
     await waitFor(() =>
       expect(recordOutcome).toHaveBeenCalledWith("edited", expect.stringContaining("scar")),
@@ -160,12 +160,14 @@ describe("ImageStudio — insufficient balance", () => {
 describe("ImageStudio — failure and refusal are refunded and SAY so", () => {
   it("a failed generation says the user was not charged and offers a one-tap retry", async () => {
     apiSend.mockRejectedValue(
-      new ApiError(502, "Image generation failed — you were not charged. Please try again."),
+      // The real server message. The refund sentence is the UI's, in green — the
+      // server must NOT also say it, or the card reads it twice.
+      new ApiError(502, "Something went wrong on our side."),
     );
     setup();
     generate();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/not charged/i);
+    expect(alert).toHaveTextContent(/something went wrong on our side\. you were not charged\./i);
     expect(screen.getByRole("button", { name: /try again/i })).toBeEnabled();
     expect(screen.getByLabelText(/image prompt/i)).toHaveValue("red hair, freckles");
   });
@@ -180,6 +182,16 @@ describe("ImageStudio — failure and refusal are refunded and SAY so", () => {
     // Calm: it is a status, not an alert, and carries no policy lecture.
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByLabelText(/image prompt/i)).toHaveValue("red hair, freckles");
+    // §02 echoes the prompt back as "Prompt · kept" — nothing you wrote was lost.
+    expect(screen.getByText(/prompt · kept/i)).toBeInTheDocument();
+  });
+
+  it("says 'not charged' exactly ONCE — the server message must not repeat it", async () => {
+    apiSend.mockRejectedValue(new ApiError(502, "Something went wrong on our side."));
+    setup();
+    generate();
+    await screen.findByRole("alert");
+    expect(screen.getAllByText(/you were not charged/i)).toHaveLength(1);
   });
 });
 
@@ -208,7 +220,11 @@ describe("ImageStudio — progress and result", () => {
     apiSend.mockResolvedValue({ ...IMAGE, explicit: true, verdict: "flag" });
     setup({ onSetAsAvatar: vi.fn() });
     generate();
-    expect(await screen.findByText("18+")).toBeInTheDocument();
+    const badge = await screen.findByText("18+");
+    // The After-Dark gradient pill, NOT the amber warning family: the flag is
+    // informational (README — amber means irreversibility, not "18+ content").
+    expect(badge).toHaveClass("bg-after-dark");
+    expect(badge.className).not.toMatch(/warning|amber/);
     expect(screen.getByRole("button", { name: /set as avatar/i })).toBeEnabled();
     expect(screen.getByRole("button", { name: /^save$/i })).toBeEnabled();
   });
