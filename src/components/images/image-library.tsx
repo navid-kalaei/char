@@ -10,7 +10,6 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { Images, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { apiSend } from "@/lib/api-client";
@@ -38,10 +37,14 @@ export function imageListKey(
 function ImageTile({
   image,
   selected = false,
+  /** §03 tiles are 3/4 portraits; §04's pick grids are square, and the
+   *  profile-avatar variant is round — one tile, three shapes. */
+  shape = "portrait",
   onClick,
 }: {
   image: GeneratedImageView;
   selected?: boolean;
+  shape?: "portrait" | "square" | "round";
   onClick: () => void;
 }) {
   return (
@@ -53,8 +56,13 @@ function ImageTile({
         // `w-full` is load-bearing: a <button> is inline-block, so `aspect-[3/4]`
         // with no width collapses the tile to the intrinsic image size instead of
         // filling its track. The parent (strip cell or grid column) sets the width.
-        "relative aspect-[3/4] w-full shrink-0 overflow-hidden rounded-lg border bg-muted/30 transition-shadow",
-        selected ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "hover:shadow-md",
+        "relative w-full shrink-0 overflow-hidden border bg-muted/30 transition-shadow",
+        shape === "portrait" ? "aspect-[3/4] rounded-[9px]" : "aspect-square",
+        shape === "square" && "rounded-[9px]",
+        shape === "round" && "rounded-full",
+        selected
+          ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
+          : "opacity-90 hover:opacity-100 hover:shadow-md",
       )}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an
@@ -62,7 +70,7 @@ function ImageTile({
       <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
       {image.explicit ? (
         <span className="absolute left-1.5 top-1.5">
-          <ExplicitBadge />
+          <ExplicitBadge className="px-1 py-px text-[8px]" />
         </span>
       ) : null}
     </button>
@@ -70,19 +78,67 @@ function ImageTile({
 }
 
 /**
- * The strip mounted on the character editor. Horizontally scrolling on mobile,
- * a grid from `sm` up — the wireframe's two shapes are one flex row with
- * different wrapping, not two components.
+ * §03's empty state: ONE teaching card with ONE action, naming the price floor
+ * so the cost of the thing it is selling is known before the click. Doubles as
+ * the strip's zero state, which is why it takes the studio href rather than
+ * assuming one.
+ */
+export function ImageLibraryEmpty({
+  subjectName,
+  studioHref,
+  priceFloorMicro,
+}: {
+  subjectName: string;
+  studioHref: string;
+  /** Cheapest model in the live roster. Absent ⇒ the price sentence is dropped
+   *  rather than guessed — a wrong floor is worse than no floor. */
+  priceFloorMicro?: number;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-2.5 rounded-xl border bg-card/40 px-4 py-6 text-center">
+      <span
+        aria-hidden
+        className="flex size-11 items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-border text-lg text-remix"
+      >
+        ✦
+      </span>
+      <p className="text-[14.5px] font-bold">No images of {subjectName} yet</p>
+      <p className="max-w-[280px] font-mono text-[11px] leading-relaxed text-muted-foreground">
+        Generate portraits in their style
+        {priceFloorMicro != null ? (
+          <>
+            {" "}
+            — from <span className="text-success">{usdFromMicro(priceFloorMicro)}</span> an image
+          </>
+        ) : null}
+        . Prompts are written for you from the card.
+      </p>
+      <Link href={studioHref}>
+        <Button type="button" className="min-h-11">
+          Open the studio
+        </Button>
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * The strip mounted on the character editor and the studio page. A 4-up grid
+ * from `sm` up, a horizontally scrolling strip on a phone — §03's two shapes are
+ * one list with different wrapping, not two components.
  */
 export function CharacterImageLibrary({
   lineageId,
   characterName,
   studioHref,
+  priceFloorMicro,
   publish,
 }: {
   lineageId: string;
   characterName: string;
   studioHref: string;
+  /** Cheapest model in the roster — §03's "from $0.02 an image". */
+  priceFloorMicro?: number;
   /** Slice 5c: mount the Publish action in the viewer. See ImageStudioProps. */
   publish?: { characterPublic: boolean; characterUrl?: string };
 }) {
@@ -103,57 +159,50 @@ export function CharacterImageLibrary({
   );
 
   return (
-    <section className="space-y-3 rounded-xl border bg-background/40 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <Images className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          Images
-          <span className="text-xs font-normal text-muted-foreground">private · only you</span>
-        </h2>
-        <Link href={studioHref}>
-          <Button type="button" variant="outline" size="sm">
+    <section className="overflow-hidden rounded-xl border bg-card/40">
+      <div className="flex flex-wrap items-center gap-2.5 border-b px-5 py-3.5">
+        <h2 className="text-sm font-bold">Images</h2>
+        <span className="font-mono text-[10.5px] text-muted-foreground">private · only you</span>
+        <Link href={studioHref} className="ml-auto">
+          <Button type="button" variant="outline" size="sm" className="min-h-9 pointer-coarse:min-h-11">
             Open studio
           </Button>
         </Link>
       </div>
 
-      {/* A failed load is its OWN state (rule 13): "couldn't load" must never
-          render as "no images yet", which would push the user to pay for one they
-          already have. */}
-      {error ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
-          <span className="flex-1">Couldn&rsquo;t load your images.</span>
-          <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>
-            Retry
-          </Button>
-        </div>
-      ) : isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : images.length === 0 ? (
-        <div className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm">
-          <p className="font-medium">No images of {characterName} yet</p>
-          <p className="mt-1 text-muted-foreground">
-            Generate portraits in their style. Prompts are written for you from the card.
-          </p>
-          <Link href={studioHref} className="mt-3 inline-block">
-            <Button type="button" size="sm">
-              Open the studio
+      <div className="px-5 py-4">
+        {/* A failed load is its OWN state (rule 13): "couldn't load" must never
+            render as "no images yet", which would push the user to pay for one
+            they already have. */}
+        {error ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+            <span className="flex-1">Couldn&rsquo;t load your images.</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>
+              Retry
             </Button>
-          </Link>
-        </div>
-      ) : (
-        <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-1">
-          {images.map((img) => (
-            // `shrink-0` is load-bearing: without it a flex row of 18 tiles
-            // COMPRESSES to fit instead of overflowing, so the strip silently
-            // stops scrolling and every tile becomes a 42px smudge. Only shows up
-            // once a real library has more than a handful of images in it.
-            <div key={img.id} className="w-28 shrink-0 snap-start sm:w-32">
-              <ImageTile image={img} onClick={() => setViewing(img)} />
-            </div>
-          ))}
-        </div>
-      )}
+          </div>
+        ) : isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : images.length === 0 ? (
+          <ImageLibraryEmpty
+            subjectName={characterName}
+            studioHref={studioHref}
+            {...(priceFloorMicro != null ? { priceFloorMicro } : {})}
+          />
+        ) : (
+          <div className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0">
+            {images.map((img) => (
+              // `shrink-0` is load-bearing on the phone strip: without it a flex
+              // row of 18 tiles COMPRESSES to fit instead of overflowing, so the
+              // strip silently stops scrolling and every tile becomes a 42px
+              // smudge. Only shows up once a real library has more than a handful.
+              <div key={img.id} className="w-28 shrink-0 snap-start sm:w-auto">
+                <ImageTile image={img} onClick={() => setViewing(img)} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       <ImageViewer
         image={viewing}
@@ -198,7 +247,7 @@ export function ImageViewer({
   reusePromptHref?: (image: GeneratedImageView) => string;
   onDelete?: (image: GeneratedImageView) => Promise<void>;
   onSetAsAvatar?: (image: GeneratedImageView) => Promise<void>;
-  /** Slice 5c: the gallery-publish entry point (wireframe §04 B). */
+  /** Slice 5c: the gallery-publish entry point. */
   publish?: { characterPublic: boolean; characterUrl?: string };
   characterName?: string;
 }) {
@@ -218,11 +267,6 @@ export function ImageViewer({
   }, []);
 
   if (!image) return null;
-  const made = [
-    image.modelName,
-    image.priceMicroPerImage != null ? usdFromMicro(image.priceMicroPerImage) : null,
-    new Date(image.createdAt).toLocaleDateString(),
-  ].filter(Boolean);
 
   return (
     <Modal
@@ -232,28 +276,43 @@ export function ImageViewer({
       className="sm:max-w-2xl"
       headerExtra={image.explicit ? <ExplicitBadge /> : null}
     >
-      <div className="space-y-4">
+      <div className="flex flex-col gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route. */}
         <img
           src={image.url}
           alt="Generated image"
-          className="mx-auto block max-h-[60vh] w-auto max-w-full rounded-lg border"
+          className="mx-auto block max-h-[60vh] w-auto max-w-full rounded-xl border"
         />
-        <div className="space-y-1 text-sm">
-          <p className="text-xs text-muted-foreground">Made with {made.join(" · ")}</p>
-          <p className="whitespace-pre-wrap rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+        {/* §03's "Made with" card: the source prompt, then the provenance line —
+            model · what it cost (green) · when. */}
+        <div className="flex flex-col gap-1.5 rounded-[10px] border bg-card/60 px-3 py-2.5">
+          <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+            Made with
+          </span>
+          <p className="whitespace-pre-wrap text-[11.5px] leading-relaxed text-foreground/85">
             {image.prompt}
           </p>
+          <span className="font-mono text-[9.5px] text-muted-foreground">
+            {image.modelName}
+            {image.priceMicroPerImage != null ? (
+              <>
+                {" · "}
+                <span className="text-success">{usdFromMicro(image.priceMicroPerImage)}</span>
+              </>
+            ) : null}
+            {" · "}
+            {new Date(image.createdAt).toLocaleDateString()}
+          </span>
         </div>
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {reusePromptHref ? (
-            <Link href={reusePromptHref(image)}>
-              <Button type="button" size="sm">
+            <Link href={reusePromptHref(image)} className="max-sm:w-full">
+              <Button type="button" className="min-h-11 max-sm:w-full">
                 Reuse this prompt
               </Button>
             </Link>
@@ -262,7 +321,7 @@ export function ImageViewer({
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              className="min-h-11 max-sm:flex-1"
               disabled={busy}
               onClick={() => void run(() => onSetAsAvatar(image))}
             >
@@ -275,7 +334,7 @@ export function ImageViewer({
               // rather than sitting beside it as a second, misleading button.
               <Link
                 href={`${publish.characterUrl ?? ""}?img=${encodeURIComponent(image.publishedId)}`}
-                className="inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-secondary"
+                className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-secondary"
               >
                 Published ✓ — view it
               </Link>
@@ -291,17 +350,16 @@ export function ImageViewer({
             )
           ) : null}
           {onDelete ? (
-            <Button
+            // RED only at the destructive moment — the quiet text control here,
+            // the real confirm behind it.
+            <button
               type="button"
-              variant="ghost"
-              size="sm"
               disabled={busy}
               onClick={() => void run(() => onDelete(image))}
-              className="text-destructive hover:text-destructive"
+              className="ml-auto font-mono text-[11px] text-destructive underline-offset-4 hover:underline disabled:opacity-50 pointer-coarse:min-h-11"
             >
-              <Trash2 className="mr-1.5 h-4 w-4" aria-hidden="true" />
               Delete
-            </Button>
+            </button>
           ) : null}
         </div>
       </div>
@@ -309,23 +367,27 @@ export function ImageViewer({
   );
 }
 
-/** The pick-from-existing grid, shared by the inline avatar modal (and slice 3a's
- *  profile-avatar picker). Single-select ring; applying is the caller's move. */
+/** The pick-from-existing grid, shared by the inline avatar modal and slice 3a's
+ *  profile-avatar picker. Single-select blue ring; applying is the caller's move. */
 export function ImagePickerGrid({
   images,
   selectedId,
   onSelect,
+  shape = "square",
 }: {
   images: GeneratedImageView[];
   selectedId: string | null;
   onSelect: (image: GeneratedImageView) => void;
+  /** §04: square tiles for a character avatar, round for a profile picture. */
+  shape?: "square" | "round";
 }) {
   return (
-    <div className="grid max-h-[45vh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
+    <div className="grid max-h-[45vh] grid-cols-3 gap-2 overflow-y-auto p-1 sm:grid-cols-4">
       {images.map((img) => (
         <ImageTile
           key={img.id}
           image={img}
+          shape={shape}
           selected={img.id === selectedId}
           onClick={() => onSelect(img)}
         />

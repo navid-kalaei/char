@@ -1954,3 +1954,252 @@ QA server stopped, `.next-qa8` deleted, `tsconfig.json` reverted (the DB suites
 append their own dist-dir type globs to it when they run).
 `nav-qa-step2@local.dev` / `NavQaStep2!2026` remains the reusable browser-pass
 account.
+
+---
+
+## Step 9 — The image studio (2026-07-30)
+
+Design doc: `Image Generation Studio Hi-Fi.dc.html` — §01 studio + wand states +
+insufficient balance, §02 progress/result/failure/refusal/18+, §03 private
+library, §04 the inline avatar modal (generate · pick · profile variant).
+Scope: `src/components/images/*` + `src/components/generate-wand.tsx`, plus the
+two server mounts that feed them.
+
+### Delta list (written before coding; ✓ = was already conformant)
+
+**§01 studio**
+1. Page header was `← Back to X` button + `<h1>` + muted `<p>`. Design: one row —
+   `← Back` · 34px round subject art · bold 15px name · mono "generating images of
+   this character" · **wallet readout** on the trailing edge. No wallet existed.
+2. Layout was one stacked column. Design: fixed **300px model column**, hairline,
+   prompt column. Page container was `max-w-form` (up to 1600px); the frame is 920.
+3. Model cards were a 2-up grid with a lucide `Check`; design is a vertical stack
+   of radio-dot rows, name + **green** price on line 1, hint indented on line 2,
+   price muted when unselected.
+4. Prompt label was `text-sm font-medium`; design is the uppercase 10px `.lbl`.
+5. Wand trigger was primary **blue**; README/§01 say the wand is **violet ✨**.
+6. No visual "suggested vs edited" state on the field. Design tints the border
+   violet while it holds the suggestion, primary once the text is the user's own.
+7. Deriving was a textarea *placeholder*; design replaces the field with a
+   spinner row ("writing a prompt from the character…").
+8. Field caption was `text-xs`; design is mono 10px and state-dependent.
+9. Action area was a full-width button with a centred caption **below**. Design:
+   caption left, priced button right with a blue glow — and on mobile a
+   full-width button that is **sticky above the keyboard**.
+10. Insufficient balance was a grey `bg-muted` row with the Top-up button inside
+    it. Design: **amber** card with a `$` glyph and green price, and Top up as a
+    real primary button in the action row beside a **disabled** Generate.
+11. Disabled Generate rendered as translucent blue; design's `btn dis` is muted.
+
+**§02 progress & result**
+12. Progress was a 1-line row. Design: a ~300px panel — spinner, mono
+    "Generating… usually 10–30 s", a progress track — with the prompt echoed
+    underneath in its own card.
+13. Failure was one red row with inline Try again + Dismiss buttons. Design: a
+    red `GENERATION FAILED` caption, a card with a `!` glyph, and **"You were not
+    charged." in green**, then a primary Try again.
+14. Refusal had no `Prompt · kept` card and no state caption.
+15. The refund sentence was coming from the SERVER message *and* was about to be
+    added by the UI — it would have rendered twice.
+16. 18+ badge was an amber chip. Design: the **After-Dark gradient pill**
+    (amber means irreversibility, not "explicit").
+17. Result actions were all left-packed; design pushes **Discard** to the trailing
+    edge as a quiet mono control, and stacks Save full-width on mobile.
+
+**§03 library**
+18. Header carried a lucide `Images` icon the design doesn't draw; "Open studio"
+    should sit against the trailing edge of a bordered header row.
+19. Grid was a horizontal strip at **every** width; design is 4-up from `sm`,
+    strip only on a phone.
+20. Viewer's "Made with" was a one-line `<p>` above the prompt; design is a card:
+    label · prompt · `model · $price(green) · date`. Delete was a ghost button in
+    the row; design is a quiet red text control on the trailing edge.
+21. Empty state was left-aligned and didn't name the price floor.
+
+**§04 avatar modal**
+22. Tabs were a segmented pill; design is underline tabs.
+23. Reason rendered as a muted card in the body; design is a small uppercase
+    label above the title.
+24. No footer — Cancel/apply were inline; design uses the modal footer with a
+    quiet mono Cancel on the leading edge.
+25. Pick tiles were 3/4 portraits; design is **square** for a character avatar and
+    **round** for the profile-picture variant.
+26. Pick-only empty state was a sentence; the rule is one teaching card, one action.
+27. Collapsed model row's "Change" was a ghost `Button`; design is a blue text link.
+28. ✓ The two-tab structure, "empty grid falls back to Generate", and the
+    single "Use as avatar" exit were already right.
+
+### Done
+
+**The wand is violet everywhere** (`generate-wand.tsx`) — the inline pill, its
+disabled tint, and the suggestion panel moved from `--primary` to `--remix`. This
+is the README's semantic ("violet = remix + the AI wand") and it is what makes
+§01 legible: the studio now has exactly **one** blue action, the priced Generate,
+instead of a blue wand pill sitting inches from a blue button. Every other wand
+mount (the character creator's Improve pills, the lorebook generator) inherits it,
+which the doc explicitly asks for ("Wand = violet ✨, matching the character
+editor's Improve pills").
+
+**§01.** The studio page owns the design's header row (back · avatar · name ·
+mono subtitle · wallet) and is capped at 960px. `WalletChip` moved from
+`characters/new/` to `src/components/wallet-chip.tsx` and gained
+`lowBelowMicro` — the figure is money **green**, and **amber** when the balance
+can't cover the cheapest image, which is the same amber the inline nudge uses so
+the two read as one fact. `ImageStudio` splits into a 300px model column and a
+prompt column at `lg`, and stays one stacked column in `compact` (the modal).
+The model cards are radio-dot rows with the green price; the prompt field tints
+violet while it holds the suggestion and primary once it is edited; the first
+derive replaces the field with the spinner row (nothing to preserve — the field
+is empty), a *re*-derive keeps the text read-only instead.
+
+**The money row.** `InsufficientBalance` is now the message only — amber card,
+`$` glyph, green price, bold "Top up" — and the studio's action row grows a real
+primary **Top up** beside a **muted** (not translucent-blue) disabled Generate,
+which is §01's frame exactly and step 1's precedent for a gated CTA.
+
+**§02.** `GenerationProgress` is the tall panel with the prompt echoed below.
+`GenerationFailed` and `SafetyRefused` gained the doc's uppercase state captions,
+the rounded-square glyphs, and **"You were not charged." in `--success`**, with
+the refusal echoing a `Prompt · kept` card. `ExplicitBadge` became the
+`bg-after-dark` gradient pill. The result's actions follow §02's order with
+Discard as a quiet trailing control.
+
+**The refund line is single-sourced.** `lib/images/generate.ts` no longer says
+"you were not charged" in its two failure messages (they are now "Something went
+wrong on our side." and a screen reason); the UI owns that sentence, in green, on
+exactly the two branches that actually `releaseReserve`. Without this the card
+read it twice. A test pins the count at 1.
+
+**§03.** The library is a bordered card with the design's header, a 4-up grid
+from `sm` (phone strip below it), the "Made with" provenance card, a trailing red
+text Delete, and the centred teaching empty state with the violet ✦ and the price
+floor. The floor is **derived from the live roster** (`cheapestImageMicro()` in
+`components/images/price.ts`) and threaded from both server mounts, so a roster
+edit can't leave a stale price in the copy; absent roster ⇒ the sentence drops
+rather than guessing.
+
+**§04.** Underline tabs, the reason as an uppercase label, the modal `footer`
+slot with a quiet mono Cancel, square pick tiles for a character avatar and
+**round** ones for the profile picture (`tileShape`), the "Change" text link, a
+muted-until-selected Use button, and a teaching card (with an action) for the
+pick-only empty state. `/u/[handle]`'s picker now says "Choose a profile picture"
+with the doc's mono subtitle.
+
+### Deviations (each marked in code where it lives)
+
+1. **One wand control, not a decorative pill plus a link.** §01 draws a violet
+   "✨ wand" chip AND a blue "↻ Regenerate suggestion" link on the same label row.
+   The chip is not a control (no annotation gives it behaviour), so the single
+   trigger carries both jobs: violet ✨ "Suggest a prompt" while idle, violet ↻
+   "Regenerate suggestion" once filled. It is violet rather than the mock's blue
+   because blue is reserved for the one primary action per surface.
+2. **Failure and refusal keep a quiet "Dismiss".** The frames draw only "Try
+   again" (failure) and nothing (refusal). Dismiss is pre-existing behaviour —
+   clearing the notice without spending again — so removing it would be removing
+   behaviour. It renders as a small mono text control so the one-button hierarchy
+   still reads.
+3. **The mobile Generate sticks 64px up, not at `bottom:0`.** §01's phone frame is
+   full-screen with no tab bar; the real app has a fixed 64px + safe-area tab bar
+   (`app-nav.tsx`), so `bottom:0` would park the priced CTA underneath it. Offset
+   applied as an inline style — `bottom-[calc(64px+env(…))]` is the Tailwind shape
+   Turbopack mangles into a stylesheet-killing rule (the `ui/modal.tsx` lesson).
+4. **The reason line sits at the top of the modal BODY, not inside the header.**
+   §04 puts it above the title in the header block; `ui/modal.tsx` owns that row
+   and derives its `aria-label` from a **string** title, so passing a node there
+   would cost the dialog its accessible name.
+5. **The avatar modal's Generate button stays in the body, not the footer.** §04's
+   footer is Cancel + "Generate — $0.02". The button belongs to `ImageStudio`
+   (it owns price, disabled-ness and the busy label); lifting it into the modal
+   footer would mean duplicating that state in the modal. Cancel is in the footer,
+   the priced button is the last thing in the body — same order, one owner.
+6. **The library header keeps a real "Open studio" button on mobile**, where §03
+   draws a "Studio →" text link. A ≥44px target beats a 9.5px link on a phone
+   (step 2's precedent).
+7. **The roster is one model in dev, three in the mock.** §01's own caption calls
+   it a "placeholder roster". Both card states were verified by temporarily
+   seeding two extra entries (removed afterwards — see residue).
+8. **The progress bar is indeterminate** (a pulsing 40% fill) where the mock draws
+   a static 45%. The provider reports no progress; a determinate-looking bar would
+   be inventing a number.
+
+### Open questions for the designer
+
+12. §01 shows the wallet in the header of the studio ONLY. The character creator
+    has the same chip; should every metered surface carry it (the chat composer,
+    the lorebook generator), or is it deliberately limited to the two screens
+    where a single priced action is the point?
+13. §02's failure/refusal frames give the user no way to clear the notice except
+    generating again (deviation 2). Confirm the quiet Dismiss is acceptable, or
+    say the notice should only ever be cleared by the next Generate.
+14. The 18+ gradient pill is drawn at 9px mono. On a 92px phone library tile it is
+    shipped at 8px to fit. Confirm, or specify a smaller/iconic variant for tiles.
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards` (113 route-guard +
+  38 client-cleanup + community-urls + 40 migration checksums + `drizzle-kit
+  check`), `npm test` (**39 files / 362 tests**) — all green. Three assertions
+  updated for the new copy, four added: the refusal's `Prompt · kept` card, "not
+  charged" appearing **exactly once**, the 18+ badge carrying `bg-after-dark` and
+  no amber/warning class, and the viewer's provenance line.
+- HTTP suites over the real dev DB: `npm run test:images` **164/164** (includes
+  the §10.3 avatar byte-copy crossover and the refund paths whose messages this
+  step rewrote) and `npm run test:community-images` **77/77**.
+- **Browser pass** — own dev server on **:3011** with `NEXT_DIST_DIR=.next-step9`,
+  `CHAR_FAKE_IMAGE=1` and `CHAR_FAKE_INFERENCE=1` (no dev server was running; none
+  was touched). Signed in as the reusable QA account through `curl` + a `browse
+  chain` cookie set, at **1440×1000** and **390×844**:
+  - **studio, funded** — header row (art, name, mono subtitle, `Wallet $4.20` in
+    green), 300px model column with all three cards (selected = blue dot + green
+    price; unselected = muted price), violet ↻ pill, violet-tinted suggested
+    field, mono caption, caption-left/button-right action row;
+  - **insufficient balance** — seeded the wallet to **$0.01** against a $0.02
+    price: `Wallet $0.01` turns **amber**, the amber `$` card reads "This image
+    costs **$0.02** — your balance is $0.01. **Top up** to generate.", Top up is
+    a real primary button and Generate is present, priced and **muted-disabled**;
+  - **generating** — caught live: the tall panel, spinner, "usually 10–30 s", the
+    bar, and the `PROMPT` echo card, with the model + field still visible;
+  - **success** — Save · Set as avatar · Publish · Generate another · Discard
+    (trailing, quiet), and the wallet ticking $4.20 → $4.18 (the charge is real);
+  - **failed** (`FAKE_IMAGE_FAIL`) — red `GENERATION FAILED`, `!` glyph, "Something
+    went wrong on our side. **You were not charged.**" in green, primary Try again,
+    prompt untouched;
+  - **refused** (`FAKE_SCREEN_REFUSE`) — amber `REFUSED BY SAFETY CHECK`, ◒ glyph,
+    the green refund line, the sanitized reason, and the `PROMPT · KEPT` card;
+  - **18+** (`FAKE_SCREEN_EXPLICIT`) — the After-Dark gradient pill on the result
+    and on its library tile, nothing gated;
+  - **library** — 4-up grid on desktop, horizontal strip at 390px, the viewer's
+    `MADE WITH` card with `Realistic · $0.02 · 7/30/2026` (price green) and the
+    trailing red Delete, and the **empty state** with the violet ✦ and "from
+    **$0.02** an image";
+  - **avatar modal** — opened from the character creator: underline tabs,
+    collapsed model row (`MODEL Realistic · $0.02` + blue Change), violet ✨
+    trigger, priced Generate, quiet mono Cancel in the footer; switching to "Pick
+    from existing" with no images **bounced back to Generate**, which is the
+    documented fallback;
+  - **profile picker** (`/u/navqastep2`) — "Choose a profile picture", mono
+    subtitle, **round** tiles, Use muted until a tile is picked and blue after,
+    with the blue selection ring;
+  - **mobile 390px** — stacked model cards, full-width Generate with its caption
+    under it, and the sticky bar resting **above** the tab bar, not behind it.
+- **Not verified in the browser:** the fake provider returns a 1×1 PNG, so the
+  large result image is a sliver — its framing (`max-h-[70vh]`, the drop shadow,
+  the badge's inset) is only proven by the library tiles, which scale the same
+  bytes with `object-cover`. Coarse-pointer 44px minimums remain untestable
+  headless (the step 1/2.5 finding); the classes are the same `pointer-coarse:`
+  utilities used elsewhere.
+
+### Dev-DB and machine residue
+
+| created | cleanup |
+|---|---|
+| 2 extra `image_catalog` roster entries (Anime, Soft illustration) to exercise the unselected card state | restored from a pre-pass dump — `diff` of the live `data` against the backup is **identical**, 1 model (`realistic`), credentials block intact |
+| 4 `character_lineage` rows (a seeded "Mirelle" + 3 creator early-creates) | deleted through `DELETE /api/characters/[id]` (**0** left) |
+| 4 `generated_image` rows (1 flagged 18+, 1 refused) + their blobs | 3 deleted through `DELETE /api/images/[id]`; the retained refusal row deleted directly (**0** left) |
+| 8 `wallet_ledger` rows (2 admin credits of $0.01 and $4.19, 6 real debits), 1 `wallet`, 8 `wallet_reserve` | all deleted (**0** left) |
+| 3 `llm_task_run` rows from the wand's derivations | deleted (**0** left) |
+
+Dev server on :3011 stopped, `.next-step9` deleted, `tsconfig.json` reverted (the
+dev server appends its dist-dir type globs to it). `nav-qa-step2@local.dev` /
+`NavQaStep2!2026` remains the reusable browser-pass account and was left as a
+plain user with no wallet, characters or images — i.e. exactly as step 8 left it.

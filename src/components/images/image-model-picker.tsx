@@ -1,6 +1,6 @@
 "use client";
 
-// The studio's model picker (Prompt 8) — display NAME + hint tag + price, and
+// The studio's model picker (Prompt 8 §01) — display NAME + hint tag + price, and
 // nothing else. No provider names, no checkpoints, no render params: the roster
 // the client receives (`PublicImageModel`) physically cannot leak them, so this
 // component can't accidentally start showing one.
@@ -10,11 +10,13 @@
 // stack fine on a phone; build the sheet when the roster is long enough that
 // scrolling it costs something.
 
-import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import { usdFromMicro } from "@/components/images/price";
 import type { PublicImageModel } from "@/lib/validators";
+
+/** §01's uppercase field label (the doc's `.lbl`), shared with the studio so the
+ *  two columns' labels can't drift apart. */
+export const FIELD_LABEL = "text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground";
 
 export function ImageModelPicker({
   models,
@@ -29,8 +31,8 @@ export function ImageModelPicker({
 }) {
   return (
     <fieldset disabled={disabled} className="min-w-0">
-      <legend className="mb-2 text-sm font-medium">Model</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <legend className={cn("mb-2.5", FIELD_LABEL)}>Model</legend>
+      <div className="flex flex-col gap-2.5">
         {models.map((m) => {
           const selected = m.id === value;
           return (
@@ -43,24 +45,45 @@ export function ImageModelPicker({
               aria-checked={selected}
               onClick={() => onChange(m.id)}
               className={cn(
-                "flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                "flex min-h-11 flex-col gap-1 rounded-[10px] border px-3 py-2.5 text-left transition-colors",
                 "disabled:cursor-not-allowed disabled:opacity-60",
                 selected
-                  ? "border-primary/60 bg-primary/[0.06]"
-                  : "border-border hover:border-primary/30 hover:bg-muted/40",
+                  ? "border-primary/55 bg-primary/[0.08]"
+                  : "border-border bg-card/60 hover:border-primary/30 hover:bg-muted/40",
               )}
             >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{m.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">{m.hintTag}</span>
+              <span className="flex items-center gap-2">
+                {/* The doc's filled radio dot: a thick ring collapses the centre,
+                    so one element is both the ring and the mark. */}
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-3.5 shrink-0 rounded-full border-[1.5px] border-muted-foreground/50",
+                    selected && "border-[4.5px] border-primary",
+                  )}
+                />
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-[13.5px] font-semibold",
+                    selected ? "text-foreground" : "text-foreground/85",
+                  )}
+                >
+                  {m.name}
+                </span>
+                {/* Money is green (README §Color semantics) — but only on the model
+                    you are actually about to be charged for. */}
+                <span
+                  className={cn(
+                    "shrink-0 font-mono text-[11px] tabular-nums",
+                    selected ? "text-success" : "text-muted-foreground",
+                  )}
+                >
+                  {usdFromMicro(m.priceMicroPerImage)}
+                </span>
               </span>
-              <span className="shrink-0 text-sm font-medium tabular-nums">
-                {usdFromMicro(m.priceMicroPerImage)}
+              <span className="truncate pl-[22px] font-mono text-[10.5px] text-muted-foreground">
+                {m.hintTag}
               </span>
-              <Check
-                className={cn("h-4 w-4 shrink-0 text-primary", selected ? "" : "invisible")}
-                aria-hidden="true"
-              />
             </button>
           );
         })}
@@ -70,9 +93,9 @@ export function ImageModelPicker({
 }
 
 /**
- * The modal's collapsed form (wireframe §04): the default model as one line, with
- * "Change" re-opening the full picker. Same data, same component file — the
- * modal is "the studio's components at modal scale, not a separate design".
+ * The modal's collapsed form (§04): the default model as one line, with "Change"
+ * re-opening the full picker. Same data, same component file — the modal is "the
+ * studio's components at modal scale, not a separate design".
  */
 export function CollapsedImageModel({
   model,
@@ -84,14 +107,23 @@ export function CollapsedImageModel({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+    <div className="flex min-w-0 items-center gap-2 rounded-[10px] border bg-background px-3 py-2.5 text-sm">
+      <span className={cn("shrink-0", FIELD_LABEL)}>Model</span>
       <span className="min-w-0 flex-1 truncate">
-        <span className="font-semibold">{model.name}</span>
-        <span className="text-muted-foreground"> · {usdFromMicro(model.priceMicroPerImage)}</span>
+        <span className="text-xs font-semibold">{model.name}</span>
+        <span className="font-mono text-[10px] text-muted-foreground">
+          {" · "}
+          <span className="text-success">{usdFromMicro(model.priceMicroPerImage)}</span>
+        </span>
       </span>
-      <Button type="button" variant="ghost" size="sm" onClick={onChange} disabled={disabled}>
+      <button
+        type="button"
+        onClick={onChange}
+        disabled={disabled}
+        className="shrink-0 text-[10.5px] font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:px-2"
+      >
         Change
-      </Button>
+      </button>
     </div>
   );
 }

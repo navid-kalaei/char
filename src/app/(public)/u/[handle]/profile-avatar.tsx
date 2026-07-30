@@ -95,8 +95,9 @@ export function ProfileAvatar({
         onClose={() => setOpen(false)}
         mode="pick"
         pickScope="all"
-        title="Pick a profile avatar"
-        reason="Profile avatars are picked from images you've generated on Char."
+        // §04's profile variant: the tiles are round because a profile picture is.
+        tileShape="round"
+        title="Choose a profile picture"
         onApply={async (image) => {
           await apiSend("POST", "/api/community/profile/avatar", { imageId: image.id });
           router.refresh();

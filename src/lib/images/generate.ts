@@ -222,7 +222,11 @@ export async function generateImage(
       return {
         ok: false,
         code: "screen_refused",
-        message: screen.reason ?? "This image was refused by the content screen. You were not charged.",
+        // The refund sentence is NOT repeated here: the UI owns "You were not
+        // charged." as its own (green) line on both refusal and failure, bound to
+        // these two branches — the ones that actually release the hold. Saying it
+        // in both places renders it twice.
+        message: screen.reason ?? "The content check couldn't allow this prompt.",
       };
     }
 
@@ -253,7 +257,8 @@ export async function generateImage(
     return {
       ok: false,
       code: "generation_failed",
-      message: "Image generation failed — you were not charged. Please try again.",
+      // See the refusal branch: the "not charged" line is the UI's, in green.
+      message: "Something went wrong on our side.",
     };
   }
 }

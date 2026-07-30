@@ -8,25 +8,66 @@
 //   • A failure is its OWN state (fragility rule 13) — never an empty result and
 //     never a disappearing studio. Everything here renders beside inputs that
 //     keep their values.
-//   • If the user wasn't charged, the copy SAYS SO, unprompted. The refund is
-//     real (lib/images/generate.ts releases the hold on every failure path); a
-//     user who has to ask has already lost trust in the meter.
+//   • If the user wasn't charged, the copy SAYS SO, unprompted, in GREEN. The
+//     refund is real (lib/images/generate.ts releases the hold on every failure
+//     path); a user who has to ask has already lost trust in the meter.
+//
+// Colour semantics (README): amber = insufficient balance + safety refusal, red =
+// the failure moment, green = money and "you were not charged", After-Dark
+// gradient = the 18+ flag (informational, never a warning).
 
-import Link from "next/link";
-import { AlertTriangle, ShieldAlert, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usdFromMicro } from "@/components/images/price";
+import { cn } from "@/lib/utils";
 
-/** The 18+ chip on an explicit-flagged image. Informational, NOT a warning and
- *  NOT a gate — the flag matters later, at publish time (§10.1 allow-and-flag).
- *  The whole platform is 18+, so this labels the image, it doesn't restrict it. */
+/** The doc's small uppercase state caption above each money/safety card. */
+function StateLabel({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "font-mono text-[9px] font-semibold uppercase tracking-[0.06em]",
+        className ?? "text-muted-foreground",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** The doc's 20–22px rounded-square glyph that opens each card. */
+function CardGlyph({ tone, children }: { tone: "warning" | "destructive"; children: React.ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex size-[22px] shrink-0 items-center justify-center rounded-md border text-[12px] leading-none",
+        tone === "warning"
+          ? "border-warning/40 bg-warning/15 text-warning"
+          : "border-destructive/40 bg-destructive/15 text-destructive",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** "You were not charged." — the design requirement, in money green, bound to the
+ *  real refund (every path that renders it released the wallet hold). */
+function NotCharged() {
+  return <strong className="font-semibold text-success">You were not charged.</strong>;
+}
+
+/** The 18+ chip on an explicit-flagged image: the After-Dark gradient pill.
+ *  Informational, NOT a warning and NOT a gate — the flag matters later, at
+ *  publish time (§10.1 allow-and-flag). The whole platform is 18+, so this labels
+ *  the image, it doesn't restrict it. */
 export function ExplicitBadge({ className }: { className?: string }) {
   return (
     <span
-      className={
-        className ??
-        "rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400"
-      }
+      className={cn(
+        "rounded bg-after-dark px-1.5 py-[3px] font-mono text-[9px] font-semibold uppercase tracking-[0.05em] text-white",
+        className,
+      )}
       title="Flagged as explicit by the content check"
     >
       18+
@@ -35,9 +76,11 @@ export function ExplicitBadge({ className }: { className?: string }) {
 }
 
 /**
- * Insufficient balance — the wireframe's "generate disabled, never hidden". The
- * price stays legible, the nudge is inline (not a blocking modal), and the model
- * + prompt survive the top-up round-trip because nothing here unmounts them.
+ * Insufficient balance — §01's "generate disabled, never hidden". This card is
+ * the MESSAGE only; the Top up button and the still-priced, still-visible
+ * Generate button live in the studio's action row, exactly as the frame draws
+ * them. Nothing here unmounts the prompt or the model, so they survive the
+ * top-up round-trip.
  */
 export function InsufficientBalance({
   priceMicro,
@@ -49,23 +92,18 @@ export function InsufficientBalance({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm"
+      className="flex items-start gap-2.5 rounded-[10px] border border-warning/35 bg-warning/[0.07] px-3 py-3 text-sm"
     >
-      <Wallet className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="min-w-0 flex-1">
-        This image costs <strong>{usdFromMicro(priceMicro)}</strong>
+      <CardGlyph tone="warning">$</CardGlyph>
+      <span className="min-w-0 flex-1 leading-relaxed">
+        This image costs <strong className="font-semibold text-success">{usdFromMicro(priceMicro)}</strong>
         {availableMicro != null ? (
           <> — your balance is {usdFromMicro(Math.max(0, availableMicro))}.</>
         ) : (
           <> — you don&rsquo;t have enough credit.</>
         )}{" "}
-        Top up to generate.
+        <strong className="font-semibold text-foreground">Top up</strong> to generate.
       </span>
-      <Link href="/settings/billing">
-        <Button type="button" size="sm">
-          Top up
-        </Button>
-      </Link>
     </div>
   );
 }
@@ -85,20 +123,29 @@ export function GenerationFailed({
   onDismiss: () => void;
 }) {
   return (
-    <div
-      role="alert"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
-    >
-      <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1">
-        <strong>Generation failed.</strong> {message}
-      </span>
-      <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-        Try again
-      </Button>
-      <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>
-        Dismiss
-      </Button>
+    <div role="alert" className="flex flex-col gap-2">
+      <StateLabel className="text-destructive">Generation failed</StateLabel>
+      <div className="flex items-start gap-2.5 rounded-[10px] border border-destructive/35 bg-destructive/[0.06] px-3 py-3 text-sm">
+        <CardGlyph tone="destructive">!</CardGlyph>
+        <span className="min-w-0 flex-1 leading-relaxed">
+          {message} <NotCharged />
+        </span>
+      </div>
+      <div className="flex items-center gap-3">
+        <Button type="button" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
+        {/* DESIGN-DEVIATION: the frame draws only "Try again". Dismiss is
+            pre-existing behaviour (clear the notice without spending again), kept
+            as a quiet text control so the frame's one-button hierarchy holds. */}
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="font-mono text-[10.5px] text-muted-foreground underline-offset-4 hover:underline pointer-coarse:min-h-11"
+        >
+          Dismiss
+        </button>
+      </div>
     </div>
   );
 }
@@ -109,46 +156,84 @@ export function GenerationFailed({
  * and the user pays nothing. `reason` comes from the screen task and is shown as
  * given (it is model-authored guidance, not a verdict to argue with).
  */
-export function SafetyRefused({ reason, onDismiss }: { reason: string; onDismiss: () => void }) {
+export function SafetyRefused({
+  reason,
+  prompt,
+  onDismiss,
+}: {
+  reason: string;
+  /** Echoed back as §02's "Prompt · kept" card — the reassurance that nothing
+   *  the user wrote was thrown away. */
+  prompt?: string;
+  onDismiss: () => void;
+}) {
   return (
-    <div
-      role="status"
-      className="flex flex-wrap items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm"
-    >
-      <ShieldAlert
-        className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
-        aria-hidden="true"
-      />
-      <span className="min-w-0 flex-1">
-        <strong>This image couldn&rsquo;t be created.</strong> You were not charged. Adjust the
-        prompt and try again.
-        {reason ? <span className="mt-1 block text-muted-foreground">{reason}</span> : null}
-      </span>
-      <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>
+    <div role="status" className="flex flex-col gap-2">
+      <StateLabel className="text-warning">Refused by safety check</StateLabel>
+      <div className="flex items-start gap-2.5 rounded-[10px] border border-warning/35 bg-warning/[0.07] px-3 py-3 text-sm">
+        <CardGlyph tone="warning">◒</CardGlyph>
+        <span className="min-w-0 flex-1 leading-relaxed">
+          This image couldn&rsquo;t be created. <NotCharged /> Adjust the prompt and try again.
+          {reason ? <span className="mt-1 block text-muted-foreground">{reason}</span> : null}
+        </span>
+      </div>
+      {prompt ? (
+        <div className="flex flex-col gap-1.5 rounded-[10px] border bg-card/60 px-3 py-2.5">
+          <StateLabel>Prompt · kept</StateLabel>
+          <p className="line-clamp-3 text-[11.5px] leading-relaxed text-foreground/85">{prompt}</p>
+        </div>
+      ) : null}
+      <button
+        type="button"
+        onClick={onDismiss}
+        className="self-start font-mono text-[10.5px] text-muted-foreground underline-offset-4 hover:underline pointer-coarse:min-h-11"
+      >
         Dismiss
-      </Button>
+      </button>
     </div>
   );
 }
 
-/** In-place progress. No cancel: the charge settles only on success, so stopping
- *  the wait would buy the user nothing and lose them the image they paid for. */
-export function GenerationProgress({ compact = false }: { compact?: boolean }) {
+/** In-place progress (§02). No cancel: the charge settles only on success, so
+ *  stopping the wait would buy the user nothing and lose them the image they
+ *  paid for. The prompt stays readable underneath — what produced this image is
+ *  the one thing worth showing during a 30 s wait. */
+export function GenerationProgress({
+  compact = false,
+  prompt,
+}: {
+  compact?: boolean;
+  prompt?: string;
+}) {
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={
-        compact
-          ? "flex items-center gap-3 rounded-lg border bg-muted/30 px-3 py-3 text-sm"
-          : "flex items-center gap-3 rounded-xl border bg-muted/30 px-4 py-6 text-sm"
-      }
-    >
-      <span
-        className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent"
-        aria-hidden="true"
-      />
-      <span>Generating… usually 10–30 s</span>
+    <div className="flex flex-col gap-3.5">
+      <div
+        role="status"
+        aria-live="polite"
+        className={cn(
+          "flex flex-col items-center justify-center gap-3 rounded-xl border bg-card/60",
+          compact ? "min-h-[160px] px-4 py-6" : "min-h-[300px] px-4 py-10",
+        )}
+      >
+        <span
+          className="size-6 shrink-0 animate-spin rounded-full border-[3px] border-accent border-t-primary"
+          aria-hidden="true"
+        />
+        <span className="font-mono text-[11.5px] text-muted-foreground">
+          Generating… usually 10–30 s
+        </span>
+        {/* Indeterminate on purpose: the provider reports no progress, so a bar
+            that looked determinate would be inventing a number. */}
+        <span aria-hidden className="h-1.5 w-[180px] overflow-hidden rounded-full bg-accent">
+          <span className="block h-full w-2/5 animate-pulse rounded-full bg-primary" />
+        </span>
+      </div>
+      {prompt ? (
+        <div className="flex flex-col gap-1.5 rounded-[10px] border bg-card/60 px-3 py-2.5">
+          <StateLabel>Prompt</StateLabel>
+          <p className="line-clamp-3 text-[11px] leading-relaxed text-muted-foreground">{prompt}</p>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -100,7 +100,10 @@ describe("CharacterImageLibrary — the viewer", () => {
     library();
     fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
     expect(screen.getByText(IMG.prompt)).toBeInTheDocument();
-    expect(screen.getByText(/made with realistic · \$0\.02/i)).toBeInTheDocument();
+    // The provenance card: label, prompt, then model · price · date — the price
+    // in its own (money-green) span, which is why this reads the card's text.
+    const made = screen.getByText(/^made with$/i).parentElement;
+    expect(made?.textContent).toMatch(/Realistic · \$0\.02 ·/i);
     const reuse = screen.getByRole("link", { name: /reuse this prompt/i });
     expect(reuse).toHaveAttribute(
       "href",

@@ -22,6 +22,7 @@ export function CharacterImageStudio({
   models,
   initialPrompt,
   initialModelId,
+  priceFloorMicro,
   publish,
 }: {
   lineageId: string;
@@ -32,6 +33,8 @@ export function CharacterImageStudio({
   models: PublicImageModel[];
   initialPrompt?: string;
   initialModelId?: string;
+  /** §03's "from $X an image" on the library's empty state. */
+  priceFloorMicro?: number;
   /** Slice 5c: whether this character is public, and where its page is —
    *  resolved on the server so the Publish action never guesses. */
   publish: { characterPublic: boolean; characterUrl?: string };
@@ -68,7 +71,10 @@ export function CharacterImageStudio({
         publish={publish}
       />
       {avatarNote ? (
-        <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
+        <p
+          role="status"
+          className="rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-sm text-success"
+        >
           {avatarNote}
         </p>
       ) : null}
@@ -76,6 +82,7 @@ export function CharacterImageStudio({
         lineageId={lineageId}
         characterName={name}
         studioHref={`/characters/${encodeURIComponent(lineageId)}/images`}
+        {...(priceFloorMicro != null ? { priceFloorMicro } : {})}
         publish={publish}
       />
     </div>
