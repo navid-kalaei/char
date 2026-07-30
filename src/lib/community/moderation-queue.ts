@@ -27,9 +27,10 @@
  *      summary row, not pagination over this. -->
  */
 
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import {
+  characterRemix,
   comment,
   contentReport,
   db,
@@ -40,6 +41,10 @@ import {
   publishedPersona,
 } from "@/db/index";
 import { user } from "@/db/schema/auth";
+import { liveOnly as liveCharacter } from "@/lib/characters/published-catalog";
+import { liveOnly as liveChat } from "@/lib/community/published-chats";
+import { liveOnly as liveImage } from "@/lib/community/published-images";
+import { liveOnly as livePersona } from "@/lib/community/published-personas";
 import { AUTO_FLAG_NOTE } from "@/lib/community/removal";
 import { attributionUsers } from "@/lib/community/profiles";
 import {
@@ -61,6 +66,8 @@ import {
   type ReportReason,
 } from "@/lib/community/types";
 import { CascadeAuditSchema, type CascadeAudit } from "@/lib/community/validators";
+import { nowMs } from "@/lib/now";
+import { assertNever } from "@/lib/utils";
 
 /** How many grouped items one queue render shows. Capped and DISCLOSED rather
  *  than paginated — the same posture as the inbox's 50 and the gallery's 24. */
@@ -118,7 +125,14 @@ export interface QueueItem {
   autoFlagged: boolean;
   /** Preview — shared with the inbox's resolver so both name a target the same. */
   display: TargetDisplay;
-  author: { userId: string; name: string; handle: string | null; banned: boolean } | null;
+  author: {
+    userId: string;
+    name: string;
+    handle: string | null;
+    banned: boolean;
+    /** §10.2 profile avatar — the detail view's author card and ban dialog. */
+    avatarUrl: string | null;
+  } | null;
 }
 
 interface QueueFilters {
@@ -300,6 +314,8 @@ export interface QueueReport {
 
 export interface ModerationHistoryEntry {
   id: string;
+  /** The acting admin — the "who" of the hi-fi §5 audit entry pattern. */
+  adminUserId: string;
   action: ModerationActionKind;
   targetKind: ModerationTargetKind;
   targetId: string;
@@ -312,10 +328,10 @@ export interface QueueDetail {
   item: QueueItem;
   reports: QueueReport[];
   /** Prior admin actions against THIS item — "already handled" at a glance. */
-  itemHistory: ModerationHistoryEntry[];
+  itemHistory: AuditEntry[];
   /** Prior admin actions against anything the author owns (the wireframe's
    *  "2 prior" — repeat offenders have to be obvious). */
-  authorHistory: ModerationHistoryEntry[];
+  authorHistory: AuditEntry[];
   /** Deep-anchored public path (`#msg-`, `#comment-`), null when unreachable. */
   liveHref: string | null;
 }
@@ -373,18 +389,27 @@ export async function getQueueItem(
     ? await listAuthorActions(decorated.author.userId)
     : [];
 
-  return { item: decorated, reports, itemHistory, authorHistory, liveHref };
+  return {
+    item: decorated,
+    reports,
+    itemHistory: await decorateActions(itemHistory),
+    authorHistory: await decorateActions(authorHistory),
+    liveHref,
+  };
 }
 
 /** Shared read + zod parse of the audit log (rule 4: `cascade` is stored JSONB,
  *  so it is an external boundary even though we wrote it). */
-async function listActions(where: ReturnType<typeof and>): Promise<ModerationHistoryEntry[]> {
+async function listActions(
+  where: ReturnType<typeof and>,
+  limit = HISTORY_LIMIT,
+): Promise<ModerationHistoryEntry[]> {
   const rows = await db
     .select()
     .from(moderationAction)
     .where(where)
     .orderBy(desc(moderationAction.at))
-    .limit(HISTORY_LIMIT);
+    .limit(limit);
   return rows.flatMap((r) => {
     if (!(MODERATION_ACTIONS as readonly string[]).includes(r.action)) return [];
     if (!(REPORT_REASONS as readonly string[]).includes(r.reason)) return [];
@@ -392,6 +417,7 @@ async function listActions(where: ReturnType<typeof and>): Promise<ModerationHis
     return [
       {
         id: r.id,
+        adminUserId: r.adminUserId,
         action: r.action as ModerationActionKind,
         targetKind: r.targetKind as ModerationTargetKind,
         targetId: r.targetId,
@@ -451,4 +477,236 @@ async function listAuthorActions(authorUserId: string): Promise<ModerationHistor
       ),
     ),
   );
+}
+
+// ── Blast-radius preview (hi-fi §4: every confirm states its counts) ─────────
+
+/**
+ * What a removal WOULD take with it, counted before it fires — the hi-fi
+ * moderation doc's §4 requirement that a confirm names its blast radius
+ * ("removes the chat + its 3 highlights", "4 remixes auto-flagged") instead of
+ * describing it in prose.
+ *
+ * Read-only and best-effort by construction: these are the same predicates the
+ * 7a executors run, asked with COUNT instead of UPDATE. They are a preview, not
+ * a promise — content can change between the render and the click, and the
+ * authoritative accounting is the `CascadeAudit` the action returns.
+ * <!-- ponytail: counts, not id lists. The dialog only ever prints a number,
+ *      and one COUNT per line beats materialising the whole cascade twice. -->
+ */
+export interface CascadeCounts {
+  /** Live published images that go with the target (character cascade). */
+  images: number;
+  /** Live published chats that go with it (character: featuring; persona: only
+   *  at `depth: "cascade"`; that split is the dialog's, not this count's). */
+  chats: number;
+  /** Live published forks/remixes that are auto-FLAGGED, never removed (§5). */
+  flagged: number;
+  /** Ban only: everything the author has published and live right now. */
+  author: {
+    characters: number;
+    chats: number;
+    personas: number;
+    images: number;
+    comments: number;
+  } | null;
+}
+
+const NO_CASCADE: CascadeCounts = { images: 0, chats: 0, flagged: 0, author: null };
+
+async function countRows(table: PgTable, where: SQL | undefined): Promise<number> {
+  const rows = await db.select({ n: sql<number>`COUNT(*)::int` }).from(table).where(where);
+  return rows[0]?.n ?? 0;
+}
+
+/** Live published remixes of a character — the auto-flag set, counted (§5). */
+async function countRemixes(publicId: string): Promise<number> {
+  const rows = await db
+    .select({ n: sql<number>`COUNT(*)::int` })
+    .from(characterRemix)
+    .innerJoin(
+      publishedCharacter,
+      eq(publishedCharacter.sourceLineageId, characterRemix.lineageId),
+    )
+    .where(and(eq(characterRemix.sourcePublicId, publicId), liveCharacter()));
+  return rows[0]?.n ?? 0;
+}
+
+/** The counts behind one item's confirm dialogs (removal + the author's ban). */
+export async function cascadePreview(
+  targetKind: CommunityTargetKind,
+  targetId: string,
+  authorUserId: string | null,
+): Promise<CascadeCounts> {
+  const author = authorUserId
+    ? {
+        characters: await countRows(
+          publishedCharacter,
+          and(eq(publishedCharacter.sourceUserId, authorUserId), liveCharacter()),
+        ),
+        chats: await countRows(
+          publishedChat,
+          and(eq(publishedChat.publisherUserId, authorUserId), liveChat()),
+        ),
+        personas: await countRows(
+          publishedPersona,
+          and(eq(publishedPersona.sourceUserId, authorUserId), livePersona()),
+        ),
+        images: await countRows(
+          publishedImage,
+          and(eq(publishedImage.publisherUserId, authorUserId), liveImage()),
+        ),
+        comments: await countRows(
+          comment,
+          and(eq(comment.userId, authorUserId), isNull(comment.removedAt)),
+        ),
+      }
+    : null;
+
+  switch (targetKind) {
+    case "character":
+      return {
+        images: await countRows(
+          publishedImage,
+          and(eq(publishedImage.characterPublicId, targetId), liveImage()),
+        ),
+        chats: await countRows(
+          publishedChat,
+          and(eq(publishedChat.characterPublicId, targetId), liveChat()),
+        ),
+        flagged: await countRemixes(targetId),
+        author,
+      };
+    case "chat":
+    case "chat_message": {
+      // A message removal resolves to its STORY (§5), so its blast radius IS
+      // the story's — including the forks that story would flag.
+      const storyId =
+        targetKind === "chat_message"
+          ? (parseChatMessageTargetId(targetId)?.publishedChatId ?? targetId)
+          : targetId;
+      return {
+        ...NO_CASCADE,
+        flagged: await countRows(
+          publishedChat,
+          and(eq(publishedChat.forkOfPublishedChatId, storyId), liveChat()),
+        ),
+        author,
+      };
+    }
+    case "persona":
+      return {
+        ...NO_CASCADE,
+        chats: await countRows(
+          publishedChat,
+          and(eq(publishedChat.personaPublicId, targetId), liveChat()),
+        ),
+        author,
+      };
+    case "image":
+    case "comment":
+    case "bio":
+      // Self-contained: the item is the whole blast radius (§5's matrix).
+      return { ...NO_CASCADE, author };
+    default:
+      return assertNever(targetKind);
+  }
+}
+
+// ── The audit log (hi-fi §5) ────────────────────────────────────────────────
+
+/** How many entries one audit-log render shows — capped and DISCLOSED, like
+ *  the queue's 100. */
+export const AUDIT_LIMIT = 100;
+
+/** The log's time windows, in days (`null` = everything we have). */
+export const AUDIT_WINDOWS = ["7d", "30d", "all"] as const;
+export type AuditWindow = (typeof AUDIT_WINDOWS)[number];
+export const AUDIT_WINDOW_DAYS: Record<AuditWindow, number | null> = {
+  "7d": 7,
+  "30d": 30,
+  all: null,
+};
+
+export interface AuditEntry extends ModerationHistoryEntry {
+  /** The acting admin, resolved for display. Null once their account is gone —
+   *  the log outlives it on purpose (`admin_user_id` carries no FK). */
+  admin: { name: string; handle: string | null } | null;
+  /** What the action pointed at: a target label, or `@handle` for a ban. */
+  targetLabel: string | null;
+}
+
+/**
+ * The audit log (hi-fi §5): every action, newest first, with its actor and the
+ * cascade it wrote. Append-only by construction — this module never writes, and
+ * nothing anywhere updates a `moderation_action` row.
+ */
+export async function listAuditLog(filters: {
+  action?: ModerationActionKind;
+  adminUserId?: string;
+  window?: AuditWindow;
+} = {}): Promise<AuditEntry[]> {
+  const days = AUDIT_WINDOW_DAYS[filters.window ?? "7d"];
+  return decorateActions(
+    await listActions(
+      and(
+        filters.action ? eq(moderationAction.action, filters.action) : undefined,
+        filters.adminUserId ? eq(moderationAction.adminUserId, filters.adminUserId) : undefined,
+        days === null ? undefined : sql`${moderationAction.at} >= ${nowMs() - days * 86_400_000}`,
+      ),
+      AUDIT_LIMIT,
+    ),
+  );
+}
+
+/**
+ * Resolve an entry's actor and target for display — §5's "who" and the quoted
+ * target label. Shared by the log and by the detail view's history cards, so an
+ * entry reads identically wherever it is quoted.
+ */
+async function decorateActions(entries: ModerationHistoryEntry[]): Promise<AuditEntry[]> {
+  if (entries.length === 0) return [];
+  // A ban's target IS a user id (§4), so it resolves through the same
+  // attribution read as the acting admin; content targets go through the
+  // inbox's batched resolver.
+  const accountIds = entries.flatMap((e) => (e.targetKind === "account" ? [e.targetId] : []));
+  const people = await attributionUsers([...entries.map((e) => e.adminUserId), ...accountIds]);
+  const displays = await resolveTargets(
+    entries.flatMap((e) =>
+      e.targetKind === "account"
+        ? []
+        : [{ targetKind: e.targetKind, targetId: e.targetId }],
+    ),
+  );
+
+  return entries.map((e) => {
+    const admin = people.get(e.adminUserId);
+    const targetUser = e.targetKind === "account" ? people.get(e.targetId) : undefined;
+    const displayId =
+      e.targetKind === "chat_message"
+        ? (parseChatMessageTargetId(e.targetId)?.publishedChatId ?? e.targetId)
+        : e.targetId;
+    return {
+      ...e,
+      admin: admin ? { name: admin.name, handle: admin.handle } : null,
+      targetLabel:
+        e.targetKind === "account"
+          ? (targetUser?.handle ? `@${targetUser.handle}` : (targetUser?.name ?? null))
+          : (displays.get(targetDisplayKey(e.targetKind, displayId))?.label ?? null),
+    };
+  });
+}
+
+/** The admins who appear in the log — the §5 "All admins ▾" filter's options.
+ *  Distinct over a table that only an admin action ever appends to. */
+export async function auditAdmins(): Promise<{ userId: string; label: string }[]> {
+  const rows = await db.selectDistinct({ id: moderationAction.adminUserId }).from(moderationAction);
+  const people = await attributionUsers(rows.map((r) => r.id));
+  return rows.map((r) => {
+    const p = people.get(r.id);
+    return {
+      userId: r.id,
+      label: p ? (p.handle ? `@${p.handle}` : p.name) : `${r.id.slice(0, 8)}…`,
+    };
+  });
 }
