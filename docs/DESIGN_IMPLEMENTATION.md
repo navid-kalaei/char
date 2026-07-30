@@ -2203,3 +2203,191 @@ Dev server on :3011 stopped, `.next-step9` deleted, `tsconfig.json` reverted (th
 dev server appends its dist-dir type globs to it). `nav-qa-step2@local.dev` /
 `NavQaStep2!2026` remains the reusable browser-pass account and was left as a
 plain user with no wallet, characters or images — i.e. exactly as step 8 left it.
+
+---
+
+## Step 10 — The admin moderation queue (2026-07-30)
+
+Design doc: `Moderation Queue Hi-Fi.dc.html` (§1–§5). Scope: queue list, report
+detail, blast-radius confirms, audit log. **Desktop-only internal tool** — no
+mobile work, and the grids deliberately do not reflow. Admin gating
+(`requireAdmin` + 2FA) and the 7a removal-cascade engine are untouched.
+
+### Delta list (written before coding; ✓ = was already conformant)
+
+**§1 queue** — page chrome was a generic admin page (`← Discover`, an `h1`
+"Moderation", a prose paragraph, a bordered 4-row filter box, an HTML `<table>`):
+1. title → "Report queue" (19px/700) with the **Sort** chips on the same line,
+   right-aligned; filters onto one row (Type · Reason · Status) with hairline
+   dividers; every filter is the doc's chip, blue when selected;
+2. `<table>` → a grid of `<Link>` rows (`300 96 78 1fr 108 88`), because §1a's
+   caption is "whole row → detail" and a table row can't be one link;
+3. 10px uppercase letterspaced column heads on the `--sidebar` plane;
+4. row internals: 38×48 poster thumb, 13px semibold title, mono `by @handle`,
+   type as a **chip** (was plain text), report count at 17px bold tabular;
+5. status as the doc's **dot + word** (amber = open, grey = resolved) — was a
+   `StatusBadge` pill that competed with the reason chip beside it;
+6. auto-flagged row: 3px amber left rule + `bg-warning/5` + the ⚑ "auto-flagged ·
+   parent removed" caption under the title, `auto` tag in place of a count ✓, and
+   a **dashed "Parent removed"** chip in the reason column;
+7. resolved row dims to 60% with a struck count;
+8. §2a empty state: the green ✓ tile, "Queue clear", scoped copy ("No open
+   **image** reports"), and the two ghost actions (View resolved · Audit log);
+9. the doc's left rail (Queue + count badge / Audit log) → a two-entry nav under
+   the existing `AdminTabs`, with the **global** open count as an amber badge.
+
+**§3 detail** — was a stack of bordered cards in a `1fr 320` grid:
+10. one top bar (‹ Queue · title · type chip · reason chip · status · mono
+    `item #id` · View live page ↗) replacing the back-button row + `h1` block;
+11. two panes inside one card: content left, reports + author right (392px);
+12. reports as bordered cards (reason chip · reporter · age · quoted note);
+13. author card on the `--sidebar` plane with the §10.2 avatar, and the
+    **red-tinted "Moderation history"** card with its `N prior` red badge;
+14. the three actions move into a **persistent bottom bar** whose left caption
+    states that any choice resolves all N open reports and is logged; Dismiss is
+    ghost, Remove is neutral outline, **Ban is filled destructive** — the one red
+    button on the surface, at the one account-ending moment.
+
+**§4 confirms** — were prose bullet lists with no counts:
+15. every dialog now states its blast radius **with real counts**
+    (`cascadePreview()`), rendered as the doc's glyph lines: ✕ red = dies,
+    ⚑ amber = flagged not removed, ↻ blue = changes, • muted = survives;
+16. §4a dismiss keeps the **primary** (non-destructive) button and gains the
+    `effect` / `notice` key-line box;
+17. §4d character gets the itemised red **"Will be removed"** list (character 1 ·
+    images N · stories N) with a count badge, the separate amber **"Auto-flagged
+    (not removed)"** group, and a button that restates the total
+    ("⚠ Remove character + 3 items");
+18. §4e ban gets the itemised account radius with count tags
+    (`2 characters` `2 images` `3 stories` `1 persona`) and the two "does not" lines;
+19. §4f persona depth: two radio **cards**, the selected one tinted, each with its
+    own blast radius, and the confirm echoes the pick ("Apply · Scrub only").
+
+**§5 audit log** — existed only as two unstyled history lists on the detail page:
+20. the entry pattern (who · what · when · cascade · resolved reports · reason)
+    became one component, `AuditEntryRow`, used by the log AND both history cards;
+21. a new read-only `/admin/moderation/audit` renders it unscoped with the doc's
+    action / window / admin filters.
+
+### Done
+
+- **`ui.tsx`** — the surface's whole visual vocabulary in one place: `Chip`
+  (neutral / active / severe / dashed), `ColHead`, `ItemThumb`, `ItemPreview`,
+  `ItemStatus` (dot), `OldestOpen`, `AuditEntryRow`. No new colour: every value is
+  an existing token (`--warning` open, `--destructive` severe/removal, `--success`
+  the clear state, `--sidebar` the sunken plane).
+- **`page.tsx`** — the §1a screen: chip filters in two rows, grid link rows, every
+  row state, §2a empty.
+- **`item/page.tsx`** — the §3 screen: top bar, two panes, persistent action bar,
+  red-tinted author history. `NotInQueue` restyled to the same card.
+- **`moderation-actions.tsx`** — §4a–§4f with counted radii.
+- **`audit/page.tsx` + `moderation-nav.tsx`** — the §5 log and the two-entry nav.
+- **`lib/community/moderation-queue.ts`** (read side only — it still never writes):
+  `cascadePreview()` (COUNT over the same predicates the 7a executors UPDATE),
+  `listAuditLog()` / `auditAdmins()`, `decorateActions()` (resolves the acting
+  admin + the target label for every entry, so the detail view's history reads
+  `@admin REMOVED character "X"` and not "an admin"), `adminUserId` on
+  `ModerationHistoryEntry`, `avatarUrl` on `QueueItem.author` (already fetched by
+  `attributionUsers`, just not typed).
+- **`ui/confirm-dialog.tsx`** — one added `size?: "md" | "lg"` (the cascade
+  dialogs are wider in the doc). No behavioural change.
+
+### Deviations (each marked in code where it lives)
+
+1. **A ban does not auto-flag others' forks & remixes** (`moderation-actions.tsx`,
+   `BanBlastRadius`). §4e draws an amber ⚑ line claiming it does. It does not:
+   flagging is a MODERATION concept (§5 / slice 7a) and a ban sweeps content as
+   `account`, so derived work is untouched. The line states the truth instead.
+2. **No ⌀ tombstone row for "author deleted before review" (§1c).** Our engine
+   tombstones rather than deletes, and the queue read has no liveness flag — it
+   would cost one extra `publicTargetExists` query per row (100 per render) to
+   render a thumb. The state still reads correctly: such an item auto-resolves
+   (7b's `auto_resolved` outcome) and appears in **Resolved**, dimmed with the grey
+   dot and a struck count. §1c's "Reopen on author" button is not built — it would
+   be new behaviour.
+3. **Highlights are not counted in the chat radius (§4c "+ its 3 highlights").**
+   Highlights are derived at read time (top-reacted messages), not a stored set, so
+   there is no number to state; the line says they stop appearing.
+4. **The left detail pane does not re-render the public content** (§3's greeting /
+   image strip / ringed cited image). Pre-existing deliberate choice, kept: the
+   public page IS the rendering and a second copy here is what drifts from what the
+   reporter saw. The pane keeps the preview + the "View live page ↗" escape hatch,
+   which leaves it emptier than the mock.
+5. **Selection blue is the theme accent, not literal blue.** `--primary` is
+   retinted by the gender themes (step 1's note), so on a female-themed admin the
+   active chips and the dismiss CTA render pink. That is the app's convention and
+   the same colour `AdminTabs` already uses; the doc's "blue = selection" is
+   satisfied semantically, not literally.
+6. **The doc's left rail (Queue / Audit log / Users / Policy) is a horizontal
+   two-entry nav** under the app's existing `AdminTabs` — Users already lives in
+   `AdminTabs`, and there is no Policy surface to link to.
+7. **Report ids render as 8-char prefixes** (`#8b1cfca7`), not the mock's `#r2201`:
+   ours are uuids and a full one per line would drown the entry.
+
+### Open questions for the designer
+
+1. §1a's header ("CHAR ADMIN" bar, "T&S · 2 admins online", the acting admin's
+   avatar chip) is a **separate admin chrome** from the app shell we actually
+   mount. Should `/admin` grow its own top bar, or keep riding `AppNav` as it does
+   now (and as every other admin page does)?
+2. §1c's **"Reopen on author"** — escalating a delete-before-review pattern to the
+   account without the deleted item — is a new action with no engine behind it. Is
+   it wanted, and what should it write (a report against `bio`/`account`)?
+3. The doc's reason vocabulary ("Minor depiction", "Real-person likeness",
+   "Credible harm", "Underage user") is richer than the shipped closed set
+   (`underage`, `nonconsensual`, `harassment`, `spam`, `other`). Placeholder copy,
+   or a request to split the categories? Splitting them is a migration + a change
+   to the report modal, not a restyle.
+4. §5's audit filters include **"All admins ▾"** as a dropdown; ours renders as
+   chips and hides entirely while only one admin has ever acted. Fine, or should it
+   always show?
+5. Should a **priority (24 h SLA) row** carry a visual marker of its own in the
+   queue? Today the red reason chip is the only tell, and it is also what the
+   default sort keys on.
+
+### Verification
+
+- `npx tsc --noEmit`, `npm run lint`, `npm run test:guards` (113 route-guard +
+  38 client-cleanup + community-urls + 40 migration checksums + `drizzle-kit
+  check`) — green.
+- `npm run test:route-guard` 113/113 · `npm run test:moderation-queue` 84/84 ·
+  `npm run test:community-removal` 119/119 · `npm test` 39 files / 362 tests — all
+  green, re-run after the last edit.
+- **In the browser** (own dev server on :3196, isolated `NEXT_DIST_DIR`, signed in
+  as a seeded **admin with 2FA enrolled**, 1440×900): the populated queue (5 items
+  across character / image / story / persona, including the amber-ruled
+  auto-flagged fork with its `auto` tag and dashed "Parent removed" chip); the
+  **filtered-empty** state (`?type=comment` → "No open comment reports"); the
+  **Resolved** tab both empty and with a dimmed, struck-count row; the character
+  detail view; **five confirms** — §4a dismiss, §4b image, §4c chat (with the live
+  "1 published fork auto-flagged" count), §4d character (real counts: character 1 ·
+  images 2 · stories 1, badge 4, "⚠ Remove character + 3 items", 1 remix flagged),
+  §4e ban (`2 characters` `2 images` `3 stories` `1 persona`), §4f persona depth
+  (with "3 stories" on the cascade option) — **every one cancelled, nothing
+  executed**; the audit log populated (REMOVED red / DISMISSED grey, cascade line,
+  resolved-report ids, filled-red severe reason tag) and empty under a filter; and
+  the "Not in the queue" state. No console errors on any of them.
+- **Not verified in the browser**: the seeded thumbs are fake PNG bytes, so poster
+  thumbs render as broken-image icons — the 38×48 / 84×104 boxes and their borders
+  are proven, the artwork inside them is not. `chat_message`, `comment` and `bio`
+  targets have no seeded reports, so their confirm copy is only proven by types +
+  the `Record` over the union. A **ban and a removal were never executed** (they
+  were cancelled by design), so the post-action success panel is unchanged code
+  covered by `test:moderation-queue`.
+
+### Dev-DB and machine residue
+
+| created | cleanup |
+|---|---|
+| 6 users (`charhf-<run>-*@local.dev`: author, forker, 3 reporters, 1 admin+2FA) | deleted (**0** left matching the pattern) |
+| 2 published characters + 1 remix, 3 published stories (1 a published fork), 2 published images, 2 published personas, their private chats/lineages/cards/blobs | deleted (**0** `charhf%` cards, **0** blobs with the run's hash prefix) |
+| 10 `content_report` rows (incl. one hand-written `parent removed` auto-flag and one pre-resolved) and 2 `moderation_action` rows | deleted (`content_report` **0**, `moderation_action` **0** platform-wide) |
+| orphaned `published_*` rows left behind by this session's `test:moderation-queue` / `test:community-removal` runs | deleted (**0** owner-less rows created in the run window) |
+
+Dev server on :3196 stopped, `.next-modhifi` / `.next-charmq` / `.next-charrm`
+deleted, `tsconfig.json` reverted (the dev server appends its dist-dir type globs).
+The seeding script lived in the scratchpad and is not committed. The admin account
+was **created for this pass and deleted after it** — the reusable
+`nav-qa-step2@local.dev` account cannot reach `/admin` (granting `role='admin'`
+forces the 2FA gate, which makes email sign-in return a `twoFactorRedirect`), so an
+admin pass needs a TOTP-forging seed like this one.

@@ -16,6 +16,9 @@ interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  /** `lg` for dialogs that carry an itemised blast radius (admin moderation's
+   *  cascade confirms) — the doc draws those wider than a plain question. */
+  size?: "md" | "lg";
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -34,6 +37,7 @@ export function ConfirmDialog({
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   destructive = false,
+  size = "md",
   busy = false,
   onConfirm,
   onCancel,
@@ -64,7 +68,10 @@ export function ConfirmDialog({
         ref={cardRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-xl border bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-150"
+        className={cn(
+          "w-full rounded-xl border bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-150",
+          size === "lg" ? "max-w-lg" : "max-w-md"
+        )}
       >
         <h2 className="text-lg font-semibold">{title}</h2>
         {description ? (
