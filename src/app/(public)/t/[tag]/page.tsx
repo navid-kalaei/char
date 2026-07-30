@@ -3,10 +3,12 @@ import Link from "next/link";
 import { cache } from "react";
 import { notFound, permanentRedirect } from "next/navigation";
 import { listPublicCharacters } from "@/lib/characters/public-library";
+import { listCatalog } from "@/lib/characters/published-catalog";
 import type { Character } from "@/lib/characters/characters";
 import { listGalleryForCharacters, type GalleryTile } from "@/lib/community/gallery";
 import { displayTags, hasTagKey, relatedTags, tagLabel } from "@/lib/community/tags";
 import { TAG_SEGMENTS, TAG_SEGMENT_LABELS, tagKey, type TagSegment } from "@/lib/community/types";
+import { compactCount } from "@/lib/utils";
 import { parseTagSegment } from "@/lib/community/validators";
 import { characterUrl, tagUrl } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
@@ -14,6 +16,7 @@ import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 import { TagChip } from "@/components/community/tag-chip";
 import { ImageTile } from "@/components/community/image-tile";
+import { FilterChip } from "@/components/community/filter-chip";
 
 /**
  * `/t/[tag]` — tag browse (community §7, retention wireframe §4).
@@ -61,6 +64,10 @@ interface TagView {
   related: string[];
   /** Total live public characters — the "related tags" fallback pool. */
   characterTotal: number;
+  /** Chats started per public id — §4a's character-cell stat. The catalog row
+   *  carries it; `listPublicCharacters` maps it away, so this is the same live
+   *  catalog scan read once more, not a new query. */
+  chatCounts: Map<string, number>;
 }
 
 /**
@@ -83,12 +90,16 @@ const resolveTag = cache(async (rawParam: string): Promise<TagView | null> => {
   const characters = all.filter((c) => hasTagKey(c, key)).slice(0, CHARACTER_CAP);
   // Images ride the characters: the ids are already resolved, so this is one
   // indexed read instead of a tag → image join that no schema supports.
-  const images = await listGalleryForCharacters(
-    characters.map((c) => c.id),
-    "top",
-    IMAGE_CAP,
-  );
+  const [images, catalog] = await Promise.all([
+    listGalleryForCharacters(
+      characters.map((c) => c.id),
+      "top",
+      IMAGE_CAP,
+    ),
+    listCatalog(),
+  ]);
   return {
+    chatCounts: new Map(catalog.map((e) => [e.publicId, e.chatStartedCount])),
     key,
     label: tagLabel(key, characters.length > 0 ? characters : all),
     characters,
@@ -146,34 +157,39 @@ export default async function TagPage(props: PageProps) {
       <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8 lg:px-8">
         <Link
           href="/"
-          className="text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
+          className="font-mono text-[10px] text-muted-foreground/70 transition-colors hover:text-foreground"
         >
-          ‹ Back to Discover
+          ‹ back to Discover
         </Link>
 
-        <header className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">#{view.label}</h1>
-          <p className="text-sm text-muted-foreground">
+        {/* §4a: the tag name in the link blue — a tag is a place you arrived at by
+            following one, and the blue is what says so. */}
+        <header className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="text-2xl font-bold tracking-tight text-primary">#{view.label}</h1>
+          <p className="font-mono text-[10px] text-muted-foreground/70">
             {/* One text node: React splits interpolations with comment markers,
                 which a screen reader reads as three fragments. */}
             {`${count(view.characters.length, "character")} · ${count(view.images.length, "image")}`}
           </p>
         </header>
 
-        <nav aria-label="Filter" className="mt-5 flex gap-1.5 border-b pb-3">
+        <nav aria-label="Filter" className="mt-4 flex gap-2 border-b border-border pb-3">
           {TAG_SEGMENTS.map((option) => (
-            <SegmentChip
+            <FilterChip
               key={option}
-              tagKeyValue={view.key}
-              option={option}
+              href={
+                option === "all" ? tagUrl(view.key) : `${tagUrl(view.key)}?show=${option}`
+              }
               active={option === segment}
               // §4b: a segment with nothing behind it DIMS rather than lying —
               // and stays clickable, so its own honest empty state is reachable.
-              empty={
+              dim={
                 (option === "characters" && view.characters.length === 0) ||
                 (option === "images" && view.images.length === 0)
               }
-            />
+            >
+              {TAG_SEGMENT_LABELS[option]}
+            </FilterChip>
           ))}
         </nav>
 
@@ -181,7 +197,11 @@ export default async function TagPage(props: PageProps) {
           <div className="mt-6 columns-2 gap-3 sm:columns-3 lg:columns-4">
             {cells.map((cell) =>
               cell.kind === "character" ? (
-                <CharacterCell key={`c:${cell.character.id}`} character={cell.character} />
+                <CharacterCell
+                  key={`c:${cell.character.id}`}
+                  character={cell.character}
+                  chats={view.chatCounts.get(cell.character.id) ?? 0}
+                />
               ) : (
                 <ImageTile
                   key={`i:${cell.tile.publicId}`}
@@ -258,14 +278,15 @@ function nameFor(tile: GalleryTile, characters: Character[]): string | undefined
   return characters.find((c) => c.id === tile.characterPublicId)?.name;
 }
 
-/** Characters are BORDERED with a name; images are borderless art (§4a) — the
- *  border is what tells the two apart at a glance in one mixed grid. */
-function CharacterCell({ character }: { character: Character }) {
+/** Characters are BORDERED with a name and a stat; images are borderless art
+ *  (§4a) — the border is what tells the two apart at a glance in one mixed
+ *  grid, and the "char ·" meta line names which is which in words. */
+function CharacterCell({ character, chats }: { character: Character; chats: number }) {
   const tags = displayTags(character.tags).slice(0, 2);
   return (
     <Link
       href={characterUrl(character.id, character.name)}
-      className="mb-3 block break-inside-avoid overflow-hidden rounded-xl border border-border bg-card transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="mb-3 block break-inside-avoid overflow-hidden rounded-[10px] border border-border bg-card transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -274,40 +295,16 @@ function CharacterCell({ character }: { character: Character }) {
         loading="lazy"
         className="aspect-3/4 w-full object-cover object-top"
       />
-      <div className="p-2.5">
-        <p className="truncate text-sm font-semibold">{character.name}</p>
-        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-          {tags.length ? tags.join(" · ") : "Character"}
+      <div className="p-2">
+        <p className="truncate text-[11.5px] font-semibold">{character.name}</p>
+        <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+          {chats > 0
+            ? `char · ${compactCount(chats)} ${chats === 1 ? "chat" : "chats"}`
+            : tags.length
+              ? `char · ${tags.join(" · ")}`
+              : "char"}
         </p>
       </div>
-    </Link>
-  );
-}
-
-function SegmentChip({
-  tagKeyValue,
-  option,
-  active,
-  empty,
-}: {
-  tagKeyValue: string;
-  option: TagSegment;
-  active: boolean;
-  empty: boolean;
-}) {
-  return (
-    <Link
-      href={option === "all" ? tagUrl(tagKeyValue) : `${tagUrl(tagKeyValue)}?show=${option}`}
-      aria-current={active ? "true" : undefined}
-      className={
-        active
-          ? "rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground"
-          : `rounded-full border border-border px-3 py-1 text-xs font-medium transition-colors hover:bg-secondary hover:text-foreground ${
-              empty ? "text-muted-foreground/50" : "text-muted-foreground"
-            }`
-      }
-    >
-      {TAG_SEGMENT_LABELS[option]}
     </Link>
   );
 }
