@@ -15,6 +15,7 @@
 // mobile and a centered card from `sm` up, which is the wireframe's two shapes.
 
 import { useCallback, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { apiSend } from "@/lib/api-client";
@@ -26,6 +27,7 @@ import {
 } from "@/lib/validators";
 import { ImageStudio, type StudioSubject } from "@/components/images/image-studio";
 import { ImagePickerGrid, imageListKey } from "@/components/images/image-library";
+import { FIELD_LABEL } from "@/components/images/image-model-picker";
 import { cn } from "@/lib/utils";
 
 export interface AvatarGenerationModalProps {
@@ -50,6 +52,9 @@ export interface AvatarGenerationModalProps {
    * generated images, never generated fresh (§10.2). Slice 3a passes this.
    */
   mode?: "generate" | "pick";
+  /** §04's profile variant: round tiles, because the thing being chosen is a
+   *  round profile picture. Character avatars stay square. */
+  tileShape?: "square" | "round";
   /** Why the modal opened, e.g. "Publishing needs a generated avatar". */
   reason?: string;
   title?: string;
@@ -67,6 +72,7 @@ export function AvatarGenerationModal({
   subject,
   pickScope = "subject",
   mode = "generate",
+  tileShape = "square",
   reason,
   title,
   initialPrompt,
@@ -130,19 +136,56 @@ export function AvatarGenerationModal({
 
   const heading = title ?? (subject ? `Create an avatar for ${subject.name}` : "Pick an image");
 
+  const cancel = (
+    // §04's footer: Cancel is a quiet text control on the leading edge, so the
+    // one blue button in the sheet stays the action the user came for.
+    <button
+      type="button"
+      onClick={onClose}
+      className="mr-auto font-mono text-[11px] text-muted-foreground underline-offset-4 hover:underline pointer-coarse:min-h-11"
+    >
+      Cancel
+    </button>
+  );
+
   return (
-    <Modal open title={heading} onClose={onClose} className="sm:max-w-lg">
-      <div className="space-y-4">
-        {reason ? (
-          <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-            {reason}
-          </p>
-        ) : null}
+    <Modal
+      open
+      title={heading}
+      onClose={onClose}
+      className="sm:max-w-lg"
+      footer={
+        activeTab === "generate" && subject ? (
+          cancel
+        ) : (
+          <>
+            {cancel}
+            <Button
+              type="button"
+              // Muted, not translucent-blue, until something is picked — same
+              // reading as the studio's Generate and step 1's publish CTA.
+              className="min-h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+              disabled={!selected || busy}
+              onClick={() => selected && void apply(selected)}
+            >
+              {busy ? "Applying…" : pickOnly ? "Use" : "Use as avatar"}
+            </Button>
+          </>
+        )
+      }
+    >
+      <div className="flex flex-col gap-3.5">
+        {/* §04 puts the reason ABOVE the title as a small uppercase label. The
+            modal shell owns the title row (and its aria-label needs a string), so
+            it lands as the first line of the body instead. */}
+        {reason ? <p className={cn("-mt-1", FIELD_LABEL)}>{reason}</p> : null}
 
         {pickOnly ? (
-          <p className="text-sm text-muted-foreground">from images you&rsquo;ve generated</p>
+          <p className="font-mono text-[10px] text-muted-foreground">
+            from images you&rsquo;ve generated
+          </p>
         ) : (
-          <div role="tablist" className="flex gap-1 rounded-lg bg-muted/50 p-1">
+          <div role="tablist" className="-mx-5 flex gap-4.5 border-b px-5">
             {(["generate", "pick"] as const).map((t) => (
               <button
                 key={t}
@@ -151,8 +194,10 @@ export function AvatarGenerationModal({
                 aria-selected={activeTab === t}
                 onClick={() => setTab(t)}
                 className={cn(
-                  "min-h-9 flex-1 rounded-md px-3 text-sm font-medium transition-colors",
-                  activeTab === t ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  "-mb-px border-b-2 px-1 py-2 text-[12.5px] font-semibold transition-colors pointer-coarse:min-h-11",
+                  activeTab === t
+                    ? "border-primary text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
               >
                 {t === "generate" ? "Generate" : "Pick from existing"}
@@ -179,7 +224,7 @@ export function AvatarGenerationModal({
             onUse={(image) => apply(image)}
           />
         ) : (
-          <div className="space-y-4">
+          <div className="flex flex-col gap-3">
             {listError ? (
               <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
                 <span className="flex-1">Couldn&rsquo;t load your images.</span>
@@ -188,30 +233,41 @@ export function AvatarGenerationModal({
                 </Button>
               </div>
             ) : existing.length === 0 ? (
-              <p className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
-                {pickOnly
-                  ? "You haven't generated any images yet. Open a character's image studio to make one."
-                  : "No images yet — generate one."}
-              </p>
+              // "empty state points at the studio" (§04) — one teaching card with
+              // one action, not a dead sentence.
+              <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed bg-card/40 px-4 py-6 text-center">
+                <span
+                  aria-hidden
+                  className="flex size-11 items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-border text-lg text-remix"
+                >
+                  ✦
+                </span>
+                <p className="max-w-[280px] font-mono text-[11px] leading-relaxed text-muted-foreground">
+                  {pickOnly
+                    ? "You haven't generated any images yet. A character's image studio is where they're made."
+                    : "No images of this subject yet — generate the first one."}
+                </p>
+                {pickOnly ? (
+                  <Link href="/library">
+                    <Button type="button" className="min-h-11">
+                      Go to my characters
+                    </Button>
+                  </Link>
+                ) : null}
+              </div>
             ) : (
               <ImagePickerGrid
                 images={existing}
                 selectedId={selected?.id ?? null}
                 onSelect={setSelected}
+                shape={tileShape}
               />
             )}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                disabled={!selected || busy}
-                onClick={() => selected && void apply(selected)}
-              >
-                {busy ? "Applying…" : pickOnly ? "Use" : "Use as avatar"}
-              </Button>
-            </div>
+            <p className="font-mono text-[10px] text-muted-foreground">
+              {pickScope === "all" || !subject
+                ? "every image you've generated, any subject"
+                : "existing generated images of this character only"}
+            </p>
           </div>
         )}
       </div>

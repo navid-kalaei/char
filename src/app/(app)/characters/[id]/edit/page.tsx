@@ -9,6 +9,8 @@ import {
 import { characterLoreView } from "@/lib/lorebooks/lorebooks";
 import { Button } from "@/components/ui/button";
 import { CharacterImageLibrary } from "@/components/images/image-library";
+import { cheapestImageMicro } from "@/components/images/price";
+import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { publicCharacterForLineage } from "@/lib/community/published-images";
 import { characterUrl } from "@/lib/community/urls";
 import { EditCharacterForm } from "../../character-form";
@@ -34,13 +36,17 @@ export default async function EditCharacterPage(props: {
   // getCharacter sets `id` to the lineageId — the key the lorebook junction and
   // the inference path both use. Derive the lore view + current version number on
   // the server (not a client effect).
-  const [loreView, history, publicId] = await Promise.all([
+  const [loreView, history, publicId, imageModels] = await Promise.all([
     characterLoreView(userId, character.id),
     listCharacterHistory(userId, lineageId),
     // Slice 5c: the strip's Publish action needs to know whether this character
     // has a public page to publish an image ONTO.
     publicCharacterForLineage(userId, lineageId),
+    // §03's empty state names the price floor; it comes off the live roster so a
+    // roster edit can't leave stale money in the copy.
+    getPublicImageCatalog(),
   ]);
+  const priceFloorMicro = cheapestImageMicro(imageModels);
   const cardInput = characterToCardInput(character);
   const currentVersion = history.find((v) => v.isCurrent)?.version ?? null;
 
@@ -98,6 +104,7 @@ export default async function EditCharacterPage(props: {
               lineageId={lineageId}
               characterName={character.name}
               studioHref={`/characters/${encodeURIComponent(lineageId)}/images`}
+              {...(priceFloorMicro != null ? { priceFloorMicro } : {})}
               publish={{
                 characterPublic: publicId !== null,
                 ...(publicId ? { characterUrl: characterUrl(publicId, character.name) } : {}),

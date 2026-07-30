@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CharacterCreator } from "./character-creator";
-import { WalletChip } from "./wallet-chip";
+import { WalletChip } from "@/components/wallet-chip";
 
 export const dynamic = "force-dynamic";
 
