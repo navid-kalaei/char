@@ -122,7 +122,7 @@ export default async function ModerationItemPage({
                     {authorLabel ? ` · by ${authorLabel}` : " · author account gone"}
                   </p>
                   {item.autoFlagged ? (
-                    <p className="mt-2.5 flex items-start gap-2 rounded-[10px] border border-warning/30 bg-warning/6 px-3 py-2 text-[12.5px] leading-snug text-foreground/85">
+                    <p className="mt-2.5 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/6 px-3 py-2 text-[12.5px] leading-snug text-foreground/85">
                       <span aria-hidden className="text-warning">
                         ⚑
                       </span>
@@ -162,7 +162,7 @@ export default async function ModerationItemPage({
               </div>
               <ul className="flex flex-col gap-2.5">
                 {reports.map((r) => (
-                  <li key={r.id} className="rounded-[10px] border bg-card px-3 py-2.5">
+                  <li key={r.id} className="rounded-md border bg-card px-3 py-2.5">
                     <div className="flex flex-wrap items-center gap-2">
                       {r.autoFlag ? <Chip dashed>Parent removed</Chip> : <ReasonChip reason={r.reason} />}
                       <span className="ml-auto font-mono text-[10.5px] text-muted-foreground">
@@ -341,7 +341,7 @@ function HistoryCard({
   return (
     <div
       className={cn(
-        "mt-3 overflow-hidden rounded-[10px] border bg-card",
+        "mt-3 overflow-hidden rounded-md border bg-card",
         tinted && "border-destructive/30",
       )}
     >

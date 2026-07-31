@@ -92,7 +92,7 @@ const ROW =
   "flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-11";
 /** The 28px rounded-square glyph tile that leads every row. */
 const TILE =
-  "flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-border bg-secondary text-[12px] font-bold text-foreground";
+  "flex h-7 w-7 shrink-0 items-center justify-center rounded-7 border border-border bg-secondary text-[12px] font-bold text-foreground";
 /** The trailing hint glyph (⧉ = copies, ↗ = leaves the site). */
 const HINT = "ml-auto shrink-0 text-[11px] text-muted-foreground/60";
 
@@ -342,7 +342,7 @@ export function ShareSheet({
       className={
         variant === "icon"
           ? "flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
-          : "flex items-center gap-1.5 rounded-[9px] border border-border bg-card px-3.5 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          : "flex items-center gap-1.5 rounded-9 border border-border bg-card px-3.5 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
       }
     >
       <Share2
@@ -382,7 +382,7 @@ export function ShareSheet({
             <button
               type="button"
               onClick={close}
-              className="w-full rounded-[9px] border border-border py-2.5 text-center text-[13px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground pointer-coarse:min-h-11"
+              className="w-full rounded-9 border border-border py-2.5 text-center text-[13px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground pointer-coarse:min-h-11"
             >
               Cancel
             </button>

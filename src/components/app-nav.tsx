@@ -634,7 +634,7 @@ export function AppNav({
               "flex items-center transition-colors",
               collapsed
                 ? "rounded-full"
-                : "w-full gap-2.5 rounded-[9px] border border-sidebar-border bg-card px-2.5 py-[9px] text-left hover:bg-secondary"
+                : "w-full gap-2.5 rounded-9 border border-sidebar-border bg-card px-2.5 py-[9px] text-left hover:bg-secondary"
             )}
           >
             {/* 28px on the rail (design 2a), 26px inside the account card. */}
@@ -795,7 +795,7 @@ export function AppNav({
             style={{ paddingBottom: "calc(26px + env(safe-area-inset-bottom))" }}
             // 20px top radius + grab handle: the same bottom-sheet shape
             // ui/modal.tsx took in step 1.5, so every sheet reads as one thing.
-            className="absolute inset-x-0 bottom-0 rounded-t-[20px] border border-b-0 border-sidebar-border bg-card px-3.5 pt-2.5"
+            className="absolute inset-x-0 bottom-0 rounded-t-20 border border-b-0 border-sidebar-border bg-card px-3.5 pt-2.5"
           >
             <div className="mx-auto mb-3.5 h-1 w-9 rounded-full bg-accent" aria-hidden />
             {/* Mobile has no sidebar and the bottom bar's three destination tabs

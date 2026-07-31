@@ -45,7 +45,7 @@ export function ImageModelPicker({
               aria-checked={selected}
               onClick={() => onChange(m.id)}
               className={cn(
-                "flex min-h-11 flex-col gap-1 rounded-[10px] border px-3 py-2.5 text-left transition-colors",
+                "flex min-h-11 flex-col gap-1 rounded-md border px-3 py-2.5 text-left transition-colors",
                 "disabled:cursor-not-allowed disabled:opacity-60",
                 selected
                   ? "border-primary/55 bg-primary/[0.08]"
@@ -107,7 +107,7 @@ export function CollapsedImageModel({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-[10px] border bg-background px-3 py-2.5 text-sm">
+    <div className="flex min-w-0 items-center gap-2 rounded-md border bg-background px-3 py-2.5 text-sm">
       <span className={cn("shrink-0", FIELD_LABEL)}>Model</span>
       <span className="min-w-0 flex-1 truncate">
         <span className="text-xs font-semibold">{model.name}</span>

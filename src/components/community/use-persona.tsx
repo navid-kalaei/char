@@ -28,11 +28,11 @@ import { cn } from "@/lib/utils";
 
 /** §03's one primary button: 14px, roomy, with the blue glow the frames draw. */
 const CTA_CLASS =
-  "inline-flex min-h-11 w-full items-center justify-center rounded-[10px] bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition-colors hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none sm:w-auto";
+  "inline-flex min-h-11 w-full items-center justify-center rounded-md bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition-colors hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none sm:w-auto";
 
 /** State B's green confirmation box — the whole thing is the link to the copy. */
 const IN_ROSTER_CLASS =
-  "flex min-h-11 w-full items-center gap-2.5 rounded-[10px] border border-success/40 bg-success/[0.07] px-3 py-2.5 transition-colors hover:bg-success/12 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-auto";
+  "flex min-h-11 w-full items-center gap-2.5 rounded-md border border-success/40 bg-success/[0.07] px-3 py-2.5 transition-colors hover:bg-success/12 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-auto";
 
 export function UsePersonaButton({
   publicId,
@@ -116,7 +116,7 @@ export function UsePersonaButton({
   const notice = justCopied ? (
     <p
       role="status"
-      className="flex items-center gap-2 rounded-[10px] border border-border bg-secondary px-3 py-2 text-xs shadow-lg"
+      className="flex items-center gap-2 rounded-md border border-border bg-secondary px-3 py-2 text-xs shadow-lg"
     >
       <span aria-hidden className="text-success">
         ✓
@@ -173,7 +173,7 @@ export function OwnPersonaCta({ editHref, signedIn }: { editHref: string; signed
   const slot = (
     <Link
       href={editHref}
-      className="flex min-h-11 w-full items-center gap-2.5 rounded-[10px] border border-border bg-secondary/50 px-3 py-2.5 transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-auto"
+      className="flex min-h-11 w-full items-center gap-2.5 rounded-md border border-border bg-secondary/50 px-3 py-2.5 transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-auto"
     >
       <span className="text-[13px] font-semibold">Edit persona</span>
       <span className="ml-auto pl-2 rounded-md border border-primary/35 bg-primary/12 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.04em] text-primary">

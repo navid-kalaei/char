@@ -92,7 +92,7 @@ export function InsufficientBalance({
   return (
     <div
       role="status"
-      className="flex items-start gap-2.5 rounded-[10px] border border-warning/35 bg-warning/[0.07] px-3 py-3 text-sm"
+      className="flex items-start gap-2.5 rounded-md border border-warning/35 bg-warning/[0.07] px-3 py-3 text-sm"
     >
       <CardGlyph tone="warning">$</CardGlyph>
       <span className="min-w-0 flex-1 leading-relaxed">
@@ -125,7 +125,7 @@ export function GenerationFailed({
   return (
     <div role="alert" className="flex flex-col gap-2">
       <StateLabel className="text-destructive">Generation failed</StateLabel>
-      <div className="flex items-start gap-2.5 rounded-[10px] border border-destructive/35 bg-destructive/[0.06] px-3 py-3 text-sm">
+      <div className="flex items-start gap-2.5 rounded-md border border-destructive/35 bg-destructive/[0.06] px-3 py-3 text-sm">
         <CardGlyph tone="destructive">!</CardGlyph>
         <span className="min-w-0 flex-1 leading-relaxed">
           {message} <NotCharged />
@@ -170,7 +170,7 @@ export function SafetyRefused({
   return (
     <div role="status" className="flex flex-col gap-2">
       <StateLabel className="text-warning">Refused by safety check</StateLabel>
-      <div className="flex items-start gap-2.5 rounded-[10px] border border-warning/35 bg-warning/[0.07] px-3 py-3 text-sm">
+      <div className="flex items-start gap-2.5 rounded-md border border-warning/35 bg-warning/[0.07] px-3 py-3 text-sm">
         <CardGlyph tone="warning">◒</CardGlyph>
         <span className="min-w-0 flex-1 leading-relaxed">
           This image couldn&rsquo;t be created. <NotCharged /> Adjust the prompt and try again.
@@ -178,7 +178,7 @@ export function SafetyRefused({
         </span>
       </div>
       {prompt ? (
-        <div className="flex flex-col gap-1.5 rounded-[10px] border bg-card/60 px-3 py-2.5">
+        <div className="flex flex-col gap-1.5 rounded-md border bg-card/60 px-3 py-2.5">
           <StateLabel>Prompt · kept</StateLabel>
           <p className="line-clamp-3 text-[11.5px] leading-relaxed text-foreground/85">{prompt}</p>
         </div>
@@ -229,7 +229,7 @@ export function GenerationProgress({
         </span>
       </div>
       {prompt ? (
-        <div className="flex flex-col gap-1.5 rounded-[10px] border bg-card/60 px-3 py-2.5">
+        <div className="flex flex-col gap-1.5 rounded-md border bg-card/60 px-3 py-2.5">
           <StateLabel>Prompt</StateLabel>
           <p className="line-clamp-3 text-[11px] leading-relaxed text-muted-foreground">{prompt}</p>
         </div>

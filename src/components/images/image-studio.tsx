@@ -363,7 +363,7 @@ export function ImageStudio({
           <div
             role="status"
             aria-live="polite"
-            className="flex min-h-[120px] items-center gap-2.5 rounded-[10px] border bg-card/60 px-3 py-3"
+            className="flex min-h-[120px] items-center gap-2.5 rounded-md border bg-card/60 px-3 py-3"
           >
             <span
               aria-hidden

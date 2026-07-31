@@ -183,7 +183,7 @@ export function ProfileTabs({
                 <li key={c.publicId}>
                   <Link
                     href={c.url}
-                    className="flex h-full flex-col overflow-hidden rounded-[11px] border border-border bg-card transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex h-full flex-col overflow-hidden rounded-11 border border-border bg-card transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {/* Content-addressed card bytes — immutable, no cache-buster.
                         eslint-disable-next-line @next/next/no-img-element */}

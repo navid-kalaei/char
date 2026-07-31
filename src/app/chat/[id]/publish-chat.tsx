@@ -281,7 +281,7 @@ function Flows({
         <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
           What becomes visible
         </p>
-        <div className="space-y-2.5 rounded-[10px] border bg-background p-3">
+        <div className="space-y-2.5 rounded-md border bg-background p-3">
           {info.previewMessages.length > 0 ? (
             <div className="space-y-1.5">
               {info.previewMessages.map((m, i) =>
@@ -292,7 +292,7 @@ function Flows({
                       name={personaName}
                       className="size-[22px]"
                     />
-                    <span className="max-w-[70%] rounded-[10px] rounded-br-[3px] bg-chat-user-bg px-2.5 py-1.5 text-[11px] leading-snug text-chat-user-fg">
+                    <span className="max-w-[70%] rounded-md rounded-br-3 bg-chat-user-bg px-2.5 py-1.5 text-[11px] leading-snug text-chat-user-fg">
                       {m.content}
                     </span>
                   </div>
@@ -319,7 +319,7 @@ function Flows({
           {anonymous ? (
             <div className="flex items-center gap-2">
               <span className="text-[10.5px] text-muted-foreground">shown as</span>
-              <span className="inline-flex items-center gap-2 rounded-[9px] border border-border bg-secondary/40 py-1 pl-1.5 pr-2.5">
+              <span className="inline-flex items-center gap-2 rounded-9 border border-border bg-secondary/40 py-1 pl-1.5 pr-2.5">
                 <span
                   aria-hidden
                   className="flex size-6 items-center justify-center rounded-full border border-dashed border-border bg-secondary text-[13px] text-muted-foreground"
@@ -347,10 +347,10 @@ function Flows({
         </div>
         {anonymous ? (
           <>
-            <p className="flex items-start gap-2.5 rounded-[9px] border border-border bg-secondary/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="flex items-start gap-2.5 rounded-9 border border-border bg-secondary/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
               <span
                 aria-hidden
-                className="flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border border-border text-[11px]"
+                className="flex size-[18px] shrink-0 items-center justify-center rounded-5 border border-border text-[11px]"
               >
                 i
               </span>
@@ -563,7 +563,7 @@ function Flows({
             disabled={manageBusy}
           />
         </div>
-        <p className="flex items-start gap-2.5 rounded-[9px] border border-border bg-secondary/40 px-3 py-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
+        <p className="flex items-start gap-2.5 rounded-9 border border-border bg-secondary/40 px-3 py-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
           <span aria-hidden className="shrink-0">🔒</span>
           <span>
             The <strong className="font-medium text-foreground">transcript is frozen</strong> — it
@@ -587,10 +587,10 @@ function Flows({
       tone="destructive"
       previewLabel="What remains"
       preview={
-        <div className="flex flex-col items-center gap-2.5 rounded-[10px] border bg-background p-3.5 text-center">
+        <div className="flex flex-col items-center gap-2.5 rounded-md border bg-background p-3.5 text-center">
           <span
             aria-hidden
-            className="flex size-10 items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-border bg-secondary/40 text-lg text-muted-foreground/60"
+            className="flex size-10 items-center justify-center rounded-md border-[1.5px] border-dashed border-border bg-secondary/40 text-lg text-muted-foreground/60"
           >
             ⌀
           </span>
@@ -651,15 +651,15 @@ function GateRow({
     <div
       className={
         ok
-          ? "flex items-center gap-3 rounded-[10px] border border-success/40 bg-success/8 px-3 py-2.5"
-          : "flex items-center gap-3 rounded-[10px] border border-warning/35 bg-warning/8 px-3 py-2.5"
+          ? "flex items-center gap-3 rounded-md border border-success/40 bg-success/8 px-3 py-2.5"
+          : "flex items-center gap-3 rounded-md border border-warning/35 bg-warning/8 px-3 py-2.5"
       }
     >
       <span
         aria-hidden
         className={
           ok
-            ? "flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-success/20 text-[13px] text-success"
+            ? "flex size-6 shrink-0 items-center justify-center rounded-7 bg-success/20 text-[13px] text-success"
             : "flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px] border-warning/60 text-sm text-warning"
         }
       >

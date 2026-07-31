@@ -754,8 +754,8 @@ export default async function CharacterPage(props: PageProps) {
                           img.hidden
                             ? // §04's tombstone language for the creator's hidden
                               // slots: dashed frame, desaturated ghost of the art.
-                              "group block overflow-hidden rounded-[10px] border-[1.5px] border-dashed border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                            : "group block overflow-hidden rounded-[10px] border border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                              "group block overflow-hidden rounded-md border-[1.5px] border-dashed border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                            : "group block overflow-hidden rounded-md border border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                         }
                       >
                         {/* Content-addressed bytes — immutable, no cache-buster. */}
@@ -815,7 +815,7 @@ export default async function CharacterPage(props: PageProps) {
                   <li>
                     <Link
                       href={studioPath}
-                      className="flex aspect-3/4 flex-col items-center justify-center gap-1.5 rounded-[10px] border-[1.5px] border-dashed border-border bg-card/50 text-center transition-colors hover:bg-secondary/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex aspect-3/4 flex-col items-center justify-center gap-1.5 rounded-md border-[1.5px] border-dashed border-border bg-card/50 text-center transition-colors hover:bg-secondary/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span aria-hidden className="text-xl text-remix">
                         ✦
@@ -1101,7 +1101,7 @@ export default async function CharacterPage(props: PageProps) {
             </div>
 
             {remixOf ? (
-              <ol className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] border border-border bg-card/60 px-3 py-2.5 text-xs">
+              <ol className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md border border-border bg-card/60 px-3 py-2.5 text-xs">
                 {/* Origin and parent ALWAYS show; a deep chain collapses in the
                     middle (H4). `ancestors` is nearest-parent-first, so the
                     origin is its last entry. */}
@@ -1444,7 +1444,7 @@ async function ImageLightbox({
               alt={`Published image of ${character.name}`}
               width={768}
               height={768}
-              className="max-h-[70vh] w-auto max-w-full rounded-[10px] object-contain shadow-2xl shadow-black/60"
+              className="max-h-[70vh] w-auto max-w-full rounded-md object-contain shadow-2xl shadow-black/60"
             />
             <div className="absolute left-3 top-3 flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
               {index >= 0 ? (

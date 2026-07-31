@@ -54,7 +54,7 @@ export function Tombstone({
         className,
       )}
     >
-      <Glyph className="size-12 rounded-[14px] text-2xl sm:size-15" />
+      <Glyph className="size-12 rounded-14 text-2xl sm:size-15" />
       <div className="flex flex-col items-center gap-1.5">
         <p className="text-base font-semibold text-muted-foreground">{title}</p>
         {detail ? (

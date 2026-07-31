@@ -310,7 +310,7 @@ export function ModerationActions({
               The content <b className="text-foreground">stays live</b>. No changes to the {noun}{" "}
               or its author.
             </p>
-            <div className="mt-3 flex flex-col gap-1.5 rounded-[10px] border bg-background px-3 py-2.5">
+            <div className="mt-3 flex flex-col gap-1.5 rounded-md border bg-background px-3 py-2.5">
               <KeyLine label="effect">
                 Resolves all <b className="text-foreground">{n(openReports, "open report")}</b> as
                 “reviewed — no action”
@@ -381,7 +381,7 @@ export function ModerationActions({
               <label
                 key={d}
                 className={cn(
-                  "block cursor-pointer rounded-[11px] border p-3 text-sm transition-colors",
+                  "block cursor-pointer rounded-11 border p-3 text-sm transition-colors",
                   depth === d ? "border-primary/55 bg-primary/8" : "border-border",
                 )}
               >
@@ -480,7 +480,7 @@ function Lines({ lines }: { lines: Line[] }) {
 /** §4b/4c's boxed radius: a header, then the counted lines. */
 function BlastRadius({ lines }: { lines: Line[] }) {
   return (
-    <span className="block overflow-hidden rounded-[10px] border">
+    <span className="block overflow-hidden rounded-md border">
       <span className="block border-b bg-sidebar px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
         Blast radius
       </span>
@@ -509,7 +509,7 @@ function CharacterCascade({ counts }: { counts: CascadeCounts }) {
         Removing a character removes its published images and the stories that feature it,
         together. Review the full list:
       </p>
-      <span className="mt-3 block overflow-hidden rounded-[10px] border border-destructive/35">
+      <span className="mt-3 block overflow-hidden rounded-md border border-destructive/35">
         <span className="flex items-center gap-2 border-b border-destructive/25 bg-destructive/15 px-3 py-2">
           <span aria-hidden className="text-xs text-destructive">
             ✕
@@ -535,7 +535,7 @@ function CharacterCascade({ counts }: { counts: CascadeCounts }) {
           ))}
         </span>
       </span>
-      <span className="mt-2.5 block overflow-hidden rounded-[10px] border border-warning/30">
+      <span className="mt-2.5 block overflow-hidden rounded-md border border-warning/30">
         <span className="flex items-center gap-2 border-b border-warning/20 bg-warning/8 px-3 py-2">
           <span aria-hidden className="text-xs text-warning">
             ⚑
@@ -581,7 +581,7 @@ function BanBlastRadius({ counts }: { counts: CascadeCounts }) {
         .map(([count, one, many]) => n(count, one, many))
     : [];
   return (
-    <span className="block overflow-hidden rounded-[10px] border border-destructive/35">
+    <span className="block overflow-hidden rounded-md border border-destructive/35">
       <span className="block border-b border-destructive/25 bg-destructive/15 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.09em] text-destructive">
         Blast radius
       </span>

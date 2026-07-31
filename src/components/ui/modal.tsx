@@ -81,7 +81,7 @@ export function Modal({
           "flex w-full flex-col border bg-card shadow-2xl animate-in duration-150",
           // Mobile: a bottom sheet, content-height up to 92dvh, whose body scrolls.
           // From sm: a centered, height-capped card.
-          "max-h-[92dvh] rounded-t-[20px] border-b-0 max-sm:slide-in-from-bottom",
+          "max-h-[92dvh] rounded-t-20 border-b-0 max-sm:slide-in-from-bottom",
           "sm:max-h-[82vh] sm:rounded-xl sm:border-b sm:zoom-in-95",
           className ?? "sm:max-w-xl",
         )}

@@ -287,7 +287,7 @@ export default async function ProfilePage(props: PageProps) {
               <div
                 className={
                   isOwn
-                    ? "flex max-w-[640px] flex-col items-center gap-2.5 rounded-[10px] border border-dashed border-border bg-card/40 px-3.5 py-3 sm:flex-row sm:items-center sm:gap-3"
+                    ? "flex max-w-[640px] flex-col items-center gap-2.5 rounded-md border border-dashed border-border bg-card/40 px-3.5 py-3 sm:flex-row sm:items-center sm:gap-3"
                     : "flex max-w-[640px] flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:items-center"
                 }
               >

@@ -95,7 +95,7 @@ export function ReasonChip({ reason, plus }: { reason: ReportReason; plus?: numb
 /** The doc's poster thumb (38×48) — real art where we have it, a neutral kind
  *  tile where the target has no image (a story and a persona never do). */
 export function ItemThumb({ item, size = "sm" }: { item: QueueItem; size?: "sm" | "lg" }) {
-  const box = size === "lg" ? "h-[104px] w-[84px] rounded-[10px]" : "h-12 w-[38px] rounded-md";
+  const box = size === "lg" ? "h-[104px] w-[84px] rounded-md" : "h-12 w-[38px] rounded-md";
   return item.display.imageUrl ? (
     /* eslint-disable-next-line @next/next/no-img-element --
        admin-only thumb over arbitrary hashes/avatar routes; the optimizer buys

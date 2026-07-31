@@ -137,7 +137,7 @@ function ForkModal({
     <span className="flex items-center gap-2.5">
       <span
         aria-hidden
-        className="flex size-6 shrink-0 items-center justify-center rounded-[7px] border border-primary/40 bg-primary/15 text-primary"
+        className="flex size-6 shrink-0 items-center justify-center rounded-7 border border-primary/40 bg-primary/15 text-primary"
       >
         <GitBranch className="h-3.5 w-3.5" />
       </span>
@@ -244,9 +244,9 @@ function ForkModal({
 
         {/* What you're taking with you (§03): the character card the story was
             written with, and the persona YOU will speak as. */}
-        <div className="rounded-[10px] border bg-background p-3">
+        <div className="rounded-md border bg-background p-3">
           <div className="flex items-center gap-2.5">
-            <span className="relative flex h-9 w-7 shrink-0 items-center justify-center overflow-hidden rounded-[7px] border border-border bg-secondary text-[10px] font-semibold text-muted-foreground">
+            <span className="relative flex h-9 w-7 shrink-0 items-center justify-center overflow-hidden rounded-7 border border-border bg-secondary text-[10px] font-semibold text-muted-foreground">
               {characterName.slice(0, 2).toUpperCase()}
               {characterAvatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -288,7 +288,7 @@ function ForkModal({
         ) : (
           // §03's one addition for the mid-chat entry: the exact message you
           // branch at, and what gets left behind.
-          <div className="space-y-2 rounded-[10px] border border-primary/40 bg-primary/6 p-3">
+          <div className="space-y-2 rounded-md border border-primary/40 bg-primary/6 p-3">
             <p className="text-[9.5px] font-semibold uppercase tracking-[0.06em] text-primary">
               {`branch point · message ${seq}`}
             </p>

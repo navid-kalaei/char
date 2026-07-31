@@ -457,7 +457,7 @@ function SceneCard({
 
   if (editing) {
     return (
-      <div className="rounded-[10px] border border-primary/30 bg-primary/5 p-2.5">
+      <div className="rounded-md border border-primary/30 bg-primary/5 p-2.5">
         <Input
           value={location}
           onChange={(e) => setLocation(e.target.value)}
@@ -490,7 +490,7 @@ function SceneCard({
 
   if (!scene) {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-[10px] border border-dashed border-primary/30 p-2.5">
+      <div className="flex items-center justify-between gap-2 rounded-md border border-dashed border-primary/30 p-2.5">
         <p className="text-xs text-muted-foreground">
           {"No scene tracked yet — it fills in as you chat, or set it yourself. You can also type “(scene: …)” in the chat."}
         </p>
@@ -502,7 +502,7 @@ function SceneCard({
   }
 
   return (
-    <div className="rounded-[10px] border border-primary/30 bg-primary/5 px-3 py-2.5">
+    <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2.5">
       <div className="flex items-baseline gap-2">
         <h3 className="text-[10px] font-semibold uppercase tracking-[0.09em] text-primary">
           {"Scene"}
@@ -782,7 +782,7 @@ function MemoryItem({
                       onClick={() => setMenuOpen(false)}
                       aria-hidden
                     />
-                    <span className="absolute right-0 top-full z-50 mt-1 flex w-44 flex-col rounded-[10px] border bg-card p-1 text-[12.5px] shadow-lg">
+                    <span className="absolute right-0 top-full z-50 mt-1 flex w-44 flex-col rounded-md border bg-card p-1 text-[12.5px] shadow-lg">
                       {canPromote && !entity.promotedTo && onPromote ? (
                         <button
                           type="button"
@@ -848,7 +848,7 @@ function RowActionSheet({
   const mounted = useIsClient();
   if (!mounted || !entity) return null;
   const row =
-    "flex min-h-11 w-full items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-sm";
+    "flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm";
   const run = (fn: (e: MemoryEntityDTO) => void) => () => {
     onClose();
     fn(entity);
@@ -856,7 +856,7 @@ function RowActionSheet({
   return createPortal(
     <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={`${entity.name} — actions`}>
       <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden />
-      <div className="absolute inset-x-0 bottom-0 rounded-t-[20px] border-t bg-card p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl">
+      <div className="absolute inset-x-0 bottom-0 rounded-t-20 border-t bg-card p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl">
         <div className="mx-auto mb-1 mt-1 h-1 w-9 rounded-full bg-muted" aria-hidden />
         <button type="button" className={row} onClick={run((e) => onPin(e))}>
           <Pin className={cn("h-4 w-4", entity.pinned ? "text-muted-foreground" : "text-warning")} />

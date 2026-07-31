@@ -238,7 +238,7 @@ export function AvatarGenerationModal({
               <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed bg-card/40 px-4 py-6 text-center">
                 <span
                   aria-hidden
-                  className="flex size-11 items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-border text-lg text-remix"
+                  className="flex size-11 items-center justify-center rounded-md border-[1.5px] border-dashed border-border text-lg text-remix"
                 >
                   ✦
                 </span>

@@ -265,7 +265,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
             status glyph — the border itself carries the state colour. */}
         <div
           className={cn(
-            "flex items-center rounded-[9px] border bg-background transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background",
+            "flex items-center rounded-9 border bg-background transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background",
             FIELD_TONE[status.kind]
           )}
         >
@@ -346,7 +346,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
           onChange={(e) => setDisplayName(e.target.value)}
           maxLength={DISPLAY_NAME_MAX}
           autoComplete="off"
-          className="h-11 rounded-[9px]"
+          className="h-11 rounded-9"
         />
         <p className="text-xs text-muted-foreground">
           Spaces &amp; emoji allowed · change it any time in settings
@@ -357,7 +357,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
           the tap (wireframe: "warning sits last so it's read before the tap").
           Amber, and wearing the same "!" mark as every other permanence surface
           (README §Color semantics: amber = irreversibility). */}
-      <div className="flex items-start gap-2.5 rounded-[10px] border border-warning/35 bg-warning/[0.07] px-3 py-3 text-xs leading-relaxed text-foreground/85">
+      <div className="flex items-start gap-2.5 rounded-md border border-warning/35 bg-warning/[0.07] px-3 py-3 text-xs leading-relaxed text-foreground/85">
         <span
           aria-hidden
           className="flex size-5.5 shrink-0 items-center justify-center rounded-md border border-warning/40 bg-warning/15 text-xs font-semibold text-warning"
@@ -371,7 +371,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
         </span>
       </div>
 
-      <Button type="submit" className="h-11 w-full rounded-[9px] text-[13px]" disabled={!canSubmit}>
+      <Button type="submit" className="h-11 w-full rounded-9 text-[13px]" disabled={!canSubmit}>
         {busy ? <ButtonSpinner label="Claiming…" /> : "Confirm handle"}
       </Button>
     </form>

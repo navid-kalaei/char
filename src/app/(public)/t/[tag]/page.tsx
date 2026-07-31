@@ -286,7 +286,7 @@ function CharacterCell({ character, chats }: { character: Character; chats: numb
   return (
     <Link
       href={characterUrl(character.id, character.name)}
-      className="mb-3 block break-inside-avoid overflow-hidden rounded-[10px] border border-border bg-card transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="mb-3 block break-inside-avoid overflow-hidden rounded-md border border-border bg-card transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img

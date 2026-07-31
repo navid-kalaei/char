@@ -73,7 +73,7 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
       {/* The card is EXACTLY what goes public: avatar, name, description, on the
           page plane rather than the modal's, so it reads as a cut-out of the
           public page (§01). */}
-      <div className="flex items-start gap-3 rounded-[10px] border border-border bg-background p-3">
+      <div className="flex items-start gap-3 rounded-md border border-border bg-background p-3">
         <Avatar className="size-[46px] shrink-0">
           {persona.avatarPath ? <AvatarImage src={persona.avatarPath} alt="" /> : null}
           <AvatarFallback className="text-sm font-semibold">

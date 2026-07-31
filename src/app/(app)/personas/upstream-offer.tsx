@@ -217,7 +217,7 @@ export function UpstreamOffer({
                     className={cn(
                       // ≥44px rows: §04's mobile sheet is "three tappable 44px
                       // rows", and the same height is right under a thumb here.
-                      "flex min-h-11 cursor-pointer items-start gap-2.5 rounded-[10px] border px-3 py-2.5 transition-colors",
+                      "flex min-h-11 cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 transition-colors",
                       choice === c.mode
                         ? "border-primary/55 bg-primary/8"
                         : "border-border hover:bg-secondary/50",
@@ -253,7 +253,7 @@ export function UpstreamOffer({
               {/* §04's "what changes": the creator's edit, before → after, so
                   the one-tap update isn't a blind one. A version can also change
                   only the avatar, in which case there is nothing to list. */}
-              <div className="overflow-hidden rounded-[10px] border border-border">
+              <div className="overflow-hidden rounded-md border border-border">
                 <p className="border-b border-border bg-background px-3 py-2 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/70">
                   what changes
                 </p>

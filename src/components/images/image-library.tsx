@@ -57,8 +57,8 @@ function ImageTile({
         // with no width collapses the tile to the intrinsic image size instead of
         // filling its track. The parent (strip cell or grid column) sets the width.
         "relative w-full shrink-0 overflow-hidden border bg-muted/30 transition-shadow",
-        shape === "portrait" ? "aspect-[3/4] rounded-[9px]" : "aspect-square",
-        shape === "square" && "rounded-[9px]",
+        shape === "portrait" ? "aspect-[3/4] rounded-9" : "aspect-square",
+        shape === "square" && "rounded-9",
         shape === "round" && "rounded-full",
         selected
           ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
@@ -97,7 +97,7 @@ export function ImageLibraryEmpty({
     <div className="flex flex-col items-center gap-2.5 rounded-xl border bg-card/40 px-4 py-6 text-center">
       <span
         aria-hidden
-        className="flex size-11 items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-border text-lg text-remix"
+        className="flex size-11 items-center justify-center rounded-md border-[1.5px] border-dashed border-border text-lg text-remix"
       >
         ✦
       </span>
@@ -284,7 +284,7 @@ export function ImageViewer({
         />
         {/* §03's "Made with" card: the source prompt, then the provenance line —
             model · what it cost (green) · when. */}
-        <div className="flex flex-col gap-1.5 rounded-[10px] border bg-card/60 px-3 py-2.5">
+        <div className="flex flex-col gap-1.5 rounded-md border bg-card/60 px-3 py-2.5">
           <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
             Made with
           </span>

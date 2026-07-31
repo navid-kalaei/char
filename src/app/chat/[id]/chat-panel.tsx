@@ -895,7 +895,7 @@ export function ChatPanel({
               // Auto-grow handles height (see effect above); start at one row,
               // cap at ~6 then scroll. min-h matches the send button height.
               // Mobile: pill-shaped per the art-led layout.
-              className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto max-lg:rounded-[22px] max-lg:px-4"
+              className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto max-lg:rounded-22 max-lg:px-4"
               autoFocus={!coarse}
             />
             {/* Mobile: 44px circular primary send (Enter inserts a newline on

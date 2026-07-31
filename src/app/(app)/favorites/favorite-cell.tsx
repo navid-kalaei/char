@@ -37,7 +37,7 @@ export function FavoriteCell({
     <div className={`relative transition-opacity ${saved ? "" : "opacity-45"}`}>
       <Link
         href={href}
-        className="flex h-full flex-col overflow-hidden rounded-[10px] border border-border bg-card transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-full flex-col overflow-hidden rounded-md border border-border bg-card transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         {imageUrl ? (
           // Content-addressed bytes — no cache-buster needed.

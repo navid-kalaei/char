@@ -119,7 +119,7 @@ function HoverActionBar({
 }) {
   const label = "flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
   return (
-    <div className="flex items-center gap-0.5 rounded-[9px] border bg-card p-0.5 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:hidden">
+    <div className="flex items-center gap-0.5 rounded-9 border bg-card p-0.5 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:hidden">
       {actions.onRegenerate ? (
         <button type="button" className={label} onClick={actions.onRegenerate} disabled={disabled}>
           <RefreshCw className="h-3 w-3" /> regenerate
@@ -182,7 +182,7 @@ function ActionSheet({
   const mounted = useIsClient();
   if (!mounted || !open) return null;
   const row =
-    "flex min-h-11 w-full items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-sm";
+    "flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm";
   const run = (fn: () => void) => () => {
     onClose();
     fn();
@@ -338,7 +338,7 @@ export function MessageRow({
         ) : (
           <div
             className={cn(
-              "max-w-[72%] rounded-2xl rounded-br-[4px] bg-chat-user-bg px-3.5 py-2 text-chat-user-fg lg:max-w-[78%]",
+              "max-w-[72%] rounded-2xl rounded-br-4 bg-chat-user-bg px-3.5 py-2 text-chat-user-fg lg:max-w-[78%]",
               message.hidden && "opacity-50"
             )}
           >
@@ -352,7 +352,7 @@ export function MessageRow({
         {!editing ? (
           <div className="flex items-center gap-2">
             {hiddenMarker}
-            <div className="flex items-center rounded-[9px] text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:hidden">
+            <div className="flex items-center rounded-9 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:hidden">
               <IconButton aria-label="Edit" title="Edit" onClick={onBeginEdit} disabled={disabled} className="h-6 w-6">
                 <Pencil className="h-3 w-3" />
               </IconButton>

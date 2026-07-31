@@ -275,7 +275,7 @@ export default async function PublishedChatPage(props: PageProps) {
 
             {/* Publisher — label + identity in ONE bordered container, the same
                 unit the character page's "created by" chip uses (§01). */}
-            <span className="inline-flex items-center gap-2.5 rounded-[10px] border border-border py-1.5 pl-2 pr-3.5">
+            <span className="inline-flex items-center gap-2.5 rounded-md border border-border py-1.5 pl-2 pr-3.5">
               <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/70">
                 published by
               </span>
@@ -404,7 +404,7 @@ export default async function PublishedChatPage(props: PageProps) {
                   // the whole message (§02), not just of itself.
                   className="group flex max-w-[72%] flex-col items-end gap-1 self-end lg:max-w-[78%]"
                 >
-                  <div className="rounded-2xl rounded-br-[4px] bg-chat-user-bg px-3.5 py-2 text-chat-user-fg">
+                  <div className="rounded-2xl rounded-br-4 bg-chat-user-bg px-3.5 py-2 text-chat-user-fg">
                     <MessageContent
                       text={m.content}
                       variant="user"
@@ -506,7 +506,7 @@ export default async function PublishedChatPage(props: PageProps) {
                 <li key={c.publicId}>
                   <Link
                     href={c.url}
-                    className="flex items-center gap-3 rounded-[10px] border border-border bg-card px-3.5 py-2.5 transition-colors hover:bg-secondary/50"
+                    className="flex items-center gap-3 rounded-md border border-border bg-card px-3.5 py-2.5 transition-colors hover:bg-secondary/50"
                   >
                     <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary text-[10px] font-semibold text-muted-foreground">
                       {(c.handle ?? (c.anonymous ? "?" : "—")).slice(0, 2).toUpperCase()}
@@ -576,7 +576,7 @@ function CharacterChip({
 }) {
   const body = (
     <>
-      <span className="relative flex h-[42px] w-8 shrink-0 items-center justify-center overflow-hidden rounded-[7px] border border-border bg-secondary text-[11px] font-semibold text-muted-foreground">
+      <span className="relative flex h-[42px] w-8 shrink-0 items-center justify-center overflow-hidden rounded-7 border border-border bg-secondary text-[11px] font-semibold text-muted-foreground">
         {name.slice(0, 2).toUpperCase()}
         {avatarUrl ? (
           // Plain <img> (not Radix AvatarImage — SSR renders nothing): the
@@ -599,7 +599,7 @@ function CharacterChip({
       </span>
     </>
   );
-  const shell = "inline-flex items-center gap-2.5 rounded-[10px] border border-border bg-card py-1.5 pl-1.5 pr-3";
+  const shell = "inline-flex items-center gap-2.5 rounded-md border border-border bg-card py-1.5 pl-1.5 pr-3";
   return href ? (
     <Link href={href} className={`${shell} transition-colors hover:bg-secondary/60`}>
       {body}

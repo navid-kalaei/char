@@ -109,7 +109,7 @@ export function PublishPersonaSection({
           <span className="flex items-center gap-2.5">
             <span
               aria-hidden
-              className="flex size-6.5 shrink-0 items-center justify-center rounded-[7px] bg-success/20 text-[13px] text-success"
+              className="flex size-6.5 shrink-0 items-center justify-center rounded-7 bg-success/20 text-[13px] text-success"
             >
               ✓
             </span>

@@ -290,7 +290,7 @@ export default async function PersonaPage(props: PageProps) {
                 story page's "published by" and the character page's "created
                 by" use. */}
             <div className="flex justify-center sm:justify-start">
-              <span className="inline-flex items-center gap-2.5 rounded-[10px] border border-border bg-card py-1.5 pl-2 pr-3.5">
+              <span className="inline-flex items-center gap-2.5 rounded-md border border-border bg-card py-1.5 pl-2 pr-3.5">
                 <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/70">
                   by
                 </span>
@@ -569,7 +569,7 @@ async function TombstonedPersona({
       <main className="mx-auto w-full max-w-2xl px-4 pb-12 pt-10 lg:px-8">
         <Tombstone title={title} detail={detail}>
           {attribution ? (
-            <div className="rounded-[10px] border border-border bg-card px-3.5 py-2">
+            <div className="rounded-md border border-border bg-card px-3.5 py-2">
               <AttributionChip attribution={attribution} size="compact" />
             </div>
           ) : null}

@@ -136,7 +136,7 @@ export function GalleryPanel({
 
   const segTab = (active: boolean) =>
     cn(
-      "flex-1 whitespace-nowrap rounded-[7px] px-2 py-1.5 text-center text-[11.5px] font-medium transition-colors",
+      "flex-1 whitespace-nowrap rounded-7 px-2 py-1.5 text-center text-[11.5px] font-medium transition-colors",
       active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground"
     );
 
@@ -168,7 +168,7 @@ export function GalleryPanel({
       <div className="flex flex-1 flex-col px-3.5 py-3">
         {/* Two segments beat one mixed grid with corner badges (11a): the
             actions genuinely differ, and counts live in the labels. */}
-        <div className="flex gap-[3px] rounded-[9px] border bg-card p-[3px]">
+        <div className="flex gap-[3px] rounded-9 border bg-card p-[3px]">
           <button
             type="button"
             onClick={() => pickSegment("character")}
@@ -214,7 +214,7 @@ export function GalleryPanel({
               // results (11a). Violet = the AI wand.
               <Link
                 href={studioHref}
-                className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-[11px] border border-dashed border-border text-center text-[10px] text-muted-foreground transition-colors hover:border-remix/50 hover:text-foreground"
+                className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-11 border border-dashed border-border text-center text-[10px] text-muted-foreground transition-colors hover:border-remix/50 hover:text-foreground"
               >
                 <Wand2 className="h-4 w-4 text-remix" aria-hidden />
                 {"Generate"}
@@ -233,7 +233,7 @@ export function GalleryPanel({
                         : `View ${characterName}'s image`
                     }
                     className={cn(
-                      "block aspect-[3/4] w-full overflow-hidden rounded-[11px] border bg-muted/30",
+                      "block aspect-[3/4] w-full overflow-hidden rounded-11 border bg-muted/30",
                       inChat && "border-2 border-primary"
                     )}
                   >
@@ -241,14 +241,14 @@ export function GalleryPanel({
                     <img src={img.src} alt="" loading="lazy" className="h-full w-full object-cover" />
                   </button>
                   {inChat ? (
-                    <span className="pointer-events-none absolute inset-x-1 bottom-1 rounded-[5px] bg-background/80 py-px text-center text-[9px] text-primary">
+                    <span className="pointer-events-none absolute inset-x-1 bottom-1 rounded-5 bg-background/80 py-px text-center text-[9px] text-primary">
                       {"in chat"}
                     </span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => onUsePortrait(img.src)}
-                      className="absolute inset-x-1 bottom-1 hidden rounded-[5px] border border-border/60 bg-background/85 py-0.5 text-center text-[9px] text-foreground/90 hover:text-foreground lg:group-hover/tile:block"
+                      className="absolute inset-x-1 bottom-1 hidden rounded-5 border border-border/60 bg-background/85 py-0.5 text-center text-[9px] text-foreground/90 hover:text-foreground lg:group-hover/tile:block"
                     >
                       {"Use as portrait"}
                     </button>
@@ -371,7 +371,7 @@ function LightboxMenu({
 }) {
   const [open, setOpen] = React.useState(false);
   const row =
-    "flex min-h-9 w-full items-center gap-2.5 whitespace-nowrap rounded-[7px] px-2.5 text-left text-xs text-foreground/90 transition-colors hover:bg-accent pointer-coarse:min-h-11";
+    "flex min-h-9 w-full items-center gap-2.5 whitespace-nowrap rounded-7 px-2.5 text-left text-xs text-foreground/90 transition-colors hover:bg-accent pointer-coarse:min-h-11";
   return (
     <span className="relative">
       <button
@@ -386,7 +386,7 @@ function LightboxMenu({
       {open ? (
         <>
           <span className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden />
-          <span className="absolute right-0 top-full z-20 mt-1.5 flex w-48 flex-col rounded-[10px] border bg-card p-1 shadow-xl">
+          <span className="absolute right-0 top-full z-20 mt-1.5 flex w-48 flex-col rounded-md border bg-card p-1 shadow-xl">
             <a href={image.url} download className={row} onClick={() => setOpen(false)}>
               <Download className="h-3.5 w-3.5" /> {"Download"}
             </a>
