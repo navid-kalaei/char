@@ -76,7 +76,7 @@ export function DiscordNudge({
         className
       )}
     >
-      <DiscordIcon className="h-5 w-5 shrink-0 text-[#5865F2]" />
+      <DiscordIcon className="h-5 w-5 shrink-0 text-discord-brand" />
       <div className="min-w-0 flex-1 text-left">
         {title ? <div className="font-medium text-foreground">{title}</div> : null}
         <div className="text-muted-foreground">{COPY[context]}</div>
@@ -86,7 +86,7 @@ export function DiscordNudge({
         target="_blank"
         rel="noopener noreferrer"
         onClick={joined}
-        className="shrink-0 font-medium text-[#5865F2] underline-offset-2 hover:underline"
+        className="shrink-0 font-medium text-discord-brand underline-offset-2 hover:underline"
       >
         Join →
       </a>

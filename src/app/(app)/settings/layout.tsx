@@ -14,7 +14,7 @@ const HAS_SOCIALS = Boolean(
 );
 
 const SOCIAL_LINK_CLASS =
-  "flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-[#5865F2]/50 hover:text-foreground";
+  "flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-discord-brand/50 hover:text-foreground";
 
 // Shared shell for the settings hub: one header + tab bar, with each tab's
 // page (Prompt at /settings, Account at /settings/account) rendered below.
@@ -48,7 +48,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
               label="Join the Char Discord"
               className={SOCIAL_LINK_CLASS}
             >
-              <DiscordIcon className="h-4 w-4 text-[#5865F2]" />
+              <DiscordIcon className="h-4 w-4 text-discord-brand" />
               Discord
             </SocialIconLink>
             <SocialIconLink

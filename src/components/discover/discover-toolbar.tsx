@@ -151,7 +151,7 @@ export function DiscoverToolbar({
                 "group/dark h-10 gap-2 transition-all",
                 showNsfw
                   ? `border-transparent ${AD_GRADIENT} text-white shadow-[0_4px_16px_-4px_hsl(var(--ad-to)/0.5)] hover:brightness-110 hover:text-white`
-                  : "border-[hsl(var(--ad-to)/0.4)] bg-[hsl(var(--ad-to)/0.06)] text-[hsl(var(--ad-to))] hover:border-[hsl(var(--ad-to)/0.7)] hover:bg-[hsl(var(--ad-to)/0.15)] hover:text-[hsl(var(--ad-to))]"
+                  : "border-ad-accent/40 bg-ad-accent/6 text-ad-accent hover:border-ad-accent/70 hover:bg-ad-accent/15 hover:text-ad-accent"
               )}
               title={showNsfw ? "Hide After Dark — browse safe-for-work" : "Show After Dark"}
             >
@@ -187,7 +187,7 @@ export function DiscoverToolbar({
                   isNsfwChip
                     ? on
                       ? `border-transparent ${AD_GRADIENT} text-white shadow-[0_2px_10px_-2px_hsl(var(--ad-to)/0.5)]`
-                      : "border-[hsl(var(--ad-to)/0.4)] bg-[hsl(var(--ad-to)/0.1)] text-[hsl(var(--ad-to))] hover:bg-[hsl(var(--ad-to)/0.2)] hover:text-[hsl(var(--ad-to))]"
+                      : "border-ad-accent/40 bg-ad-accent/10 text-ad-accent hover:bg-ad-accent/20 hover:text-ad-accent"
                     : on
                       ? "border-primary/60 bg-primary/20 text-primary"
                       : "border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground"

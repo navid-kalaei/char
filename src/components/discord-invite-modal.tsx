@@ -84,7 +84,7 @@ export function DiscordInviteModal() {
         className="w-full max-w-md rounded-xl border bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-150"
       >
         <div className="flex items-center gap-3">
-          <DiscordIcon className="h-10 w-10 shrink-0 text-[#5865F2]" />
+          <DiscordIcon className="h-10 w-10 shrink-0 text-discord-brand" />
           <h2 className="text-lg font-semibold">Join the Char Discord</h2>
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
@@ -93,7 +93,7 @@ export function DiscordInviteModal() {
         <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground">
           {VALUE_PROPS.map((prop) => (
             <li key={prop} className="flex gap-2">
-              <span aria-hidden="true" className="text-[#5865F2]">
+              <span aria-hidden="true" className="text-discord-brand">
                 •
               </span>
               {prop}
@@ -115,7 +115,7 @@ export function DiscordInviteModal() {
             }}
             className={cn(
               buttonVariants(),
-              "bg-[#5865F2] text-white hover:bg-[#4752C4]"
+              "bg-discord-brand text-white hover:bg-discord-brand-hover"
             )}
           >
             Join Discord
