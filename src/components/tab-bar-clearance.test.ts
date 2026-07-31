@@ -6,7 +6,12 @@ import { describe, expect, it } from "vitest";
 //
 // Two literals in two files that MUST agree. `AppNav` renders a `fixed
 // inset-x-0 bottom-0` tab bar on mobile; `AppFooter` reserves space under the
-// last line with `max-lg:pb-[calc(<N>px+env(safe-area-inset-bottom))]`. If the
+// last line with a `max-lg:pb-[calc(N px + env(safe-area-inset-bottom))]`
+// arbitrary value (N = the measured px below). NOTE: keep that placeholder
+// spaced out like this in prose — Tailwind's content scanner reads even
+// comments, and a contiguous `pb-[calc(<N>px+...)]` is invalid CSS once
+// compiled, which 500s every page on a fresh build (see the `@source not
+// "**/*.md"` note atop globals.css for the same class of incident). If the
 // bar ever grows past N, the legal micro-footer (18+ · Terms · helpline · ©)
 // renders BEHIND it and cannot be read or tapped — and nothing else in the
 // build fails.
