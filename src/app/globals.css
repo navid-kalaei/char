@@ -127,6 +127,56 @@
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
+
+  /* font sizes — px today; prompt 5 converts values to exact rem, names keep px meaning */
+  --text-8: 8px;        --text-8-5: 8.5px;
+  --text-9: 9px;        --text-9-5: 9.5px;
+  --text-10: 10px;      --text-10-5: 10.5px;
+  --text-11: 11px;      --text-11-5: 11.5px;
+  --text-12: 12px;      --text-12-5: 12.5px;
+  --text-13: 13px;      --text-13-5: 13.5px;
+  --text-14: 14px;      --text-14-5: 14.5px;
+  --text-15: 15px;      --text-15-5: 15.5px;
+  --text-17: 17px;      --text-19: 19px;
+  --text-21: 21px;      --text-22: 22px;
+  --text-26: 26px;      --text-27: 27px;
+
+  /* radius (px = name); joins the existing sm/md/lg = 8/10/12px */
+  --radius-3: 3px;  --radius-4: 4px;  --radius-5: 5px;  --radius-7: 7px;
+  --radius-9: 9px;  --radius-11: 11px; --radius-14: 14px;
+  --radius-20: 20px; --radius-22: 22px;
+
+  /* tracking (hundredths of an em); 0.01/0.02 are used via the negative prefix */
+  --tracking-1: 0.01em; --tracking-2: 0.02em; --tracking-4: 0.04em;
+  --tracking-6: 0.06em; --tracking-8: 0.08em; --tracking-9: 0.09em;
+  /* (0.05em → tracking-wider, standard) */
+
+  /* leading (unitless; hyphen names required — see fact 4) */
+  --leading-1-45: 1.45; --leading-1-6: 1.6;
+  --leading-1-65: 1.65; --leading-1-7: 1.7;
+
+  /* shadows (elevation names are proposals; values exact) */
+  --shadow-pop: 0 12px 34px rgba(0, 0, 0, 0.45);
+  --shadow-pop-sm: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-ad-glow: 0 4px 16px -4px hsl(var(--ad-to) / 0.5);
+  --shadow-ad-glow-sm: 0 2px 10px -2px hsl(var(--ad-to) / 0.5);
+  --shadow-halo-3: 0 0 0 3px;
+  --shadow-halo-success: 0 0 0 3px hsl(var(--success) / 0.1);
+
+  /* colors */
+  --color-discord-brand: #5865F2;
+  --color-discord-brand-hover: #4752C4;
+  --color-ad-accent: hsl(var(--ad-to));
+
+  /* border/ring widths */
+  --border-width-1-5: 1.5px;
+  --border-width-4-5: 4.5px;
+  --ring-width-1-5: 1.5px;
+
+  /* page width — must stay in agreement with --container-list's 110rem ceiling */
+  --container-page-wide: 110rem;
 }
 
 /*
