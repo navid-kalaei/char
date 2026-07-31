@@ -49,6 +49,7 @@
     "discord:activate": "node scripts/discord-activate.mjs",
     "check:env": "node scripts/check-env.mjs",
     "check:nextpublic": "node scripts/check-nextpublic-wiring.mjs",
+    "check:design-tokens": "node scripts/check-design-tokens.mjs",
     "ci:local": "node scripts/ci-local.mjs",
     "test:ci:db": "node scripts/ci-db-suites.mjs",
     "test:ci:http": "node scripts/ci-http-suites.mjs",

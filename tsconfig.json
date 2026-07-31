@@ -64,7 +64,9 @@
     ".next-design/types/**/*.ts",
     ".next-design/dev/types/**/*.ts",
     ".next-chatfork/types/**/*.ts",
-    ".next-chatfork/dev/types/**/*.ts"
+    ".next-chatfork/dev/types/**/*.ts",
+    ".next-designtokens/types/**/*.ts",
+    ".next-designtokens/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
