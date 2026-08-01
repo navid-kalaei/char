@@ -83,3 +83,4 @@ skills-lock.json
 # live in git history forever. Keep the folder locally — the frames need it to
 # render — and see docs/design_handoff_hifi/README.md.
 docs/design_handoff_hifi/assets/
+docs/design_handoff_image_studio/assets/
