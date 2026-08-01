@@ -41,6 +41,12 @@ export function CharacterImageStudio({
 }) {
   const { mutate } = useSWRConfig();
   const [avatarNote, setAvatarNote] = useState<string | null>(null);
+  // "Reuse this prompt" from the strip below: the studio is already mounted, so
+  // reuse is a state hand-off, not a navigation — no prompt in the URL. The
+  // bumping key remounts the studio so `initialPrompt` is actually read (state
+  // initializers only run on mount), which also suppresses the wand's metered
+  // auto-derive.
+  const [reuse, setReuse] = useState<{ prompt: string; modelId: string; n: number } | null>(null);
 
   const refreshLibrary = useCallback(() => {
     void mutate(imageListKey({ kind: "character", lineageId }));
@@ -62,10 +68,11 @@ export function CharacterImageStudio({
   return (
     <div className="space-y-8">
       <ImageStudio
+        key={reuse?.n ?? 0}
         subject={{ kind: "character", lineageId, name, description, personality, tags }}
         models={models}
-        initialPrompt={initialPrompt}
-        initialModelId={initialModelId}
+        initialPrompt={reuse?.prompt ?? initialPrompt}
+        initialModelId={reuse?.modelId ?? initialModelId}
         onGenerated={refreshLibrary}
         onSetAsAvatar={setAsAvatar}
         publish={publish}
@@ -82,6 +89,11 @@ export function CharacterImageStudio({
         lineageId={lineageId}
         characterName={name}
         studioHref={`/characters/${encodeURIComponent(lineageId)}/images`}
+        inStudio
+        onReusePrompt={(img) => {
+          setReuse((r) => ({ prompt: img.prompt, modelId: img.modelId, n: (r?.n ?? 0) + 1 }));
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
         {...(priceFloorMicro != null ? { priceFloorMicro } : {})}
         publish={publish}
       />

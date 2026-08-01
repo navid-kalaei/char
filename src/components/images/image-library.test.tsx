@@ -111,6 +111,27 @@ describe("CharacterImageLibrary — the viewer", () => {
     );
   });
 
+  it("in-studio reuse is a callback that closes the viewer — never a self-link", () => {
+    responses[LIST_KEY] = { data: { images: [IMG] } };
+    const onReusePrompt = vi.fn();
+    render(
+      <CharacterImageLibrary
+        lineageId="lin-1"
+        characterName="Mirelle"
+        studioHref={STUDIO}
+        inStudio
+        onReusePrompt={onReusePrompt}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
+    // A link here would navigate to the page we're already on, dumping the whole
+    // prompt into the URL without ever reaching the mounted studio's state.
+    expect(screen.queryByRole("link", { name: /reuse this prompt/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /reuse this prompt/i }));
+    expect(onReusePrompt).toHaveBeenCalledWith(IMG);
+    expect(screen.queryByText(/^made with$/i)).not.toBeInTheDocument(); // viewer closed
+  });
+
   it("a model that has left the roster still shows the image, without the price line", () => {
     responses[LIST_KEY] = {
       data: { images: [{ ...IMG, modelName: null, priceMicroPerImage: null }] },
