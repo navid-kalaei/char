@@ -556,8 +556,13 @@ export function PendingImageTile({
   );
 }
 
-/** Thumbs shown before the strip folds the rest into the "+N" grid-opener. */
-const STRIP_VISIBLE = 8;
+/** Cell geometry of one strip thumb — must match the `w-12` cells + `gap-2` row
+ *  below. Used to fit as many thumbs as the strip's real width holds instead of
+ *  a hardcoded count (which starved a desktop and overflowed a phone). */
+const STRIP_THUMB_PX = 48;
+const STRIP_GAP_PX = 8;
+/** Pre-measure fallback (SSR / first paint / test env without ResizeObserver). */
+const STRIP_FALLBACK_CELLS = 8;
 
 /**
  * The filmstrip between viewer and composer (Hi-Fi v2 §filmstrip): label,
@@ -582,14 +587,34 @@ export function ImageFilmstrip({
   onOpen: (image: GeneratedImageView) => void;
   onOpenGrid: () => void;
 }) {
-  const overflow = images.length > STRIP_VISIBLE ? images.length - STRIP_VISIBLE : 0;
-  const shown = overflow > 0 ? images.slice(0, STRIP_VISIBLE) : images;
+  // How many cells (pending tiles + thumbs + the "+N" card) fit the strip's
+  // width, kept current by a ResizeObserver (torn down on unmount — rule 12).
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const [cells, setCells] = useState(STRIP_FALLBACK_CELLS);
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setCells(
+        Math.max(2, Math.floor((el.clientWidth + STRIP_GAP_PX) / (STRIP_THUMB_PX + STRIP_GAP_PX))),
+      );
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Pending tiles claim their cells first; the rest hold thumbs, with the last
+  // one giving way to "+N" when the library doesn't fit.
+  const slots = Math.max(1, cells - pending);
+  const overflow = images.length > slots ? images.length - (slots - 1) : 0;
+  const shown = overflow > 0 ? images.slice(0, slots - 1) : images;
 
   return (
     // No "Library" label leading the strip (owner call 2026-08-01) — the thumbs
     // speak for themselves, and the count lives on the "+N" card / grid header.
     <div className="flex flex-none items-center gap-2 border-t px-4 py-3">
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
+      <div ref={stripRef} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
         {Array.from({ length: pending }, (_, i) => (
           <span key={`pending-${i}`} className="w-12 flex-none">
             <PendingImageTile />
