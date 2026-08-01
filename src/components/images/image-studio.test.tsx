@@ -5,8 +5,8 @@
 //   • insufficient balance → disabled, never HIDDEN, price still legible
 //   • failed               → "you were not charged", inputs untouched, one-tap retry
 //   • safety-refused       → calm, no lecture, prompt KEPT
-//   • explicit-flagged     → an 18+ badge and nothing gated
-//   • result               → Save / Set as avatar / Generate another / Discard,
+//   • explicit-flagged     → no badge (owner call) and nothing gated
+//   • result               → Generate another / Set as avatar / Discard,
 //                            and NO Publish (that ships in slice 5c)
 //   • roster failure       → "couldn't load", never "not available" (rule 13)
 //
@@ -30,8 +30,14 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
   return { ...actual, apiSend: (...args: unknown[]) => apiSend(...args) };
 });
 
+// Key-aware: the studio now asks for the subject's image LIBRARY as well as the
+// balance (the result view is a window onto the library).
+let libraryImages: unknown[] = [];
 vi.mock("@/lib/hooks/use-api-query", () => ({
-  useApiQuery: () => ({ data: balance, error: undefined, isLoading: false, mutate: vi.fn() }),
+  useApiQuery: (key: string | null) =>
+    key?.startsWith("/api/images")
+      ? { data: { images: libraryImages }, error: undefined, isLoading: false, mutate: vi.fn() }
+      : { data: balance, error: undefined, isLoading: false, mutate: vi.fn() },
 }));
 
 // The wand stands in for the derivation task: its trigger writes a suggestion into
@@ -87,11 +93,32 @@ function generate() {
   fireEvent.click(screen.getByRole("button", { name: /^generate —/i }));
 }
 
+/** A library row as GET /api/images serves it, newest first in the list. */
+function libraryImage(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id,
+    hash: "b".repeat(64),
+    url: `/img/${id}`,
+    modelId: "realistic",
+    modelName: "Realistic",
+    priceMicroPerImage: 20_000,
+    prompt: `prompt of ${id}`,
+    negative: null,
+    explicit: false,
+    characterLineageId: "lin-1",
+    personaId: null,
+    createdAt: 1_700_000_000,
+    publishedId: null,
+    ...over,
+  };
+}
+
 beforeEach(() => {
   apiSend.mockReset();
   recordOutcome.mockReset();
   window.localStorage.clear();
   balance = { availableMicro: 5_000_000, availableUsd: 5 };
+  libraryImages = [];
 });
 
 describe("ImageStudio — the priced generate action", () => {
@@ -212,37 +239,76 @@ describe("ImageStudio — failure and refusal are refunded and SAY so", () => {
 });
 
 describe("ImageStudio — progress and result", () => {
-  it("shows in-place progress and locks the prompt while generating", async () => {
+  it("shows in-place progress but keeps the prompt EDITABLE while generating", async () => {
     apiSend.mockReturnValue(new Promise(() => {})); // never settles
     setup();
     generate();
     expect(await screen.findByText(/generating… usually 10–30 s/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/image prompt/i)).toHaveAttribute("readonly");
+    // The whole point of the queue: nothing locks while a generation runs.
+    expect(screen.getByLabelText(/image prompt/i)).not.toHaveAttribute("readonly");
+    expect(screen.getByRole("button", { name: /^generate —/i })).toBeEnabled();
   });
 
-  it("a delivered image offers Save / Set as avatar / Generate another / Discard — and NO Publish", async () => {
+  it("pressing Generate again QUEUES another generation and counts them", async () => {
+    apiSend.mockReturnValue(new Promise(() => {})); // never settles
+    setup();
+    generate();
+    generate();
+    expect(await screen.findByText(/generating 2 images…/i)).toBeInTheDocument();
+    expect(apiSend).toHaveBeenCalledTimes(2);
+  });
+
+  it("each queued generation is charged the prompt it was pressed with", async () => {
+    apiSend.mockReturnValue(new Promise(() => {})); // never settles
+    setup();
+    generate();
+    // Editing after the press must not change what the first request paid for.
+    fireEvent.change(screen.getByLabelText(/image prompt/i), {
+      target: { value: "green hair instead" },
+    });
+    generate();
+    expect(apiSend).toHaveBeenNthCalledWith(
+      1,
+      "POST",
+      "/api/images/generate",
+      expect.objectContaining({ prompt: "red hair, freckles" }),
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(apiSend).toHaveBeenNthCalledWith(
+      2,
+      "POST",
+      "/api/images/generate",
+      expect.objectContaining({ prompt: "green hair instead" }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("a delivered image offers Generate another / Set as avatar / Discard — and NO Publish", async () => {
     apiSend.mockResolvedValue({ ...IMAGE, explicit: false, verdict: "allow" });
     setup({ onSetAsAvatar: vi.fn() });
     generate();
     expect(await screen.findByRole("img", { name: /generated image/i })).toHaveAttribute("src", IMAGE.url);
-    for (const name of [/^save$/i, /set as avatar/i, /generate another/i, /^discard$/i]) {
+    for (const name of [/set as avatar/i, /generate another/i, /^discard$/i]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
+    // The form is NOT replaced by the result: prompt + priced Generate stay
+    // mounted so the next generation is one press away.
+    expect(screen.getByLabelText(/image prompt/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^generate —/i })).toBeEnabled();
     // Publish is slice 5c's; there must be nothing to click here yet.
     expect(screen.queryByRole("button", { name: /publish/i })).not.toBeInTheDocument();
   });
 
-  it("an explicit-flagged result gets an 18+ badge and gates nothing", async () => {
+  it("an explicit-flagged result shows no 18+ badge and gates nothing", async () => {
     apiSend.mockResolvedValue({ ...IMAGE, explicit: true, verdict: "flag" });
     setup({ onSetAsAvatar: vi.fn() });
     generate();
-    const badge = await screen.findByText("18+");
-    // The After-Dark gradient pill, NOT the amber warning family: the flag is
-    // informational (README — amber means irreversibility, not "18+ content").
-    expect(badge).toHaveClass("bg-after-dark");
-    expect(badge.className).not.toMatch(/warning|amber/);
+    await screen.findByRole("img", { name: /generated image/i });
+    // The whole platform is 18+; labeling one result was misleading (owner call).
+    expect(screen.queryByText("18+")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /set as avatar/i })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /^save$/i })).toBeEnabled();
   });
 
   it("Discard deletes the image server-side (it was already saved)", async () => {
@@ -272,6 +338,66 @@ describe("ImageStudio — progress and result", () => {
     );
     // The prompt and model survive the round-trip.
     expect(screen.getByLabelText(/image prompt/i)).toHaveValue("red hair, freckles");
+  });
+});
+
+describe("ImageStudio — the library viewer (first visit + navigation)", () => {
+  it("first visit shows the LATEST generated image without generating anything", () => {
+    libraryImages = [libraryImage("img-new"), libraryImage("img-old")];
+    setup();
+    expect(screen.getByRole("img", { name: /generated image/i })).toHaveAttribute(
+      "src",
+      "/img/img-new",
+    );
+    // And the form is still there — the viewer never replaces it.
+    expect(screen.getByRole("button", { name: /^generate —/i })).toBeEnabled();
+  });
+
+  it("the on-image arrows walk the library, with the edges disabled", () => {
+    libraryImages = [libraryImage("img-3"), libraryImage("img-2"), libraryImage("img-1")];
+    setup();
+    const img = () => screen.getByRole("img", { name: /generated image/i });
+    expect(screen.getByText("1 / 3")).toBeInTheDocument();
+    // Newest first: at the latest image the "previous" (newer) arrow is dead.
+    expect(screen.getByRole("button", { name: /previous image/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /next image/i }));
+    expect(img()).toHaveAttribute("src", "/img/img-2");
+    fireEvent.click(screen.getByRole("button", { name: /next image/i }));
+    expect(img()).toHaveAttribute("src", "/img/img-1");
+    expect(screen.getByRole("button", { name: /next image/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /previous image/i }));
+    expect(img()).toHaveAttribute("src", "/img/img-2");
+    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+  });
+
+  it("tapping the image opens it full size in the lightbox", async () => {
+    libraryImages = [libraryImage("img-2"), libraryImage("img-1")];
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: /view full image/i }));
+    const dialog = await screen.findByRole("dialog", { name: /full image/i });
+    expect(dialog).toBeInTheDocument();
+    // The lightbox gets the gallery nav too — swipe/arrow keys work in there.
+    expect(screen.getAllByText("1 / 2").length).toBeGreaterThan(0);
+  });
+
+  it("an already-published library image shows its state, not a second Publish", () => {
+    libraryImages = [libraryImage("img-pub", { publishedId: "pub-1" })];
+    setup({ publish: { characterPublic: true, characterUrl: "/c/abc" } });
+    expect(screen.getByRole("link", { name: /published ✓/i })).toHaveAttribute(
+      "href",
+      "/c/abc?img=pub-1",
+    );
+    expect(screen.queryByRole("button", { name: /^publish/i })).not.toBeInTheDocument();
+  });
+
+  it("deleting a library image (not the fresh result) asks for confirmation first", async () => {
+    libraryImages = [libraryImage("img-old")];
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: /^discard$/i }));
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(apiSend).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 });
 

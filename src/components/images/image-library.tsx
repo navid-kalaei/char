@@ -15,7 +15,6 @@ import { Modal } from "@/components/ui/modal";
 import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
-import { ExplicitBadge } from "@/components/images/image-states";
 import { usdFromMicro } from "@/components/images/price";
 import { PublishImageButton } from "@/components/community/publish-image";
 import { cn } from "@/lib/utils";
@@ -68,10 +67,9 @@ function ImageTile({
       {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an
           authorizing route, not an optimizable static asset. */}
       <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
-      {/* No 18+ badge on tiles — owner ruling on studio open question 14: the
-          library is the owner's private view, and at 92px the pill sat below
-          the 9px legibility floor. The viewer (headerExtra) and the studio
-          result keep the full-size badge. */}
+      {/* No 18+ badge anywhere in the owner's private view (owner ruling): the
+          whole platform is 18+, so labeling one image was misleading. The
+          explicit flag still rides the data for publish time. */}
     </button>
   );
 }
@@ -134,6 +132,7 @@ export function CharacterImageLibrary({
   onReusePrompt,
   priceFloorMicro,
   publish,
+  pending = 0,
 }: {
   lineageId: string;
   characterName: string;
@@ -150,6 +149,9 @@ export function CharacterImageLibrary({
   priceFloorMicro?: number;
   /** Slice 5c: mount the Publish action in the viewer. See ImageStudioProps. */
   publish?: { characterPublic: boolean; characterUrl?: string };
+  /** How many generations are in flight above: lead the grid with one skeleton
+   *  tile per arriving image, so the wait shows where each result will land. */
+  pending?: number;
 }) {
   const key = imageListKey({ kind: "character", lineageId });
   const { data, error, isLoading, mutate } = useApiQuery(key, ImageListResponseSchema);
@@ -194,7 +196,7 @@ export function CharacterImageLibrary({
           </div>
         ) : isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
-        ) : images.length === 0 ? (
+        ) : images.length === 0 && pending === 0 ? (
           inStudio ? (
             <p className="text-sm text-muted-foreground">
               No images of {characterName} yet — generate one above and it will appear here.
@@ -208,6 +210,20 @@ export function CharacterImageLibrary({
           )
         ) : (
           <div className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0">
+            {Array.from({ length: pending }, (_, i) => (
+              <div key={`pending-${i}`} className="w-28 shrink-0 snap-start sm:w-auto">
+                <div
+                  role="status"
+                  aria-label="Generating image"
+                  className="flex aspect-[3/4] w-full animate-pulse items-center justify-center rounded-9 border border-dashed bg-muted/30"
+                >
+                  <span
+                    aria-hidden
+                    className="size-5 animate-spin rounded-full border-2 border-accent border-t-primary"
+                  />
+                </div>
+              </div>
+            ))}
             {images.map((img) => (
               // `shrink-0` is load-bearing on the phone strip: without it a flex
               // row of 18 tiles COMPRESSES to fit instead of overflowing, so the
@@ -302,7 +318,6 @@ export function ImageViewer({
       title="Image"
       onClose={onClose}
       className="sm:max-w-2xl"
-      headerExtra={image.explicit ? <ExplicitBadge /> : null}
     >
       <div className="flex flex-col gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route. */}

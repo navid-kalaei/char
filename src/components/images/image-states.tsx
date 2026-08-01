@@ -57,24 +57,6 @@ function NotCharged() {
   return <strong className="font-semibold text-success">You were not charged.</strong>;
 }
 
-/** The 18+ chip on an explicit-flagged image: the After-Dark gradient pill.
- *  Informational, NOT a warning and NOT a gate — the flag matters later, at
- *  publish time (§10.1 allow-and-flag). The whole platform is 18+, so this labels
- *  the image, it doesn't restrict it. */
-export function ExplicitBadge({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "rounded bg-after-dark px-1.5 py-[3px] font-mono text-[9px] font-semibold uppercase tracking-[0.05em] text-white",
-        className,
-      )}
-      title="Flagged as explicit by the content check"
-    >
-      18+
-    </span>
-  );
-}
-
 /**
  * Insufficient balance — §01's "generate disabled, never hidden". This card is
  * the MESSAGE only; the Top up button and the still-priced, still-visible
@@ -196,44 +178,28 @@ export function SafetyRefused({
 
 /** In-place progress (§02). No cancel: the charge settles only on success, so
  *  stopping the wait would buy the user nothing and lose them the image they
- *  paid for. The prompt stays readable underneath — what produced this image is
- *  the one thing worth showing during a 30 s wait. */
-export function GenerationProgress({
-  compact = false,
-  prompt,
-}: {
-  compact?: boolean;
-  prompt?: string;
-}) {
+ *  paid for. A slim status row — the arriving images' skeleton tiles in the
+ *  library strip are where the wait is actually shown (owner call 2026-07-31);
+ *  the prompt field above stays editable so the next generation can be queued. */
+export function GenerationProgress({ count = 1 }: { count?: number }) {
   return (
-    <div className="flex flex-col gap-3.5">
-      <div
-        role="status"
-        aria-live="polite"
-        className={cn(
-          "flex flex-col items-center justify-center gap-3 rounded-xl border bg-card/60",
-          compact ? "min-h-[160px] px-4 py-6" : "min-h-[300px] px-4 py-10",
-        )}
-      >
-        <span
-          className="size-6 shrink-0 animate-spin rounded-full border-[3px] border-accent border-t-primary"
-          aria-hidden="true"
-        />
-        <span className="font-mono text-[11.5px] text-muted-foreground">
-          Generating… usually 10–30 s
-        </span>
-        {/* Indeterminate on purpose: the provider reports no progress, so a bar
-            that looked determinate would be inventing a number. */}
-        <span aria-hidden className="h-1.5 w-[180px] overflow-hidden rounded-full bg-accent">
-          <span className="block h-full w-2/5 animate-pulse rounded-full bg-primary" />
-        </span>
-      </div>
-      {prompt ? (
-        <div className="flex flex-col gap-1.5 rounded-md border bg-card/60 px-3 py-2.5">
-          <StateLabel>Prompt</StateLabel>
-          <p className="line-clamp-3 text-[11px] leading-relaxed text-muted-foreground">{prompt}</p>
-        </div>
-      ) : null}
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex items-center gap-3 rounded-md border bg-card/60 px-3 py-2.5"
+    >
+      <span
+        className="size-4 shrink-0 animate-spin rounded-full border-2 border-accent border-t-primary"
+        aria-hidden="true"
+      />
+      <span className="font-mono text-[11.5px] text-muted-foreground">
+        {count > 1 ? `Generating ${count} images…` : "Generating… usually 10–30 s"}
+      </span>
+      {/* Indeterminate on purpose: the provider reports no progress, so a bar
+          that looked determinate would be inventing a number. */}
+      <span aria-hidden className="ml-auto h-1.5 w-[120px] overflow-hidden rounded-full bg-accent">
+        <span className="block h-full w-2/5 animate-pulse rounded-full bg-primary" />
+      </span>
     </div>
   );
 }

@@ -26,16 +26,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useLocalStorage } from "usehooks-ts";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { Textarea } from "@/components/ui/textarea";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
   BalanceResponseSchema,
   GenerateImageResponseSchema,
+  ImageListResponseSchema,
   type GenerateImageResponse,
   type PublicImageModel,
 } from "@/lib/validators";
+import { imageListKey } from "@/components/images/image-library";
 import { useGenerateWand } from "@/components/generate-wand";
 import {
   ImageModelPicker,
@@ -43,7 +48,6 @@ import {
   FIELD_LABEL,
 } from "@/components/images/image-model-picker";
 import {
-  ExplicitBadge,
   GenerationFailed,
   GenerationProgress,
   InsufficientBalance,
@@ -75,7 +79,15 @@ export type StudioSubject =
  *  and also handles the real case: a model that was retired since the last visit. */
 const LAST_MODEL_KEY = "char.image.model";
 
-type Phase = "idle" | "generating" | "done" | "failed" | "refused" | "insufficient";
+/** The money/safety notices. Generation itself is not a phase any more — it is a
+ *  COUNT (`inflight`), because Generate stays live during a generation and every
+ *  extra press queues another request with its own skeleton tile. */
+type Notice = "idle" | "failed" | "refused" | "insufficient";
+
+/** What the result view and its actions need from an image — satisfied both by a
+ *  fresh generation response and by a library row, so the viewer can walk the
+ *  whole library, not just this session's results. */
+export type StudioImage = Pick<GenerateImageResponse, "id" | "hash" | "url" | "explicit">;
 
 export interface ImageStudioProps {
   subject: StudioSubject;
@@ -92,14 +104,17 @@ export interface ImageStudioProps {
   initialModelId?: string;
   /** Fired after every delivered image, so the library strip can refresh. */
   onGenerated?: (image: GenerateImageResponse) => void;
+  /** Mirrors the number of in-flight generations out, so the library strip can
+   *  show one arriving-image skeleton tile per queued request. */
+  onGeneratingChange?: (inflight: number) => void;
   /**
    * Modal mode: the result collapses to this ONE action ("Use as avatar"), which
    * applies it and returns to whatever flow was interrupted. When absent the
    * result shows the full page action set.
    */
-  onUse?: (image: GenerateImageResponse) => void | Promise<void>;
+  onUse?: (image: StudioImage) => void | Promise<void>;
   /** Page mode: "Set as avatar" on the result. Absent ⇒ the action is not shown. */
-  onSetAsAvatar?: (image: GenerateImageResponse) => void | Promise<void>;
+  onSetAsAvatar?: (image: StudioImage) => void | Promise<void>;
   /**
    * Slice 5c: mount the Publish action on the result (§02 "Result · character is
    * public"). Absent ⇒ no publish affordance at all (the avatar modal, the
@@ -118,6 +133,7 @@ export function ImageStudio({
   initialPrompt,
   initialModelId,
   onGenerated,
+  onGeneratingChange,
   onUse,
   onSetAsAvatar,
   publish,
@@ -135,7 +151,8 @@ export function ImageStudio({
     picked ?? (models.some((m) => m.id === remembered) ? remembered : (models[0]?.id ?? null));
   const [pickerOpen, setPickerOpen] = useState(!compact);
   const [prompt, setPrompt] = useState(initialPrompt ?? "");
-  const [phase, setPhase] = useState<Phase>("idle");
+  const [notice, setNotice] = useState<Notice>("idle");
+  const [inflight, setInflight] = useState(0);
   const [result, setResult] = useState<GenerateImageResponse | null>(null);
   const [message, setMessage] = useState("");
   const [applyBusy, setApplyBusy] = useState(false);
@@ -158,6 +175,29 @@ export function ImageStudio({
   // not disable the button (rule 13): the server re-checks and answers 402.
   const cantAfford =
     model != null && availableMicro != null && availableMicro < model.priceMicroPerImage;
+
+  // The subject's library, newest first — the SAME SWR key as the strip below,
+  // so this costs no extra request on the studio page. The result view is a
+  // WINDOW onto this list: first visit shows the latest image, arrows walk it.
+  // Not in the avatar modal (`onUse`), whose generate tab starts at the form —
+  // the "Pick from existing" tab is where old images live there.
+  const listKey = onUse
+    ? null
+    : imageListKey(
+        subject.kind === "character"
+          ? { kind: "character", lineageId: subject.lineageId }
+          : { kind: "persona", personaId: subject.personaId },
+      );
+  const { data: library, mutate: mutateLibrary } = useApiQuery(listKey, ImageListResponseSchema, {
+    revalidateOnFocus: false,
+  });
+  const images = library?.images ?? [];
+  // The image the viewer has navigated to. null = "the latest" (also the first-
+  // visit state), which keeps following new arrivals without extra bookkeeping.
+  const [viewId, setViewId] = useState<string | null>(null);
+  // Tap/click on the inline image opens it full size (ImageLightbox — which
+  // also owns the touch swipe between images and the ← → keys).
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const chooseModel = useCallback(
     (id: string) => {
@@ -204,7 +244,7 @@ export function ImageStudio({
   // and Generate stays disabled while the prompt is still being written.
   const [deriving, setDeriving] = useState(false);
   const onDerivingChange = useCallback((v: boolean) => setDeriving(v), []);
-  const onWandInsufficient = useCallback(() => setPhase("insufficient"), []);
+  const onWandInsufficient = useCallback(() => setNotice("insufficient"), []);
 
   const {
     trigger: wandTrigger,
@@ -230,24 +270,38 @@ export function ImageStudio({
     onInsufficient: onWandInsufficient,
   });
   // ── generation ────────────────────────────────────────────────────────────
-  // Rule 12: the request must not outlive the component. Aborting on unmount is
-  // the point — a 30 s generation whose `setState` lands in an unmounted tree is
+  // Rule 12: no request outlives the component. Several can be in flight at
+  // once (each Generate press queues one), so the unmount teardown aborts the
+  // whole set — a 30 s generation whose `setState` lands in an unmounted tree is
   // exactly the leak the guard exists for.
-  const abortRef = useRef<AbortController | null>(null);
-  useEffect(() => () => abortRef.current?.abort(), []);
+  const abortsRef = useRef(new Set<AbortController>());
+  useEffect(() => {
+    const aborts = abortsRef.current;
+    return () => aborts.forEach((c) => c.abort());
+  }, []);
+
+  // In-flight count → parent mirror. Runs on mount too, so a remount (the reuse
+  // key bump) resets a stale count in the parent even though this instance never
+  // generated anything.
+  useEffect(() => {
+    onGeneratingChange?.(inflight);
+  }, [inflight, onGeneratingChange]);
 
   const generate = useCallback(async () => {
-    if (!model || !prompt.trim() || phase === "generating") return;
+    if (!model || !prompt.trim()) return;
     // The prompt is being SPENT on: this is the moment the suggestion became a
     // real choice, so this is where the run-log outcome is honest.
     recordOutcome(edited ? "edited" : "accepted", prompt);
 
-    setPhase("generating");
+    // Deliberately NOT gated on an in-flight request: pressing Generate again
+    // queues another generation (prompt + model captured here, so editing the
+    // field meanwhile doesn't change what was paid for).
+    setNotice("idle");
     setMessage("");
-    setResult(null);
     setApplyError(null);
+    setInflight((n) => n + 1);
     const controller = new AbortController();
-    abortRef.current = controller;
+    abortsRef.current.add(controller);
     try {
       const image = await apiSend(
         "POST",
@@ -264,65 +318,86 @@ export function ImageStudio({
         { signal: controller.signal },
       );
       setResult(image);
-      setPhase("done");
+      // Jump the viewer to the delivered image (it may not be in the list until
+      // the mutate lands — `shown` falls back to `result` for that gap).
+      setViewId(image.id);
+      void mutateLibrary();
       onGenerated?.(image);
     } catch (err) {
       if (controller.signal.aborted) return; // unmounted — nothing to render into
       if (err instanceof ApiError && err.status === 402) {
-        setPhase("insufficient");
+        setNotice("insufficient");
       } else if (err instanceof ApiError && err.status === 422) {
         // Screen refusal: prompt kept, calm copy, nothing charged.
         setMessage(err.message);
-        setPhase("refused");
+        setNotice("refused");
       } else {
         setMessage(
           err instanceof Error && err.message
             ? err.message
             : "Something went wrong on our side.",
         );
-        setPhase("failed");
+        setNotice("failed");
       }
     } finally {
-      // Every outcome moves the balance or proves it didn't: refetch either way,
-      // so the refund the copy promises is visible rather than asserted.
-      void refreshBalance();
+      abortsRef.current.delete(controller);
+      if (!controller.signal.aborted) {
+        setInflight((n) => n - 1);
+        // Every outcome moves the balance or proves it didn't: refetch either
+        // way, so the refund the copy promises is visible rather than asserted.
+        void refreshBalance();
+      }
     }
-  }, [model, prompt, phase, edited, subject, recordOutcome, onGenerated, refreshBalance]);
+  }, [model, prompt, edited, subject, recordOutcome, onGenerated, refreshBalance, mutateLibrary]);
+
+  // What the result view shows: the navigated-to image, else the just-delivered
+  // one (whose list refresh may still be in flight), else the latest ever —
+  // which is also the first-visit state.
+  const selected = viewId != null ? images.find((i) => i.id === viewId) : undefined;
+  const shown =
+    selected ??
+    (result && (viewId == null || viewId === result.id) ? result : null) ??
+    images[0] ??
+    null;
+  const shownIndex = shown ? images.findIndex((i) => i.id === shown.id) : -1;
 
   const discard = useCallback(async () => {
-    if (!result) return;
+    if (!shown) return;
+    // The just-delivered image keeps its one-tap discard; an image navigated to
+    // from the library is history, so deleting it asks first.
+    if (shown.id !== result?.id && !window.confirm("Delete this image? This can't be undone."))
+      return;
     setApplyBusy(true);
     try {
-      await apiSend("DELETE", `/api/images/${encodeURIComponent(result.id)}`);
-      setResult(null);
-      setPhase("idle");
-      onGenerated?.(result); // the strip must drop it too
+      await apiSend("DELETE", `/api/images/${encodeURIComponent(shown.id)}`);
+      if (result?.id === shown.id) setResult(null);
+      setViewId(null); // fall back to the (new) latest
+      void mutateLibrary(); // the strip shares this key, so it drops it too
     } catch (err) {
       setApplyError(err instanceof Error ? err.message : "Couldn't discard this image.");
     } finally {
       setApplyBusy(false);
     }
-  }, [result, onGenerated]);
+  }, [shown, result, mutateLibrary]);
 
   const apply = useCallback(
-    async (fn: (image: GenerateImageResponse) => void | Promise<void>) => {
-      if (!result) return;
+    async (fn: (image: StudioImage) => void | Promise<void>) => {
+      if (!shown) return;
       setApplyBusy(true);
       setApplyError(null);
       try {
-        await fn(result);
+        await fn(shown);
       } catch (err) {
         setApplyError(err instanceof Error ? err.message : "Couldn't apply this image.");
       } finally {
         setApplyBusy(false);
       }
     },
-    [result],
+    [shown],
   );
 
-  const busy = phase === "generating";
   const price = model ? usdFromMicro(model.priceMicroPerImage) : null;
-  const showInsufficient = phase === "insufficient" || cantAfford;
+  const showInsufficient = notice === "insufficient" || cantAfford;
 
   // ── render ────────────────────────────────────────────────────────────────
   if (rosterError) {
@@ -345,9 +420,9 @@ export function ImageStudio({
 
   const modelColumn =
     compact && model && !pickerOpen ? (
-      <CollapsedImageModel model={model} onChange={() => setPickerOpen(true)} disabled={busy} />
+      <CollapsedImageModel model={model} onChange={() => setPickerOpen(true)} />
     ) : (
-      <ImageModelPicker models={models} value={modelId} onChange={chooseModel} disabled={busy} />
+      <ImageModelPicker models={models} value={modelId} onChange={chooseModel} />
     );
 
   // §01's "Deriving · on entry": while the wand is writing the FIRST suggestion
@@ -381,10 +456,10 @@ export function ImageStudio({
           <Textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            // Locked while a generation is in flight: the studio inputs "stay
-            // visible but locked" (§02), so what produced the image can still be
-            // read during the wait.
-            readOnly={busy || deriving}
+            // Locked only while the WAND is writing into it. A generation in
+            // flight does not lock the field: each Generate press captured its
+            // own prompt, so the user is free to edit and queue the next one.
+            readOnly={deriving}
             rows={compact ? 4 : 6}
             aria-label="Image prompt"
             placeholder="Describe the image you want…"
@@ -413,36 +488,34 @@ export function ImageStudio({
           availableMicro={availableMicro}
         />
       ) : null}
-      {phase === "failed" ? (
+      {notice === "failed" ? (
         <GenerationFailed
           message={message}
           onRetry={() => void generate()}
-          onDismiss={() => setPhase("idle")}
+          onDismiss={() => setNotice("idle")}
         />
       ) : null}
-      {phase === "refused" ? (
-        <SafetyRefused reason={message} prompt={prompt} onDismiss={() => setPhase("idle")} />
+      {notice === "refused" ? (
+        <SafetyRefused reason={message} prompt={prompt} onDismiss={() => setNotice("idle")} />
       ) : null}
 
-      {busy ? <GenerationProgress compact={compact} prompt={prompt} /> : null}
+      {inflight > 0 ? <GenerationProgress count={inflight} /> : null}
 
-      {phase !== "done" ? (
-        // Sticky on a phone: §01's "generate is sticky above the keyboard while
-        // editing the prompt". Harmless on desktop, where nothing scrolls past it.
-        // `flex-col-reverse` is the phone shape (button above its caption) and
-        // `sm:flex-row` the desktop one (caption left, button right) from ONE
-        // markup — the caption must not exist twice, or it is two facts to keep
-        // in sync and two nodes for a test to trip over.
-        //
-        // §01: "generate is sticky above the keyboard while editing the prompt".
-        // It sticks ABOVE the mobile tab bar, not at bottom:0 — the bar is
-        // `fixed inset-x-0 bottom-0` and 64px + safe-area tall (app-nav.tsx), so
-        // bottom:0 would park the priced CTA underneath it. The offset is an
-        // inline style, never a Tailwind arbitrary value: `bottom-[calc(64px+env(…))]`
-        // is the class shape Turbopack mangles into a rule that kills the whole
-        // stylesheet (see ui/modal.tsx). Not in `compact` — the modal scrolls its
-        // own body and has no tab bar under it.
-        <div
+      {/* Sticky on a phone: §01's "generate is sticky above the keyboard while
+          editing the prompt". Harmless on desktop, where nothing scrolls past it.
+          `flex-col-reverse` is the phone shape (button above its caption) and
+          `sm:flex-row` the desktop one (caption left, button right) from ONE
+          markup — the caption must not exist twice, or it is two facts to keep
+          in sync and two nodes for a test to trip over.
+
+          It sticks ABOVE the mobile tab bar, not at bottom:0 — the bar is
+          `fixed inset-x-0 bottom-0` and 64px + safe-area tall (app-nav.tsx), so
+          bottom:0 would park the priced CTA underneath it. The offset is an
+          inline style, never a Tailwind arbitrary value: `bottom-[calc(64px+env(…))]`
+          is the class shape Turbopack mangles into a rule that kills the whole
+          stylesheet (see ui/modal.tsx). Not in `compact` — the modal scrolls its
+          own body and has no tab bar under it. */}
+      <div
           style={compact ? undefined : { bottom: "calc(64px + env(safe-area-inset-bottom))" }}
           className={cn(
             "z-10 flex flex-col-reverse gap-2 sm:mx-0 sm:flex-row sm:items-center sm:gap-3 sm:bg-transparent sm:px-0 sm:pb-0 sm:backdrop-blur-none",
@@ -474,37 +547,92 @@ export function ImageStudio({
                 "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none",
                 !showInsufficient && "shadow-lg shadow-primary/25",
               )}
-              disabled={busy || deriving || cantAfford || !model || prompt.trim().length === 0}
+              disabled={deriving || cantAfford || !model || prompt.trim().length === 0}
               onClick={() => void generate()}
             >
-              {busy ? "Generating…" : price ? `Generate — ${price}` : "Generate"}
+              {price ? `Generate — ${price}` : "Generate"}
             </Button>
           </div>
         </div>
-      ) : null}
     </div>
   );
 
-  // The result takes over the whole area; inputs stay mounted above it so
-  // "Generate another" re-runs generation with the same prompt and model
-  // immediately (the switch to `generating` swaps the result for the form).
-  const resultBlock =
-    phase === "done" && result ? (
+  // In the library but which one is shown only matters for the Publish action:
+  // a published library image swaps the button for its "view it" link.
+  const shownPublishedId = shown && "publishedId" in shown ? shown.publishedId : null;
+
+  // The result view renders BELOW the always-mounted form (never replacing it),
+  // so the user can keep queueing generations while looking at the last one. It
+  // is a window onto the whole library — Newer/Older walk it. Only the avatar
+  // modal (`onUse`) still swaps the form for the result — there the whole point
+  // is picking ONE image and returning to the interrupted flow.
+  const goTo = (i: number) => {
+    const target = images[i];
+    if (target) setViewId(target.id);
+  };
+  const nav =
+    images.length > 1 && shownIndex >= 0
+      ? {
+          index: shownIndex,
+          count: images.length,
+          onPrev: () => goTo(shownIndex - 1), // newer
+          onNext: () => goTo(shownIndex + 1), // older
+        }
+      : null;
+
+  const resultBlock = shown ? (
       <div className="flex flex-col gap-3.5">
         <div className="relative overflow-hidden rounded-xl border bg-muted/20 shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
-          {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is
-              an authorizing route, not an optimizable static asset. */}
-          <img
-            src={result.url}
-            alt="Generated image"
-            className="mx-auto block max-h-[70vh] w-auto max-w-full"
-          />
-          {result.explicit ? (
-            <span className="absolute left-2.5 top-2.5">
-              <ExplicitBadge />
-            </span>
+          {/* Tap/click anywhere on the artwork → full size. */}
+          <button
+            type="button"
+            aria-label="View full image"
+            onClick={() => setLightboxOpen(true)}
+            className="block w-full cursor-zoom-in focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
+                is an authorizing route, not an optimizable static asset. */}
+            <img
+              src={shown.url}
+              alt="Generated image"
+              className="mx-auto block max-h-[70vh] w-auto max-w-full"
+            />
+          </button>
+          {nav ? (
+            // Glass chevrons ON the image (the lightbox's own affordance, at
+            // studio scale) + the position pill along the bottom edge.
+            <>
+              <IconButton
+                variant="glass"
+                aria-label="Previous image"
+                disabled={shownIndex <= 0}
+                onClick={nav.onPrev}
+                className="absolute left-2 top-1/2 size-9 -translate-y-1/2 pointer-coarse:size-11"
+              >
+                <ChevronLeft className="size-5" />
+              </IconButton>
+              <IconButton
+                variant="glass"
+                aria-label="Next image"
+                disabled={shownIndex >= images.length - 1}
+                onClick={nav.onNext}
+                className="absolute right-2 top-1/2 size-9 -translate-y-1/2 pointer-coarse:size-11"
+              >
+                <ChevronRight className="size-5" />
+              </IconButton>
+              <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] tabular-nums text-white backdrop-blur-xs">
+                {shownIndex + 1} / {images.length}
+              </span>
+            </>
           ) : null}
         </div>
+        <ImageLightbox
+          src={shown.url}
+          alt="Generated image"
+          open={lightboxOpen}
+          onClose={() => setLightboxOpen(false)}
+          {...(nav ? { nav } : {})}
+        />
         {applyError ? (
           <p role="alert" className="text-sm text-destructive">
             {applyError}
@@ -521,12 +649,18 @@ export function ImageStudio({
           </Button>
         ) : (
           <>
-            {/* §02's action row: one blue Save, the rest secondary, Discard quiet
-                and pushed to the trailing edge. On a phone Save takes the full
-                width and the secondaries pair up under it. */}
+            {/* §02's action row: one blue Generate another (the loop we want the
+                user in), the rest secondary, Discard a quiet ghost at the
+                trailing edge. On a phone the primary takes the full width and
+                the secondaries pair up under it. */}
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" className="min-h-11 max-sm:w-full" onClick={() => setPhase("idle")}>
-                Save
+              <Button
+                type="button"
+                className="min-h-11 max-sm:w-full"
+                disabled={applyBusy}
+                onClick={() => void generate()}
+              >
+                Generate another
               </Button>
               {onSetAsAvatar ? (
                 <Button
@@ -541,53 +675,62 @@ export function ImageStudio({
               ) : null}
               {/* Slice 5c: publish straight from the result. Only for a
                   character-rooted image — a persona portrait has no gallery to
-                  land in. */}
+                  land in. A library image that is already published shows its
+                  state instead (published is forever, §10.3). */}
               {publish && subject.kind === "character" ? (
-                <PublishImageButton
-                  imageId={result.id}
-                  url={result.url}
-                  characterName={subject.name}
-                  explicit={result.explicit}
-                  characterPublic={publish.characterPublic}
-                  characterUrl={publish.characterUrl}
-                />
+                shownPublishedId ? (
+                  <Link
+                    href={`${publish.characterUrl ?? ""}?img=${encodeURIComponent(shownPublishedId)}`}
+                    className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-secondary"
+                  >
+                    Published ✓ — view it
+                  </Link>
+                ) : (
+                  <PublishImageButton
+                    imageId={shown.id}
+                    url={shown.url}
+                    characterName={subject.name}
+                    explicit={shown.explicit}
+                    characterPublic={publish.characterPublic}
+                    characterUrl={publish.characterUrl}
+                  />
+                )
               ) : null}
               <Button
                 type="button"
-                variant="outline"
-                className="min-h-11 max-sm:w-full"
-                disabled={applyBusy}
-                onClick={() => void generate()}
-              >
-                Generate another
-              </Button>
-              <button
-                type="button"
+                variant="ghost"
+                className="ml-auto min-h-11 text-muted-foreground hover:text-destructive max-sm:w-full"
                 disabled={applyBusy}
                 onClick={() => void discard()}
-                className="ml-auto font-mono text-[11px] text-muted-foreground underline-offset-4 hover:underline disabled:opacity-50 pointer-coarse:min-h-11"
               >
                 Discard
-              </button>
+              </Button>
             </div>
           </>
         )}
       </div>
     ) : null;
 
-  if (resultBlock) return resultBlock;
+  // Modal mode: the result takes over, collapsed to the one "Use as avatar"
+  // action — the flow it interrupted is waiting.
+  if (onUse && resultBlock) return resultBlock;
 
   // §01 desktop: a fixed 300px model column with a hairline against the prompt
-  // column. Compact (the avatar modal) keeps the single stacked column.
+  // column. Compact (the avatar modal) keeps the single stacked column. The
+  // result (if any) sits under the form, which stays live for the next queue-up.
   return compact ? (
     <div className="flex flex-col gap-3.5">
       {modelColumn}
       {promptColumn}
+      {resultBlock}
     </div>
   ) : (
-    <div className="grid gap-5 lg:grid-cols-[300px_1fr] lg:gap-0">
-      <div className="lg:border-r lg:pr-5">{modelColumn}</div>
-      <div className="lg:pl-6">{promptColumn}</div>
+    <div className="flex flex-col gap-5">
+      <div className="grid gap-5 lg:grid-cols-[300px_1fr] lg:gap-0">
+        <div className="lg:border-r lg:pr-5">{modelColumn}</div>
+        <div className="lg:pl-6">{promptColumn}</div>
+      </div>
+      {resultBlock}
     </div>
   );
 }

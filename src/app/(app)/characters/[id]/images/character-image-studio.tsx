@@ -41,6 +41,9 @@ export function CharacterImageStudio({
 }) {
   const { mutate } = useSWRConfig();
   const [avatarNote, setAvatarNote] = useState<string | null>(null);
+  // Mirrored from the studio so the strip below shows one skeleton tile per
+  // queued generation during the wait.
+  const [generating, setGenerating] = useState(0);
   // "Reuse this prompt" from the strip below: the studio is already mounted, so
   // reuse is a state hand-off, not a navigation — no prompt in the URL. The
   // bumping key remounts the studio so `initialPrompt` is actually read (state
@@ -74,6 +77,7 @@ export function CharacterImageStudio({
         initialPrompt={reuse?.prompt ?? initialPrompt}
         initialModelId={reuse?.modelId ?? initialModelId}
         onGenerated={refreshLibrary}
+        onGeneratingChange={setGenerating}
         onSetAsAvatar={setAsAvatar}
         publish={publish}
       />
@@ -90,6 +94,7 @@ export function CharacterImageStudio({
         characterName={name}
         studioHref={`/characters/${encodeURIComponent(lineageId)}/images`}
         inStudio
+        pending={generating}
         onReusePrompt={(img) => {
           setReuse((r) => ({ prompt: img.prompt, modelId: img.modelId, n: (r?.n ?? 0) + 1 }));
           window.scrollTo({ top: 0, behavior: "smooth" });
