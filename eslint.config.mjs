@@ -34,6 +34,7 @@ export default defineConfig([
     // Designer-authored hi-fi mock runtime (support.js etc.) — visual reference
     // artifacts, not app code; never linted.
     "docs/design_handoff_hifi/**/*",
+    "docs/design_handoff_image_studio/**/*",
   ]),
   {
     extends: [...nextCoreWebVitals],

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+  body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+  a{color:#3a3a3a}a:hover{color:#111}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .hifi{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;color:hsl(220 14% 92%);background:hsl(222 24% 7%);border-radius:13px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35);border:1px solid rgba(0,0,0,.4)}
+  .badge{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:#2c2c2c;padding:4px 7px;border-radius:4px;align-self:flex-start}
+  .badge.alt{background:#5a5a5a}
+  .note{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#8f8e8b;line-height:1.5}
+  .note b{color:#4a4a48;font-weight:600}
+  .lbl{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:hsl(220 9% 48%);font-weight:600}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:9px;padding:9px 16px;font-size:12.5px;font-weight:600;white-space:nowrap}
+  .btn.pri{background:hsl(217 91% 60%);color:#fff}
+  .btn.sec{border:1px solid hsl(222 18% 20%);color:hsl(220 14% 88%);background:hsl(222 22% 11%);font-weight:500}
+  .btn.dis{background:hsl(222 18% 15%);color:hsl(220 9% 45%)}
+  .chip{display:inline-flex;align-items:center;height:38px;font-size:11.5px;font-weight:500;color:hsl(220 14% 86%);border:1px solid hsl(222 18% 20%);border-radius:999px;padding:0 15px;background:hsl(222 22% 11%);white-space:nowrap;flex:none}
+  .glass{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;color:#fff;background:rgba(8,10,18,.62);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:6px 12px;backdrop-filter:blur(6px);white-space:nowrap}
+  .price{color:hsl(145 55% 60%)}
+  .thumb{flex:none;width:48px;aspect-ratio:3/4;border-radius:7px;border:1px solid hsl(222 18% 20%);background-size:cover;position:relative}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style></helmet>
+
+<div style="padding:34px 40px 26px;max-width:1760px">
+  <div style="margin-bottom:6px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">
+    <span style="font-weight:700;font-size:26px;color:#1c1c1c">Image Generation Studio — Hi-Fi v2</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">HI-FI · app dark tokens</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">renders wireframe <b>3a</b> — final</span>
+  </div>
+  <div class="mono" style="font-size:12.5px;color:#7f7e7b;max-width:920px;line-height:1.5">The image is the hero; the controls are the chat bar, retrained. No wallet readout anywhere — the model chip's green price is the only money mention, and money only interrupts (amber, in place) when a press can't be covered. Prompt suggested in <b>one tap</b> — the ✨ task is metered, so it runs on the user's tap, never silently on page load (violet = the wand's words, blue = the user's own). Generate mirrors chat's Send exactly: same size, same seat beside the field. Filmstrip = the private library; a press drops one spinner tile per image right above the composer. Multi-select is implicit — hover a thumb, tick, batch bar appears.</div>
+</div>
+
+<!-- ══════ 01 THE STUDIO ══════ -->
+<section style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 18px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">01</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">The studio — full-bleed canvas, docked composer</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">viewer · filmstrip · composer, top to bottom — nothing beside anything</span>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:9px">
+    <span class="badge">Studio · default — 2 queued, prompt suggested</span>
+    <div class="hifi" style="width:1120px">
+      <div style="padding:12px 20px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:12px">
+        <span style="font-size:11.5px;color:hsl(220 9% 58%)">← Back</span>
+        <span style="width:32px;height:32px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;flex:none;border:1px solid hsl(222 18% 22%)"></span>
+        <div style="font-weight:700;font-size:14.5px;color:hsl(220 14% 95%);white-space:nowrap">Mirelle <span style="font-weight:400;font-size:12px;color:hsl(220 9% 52%)">· Image studio</span></div>
+      </div>
+      <div style="background:hsl(222 26% 5%);display:flex;align-items:center;justify-content:center;padding:26px 70px;position:relative">
+        <span style="position:absolute;left:18px;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:rgba(8,10,18,.62);border:1px solid rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;backdrop-filter:blur(6px)">‹</span>
+        <div style="position:relative;width:330px;aspect-ratio:3/4;border-radius:12px;overflow:hidden;border:1px solid hsl(222 18% 22%);box-shadow:0 24px 60px rgba(0,0,0,.55)">
+          <span style="position:absolute;inset:0;background:url('assets/grimya.png') center 12%/cover"></span>
+          <span style="position:absolute;top:10px;right:10px;display:flex;gap:6px">
+            <span class="glass">Set avatar</span>
+            <span class="glass">Publish</span>
+          </span>
+          <span class="glass" style="position:absolute;bottom:10px;right:10px;padding:6px 10px;color:hsl(0 65% 74%)">🗑</span>
+          <span class="mono" style="position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font-size:10.5px;color:#fff;background:rgba(8,10,18,.62);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:3px 11px;backdrop-filter:blur(6px);white-space:nowrap">3 / 12</span>
+        </div>
+        <span style="position:absolute;right:18px;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:rgba(8,10,18,.62);border:1px solid rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;backdrop-filter:blur(6px)">›</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;padding:11px 18px;border-top:1px solid hsl(222 18% 14%)">
+        <span class="lbl" style="flex:none;margin-right:6px">Library · 12</span>
+        <span class="thumb" style="border:1.5px dashed hsl(222 18% 26%);background:hsl(222 22% 9%);display:flex;align-items:center;justify-content:center"><span style="width:13px;height:13px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(258 65% 70%);animation:spin .9s linear infinite"></span></span>
+        <span class="thumb" style="border:1.5px dashed hsl(222 18% 26%);background:hsl(222 22% 9%);display:flex;align-items:center;justify-content:center"><span style="width:13px;height:13px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(258 65% 70%);animation:spin .9s linear infinite .3s"></span></span>
+        <span class="thumb" style="background-image:url('assets/grimya.png');background-position:center 12%;border:2px solid hsl(217 91% 60%);box-shadow:0 0 0 3px hsl(217 91% 60% / .25)"></span>
+        <span class="thumb" style="background-image:url('assets/grimya.png');background-position:center 40%"></span>
+        <span class="thumb" style="background-image:url('assets/grimya.png');background-position:left 20%"></span>
+        <span class="thumb" style="background-image:url('assets/grimya.png');background-position:right 8%"><span class="mono" style="position:absolute;bottom:3px;left:50%;transform:translateX(-50%);font-size:8px;color:#fff;background:rgba(8,10,18,.7);border-radius:999px;padding:1px 6px;white-space:nowrap">✓</span></span>
+        <span class="thumb" style="background-image:url('assets/grimya.png');background-position:center 70%"></span>
+        <span class="thumb" style="background-image:url('assets/grimya.png');background-position:left 45%"></span>
+        <span class="thumb" style="background-image:url('assets/grimya.png');background-position:center 8%;overflow:hidden"><span class="mono" style="position:absolute;inset:0;background:rgba(8,10,18,.72);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:12px">+4</span></span>
+        <span style="margin-left:auto;width:30px;height:30px;border-radius:50%;background:hsl(222 22% 11%);border:1px solid hsl(222 18% 20%);display:flex;align-items:center;justify-content:center;font-size:12px;color:hsl(220 9% 62%);flex:none">›</span>
+      </div>
+      <div style="padding:14px 18px 16px;border-top:1px solid hsl(222 18% 14%);background:hsl(222 22% 9%);display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;align-items:flex-end;gap:10px">
+          <div style="position:relative;flex:1;border:1px solid hsl(258 60% 60% / .4);border-radius:12px;background:hsl(258 60% 60% / .05);padding:13px 96px 13px 15px;font-size:12.5px;line-height:1.6;color:hsl(220 14% 86%)">
+            <span class="mono" style="position:absolute;top:-8px;left:14px;font-size:8.5px;font-weight:600;letter-spacing:.06em;color:hsl(258 70% 82%);background:hsl(258 45% 24%);border:1px solid hsl(258 50% 38%);padding:2px 7px;border-radius:4px;text-transform:uppercase">✨ Suggested</span>
+            Mirelle, a knight in weathered silver plate, auburn braid over one shoulder, standing in a torchlit great hall after the feast. Warm candlelight, loyal steady gaze, hand resting on the pommel of her sword. Painterly realism, soft rim light.
+          </div>
+          <span class="btn pri" style="height:44px;padding:0 24px;font-size:13px;border-radius:10px;box-shadow:0 8px 24px hsl(217 91% 60% / .25);flex:none">Generate</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:20px;justify-content:flex-end;padding-right:122px">
+          <span class="chip" style="color:hsl(258 70% 78%)">✨ Rewrite prompt</span>
+          <span class="chip">Realistic&nbsp;·&nbsp;<b class="price mono" style="font-size:11px">$0.02</b><span style="font-size:9px;color:hsl(220 9% 50%);margin-left:8px">▾</span></span>
+          <span style="display:inline-flex;align-items:center;height:38px;border:1px solid hsl(222 18% 20%);border-radius:999px;overflow:hidden;background:hsl(222 22% 11%);flex:none">
+            <span style="width:36px;height:38px;display:flex;align-items:center;justify-content:center;font-size:15px;color:hsl(220 9% 62%)">−</span>
+            <span style="height:38px;display:flex;align-items:center;justify-content:center;padding:0 13px;font-weight:600;font-size:11.5px;color:hsl(220 14% 92%);border-left:1px solid hsl(222 18% 16%);border-right:1px solid hsl(222 18% 16%);white-space:nowrap">2 images</span>
+            <span style="width:36px;height:38px;display:flex;align-items:center;justify-content:center;font-size:15px;color:hsl(220 9% 62%)">+</span>
+          </span>
+        </div>
+      </div>
+    </div>
+    <span class="note" style="max-width:1060px">viewer band <b>fills the available height</b> — the image caps at ~70vh and takes any aspect ratio, not just 3:4 · glass actions are <b>always visible</b> (they dim, never hide) and Delete lives alone in the opposite corner — destructive never sits beside constructive · two spinner tiles = the queued press, landing where the eye already is · violet field + ✨ SUGGESTED tag = the wand's words; typing turns the border blue and drops the tag · Generate = chat's Send in size, shape and seat · settings pills stop short of Generate's column — near it, never under it</span>
+  </div>
+
+  <!-- states -->
+  <div style="margin-top:30px;display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap">
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Selection in progress — batch publish / delete</span>
+      <div class="hifi" style="width:640px;border-radius:12px">
+        <div style="display:flex;align-items:center;gap:8px;padding:11px 16px">
+          <span class="lbl" style="flex:none;margin-right:6px">Library · 12</span>
+          <span class="thumb" style="background-image:url('assets/grimya.png');background-position:center 12%;border:2px solid hsl(217 91% 60%)"><span style="position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:4px;background:hsl(217 91% 60%);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center">✓</span></span>
+          <span class="thumb" style="background-image:url('assets/grimya.png');background-position:center 40%;border:2px solid hsl(217 91% 60%)"><span style="position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:4px;background:hsl(217 91% 60%);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center">✓</span></span>
+          <span class="thumb" style="background-image:url('assets/grimya.png');background-position:left 20%"><span style="position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:4px;border:1.5px solid rgba(255,255,255,.55);background:rgba(8,10,18,.45)"></span></span>
+          <span class="thumb" style="background-image:url('assets/grimya.png');background-position:right 8%;border:2px solid hsl(217 91% 60%)"><span style="position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:4px;background:hsl(217 91% 60%);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center">✓</span></span>
+          <span class="thumb" style="background-image:url('assets/grimya.png');background-position:center 70%"><span style="position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:4px;border:1.5px solid rgba(255,255,255,.55);background:rgba(8,10,18,.45)"></span></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;padding:11px 16px;border-top:1px solid hsl(222 18% 14%);background:hsl(222 22% 10%)">
+          <span class="mono" style="font-size:11px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">3 selected</span>
+          <span class="btn pri" style="margin-left:auto;padding:8px 15px;font-size:12px">Publish 3</span>
+          <span class="btn sec" style="padding:7px 14px;font-size:12px">Delete</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:640px">hover a thumb → checkbox; the first tick summons the bar · unticking the last one (or Esc) dismisses it — no Done button · Publish opens the existing publish flow once with all 3</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">"+4" → the canvas becomes the grid</span>
+      <div class="hifi" style="width:560px;border-radius:12px">
+        <div style="display:flex;align-items:center;gap:10px;padding:11px 16px;border-bottom:1px solid hsl(222 18% 14%)">
+          <span class="btn sec" style="padding:6px 13px;font-size:11.5px">← Viewer</span>
+          <span class="lbl">Library · 12</span>
+          <span class="mono" style="margin-left:auto;font-size:9.5px;color:hsl(220 9% 48%);white-space:nowrap">newest first · scrolls</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:9px;padding:14px">
+          <span style="aspect-ratio:3/4;border-radius:8px;border:1.5px dashed hsl(222 18% 26%);background:hsl(222 22% 9%);display:flex;align-items:center;justify-content:center"><span style="width:14px;height:14px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(258 65% 70%);animation:spin .9s linear infinite"></span></span>
+          <span style="position:relative;aspect-ratio:3/4;border-radius:8px;border:2px solid hsl(217 91% 60%);background:url('assets/grimya.png') center 12%/cover"><span style="position:absolute;top:5px;left:5px;width:16px;height:16px;border-radius:4px;background:hsl(217 91% 60%);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center">✓</span></span>
+          <span style="position:relative;aspect-ratio:3/4;border-radius:8px;border:1px solid hsl(222 18% 20%);background:url('assets/grimya.png') center 40%/cover"></span>
+          <span style="position:relative;aspect-ratio:3/4;border-radius:8px;border:1px solid hsl(222 18% 20%);background:url('assets/grimya.png') right 8%/cover"><span class="mono" style="position:absolute;bottom:5px;right:5px;font-size:8.5px;color:#fff;background:rgba(8,10,18,.7);border-radius:999px;padding:2px 7px;white-space:nowrap">✓ published</span></span>
+          <span style="aspect-ratio:3/4;border-radius:8px;border:1px solid hsl(222 18% 20%);background:url('assets/grimya.png') left 20%/cover"></span>
+          <span style="aspect-ratio:3/4;border-radius:8px;border:1px solid hsl(222 18% 20%);background:url('assets/grimya.png') center 70%/cover"></span>
+          <span style="aspect-ratio:3/4;border-radius:8px;border:1px solid hsl(222 18% 20%);background:url('assets/grimya.png') left 45%/cover"></span>
+          <span style="aspect-ratio:3/4;border-radius:8px;border:1px solid hsl(222 18% 20%);background:url('assets/grimya.png') center 8%/cover"></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid hsl(222 18% 14%);background:hsl(222 22% 10%)">
+          <span class="mono" style="font-size:11px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">1 selected</span>
+          <span class="btn sec" style="margin-left:auto;padding:7px 14px;font-size:12px">Set as avatar</span>
+          <span class="btn pri" style="padding:8px 15px;font-size:12px">Publish 1</span>
+          <span class="btn sec" style="padding:7px 14px;font-size:12px">Delete</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:560px">grid swaps the viewer band in place — composer stays docked and live below · Set as avatar rides the bar only at exactly 1 selected; at 2+ it leaves · click a tile → back to the viewer on that image</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Batch delivered — compare &amp; pick the keeper</span>
+      <div class="hifi" style="width:560px;border-radius:12px">
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid hsl(222 18% 14%)">
+          <span class="lbl">Just arrived · 2</span>
+          <span class="mono" style="margin-left:auto;font-size:9.5px;color:hsl(220 9% 48%);white-space:nowrap">keep either, both, or neither</span>
+        </div>
+        <div style="background:hsl(222 26% 5%);padding:18px;display:flex;gap:14px;justify-content:center">
+          <div style="display:flex;flex-direction:column;gap:8px;align-items:center">
+            <div style="position:relative;width:200px;aspect-ratio:3/4;border-radius:10px;overflow:hidden;border:2px solid hsl(217 91% 60%);box-shadow:0 0 0 3px hsl(217 91% 60% / .22)">
+              <span style="position:absolute;inset:0;background:url('assets/grimya.png') center 12%/cover"></span>
+              <span class="glass" style="position:absolute;bottom:8px;right:8px;padding:5px 9px;font-size:9.5px;color:hsl(0 65% 74%)">🗑</span>
+            </div>
+            <div style="display:flex;gap:6px">
+              <span class="btn sec" style="padding:6px 12px;font-size:11px">Set avatar</span>
+              <span class="btn sec" style="padding:6px 12px;font-size:11px">Publish</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;align-items:center">
+            <div style="position:relative;width:200px;aspect-ratio:3/4;border-radius:10px;overflow:hidden;border:1px solid hsl(222 18% 22%)">
+              <span style="position:absolute;inset:0;background:url('assets/grimya.png') center 40%/cover"></span>
+              <span class="glass" style="position:absolute;bottom:8px;right:8px;padding:5px 9px;font-size:9.5px;color:hsl(0 65% 74%)">🗑</span>
+            </div>
+            <div style="display:flex;gap:6px">
+              <span class="btn sec" style="padding:6px 12px;font-size:11px">Set avatar</span>
+              <span class="btn sec" style="padding:6px 12px;font-size:11px">Publish</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:560px">a multi-image press delivers into a side-by-side compare, not one image behind chevrons — click either to zoom it · doing nothing keeps both (they're already saved); Delete is the explicit act · single-image presses skip this and land in the normal viewer</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Empty library — first visit, nothing charged</span>
+      <div class="hifi" style="width:560px;border-radius:12px">
+        <div style="background:hsl(222 26% 5%);padding:34px 20px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+          <span style="width:46px;height:46px;border-radius:11px;border:1.5px dashed hsl(222 18% 28%);display:flex;align-items:center;justify-content:center;font-size:18px;color:hsl(258 70% 78%)">✨</span>
+          <span style="font-weight:700;font-size:15px;color:hsl(220 14% 95%)">No images of Mirelle yet</span>
+          <span class="mono" style="font-size:11px;color:hsl(220 9% 55%);line-height:1.55;max-width:300px">Portraits in her style, from <b class="price">$0.02</b> an image. Suggest writes the first prompt for you — start below ↓</span>
+        </div>
+        <div style="padding:13px 16px 15px;border-top:1px solid hsl(222 18% 14%);background:hsl(222 22% 9%);display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:flex-end;gap:10px">
+            <div style="flex:1;border:1px solid hsl(222 18% 18%);border-radius:12px;background:hsl(222 24% 8%);padding:11px 12px;display:flex;align-items:center;gap:10px">
+              <span style="font-size:12px;color:hsl(220 9% 42%)">Describe the image you want…</span>
+              <span class="chip" style="margin-left:auto;height:30px;font-size:10.5px;padding:0 12px;color:hsl(258 70% 78%);border-color:hsl(258 50% 34%);background:hsl(258 45% 18%)">✨ Suggest a prompt</span>
+            </div>
+            <span class="btn dis" style="height:44px;padding:0 24px;font-size:13px;border-radius:10px;flex:none">Generate</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:560px">the wand's derivation is a metered task, so it runs on the user's tap — <b>never auto-fires on page load</b> · the teaching card owns the canvas until the first image exists · Generate stays muted until the field has text</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">First press — the canvas shows the arrival</span>
+      <div class="hifi" style="width:420px;border-radius:12px">
+        <div style="background:hsl(222 26% 5%);padding:22px;display:flex;gap:14px;justify-content:center">
+          <div style="width:150px;aspect-ratio:3/4;border-radius:10px;border:1.5px dashed hsl(222 18% 28%);background:hsl(222 22% 8%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px">
+            <span style="width:16px;height:16px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(258 65% 70%);animation:spin .9s linear infinite"></span>
+            <span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">arriving…</span>
+          </div>
+          <div style="width:150px;aspect-ratio:3/4;border-radius:10px;border:1.5px dashed hsl(222 18% 28%);background:hsl(222 22% 8%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px">
+            <span style="width:16px;height:16px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(258 65% 70%);animation:spin .9s linear infinite .3s"></span>
+            <span class="mono" style="font-size:9.5px;color:hsl(220 9% 50%)">arriving…</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:420px">when the library is empty (no filmstrip yet), the queued press skeletons on the <b>canvas itself</b> — the wait shows exactly where the result will land, then dissolves into the compare view</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Composer · can't cover the press</span>
+      <div class="hifi" style="width:560px;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:11px;background:hsl(222 22% 9%)">
+        <div style="display:flex;align-items:flex-end;gap:10px">
+          <div style="flex:1;border:1px solid hsl(222 18% 18%);border-radius:12px;background:hsl(222 24% 8%);padding:13px 15px;font-size:12px;line-height:1.6;color:hsl(220 14% 80%)">Mirelle off-duty at the harvest fair, hair loose, laughing…</div>
+          <span class="btn dis" style="height:44px;padding:0 24px;font-size:13px;border-radius:10px;flex:none">Generate</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;border:1px solid hsl(38 90% 55% / .35);background:hsl(38 90% 55% / .08);border-radius:10px;padding:10px 13px">
+          <span style="font-size:12px;color:hsl(38 90% 68%)">2 images need <b class="mono">$0.04</b> — you have <b class="mono">$0.01</b>. Nothing was charged.</span>
+          <span class="btn pri" style="margin-left:auto;padding:7px 14px;font-size:11.5px">Top up</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:560px">the ONLY place money speaks unprompted — amber, in place of the settings row, with the fix beside the fact · dropping the count to 1 re-enables Generate instantly</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge alt">Mobile — same layout, chat's circular send</span>
+      <div class="hifi" style="width:262px;border-radius:18px">
+        <div style="padding:10px 14px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px">
+          <span style="font-size:11px;color:hsl(220 9% 58%)">←</span>
+          <span style="width:24px;height:24px;border-radius:50%;background:url('assets/grimya.png') center 8%/cover;flex:none;border:1px solid hsl(222 18% 22%)"></span>
+          <span style="font-weight:700;font-size:12.5px;color:hsl(220 14% 95%);white-space:nowrap">Mirelle</span>
+        </div>
+        <div style="background:hsl(222 26% 5%);padding:14px 24px;display:flex;justify-content:center">
+          <div style="position:relative;width:100%;aspect-ratio:3/4;border-radius:10px;overflow:hidden;border:1px solid hsl(222 18% 22%)">
+            <span style="position:absolute;inset:0;background:url('assets/grimya.png') center 12%/cover"></span>
+            <span class="mono" style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);font-size:9px;color:#fff;background:rgba(8,10,18,.62);border-radius:999px;padding:2px 9px;white-space:nowrap">3 / 12</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;padding:9px 12px;border-top:1px solid hsl(222 18% 14%);overflow:hidden">
+          <span class="thumb" style="width:38px;border:1.5px dashed hsl(222 18% 26%);background:hsl(222 22% 9%);display:flex;align-items:center;justify-content:center"><span style="width:10px;height:10px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(258 65% 70%);animation:spin .9s linear infinite"></span></span>
+          <span class="thumb" style="width:38px;background-image:url('assets/grimya.png');background-position:center 12%;border:2px solid hsl(217 91% 60%)"></span>
+          <span class="thumb" style="width:38px;background-image:url('assets/grimya.png');background-position:center 40%"></span>
+          <span class="thumb" style="width:38px;background-image:url('assets/grimya.png');background-position:left 20%"></span>
+          <span class="thumb" style="width:38px;background-image:url('assets/grimya.png');background-position:right 8%;overflow:hidden"><span class="mono" style="position:absolute;inset:0;background:rgba(8,10,18,.72);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:10px">+7</span></span>
+        </div>
+        <div style="border-top:1px solid hsl(222 18% 14%);background:hsl(222 22% 9%);padding:10px 12px;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;align-items:flex-end;gap:8px">
+            <div style="flex:1;border:1px solid hsl(258 60% 60% / .4);border-radius:11px;background:hsl(258 60% 60% / .05);padding:10px 11px;font-size:10.5px;line-height:1.55;color:hsl(220 14% 84%)">Mirelle, a knight in weathered silver plate, auburn braid…</div>
+            <span style="width:44px;height:44px;border-radius:50%;background:hsl(217 91% 60%);display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px;flex:none;box-shadow:0 6px 18px hsl(217 91% 60% / .3)">✦</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:7px">
+            <span class="chip" style="height:30px;font-size:10px;padding:0 11px">✨</span>
+            <span class="chip" style="height:30px;font-size:10px;padding:0 11px">Realistic · <b class="price mono" style="font-size:9.5px">$0.02</b></span>
+            <span class="chip" style="height:30px;font-size:10px;padding:0 11px">− &nbsp;2&nbsp; +</span>
+          </div>
+        </div>
+        <div style="height:44px;border-top:1px solid hsl(222 18% 14%);display:flex;align-items:center;justify-content:space-around">
+          <span style="width:32px;height:5px;border-radius:3px;background:hsl(222 18% 18%)"></span>
+          <span style="width:32px;height:5px;border-radius:3px;background:hsl(222 18% 18%)"></span>
+          <span style="width:32px;height:5px;border-radius:3px;background:hsl(222 18% 18%)"></span>
+          <span style="width:32px;height:5px;border-radius:3px;background:hsl(222 18% 18%)"></span>
+        </div>
+      </div>
+      <span class="note" style="max-width:262px">44px ✦ circle = chat's mobile send, exactly · composer sticks above the tab bar · result actions live in the tap-to-open lightbox</span>
+    </div>
+  </div>
+</section>
+</x-dc>
+</body>
+</html>
