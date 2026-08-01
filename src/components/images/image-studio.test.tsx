@@ -256,13 +256,22 @@ describe("ImageStudio — progress and result", () => {
     await waitFor(() => expect(apiSend).toHaveBeenCalledWith("DELETE", `/api/images/${IMAGE.id}`));
   });
 
-  it("'Generate another' returns to the form with the prompt and model intact", async () => {
+  it("'Generate another' immediately re-runs generation with the same prompt and model", async () => {
     apiSend.mockResolvedValue({ ...IMAGE, explicit: false, verdict: "allow" });
     setup();
     generate();
-    fireEvent.click(await screen.findByRole("button", { name: /generate another/i }));
+    await screen.findByRole("button", { name: /generate another/i });
+    apiSend.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /generate another/i }));
+    expect(apiSend).toHaveBeenCalledWith(
+      "POST",
+      "/api/images/generate",
+      expect.objectContaining({ prompt: "red hair, freckles", modelId: "realistic" }),
+      expect.anything(),
+      expect.anything(),
+    );
+    // The prompt and model survive the round-trip.
     expect(screen.getByLabelText(/image prompt/i)).toHaveValue("red hair, freckles");
-    expect(screen.getByRole("button", { name: /generate — \$0\.02/i })).toBeInTheDocument();
   });
 });
 

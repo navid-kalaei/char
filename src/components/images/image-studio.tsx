@@ -486,7 +486,8 @@ export function ImageStudio({
   );
 
   // The result takes over the whole area; inputs stay mounted above it so
-  // "Generate another" really does keep the prompt and the model.
+  // "Generate another" re-runs generation with the same prompt and model
+  // immediately (the switch to `generating` swaps the result for the form).
   const resultBlock =
     phase === "done" && result ? (
       <div className="flex flex-col gap-3.5">
@@ -555,7 +556,8 @@ export function ImageStudio({
                 type="button"
                 variant="outline"
                 className="min-h-11 max-sm:w-full"
-                onClick={() => setPhase("idle")}
+                disabled={applyBusy}
+                onClick={() => void generate()}
               >
                 Generate another
               </Button>
