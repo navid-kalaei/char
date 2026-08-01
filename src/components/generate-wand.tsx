@@ -184,8 +184,13 @@ export function useGenerateWand({
   );
 
   useEffect(() => {
-    onGeneratingChange?.(phase === "loading");
-  }, [phase, onGeneratingChange]);
+    // An autoStart wand that is still waiting on the entitlement probe WILL
+    // derive in a moment — report that wait as generating too, so the host
+    // shows its spinner from first paint instead of a misleading empty field.
+    onGeneratingChange?.(
+      phase === "loading" || (autoStart && managed === null && disabledHint == null),
+    );
+  }, [phase, autoStart, managed, disabledHint, onGeneratingChange]);
 
   // Abort any in-flight request on unmount (the server row, if written, keeps
   // outcome null → treated as rejected in analytics; nothing is charged twice).
