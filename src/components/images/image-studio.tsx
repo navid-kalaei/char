@@ -29,6 +29,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { z } from "zod";
 import { useLocalStorage } from "usehooks-ts";
 import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -107,6 +108,13 @@ function clampCount(raw: unknown): number {
  *  COUNT (`inflight`), because Generate stays live during a generation and every
  *  extra press queues more requests with their own skeleton tiles. */
 type Notice = "idle" | "failed" | "refused" | "insufficient";
+
+/** A queued generation that trips the per-user rate brake waits out the server's
+ *  Retry-After and resumes — that is what makes "queue `count` requests" honest
+ *  past the per-minute limit. Only up to this ceiling: a minute-window 429 is a
+ *  short wait, a day-window one (hours) surfaces as the failure it is. */
+const RETRY_MAX_SEC = 120;
+const RateLimitedBodySchema = z.object({ retryAfterSec: z.number().positive() });
 
 /** What the result view and its actions need from an image — satisfied both by a
  *  fresh generation response and by a library row, so the viewer can walk the
@@ -370,41 +378,71 @@ export function ImageStudio({
       const controller = new AbortController();
       abortsRef.current.add(controller);
       try {
-        const image = await apiSend(
-          "POST",
-          "/api/images/generate",
-          {
-            modelId: generateModel.id,
-            subject:
-              subject.kind === "character"
-                ? { characterLineageId: subject.lineageId }
-                : { personaId: subject.personaId },
-            prompt: promptText,
-          },
-          GenerateImageResponseSchema,
-          { signal: controller.signal },
-        );
-        setResult(image);
-        // Jump the viewer to the delivered image (it may not be in the list until
-        // the mutate lands — `shown` falls back to `result` for that gap).
-        setViewId(image.id);
-        void mutateLibrary();
-        onGenerated?.(image);
-      } catch (err) {
-        if (controller.signal.aborted) return; // unmounted — nothing to render into
-        if (err instanceof ApiError && err.status === 402) {
-          setNotice("insufficient");
-        } else if (err instanceof ApiError && err.status === 422) {
-          // Screen refusal: prompt kept, calm copy, nothing charged.
-          setMessage(err.message);
-          setNotice("refused");
-        } else {
-          setMessage(
-            err instanceof Error && err.message
-              ? err.message
-              : "Something went wrong on our side.",
-          );
-          setNotice("failed");
+        for (;;) {
+          try {
+            const image = await apiSend(
+              "POST",
+              "/api/images/generate",
+              {
+                modelId: generateModel.id,
+                subject:
+                  subject.kind === "character"
+                    ? { characterLineageId: subject.lineageId }
+                    : { personaId: subject.personaId },
+                prompt: promptText,
+              },
+              GenerateImageResponseSchema,
+              { signal: controller.signal },
+            );
+            setResult(image);
+            // Jump the viewer to the delivered image (it may not be in the list
+            // until the mutate lands — `shown` falls back to `result` for that gap).
+            setViewId(image.id);
+            // Hold this generation's skeleton tile until the refreshed list
+            // actually CONTAINS the image: decrementing `inflight` first opened a
+            // gap where the card vanished before the thumb appeared. A failed
+            // refresh must not turn a delivered image into a "failed" notice.
+            await mutateLibrary().catch(() => {});
+            onGenerated?.(image);
+            break;
+          } catch (err) {
+            if (controller.signal.aborted) return; // unmounted — nothing to render into
+            if (err instanceof ApiError && err.status === 429) {
+              const retry = RateLimitedBodySchema.safeParse(err.body);
+              if (retry.success && retry.data.retryAfterSec <= RETRY_MAX_SEC) {
+                // Rate-braked, not failed: keep the tile, wait out the window,
+                // go again. The sleep aborts with the component (rule 12).
+                await new Promise<void>((res) => {
+                  const t = setTimeout(res, retry.data.retryAfterSec * 1000);
+                  controller.signal.addEventListener(
+                    "abort",
+                    () => {
+                      clearTimeout(t);
+                      res();
+                    },
+                    { once: true },
+                  );
+                });
+                if (controller.signal.aborted) return;
+                continue;
+              }
+            }
+            if (err instanceof ApiError && err.status === 402) {
+              setNotice("insufficient");
+            } else if (err instanceof ApiError && err.status === 422) {
+              // Screen refusal: prompt kept, calm copy, nothing charged.
+              setMessage(err.message);
+              setNotice("refused");
+            } else {
+              setMessage(
+                err instanceof Error && err.message
+                  ? err.message
+                  : "Something went wrong on our side.",
+              );
+              setNotice("failed");
+            }
+            break;
+          }
         }
       } finally {
         abortsRef.current.delete(controller);

@@ -90,6 +90,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
       code: result.code,
       ...(result.availableMicro != null ? { availableMicro: result.availableMicro } : {}),
       ...(result.requiredMicro != null ? { requiredMicro: result.requiredMicro } : {}),
+      // Also in the body: the studio auto-retries a rate-limited generation and
+      // fetch gives JS no portable access to the Retry-After header here.
+      ...(result.retryAfterSec != null ? { retryAfterSec: result.retryAfterSec } : {}),
     },
     { status: STATUS[result.code], headers },
   );

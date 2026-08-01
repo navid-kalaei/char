@@ -46,9 +46,11 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
           data: libraryLoading || libraryError ? undefined : { images: libraryImages },
           error: libraryError,
           isLoading: libraryLoading,
-          mutate: vi.fn(),
+          // Like SWR's, mutate resolves — the studio awaits it to hold each
+          // skeleton tile until the refreshed list contains its image.
+          mutate: vi.fn(() => Promise.resolve(undefined)),
         }
-      : { data: balance, error: undefined, isLoading: false, mutate: vi.fn() },
+      : { data: balance, error: undefined, isLoading: false, mutate: vi.fn(() => Promise.resolve(undefined)) },
 }));
 
 // The wand stands in for the derivation task: its trigger writes a suggestion into
@@ -314,6 +316,40 @@ describe("ImageStudio — failure and refusal are refunded and SAY so", () => {
     await screen.findByRole("alert");
     expect(screen.getAllByText(/you were not charged/i)).toHaveLength(1);
   });
+
+  it("a rate-limited generation waits out the server's Retry-After and RETRIES", async () => {
+    apiSend
+      .mockRejectedValueOnce(
+        new ApiError(429, "Too many generations — try again in 1s (minute limit).", "rate_limited", {
+          error: "Too many generations — try again in 1s (minute limit).",
+          code: "rate_limited",
+          retryAfterSec: 0.01,
+        }),
+      )
+      .mockResolvedValueOnce(IMAGE);
+    setup();
+    generate();
+    // Queued, not failed: the request goes again after the wait…
+    await waitFor(() => expect(apiSend).toHaveBeenCalledTimes(2));
+    // …the image is delivered, and no failure banner ever showed.
+    await screen.findByRole("img", { name: /generated image/i });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("a rate-limit wait BEYOND the retry ceiling (the day window) surfaces as a failure", async () => {
+    apiSend.mockRejectedValue(
+      new ApiError(429, "Too many generations — try again in 41300s (day limit).", "rate_limited", {
+        error: "Too many generations — try again in 41300s (day limit).",
+        code: "rate_limited",
+        retryAfterSec: 41_300,
+      }),
+    );
+    setup();
+    generate();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/day limit/i);
+    expect(apiSend).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("ImageStudio — the wait and the viewer", () => {
@@ -562,10 +598,11 @@ describe("ImageStudio — filmstrip, grid and implicit multi-select", () => {
   it("the '+N' overflow card opens the in-place grid; a tile returns to the viewer", () => {
     libraryImages = Array.from({ length: 10 }, (_, i) => libraryImage(`img-${10 - i}`));
     setup();
-    // 10 images, 8 strip thumbs → an EMPTY "+2" card (no artwork — an image
-    // under a scrim reads as just another image, not a way into the grid).
+    // 10 images, 8 strip cells (the unmeasured-width fallback), the last cell
+    // going to the overflow card → 7 thumbs + an EMPTY "+3" card (no artwork —
+    // an image under a scrim reads as just another image, not a way into the grid).
     const card = screen.getByRole("button", { name: /show all 10 images/i });
-    expect(card).toHaveTextContent("+2");
+    expect(card).toHaveTextContent("+3");
     expect(card.querySelector("img")).toBeNull();
     fireEvent.click(card);
     expect(screen.getByRole("button", { name: /← viewer/i })).toBeInTheDocument();
