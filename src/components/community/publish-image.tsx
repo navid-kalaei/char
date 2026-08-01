@@ -60,6 +60,155 @@ export function PublishImageButton(props: PublishImageProps) {
   );
 }
 
+/**
+ * Batch publish (Hi-Fi v2 multi-select): ONE irreversibility confirm for the
+ * whole selection, then the same single-image POST per image, sequentially.
+ * The caller passes only unpublished images — already-published thumbs are
+ * skipped upstream, not blocked here.
+ */
+export function PublishImagesModal({
+  images,
+  characterName,
+  characterPublic,
+  characterUrl,
+  onClose,
+  onPublished,
+}: {
+  images: { id: string; url: string; explicit: boolean }[];
+  characterName: string;
+  characterPublic: boolean;
+  characterUrl?: string;
+  onClose: () => void;
+  /** Called once after ALL images published. */
+  onPublished?: () => void;
+}) {
+  const router = useRouter();
+  const ctrlRef = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => ctrlRef.current?.abort(), []);
+
+  if (!characterPublic) {
+    return (
+      <Modal open title="Publish these images" onClose={onClose} className="sm:max-w-md">
+        <p className="text-sm text-muted-foreground">
+          Gallery images live on a character&rsquo;s public page, so{" "}
+          <span className="font-medium text-foreground">{characterName}</span> has to be published
+          first. Publish the character from your library, then come back — the images are saved and
+          waiting.
+        </p>
+      </Modal>
+    );
+  }
+
+  const n = images.length;
+  const anyExplicit = images.some((i) => i.explicit);
+
+  async function publishAll() {
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    let done = 0;
+    try {
+      for (const image of images) {
+        await apiSend(
+          "POST",
+          "/api/community/images",
+          { imageId: image.id },
+          ImagePublishedSchema,
+          { signal: ctrl.signal },
+        );
+        done += 1;
+      }
+      onPublished?.();
+      onClose();
+      router.refresh();
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      // Honest partial progress: the published ones ARE published (permanent),
+      // so the message says how far it got before failing.
+      const base =
+        err instanceof ApiError && err.code === "email_unverified"
+          ? "Verify your email address to publish images."
+          : err instanceof Error && err.message
+            ? err.message
+            : "Couldn't publish. Try again.";
+      throw new Error(done > 0 ? `Published ${done} of ${n} — ${base}` : base);
+    }
+  }
+
+  return (
+    <IrreversibilityModal
+      open
+      onClose={onClose}
+      title={n === 1 ? "Publish this image — permanently" : `Publish ${n} images — permanently`}
+      preview={
+        <div className="flex items-center gap-3.5 rounded-lg border bg-muted/40 p-3">
+          <div className="flex shrink-0 -space-x-3">
+            {images.slice(0, 4).map((image) => (
+              // eslint-disable-next-line @next/next/no-img-element -- authorizing route.
+              <img
+                key={image.id}
+                src={image.url}
+                alt=""
+                width={54}
+                height={72}
+                className="h-[72px] w-[54px] rounded-lg border border-border object-cover shadow-sm"
+              />
+            ))}
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5 text-sm">
+            <span className="truncate font-medium">
+              {n === 1 ? "1 image" : `${n} images`} of {characterName}
+            </span>
+            <span className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+              appear in:
+              <span className="rounded border border-border px-1.5 py-px text-foreground/85">
+                gallery
+              </span>
+              <span className="rounded border border-border px-1.5 py-px text-foreground/85">
+                your profile
+              </span>
+            </span>
+            {anyExplicit ? (
+              <span className="w-fit rounded border border-border px-1.5 py-px font-mono text-[10px] text-foreground/85">
+                includes images flagged 18+ at generation
+              </span>
+            ) : (
+              <span className="w-fit rounded border border-success/40 bg-success/10 px-1.5 py-px font-mono text-[10px] text-success">
+                all flagged safe at generation
+              </span>
+            )}
+          </div>
+        </div>
+      }
+      consequences={[
+        { icon: "✕", tone: "danger", text: "Permanent — an image can't be unpublished." },
+        {
+          icon: "◱",
+          text: "Public and attributed to you; deleting one later leaves an attributed record.",
+        },
+        {
+          icon: "◌",
+          text: (
+            <>
+              {characterName}&rsquo;s creator can hide them from{" "}
+              {characterUrl ? (
+                <Link href={characterUrl} className="underline underline-offset-4">
+                  their page
+                </Link>
+              ) : (
+                "their page"
+              )}
+              . They stay on your profile either way.
+            </>
+          ),
+        },
+      ]}
+      agreeLabel="I understand publishing is permanent."
+      confirmLabel={n === 1 ? "Publish" : `Publish ${n}`}
+      onConfirm={publishAll}
+    />
+  );
+}
+
 function PublishImageModal({
   imageId,
   url,

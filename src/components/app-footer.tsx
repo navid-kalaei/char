@@ -13,6 +13,7 @@ import {
   SocialIconLink,
   type SocialPlatform,
 } from "@/components/social-links";
+import { cn } from "@/lib/utils";
 
 // Build-time inlined (static property access only) — gates the Community
 // column and the contact strip, which are all Discord-backed. Without it
@@ -79,6 +80,47 @@ function FooterColumn({
 }
 
 /**
+ * The signed-in legal micro-row — ONE source for the line "18+ · Terms ·
+ * helpline · ©". The root AppFooter renders it on ordinary pages; full-height
+ * surfaces that suppress the root footer (the image studio) mount it inside
+ * their own stack instead, so the copy can't fork.
+ */
+export function FooterLegalLine({
+  helplineText,
+  helplineUrl,
+  className,
+}: {
+  helplineText: string;
+  helplineUrl: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "container mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-6 text-center text-xs text-muted-foreground",
+        className,
+      )}
+    >
+      <span className="whitespace-nowrap">
+        <span className="font-semibold text-foreground/80">18+</span> · AI-generated fiction
+      </span>
+      <Link href="/terms" className="transition-colors hover:text-foreground">
+        Terms
+      </Link>
+      <a
+        href={helplineUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="transition-colors hover:text-foreground"
+      >
+        {helplineText}
+      </a>
+      <span className="whitespace-nowrap">© 2026 Char</span>
+    </div>
+  );
+}
+
+/**
  * Site-wide footer, mounted once in the root layout so it covers public,
  * authenticated, and auth pages alike. Social links resolve from env and
  * vanish individually when unconfigured (see SocialIconLink); the Community
@@ -106,6 +148,12 @@ export function AppFooter({
   // a footer there would be unreachable or force page scroll behind the chat.
   if (pathname?.startsWith("/chat")) return null;
 
+  // The image studio is the same kind of surface (Hi-Fi v2: the stack owns the
+  // viewport, the composer is the bottom edge). It mounts FooterLegalLine
+  // INSIDE its stack so the legal line stays visible without the dead
+  // footer-reveal scroll this root-level mount would force below it.
+  if (pathname && /^\/characters\/[^/]+\/images$/.test(pathname)) return null;
+
   // Signed-in: a single legal micro-row. The mobile tab-bar clearance stays on
   // this footer element (root-layout sibling of the shell — see full variant).
   // 72px is the measured height of AppNav's bar (design 2b: ~64px of content +
@@ -115,24 +163,7 @@ export function AppFooter({
   if (signedIn) {
     return (
       <footer className="max-lg:pb-[calc(72px+env(safe-area-inset-bottom))]">
-        <div className="container mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-6 text-center text-xs text-muted-foreground">
-          <span className="whitespace-nowrap">
-            <span className="font-semibold text-foreground/80">18+</span> ·
-            AI-generated fiction
-          </span>
-          <Link href="/terms" className="transition-colors hover:text-foreground">
-            Terms
-          </Link>
-          <a
-            href={helplineUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="transition-colors hover:text-foreground"
-          >
-            {helplineText}
-          </a>
-          <span className="whitespace-nowrap">© 2026 Char</span>
-        </div>
+        <FooterLegalLine helplineText={helplineText} helplineUrl={helplineUrl} />
       </footer>
     );
   }

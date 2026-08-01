@@ -148,9 +148,9 @@ describe("creator avatar generation — money & safety states (rule 13)", () => 
     clickGenerateAvatar();
     fireEvent.click(await screen.findByRole("button", { name: /generate — \$0\.02/i }));
 
-    const status = await screen.findByText(/this image costs/i);
+    const status = await screen.findByText(/nothing was charged/i);
     expect(status).toHaveTextContent(/\$0\.02/);
-    expect(screen.getByText(/your balance is \$5\.00/i)).toBeInTheDocument();
+    expect(status).toHaveTextContent(/you have \$5\.00/i);
     expect(screen.getByRole("link", { name: /top up/i })).toHaveAttribute(
       "href",
       "/settings/billing",

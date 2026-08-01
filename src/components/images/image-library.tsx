@@ -8,8 +8,9 @@
 // Publishing an image later (slice 5) never MOVES it out of here — the library is
 // the private source, and a published image is an additional row elsewhere.
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { apiSend } from "@/lib/api-client";
@@ -415,6 +416,269 @@ export function ImageViewer({
         </div>
       </div>
     </Modal>
+  );
+}
+
+// ── The studio's filmstrip + in-place grid (Hi-Fi v2) ────────────────────────
+// The private library IN the workflow: a slim strip of 48px thumbs between the
+// viewer and the composer, and the "+N" overflow tile that swaps the viewer for
+// a 4-up grid. Multi-select is implicit — hover (or long-press) a thumb for its
+// checkbox; the studio owns the selection set and the batch bar.
+
+/** How long a touch must hold on a thumb to start a selection (no hover there). */
+const LONG_PRESS_MS = 450;
+
+/** One selectable thumb, shared by the filmstrip (w-12) and the grid. */
+function SelectableThumb({
+  image,
+  current = false,
+  selected,
+  anySelected,
+  onOpen,
+  onToggleSelect,
+}: {
+  image: GeneratedImageView;
+  /** The image the viewer is showing — blue border + soft ring. */
+  current?: boolean;
+  selected: boolean;
+  /** Once a selection exists, every tap toggles instead of opening. */
+  anySelected: boolean;
+  onOpen: () => void;
+  onToggleSelect: () => void;
+}) {
+  // Long-press → select (touch has no hover to reveal the checkbox). The timer
+  // lives in a ref and is cleared on unmount (rule 12) and on any scroll-ish
+  // move ending the press.
+  const pressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressedRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (pressRef.current) clearTimeout(pressRef.current);
+    },
+    [],
+  );
+
+  return (
+    <span className="group relative block w-full">
+      <button
+        type="button"
+        aria-label={`Image generated from: ${image.prompt.slice(0, 80)}`}
+        aria-pressed={selected}
+        onClick={() => {
+          if (longPressedRef.current) {
+            longPressedRef.current = false;
+            return; // the long-press already toggled — don't also open
+          }
+          if (anySelected) onToggleSelect();
+          else onOpen();
+        }}
+        onTouchStart={() => {
+          longPressedRef.current = false;
+          pressRef.current = setTimeout(() => {
+            longPressedRef.current = true;
+            onToggleSelect();
+          }, LONG_PRESS_MS);
+        }}
+        onTouchEnd={() => {
+          if (pressRef.current) clearTimeout(pressRef.current);
+        }}
+        onTouchMove={() => {
+          if (pressRef.current) clearTimeout(pressRef.current);
+        }}
+        className={cn(
+          "relative block aspect-[3/4] w-full overflow-hidden rounded-9 border bg-muted/30 transition-shadow",
+          current && "border-2 border-primary ring-2 ring-primary/25",
+          selected && "border-2 border-primary",
+          !current && !selected && "opacity-90 hover:opacity-100",
+        )}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is
+            an authorizing route, not an optimizable static asset. */}
+        <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+        {image.publishedId ? (
+          <span
+            title="Published"
+            className="absolute bottom-0.5 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-black/55 px-1 font-mono text-[9px] leading-relaxed text-white backdrop-blur-xs"
+          >
+            ✓
+          </span>
+        ) : null}
+      </button>
+      {/* The implicit-select checkbox: hidden until hover/focus, always visible
+          once checked. A sibling of the tile button, not a child — nested
+          interactive elements are invalid and unreachable to assistive tech. */}
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={selected}
+        aria-label={selected ? "Deselect image" : "Select image"}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleSelect();
+        }}
+        className={cn(
+          "absolute left-1 top-1 z-10 flex h-4 w-4 items-center justify-center rounded border-2 border-white/50 bg-black/40 text-[10px] leading-none text-white opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100",
+          selected && "border-0 bg-primary opacity-100",
+          anySelected && "opacity-100",
+        )}
+      >
+        {selected ? "✓" : null}
+      </button>
+    </span>
+  );
+}
+
+/** The dashed arriving-image tile — filmstrip/grid scale by default; the studio
+ *  reuses it at canvas scale (empty-library first press) via `className`. */
+export function PendingImageTile({
+  className,
+  children,
+}: {
+  className?: string;
+  /** Extra caption under the spinner (the canvas-scale "arriving…"). */
+  children?: React.ReactNode;
+}) {
+  return (
+    <span
+      role="status"
+      aria-label="Generating image"
+      className={cn(
+        "flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-9 border-2 border-dashed border-border bg-muted/30",
+        className,
+      )}
+    >
+      <span
+        aria-hidden
+        className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-remix"
+      />
+      {children}
+    </span>
+  );
+}
+
+/** Thumbs shown before the strip folds the rest into the "+N" grid-opener. */
+const STRIP_VISIBLE = 8;
+
+/**
+ * The filmstrip between viewer and composer (Hi-Fi v2 §filmstrip): label,
+ * arriving-image spinner tiles at the head, 48px thumbs, the "+N" overflow tile,
+ * and a trailing chevron that opens the grid.
+ */
+export function ImageFilmstrip({
+  images,
+  pending = 0,
+  currentId,
+  selected,
+  onToggleSelect,
+  onOpen,
+  onOpenGrid,
+}: {
+  images: GeneratedImageView[];
+  /** In-flight generations — one spinner tile each, at the strip head. */
+  pending?: number;
+  currentId?: string | null;
+  selected: ReadonlySet<string>;
+  onToggleSelect: (id: string) => void;
+  onOpen: (image: GeneratedImageView) => void;
+  onOpenGrid: () => void;
+}) {
+  const overflow = images.length > STRIP_VISIBLE ? images.length - STRIP_VISIBLE : 0;
+  const shown = overflow > 0 ? images.slice(0, STRIP_VISIBLE) : images;
+
+  return (
+    // No "Library" label leading the strip (owner call 2026-08-01) — the thumbs
+    // speak for themselves, and the count lives on the "+N" card / grid header.
+    <div className="flex flex-none items-center gap-2 border-t px-4 py-3">
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
+        {Array.from({ length: pending }, (_, i) => (
+          <span key={`pending-${i}`} className="w-12 flex-none">
+            <PendingImageTile />
+          </span>
+        ))}
+        {shown.map((img) => (
+          <span key={img.id} className="w-12 flex-none">
+            <SelectableThumb
+              image={img}
+              current={img.id === currentId}
+              selected={selected.has(img.id)}
+              anySelected={selected.size > 0}
+              onOpen={() => onOpen(img)}
+              onToggleSelect={() => onToggleSelect(img.id)}
+            />
+          </span>
+        ))}
+        {overflow > 0 ? (
+          // Deliberately an EMPTY card, not another thumb under a scrim: a
+          // scrimmed image still reads as "an image", and gives no clue that
+          // tapping it opens the whole grid (owner call 2026-08-01).
+          <button
+            type="button"
+            onClick={onOpenGrid}
+            aria-label={`Show all ${images.length} images`}
+            className="flex aspect-[3/4] w-12 flex-none items-center justify-center rounded-9 border border-dashed bg-card font-mono text-xs font-bold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+          >
+            +{overflow}
+          </button>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        onClick={onOpenGrid}
+        aria-label="Open library grid"
+        className="ml-auto flex h-8 w-8 flex-none items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
+      >
+        <ChevronRight className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Grid mode — swaps the viewer band in place ("+N"). Same thumbs, same
+ * selection; the composer stays docked and live below the caller's stack.
+ */
+export function ImageGridView({
+  images,
+  pending = 0,
+  selected,
+  onToggleSelect,
+  onOpen,
+  onBack,
+}: {
+  images: GeneratedImageView[];
+  pending?: number;
+  selected: ReadonlySet<string>;
+  onToggleSelect: (id: string) => void;
+  onOpen: (image: GeneratedImageView) => void;
+  onBack: () => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-2.5 border-b px-4 py-2.5">
+        <Button type="button" variant="outline" size="sm" onClick={onBack} className="pointer-coarse:min-h-11">
+          ← Viewer
+        </Button>
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          Library · {images.length}
+        </span>
+        <span className="ml-auto font-mono text-xs text-muted-foreground">newest first · scrolls</span>
+      </div>
+      <div className="grid flex-1 grid-cols-3 content-start gap-2.5 overflow-y-auto p-3.5 sm:grid-cols-4">
+        {Array.from({ length: pending }, (_, i) => (
+          <PendingImageTile key={`pending-${i}`} />
+        ))}
+        {images.map((img) => (
+          <SelectableThumb
+            key={img.id}
+            image={img}
+            selected={selected.has(img.id)}
+            anySelected={selected.size > 0}
+            onOpen={() => onOpen(img)}
+            onToggleSelect={() => onToggleSelect(img.id)}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 

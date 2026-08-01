@@ -1,35 +1,40 @@
 "use client";
 
-// The image generation studio (community slice 2c — Prompt 8 §01/§02).
+// The image generation studio (community slice 2c, relaid to Hi-Fi v2 —
+// docs/design_handoff_image_studio/README.md).
 //
-// ONE component serves both surfaces the design draws, because they are the
-// same studio at two scales, not two designs:
-//   • the full-page studio (`/characters/[id]/images`) — model column beside the
-//     prompt column, priced Generate in the footer row, and
-//   • the inline avatar modal's generate tab (`compact`), where the same pieces
-//     stack: collapsed model row, tighter progress, one result action.
+// ONE component serves both surfaces, because they are the same studio at two
+// scales, not two designs:
+//   • the full-page studio (`/characters/[id]/images`) — a canvas-first,
+//     chat-parity stack: viewer band → filmstrip → docked composer, top to
+//     bottom, nothing beside anything. The image is the hero; the composer is
+//     the chat bar, retrained.
+//   • the inline avatar modal's generate tab (`compact`) — the pre-Hi-Fi
+//     stacked form (model row, prompt, priced Generate, one result action),
+//     deliberately untouched by the redesign.
 //
 // Generation is always rooted in a SUBJECT — a character or a persona, never a
 // blank canvas (§10.2). The subject is a prop, so this component never has to
 // ask who it's generating for, and can't be pointed at something the user
 // doesn't own (the server re-resolves the id under the session anyway).
 //
-// The prompt field is DERIVED on entry (owner call 2026-07-26): the wand's
-// fill-in-place mode auto-runs the derivation task once per mount and writes the
-// suggestion straight into the field, so the field "arrives pre-filled, never
-// empty". Typing over it makes it the user's own text; Regenerate replaces it
-// after a confirm. The run-log outcome is recorded at the moment that matters —
-// when the user actually spends money on the prompt. The field's BORDER carries
-// that state: violet while it holds the wand's suggestion, primary once the text
-// is the user's own (§01 "wand states").
+// Money speaks in exactly two places on the page: the model chip's green price,
+// and the amber shortfall banner. No wallet readout anywhere (owner call).
+//
+// The ✨ wand is a METERED task and runs only on the user's tap — never on page
+// load. (`compact` keeps its pre-existing auto-derive: the avatar modal opens on
+// an explicit "generate an avatar" intent, which is the tap.) The field's BORDER
+// carries the wand state: violet + "✨ Suggested" tag while the text is the
+// wand's, primary once the user types over it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useLocalStorage } from "usehooks-ts";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
+import { Modal } from "@/components/ui/modal";
 import { Textarea } from "@/components/ui/textarea";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -38,9 +43,15 @@ import {
   GenerateImageResponseSchema,
   ImageListResponseSchema,
   type GenerateImageResponse,
+  type GeneratedImageView,
   type PublicImageModel,
 } from "@/lib/validators";
-import { imageListKey } from "@/components/images/image-library";
+import {
+  imageListKey,
+  ImageFilmstrip,
+  ImageGridView,
+  PendingImageTile,
+} from "@/components/images/image-library";
 import { useGenerateWand } from "@/components/generate-wand";
 import {
   ImageModelPicker,
@@ -54,7 +65,7 @@ import {
   SafetyRefused,
 } from "@/components/images/image-states";
 import { usdFromMicro } from "@/components/images/price";
-import { PublishImageButton } from "@/components/community/publish-image";
+import { PublishImageButton, PublishImagesModal } from "@/components/community/publish-image";
 import { cn } from "@/lib/utils";
 
 /** What a generation is rooted in. The wand variables come straight off it, so a
@@ -79,15 +90,36 @@ export type StudioSubject =
  *  and also handles the real case: a model that was retired since the last visit. */
 const LAST_MODEL_KEY = "char.image.model";
 
+/** The count stepper's last value, remembered beside the model. Untrusted like
+ *  the model key: validated by RANGE, so a garbage value falls back to the
+ *  default instead of buying 0 or 400 images. */
+const LAST_COUNT_KEY = "char.image.count";
+const COUNT_MIN = 1;
+const COUNT_MAX = 10;
+const COUNT_DEFAULT = 2;
+function clampCount(raw: unknown): number {
+  const n = typeof raw === "number" ? Math.round(raw) : NaN;
+  if (!Number.isFinite(n)) return COUNT_DEFAULT;
+  return Math.min(COUNT_MAX, Math.max(COUNT_MIN, n));
+}
+
 /** The money/safety notices. Generation itself is not a phase any more — it is a
  *  COUNT (`inflight`), because Generate stays live during a generation and every
- *  extra press queues another request with its own skeleton tile. */
+ *  extra press queues more requests with their own skeleton tiles. */
 type Notice = "idle" | "failed" | "refused" | "insufficient";
 
 /** What the result view and its actions need from an image — satisfied both by a
  *  fresh generation response and by a library row, so the viewer can walk the
  *  whole library, not just this session's results. */
 export type StudioImage = Pick<GenerateImageResponse, "id" | "hash" | "url" | "explicit">;
+
+/** Always-visible glass chip ON the artwork (Hi-Fi v2: dim, never hide). */
+const GLASS_PILL =
+  "inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-xs font-semibold text-white opacity-90 backdrop-blur-sm transition-all hover:bg-black/70 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-60";
+
+/** The composer's settings-row chip (model, stepper cells). */
+const SETTINGS_CHIP =
+  "inline-flex h-9 flex-none items-center gap-1 rounded-full border bg-card px-4 text-xs font-medium text-foreground/85 transition-colors hover:border-primary/30 max-sm:h-8 max-sm:px-3";
 
 export interface ImageStudioProps {
   subject: StudioSubject;
@@ -102,21 +134,19 @@ export interface ImageStudioProps {
   /** Pre-load the field + model (the library's "reuse this prompt"). */
   initialPrompt?: string;
   initialModelId?: string;
-  /** Fired after every delivered image, so the library strip can refresh. */
+  /** Fired after every delivered image, so a caller (the avatar modal's pick
+   *  tab) can refresh its own list. */
   onGenerated?: (image: GenerateImageResponse) => void;
-  /** Mirrors the number of in-flight generations out, so the library strip can
-   *  show one arriving-image skeleton tile per queued request. */
-  onGeneratingChange?: (inflight: number) => void;
   /**
    * Modal mode: the result collapses to this ONE action ("Use as avatar"), which
    * applies it and returns to whatever flow was interrupted. When absent the
    * result shows the full page action set.
    */
   onUse?: (image: StudioImage) => void | Promise<void>;
-  /** Page mode: "Set as avatar" on the result. Absent ⇒ the action is not shown. */
+  /** Page mode: "Set avatar" on the viewer + batch bar. Absent ⇒ not shown. */
   onSetAsAvatar?: (image: StudioImage) => void | Promise<void>;
   /**
-   * Slice 5c: mount the Publish action on the result (§02 "Result · character is
+   * Slice 5c: mount the Publish action on the viewer (§02 "Result · character is
    * public"). Absent ⇒ no publish affordance at all (the avatar modal, the
    * persona studio). Present with `characterPublic: false` ⇒ the button is SHOWN
    * and explains the gate — "publish the character first" is a fix the user can
@@ -133,7 +163,6 @@ export function ImageStudio({
   initialPrompt,
   initialModelId,
   onGenerated,
-  onGeneratingChange,
   onUse,
   onSetAsAvatar,
   publish,
@@ -149,7 +178,8 @@ export function ImageStudio({
   );
   const modelId =
     picked ?? (models.some((m) => m.id === remembered) ? remembered : (models[0]?.id ?? null));
-  const [pickerOpen, setPickerOpen] = useState(!compact);
+  const [pickerOpen, setPickerOpen] = useState(!compact); // compact's inline picker
+  const [modelOpen, setModelOpen] = useState(false); // the page's model-chip modal
   const [prompt, setPrompt] = useState(initialPrompt ?? "");
   const [notice, setNotice] = useState<Notice>("idle");
   const [inflight, setInflight] = useState(0);
@@ -157,6 +187,19 @@ export function ImageStudio({
   const [message, setMessage] = useState("");
   const [applyBusy, setApplyBusy] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+
+  // How many images one press buys (page scale only — the modal generates one).
+  const [storedCount, setStoredCount] = useLocalStorage<number>(LAST_COUNT_KEY, COUNT_DEFAULT);
+  const count = compact ? 1 : clampCount(storedCount);
+  const bumpCount = useCallback(
+    (delta: number) => {
+      setStoredCount((c) => clampCount(clampCount(c) + delta));
+      // A server 402 pins the notice; changing the count changes the math, so
+      // let the derived `cantAfford` gate re-decide instead of a stale banner.
+      setNotice((n) => (n === "insufficient" ? "idle" : n));
+    },
+    [setStoredCount],
+  );
 
   // The last text the wand produced. `prompt !== suggestion` is the whole
   // "Suggested vs. Edited" distinction — no extra state to keep in sync.
@@ -174,13 +217,13 @@ export function ImageStudio({
   // Pre-emptive only when we actually KNOW the balance. An unknown balance must
   // not disable the button (rule 13): the server re-checks and answers 402.
   const cantAfford =
-    model != null && availableMicro != null && availableMicro < model.priceMicroPerImage;
+    model != null && availableMicro != null && availableMicro < model.priceMicroPerImage * count;
 
-  // The subject's library, newest first — the SAME SWR key as the strip below,
-  // so this costs no extra request on the studio page. The result view is a
-  // WINDOW onto this list: first visit shows the latest image, arrows walk it.
-  // Not in the avatar modal (`onUse`), whose generate tab starts at the form —
-  // the "Pick from existing" tab is where old images live there.
+  // The subject's library, newest first — the SAME SWR key as the filmstrip, so
+  // the strip costs no extra request. The viewer is a WINDOW onto this list:
+  // first visit shows the latest image, arrows walk it. Not in the avatar modal
+  // (`onUse`), whose generate tab starts at the form — the "Pick from existing"
+  // tab is where old images live there.
   const listKey = onUse
     ? null
     : imageListKey(
@@ -188,10 +231,14 @@ export function ImageStudio({
           ? { kind: "character", lineageId: subject.lineageId }
           : { kind: "persona", personaId: subject.personaId },
       );
-  const { data: library, mutate: mutateLibrary } = useApiQuery(listKey, ImageListResponseSchema, {
+  const {
+    data: library,
+    error: libraryError,
+    mutate: mutateLibrary,
+  } = useApiQuery(listKey, ImageListResponseSchema, {
     revalidateOnFocus: false,
   });
-  const images = library?.images ?? [];
+  const images = useMemo(() => library?.images ?? [], [library]);
   // The image the viewer has navigated to. null = "the latest" (also the first-
   // visit state), which keeps following new arrivals without extra bookkeeping.
   const [viewId, setViewId] = useState<string | null>(null);
@@ -199,11 +246,43 @@ export function ImageStudio({
   // also owns the touch swipe between images and the ← → keys).
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
+  // ── grid mode + implicit multi-select (page scale) ────────────────────────
+  const [view, setView] = useState<"viewer" | "grid">("viewer");
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchPublish, setBatchPublish] = useState<GeneratedImageView[] | null>(null);
+  const selectedImages = useMemo(
+    () => images.filter((i) => selected.has(i.id)),
+    [images, selected],
+  );
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  // Esc dismisses the selection first, then leaves the grid — no Done button.
+  useEffect(() => {
+    if (compact) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (selected.size > 0) setSelected(new Set());
+      else if (view === "grid") setView("viewer");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [compact, selected.size, view]);
+
   const chooseModel = useCallback(
     (id: string) => {
       setPicked(id);
       setRemembered(id);
       setPickerOpen(false);
+      setModelOpen(false);
     },
     [setRemembered],
   );
@@ -253,109 +332,116 @@ export function ImageStudio({
   } = useGenerateWand({
     task: subject.kind === "character" ? "image_prompt_from_character" : "image_prompt_from_persona",
     variables: wandVariables,
-    label: "Suggest a prompt",
+    // Page scale: "Suggest a prompt" while the field is empty (the trigger sits
+    // IN the field), "Rewrite prompt" once the text is the user's own (it sits
+    // in the settings row). The wand itself swaps to "Regenerate suggestion"
+    // while its own text fills the field.
+    label: !compact && prompt.trim().length > 0 && suggestion === null ? "Rewrite prompt" : "Suggest a prompt",
     variant: "inline",
     onAccept: onSuggestion,
     onGeneratingChange: onDerivingChange,
-    // Auto-derive on entry: the field arrives pre-filled (owner call 2026-07-26).
-    // Costs one metered task per mount — deliberate, and the reason this mode
-    // exists on the wand at all.
-    autoStart: !initialPrompt,
+    // The wand is metered and user-initiated on the page (Hi-Fi v2 hard rule).
+    // Only the avatar modal keeps the derive-on-open behaviour: it opens on an
+    // explicit generate intent, and "arrives pre-filled" is its design.
+    autoStart: compact && !initialPrompt,
     fillOnResult: true,
     confirmRegenerate,
     disabledHint: model ? undefined : "Choose a model first",
-    // Open question 29: on a zero-balance mount the auto-derive 402s. The
-    // studio's own gate already renders that fact — route the wand's 402 into
-    // it so ONE amber notice shows, not two stacked ones.
+    // Open question 29: on a zero-balance derive the wand 402s. The studio's
+    // own gate already renders that fact — route the wand's 402 into it so ONE
+    // amber notice shows, not two stacked ones.
     onInsufficient: onWandInsufficient,
   });
   // ── generation ────────────────────────────────────────────────────────────
   // Rule 12: no request outlives the component. Several can be in flight at
-  // once (each Generate press queues one), so the unmount teardown aborts the
-  // whole set — a 30 s generation whose `setState` lands in an unmounted tree is
-  // exactly the leak the guard exists for.
+  // once (each Generate press queues `count`), so the unmount teardown aborts
+  // the whole set — a 30 s generation whose `setState` lands in an unmounted
+  // tree is exactly the leak the guard exists for.
   const abortsRef = useRef(new Set<AbortController>());
   useEffect(() => {
     const aborts = abortsRef.current;
     return () => aborts.forEach((c) => c.abort());
   }, []);
 
-  // In-flight count → parent mirror. Runs on mount too, so a remount (the reuse
-  // key bump) resets a stale count in the parent even though this instance never
-  // generated anything.
-  useEffect(() => {
-    onGeneratingChange?.(inflight);
-  }, [inflight, onGeneratingChange]);
+  /** One image: POST, deliver into the viewer, map 402/422/other to notices. */
+  const generateOne = useCallback(
+    async (promptText: string, generateModel: PublicImageModel) => {
+      setInflight((n) => n + 1);
+      const controller = new AbortController();
+      abortsRef.current.add(controller);
+      try {
+        const image = await apiSend(
+          "POST",
+          "/api/images/generate",
+          {
+            modelId: generateModel.id,
+            subject:
+              subject.kind === "character"
+                ? { characterLineageId: subject.lineageId }
+                : { personaId: subject.personaId },
+            prompt: promptText,
+          },
+          GenerateImageResponseSchema,
+          { signal: controller.signal },
+        );
+        setResult(image);
+        // Jump the viewer to the delivered image (it may not be in the list until
+        // the mutate lands — `shown` falls back to `result` for that gap).
+        setViewId(image.id);
+        void mutateLibrary();
+        onGenerated?.(image);
+      } catch (err) {
+        if (controller.signal.aborted) return; // unmounted — nothing to render into
+        if (err instanceof ApiError && err.status === 402) {
+          setNotice("insufficient");
+        } else if (err instanceof ApiError && err.status === 422) {
+          // Screen refusal: prompt kept, calm copy, nothing charged.
+          setMessage(err.message);
+          setNotice("refused");
+        } else {
+          setMessage(
+            err instanceof Error && err.message
+              ? err.message
+              : "Something went wrong on our side.",
+          );
+          setNotice("failed");
+        }
+      } finally {
+        abortsRef.current.delete(controller);
+        if (!controller.signal.aborted) {
+          setInflight((n) => n - 1);
+          // Every outcome moves the balance or proves it didn't: refetch either
+          // way, so the refund the copy promises is visible rather than asserted.
+          void refreshBalance();
+        }
+      }
+    },
+    [subject, onGenerated, refreshBalance, mutateLibrary],
+  );
 
-  const generate = useCallback(async () => {
+  const generate = useCallback(() => {
     if (!model || !prompt.trim()) return;
     // The prompt is being SPENT on: this is the moment the suggestion became a
     // real choice, so this is where the run-log outcome is honest.
     recordOutcome(edited ? "edited" : "accepted", prompt);
 
     // Deliberately NOT gated on an in-flight request: pressing Generate again
-    // queues another generation (prompt + model captured here, so editing the
-    // field meanwhile doesn't change what was paid for).
+    // queues more generations (prompt + model captured here, so editing the
+    // field meanwhile doesn't change what was paid for). One press = `count`
+    // sibling requests, each with its own abort controller and spinner tile.
     setNotice("idle");
     setMessage("");
     setApplyError(null);
-    setInflight((n) => n + 1);
-    const controller = new AbortController();
-    abortsRef.current.add(controller);
-    try {
-      const image = await apiSend(
-        "POST",
-        "/api/images/generate",
-        {
-          modelId: model.id,
-          subject:
-            subject.kind === "character"
-              ? { characterLineageId: subject.lineageId }
-              : { personaId: subject.personaId },
-          prompt: prompt.trim(),
-        },
-        GenerateImageResponseSchema,
-        { signal: controller.signal },
-      );
-      setResult(image);
-      // Jump the viewer to the delivered image (it may not be in the list until
-      // the mutate lands — `shown` falls back to `result` for that gap).
-      setViewId(image.id);
-      void mutateLibrary();
-      onGenerated?.(image);
-    } catch (err) {
-      if (controller.signal.aborted) return; // unmounted — nothing to render into
-      if (err instanceof ApiError && err.status === 402) {
-        setNotice("insufficient");
-      } else if (err instanceof ApiError && err.status === 422) {
-        // Screen refusal: prompt kept, calm copy, nothing charged.
-        setMessage(err.message);
-        setNotice("refused");
-      } else {
-        setMessage(
-          err instanceof Error && err.message
-            ? err.message
-            : "Something went wrong on our side.",
-        );
-        setNotice("failed");
-      }
-    } finally {
-      abortsRef.current.delete(controller);
-      if (!controller.signal.aborted) {
-        setInflight((n) => n - 1);
-        // Every outcome moves the balance or proves it didn't: refetch either
-        // way, so the refund the copy promises is visible rather than asserted.
-        void refreshBalance();
-      }
-    }
-  }, [model, prompt, edited, subject, recordOutcome, onGenerated, refreshBalance, mutateLibrary]);
+    const promptText = prompt.trim();
+    for (let i = 0; i < count; i++) void generateOne(promptText, model);
+  }, [model, prompt, edited, count, recordOutcome, generateOne]);
 
-  // What the result view shows: the navigated-to image, else the just-delivered
-  // one (whose list refresh may still be in flight), else the latest ever —
-  // which is also the first-visit state.
-  const selected = viewId != null ? images.find((i) => i.id === viewId) : undefined;
+  // What the viewer shows: the navigated-to image, else the just-delivered one
+  // (whose list refresh may still be in flight), else the latest ever — which
+  // is also the first-visit state.
+  const selectedView = viewId != null ? images.find((i) => i.id === viewId) : undefined;
   const shown =
-    selected ??
+    selectedView ??
     (result && (viewId == null || viewId === result.id) ? result : null) ??
     images[0] ??
     null;
@@ -372,6 +458,12 @@ export function ImageStudio({
       await apiSend("DELETE", `/api/images/${encodeURIComponent(shown.id)}`);
       if (result?.id === shown.id) setResult(null);
       setViewId(null); // fall back to the (new) latest
+      setSelected((prev) => {
+        if (!prev.has(shown.id)) return prev;
+        const next = new Set(prev);
+        next.delete(shown.id);
+        return next;
+      });
       void mutateLibrary(); // the strip shares this key, so it drops it too
     } catch (err) {
       setApplyError(err instanceof Error ? err.message : "Couldn't discard this image.");
@@ -396,8 +488,50 @@ export function ImageStudio({
     [shown],
   );
 
+  // ── batch actions (the selection bar) ─────────────────────────────────────
+  const clearSelection = useCallback(() => setSelected(new Set()), []);
+
+  const batchDelete = useCallback(async () => {
+    const ids = selectedImages.map((i) => i.id);
+    if (ids.length === 0) return;
+    const label = ids.length === 1 ? "this image" : `${ids.length} images`;
+    if (!window.confirm(`Delete ${label}? This can't be undone.`)) return;
+    setBatchBusy(true);
+    setApplyError(null);
+    try {
+      for (const id of ids) {
+        await apiSend("DELETE", `/api/images/${encodeURIComponent(id)}`);
+        if (result?.id === id) setResult(null);
+      }
+      setViewId(null);
+      clearSelection();
+    } catch (err) {
+      setApplyError(err instanceof Error ? err.message : "Couldn't delete the selection.");
+    } finally {
+      setBatchBusy(false);
+      void mutateLibrary();
+    }
+  }, [selectedImages, result, clearSelection, mutateLibrary]);
+
+  const batchSetAvatar = useCallback(async () => {
+    const image = selectedImages[0];
+    if (!image || !onSetAsAvatar) return;
+    setBatchBusy(true);
+    setApplyError(null);
+    try {
+      await onSetAsAvatar(image);
+      clearSelection();
+    } catch (err) {
+      setApplyError(err instanceof Error ? err.message : "Couldn't apply this image.");
+    } finally {
+      setBatchBusy(false);
+    }
+  }, [selectedImages, onSetAsAvatar, clearSelection]);
+
   const price = model ? usdFromMicro(model.priceMicroPerImage) : null;
   const showInsufficient = notice === "insufficient" || cantAfford;
+  const floorMicro =
+    models.length > 0 ? Math.min(...models.map((m) => m.priceMicroPerImage)) : null;
 
   // ── render ────────────────────────────────────────────────────────────────
   if (rosterError) {
@@ -418,75 +552,436 @@ export function ImageStudio({
     );
   }
 
-  const modelColumn =
-    compact && model && !pickerOpen ? (
-      <CollapsedImageModel model={model} onChange={() => setPickerOpen(true)} />
-    ) : (
-      <ImageModelPicker models={models} value={modelId} onChange={chooseModel} />
-    );
-
-  // §01's "Deriving · on entry": while the wand is writing the FIRST suggestion
-  // there is nothing in the field to preserve, so the spinner takes its place —
-  // "field arrives pre-filled, never empty". A regenerate over existing text
-  // keeps the textarea (read-only) instead, so the text stays readable.
+  // §01's "Deriving · on entry" (and the page's tap-to-derive): while the wand
+  // is writing into an empty field there is nothing to preserve, so the spinner
+  // takes the field's place. A regenerate over existing text keeps the textarea
+  // (read-only) instead, so the text stays readable.
   const derivingEmpty = deriving && prompt.length === 0;
 
-  const promptColumn = (
-    <div className="flex min-w-0 flex-col gap-3.5">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={FIELD_LABEL}>Prompt</span>
-          <span className="ml-auto">{wandTrigger}</span>
-        </div>
-        {derivingEmpty ? (
-          <div
-            role="status"
-            aria-live="polite"
-            className="flex min-h-[120px] items-center gap-2.5 rounded-md border bg-card/60 px-3 py-3"
+  const generateDisabled = deriving || cantAfford || !model || prompt.trim().length === 0;
+
+  // ════════════════════════════════════════════════════════════════════════
+  // COMPACT — the avatar modal's stacked form, pre-Hi-Fi and out of the
+  // redesign's scope. Same state machine, smaller clothes.
+  // ════════════════════════════════════════════════════════════════════════
+  if (compact) {
+    const modelColumn =
+      model && !pickerOpen ? (
+        <CollapsedImageModel model={model} onChange={() => setPickerOpen(true)} />
+      ) : (
+        <ImageModelPicker models={models} value={modelId} onChange={chooseModel} />
+      );
+
+    const resultBlock =
+      onUse && result ? (
+        <div className="flex flex-col gap-3.5">
+          <div className="relative overflow-hidden rounded-xl border bg-muted/20 shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
+            <button
+              type="button"
+              aria-label="View full image"
+              onClick={() => setLightboxOpen(true)}
+              className="block w-full cursor-zoom-in focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
+                  is an authorizing route, not an optimizable static asset. */}
+              <img
+                src={result.url}
+                alt="Generated image"
+                className="mx-auto block max-h-[70vh] w-auto max-w-full"
+              />
+            </button>
+          </div>
+          <ImageLightbox
+            src={result.url}
+            alt="Generated image"
+            open={lightboxOpen}
+            onClose={() => setLightboxOpen(false)}
+          />
+          {applyError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {applyError}
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            className="min-h-11 w-full"
+            disabled={applyBusy}
+            onClick={() => void apply(onUse)}
           >
-            <span
-              aria-hidden
-              className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-remix"
+            {applyBusy ? "Applying…" : "Use as avatar"}
+          </Button>
+        </div>
+      ) : null;
+
+    // Modal mode: the result takes over, collapsed to the one "Use as avatar"
+    // action — the flow it interrupted is waiting.
+    if (resultBlock) return resultBlock;
+
+    return (
+      <div className="flex flex-col gap-3.5">
+        {modelColumn}
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={FIELD_LABEL}>Prompt</span>
+            <span className="ml-auto">{wandTrigger}</span>
+          </div>
+          {derivingEmpty ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex min-h-[120px] items-center gap-2.5 rounded-md border bg-card/60 px-3 py-3"
+            >
+              <span
+                aria-hidden
+                className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-remix"
+              />
+              <span className="text-[11.5px] text-muted-foreground">
+                writing a prompt from the {subject.kind}…
+              </span>
+            </div>
+          ) : (
+            <Textarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              // Locked only while the WAND is writing into it. A generation in
+              // flight does not lock the field: each Generate press captured its
+              // own prompt, so the user is free to edit and queue the next one.
+              readOnly={deriving}
+              rows={4}
+              aria-label="Image prompt"
+              placeholder="Describe the image you want…"
+              className={cn(
+                "min-h-[120px] leading-relaxed",
+                // The wand-state border (§01): violet while the text is still the
+                // suggestion, primary once it is the user's own.
+                suggestion !== null && !edited && "border-remix/35 bg-remix/[0.05]",
+                (edited || suggestion === null) && prompt.length > 0 && "border-primary/55",
+              )}
             />
-            <span className="text-[11.5px] text-muted-foreground">
-              writing a prompt from the {subject.kind}…
-            </span>
+          )}
+          {wandPanel}
+          <p className="font-mono text-[10px] leading-relaxed text-muted-foreground">
+            {suggestion === null
+              ? "plain text, freely editable — no tag-builder"
+              : edited
+                ? "your own text · regenerate replaces it after a confirm"
+                : `suggested from the ${subject.kind}'s appearance & personality · plain text, freely editable`}
+          </p>
+        </div>
+
+        {showInsufficient && model ? (
+          <InsufficientBalance
+            count={1}
+            priceMicro={model.priceMicroPerImage}
+            availableMicro={availableMicro}
+          />
+        ) : null}
+        {notice === "failed" ? (
+          <GenerationFailed
+            message={message}
+            onRetry={() => void generate()}
+            onDismiss={() => setNotice("idle")}
+          />
+        ) : null}
+        {notice === "refused" ? (
+          <SafetyRefused reason={message} prompt={prompt} onDismiss={() => setNotice("idle")} />
+        ) : null}
+        {inflight > 0 ? <GenerationProgress count={inflight} /> : null}
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            className={cn(
+              "min-h-11 flex-1",
+              // Disabled reads MUTED, not translucent blue: a dimmed blue button
+              // still says "press me", which is the opposite of true when the
+              // wallet can't cover it.
+              "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none",
+              !showInsufficient && "shadow-lg shadow-primary/25",
+            )}
+            disabled={generateDisabled}
+            onClick={() => void generate()}
+          >
+            {price ? `Generate — ${price}` : "Generate"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // ════════════════════════════════════════════════════════════════════════
+  // PAGE — Hi-Fi v2: viewer band → filmstrip → docked composer, one vertical
+  // stack, nothing beside anything.
+  // ════════════════════════════════════════════════════════════════════════
+
+  const shownPublishedId = shown && "publishedId" in shown ? shown.publishedId : null;
+
+  const goTo = (i: number) => {
+    const target = images[i];
+    if (target) setViewId(target.id);
+  };
+  const nav =
+    images.length > 1 && shownIndex >= 0
+      ? {
+          index: shownIndex,
+          count: images.length,
+          // The gallery is a LOOP: stepping past either end wraps around, so
+          // the arrows never dead-end (and never need a disabled state).
+          onPrev: () => goTo((shownIndex - 1 + images.length) % images.length), // newer
+          onNext: () => goTo((shownIndex + 1) % images.length), // older
+        }
+      : null;
+
+  // The viewer band's faces: load error (its OWN state — rule 13: "couldn't
+  // load" must never read as "no images yet", which would sell the user an
+  // image they may already have) → still-loading → teaching card (empty,
+  // nothing charged) → canvas skeletons (first press, no filmstrip yet to hold
+  // the wait) → the image itself with its always-visible glass actions.
+  const libraryLoading = library === undefined && libraryError == null;
+  const emptyLibrary = images.length === 0 && !result;
+
+  const viewerBand = (
+    // From `lg` up the page column is h-dvh, so this band's height is the
+    // DERIVED leftover (flex-1 min-h-0) and the image caps to it — the page
+    // never scrolls. On a phone the stack flows, so the image falls back to a
+    // viewport cap instead (percentage heights don't resolve there).
+    <div className="relative flex min-h-[320px] flex-1 items-center justify-center px-4 py-6 sm:px-16 lg:min-h-0">
+      {libraryError != null && images.length === 0 ? (
+        <div role="alert" className="flex flex-col items-center gap-3 text-sm text-destructive">
+          <span>Couldn&rsquo;t load your images.</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => void mutateLibrary()}>
+            Retry
+          </Button>
+        </div>
+      ) : libraryLoading && emptyLibrary ? (
+        <span
+          role="status"
+          aria-label="Loading your images"
+          className="size-5 animate-spin rounded-full border-2 border-accent border-t-primary"
+        />
+      ) : emptyLibrary ? (
+        inflight > 0 ? (
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            {Array.from({ length: inflight }, (_, i) => (
+              <span key={i} className="w-36">
+                <PendingImageTile className="rounded-xl">
+                  <span className="font-mono text-xs text-muted-foreground">arriving…</span>
+                </PendingImageTile>
+              </span>
+            ))}
           </div>
         ) : (
-          <Textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            // Locked only while the WAND is writing into it. A generation in
-            // flight does not lock the field: each Generate press captured its
-            // own prompt, so the user is free to edit and queue the next one.
-            readOnly={deriving}
-            rows={compact ? 4 : 6}
-            aria-label="Image prompt"
-            placeholder="Describe the image you want…"
-            className={cn(
-              "min-h-[120px] leading-relaxed",
-              // The wand-state border (§01): violet while the text is still the
-              // suggestion, primary once it is the user's own.
-              suggestion !== null && !edited && "border-remix/35 bg-remix/[0.05]",
-              (edited || suggestion === null) && prompt.length > 0 && "border-primary/55",
-            )}
+          <div className="flex flex-col items-center gap-2.5 py-9 text-center">
+            <span
+              aria-hidden
+              className="flex h-12 w-12 items-center justify-center rounded-xl border-2 border-dashed border-border text-lg text-remix"
+            >
+              ✦
+            </span>
+            <p className="text-sm font-bold">No images of {subject.name} yet</p>
+            <p className="max-w-[320px] font-mono text-xs leading-relaxed text-muted-foreground">
+              Portraits in their style
+              {floorMicro != null ? (
+                <>
+                  , from <span className="text-success">{usdFromMicro(floorMicro)}</span> an image
+                </>
+              ) : null}
+              . ✨ Suggest writes the first prompt for you — start below ↓
+            </p>
+          </div>
+        )
+      ) : shown ? (
+        <>
+          {/* The h-full/max-h-full chain needs every hop to be a definite-height
+              flex container, or the img's percentage cap silently stops
+              resolving (and a plain max-height on a flex ITEM squashes the
+              ratio). w-fit keeps the wrapper hugging the image so the glass
+              overlays anchor to the artwork's corners, not the band's. */}
+          <div className="relative flex max-w-full items-center lg:h-full lg:w-fit">
+            {/* Tap/click anywhere on the artwork → full size. */}
+            <button
+              type="button"
+              aria-label="View full image"
+              onClick={() => setLightboxOpen(true)}
+              className="flex cursor-zoom-in items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary lg:h-full"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
+                  is an authorizing route, not an optimizable static asset. */}
+              <img
+                src={shown.url}
+                alt="Generated image"
+                className="block max-h-[70vh] w-auto max-w-full rounded-xl border shadow-2xl shadow-black/50 lg:max-h-full"
+              />
+            </button>
+            {/* Constructive glass actions, top-right ON the image; Delete lives
+                ALONE in the bottom-right corner — destructive never sits beside
+                constructive. All always visible: dim, never hide. */}
+            <div className="absolute right-3 top-3 flex gap-1.5">
+              {onSetAsAvatar ? (
+                <button
+                  type="button"
+                  disabled={applyBusy}
+                  onClick={() => void apply(onSetAsAvatar)}
+                  className={GLASS_PILL}
+                >
+                  {applyBusy ? "Applying…" : "Set avatar"}
+                </button>
+              ) : null}
+              {publish && subject.kind === "character" ? (
+                shownPublishedId ? (
+                  <Link
+                    href={`${publish.characterUrl ?? ""}?img=${encodeURIComponent(shownPublishedId)}`}
+                    className={GLASS_PILL}
+                  >
+                    Published ✓
+                  </Link>
+                ) : (
+                  <PublishImageButton
+                    imageId={shown.id}
+                    url={shown.url}
+                    characterName={subject.name}
+                    explicit={shown.explicit}
+                    characterPublic={publish.characterPublic}
+                    {...(publish.characterUrl != null
+                      ? { characterUrl: publish.characterUrl }
+                      : {})}
+                    className={cn(GLASS_PILL, "h-auto border-white/15 hover:text-white")}
+                  />
+                )
+              ) : null}
+            </div>
+            <button
+              type="button"
+              aria-label="Delete image"
+              disabled={applyBusy}
+              onClick={() => void discard()}
+              className={cn(GLASS_PILL, "absolute bottom-3 right-3 px-2 text-red-300")}
+            >
+              <Trash2 className="size-4" aria-hidden />
+            </button>
+            {nav ? (
+              <span className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-black/55 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-white backdrop-blur-xs">
+                {shownIndex + 1} / {images.length}
+              </span>
+            ) : null}
+          </div>
+          {nav ? (
+            // Glass chevrons at the band's edges walk the whole library.
+            <>
+              <IconButton
+                variant="glass"
+                aria-label="Previous image"
+                onClick={nav.onPrev}
+                className="absolute left-4 top-1/2 size-10 -translate-y-1/2 pointer-coarse:size-11"
+              >
+                <ChevronLeft className="size-5" />
+              </IconButton>
+              <IconButton
+                variant="glass"
+                aria-label="Next image"
+                onClick={nav.onNext}
+                className="absolute right-4 top-1/2 size-10 -translate-y-1/2 pointer-coarse:size-11"
+              >
+                <ChevronRight className="size-5" />
+              </IconButton>
+            </>
+          ) : null}
+          <ImageLightbox
+            src={shown.url}
+            alt="Generated image"
+            open={lightboxOpen}
+            onClose={() => setLightboxOpen(false)}
+            {...(nav ? { nav } : {})}
           />
-        )}
-        {wandPanel}
-        <p className="font-mono text-[10px] leading-relaxed text-muted-foreground">
-          {suggestion === null
-            ? "plain text, freely editable — no tag-builder"
-            : edited
-              ? "your own text · regenerate replaces it after a confirm"
-              : `suggested from the ${subject.kind}'s appearance & personality · plain text, freely editable`}
-        </p>
-      </div>
+        </>
+      ) : null}
+    </div>
+  );
 
-      {showInsufficient ? (
-        <InsufficientBalance
-          priceMicro={model?.priceMicroPerImage ?? 0}
-          availableMicro={availableMicro}
-        />
+  const publishableSelection = selectedImages.filter((i) => !i.publishedId);
+
+  const batchBar =
+    selected.size > 0 ? (
+      <div className="flex flex-none items-center gap-2.5 border-t bg-card px-4 py-2.5">
+        <span className="font-mono text-xs font-semibold">{selected.size} selected</span>
+        {/* Destructive stays on the far side of the bar, away from Publish. */}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={batchBusy}
+          onClick={() => void batchDelete()}
+          className="pointer-coarse:min-h-11"
+        >
+          Delete
+        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          {selected.size === 1 && onSetAsAvatar ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={batchBusy}
+              onClick={() => void batchSetAvatar()}
+              className="pointer-coarse:min-h-11"
+            >
+              Set as avatar
+            </Button>
+          ) : null}
+          {publish && publishableSelection.length > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={batchBusy}
+              onClick={() => setBatchPublish(publishableSelection)}
+              className="pointer-coarse:min-h-11"
+            >
+              Publish {publishableSelection.length}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    ) : null;
+
+  const stepper = (
+    <div className="inline-flex h-9 flex-none items-stretch divide-x overflow-hidden rounded-full border bg-card max-sm:h-8">
+      <button
+        type="button"
+        aria-label="Fewer images"
+        disabled={count <= COUNT_MIN}
+        onClick={() => bumpCount(-1)}
+        className="px-3 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+      >
+        −
+      </button>
+      <span className="flex items-center px-3 text-xs font-semibold">
+        {`${count} image${count > 1 ? "s" : ""}`}
+      </span>
+      <button
+        type="button"
+        aria-label="More images"
+        disabled={count >= COUNT_MAX}
+        onClick={() => bumpCount(1)}
+        className="px-3 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+      >
+        +
+      </button>
+    </div>
+  );
+
+  const composer = (
+    // Sticky on a phone, ABOVE the fixed 64px tab bar. The offset is an inline
+    // style, never a Tailwind arbitrary value: `bottom-[calc(64px+env(…))]` is
+    // the class shape Turbopack mangles into a rule that kills the whole
+    // stylesheet (see ui/modal.tsx).
+    <div
+      style={{ bottom: "calc(64px + env(safe-area-inset-bottom))" }}
+      className="z-10 flex flex-none flex-col gap-3 border-t bg-card p-4 max-sm:sticky"
+    >
+      {applyError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {applyError}
+        </p>
       ) : null}
       {notice === "failed" ? (
         <GenerationFailed
@@ -498,239 +993,156 @@ export function ImageStudio({
       {notice === "refused" ? (
         <SafetyRefused reason={message} prompt={prompt} onDismiss={() => setNotice("idle")} />
       ) : null}
+      {wandPanel}
 
-      {inflight > 0 ? <GenerationProgress count={inflight} /> : null}
-
-      {/* Sticky on a phone: §01's "generate is sticky above the keyboard while
-          editing the prompt". Harmless on desktop, where nothing scrolls past it.
-          `flex-col-reverse` is the phone shape (button above its caption) and
-          `sm:flex-row` the desktop one (caption left, button right) from ONE
-          markup — the caption must not exist twice, or it is two facts to keep
-          in sync and two nodes for a test to trip over.
-
-          It sticks ABOVE the mobile tab bar, not at bottom:0 — the bar is
-          `fixed inset-x-0 bottom-0` and 64px + safe-area tall (app-nav.tsx), so
-          bottom:0 would park the priced CTA underneath it. The offset is an
-          inline style, never a Tailwind arbitrary value: `bottom-[calc(64px+env(…))]`
-          is the class shape Turbopack mangles into a rule that kills the whole
-          stylesheet (see ui/modal.tsx). Not in `compact` — the modal scrolls its
-          own body and has no tab bar under it. */}
-      <div
-          style={compact ? undefined : { bottom: "calc(64px + env(safe-area-inset-bottom))" }}
+      {/* Row 1 — the field + Generate, chat-Send parity. */}
+      <div className="flex items-end gap-2.5">
+        <div
           className={cn(
-            "z-10 flex flex-col-reverse gap-2 sm:mx-0 sm:flex-row sm:items-center sm:gap-3 sm:bg-transparent sm:px-0 sm:pb-0 sm:backdrop-blur-none",
-            !compact && "-mx-1 px-1 pb-1 pt-2 max-sm:sticky max-sm:bg-background/95 max-sm:backdrop-blur-sm",
+            "relative flex min-w-0 flex-1 items-end gap-2 rounded-xl border bg-background p-3 text-sm leading-relaxed transition-colors focus-within:border-primary/55",
+            // Violet = the wand's words, blue = the user's own (§01).
+            suggestion !== null && !edited && "border-remix/35 bg-remix/[0.05]",
+            (edited || suggestion === null) && prompt.trim().length > 0 && "border-primary/55",
           )}
         >
-          {!compact ? (
-            <span className="text-center font-mono text-[10.5px] text-muted-foreground sm:text-left">
-              1 image · saved privately to this {subject.kind}
+          {suggestion !== null && !edited ? (
+            <span className="absolute -top-2 left-3 rounded border border-remix/40 bg-remix-deep px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-white">
+              ✨ Suggested
             </span>
           ) : null}
-          <div className="flex gap-2 sm:ml-auto">
-            {showInsufficient ? (
-              <Link href="/settings/billing" className="flex-1 sm:flex-none">
-                <Button type="button" className="min-h-11 w-full">
-                  Top up
-                </Button>
-              </Link>
-            ) : null}
-            <Button
-              type="button"
-              size={compact ? "default" : "lg"}
-              className={cn(
-                "min-h-11 flex-1 sm:flex-none",
-                // Disabled reads MUTED, not translucent blue (§01's `btn dis`,
-                // and step 1's precedent on the publish CTA): a dimmed blue
-                // button still says "press me", which is the opposite of true
-                // when the wallet can't cover it.
-                "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none",
-                !showInsufficient && "shadow-lg shadow-primary/25",
-              )}
-              disabled={deriving || cantAfford || !model || prompt.trim().length === 0}
-              onClick={() => void generate()}
-            >
-              {price ? `Generate — ${price}` : "Generate"}
-            </Button>
-          </div>
+          {derivingEmpty ? (
+            <span role="status" aria-live="polite" className="flex min-h-6 items-center gap-2.5">
+              <span
+                aria-hidden
+                className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-remix"
+              />
+              <span className="text-[11.5px] text-muted-foreground">
+                writing a prompt from the {subject.kind}…
+              </span>
+            </span>
+          ) : (
+            <textarea
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              // Locked only while the WAND is writing into it — a generation in
+              // flight never locks the field, so the next press can be queued.
+              readOnly={deriving}
+              rows={1}
+              aria-label="Image prompt"
+              placeholder="Describe the image you want…"
+              className="field-sizing-content max-h-40 min-h-6 w-full resize-none bg-transparent leading-relaxed outline-none placeholder:text-muted-foreground/60"
+            />
+          )}
+          {/* The empty field carries the Suggest chip IN the field; once there
+              is text the trigger moves down to the settings row as Rewrite. */}
+          {prompt.trim().length === 0 && !derivingEmpty ? (
+            <span className="flex-none">{wandTrigger}</span>
+          ) : null}
         </div>
+        <Button
+          type="button"
+          aria-label="Generate"
+          disabled={generateDisabled}
+          onClick={() => void generate()}
+          className={cn(
+            "h-11 flex-none px-6 text-sm font-semibold",
+            "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none",
+            !showInsufficient && "shadow-lg shadow-primary/25",
+            // Chat's circular mobile send — 44px hit target, never smaller.
+            "max-sm:w-11 max-sm:rounded-full max-sm:px-0 max-sm:shadow-primary/30",
+          )}
+        >
+          <span className="max-sm:hidden">Generate</span>
+          <span className="sm:hidden" aria-hidden>
+            ✦
+          </span>
+        </Button>
+      </div>
+
+      {/* Row 2 — settings chips… or the amber shortfall banner in their place
+          (the ONLY unprompted money UI). The stepper rides the banner so
+          dropping the count back to affordable stays one tap away. */}
+      {showInsufficient && model ? (
+        <InsufficientBalance
+          count={count}
+          priceMicro={model.priceMicroPerImage}
+          availableMicro={availableMicro}
+        >
+          {stepper}
+        </InsufficientBalance>
+      ) : (
+        <div className="flex items-center justify-end gap-2.5 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 sm:gap-5 sm:pr-28">
+          {prompt.trim().length > 0 ? <span className="flex-none">{wandTrigger}</span> : null}
+          {model ? (
+            <button
+              type="button"
+              onClick={() => setModelOpen(true)}
+              aria-label={`Model: ${model.name}, ${price ?? ""} per image — change`}
+              className={SETTINGS_CHIP}
+            >
+              <span className="max-w-[140px] truncate">{model.name}</span>
+              <span aria-hidden>·</span>
+              <span className="font-mono text-success">{price}</span>
+              <span aria-hidden className="text-muted-foreground">
+                ▾
+              </span>
+            </button>
+          ) : null}
+          {stepper}
+        </div>
+      )}
     </div>
   );
 
-  // In the library but which one is shown only matters for the Publish action:
-  // a published library image swaps the button for its "view it" link.
-  const shownPublishedId = shown && "publishedId" in shown ? shown.publishedId : null;
-
-  // The result view renders BELOW the always-mounted form (never replacing it),
-  // so the user can keep queueing generations while looking at the last one. It
-  // is a window onto the whole library — Newer/Older walk it. Only the avatar
-  // modal (`onUse`) still swaps the form for the result — there the whole point
-  // is picking ONE image and returning to the interrupted flow.
-  const goTo = (i: number) => {
-    const target = images[i];
-    if (target) setViewId(target.id);
-  };
-  const nav =
-    images.length > 1 && shownIndex >= 0
-      ? {
-          index: shownIndex,
-          count: images.length,
-          onPrev: () => goTo(shownIndex - 1), // newer
-          onNext: () => goTo(shownIndex + 1), // older
-        }
-      : null;
-
-  const resultBlock = shown ? (
-      <div className="flex flex-col gap-3.5">
-        <div className="relative overflow-hidden rounded-xl border bg-muted/20 shadow-[0_16px_40px_rgba(0,0,0,0.45)]">
-          {/* Tap/click anywhere on the artwork → full size. */}
-          <button
-            type="button"
-            aria-label="View full image"
-            onClick={() => setLightboxOpen(true)}
-            className="block w-full cursor-zoom-in focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
-                is an authorizing route, not an optimizable static asset. */}
-            <img
-              src={shown.url}
-              alt="Generated image"
-              className="mx-auto block max-h-[70vh] w-auto max-w-full"
-            />
-          </button>
-          {nav ? (
-            // Glass chevrons ON the image (the lightbox's own affordance, at
-            // studio scale) + the position pill along the bottom edge.
-            <>
-              <IconButton
-                variant="glass"
-                aria-label="Previous image"
-                disabled={shownIndex <= 0}
-                onClick={nav.onPrev}
-                className="absolute left-2 top-1/2 size-9 -translate-y-1/2 pointer-coarse:size-11"
-              >
-                <ChevronLeft className="size-5" />
-              </IconButton>
-              <IconButton
-                variant="glass"
-                aria-label="Next image"
-                disabled={shownIndex >= images.length - 1}
-                onClick={nav.onNext}
-                className="absolute right-2 top-1/2 size-9 -translate-y-1/2 pointer-coarse:size-11"
-              >
-                <ChevronRight className="size-5" />
-              </IconButton>
-              <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] tabular-nums text-white backdrop-blur-xs">
-                {shownIndex + 1} / {images.length}
-              </span>
-            </>
-          ) : null}
-        </div>
-        <ImageLightbox
-          src={shown.url}
-          alt="Generated image"
-          open={lightboxOpen}
-          onClose={() => setLightboxOpen(false)}
-          {...(nav ? { nav } : {})}
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {view === "grid" ? (
+        <ImageGridView
+          images={images}
+          pending={inflight}
+          selected={selected}
+          onToggleSelect={toggleSelect}
+          onOpen={(img) => {
+            setViewId(img.id);
+            setView("viewer");
+          }}
+          onBack={() => setView("viewer")}
         />
-        {applyError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {applyError}
-          </p>
-        ) : null}
-        {onUse ? (
-          <Button
-            type="button"
-            className="min-h-11 w-full"
-            disabled={applyBusy}
-            onClick={() => void apply(onUse)}
-          >
-            {applyBusy ? "Applying…" : "Use as avatar"}
-          </Button>
-        ) : (
-          <>
-            {/* §02's action row: one blue Generate another (the loop we want the
-                user in), the rest secondary, Discard a quiet ghost at the
-                trailing edge. On a phone the primary takes the full width and
-                the secondaries pair up under it. */}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                className="min-h-11 max-sm:w-full"
-                disabled={applyBusy}
-                onClick={() => void generate()}
-              >
-                Generate another
-              </Button>
-              {onSetAsAvatar ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="min-h-11 max-sm:flex-1"
-                  disabled={applyBusy}
-                  onClick={() => void apply(onSetAsAvatar)}
-                >
-                  {applyBusy ? "Applying…" : "Set as avatar"}
-                </Button>
-              ) : null}
-              {/* Slice 5c: publish straight from the result. Only for a
-                  character-rooted image — a persona portrait has no gallery to
-                  land in. A library image that is already published shows its
-                  state instead (published is forever, §10.3). */}
-              {publish && subject.kind === "character" ? (
-                shownPublishedId ? (
-                  <Link
-                    href={`${publish.characterUrl ?? ""}?img=${encodeURIComponent(shownPublishedId)}`}
-                    className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-secondary"
-                  >
-                    Published ✓ — view it
-                  </Link>
-                ) : (
-                  <PublishImageButton
-                    imageId={shown.id}
-                    url={shown.url}
-                    characterName={subject.name}
-                    explicit={shown.explicit}
-                    characterPublic={publish.characterPublic}
-                    characterUrl={publish.characterUrl}
-                  />
-                )
-              ) : null}
-              <Button
-                type="button"
-                variant="ghost"
-                className="ml-auto min-h-11 text-muted-foreground hover:text-destructive max-sm:w-full"
-                disabled={applyBusy}
-                onClick={() => void discard()}
-              >
-                Discard
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    ) : null;
+      ) : (
+        viewerBand
+      )}
+      {view === "viewer" && !emptyLibrary ? (
+        <ImageFilmstrip
+          images={images}
+          pending={inflight}
+          currentId={shown?.id ?? null}
+          selected={selected}
+          onToggleSelect={toggleSelect}
+          onOpen={(img) => setViewId(img.id)}
+          onOpenGrid={() => setView("grid")}
+        />
+      ) : null}
+      {batchBar}
+      {composer}
 
-  // Modal mode: the result takes over, collapsed to the one "Use as avatar"
-  // action — the flow it interrupted is waiting.
-  if (onUse && resultBlock) return resultBlock;
-
-  // §01 desktop: a fixed 300px model column with a hairline against the prompt
-  // column. Compact (the avatar modal) keeps the single stacked column. The
-  // result (if any) sits under the form, which stays live for the next queue-up.
-  return compact ? (
-    <div className="flex flex-col gap-3.5">
-      {modelColumn}
-      {promptColumn}
-      {resultBlock}
-    </div>
-  ) : (
-    <div className="flex flex-col gap-5">
-      <div className="grid gap-5 lg:grid-cols-[300px_1fr] lg:gap-0">
-        <div className="lg:border-r lg:pr-5">{modelColumn}</div>
-        <div className="lg:pl-6">{promptColumn}</div>
-      </div>
-      {resultBlock}
+      {modelOpen ? (
+        <Modal open title="Choose a model" onClose={() => setModelOpen(false)} className="sm:max-w-md">
+          <ImageModelPicker models={models} value={modelId} onChange={chooseModel} />
+        </Modal>
+      ) : null}
+      {batchPublish && batchPublish.length > 0 ? (
+        <PublishImagesModal
+          images={batchPublish.map((i) => ({ id: i.id, url: i.url, explicit: i.explicit }))}
+          characterName={subject.name}
+          characterPublic={publish?.characterPublic ?? false}
+          {...(publish?.characterUrl != null ? { characterUrl: publish.characterUrl } : {})}
+          onClose={() => setBatchPublish(null)}
+          onPublished={() => {
+            clearSelection();
+            void mutateLibrary();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

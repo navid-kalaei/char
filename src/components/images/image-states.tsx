@@ -16,6 +16,7 @@
 // the failure moment, green = money and "you were not charged", After-Dark
 // gradient = the 18+ flag (informational, never a warning).
 
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { usdFromMicro } from "@/components/images/price";
 import { cn } from "@/lib/utils";
@@ -58,34 +59,52 @@ function NotCharged() {
 }
 
 /**
- * Insufficient balance — §01's "generate disabled, never hidden". This card is
- * the MESSAGE only; the Top up button and the still-priced, still-visible
- * Generate button live in the studio's action row, exactly as the frame draws
- * them. Nothing here unmounts the prompt or the model, so they survive the
- * top-up round-trip.
+ * Insufficient balance — the ONLY unprompted money UI (Hi-Fi v2 state 3), and
+ * §01's "generate disabled, never hidden". It sits where the composer's settings
+ * row was, with the fix (Top up) beside the fact. Nothing here unmounts the
+ * prompt or the model, so they survive the top-up round-trip. `children` is the
+ * studio's count stepper riding along, so "drop the count to afford it" stays
+ * one tap away while the chips are hidden.
  */
 export function InsufficientBalance({
+  count = 1,
   priceMicro,
   availableMicro,
+  children,
 }: {
+  /** How many images the press would buy — the banner prices the whole press. */
+  count?: number;
   priceMicro: number;
   availableMicro: number | null;
+  children?: React.ReactNode;
 }) {
   return (
     <div
       role="status"
-      className="flex items-start gap-2.5 rounded-md border border-warning/35 bg-warning/[0.07] px-3 py-3 text-sm"
+      className="flex flex-wrap items-center gap-2.5 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2.5 text-xs text-warning"
     >
       <CardGlyph tone="warning">$</CardGlyph>
-      <span className="min-w-0 flex-1 leading-relaxed">
-        This image costs <strong className="font-semibold text-success">{usdFromMicro(priceMicro)}</strong>
+      {/* min-w keeps the sentence a readable column on a phone — the stepper
+          and Top up wrap below it instead of squeezing it one word per line. */}
+      <span className="min-w-40 flex-1 leading-relaxed">
+        {count} image{count > 1 ? "s" : ""} need{count > 1 ? "" : "s"}{" "}
+        <strong className="font-mono font-bold">{usdFromMicro(count * priceMicro)}</strong>
         {availableMicro != null ? (
-          <> — your balance is {usdFromMicro(Math.max(0, availableMicro))}.</>
+          <>
+            {" "}
+            — you have <strong className="font-mono font-bold">{usdFromMicro(Math.max(0, availableMicro))}</strong>.
+          </>
         ) : (
           <> — you don&rsquo;t have enough credit.</>
         )}{" "}
-        <strong className="font-semibold text-foreground">Top up</strong> to generate.
+        Nothing was charged.
       </span>
+      {children}
+      <Link href="/settings/billing" className="shrink-0">
+        <Button type="button" size="sm" className="min-h-9 px-3.5 text-xs pointer-coarse:min-h-11">
+          Top up
+        </Button>
+      </Link>
     </div>
   );
 }
