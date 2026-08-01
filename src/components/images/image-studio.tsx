@@ -126,7 +126,11 @@ export function ImageStudio({
   // an explicit request (reuse-this-prompt) → this session's pick → the
   // remembered one, if it is still in the roster → the first model.
   const [remembered, setRemembered] = useLocalStorage(LAST_MODEL_KEY, "");
-  const [picked, setPicked] = useState<string | null>(initialModelId ?? null);
+  // Membership-validated like `remembered`: a reused image's model may have left
+  // the roster since it was generated, and honoring it would dead-end Generate.
+  const [picked, setPicked] = useState<string | null>(
+    initialModelId != null && models.some((m) => m.id === initialModelId) ? initialModelId : null,
+  );
   const modelId =
     picked ?? (models.some((m) => m.id === remembered) ? remembered : (models[0]?.id ?? null));
   const [pickerOpen, setPickerOpen] = useState(!compact);
