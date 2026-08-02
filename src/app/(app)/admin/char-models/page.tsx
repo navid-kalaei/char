@@ -1,7 +1,4 @@
-import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { Button } from "@/components/ui/button";
-import { AdminTabs } from "../admin-tabs";
 import { getAdminCatalogView, getCatalogBackendLimits } from "@/lib/billing/char-catalog";
 import { CharModelsView } from "./char-models-view";
 
@@ -20,13 +17,6 @@ export default async function AdminCharModelsPage() {
   const [view, backendLimits] = await Promise.all([getAdminCatalogView(), getCatalogBackendLimits()]);
   return (
     <main className="container mx-auto max-w-list py-10">
-      <div className="mb-6">
-        <Link href="/">
-          <Button variant="ghost" size="sm">
-            ← Discover
-          </Button>
-        </Link>
-      </div>
       <header className="mb-8 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">Char models</h1>
         <p className="text-sm text-muted-foreground">
@@ -36,7 +26,6 @@ export default async function AdminCharModelsPage() {
           live server-side and never appear here.
         </p>
       </header>
-      <AdminTabs />
       <CharModelsView initial={view} backendLimits={backendLimits} />
     </main>
   );

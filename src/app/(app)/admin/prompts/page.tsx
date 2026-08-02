@@ -3,7 +3,6 @@ import { requireAdmin } from "@/lib/auth/current-user";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { AdminTabs } from "../admin-tabs";
 import { getPromptsListView } from "@/lib/prompts/admin-prompts";
 
 export const dynamic = "force-dynamic";
@@ -19,13 +18,6 @@ export default async function AdminPromptsPage() {
 
   return (
     <main className="container mx-auto max-w-list py-10">
-      <div className="mb-6">
-        <Link href="/">
-          <Button variant="ghost" size="sm">
-            ← Discover
-          </Button>
-        </Link>
-      </div>
       <header className="mb-8 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">Prompts</h1>
         <p className="text-sm text-muted-foreground">
@@ -33,7 +25,6 @@ export default async function AdminPromptsPage() {
           Each task&apos;s active version drives the feature within seconds of a change.
         </p>
       </header>
-      <AdminTabs />
 
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">No task prompts seeded yet.</p>

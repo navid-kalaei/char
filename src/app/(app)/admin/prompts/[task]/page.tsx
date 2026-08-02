@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { Button } from "@/components/ui/button";
-import { AdminTabs } from "../../admin-tabs";
 import { llmTaskSchema } from "@/lib/prompts/tasks";
 import { getPromptDetailView, catalogModelChoices } from "@/lib/prompts/admin-prompts";
 import { PromptDetailView } from "./prompt-detail-view";
@@ -39,7 +38,6 @@ export default async function AdminPromptDetailPage({
         <h1 className="text-3xl font-semibold tracking-tight">{task}</h1>
         <p className="text-sm text-muted-foreground">{view.description}</p>
       </header>
-      <AdminTabs />
       <PromptDetailView initial={view} models={models} />
     </main>
   );

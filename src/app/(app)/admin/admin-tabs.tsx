@@ -20,9 +20,15 @@ const TABS = [
 export function AdminTabs() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Admin sections" className="mb-8 flex items-stretch gap-1 border-b">
+    <nav aria-label="Admin sections" className="flex items-stretch gap-1 border-b">
       {TABS.map((tab, i) => {
-        const active = pathname === tab.href;
+        // Prefix match so drill-downs (/admin/analytics/models/…) keep their tab
+        // lit; "/admin" itself is the Users tab, whose subtree is /admin/users.
+        const active =
+          pathname === tab.href ||
+          (tab.href === "/admin"
+            ? pathname.startsWith("/admin/users")
+            : pathname.startsWith(`${tab.href}/`));
         const prev = i > 0 ? TABS[i - 1] : undefined;
         const newGroup = prev !== undefined && tab.group !== prev.group;
         return (

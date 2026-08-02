@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { AdminTabs } from "../../admin-tabs";
 import {
   AUDIT_LIMIT,
   AUDIT_WINDOWS,
@@ -109,7 +108,6 @@ export default async function ModerationAuditPage({
 
   return (
     <main className="container mx-auto max-w-list py-10">
-      <AdminTabs />
       <ModerationNav current="audit" />
 
       <div className="overflow-hidden rounded-xl border">
