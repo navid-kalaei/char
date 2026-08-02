@@ -2,7 +2,6 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { Button } from "@/components/ui/button";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { AdminTabs } from "../admin-tabs";
 import {
   QUEUE_LIMIT,
   QUEUE_SORTS,
@@ -132,7 +131,6 @@ export default async function AdminModerationPage({
 
   return (
     <main className="container mx-auto max-w-list py-10">
-      <AdminTabs />
       <ModerationNav current="queue" />
 
       <div className="overflow-hidden rounded-xl border">

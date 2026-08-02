@@ -1,14 +1,11 @@
-import Link from "next/link";
 import { count, gt, inArray, sql, type SQL } from "drizzle-orm";
 import { nowMs } from "@/lib/now";
 import { db } from "@/db/index";
 import { user, session } from "@/db/schema/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
-import { Button } from "@/components/ui/button";
 import { AdminUsersTable, type AdminUser, type AdminSortKey } from "./admin-users-table";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { AdminTabs } from "./admin-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -238,11 +235,6 @@ export default async function AdminPage(
 
   return (
     <main className="container mx-auto max-w-list py-10">
-      <div className="mb-6">
-        <Link href="/">
-          <Button variant="ghost" size="sm">← Discover</Button>
-        </Link>
-      </div>
       <header className="mb-8 space-y-1">
         <h1 className="flex items-center gap-3 text-3xl font-semibold tracking-tight">
           Users
@@ -257,7 +249,6 @@ export default async function AdminPage(
           and account actions.
         </p>
       </header>
-      <AdminTabs />
       <AdminUsersTable
         users={users}
         currentAdminId={adminId}

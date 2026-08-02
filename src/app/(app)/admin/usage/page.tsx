@@ -1,11 +1,8 @@
-import Link from "next/link";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { usageFacets } from "@/lib/billing/usage-log";
-import { Button } from "@/components/ui/button";
 import { UsageTable } from "@/components/usage/usage-table";
-import { AdminTabs } from "../admin-tabs";
 import type { AdminUserOption } from "../billing/page";
 
 export const dynamic = "force-dynamic";
@@ -31,20 +28,12 @@ export default async function AdminUsagePage() {
 
   return (
     <main className="container mx-auto max-w-list py-10">
-      <div className="mb-6">
-        <Link href="/">
-          <Button variant="ghost" size="sm">
-            ← Discover
-          </Button>
-        </Link>
-      </div>
       <header className="mb-8 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">Usage</h1>
         <p className="text-sm text-muted-foreground">
           LLM usage across all accounts. Token counts and costs are estimates.
         </p>
       </header>
-      <AdminTabs />
       <UsageTable
         mode="admin"
         endpoint="/api/admin/usage"

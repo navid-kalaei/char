@@ -1,9 +1,6 @@
-import Link from "next/link";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { Button } from "@/components/ui/button";
-import { AdminTabs } from "../admin-tabs";
 import { AdminBilling } from "./admin-billing";
 import { PlatformOverview } from "./platform-overview";
 import { RiskReview } from "./risk-review";
@@ -39,13 +36,6 @@ export default async function AdminBillingPage() {
   }));
   return (
     <main className="container mx-auto max-w-list py-10">
-      <div className="mb-6">
-        <Link href="/">
-          <Button variant="ghost" size="sm">
-            ← Discover
-          </Button>
-        </Link>
-      </div>
       <header className="mb-8 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">Billing</h1>
         <p className="text-sm text-muted-foreground">
@@ -53,7 +43,6 @@ export default async function AdminBillingPage() {
           adjustment is an immutable ledger entry.
         </p>
       </header>
-      <AdminTabs />
       <div className="space-y-6">
         <PlatformOverview users={users} />
         <RiskReview users={users} currentAdminId={adminId} />

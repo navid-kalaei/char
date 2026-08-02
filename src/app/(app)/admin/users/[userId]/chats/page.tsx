@@ -49,8 +49,8 @@ export default async function AdminUserChatsPage(
   return (
     <main className="container mx-auto max-w-list py-10">
       <div className="mb-6 flex items-center justify-between gap-3">
-        <Link href="/admin">
-          <Button variant="ghost" size="sm">← Users</Button>
+        <Link href={`/admin/users/${encodeURIComponent(target.id)}`}>
+          <Button variant="ghost" size="sm">← {label}</Button>
         </Link>
         {/* Same-origin GET to the attachment endpoint — the cookie rides along. */}
         <a href={`/api/admin/chats/export?user=${encodeURIComponent(target.id)}`} download>

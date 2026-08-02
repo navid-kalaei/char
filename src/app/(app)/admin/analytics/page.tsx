@@ -34,8 +34,6 @@ import {
   promptFunnel,
   type PromptVersionStats,
 } from "@/lib/analytics/prompt-analytics";
-import { Button } from "@/components/ui/button";
-import { AdminTabs } from "../admin-tabs";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { qs } from "./ui";
 import {
@@ -697,11 +695,6 @@ export default async function AdminAnalyticsPage(
 
   return (
     <main className="container mx-auto max-w-list py-10">
-      <div className="mb-6">
-        <Link href="/">
-          <Button variant="ghost" size="sm">← Discover</Button>
-        </Link>
-      </div>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-3xl font-semibold tracking-tight">Analytics</h1>
@@ -721,7 +714,6 @@ export default async function AdminAnalyticsPage(
           ))}
         </div>
       </header>
-      <AdminTabs />
 
       {/* Sub-navigation — focused views, not one wall of cards. */}
       <nav className="mb-6 flex flex-wrap items-center gap-2" aria-label="Analytics views">

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { CharacterCreator } from "./character-creator";
 import { WalletChip } from "@/components/wallet-chip";
 
@@ -11,12 +10,6 @@ export default function NewCharacterPage() {
   return (
     <main className="container mx-auto max-w-form py-6 sm:py-10">
       <div className="mb-3 flex items-center gap-3 px-1">
-        <Link
-          href="/library"
-          className="text-xs font-medium text-muted-foreground transition hover:text-foreground"
-        >
-          ← My characters
-        </Link>
         <WalletChip />
       </div>
 

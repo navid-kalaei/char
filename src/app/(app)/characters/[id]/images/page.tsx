@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FooterLegalLine } from "@/components/app-footer";
 import { requireUserId } from "@/lib/auth/current-user";
@@ -56,12 +55,6 @@ export default async function CharacterImageStudioPage(props: {
     // the composer sticks.
     <main className="mx-auto flex w-full max-w-[1400px] flex-col lg:h-dvh lg:overflow-hidden">
       <header className="flex flex-none items-center gap-3 border-b px-5 py-3">
-        <Link
-          href={`/characters/${encodeURIComponent(lineageId)}/edit`}
-          className="shrink-0 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:min-h-11 pointer-coarse:content-center"
-        >
-          ← Back
-        </Link>
         {/* eslint-disable-next-line @next/next/no-img-element -- /api/avatar/<id>
             is an authorizing route, not an optimizable static asset. */}
         <img
