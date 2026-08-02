@@ -59,13 +59,6 @@ export default async function EditCharacterPage(props: {
 
   return (
     <main className="container mx-auto max-w-form py-10">
-      <div className="mb-4">
-        <Link href="/library">
-          <Button variant="ghost" size="sm">
-            ← My characters
-          </Button>
-        </Link>
-      </div>
       <header className="mb-6 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">
           {isCopy ? "Edit your copy" : `Edit ${character.name}`}

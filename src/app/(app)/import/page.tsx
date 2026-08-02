@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { redirect } from "next/navigation";
 import { ImportTabs } from "./import-tabs";
@@ -17,13 +15,6 @@ export default async function ImportPage() {
   const isAdmin = isActiveAdmin(session.user);
   return (
     <main className="container mx-auto max-w-form py-10">
-      <div className="mb-6">
-        <Link href="/library">
-          <Button variant="ghost" size="sm">
-            ← My characters
-          </Button>
-        </Link>
-      </div>
       <ImportTabs allowUnsafeFormats={isAdmin} />
     </main>
   );
