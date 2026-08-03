@@ -35,6 +35,7 @@ export default defineConfig([
     // artifacts, not app code; never linted.
     "docs/design_handoff_hifi/**/*",
     "docs/design_handoff_image_studio/**/*",
+    "docs/design_handoff_image_entry_points/**/*",
   ]),
   {
     extends: [...nextCoreWebVitals],

@@ -1,0 +1,810 @@
+"use client";
+
+// Chat composer image mode + the in-thread result card — image entry points
+// 2a + 2c (docs/design_handoff_image_entry_points).
+//
+// The send bar is RETRAINED, never replaced: one tap on the permanent ✨ flips
+// the same bar in place (the field refills with a prompt derived from the scene
+// the thread is in, violet border + "✨ From this scene" tag; Send's seat
+// becomes Generate, same size, still the one blue primary). Esc flips it back
+// with the chat draft untouched. NOTHING navigates away — the studio remains the
+// destination for full-canvas work, and the filmstrip/gallery stay read-only, so
+// this ✨ is the ONE generate button on the screen.
+//
+// The payoff lands where it was asked for: a centered system card in the thread,
+// anchored after the message the user was reading. Images auto-save to the
+// user's library (the API does that), so the card itself is this session's
+// receipt — see DESIGN_IMPLEMENTATION.md for that deliberate limit.
+//
+// Everything below the UI is the shared machinery: `useImageGeneration` (POST
+// loop, rate brake, notices, wallet) and the studio's own settings pills.
+
+import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { Sparkles } from "lucide-react";
+import { useLocalStorage } from "usehooks-ts";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import {
+  ImageRosterResponseSchema,
+  type GenerateImageResponse,
+  type PublicImageModel,
+} from "@/lib/validators";
+import { useGenerateWand } from "@/components/generate-wand";
+import { ImageModelPicker } from "@/components/images/image-model-picker";
+import {
+  GenerationFailed,
+  InsufficientBalance,
+  SafetyRefused,
+} from "@/components/images/image-states";
+import { PendingImageTile } from "@/components/images/image-library";
+import {
+  ImageCountStepper,
+  ImageModelChip,
+  useImageCount,
+} from "@/components/images/image-settings";
+import { useImageGeneration } from "@/components/images/use-image-generation";
+import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
+import type { Message } from "@/lib/chat/chat-message";
+import { cn } from "@/lib/utils";
+
+/** Always the tooltip, at every rung of the discoverability ladder. */
+const TOOLTIP = "Generate an image";
+
+/**
+ * How many generations the user has fired, ever. Rung 2 of the ladder: after the
+ * third one the ✨ label collapses for good, because the icon has been taught.
+ * A teaching counter, not a gate — localStorage is exactly the right amount of
+ * durability for it (and a wiped one just re-teaches).
+ */
+const GEN_COUNT_KEY = "char.image.generations";
+const LABEL_COLLAPSES_AFTER = 3;
+
+/**
+ * Rung 4 of the ladder (4c): touch has no hover, and there is no room for the
+ * label beside a 44px button, so the phone gets a ONE-TIME coach mark on first
+ * chat-open instead. It dismisses on a tap anywhere and never returns once the
+ * user has generated even once — at that point the icon has been used, not just
+ * seen, which is a stronger teach than any label.
+ */
+const COACH_SEEN_KEY = "char.image.coachmark";
+
+/** How many recent turns the scene prompt is derived from, and the cap on the
+ *  excerpt handed to the task (its variable allows far more; a whole novel of
+ *  backscroll would just dilute "the moment"). */
+const SCENE_TURNS = 6;
+const SCENE_CHARS = 6_000;
+
+/** The last few turns as plain "Speaker: line" text — the moment, not the chat.
+ *  Exported for its own test: this is what gets spent on a metered task. */
+export function sceneFrom(messages: Message[], characterName: string, userName: string): string {
+  const text = messages
+    .filter((m) => !m.hidden && m.content.trim().length > 0)
+    .slice(-SCENE_TURNS)
+    .map((m) => `${m.role === "user" ? userName : characterName}: ${m.content.trim()}`)
+    .join("\n\n");
+  return text.length > SCENE_CHARS ? text.slice(-SCENE_CHARS) : text;
+}
+
+// ── the moment nudge (2b) ───────────────────────────────────────────────────
+// "Fires only after scene-setting turns (location / outfit / action), max once
+// per ~10 turns; ✕ snoozes the session."
+//
+// ponytail: a cue-word heuristic over the last character turn, not a model call
+// — a nudge that costs an inference per turn is a nudge nobody would ship. The
+// upgrade path is already in the product: the memory extractor writes a SCENE
+// snapshot (location/outfit/present cast), so "the scene changed" is the real
+// signal the day we want to spend a read per turn on it.
+const SCENE_CUES = [
+  // location / setting
+  /\b(room|kitchen|bedroom|hallway|doorway|window|balcony|garden|street|café|cafe|bar|office|classroom|shower|bath|beach|forest|rooftop)\b/i,
+  // light / weather / time — the other half of "where we are"
+  /\b(sunlight|sunset|dusk|dawn|moonlight|candle ?light|lamplight|firelight|rain|snow|storm|fog|golden|shadows?)\b/i,
+  // outfit
+  /\b(dress|shirt|coat|jacket|cardigan|skirt|robe|uniform|towel|lingerie|heels|boots|sleeves?|collar|buttons?|zipper|barefoot|naked|undress(?:es|ed|ing)?)\b/i,
+  // action / posture — the body doing something in that place
+  /\b(leans?|leaning|kneels?|sits? down|stands? up|steps? (?:in|out|closer)|crosses|turns? (?:to|around)|pulls?|slips? (?:on|off|into)|reaches?|stretches?|curls? up|lies? (?:down|back))\b/i,
+];
+/** At least this many distinct cue families make a turn "scene-setting" —
+ *  one alone matches almost any sentence with a noun in it. */
+const CUES_REQUIRED = 2;
+/** A one-liner is dialogue, not a scene. */
+const SCENE_MIN_CHARS = 80;
+/** Roughly ten turns between nudges (2b's throttle). */
+const NUDGE_EVERY = 10;
+/** Snoozing is per browsing SESSION, so it survives a reload but not a new tab. */
+const SNOOZE_KEY = "char.image.nudge-snoozed";
+
+/** Is this character turn setting a scene worth visualising? */
+export function isSceneSetting(text: string): boolean {
+  const t = text.trim();
+  if (t.length < SCENE_MIN_CHARS) return false;
+  return SCENE_CUES.filter((re) => re.test(t)).length >= CUES_REQUIRED;
+}
+
+const snoozeListeners = new Set<() => void>();
+
+function subscribeSnooze(onChange: () => void) {
+  snoozeListeners.add(onChange);
+  return () => {
+    snoozeListeners.delete(onChange);
+  };
+}
+
+function readSnoozed(): boolean {
+  try {
+    return window.sessionStorage.getItem(SNOOZE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** SSR has no session — the server renders the un-snoozed state. */
+const readSnoozedOnServer = () => false;
+
+function snoozeNudge(): void {
+  try {
+    window.sessionStorage.setItem(SNOOZE_KEY, "1");
+  } catch {
+    /* storage blocked — the snooze lasts as long as the listeners do */
+  }
+  for (const l of snoozeListeners) l();
+}
+
+/** One press of Generate and everything it produced, as the thread shows it. */
+interface Batch {
+  key: string;
+  /** The message index this card sits under — the moment it was asked for. */
+  afterIndex: number;
+  prompt: string;
+  images: GenerateImageResponse[];
+  /** The violet-ringed pick; null until the first image lands. */
+  pickId: string | null;
+}
+
+export interface ChatImageModeOptions {
+  lineageId: string;
+  characterName: string;
+  /** Card description — wand context beside the scene. */
+  description: string;
+  /** The person the user is speaking as, for the excerpt's speaker labels. */
+  userName: string;
+  /** The chat draft is non-empty — ladder rung 2, the ✨ label collapses. */
+  typing: boolean;
+  messages: Message[];
+  /** Session-only "use as chat portrait" (the gallery panel's own swap). */
+  onUsePortrait: (src: string) => void;
+  /** A delivered image joins the character's gallery — refresh its count/strip. */
+  onGenerated: () => void;
+}
+
+export interface ChatImageMode {
+  active: boolean;
+  /** The "✨ Visualize this moment" pill, or null. Rendered by the chat panel at
+   *  the END of the thread — in the flow, above the composer (2b). */
+  nudge: React.ReactNode;
+  /** Generations in flight right now — the filmstrip shows one arriving tile
+   *  each (4a), the same count the result card renders. */
+  pending: number;
+  /** The composer's ✨ — rendered by the chat bar while NOT in image mode. */
+  button: React.ReactNode;
+  /** The whole flipped bar (✨ + field + Generate + settings), or null. */
+  bar: React.ReactNode;
+  /** Result cards anchored after this row; `last` also sweeps up any card whose
+   *  anchor has since been truncated away by a delete-from-here. */
+  cardsAfter: (index: number, last: boolean) => React.ReactNode[];
+  /** Chat switch: the cards are anchored to THIS thread's message indexes, so
+   *  they leave with it (the images themselves live in the gallery). */
+  reset: () => void;
+}
+
+export function useChatImageMode({
+  lineageId,
+  characterName,
+  description,
+  userName,
+  typing,
+  messages,
+  onUsePortrait,
+  onGenerated,
+}: ChatImageModeOptions): ChatImageMode {
+  const [active, setActive] = useState(false);
+  // Lifted out of the bar so escaping and re-entering doesn't spend another
+  // metered derive on a prompt the user already has (the studio's rule).
+  const [prompt, setPrompt] = useState("");
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [modelOpen, setModelOpen] = useState(false);
+  const [generations, setGenerations] = useLocalStorage<number>(GEN_COUNT_KEY, 0);
+  const [coachSeen, setCoachSeen] = useLocalStorage<boolean>(COACH_SEEN_KEY, false);
+  const [count, bumpCount] = useImageCount();
+  const coarse = useCoarsePointer();
+  // Shown on the first chat-open only, and never once anything has been
+  // generated — the ladder teaches, then gets out of the way.
+  const showCoachMark = coarse && !coachSeen && generations === 0 && !active;
+  const dismissCoachMark = useCallback(() => setCoachSeen(true), [setCoachSeen]);
+  // "Dismisses on tap-anywhere": the whole document, once.
+  useEffect(() => {
+    if (!showCoachMark) return;
+    document.addEventListener("pointerdown", dismissCoachMark, { once: true });
+    return () => document.removeEventListener("pointerdown", dismissCoachMark);
+  }, [showCoachMark, dismissCoachMark]);
+  const idPrefix = useId();
+
+  // The roster comes over the wire: the chat is a client surface with no server
+  // component above it holding the catalog. An empty array is a real answer, a
+  // failed load is NOT (rule 13) — `rosterError` keeps them apart.
+  const { data: roster, error: rosterError } = useApiQuery(
+    active ? "/api/images/generate" : null,
+    ImageRosterResponseSchema,
+  );
+  const models = useMemo(() => roster?.models ?? [], [roster]);
+  const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const model: PublicImageModel | null =
+    models.find((m) => m.id === pickedModel) ?? models[0] ?? null;
+
+  const subject = useMemo(() => ({ characterLineageId: lineageId }), [lineageId]);
+  const onDelivered = useCallback(
+    (image: GenerateImageResponse, tag: string) => {
+      setBatches((prev) =>
+        prev.map((b) =>
+          b.key === tag
+            ? { ...b, images: [...b.images, image], pickId: b.pickId ?? image.id }
+            : b,
+        ),
+      );
+      onGenerated();
+    },
+    [onGenerated],
+  );
+  const gen = useImageGeneration(subject, onDelivered);
+
+  const scene = useMemo(
+    () => sceneFrom(messages, characterName, userName),
+    [messages, characterName, userName],
+  );
+
+  // Pre-emptive only when the balance is KNOWN (rule 13): unknown must never
+  // disable Generate — the server re-checks and answers 402.
+  const cantAfford =
+    model != null &&
+    gen.availableMicro != null &&
+    gen.availableMicro < model.priceMicroPerImage * count;
+  const showInsufficient = gen.notice === "insufficient" || cantAfford;
+
+  /** Fire one press worth of generations into a card. */
+  const fire = useCallback(
+    (text: string, batchKey: string) => {
+      if (!model) return;
+      setGenerations((n) => n + 1);
+      gen.generate(text, model, count, batchKey);
+    },
+    [model, count, gen, setGenerations],
+  );
+
+  const startBatch = useCallback(
+    (text: string) => {
+      const key = `${idPrefix}-${batches.length}`;
+      setBatches((prev) => [
+        ...prev,
+        {
+          key,
+          afterIndex: messages.length - 1,
+          prompt: text,
+          images: [],
+          pickId: null,
+        },
+      ]);
+      fire(text, key);
+    },
+    [idPrefix, batches.length, messages.length, fire],
+  );
+
+  const exit = useCallback(() => setActive(false), []);
+
+  // The nudge: a violet pill in the THREAD FLOW above the composer — never a
+  // toast, because it is about the moment you are reading, not about the app.
+  // Read through useSyncExternalStore, not an effect: SSR renders the
+  // un-snoozed state, the stored value lands on the first client render, and a
+  // ✕ in one mount reaches every other one in the tab for free.
+  const snoozed = useSyncExternalStore(subscribeSnooze, readSnoozed, readSnoozedOnServer);
+  const [nudgedAt, setNudgedAt] = useState(-Infinity);
+  const last = messages[messages.length - 1];
+  const nudgeIndex = messages.length - 1;
+  const nudgeVisible =
+    !active &&
+    !snoozed &&
+    last?.role === "character" &&
+    !last.hidden &&
+    isSceneSetting(last.content) &&
+    // Either never nudged, or ~10 turns have passed since the last one.
+    nudgeIndex - nudgedAt >= NUDGE_EVERY;
+
+  const nudge = nudgeVisible ? (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => {
+          setNudgedAt(nudgeIndex);
+          setCoachSeen(true);
+          // "Pre-filled with THAT moment": the scene excerpt already ends on
+          // this turn, so entering image mode derives from exactly it.
+          setActive(true);
+        }}
+        className="inline-flex items-center gap-1.5 rounded-full border border-remix/50 bg-remix/15 px-3.5 py-[7px] text-[11.5px] font-semibold text-remix transition-colors hover:bg-remix/25 pointer-coarse:min-h-11"
+      >
+        <Sparkles className="size-3" aria-hidden />
+        Visualize this moment
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setNudgedAt(nudgeIndex);
+          snoozeNudge();
+        }}
+        aria-label="Not now — hide these suggestions"
+        className="flex size-6 items-center justify-center rounded-full text-[11px] text-muted-foreground transition-colors hover:text-foreground pointer-coarse:size-11"
+      >
+        ✕
+      </button>
+    </div>
+  ) : null;
+
+  // Esc returns to chat — the chat draft was never touched, so it's still there.
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !modelOpen) exit();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [active, modelOpen, exit]);
+
+  // The discoverability ladder, rungs 1–2: the label teaches the icon while the
+  // field is empty and the user is new; typing or a third generation earns the
+  // space back. The tooltip (rung 3) never goes away.
+  const collapsed = typing || generations >= LABEL_COLLAPSES_AFTER;
+
+  const button = (
+    <ImageModeButton
+      collapsed={collapsed}
+      active={false}
+      coachMark={showCoachMark}
+      onClick={() => {
+        setCoachSeen(true);
+        setActive(true);
+      }}
+    />
+  );
+
+  const bar = active ? (
+    <ImageModeBar
+      characterName={characterName}
+      description={description}
+      scene={scene}
+      model={model}
+      models={models}
+      rosterError={!!rosterError}
+      rosterLoading={roster === undefined && rosterError == null}
+      prompt={prompt}
+      onPromptChange={setPrompt}
+      suggestion={suggestion}
+      onSuggestion={(text) => {
+        setSuggestion(text);
+        setPrompt(text);
+      }}
+      count={count}
+      onBumpCount={(d) => {
+        bumpCount(d);
+        if (gen.notice === "insufficient") gen.setNotice("idle");
+      }}
+      notice={gen.notice}
+      message={gen.message}
+      onDismissNotice={() => gen.setNotice("idle")}
+      showInsufficient={showInsufficient}
+      availableMicro={gen.availableMicro}
+      onOpenModel={() => setModelOpen(true)}
+      onGenerate={() => startBatch(prompt)}
+      onExit={exit}
+      collapsed={collapsed}
+    />
+  ) : null;
+
+  const cardFor = (b: Batch) => (
+    <ImageResultCard
+      key={b.key}
+      batch={b}
+      pending={gen.pending[b.key] ?? 0}
+      characterName={characterName}
+      onPick={(id) =>
+        setBatches((prev) => prev.map((x) => (x.key === b.key ? { ...x, pickId: id } : x)))
+      }
+      onAnother={() => fire(b.prompt, b.key)}
+      onRegenerate={() => {
+        setPrompt(b.prompt);
+        setSuggestion(null); // it's the user's prompt now — blue field, no tag
+        setActive(true);
+      }}
+      onUsePortrait={onUsePortrait}
+    />
+  );
+
+  const cardsAfter = (index: number, last: boolean) =>
+    batches
+      .filter((b) => b.afterIndex === index || (last && b.afterIndex > index))
+      .map(cardFor);
+
+  const pendingTotal = Object.values(gen.pending).reduce((a, b) => a + b, 0);
+
+  return {
+    active,
+    nudge,
+    pending: pendingTotal,
+    button,
+    bar: (
+      <>
+        {bar}
+        {modelOpen ? (
+          <Modal open title="Choose a model" onClose={() => setModelOpen(false)} className="sm:max-w-md">
+            <ImageModelPicker
+              models={models}
+              value={model?.id ?? null}
+              onChange={(id) => {
+                setPickedModel(id);
+                setModelOpen(false);
+              }}
+            />
+          </Modal>
+        ) : null}
+      </>
+    ),
+    cardsAfter,
+    reset: () => {
+      setActive(false);
+      setPrompt("");
+      setSuggestion(null);
+      setBatches([]);
+      setNudgedAt(-Infinity);
+    },
+  };
+}
+
+/**
+ * The permanent ✨ left of the field. The discoverability ladder, in order:
+ * labeled "✨ Image" pill while the field is empty and the user is new →
+ * icon-only once typing starts or after the third generation → the tooltip,
+ * always. 44px on touch either way.
+ */
+export function ImageModeButton({
+  collapsed,
+  active,
+  coachMark = false,
+  onClick,
+}: {
+  /** Typing, or past the third generation — the label has done its teaching. */
+  collapsed: boolean;
+  /** In image mode: the button is the filled state, and tapping it flips back. */
+  active: boolean;
+  /** Rung 4 (4c): the one-time mobile coach mark sits above this button. */
+  coachMark?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <span className="relative flex-none">
+      {coachMark ? (
+        <span
+          role="status"
+          className="absolute bottom-[52px] left-0 z-20 whitespace-nowrap rounded-9 border border-remix/50 bg-remix-deep px-2.5 py-[7px] text-[10.5px] font-semibold text-white shadow-xl shadow-black/50"
+        >
+          Make an image of this scene
+          <span
+            aria-hidden
+            className="absolute -bottom-[5px] left-4 size-2 rotate-45 border-b border-r border-remix/50 bg-remix-deep"
+          />
+        </span>
+      ) : null}
+    <button
+      type="button"
+      onClick={onClick}
+      title={TOOLTIP}
+      aria-label={TOOLTIP}
+      aria-pressed={active}
+      className={cn(
+        "flex h-11 flex-none items-center justify-center gap-1.5 rounded-11 text-xs font-semibold transition-colors",
+        collapsed || active ? "w-11 px-0" : "px-3",
+        active
+          ? "bg-remix text-white shadow-lg shadow-remix/30"
+          : "border border-remix/40 bg-remix/10 text-remix hover:bg-remix/20",
+      )}
+    >
+      <Sparkles className="size-4" aria-hidden />
+      {!collapsed && !active ? <span>Image</span> : null}
+    </button>
+    </span>
+  );
+}
+
+/** The flipped send bar (2a). */
+function ImageModeBar({
+  characterName,
+  description,
+  scene,
+  model,
+  models,
+  rosterError,
+  rosterLoading,
+  prompt,
+  onPromptChange,
+  suggestion,
+  onSuggestion,
+  count,
+  onBumpCount,
+  notice,
+  message,
+  onDismissNotice,
+  showInsufficient,
+  availableMicro,
+  onOpenModel,
+  onGenerate,
+  onExit,
+  collapsed,
+}: {
+  characterName: string;
+  description: string;
+  scene: string;
+  model: PublicImageModel | null;
+  models: PublicImageModel[];
+  rosterError: boolean;
+  rosterLoading: boolean;
+  prompt: string;
+  onPromptChange: (v: string) => void;
+  suggestion: string | null;
+  onSuggestion: (text: string) => void;
+  count: number;
+  onBumpCount: (delta: number) => void;
+  notice: "idle" | "failed" | "refused" | "insufficient";
+  message: string;
+  onDismissNotice: () => void;
+  showInsufficient: boolean;
+  availableMicro: number | null;
+  onOpenModel: () => void;
+  onGenerate: () => void;
+  onExit: () => void;
+  collapsed: boolean;
+}) {
+  const edited = suggestion !== null && prompt.trim() !== suggestion.trim();
+  const [deriving, setDeriving] = useState(false);
+  const onDerivingChange = useCallback((v: boolean) => setDeriving(v), []);
+
+  const wandVariables = useMemo(
+    () => ({
+      name: characterName,
+      description,
+      scene,
+      prompt_format: model?.promptFormat ?? "booru",
+      hint_tag: model?.hintTag ?? "",
+    }),
+    [characterName, description, scene, model],
+  );
+
+  const confirmRegenerate = useCallback(() => {
+    if (!edited) return true;
+    return window.confirm("Replace your edited prompt with a new suggestion?");
+  }, [edited]);
+
+  const { trigger: wandTrigger, panel: wandPanel, recordOutcome } = useGenerateWand({
+    task: "image_prompt_from_scene",
+    variables: wandVariables,
+    label: "Suggest a prompt",
+    variant: "inline",
+    onAccept: onSuggestion,
+    onGeneratingChange: onDerivingChange,
+    // The whole point of 2a: the bar arrives carrying the moment. Entering image
+    // mode IS the tap, so this one auto-derive is the user's own request — and
+    // it only fires on a fresh entry, because the prompt is lifted above this
+    // component and a re-entry arrives already filled.
+    autoStart: prompt.trim().length === 0,
+    fillOnResult: true,
+    confirmRegenerate,
+    disabledHint: !model
+      ? "Choose a model first"
+      : scene.trim().length === 0
+        ? "Say something first"
+        : undefined,
+  });
+
+  const derivingEmpty = deriving && prompt.length === 0;
+  const disabled = deriving || !model || prompt.trim().length === 0 || showInsufficient;
+
+  const generate = () => {
+    if (disabled) return;
+    // The prompt is being SPENT on — this is where the run-log outcome is honest.
+    recordOutcome(edited ? "edited" : "accepted", prompt);
+    onGenerate();
+  };
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {rosterError ? (
+        <p role="alert" className="text-xs text-destructive">
+          Couldn&rsquo;t load the image models. Try again in a moment.
+        </p>
+      ) : null}
+      {!rosterError && !rosterLoading && models.length === 0 ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          Image generation isn&rsquo;t available on this instance yet.
+        </p>
+      ) : null}
+      {notice === "failed" ? (
+        <GenerationFailed message={message} onRetry={generate} onDismiss={onDismissNotice} />
+      ) : null}
+      {notice === "refused" ? (
+        <SafetyRefused reason={message} prompt={prompt} onDismiss={onDismissNotice} />
+      ) : null}
+      {wandPanel}
+
+      {/* Row 1 — ✨ · field · Generate, in Send's exact seat. */}
+      <div className="flex items-end gap-2">
+        <ImageModeButton collapsed={collapsed} active onClick={onExit} />
+        <div
+          className={cn(
+            "relative flex min-w-0 flex-1 items-end gap-2 rounded-lg border bg-background p-3 text-sm leading-relaxed transition-colors focus-within:border-primary/55",
+            // Violet = the wand's words, blue = the user's own.
+            suggestion !== null && !edited && "border-remix/40 bg-remix/[0.05]",
+            (edited || suggestion === null) && prompt.trim().length > 0 && "border-primary/55",
+          )}
+        >
+          {suggestion !== null && !edited ? (
+            <span className="absolute -top-2 left-3 rounded-5 border border-remix/40 bg-remix-deep px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-white">
+              ✨ From this scene
+            </span>
+          ) : null}
+          {derivingEmpty ? (
+            <span role="status" aria-live="polite" className="flex min-h-6 items-center gap-2.5">
+              <span
+                aria-hidden
+                className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-remix"
+              />
+              <span className="text-[11.5px] text-muted-foreground">
+                writing a prompt from this scene…
+              </span>
+            </span>
+          ) : (
+            <textarea
+              value={prompt}
+              onChange={(e) => onPromptChange(e.target.value)}
+              readOnly={deriving}
+              rows={1}
+              autoFocus
+              aria-label="Image prompt"
+              placeholder="Describe the image you want…"
+              className="field-sizing-content max-h-40 min-h-6 w-full resize-none bg-transparent leading-relaxed outline-none placeholder:text-muted-foreground/60"
+            />
+          )}
+          {prompt.trim().length === 0 && !derivingEmpty ? (
+            <span className="flex-none">{wandTrigger}</span>
+          ) : null}
+        </div>
+        {/* Send's seat, same size — and still the ONE blue primary here. */}
+        <Button
+          type="button"
+          onClick={generate}
+          disabled={disabled}
+          aria-label="Generate"
+          className="h-11 w-11 shrink-0 rounded-full p-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 sm:w-auto sm:rounded-md sm:px-4"
+        >
+          <span className="sm:hidden" aria-hidden>
+            ✦
+          </span>
+          <span className="hidden sm:inline">Generate</span>
+        </Button>
+      </div>
+
+      {/* Row 2 — the studio's pills, or the amber shortfall in their place (the
+          stepper rides the banner so dropping back to affordable is one tap). */}
+      {showInsufficient && model ? (
+        <InsufficientBalance
+          count={count}
+          priceMicro={model.priceMicroPerImage}
+          availableMicro={availableMicro}
+        >
+          <ImageCountStepper count={count} onBump={onBumpCount} />
+        </InsufficientBalance>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="mr-auto font-mono text-[10px] text-muted-foreground">
+            esc returns to chat — draft kept
+          </span>
+          {prompt.trim().length > 0 ? <span className="flex-none">{wandTrigger}</span> : null}
+          <ImageCountStepper count={count} onBump={onBumpCount} />
+          {model ? <ImageModelChip model={model} onClick={onOpenModel} /> : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The payoff, centered in the thread (2c). */
+function ImageResultCard({
+  batch,
+  pending,
+  characterName,
+  onPick,
+  onAnother,
+  onRegenerate,
+  onUsePortrait,
+}: {
+  batch: Batch;
+  pending: number;
+  characterName: string;
+  onPick: (id: string) => void;
+  onAnother: () => void;
+  onRegenerate: () => void;
+  onUsePortrait: (src: string) => void;
+}) {
+  const pick = batch.images.find((i) => i.id === batch.pickId) ?? batch.images[0] ?? null;
+  const action =
+    "text-[10.5px] text-foreground/80 transition-colors hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-1";
+  return (
+    <div
+      role="group"
+      aria-label={`Generated images of ${characterName}`}
+      className="mx-auto flex w-full max-w-[330px] flex-col gap-2"
+    >
+      <div className="grid grid-cols-2 gap-2">
+        {batch.images.map((img) => {
+          const picked = img.id === batch.pickId;
+          return (
+            <button
+              key={img.id}
+              type="button"
+              onClick={() => onPick(img.id)}
+              aria-label="Choose this image"
+              aria-pressed={picked}
+              className={cn(
+                "aspect-[3/4] overflow-hidden rounded-11 border bg-muted/30",
+                picked && "border-2 border-remix ring-3 ring-remix/20",
+              )}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
+                  is an authorizing route, not an optimizable static asset. */}
+              <img src={img.url} alt="" className="h-full w-full object-cover" />
+            </button>
+          );
+        })}
+        {Array.from({ length: pending }, (_, i) => (
+          <PendingImageTile key={`pending-${i}`} />
+        ))}
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <span className="font-mono text-[9.5px] text-remix">✨ generated</span>
+        <span className="font-mono text-[9.5px] text-muted-foreground">
+          · saved to your gallery
+        </span>
+      </div>
+
+      {pick ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={onRegenerate} className={action}>
+            ↻ Regenerate
+          </button>
+          <button type="button" onClick={() => onUsePortrait(pick.url)} className={action}>
+            Use as portrait
+          </button>
+          <a href={pick.url} download aria-label="Download image" className={action}>
+            ⤓
+          </a>
+          <button
+            type="button"
+            onClick={onAnother}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 px-3 py-1.5 text-[10.5px] font-semibold text-remix transition-colors hover:bg-remix/20 pointer-coarse:min-h-11"
+          >
+            <Sparkles className="size-3" aria-hidden />
+            Another
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

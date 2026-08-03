@@ -1,83 +1,96 @@
 "use client";
 
+// The Discover browse card — image entry points 3a + 5a.
+//
+// REDESIGN: this replaced the full-bleed poster card (art with the copy on a
+// scrim, tag pills, spotlight badge, reaction count, sheen sweep, hover "Start
+// chatting" pill, ⓘ peek button). The frames' argument is that a browse card
+// carries THREE pieces of information — portrait, name, hook — and exactly TWO
+// actions: the card (and its Chat chip) go to chat, the name goes to the /c/
+// page. A browse card is not a control panel, so generate / gallery / save live
+// one level deep, in the right-click / long-press menu and the gallery peek.
+//
+// The art is a CAROUSEL of the character's newest published gallery shots: the
+// dots + count pill at the bottom is the gallery's whole footprint on the card,
+// and tapping it opens the peek. That turns a gallery into merchandising rather
+// than a surprise waiting behind a click.
+//
+// The third row is the creator byline, ALWAYS visible — creators are the supply
+// side, and attribution on the browse surface is their reward.
+
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Heart, Star } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Check } from "lucide-react";
+import { cn, initialsFrom } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
-import {
-  AttributionChip,
-  type Attribution,
-} from "@/components/community/attribution-chip";
+import { profileUrl } from "@/lib/community/urls";
+import { type Attribution } from "@/components/community/attribution-chip";
 import { RemixGlyph, type RemixBadgeSource } from "@/components/community/remix-badge";
-import { useDiscoverFilter } from "./discover-filter-context";
-import {
-  CharacterPeekButton,
-  type CharacterPeekData,
-} from "./character-peek";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { CardContextMenu, useCardContextMenu } from "./discover-card-menu";
+import { GalleryPeek, type GalleryPeekData } from "./gallery-peek";
 
-// Everything a poster card needs, pre-resolved on the server (blurb already
-// run through applyTemplating, href already routed to /chat or /start). Kept
-// flat and serializable so it crosses the server→client boundary cleanly and
-// powers both the themed rows and the "All characters" grid.
+/** Dots cap at four; past that the count carries the rest (3a's pill). */
+const MAX_DOTS = 4;
+
+// Everything a card needs, pre-resolved on the server (blurb already run
+// through applyTemplating, href already routed to /chat or /start). Kept flat
+// and serializable so it crosses the server→client boundary cleanly and powers
+// both the themed rows and the "All characters" grid.
 export interface DiscoverCardData {
+  /** The catalog PUBLIC id — also the favorite/gallery target id. */
   id: string;
   name: string;
   avatarPath: string;
-  /** Templated prose preview; may be "". */
+  /** Templated prose preview — the card's one-line hook. May be "". */
   blurb: string;
-  /** Trait chips (personality keywords). */
+  /** Trait chips (personality keywords) — no longer rendered on the card
+   *  itself; kept because the browser still filters and searches on them. */
   traits: string[];
-  /** Curated card tags (stoplist already applied) — the strongest filter
-   *  doorways, shown ahead of traits. */
+  /** Curated card tags (stoplist already applied). Same story as `traits`. */
   tags?: string[];
   /** Already in the viewer's library — links straight to chat. */
   saved: boolean;
+  /** Where the card (and the Chat chip) go: /chat for an owned clone, /start
+   *  otherwise. */
   href: string;
-  /** Full-profile payload for the ⓘ peek dialog (full description etc.). */
-  peek?: CharacterPeekData;
-  /** Creator credit (community §3.1); null/absent → no chip (e.g. a stale
+  /** The /c/ character page — the name's own destination (5a). */
+  characterHref: string;
+  /** The gallery peek's payload: newest published shots + the true total. */
+  gallery: GalleryPeekData;
+  /** Where ✨ Generate images goes — the studio when the viewer owns a clone,
+   *  otherwise the clone-then-studio entry. */
+  generateHref: string;
+  /** In the viewer's private favorites already (the menu's Save for later). */
+  favorited?: boolean;
+  /** Creator credit (community §3.1); null/absent → no byline (e.g. a stale
    *  cache entry that just left the live catalog). */
   attribution?: Attribution | null;
-  /** Community reactions on the character. ABSENT when zero — a "♥ 0" on every
-   *  un-reacted card is noise, and it makes a young catalog look dead. */
-  reactions?: number;
   /** Remix provenance (H3). Present ⇒ the corner glyph is NOT optional — the
    *  badge shrinks on a dense grid, it never disappears. */
   remixOf?: RemixBadgeSource;
 }
 
-/**
- * Full-bleed poster card. The artwork *is* the card — name and hook ride a
- * scrim baked onto just the bottom of the image so the art itself stays vivid.
- * The card is built to feel alive: on hover it lifts, the art zooms and warms
- * up, a glowing ring lights the edge, a sheen sweeps across, the "Start
- * chatting" cue slides up, and the trait chips (each a catalog filter) fade in.
- *
- * The whole tile is one stretched Link; the trait chips sit ABOVE it with their
- * own pointer-events so they filter instead of navigating (a <button> can't
- * live inside an <a>). Fills its parent — the parent sets the width (a fixed
- * track in a row, a grid cell in the catalog); the 3:4 ratio sets the height.
- */
 export function DiscoverCard({
+  id,
   name,
   avatarPath,
   blurb,
-  traits,
-  tags = [],
   saved,
   href,
-  peek,
+  characterHref,
+  gallery,
+  generateHref,
+  favorited = false,
   attribution,
-  reactions,
   remixOf,
   spotlight = false,
   variants = 0,
   variantsExpanded = false,
   onToggleVariants,
 }: DiscoverCardData & {
-  /** Today's spotlight — the 2×2 lead cell of the grid. Fills its cell (the
-   *  span sets the shape) and scales the copy up to match the extra canvas. */
+  /** Today's spotlight — the 2×2 lead cell of the grid. The badge is gone (a
+   *  browse card carries three facts); the cell is simply bigger. */
   spotlight?: boolean;
   /** How many family members this card is standing in for (H3 stacking). 0 =
    *  an ordinary card. */
@@ -86,171 +99,210 @@ export function DiscoverCard({
   onToggleVariants?: () => void;
 }) {
   const [errored, setErrored] = React.useState(false);
-  // Two chips max so the art keeps the stage: tags lead (category doorways
-  // that match whole rows), traits fill any remaining slot.
-  const chips = [...new Set([...tags, ...traits])].slice(0, 2);
+  const [peekOpen, setPeekOpen] = React.useState(false);
+  const menu = useCardContextMenu();
+
+  // The carousel: the character's own art leads, then the newest gallery shots.
+  // One list, so "no gallery yet" is simply a one-frame carousel with no pill.
+  const frames = React.useMemo(
+    () => [avatarPath, ...gallery.images.map((i) => i.url)],
+    [avatarPath, gallery.images],
+  );
+  const [frame, setFrame] = React.useState(0);
+  const shown = frames[Math.min(frame, frames.length - 1)] ?? avatarPath;
+
+  // Desktop hover-cycle: entering the art advances through the shots and stops
+  // at the end (it is a preview, not a slideshow); leaving resets to the card's
+  // own portrait so the grid reads consistently at rest. Rule 12 — the interval
+  // is torn down on unmount, not just on mouse-leave.
+  const timerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopCycle = React.useCallback(() => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+  }, []);
+  React.useEffect(() => () => stopCycle(), [stopCycle]);
+  const startCycle = () => {
+    if (frames.length < 2 || timerRef.current) return;
+    timerRef.current = setInterval(() => {
+      setFrame((f) => {
+        const next = f + 1;
+        if (next >= frames.length) {
+          stopCycle();
+          return f;
+        }
+        return next;
+      });
+    }, 900);
+  };
+
+  // Touch: swipe the art to cycle. A short horizontal drag only — a vertical
+  // move is the page scrolling and must never be stolen.
+  const touchX = React.useRef<number | null>(null);
+  const touchY = React.useRef<number | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    touchX.current = t?.clientX ?? null;
+    touchY.current = t?.clientY ?? null;
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const startX = touchX.current;
+    const startY = touchY.current;
+    touchX.current = null;
+    touchY.current = null;
+    const t = e.changedTouches[0];
+    if (startX == null || startY == null || !t) return;
+    const dx = t.clientX - startX;
+    if (Math.abs(dx) < 40 || Math.abs(t.clientY - startY) > Math.abs(dx)) return;
+    setFrame((f) => Math.min(frames.length - 1, Math.max(0, f + (dx < 0 ? 1 : -1))));
+  };
+
+  const dots = Math.min(frames.length, MAX_DOTS);
 
   return (
     <div
+      onContextMenu={menu.onContextMenu}
+      onTouchStart={menu.onTouchStart}
+      onTouchEnd={menu.onTouchEnd}
+      onTouchMove={menu.onTouchMove}
       className={cn(
-        "group relative overflow-hidden rounded-xl bg-muted shadow-md ring-1 ring-white/10 transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-primary/30 hover:ring-2 hover:ring-primary/60 focus-within:-translate-y-1.5 focus-within:ring-2 focus-within:ring-primary/60",
-        // The spotlight keeps aspect-3/4 too: its row-span-2 cell only gets its
-        // height from NEIGHBORS, and with a near-empty catalog the second
-        // spanned row has no other cards, collapses, and the cell goes
-        // wide-and-short — the scaled-up copy then overflows the art. The
-        // aspect is the cell's intrinsic height in that case; in a full grid
-        // the stretched h-full wins and it lines up with two rows exactly.
-        "aspect-3/4",
-        spotlight && "h-full"
+        "group relative flex flex-col overflow-hidden rounded-xl border bg-card transition-all duration-300 ease-out",
+        "hover:border-primary/50 hover:shadow-2xl hover:shadow-black/45 focus-within:border-primary/50",
+        spotlight && "h-full",
       )}
     >
-      {/* Artwork — zooms and warms on hover so the card reads as "live". */}
-      {errored ? (
-        <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted to-accent text-3xl font-semibold text-muted-foreground">
-          {name.slice(0, 2).toUpperCase()}
-        </div>
-      ) : (
-        <FadeInImage
-          src={avatarPath}
-          alt={name}
-          loading="lazy"
-          onError={() => setErrored(true)}
-          className="absolute inset-0 h-full w-full object-cover object-top transition-all duration-500 ease-out group-hover:scale-[1.12] group-hover:saturate-[1.18] group-focus-within:scale-[1.12]"
-        />
-      )}
-
-      {/* Scrim: concentrated at the bottom only — the top two-thirds of the art
-          stays fully vivid, the copy below stays legible. */}
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.92),rgba(0,0,0,0.5)_26%,transparent_60%)]" />
-
-      {/* Sheen: a light streak that sweeps across once on hover-in. */}
+      {/* ── the art: 3:4 carousel ─────────────────────────────────────────── */}
       <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 z-1 -translate-x-full -skew-x-12 bg-linear-to-r from-transparent via-white/20 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full motion-reduce:hidden"
-      />
+        onMouseEnter={startCycle}
+        onMouseLeave={() => {
+          stopCycle();
+          setFrame(0);
+        }}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        className={cn("relative w-full overflow-hidden bg-muted", spotlight ? "flex-1" : "aspect-3/4")}
+      >
+        {errored ? (
+          <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted to-accent text-3xl font-semibold text-muted-foreground">
+            {name.slice(0, 2).toUpperCase()}
+          </div>
+        ) : (
+          <FadeInImage
+            key={shown}
+            src={shown}
+            alt={name}
+            loading="lazy"
+            onError={() => setErrored(true)}
+            className="absolute inset-0 h-full w-full object-cover object-top"
+          />
+        )}
 
-      {/* The daily editorial moment, top-left — the spotlight is a grid cell,
-          not a banner, so this badge is what says "we picked this one today". */}
-      {spotlight ? (
-        <span className="absolute left-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-lg shadow-primary/40">
-          <Star className="h-3 w-3 fill-current" />
-          Today’s spotlight
-        </span>
-      ) : null}
+        {/* Saved state, top-right (the common unsaved case shows nothing). */}
+        {saved ? (
+          <span className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-primary/90 px-2 py-0.5 text-[11px] font-medium text-primary-foreground shadow-xs backdrop-blur-sm">
+            <Check className="h-3 w-3" />
+            Saved
+          </span>
+        ) : null}
 
-      {/* Saved state, top-right (the common unsaved case shows nothing) — and
-          under it the reaction count, so "Most loved" is a visible ordering
-          rather than an invisible one. Rendered only when someone has actually
-          reacted (see DiscoverCardData.reactions). */}
-      {saved ? (
-        <span className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-primary/90 px-2 py-0.5 text-[11px] font-medium text-primary-foreground shadow-xs backdrop-blur-sm">
-          <Check className="h-3 w-3" />
-          Saved
-        </span>
-      ) : null}
-      {reactions ? (
-        <span
-          className={cn(
-            "absolute right-2 z-20 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white shadow-xs backdrop-blur-sm",
-            saved ? "top-9" : "top-2",
-          )}
-          title={`${reactions} ${reactions === 1 ? "reaction" : "reactions"}`}
-        >
-          <Heart className="h-3 w-3 fill-current" />
-          {reactions}
-        </span>
-      ) : null}
+        {/* H3 corner glyph — expands to "remix of …" on hover/tap. */}
+        {remixOf ? (
+          <span className="absolute left-2 top-2 z-20 max-w-[85%]">
+            <RemixGlyph source={remixOf} />
+          </span>
+        ) : null}
 
-      {/* H3 corner glyph, top-left — expands to "remix of …" on hover/tap. Sits
-          under the spotlight badge when this card is also today's spotlight. */}
-      {remixOf ? (
-        <span className={cn("absolute left-2 z-20 max-w-[85%]", spotlight ? "top-11" : "top-2")}>
-          <RemixGlyph source={remixOf} />
-        </span>
-      ) : null}
+        {/* The gallery's whole footprint on the card: dots + count. Tapping it
+            opens the peek — so it is a real button ABOVE the stretched link. */}
+        {gallery.total > 0 ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setPeekOpen(true);
+            }}
+            aria-label={`${gallery.total} ${gallery.total === 1 ? "image" : "images"} of ${name} — view gallery`}
+            className="absolute bottom-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-background/55 px-2 py-1 backdrop-blur-xs transition-colors hover:bg-background/80 pointer-coarse:min-h-11 pointer-coarse:px-3"
+          >
+            {Array.from({ length: dots }, (_, i) => (
+              <span
+                key={i}
+                aria-hidden
+                className={cn(
+                  "h-[5px] w-[5px] rounded-full transition-colors",
+                  i === Math.min(frame, MAX_DOTS - 1) ? "bg-white" : "bg-white/45",
+                )}
+              />
+            ))}
+            <span className="ml-0.5 text-[8.5px] font-semibold tabular-nums text-white/85">
+              {gallery.total}
+            </span>
+          </button>
+        ) : null}
+      </div>
 
-      {/* Full-profile peek, bottom-right above the link — the card itself
-          stays a one-click doorway into chat. */}
-      {peek ? (
-        <div className="absolute bottom-2 right-2 z-20">
-          <CharacterPeekButton peek={peek} />
-        </div>
-      ) : null}
+      {/* ── the text block ────────────────────────────────────────────────── */}
+      <div className="relative flex flex-col gap-0.5 px-3 py-2.5">
+        {/* Stretched click target — chat. Sits UNDER the name link and the
+            byline, both of which re-enable their own pointer events. */}
+        <Link
+          href={href}
+          aria-label={`${saved ? "Continue chatting with" : "Start chatting with"} ${name}`}
+          className="absolute inset-0 z-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        />
 
-      {/* Stretched click target. Empty — the copy rides its own
-          pointer-transparent overlay above, so the tag chips inside it can be
-          real buttons (a <button> can't live inside an <a>). */}
-      <Link
-        href={href}
-        aria-label={`${saved ? "Continue chatting with" : "Start chatting with"} ${name}`}
-        className="absolute inset-0 z-10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      />
-
-      {/* Copy stack on the bottom scrim. pointer-events-none lets every click
-          fall through to the link below; only the chip row re-enables its own
-          pointer events. */}
-      <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-end gap-0.5 p-3">
-        <h3
-          className={cn(
-            "line-clamp-2 font-bold leading-tight text-white drop-shadow-md",
-            spotlight ? "text-2xl md:text-3xl" : "text-[15px]"
-          )}
-        >
-          {name}
-        </h3>
-        {attribution ? (
-          // Creator credit (community §3.1). Only the linked variant re-enables
-          // pointer events — an unlinked chip must stay click-transparent so it
-          // doesn't punch a dead zone into the card's stretched link. Sibling of
-          // that link (never nested), same trick as the tag pills below.
-          <div
+        <div className="relative z-10 flex items-center gap-2">
+          {/* The split target (5a): the NAME is the door to the /c/ page and
+              takes link treatment on hover; everything else is chat. */}
+          <Link
+            href={characterHref}
+            onClick={(e) => e.stopPropagation()}
             className={cn(
-              "max-w-full drop-shadow-sm",
-              attribution.kind === "user" && "pointer-events-auto w-fit",
-              peek && "pr-9"
+              "min-w-0 truncate text-[12.5px] font-semibold leading-tight text-foreground transition-colors",
+              "group-hover:text-primary group-hover:underline group-hover:decoration-primary/50 group-hover:underline-offset-[3px]",
+              "hover:text-primary! focus-visible:text-primary focus-visible:outline-hidden focus-visible:underline",
+              spotlight && "text-base",
             )}
           >
-            <AttributionChip attribution={attribution} size="compact" />
-          </div>
-        ) : null}
+            {name}
+            <span
+              aria-hidden
+              className="ml-1 font-normal text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+            >
+              →
+            </span>
+          </Link>
+          {/* The card's ONLY button. Fades in on hover; always visible on touch,
+              where there is no hover to reveal it. */}
+          <Link
+            href={href}
+            onClick={(e) => e.stopPropagation()}
+            className={cn(
+              "ml-auto flex h-[26px] flex-none items-center rounded-7 bg-primary px-3 text-[11px] font-semibold text-primary-foreground",
+              "opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100",
+              "pointer-coarse:min-h-11 pointer-coarse:opacity-100",
+            )}
+          >
+            {saved ? "Continue" : "Chat"}
+          </Link>
+        </div>
+
         {blurb ? (
-          // pr clears the ⓘ circle in the corner so the clamp ellipsis never
-          // hides under it. At 3-up mobile a grid tile is ~110px wide — the
-          // blurb is unreadable there, so it only joins from sm up (the
-          // spotlight spans 2×2 and always has the room).
           <p
             className={cn(
-              "leading-snug text-white/75 drop-shadow-sm",
-              // max-sm:hidden, NOT `hidden sm:block` — line-clamp-* works by
-              // setting `display:-webkit-box`, so any `display` utility that
-              // wins the cascade silently un-clamps the text.
-              spotlight ? "line-clamp-2 text-sm" : "line-clamp-1 text-xs max-sm:hidden",
-              peek && "pr-9"
+              "relative z-0 line-clamp-1 text-[10.5px] leading-snug text-muted-foreground",
+              spotlight && "line-clamp-2 text-xs",
             )}
           >
             {blurb}
           </p>
         ) : null}
-        {/* Rabbit-hole anchors: mini tag pills on one strict row. max-h +
-            overflow-hidden means a pill either fits whole or wraps out of
-            sight — never a stack burying the art, never a half-clipped pill.
-            Each one filters the catalog to "everything like this". */}
-        {chips.length ? (
-          <div
-            className={cn(
-              "pointer-events-auto mt-1 flex max-h-5 flex-wrap gap-1 overflow-hidden",
-              peek && "pr-9"
-            )}
-          >
-            {chips.map((t) => (
-              <TagAnchor key={t} label={t} />
-            ))}
-          </div>
-        ) : null}
+
+        {/* The creator byline — always visible, never a hover reveal. */}
+        {attribution ? <CreatorByline attribution={attribution} /> : null}
+
         {/* H3 stacking: this card stands in for its whole family, so the family
-            is one tap away instead of flooding the row with lookalikes. A real
-            button, so it re-enables its own pointer events (the copy stack is
-            click-transparent) and never nests inside the stretched link. */}
+            is one tap away instead of flooding the row with lookalikes. */}
         {variants > 0 ? (
           <button
             type="button"
@@ -260,7 +312,7 @@ export function DiscoverCard({
               e.stopPropagation();
               onToggleVariants?.();
             }}
-            className="pointer-events-auto mt-1.5 inline-flex w-fit items-center gap-1 rounded-full border border-border bg-background/90 px-2 py-[3px] text-[10px] font-semibold text-foreground backdrop-blur-xs transition-colors hover:bg-background"
+            className="relative z-10 mt-1 inline-flex w-fit items-center gap-1 rounded-full border bg-background px-2 py-[3px] text-[10px] font-semibold text-foreground transition-colors hover:bg-accent"
           >
             <span aria-hidden>▤</span>
             {variantsExpanded
@@ -268,61 +320,78 @@ export function DiscoverCard({
               : `+${variants} variant${variants === 1 ? "" : "s"}`}
           </button>
         ) : null}
-        <span
-          className={cn(
-            "mt-1.5 inline-flex w-fit items-center gap-1 rounded-full bg-primary px-2.5 py-1",
-            "text-xs font-semibold text-primary-foreground shadow-lg shadow-primary/40",
-            "translate-y-1 opacity-0 transition-all duration-300 ease-out",
-            "group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100",
-            // Touch devices have no hover — show the CTA at rest so the
-            // affordance isn't invisible on phones.
-            "pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
-          )}
-        >
-          {saved ? "Continue" : "Start chatting"}
-          <ArrowRight className="h-3.5 w-3.5" />
-        </span>
       </div>
+
+      <CardContextMenu
+        state={menu.state}
+        onClose={menu.close}
+        name={name}
+        targetId={id}
+        chatHref={href}
+        characterHref={characterHref}
+        generateHref={generateHref}
+        galleryCount={gallery.total}
+        onViewGallery={() => setPeekOpen(true)}
+        creatorHref={
+          attribution?.kind === "user" ? profileUrl(attribution.handle) : null
+        }
+        favorited={favorited}
+      />
+
+      {peekOpen ? (
+        <GalleryPeek
+          data={gallery}
+          name={name}
+          avatarPath={avatarPath}
+          characterHref={characterHref}
+          chatHref={href}
+          generateHref={generateHref}
+          attribution={attribution ?? null}
+          onClose={() => setPeekOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
 
-// Compact enough that two ride one row on a shelf card; glass at rest so the
-// art leads, lighting up brand-primary on hover/when active.
-const TAG_PILL =
-  "rounded-full border px-2 py-[2px] text-[10px] font-semibold leading-4 backdrop-blur-xs transition-colors";
-const TAG_IDLE = "border-white/20 bg-black/50 text-white/90";
+/** 16px avatar + "by @handle" — the handle underlines on hover and is the link;
+ *  a creator without a handle (legacy / deleted / anonymous) is named but not
+ *  linked, because there is no profile to land on. */
+function CreatorByline({ attribution }: { attribution: Attribution }) {
+  if (attribution.kind === "anonymous") return null;
+  const name = attribution.kind === "deleted" ? "a former creator" : attribution.name;
+  const avatarUrl = attribution.kind === "user" ? attribution.avatarUrl : null;
 
-/**
- * One mini tag pill on the card. Inside a <DiscoverBrowser> it filters the
- * catalog (the rabbit hole); elsewhere it's plain metadata. The active filter
- * term glows solid primary so result cards show why they matched.
- */
-function TagAnchor({ label }: { label: string }) {
-  const filter = useDiscoverFilter();
+  const face = (
+    <Avatar className="size-4 flex-none">
+      {avatarUrl ? <AvatarImage src={avatarUrl} alt="" /> : null}
+      <AvatarFallback className="text-[7px]">{initialsFrom(name)}</AvatarFallback>
+    </Avatar>
+  );
 
-  if (!filter) {
-    return <span className={cn(TAG_PILL, TAG_IDLE)}>{label}</span>;
+  if (attribution.kind !== "user") {
+    return (
+      <span className="relative z-0 mt-1.5 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+        {face}
+        <span className="truncate">{`by ${name}`}</span>
+      </span>
+    );
   }
-
-  const active = filter.activeTag?.toLowerCase() === label.toLowerCase();
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        filter.toggleTag(label);
-      }}
-      className={cn(
-        TAG_PILL,
-        active
-          ? "border-primary bg-primary text-primary-foreground shadow-xs shadow-primary/40"
-          : cn(TAG_IDLE, "hover:border-primary/70 hover:bg-primary/85 hover:text-primary-foreground")
-      )}
+    <Link
+      href={profileUrl(attribution.handle)}
+      onClick={(e) => e.stopPropagation()}
+      className="relative z-10 mt-1.5 flex w-fit max-w-full items-center gap-1.5 text-[10.5px] text-muted-foreground pointer-coarse:min-h-11"
     >
-      {label}
-    </button>
+      {face}
+      {/* ONE expression per label: `@{handle}` would be split by React's SSR
+          text separator (the slice-1b trap). */}
+      <span className="truncate">
+        by{" "}
+        <span className="font-medium text-foreground/75 underline-offset-2 hover:underline">
+          {`@${attribution.handle}`}
+        </span>
+      </span>
+    </Link>
   );
 }

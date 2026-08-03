@@ -5,7 +5,7 @@ import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getCharacter } from "@/lib/characters/characters";
 import { clonePublicCharacter } from "@/lib/characters/public-library";
 import { bumpChatStarted } from "@/lib/characters/published-catalog";
-import { startChatUrl } from "@/lib/community/urls";
+import { startUrl, type StartDestination } from "@/lib/community/urls";
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +31,13 @@ export default async function StartPage(props: {
   // the character page's timeline links here. Garbage parses to undefined (the
   // latest), which is the same thing the bare URL means; a version that doesn't
   // exist is a 404 further down, never a silent swap to a different snapshot.
-  const version = parseVersion(await props.searchParams);
-  const here = startChatUrl(id, version);
+  const searchParams = await props.searchParams;
+  const version = parseVersion(searchParams);
+  // Where the clone lands. A CLOSED set of two literals, never a user-supplied
+  // path (rule 9): Discover's "✨ Generate images" needs the same clone-then-go
+  // gates as Start chat, and the only thing that differs is the last redirect.
+  const to = parseDestination(searchParams);
+  const here = startUrl(id, { version, to });
   const session = await getSession();
   const user = session?.user ?? null;
   if (!user) {
@@ -55,8 +60,8 @@ export default async function StartPage(props: {
   if (version === undefined) {
     const owned = await getCharacter(userId, id);
     if (owned) {
-      await bumpChatStarted(id);
-      redirect(`/chat/${encodeURIComponent(id)}`);
+      if (to === "chat") await bumpChatStarted(id);
+      redirect(landing(id, to));
     }
   }
 
@@ -65,9 +70,25 @@ export default async function StartPage(props: {
   const clonedId = await clonePublicCharacter(userId, id, version);
   if (!clonedId) notFound();
   // The character page's "N chats" stat (§3.1). Bumped after the clone succeeds,
-  // so it counts real starts; `redirect()` throws, so it must precede it.
-  await bumpChatStarted(id);
-  redirect(`/chat/${encodeURIComponent(clonedId)}`);
+  // so it counts real starts; `redirect()` throws, so it must precede it. Only
+  // for the chat destination — opening the studio is not starting a chat, and
+  // counting it there would quietly inflate the one stat creators read.
+  if (to === "chat") await bumpChatStarted(id);
+  redirect(landing(clonedId, to));
+}
+
+/** The two landing paths, both built from the viewer's OWN lineage id. */
+function landing(lineageId: string, to: StartDestination): string {
+  const id = encodeURIComponent(lineageId);
+  return to === "images" ? `/characters/${id}/images` : `/chat/${id}`;
+}
+
+/** `?to=` — anything that isn't the one extra literal means "chat". */
+function parseDestination(sp: {
+  [key: string]: string | string[] | undefined;
+}): StartDestination {
+  const raw = Array.isArray(sp.to) ? sp.to[0] : sp.to;
+  return raw === "images" ? "images" : "chat";
 }
 
 function parseVersion(sp: { [key: string]: string | string[] | undefined }): number | undefined {

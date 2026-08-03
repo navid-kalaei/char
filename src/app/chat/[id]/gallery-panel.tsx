@@ -60,6 +60,7 @@ export function GalleryPanel({
   onUsePortrait,
   studioHref,
   data,
+  openImageId = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -73,11 +74,27 @@ export function GalleryPanel({
   onUsePortrait: (src: string) => void;
   studioHref: string;
   /** The viewer's own generations, fetched once by chat-panel (it also drives
-   *  the count chip). */
+   *  the header door's count). */
   data: GalleryData;
+  /** Open straight onto this image of the "Yours" segment (4a: a filmstrip
+   *  thumb opens the panel ON that image), or null for the grid. */
+  openImageId?: string | null;
 }) {
   const [segment, setSegment] = React.useState<Segment>(() => readStoredSegment(lineageId));
   const [viewIdx, setViewIdx] = React.useState<number | null>(null);
+  // Opening ON an image (a filmstrip thumb) forces the "Yours" segment and the
+  // lightbox in one go. Adjusted during render off a request token rather than
+  // in an effect, so the panel never paints the grid for a frame first.
+  const [openedFor, setOpenedFor] = React.useState<string | null>(null);
+  if (open && openImageId && openImageId !== openedFor) {
+    setOpenedFor(openImageId);
+    const at = data.images.findIndex((i) => i.id === openImageId);
+    if (at >= 0) {
+      setSegment("mine");
+      setViewIdx(at);
+    }
+  }
+  if (!open && openedFor !== null) setOpenedFor(null);
   const [confirmDelete, setConfirmDelete] = React.useState<GeneratedImageView | null>(null);
   const [deleting, setDeleting] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
@@ -415,32 +432,109 @@ function LightboxMenu({
   );
 }
 
-/** The ▤ count chip that opens the gallery — overlaid on the desktop portrait
- *  and sitting in the mobile art-header control row (10a/10c). The portrait
- *  itself still opens the character sheet, so no affordance is stolen. */
-export function GalleryChip({
+/**
+ * The DESKTOP gallery door (4b) — a labelled violet-outline button beside
+ * Memory in the chat header. It replaced the ▤ chip that used to float on the
+ * portrait's corner: the portrait band now ends in the filmstrip, and the door
+ * belongs with the other header controls where its label can be read.
+ *
+ * Violet because it is a generation surface; the 8px corner dot marks finished
+ * renders the viewer hasn't looked at yet and clears the moment it opens.
+ */
+export function GalleryDoor({
   count,
+  unseen,
+  open,
   onClick,
   className,
 }: {
-  /** Total images (character + yours); null while the list is still loading
-   *  or failed — the chip then shows the glyph alone, never a fake 0. */
+  /** Total images (character art + yours); null while the list is still loading
+   *  or failed — the door then shows its label alone, never a fake 0. */
   count: number | null;
+  /** Finished renders since the last open. */
+  unseen: number;
+  open: boolean;
   onClick: () => void;
   className?: string;
 }) {
+  const label =
+    unseen > 0
+      ? `Gallery — ${unseen} new`
+      : count === null
+        ? "Gallery"
+        : `Gallery — ${count} images`;
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label={count === null ? "Gallery" : `Gallery — ${count} images`}
+      aria-label={label}
+      title={label}
+      aria-expanded={open}
       className={cn(
-        "flex items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-2.5 py-1 text-[11px] font-medium text-foreground backdrop-blur-xs transition-colors hover:bg-background/95 pointer-coarse:min-h-11",
+        "relative flex items-center gap-1.5 rounded-9 border border-remix/40 bg-remix/10 px-[11px] py-[5px] text-[11px] font-semibold text-remix transition-colors hover:bg-remix/20 pointer-coarse:min-h-11",
         className
       )}
     >
       <span aria-hidden className="text-[10px] leading-none">{"▤"}</span>
+      <span className="leading-none">{"Gallery"}</span>
+      {count !== null ? (
+        <span className="rounded-full bg-remix px-1.5 font-mono text-[9px] font-bold leading-[14px] tabular-nums text-white">
+          {count}
+        </span>
+      ) : null}
+      {unseen > 0 ? (
+        <span
+          aria-hidden
+          className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-remix ring-2 ring-background"
+        />
+      ) : null}
+    </button>
+  );
+}
+
+/**
+ * The MOBILE gallery pill (4c) — 44px, glass, bottom-right of the art header
+ * against the scrim: the count plus a live 22px thumb of the newest image. The
+ * thumb IS the preview, which is why this one carries art and the desktop door
+ * carries a label: the phone has no room for both.
+ */
+export function MobileGalleryPill({
+  count,
+  newestUrl,
+  unseen,
+  onClick,
+}: {
+  count: number | null;
+  /** The newest image's art, or null when the gallery is only card art. */
+  newestUrl: string | null;
+  unseen: number;
+  onClick: () => void;
+}) {
+  const label =
+    unseen > 0 ? `Gallery — ${unseen} new` : count === null ? "Gallery" : `Gallery — ${count} images`;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className="absolute bottom-2.5 right-2.5 z-10 flex min-h-11 items-center gap-1.5 rounded-full border border-remix/50 bg-background/85 py-[5px] pl-3 pr-[5px] text-[11px] font-semibold text-remix backdrop-blur-xs transition-colors hover:bg-background"
+    >
+      <span aria-hidden className="text-[10px] leading-none">{"▤"}</span>
       {count !== null ? <span className="tabular-nums leading-none">{count}</span> : null}
+      {newestUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- authorizing route
+        <img
+          src={newestUrl}
+          alt=""
+          className="size-[22px] rounded-5 border border-remix object-cover"
+        />
+      ) : null}
+      {unseen > 0 ? (
+        <span
+          aria-hidden
+          className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-remix ring-2 ring-background"
+        />
+      ) : null}
     </button>
   );
 }

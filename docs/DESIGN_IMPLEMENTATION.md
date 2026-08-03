@@ -2700,3 +2700,344 @@ Dev server on :3022 stopped, `.next-oq` deleted, `tsconfig.json` reverted.
 `.next-charimg` (a suite's dist dir) was deleted — its server left a truncated
 `routes.d.ts` that broke `tsc` via the `.next-*` include globs; it regenerates
 on the suite's next run.
+
+---
+
+# Image-generation entry points
+
+New handoff package: `docs/design_handoff_image_entry_points/`. One section per
+step of its `AGENT_PROMPT.md` order (2a+2c → 4a/4b/4c → 1a → 3a/3b+5a/5b → 2b).
+The studio itself is step 9 above and is NOT rebuilt here — these surfaces link
+into it.
+
+## Entry step 1 — Composer image mode (2a + 2c) (2026-08-03)
+
+Design frames: `#h2a` (image mode — same bar, retrained) and `#h2c` (the payoff
+lands in the thread), plus the composer button in `#h4a` and the SYSTEM NOTE's
+discoverability ladder.
+
+### Done
+
+**The ✨ lives in the composer, and nowhere else on the screen.**
+`ImageModeButton` (`src/app/chat/[id]/chat-image-mode.tsx`) sits left of the
+field at `h-11` (the textarea's own min-height, so the row still lines up) and
+walks the ladder verbatim:
+
+| rung | state | rendering |
+| --- | --- | --- |
+| 1 | empty field, < 3 generations | labeled pill — ✨ + "Image", violet outline |
+| 2 | typing, **or** ≥ 3 generations ever | icon-only, same seat, same 44px |
+| 3 | always | `title` + `aria-label` "Generate an image" |
+| — | in image mode | filled violet (`bg-remix`), `aria-pressed`, tap = back |
+
+The generation counter is `char.image.generations` in localStorage — a teaching
+counter, not a gate, so a wiped one simply re-teaches. Rung 4 (the mobile
+one-time coach mark) belongs to frame 4c and lands with entry step 2.
+
+**The bar flips in place.** `useChatImageMode` returns `{active, button, bar,
+cardsAfter, reset}` — the `useGenerateWand` shape, for the same reason: the chat
+panel places the pieces itself and never grows a second composer. In image mode
+the same row renders ✨ · field · Generate, where Generate is `Button` in Send's
+exact seat (`h-11 w-11 rounded-full sm:w-auto sm:px-4`), still the ONE blue
+primary. Field border carries the wand state: `border-remix/40` + the
+`✨ From this scene` tag while the text is the wand's, `border-primary/55` the
+moment the user types over it (tag drops). Under it, the studio's own pills —
+count stepper and the priced model chip (green `text-success`, the only money on
+the surface) — behind the mono `esc returns to chat — draft kept` hint. Esc (and
+the ✨ itself) flips back; the chat draft was never touched, so it is still
+there. Nothing navigates.
+
+**The prompt is the moment, not the card.** New managed task
+`image_prompt_from_scene` (`src/lib/prompts/tasks.ts`) — same shared
+`IMAGE_PROMPT_FORMAT_RULES` / `IMAGE_PROMPT_CONTENT_RULES` prose as its two
+siblings, plus one instruction that the END of the excerpt outranks the card.
+`description` is `contextVar` here, not `descriptionVar`: the scene carries the
+weight, so a thin character must still be able to visualise a moment. The
+excerpt is the last 6 non-hidden turns, speaker-labelled, capped at 6 000 chars
+(`sceneFrom`, unit-tested in `chat-image-mode.test.tsx` — newest-turns-not-
+oldest and hidden-turns-excluded are both silent failures in the UI). The wand
+auto-derives ONCE per fresh entry: the prompt is lifted above the bar, so
+escaping and re-entering re-uses what you already paid for.
+
+**The payoff lands in the thread (2c).** `ImageResultCard` is a centered
+`max-w-[330px]` system card anchored after the message the user was reading —
+the same anchoring mechanism the "now speaking as …" dividers already use.
+Violet ring (`border-remix` + `ring-remix/20`) marks the pick, tap any tile to
+move it; caption is `✨ generated · saved to your gallery`; actions are
+↻ Regenerate · Use as portrait · ⤓ · **✨ Another** (violet pill, right).
+Arriving images hold a `PendingImageTile` each. "Use as portrait" reuses the
+gallery panel's existing session-only swap; a delivered image refreshes the same
+SWR list the ▤ chip counts, so the gallery total moves live.
+
+**Shared machinery, not a second copy.** Two extractions, both consumed by the
+studio and the chat bar:
+
+- `src/components/images/use-image-generation.ts` — the POST loop, the 429
+  rate-brake-and-resume, the 402/422/other → notice mapping, the in-flight tile
+  count, the wallet read, and the rule-12 abort-on-unmount. Requests are
+  *tagged*, so each result card's skeletons resolve independently of a sibling's;
+  the studio uses the anonymous bucket and behaves exactly as before.
+- `src/components/images/image-settings.tsx` — `useImageCount` (the
+  `char.image.count` key), `ImageCountStepper`, `ImageModelChip`. The caption
+  says the chat's settings ARE the studio's pills, including the remembered
+  count, so there is one source (fragility rule 3).
+
+### Deviations
+
+- **The result card is session state, not a stored message.** 2c says results
+  land in the thread and are auto-saved to the gallery. The images *are*
+  persisted (that is the API's job) and appear in the gallery/filmstrip
+  immediately; the CARD is ephemeral and does not survive a reload or a chat
+  switch. Persisting it means a new message kind in the chat doc — which reaches
+  the store schema, export, import, publishing and the prompt composer. That is
+  its own change, and the design package doesn't ask for it.
+- **↻ Regenerate vs ✨ Another.** The mock shows both with no stated
+  difference. Read as: **Another** = one tap, same prompt, new roll, appended to
+  the same card (the caption's "compounding loop"); **Regenerate** = reopen image
+  mode carrying that card's prompt, so it can be tweaked before firing. Neither
+  deletes anything.
+- **Model chip order.** The mock puts `2 images` left of the model chip; the
+  studio's row is model-then-stepper. The chat row follows the mock; the studio
+  row is unchanged.
+
+### Not done in this step (by design)
+
+Frame 4a's filmstrip and labeled ▤ Gallery door, 4c's mobile pill and coach
+mark, and 2b's moment nudge — entry steps 2 and 5.
+
+### Verified
+
+`npx tsc --noEmit` clean · `npm run lint` clean (the new handoff folder joins
+the other two designer-authored mock dirs in `globalIgnores` — `support.js` is
+reference art, not app code) · `npx vitest run` 397/397 · `npm run test:images`
+164/164 · `npm run test:prompt-store` 27/27 · `test:prompt-admin` 26/26 ·
+`test:task-exec` 46/46 · `npm run test:guards` clean. No hard-coded hsl/hex in
+any new file.
+
+**Not yet verified:** no browser pass has been run on this step — the states
+below are code-level only and need a real pass (a seeded character + the
+`CHAR_FAKE_IMAGE` seam on a separate port/dist dir): the flip and its focus
+move, the auto-derive spinner, the 402 shortfall banner replacing the pill row,
+a 422 refusal keeping the prompt, and the mobile 44px row at 390px.
+
+### Open questions
+
+1. Should the result card persist across reloads? (See the first deviation — it
+   is a chat-document change, not a UI one.)
+2. Is the Regenerate/Another split above the intended one?
+3. Image mode currently offers no negative prompt or seed, unlike the studio's
+   API surface. Assumed deliberate — the bar is the fast path.
+
+## Entry step 2 — Discover card redesign (3a + 5a) (2026-08-03)
+
+Design frames: `#h3a` (card hover row + right-click menu) and `#h5a` (split-
+target card + menu entry).
+
+### Done
+
+**The poster card is gone.** `discover-card.tsx` was a full-bleed 3:4 poster —
+art with the copy on a bottom scrim, plus a sheen sweep, a hover zoom+saturate,
+tag pills, the spotlight badge, the reaction heart, the hover "Start chatting"
+pill and the ⓘ peek button. It is now the frames' STACKED card: 3:4 art on top,
+a text block below it on `bg-card` inside a rounded border. Deleted per the
+brief: tag pills (and their `TagAnchor`), spotlight badge, reaction count, sheen,
+hover CTA pill, `CharacterPeekButton`. Kept: the saved chip, the remix corner
+glyph, the image-error fallback, the stretched link into chat, and the H3
+variants button.
+
+`character-peek.tsx` and `peek-data.ts` are untouched and still live — the
+`/library` page mounts them; only Discover stopped passing `peek`.
+
+**Three facts, two actions.** The text block is name row → tagline → creator
+byline. The card (and its Chat chip) go to chat; the NAME goes to `/c/`, taking
+link treatment on hover (primary blue, underline at `decoration-primary/50`, a
+trailing →). The compact blue **Chat** chip fades in on hover and is the card's
+only button — always visible on touch, which has no hover to reveal it. The
+byline is a 16px `Avatar` + `by @handle` → `/u/[handle]`, always visible, handle
+underlining on hover; a legacy/deleted creator is named but not linked, because
+there is no profile to land on.
+
+**The art is a carousel.** Frames are `[card art, ...newest gallery shots]`, so
+"no gallery yet" is simply a one-frame carousel with no pill. Desktop cycles on
+hover and stops at the end (a preview, not a slideshow), resetting to the
+portrait on leave; touch swipes horizontally, and a drag with more vertical than
+horizontal travel is left alone so the page still scrolls. The dots + count pill
+at bottom-center caps at 4 dots, carries the TRUE live total, and opens the peek.
+
+**The menu** (`discover-card-menu.tsx`) opens on right-click or a 500 ms
+long-press (cancelled by 10 px of travel, so a scroll never triggers it), in the
+frames' order with **View character** directly under Start chat: Start chat ·
+View character · View gallery ·N · ✨ Generate images (violet) · ─ · View creator
+· Save for later. It is a real `role="menu"`: esc / outside pointer / scroll
+close it, arrow keys walk it, the first item takes focus on open, and it flips
+away from the viewport edges. "Save for later" toggles the existing private
+favorite through `POST /api/community/favorites`, optimistically, and rolls back
+and says "failed" if the request does (rule 13).
+
+**Server plumbing** (`(discover)/page.tsx`): ONE `listGalleryForCharacters()`
+feed read for the whole grid (capped at 600 tiles) bucketed per character, plus
+one `favoritedTargetIds()` batch — never a request per card. New in
+`lib/community/favorites.ts`: `favoritedTargetIds()`, still userId-scoped and
+still countless (it answers only about the caller's own rows; the PK leads with
+`user_id`, so it is a prefix scan of one user's favorites, never a scan of a
+target's savers).
+
+**`/start?to=images`** — new, and the reason ✨ Generate images works from a
+character the viewer doesn't own yet. `StartDestination` is a CLOSED union of two
+literals in `urls.ts` (never a caller-supplied redirect, rule 9); the route runs
+the identical clone + 18+ + onboarding gates and only the last hop differs.
+`bumpChatStarted` fires for the chat destination only — opening the studio is not
+starting a chat, and counting it there would inflate the one stat creators read.
+
+### Deviations
+
+- **The spotlight cell survives, its badge does not.** The brief removes the
+  badge; the 2×2 grid cell is a Discover-grid feature, not a card feature, so it
+  stays — the card just flexes its art to fill it and scales the name/tagline.
+- **`favorited` is server-seeded.** The frames only draw the menu row. Without
+  the initial state the first tap could silently UN-save, so the grid reads it in
+  the one batch above.
+
+## Entry step 3 — Gallery peek overlay (3b + 5b) (2026-08-03)
+
+New `gallery-peek.tsx`. `character-peek.tsx` was NOT modified — that profile
+dialog answers a different question and stays.
+
+Header is 28px avatar + name as ONE link to `/c/` (blue, underlined, →) — the
+universal profile convention, and the reason 5b drops the redundant "View full
+character page" footer row. Beside it, `N images · by @handle`, then ✕. Body is a
+4-col grid of 3:4 thumbs (8 max), the last carrying the `+N` overflow against the
+true total; any thumb opens the EXISTING `ImageLightbox` with its nav wired, so
+arrow keys and touch swipe come for free. Footer is exactly two equal-width
+exits in the frames' order: violet-outline **✨ Generate images** LEFT, blue
+**Start chatting** RIGHT (primary position).
+
+Overlay, not a page: esc and click-out close it, the lightbox owns Escape while
+IT is open, and the body's scroll is locked and then **restored to the exact
+prior offset** on close — "lands back at the same scroll" is the caption, and
+`overflow:hidden` alone does not guarantee it.
+
+Opens from the card's dots pill and from the menu's View gallery.
+
+## Entry step 4 — Sidebar (1a) (2026-08-03)
+
+**`✨ My images`** (`nav-images.tsx`, mounted by `app-nav.tsx`) — violet row under
+the primary destinations, → `/images`, the viewer's cross-character library. New
+page `(app)/images/` (inside the route group, so it inherits auth / 18+ /
+onboarding — the route-group trap) rendering the studio's own `ImageGridView`
+plus the shared lightbox; `ImageGridView.onBack` became optional so the
+standalone page doesn't grow a dead "← Viewer" button. Named to sit beside the
+community `/gallery` without collision: Gallery = everyone's published images,
+My images = yours.
+
+**The unseen dot** is an 8px violet dot driven by a timestamp, not a count
+(`lib/images/unseen.ts`): an image is unseen when it finished after the last time
+you opened the surface that shows it. It follows the same teach-then-collapse
+ladder as the ✨ button — a tiny `NEW` label rides beside it until the user has
+followed it twice (`NEW_LABEL_FOLLOWS`), then the bare dot carries it. Tooltip
+"New images since your last visit", always. Cleared by opening `/images`, keyed
+to the newest image so a render finishing WHILE you read stays unseen.
+
+**"Your latest"** sits above the profile row on the expanded desktop sidebar:
+newest 2 thumbs + a live spinner tile while any batch renders, `✨ Generate more`
+→ the newest image's own studio ("more of what you were just making"), and the
+quiet green wallet balance. It renders NOTHING when there is nothing to show.
+Collapsed rail: icons only, the ✨ icon carries the same dot, no content thumbs
+beside the account avatar. Chat's rail carries neither — and pays for neither
+read.
+
+**The live-spinner signal** is `lib/images/generation-activity.ts`: a module
+counter + `useSyncExternalStore`, bumped by `useImageGeneration`. The sidebar is
+a sibling of every surface that can generate, with no common React ancestor, and
+this is a smaller answer than threading a provider through the whole shell.
+Per-tab and non-persistent on purpose.
+
+### Deviations
+
+- **Mobile gets My images in the "More" sheet**, as a plain row (no dot). The
+  phone has no sidebar and the bottom bar's slots are fixed destinations; without
+  it the library would be unreachable from phone chrome.
+- **Two extra client reads in the shell.** The row's dot and the strip both need
+  the image list, so `AppNav` (non-rail) fetches `/api/images?scope=all` and
+  `/api/billing/balance` through SWR with `revalidateOnFocus: false`. Deduped per
+  key for the session. Flagged as the one real cost of this step.
+
+## Entry step 5 — Chat gallery surfaces (4a/4b/4c) (2026-08-03)
+
+**The corner chip is gone.** `GalleryChip` (which floated ▤ N on the portrait's
+corner and sat in the mobile control row) was deleted and replaced by the two
+doors the frames draw.
+
+**Filmstrip (4a)** — `GalleryFilmstrip` in `chat-header.tsx`. The portrait band
+is now a flex column: the art FLEXES, the strip is `flex-none` and always closes
+the column. Newest 3 thumbs + a `+N` overflow tile whose art is the 4th image;
+the +N tile IS the view-all, so there is no label row. Any thumb opens the
+existing `GalleryPanel` **on that image** (new `openImageId` prop: it forces the
+"Yours" segment and the lightbox in one render-time adjustment, so the panel
+never flashes the grid first). An arriving render shows a dashed spinner tile at
+the head; a finished-but-unseen one gets the violet ring (2px + `ring-3` glow)
+and the `NEW` tag. Read-only — no ✨ competes with the composer's.
+
+**Header door (4b)** — `GalleryDoor`, a labelled violet-outline `▤ Gallery [N]`
+beside Memory in the desktop header, with an 8px violet corner dot for unseen
+finished renders that clears on open.
+
+**Mobile (4c)** — `MobileGalleryPill`, a 44px glass pill bottom-right of the art
+header (new `galleryPill` slot on `MobileArtHeader`, anchored to the ART rather
+than the top control row): `▤ N` + a live 22px thumb of the newest image →
+full-screen gallery. And the **one-time coach mark** on the composer ✨ ("Make an
+image of this scene"): coarse pointers only, first chat-open only, dismissed by a
+tap anywhere (one `pointerdown` listener, `{ once: true }`), and never shown
+again once the user has generated even once — using the icon beats seeing a
+label.
+
+Unseen state is per character, client-side (`useChatImagesSeenAt`) — the same
+clock the sidebar uses, at a different scope.
+
+## Entry step 6 — Moment nudge (2b) (2026-08-03)
+
+A violet `✨ Visualize this moment` pill rendered in the THREAD's flow after the
+last turn, above the composer — never a toast. Tapping it enters image mode,
+which derives from a scene excerpt that already ends on that turn, so it is
+pre-filled with exactly that moment. ✕ snoozes for the session.
+
+Trigger: `isSceneSetting()` — the last visible character turn is ≥80 chars and
+matches at least 2 of 4 cue families (location · light/weather · outfit ·
+action/posture). Throttle: at least `NUDGE_EVERY` (10) messages since the last
+nudge. Snooze: `sessionStorage` read through `useSyncExternalStore`, so a ✕
+survives a reload and a chat switch, reaches every mount in the tab, and needs no
+setState-in-effect.
+
+`ponytail:` the cue heuristic is deliberately not a model call — a nudge that
+costs an inference per turn is one nobody would ship. The upgrade path is already
+in the product: the memory extractor writes a SCENE snapshot
+(location/outfit/present cast), so "the scene changed" is the real signal the day
+we want to spend a read per turn on it. Named in the code comment.
+
+### Verified (steps 2–6)
+
+`npx tsc --noEmit` clean · `npm run lint` clean · `npx vitest run` **401/401**
+(4 new `isSceneSetting` cases beside the 4 `sceneFrom` ones) · `npm run
+test:guards` 113 + 45 + 40 passed, drizzle check clean · `npm run test:images`
+164/164 · `npm run test:route-guard` 113/113 · `npm run test:community-urls`
+clean. No hard-coded hex/hsl in any file touched; the two on-artwork scrims use
+`bg-black/70`, matching the studio's existing `GLASS_PILL`. Three radii the
+frames call for resolved to existing tokens (`rounded-sm` = 8px, `rounded-lg` =
+12px); `--radius-15` was added to the scale for the peek's 15px shell.
+
+**Not yet verified:** no browser pass has been run on any of these steps. The
+states below are code-level only: the carousel's hover-cycle and swipe, the
+long-press menu on a real touch device, the peek's scroll restoration, the
+sidebar strip's live spinner during a real batch, the filmstrip's NEW ring, the
+mobile coach mark at 390px, and the nudge actually firing mid-roleplay.
+
+### Open questions
+
+1. The nudge's cue list is English-only. Non-English roleplay never nudges —
+   acceptable for v1, or should it fall back to a length/paragraph heuristic?
+2. `✨ Generate more` in the sidebar strip targets the newest image's character.
+   For a persona-rooted newest image it falls through to `/library`. Should
+   personas get a studio door there instead?
+3. The Discover gallery feed is capped at 600 tiles per render. A catalog past a
+   few hundred characters will start showing empty carousels on the tail of the
+   grid — is a per-character `DISTINCT ON` query worth it at that point?

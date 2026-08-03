@@ -39,6 +39,29 @@ const nextConfig = {
   // huge: it bounds how much an unauthenticated POST can make us buffer.
   middlewareClientMaxBodySize: "24mb",
 
+  // Dev-server heap guard. `next dev --webpack` OOM'd at ~6.7GB on 2026-08-03,
+  // dying inside webpack's PackFileCacheStrategy (the crash stack was a zlib
+  // inflate callback pushing chunks into an array — its gzipped `.pack.gz`
+  // cache being rehydrated).
+  //
+  // Raising --max-old-space-size is NOT the fix: Next already sizes the dev
+  // process at ~43% of system RAM (~6.9GB of the 16GB here), so a higher
+  // ceiling buys swap thrash, not headroom. The lever is what webpack KEEPS.
+  //
+  // `maxMemoryGenerations: 1` purges deserialized modules from memory after
+  // each compilation instead of holding them for webpack's dev default of 5
+  // generations. That is the documented knob for exactly this symptom; it costs
+  // a little rebuild speed and bounds the growth that killed the process.
+  //
+  // Dev only — a production `next build` is a single compilation, has no
+  // generations to retain, and must keep every ounce of cache reuse.
+  webpack(config, { dev }) {
+    if (dev && config.cache && typeof config.cache === "object") {
+      config.cache.maxMemoryGenerations = 1;
+    }
+    return config;
+  },
+
   // Baseline security headers for every response. nosniff is the load-bearing
   // one: user-imported files are served from API routes, and it guarantees the
   // browser never re-interprets an image response as HTML/script. The CSP here

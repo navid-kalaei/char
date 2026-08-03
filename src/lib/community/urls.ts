@@ -65,12 +65,33 @@ export function characterImageUrl(
   return `${characterUrl(characterPublicId, name)}?img=${encodeURIComponent(imagePublicId)}`;
 }
 
+/**
+ * Where the clone-then-go entry lands. A CLOSED set of two literals, because
+ * `/start` must never take a caller-supplied redirect (rule 9): "chat" is the
+ * historical behaviour, "images" is Discover's ✨ Generate images door, which
+ * needs the identical clone + 18+ + onboarding gates and differs only in the
+ * final hop.
+ */
+export type StartDestination = "chat" | "images";
+
 /** Where "Start chat" points: the existing clone-then-chat entry, optionally
  *  pinned to a published VERSION (decision 18 — every version is chattable).
  *  `seq` omitted = the latest, which is what the hero CTA always uses. */
 export function startChatUrl(publicId: string, seq?: number): string {
+  return startUrl(publicId, { version: seq });
+}
+
+/** The general form of {@link startChatUrl} — same entry, explicit landing. */
+export function startUrl(
+  publicId: string,
+  opts?: { version?: number | undefined; to?: StartDestination },
+): string {
   const base = `/start/${encodeURIComponent(publicId)}`;
-  return seq === undefined ? base : `${base}?v=${seq}`;
+  const q = new URLSearchParams();
+  if (opts?.version !== undefined) q.set("v", String(opts.version));
+  if (opts?.to === "images") q.set("to", "images");
+  const query = q.toString();
+  return query ? `${base}?${query}` : base;
 }
 
 /** Canonical published-chat ("story", §7) page path — slug from the title. */

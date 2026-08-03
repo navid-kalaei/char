@@ -23,6 +23,9 @@ export const LLM_TASKS = [
   // (see TaskDef.internal) — executed by the generation flow, platform-paid.
   "image_prompt_from_character",
   "image_prompt_from_persona",
+  // Entry points 2a: the chat composer's image mode derives its prompt from the
+  // MOMENT the thread is in, not from the card alone.
+  "image_prompt_from_scene",
   "image_screen",
   // Publish screen (community §10.1, slice 3a) — INTERNAL like image_screen:
   // executed by the publish flows (src/lib/community/publish-screen.ts),
@@ -489,6 +492,45 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     untrusted: ["name", "description"],
     output: z.string().trim().min(1),
     failurePolicy: "fail_loud",
+    outcomeMode: "artifact",
+    outputTokenCap: 384,
+  },
+  image_prompt_from_scene: {
+    template: [
+      "You are an expert prompt writer for AI image-generation models. Write ONE image-generation prompt depicting the MOMENT the roleplay excerpt below has arrived at, featuring the character described.",
+      "",
+      CANON_RULE,
+      "",
+      IMAGE_PROMPT_FORMAT_RULES,
+      "",
+      IMAGE_PROMPT_CONTENT_RULES,
+      "",
+      "Depict the scene as it stands at the END of the excerpt: the setting, time of day, lighting, the character's outfit, pose and expression THERE take precedence over anything the character fields imply. Describe only the character — never the user's own persona.",
+      "",
+      CONTEXT_HEAD,
+      "",
+      "Recent scene (roleplay transcript, oldest first):",
+      "{{scene}}",
+      "",
+      closing("image-generation prompt"),
+    ].join("\n"),
+    model: "char-prime",
+    fallbackModels: [],
+    description:
+      "Derive an image-generation prompt from the current chat scene (the chat composer's image mode).",
+    variables: z.object({
+      name: nameVar,
+      // Not `descriptionVar`: the scene carries the weight here, so a character
+      // with an empty description must still be able to visualise a moment.
+      description: contextVar,
+      scene: z.string().min(1).max(50_000),
+      // Catalog-supplied (trusted): the chosen image model's format + hint tag.
+      prompt_format: z.enum(["booru", "prose"]),
+      hint_tag: z.string().max(100).default(""),
+    }),
+    untrusted: ["name", "description", "scene"],
+    output: z.string().trim().min(1),
+    failurePolicy: "fail_loud", // the user can always type their own prompt
     outcomeMode: "artifact",
     outputTokenCap: 384,
   },

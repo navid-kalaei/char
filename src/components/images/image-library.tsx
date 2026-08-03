@@ -675,14 +675,18 @@ export function ImageGridView({
   selected: ReadonlySet<string>;
   onToggleSelect: (id: string) => void;
   onOpen: (image: GeneratedImageView) => void;
-  onBack: () => void;
+  /** Absent on a standalone library page (My images) — there is no viewer band
+   *  behind it to go back to, and a dead "← Viewer" button is worse than none. */
+  onBack?: () => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2.5 border-b px-4 py-2.5">
-        <Button type="button" variant="outline" size="sm" onClick={onBack} className="pointer-coarse:min-h-11">
-          ← Viewer
-        </Button>
+        {onBack ? (
+          <Button type="button" variant="outline" size="sm" onClick={onBack} className="pointer-coarse:min-h-11">
+            ← Viewer
+          </Button>
+        ) : null}
         <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
           Library · {images.length}
         </span>

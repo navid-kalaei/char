@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft, Brain, ChevronRight } from "lucide-react";
+import type { GeneratedImageView } from "@/lib/validators";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
@@ -19,21 +20,25 @@ export function PortraitPanel({
   summary,
   tags,
   onOpenSheet,
-  galleryChip,
+  filmstrip,
 }: {
   name: string;
   avatarPath: string;
   summary: string;
   tags: string[];
   onOpenSheet: () => void;
-  /** The ▤ count chip (Nav Hi-Fi 10a) — a sibling of the portrait button, so
-   *  the portrait itself still opens the character sheet. */
-  galleryChip?: React.ReactNode;
+  /** The live gallery filmstrip that CLOSES the portrait band (entry point 4a).
+   *  It replaced the ▤ corner chip: the strip previews the gallery instead of
+   *  counting it, and its +N tile is the view-all. */
+  filmstrip?: React.ReactNode;
 }) {
   return (
-    <div className="relative hidden w-[300px] shrink-0 overflow-hidden border-r border-sidebar-border lg:block xl:w-[340px] 2xl:w-[400px]">
+    <div className="hidden w-[300px] shrink-0 flex-col overflow-hidden border-r border-sidebar-border lg:flex xl:w-[340px] 2xl:w-[400px]">
       {/* Scales with the viewport so big screens don't get a skinny sliver:
-          300px at lg (the mock's 1180px frame), wider from xl up. */}
+          300px at lg (the mock's 1180px frame), wider from xl up. The art
+          FLEXES and the strip below it is flex-none, so the band always ends
+          in the strip rather than pushing it off the column. */}
+      <div className="relative min-h-0 flex-1">
       <button
         type="button"
         onClick={onOpenSheet}
@@ -70,9 +75,117 @@ export function PortraitPanel({
           ) : null}
         </div>
       </button>
-      {galleryChip ? (
-        <span className="absolute right-3 top-3 z-10">{galleryChip}</span>
-      ) : null}
+      </div>
+      {filmstrip}
+    </div>
+  );
+}
+
+/** How many thumbs lead the strip before the "+N" overflow tile (4a). */
+const STRIP_THUMBS = 3;
+
+/**
+ * The filmstrip that closes the portrait band (4a): the newest three thumbs and
+ * a "+N" overflow tile. READ-ONLY by design — there is exactly one generate
+ * button per screen and it is the composer's ✨, so nothing here competes for
+ * that action. Any thumb opens the existing gallery panel ON that image; the
+ * +N tile IS the view-all, which is why there is no label row above it.
+ *
+ * A render that finished since the last look leads the strip with a violet ring
+ * and a NEW tag — the same unseen clock the header door's dot reads.
+ */
+export function GalleryFilmstrip({
+  images,
+  unseenIds,
+  pending,
+  onOpenImage,
+  onOpenAll,
+}: {
+  /** The viewer's own generations for this character, newest first. */
+  images: GeneratedImageView[];
+  /** Finished since the last time the gallery was opened. */
+  unseenIds: ReadonlySet<string>;
+  /** In-flight generations — one arriving tile each, at the head of the strip. */
+  pending: number;
+  onOpenImage: (id: string) => void;
+  onOpenAll: () => void;
+}) {
+  const thumbs = images.slice(0, STRIP_THUMBS);
+  // Nothing generated and nothing arriving: the strip is absent rather than an
+  // empty frame, and the composer's ✨ is what teaches the feature.
+  if (thumbs.length === 0 && pending === 0) return null;
+  const overflow = images.length - thumbs.length;
+  const overflowArt = images[STRIP_THUMBS];
+
+  return (
+    <div className="flex-none bg-background px-2.5 pb-[11px] pt-[9px]">
+      <div className="flex gap-1.5">
+        {Array.from({ length: pending }, (_, i) => (
+          <span
+            key={`pending-${i}`}
+            role="status"
+            aria-label="An image is rendering"
+            className="flex flex-1 items-center justify-center rounded-7 border-[1.5px] border-dashed border-border bg-card"
+            style={{ aspectRatio: "3 / 4" }}
+          >
+            <span
+              aria-hidden
+              className="size-3 animate-spin rounded-full border-2 border-accent border-t-remix"
+            />
+          </span>
+        ))}
+        {thumbs.map((img, i) => {
+          const isNew = unseenIds.has(img.id);
+          return (
+            <span key={img.id} className="relative flex-1">
+              <button
+                type="button"
+                onClick={() => onOpenImage(img.id)}
+                aria-label={`View image ${i + 1} of ${images.length}`}
+                className={cn(
+                  "block w-full overflow-hidden rounded-7 border bg-card transition-colors hover:border-primary/50",
+                  isNew && "border-2 border-remix ring-3 ring-remix/20",
+                )}
+                style={{ aspectRatio: "3 / 4" }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
+                    is an authorizing route, not an optimizable static asset. */}
+                <img src={img.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+              </button>
+              {isNew ? (
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute -top-[7px] left-1/2 -translate-x-1/2 rounded-4 bg-remix px-1.5 font-mono text-[8px] font-bold leading-[14px] text-white"
+                >
+                  NEW
+                </span>
+              ) : null}
+            </span>
+          );
+        })}
+        {overflow > 0 ? (
+          <button
+            type="button"
+            onClick={onOpenAll}
+            aria-label={`View all ${images.length} images`}
+            className="relative flex-1 overflow-hidden rounded-7 border bg-card transition-colors hover:border-primary/50"
+            style={{ aspectRatio: "3 / 4" }}
+          >
+            {overflowArt ? (
+              // eslint-disable-next-line @next/next/no-img-element -- authorizing route
+              <img
+                src={overflowArt.url}
+                alt=""
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            ) : null}
+            <span className="absolute inset-0 flex items-center justify-center bg-black/70 font-mono text-[11px] font-bold text-white">
+              {`+${overflow}`}
+            </span>
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -88,6 +201,7 @@ export function MobileArtHeader({
   onOpenSheet,
   controls,
   titleSlot,
+  galleryPill,
 }: {
   name: string;
   avatarPath: string;
@@ -96,6 +210,10 @@ export function MobileArtHeader({
   controls: React.ReactNode;
   /** The chat-title line under the name (the history dropdown trigger). */
   titleSlot: React.ReactNode;
+  /** The 44px glass gallery pill, bottom-right against the scrim (4c). It sits
+   *  here rather than in `controls` because the frame anchors it to the ART, and
+   *  its live thumb needs the room the top control row does not have. */
+  galleryPill?: React.ReactNode;
 }) {
   const router = useRouter();
   return (
@@ -137,6 +255,7 @@ export function MobileArtHeader({
         </button>
         {titleSlot}
       </div>
+      {galleryPill}
     </div>
   );
 }

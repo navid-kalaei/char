@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, GitBranch, Loader2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import type { UpstreamCharacterUpdate } from "@/lib/community/published-characters";
@@ -23,6 +23,8 @@ import {
 import { imageListKey } from "@/components/images/image-library";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { applyTemplating } from "@/lib/prompts/templating";
+import { cn } from "@/lib/utils";
+import { markChatImagesSeen, useChatImagesSeenAt } from "@/lib/images/unseen";
 import { recordMessageSent } from "@/lib/discord/discord-funnel";
 import { track } from "@/lib/analytics/analytics-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
@@ -38,8 +40,9 @@ import { MessageRow } from "./message-row";
 import { HistoryDropdown, type SiblingChatRef } from "./history-dropdown";
 import { PersonaPicker, type PersonaRef } from "./persona-picker";
 import { CharacterSheet, type CharacterSheetData } from "./character-sheet";
-import { PortraitPanel, MobileArtHeader, MemoryButton } from "./chat-header";
-import { GalleryChip, type GalleryData } from "./gallery-panel";
+import { PortraitPanel, MobileArtHeader, MemoryButton, GalleryFilmstrip } from "./chat-header";
+import { GalleryDoor, MobileGalleryPill, type GalleryData } from "./gallery-panel";
+import { useChatImageMode } from "./chat-image-mode";
 // The Memory panel and the model picker are opened on demand — load them only
 // when first needed.
 const MemoryDrawer = dynamic(() => import("@/components/memory-drawer").then((m) => m.MemoryDrawer));
@@ -299,11 +302,50 @@ export function ChatPanel({
     retry: () => void retryImages(),
   };
   const galleryCount = imagesData ? imagesData.images.length + 1 : null;
+  const galleryImages = useMemo(() => imagesData?.images ?? [], [imagesData]);
+
+  // 4a/4b's unseen state: a render that finished after the last time THIS
+  // character's gallery was opened. The clock is per character and client-side —
+  // "have I looked at these yet" is a property of this browser, not a column.
+  const seenAt = useChatImagesSeenAt(characterId);
+  const unseenIds = useMemo(
+    () => new Set(galleryImages.filter((i) => i.createdAt > seenAt).map((i) => i.id)),
+    [galleryImages, seenAt]
+  );
+  // A filmstrip thumb opens the panel ON that image; the +N tile and the header
+  // door open it at the grid.
+  const [galleryImageId, setGalleryImageId] = useState<string | null>(null);
+  const openGallery = useCallback(
+    (imageId: string | null) => {
+      setGalleryImageId(imageId);
+      setOpenPanel((p) => (p === "gallery" && imageId === null ? null : "gallery"));
+      // Opening IS looking: the dot and the NEW rings clear here, keyed to the
+      // newest image so a render that lands while the panel is open stays new.
+      const newest = galleryImages[0]?.createdAt ?? 0;
+      if (newest > 0) markChatImagesSeen(characterId, newest);
+    },
+    [characterId, galleryImages]
+  );
 
   // "Use as chat portrait" swaps the portrait/art-header art for THIS SESSION
   // only (10a's caption) — never persisted, reset on chat switch.
   const [portraitOverride, setPortraitOverride] = useState<string | null>(null);
   const portraitSrc = portraitOverride ?? avatarPath;
+
+  // Composer image mode (entry points 2a + 2c): the ✨ that flips this bar in
+  // place, and the result cards that land in the thread. A delivered image
+  // joins the gallery, so it refreshes the same SWR list the ▤ chip counts.
+  const image = useChatImageMode({
+    lineageId: characterId,
+    // Ladder rung 2: typing collapses the label to the icon.
+    typing: draft.trim().length > 0,
+    characterName,
+    description: sheet.description,
+    userName: personaName ?? "You",
+    messages,
+    onUsePortrait: (src) => setPortraitOverride(src),
+    onGenerated: () => void retryImages(),
+  });
   // Authored lore (read-only) for this chat's character — drives the lore dot on
   // the brain button and the drawer's authored-lore section. Fetched here (not in
   // the drawer) so the dot shows without opening the panel. A failed load is NOT
@@ -395,6 +437,7 @@ export function ChatPanel({
     setPersonaSwitches([]);
     setPortraitOverride(null);
     setOpenPanel(null);
+    image.reset();
     resetStreaming();
   }
   // Focus the composer on chat switch (the scroll latch reset lives in
@@ -527,7 +570,15 @@ export function ChatPanel({
         summary={shortDescription}
         tags={tags}
         onOpenSheet={() => setSheetOpen(true)}
-        galleryChip={<GalleryChip count={galleryCount} onClick={() => togglePanel("gallery")} />}
+        filmstrip={
+          <GalleryFilmstrip
+            images={galleryImages}
+            unseenIds={unseenIds}
+            pending={image.pending}
+            onOpenImage={(id) => openGallery(id)}
+            onOpenAll={() => openGallery(null)}
+          />
+        }
       />
 
       <section className="flex h-full min-w-0 flex-1 flex-col bg-background">
@@ -553,7 +604,6 @@ export function ChatPanel({
                 paused={pending}
                 className="text-foreground hover:bg-background/40 pointer-coarse:h-11 pointer-coarse:w-11"
               />
-              <GalleryChip count={galleryCount} onClick={() => togglePanel("gallery")} />
               <MemoryButton
                 loreError={loreError}
                 loreCount={loreCount}
@@ -566,6 +616,14 @@ export function ChatPanel({
           }
           titleSlot={
             <HistoryDropdown characterId={characterId} chats={siblingChats} variant="scrim" />
+          }
+          galleryPill={
+            <MobileGalleryPill
+              count={galleryCount}
+              newestUrl={galleryImages[0]?.url ?? null}
+              unseen={unseenIds.size}
+              onClick={() => openGallery(null)}
+            />
           }
         />
 
@@ -584,6 +642,12 @@ export function ChatPanel({
             draft={draft}
             messageCount={messages.length}
             paused={pending}
+          />
+          <GalleryDoor
+            count={galleryCount}
+            unseen={unseenIds.size}
+            open={openPanel === "gallery"}
+            onClick={() => openGallery(null)}
           />
           <MemoryButton
             loreError={loreError}
@@ -811,9 +875,13 @@ export function ChatPanel({
                       <span className="flex-1 border-t border-dashed" aria-hidden />
                     </div>
                   ));
-                return [row, ...dividers];
+                return [row, ...dividers, ...image.cardsAfter(i, isLast)];
               })
             )}
+            {/* The moment nudge (2b) — in the thread's flow, above the
+                composer, never a toast. It sits after the last turn because
+                that IS the moment it is offering to visualise. */}
+            {image.nudge}
             {/* Recovery path: the thread ends on a user turn (last generation
                 failed), so no character reply carries the regenerate/swipe
                 controls. Offer to generate the reply in place. */}
@@ -883,7 +951,14 @@ export function ChatPanel({
           {/* The border-t strip spans the column; the input itself stays at a
               comfortable width, aligned with the thread, on big screens. */}
           <div className="mx-auto w-full lg:max-w-4xl">
+          {image.active ? (
+            image.bar
+          ) : (
           <div className="flex items-end gap-2">
+            {/* The permanent ✨, left of the field — labeled while the field is
+                empty, icon-only once typing starts (or past the 3rd generation).
+                It is the ONE generate button on this screen. */}
+            {image.button}
             <Textarea
               ref={inputRef}
               value={draft}
@@ -921,12 +996,20 @@ export function ChatPanel({
               <span className="hidden sm:inline">{pending ? "…" : "Send"}</span>
             </Button>
           </div>
+          )}
           {/* Hint text only. The context ⓘ used to sit here under `ml-auto`, but
               this row wraps — so once the hint filled it, the icon dropped onto a
               line of its own under Send. It now lives beside ⋯ in both headers,
               which is also where its popover can open downward without pushing
               past the bottom of the viewport. */}
-          <div className="mt-2 hidden flex-wrap items-center gap-x-2 text-xs text-muted-foreground sm:flex">
+          <div
+            className={cn(
+              "mt-2 flex-wrap items-center gap-x-2 text-xs text-muted-foreground",
+              // Image mode carries its own hint ("esc returns to chat"), so this
+              // one steps aside rather than stacking a second sentence under it.
+              image.active ? "hidden" : "hidden sm:flex",
+            )}
+          >
             <span>
               {coarse ? "Tap Send to send." : "Enter to send, Shift+Enter for newline."}
               {personaName ? (
@@ -962,6 +1045,7 @@ export function ChatPanel({
           onUsePortrait={(src) => setPortraitOverride(src === avatarPath ? null : src)}
           studioHref={`/characters/${encodeURIComponent(characterId)}/images`}
           data={galleryData}
+          openImageId={galleryImageId}
         />
         </div>
       </section>
