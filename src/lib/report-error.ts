@@ -21,13 +21,21 @@ import * as Sentry from "@sentry/nextjs";
 export function reportUpstream(
   scope: string,
   status: number | string | null,
-  body: unknown
+  body: unknown,
+  /** Identifying scalars (task, model, prompt version, duration, failure code)
+   *  promoted to TAGS so the event is filterable/alertable in GlitchTip — an
+   *  untagged "upstream failed" event can be seen but not acted on. */
+  context?: Record<string, string | number | boolean | null | undefined>
 ): void {
   try {
+    const tags: Record<string, string> = { scope, kind: "upstream" };
+    for (const [k, v] of Object.entries(context ?? {})) {
+      if (v != null) tags[k] = String(v);
+    }
     Sentry.captureMessage(`upstream:${scope} status=${status ?? "n/a"}`, {
       level: "error",
-      tags: { scope, kind: "upstream" },
-      extra: { status: String(status ?? "n/a"), body },
+      tags,
+      extra: { status: String(status ?? "n/a"), body, ...context },
     });
   } catch {
     /* never let error reporting throw into a catch block */

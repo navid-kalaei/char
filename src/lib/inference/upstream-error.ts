@@ -7,17 +7,24 @@
  * and hand the client a classified, actionable message instead.
  */
 
-export type UpstreamErrorCode =
-  | "auth" // key invalid / expired / revoked / no permission
-  | "no_key" // no credential saved for the selected provider
-  | "quota" // billing problem or credit exhausted
-  | "rate_limit" // slow down and retry
-  | "model" // unknown model or endpoint path
-  | "context_overflow" // prompt longer than the model's context window
-  | "bad_request" // provider rejected the payload
-  | "provider_down" // upstream 5xx / overloaded
-  | "backend_unreachable" // Char couldn't reach its own model backend
-  | "unknown";
+/** The closed classification set, as ONE list (fragility rule 5) — the union, the
+ *  message table, and every downstream failure-code set derive from it, so adding
+ *  a code is a single edit that compile-errors everywhere it must be handled. */
+export const UPSTREAM_ERROR_CODES = [
+  "auth", // key invalid / expired / revoked / no permission
+  "no_key", // no credential saved for the selected provider
+  "quota", // billing problem or credit exhausted
+  "rate_limit", // slow down and retry
+  "model", // unknown model or endpoint path
+  "context_overflow", // prompt longer than the model's context window
+  "bad_request", // provider rejected the payload
+  "provider_down", // upstream 5xx / overloaded
+  "timeout", // ran past OUR wall-clock budget and was aborted (or upstream 504)
+  "backend_unreachable", // Char couldn't reach its own model backend
+  "unknown",
+] as const;
+
+export type UpstreamErrorCode = (typeof UPSTREAM_ERROR_CODES)[number];
 
 export interface UpstreamError {
   code: UpstreamErrorCode;
@@ -47,6 +54,10 @@ const MESSAGES: Record<UpstreamErrorCode, string> = {
     "The AI provider rejected the request. Double-check the model and generation settings in Connection settings.",
   provider_down:
     "The AI provider is having trouble right now. Try again in a moment.",
+  // A timeout is OURS (the abort budget), not the provider's refusal — say what
+  // ran out and what shortens it, because "try again" alone repeats the wait.
+  timeout:
+    "The model took too long to answer and the request was cut off. Try again — a shorter prompt, or a faster model, gets there sooner.",
   backend_unreachable: DISCORD_CONFIGURED
     ? "Char couldn't reach the model service. Try again in a moment — if it keeps happening, ask for help in our Discord."
     : "Char couldn't reach the model service. Try again in a moment — if it keeps happening, contact whoever runs this server.",
@@ -96,7 +107,33 @@ function sniffCode(body: string): UpstreamErrorCode | null {
   if (/model.{0,40}(not (found|exist|available)|does not exist|unknown|invalid)/.test(t)) {
     return "model";
   }
+  // Last: a body that merely SAYS it timed out. Checked after the specific codes
+  // above because "rate limit … timeout" is a rate limit, not a timeout.
+  if (TIMEOUT_TEXT.test(t)) return "timeout";
   return null;
+}
+
+// Wording used by our own abort path, Node/undici, and providers' gateway 504s.
+const TIMEOUT_TEXT =
+  /timed?[ _-]?out|timeout|deadline exceeded|aborted (?:due to )?(?:timeout|time limit)|the operation was aborted/i;
+
+/**
+ * Did this thrown error come from a wall-clock abort rather than a provider
+ * answer? `AbortSignal.timeout()` rejects with a `TimeoutError` DOMException,
+ * a manual `controller.abort()` with `AbortError`, and undici wraps both — so
+ * the NAME is the reliable signal and the message is the fallback.
+ *
+ * Exported because every call site with an abort budget (tasks, image screen,
+ * image provider) needs the same answer, and each one hand-rolling a regex is
+ * how they drift.
+ */
+export function isTimeoutError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const e = err as { name?: unknown; message?: unknown; cause?: unknown };
+  if (e.name === "TimeoutError" || e.name === "AbortError") return true;
+  if (typeof e.message === "string" && TIMEOUT_TEXT.test(e.message)) return true;
+  // undici's `fetch failed` carries the real reason on `cause`.
+  return e.cause != null && e.cause !== err ? isTimeoutError(e.cause) : false;
 }
 
 /**
@@ -119,6 +156,11 @@ export function classifyUpstreamError(
   if (status === 401 || status === 403) code = "auth";
   else if (status === 402) code = sniffed ?? "quota";
   else if (status === 429) code = sniffed === "quota" ? "quota" : "rate_limit";
+  // 504 BEFORE the generic 5xx: a gateway timeout — and our own abort budget,
+  // which surfaces as a synthetic 504 (provider.ts) — is a timeout, not a
+  // provider outage. Collapsing it into `provider_down` is what made a 60 s
+  // dead-end read as "the provider is having trouble".
+  else if (status === 504 || status === 408) code = "timeout";
   else if (status !== null && status >= 500) code = sniffed ?? "provider_down";
   else if (status === 404) code = sniffed ?? "model";
   else if (status === 400) code = sniffed ?? "bad_request";
@@ -184,18 +226,39 @@ export function safeProviderDetail(rawBody: string): string | undefined {
   return cleaned.length > 240 ? `${cleaned.slice(0, 240)}…` : cleaned;
 }
 
+/**
+ * Identifying context for ONE upstream failure — which task, which model, which
+ * prompt version, how long it ran. Values become Sentry/GlitchTip TAGS (hence
+ * scalars only, stringified), which is what makes an event filterable and
+ * alertable there instead of just another line in a message stream. Never put
+ * user content here: tags are not scrubbed by field name, and a tag value is
+ * indexed. Ids, model names, durations, codes.
+ */
+export type UpstreamContext = Record<string, string | number | boolean | null | undefined>;
+
 /** Log the raw upstream failure server-side — the only place it should land. */
-export function logUpstreamError(scope: string, status: number | string | null, raw: unknown): void {
+export function logUpstreamError(
+  scope: string,
+  status: number | string | null,
+  raw: unknown,
+  context?: UpstreamContext,
+): void {
   const body =
     typeof raw === "string" ? raw.slice(0, 500) : raw instanceof Error ? raw.message : raw;
-  console.error(`[upstream:${scope}] status=${status ?? "n/a"}`, body);
+  const ctx = context
+    ? ` ${Object.entries(context)
+        .filter(([, v]) => v != null)
+        .map(([k, v]) => `${k}=${String(v)}`)
+        .join(" ")}`
+    : "";
+  console.error(`[upstream:${scope}] status=${status ?? "n/a"}${ctx}`, body);
   // Mirror to the error backend on the server only. Lazy import keeps the
   // Sentry SDK out of the client bundle (this module is also imported by a
   // client component for its message helpers); fire-and-forget so logging
   // never blocks or throws into the request path. No-op without a DSN.
   if (typeof window === "undefined") {
     void import("@/lib/report-error")
-      .then((m) => m.reportUpstream(scope, status, body))
+      .then((m) => m.reportUpstream(scope, status, body, context))
       .catch(() => {});
   }
 }
