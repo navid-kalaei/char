@@ -1,6 +1,7 @@
 import {
   pgTable,
   index,
+  uniqueIndex,
   foreignKey,
   primaryKey,
   text,
@@ -15,6 +16,9 @@ export const lorebook = pgTable(
   "lorebook",
   {
     id: text().primaryKey().notNull(),
+    // Humane URL alias (short-id.ts): what /lorebooks/[id] shows. UUID PK stays
+    // internal; UUID URLs 308 to the short form. Resolution is userId-scoped.
+    shortId: text("short_id").notNull(),
     userId: text("user_id").notNull(),
     name: text().notNull(),
     description: text().default("").notNull(),
@@ -23,6 +27,7 @@ export const lorebook = pgTable(
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    uniqueIndex("lorebook_short_id_uq").on(table.shortId),
     index("lorebook_user_idx").using("btree", table.userId.asc().nullsLast()),
   ],
 );

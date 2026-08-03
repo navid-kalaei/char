@@ -49,7 +49,7 @@ export const publishedPersona = pgTable(
   "published_persona",
   {
     // §7.1 humane public id (~12 chars, unambiguous alphabet) — see
-    // src/lib/community/public-id.ts. The PK arbitrates collisions.
+    // src/lib/short-id.ts. The PK arbitrates collisions.
     publicId: text("public_id").primaryKey().notNull(),
     // No FK: the row must survive publisher account deletion (attribution
     // flattens to "deleted user" at read time — §3.4).

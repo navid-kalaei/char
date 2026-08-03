@@ -40,7 +40,7 @@ import { notify } from "@/lib/community/notifications";
 import { publishedStateForPersona } from "@/lib/community/published-personas";
 import { targetOwner } from "@/lib/community/targets";
 import { screenPublishText } from "@/lib/community/publish-screen";
-import { newPublicId, isPublicId } from "@/lib/community/public-id";
+import { newPublicId, isPublicId } from "@/lib/short-id";
 import type {
   RemovalKind,
   ImageScreenVerdict,

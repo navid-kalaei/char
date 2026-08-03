@@ -22,7 +22,7 @@ import { db, publishedPersona, publishedPersonaVersion, persona as personaTable 
 import { isUniqueViolation } from "@/lib/db/errors";
 import { ownsGeneratedHash } from "@/lib/images/provenance";
 import { screenPublishText } from "@/lib/community/publish-screen";
-import { newPublicId, isPublicId } from "@/lib/community/public-id";
+import { newPublicId, isPublicId } from "@/lib/short-id";
 import type { RemovalKind } from "@/lib/community/types";
 import { nowMs } from "@/lib/now";
 

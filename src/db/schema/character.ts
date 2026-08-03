@@ -55,6 +55,10 @@ export const characterLineage = pgTable(
   "character_lineage",
   {
     id: text("id").primaryKey().notNull(),
+    // Humane URL alias (short-id.ts): what /chat/[id] and /characters/[id] show
+    // in the address bar. The UUID PK stays the internal key everywhere; UUID
+    // URLs 308 to the short form. Globally unique, resolution is userId-scoped.
+    shortId: text("short_id").notNull(),
     userId: text("user_id").notNull(),
     currentCardId: text("current_card_id").notNull(),
     source: text().notNull(),
@@ -62,6 +66,7 @@ export const characterLineage = pgTable(
     addedAt: bigint("added_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    uniqueIndex("character_lineage_short_id_uq").on(table.shortId),
     index("character_lineage_user_idx").using(
       "btree",
       table.userId.asc().nullsLast(),

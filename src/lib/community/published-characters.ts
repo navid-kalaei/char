@@ -58,7 +58,7 @@ import { notify, notifyMany } from "@/lib/community/notifications";
 import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
 import { attributionUsers } from "@/lib/community/profiles";
 import { targetOwner } from "@/lib/community/targets";
-import { newPublicId } from "@/lib/community/public-id";
+import { newPublicId } from "@/lib/short-id";
 import { characterUrl, startChatUrl } from "@/lib/community/urls";
 import type { RemovalKind } from "@/lib/community/types";
 
