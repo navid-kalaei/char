@@ -268,7 +268,11 @@ unions + zod schemas every later community slice extends; see
 **The root is reserved for genuinely cross-cutting, domain-agnostic primitives** —
 `utils`, `validation`, `validators`, `env-flags`, `now`, `relative-time`, `user-paths`,
 `client-ip`, `api-client`, `report-error`, `sentry-scrub`, `text-limits`, `ssrf`,
-`rate-limit`, `image-validation`. If a new file belongs to a domain, put it in that
+`rate-limit`, `image-validation`, `short-id` (the §7.1 humane-id generator, used by
+both published_* PKs and the private short_id URL aliases), `app-urls` (the private
+URL builders — `chatUrl`/`characterEditorUrl`/… — the twin of `community/urls.ts`;
+hand-built `/chat/…`-style paths fail `test:community-urls`; see
+`docs/features/humane-urls.md`). If a new file belongs to a domain, put it in that
 folder; only add to the root when it is truly used across domains with no domain home.
 Intra-`lib` imports use the `@/lib/...` alias (never `../sibling`), so a file moves
 without touching its own import lines.

@@ -66,7 +66,7 @@ lookup).
 ```
 src/lib/community/published-personas.ts   publish/republish/tombstone + reads
 src/lib/community/publish-screen.ts       §10.1 executor (fail-closed)
-src/lib/community/public-id.ts            §7.1 id alphabet + generator
+src/lib/short-id.ts                       §7.1 id alphabet + generator (moved from community/public-id.ts)
 src/lib/community/guards.ts               emailVerifiedGate (§9, reused 3b+)
 src/lib/community/urls.ts                 + slugify() + personaUrl()
 src/lib/community/profiles.ts             + avatarHash resolution, setProfileAvatar,
