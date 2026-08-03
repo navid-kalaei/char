@@ -29,7 +29,9 @@ export function clampCount(raw: unknown): number {
 
 /** "How many images one press buys", remembered across surfaces and sessions. */
 export function useImageCount(): [number, (delta: number) => void] {
-  const [stored, setStored] = useLocalStorage<number>(LAST_COUNT_KEY, COUNT_DEFAULT);
+  const [stored, setStored] = useLocalStorage<number>(LAST_COUNT_KEY, COUNT_DEFAULT, {
+    initializeWithValue: false,
+  });
   const bump = useCallback(
     (delta: number) => setStored((c) => clampCount(clampCount(c) + delta)),
     [setStored],

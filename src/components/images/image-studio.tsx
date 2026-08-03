@@ -152,7 +152,9 @@ export function ImageStudio({
   // Selection precedence, DERIVED (no restore effect, so no cascading render):
   // an explicit request (reuse-this-prompt) → this session's pick → the
   // remembered one, if it is still in the roster → the first model.
-  const [remembered, setRemembered] = useLocalStorage(LAST_MODEL_KEY, "");
+  const [remembered, setRemembered] = useLocalStorage(LAST_MODEL_KEY, "", {
+    initializeWithValue: false,
+  });
   // Membership-validated like `remembered`: a reused image's model may have left
   // the roster since it was generated, and honoring it would dead-end Generate.
   const [picked, setPicked] = useState<string | null>(

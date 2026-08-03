@@ -214,8 +214,15 @@ export function useChatImageMode({
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [modelOpen, setModelOpen] = useState(false);
-  const [generations, setGenerations] = useLocalStorage<number>(GEN_COUNT_KEY, 0);
-  const [coachSeen, setCoachSeen] = useLocalStorage<boolean>(COACH_SEEN_KEY, false);
+  // `initializeWithValue: false` everywhere localStorage feeds SSR-ed markup:
+  // server + first client render see the default, the stored value lands after
+  // hydration. Without it the ✨ label's width mismatches on hydration.
+  const [generations, setGenerations] = useLocalStorage<number>(GEN_COUNT_KEY, 0, {
+    initializeWithValue: false,
+  });
+  const [coachSeen, setCoachSeen] = useLocalStorage<boolean>(COACH_SEEN_KEY, false, {
+    initializeWithValue: false,
+  });
   const [count, bumpCount] = useImageCount();
   const coarse = useCoarsePointer();
   // Shown on the first chat-open only, and never once anything has been
