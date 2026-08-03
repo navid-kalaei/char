@@ -2962,3 +2962,35 @@ Per-tab and non-persistent on purpose.
   `/api/billing/balance` through SWR with `revalidateOnFocus: false`. Deduped per
   key for the session. Flagged as the one real cost of this step.
 
+## Entry step 5 — Chat gallery surfaces (4a/4b/4c) (2026-08-03)
+
+**The corner chip is gone.** `GalleryChip` (which floated ▤ N on the portrait's
+corner and sat in the mobile control row) was deleted and replaced by the two
+doors the frames draw.
+
+**Filmstrip (4a)** — `GalleryFilmstrip` in `chat-header.tsx`. The portrait band
+is now a flex column: the art FLEXES, the strip is `flex-none` and always closes
+the column. Newest 3 thumbs + a `+N` overflow tile whose art is the 4th image;
+the +N tile IS the view-all, so there is no label row. Any thumb opens the
+existing `GalleryPanel` **on that image** (new `openImageId` prop: it forces the
+"Yours" segment and the lightbox in one render-time adjustment, so the panel
+never flashes the grid first). An arriving render shows a dashed spinner tile at
+the head; a finished-but-unseen one gets the violet ring (2px + `ring-3` glow)
+and the `NEW` tag. Read-only — no ✨ competes with the composer's.
+
+**Header door (4b)** — `GalleryDoor`, a labelled violet-outline `▤ Gallery [N]`
+beside Memory in the desktop header, with an 8px violet corner dot for unseen
+finished renders that clears on open.
+
+**Mobile (4c)** — `MobileGalleryPill`, a 44px glass pill bottom-right of the art
+header (new `galleryPill` slot on `MobileArtHeader`, anchored to the ART rather
+than the top control row): `▤ N` + a live 22px thumb of the newest image →
+full-screen gallery. And the **one-time coach mark** on the composer ✨ ("Make an
+image of this scene"): coarse pointers only, first chat-open only, dismissed by a
+tap anywhere (one `pointerdown` listener, `{ once: true }`), and never shown
+again once the user has generated even once — using the icon beats seeing a
+label.
+
+Unseen state is per character, client-side (`useChatImagesSeenAt`) — the same
+clock the sidebar uses, at a different scope.
+
