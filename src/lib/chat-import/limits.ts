@@ -28,14 +28,19 @@ export const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
  * what they are.
  *
  * Because this app has middleware (`src/proxy.ts`), Next BUFFERS the request body
- * before the route handler sees it, capped by `middlewareClientMaxBodySize` — which
- * defaults to 10 MB and, past that, TRUNCATES the body ("Only the first 10MB will be
+ * before the route handler sees it, capped by `experimental.proxyClientMaxBodySize`
+ * (renamed from `middlewareClientMaxBodySize` in Next 16, and NOT a root-level key —
+ * put it at the root and Next drops it with a warning, silently restoring the
+ * default) — which defaults to 10 MB and, past that, TRUNCATES the body ("Only the
+ * first 10MB will be
  * available"). A truncated multipart body then fails to parse, so we fail closed
  * rather than importing a half-file — but a cap we advertise and cannot honour is a
  * lie, so the app's caps are sized to fit underneath this one.
  *
- * This value is mirrored in `next.config.mjs` (which cannot import TypeScript). The
- * drift-guard test in scripts/chat-import-tests.ts fails if the two stop matching.
+ * This value is mirrored in `next.config.mjs` (which cannot import TypeScript).
+ * `npm run test:body-ceiling` (scripts/body-ceiling-guard.ts, part of test:guards)
+ * fails if the two stop matching — and also if the config key stops being one Next
+ * actually reads, which is the failure that silently restores the 10 MB default.
  */
 export const MAX_REQUEST_BODY_BYTES = 24 * 1024 * 1024;
 export const MAX_REQUEST_BODY_CONFIG = "24mb";

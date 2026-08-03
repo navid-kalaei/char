@@ -302,11 +302,17 @@ without touching its own import lines.
   ARG + compose build arg or it's silently empty in prod; run `npm run check:env`.
 - **Uploads have a PLATFORM body ceiling, not just your route's cap.** Because we have
   middleware (`src/proxy.ts`), Next buffers each request body up to
-  `middlewareClientMaxBodySize` (`next.config.mjs`) and **TRUNCATES past it** — the
-  default 10 MB silently broke chat import, and still caps the 25 MB `/api/import/upload`
-  advertises. A route cap above this value is a cap you cannot honour: size yours under
-  it (see `src/lib/chat-import/limits.ts` + its drift-guard test), and raise the config
-  deliberately — it bounds how much any POST can make us buffer.
+  `experimental.proxyClientMaxBodySize` (`next.config.mjs`) and **TRUNCATES past it** —
+  the default 10 MB silently broke chat import, and still caps the 25 MB
+  `/api/import/upload` advertises. A route cap above this value is a cap you cannot
+  honour: size yours under it (see `src/lib/chat-import/limits.ts`), and raise the
+  config deliberately — it bounds how much any POST can make us buffer.
+  **The key is `experimental.*`, not root** (and was renamed from
+  `middlewareClientMaxBodySize` in Next 16): a root-level key is dropped with only a
+  startup warning, silently restoring the 10 MB truncating default. That regression
+  shipped once. `npm run test:body-ceiling` (in `test:guards`) now fails on both
+  halves — value drift against `MAX_REQUEST_BODY_CONFIG`, and a key Next would drop
+  (validated against **Next's own config schema**, so a future rename trips it too).
 - **Errors/observability:** report failures via `src/lib/report-error.ts`
   (Sentry → self-hosted GlitchTip); never leak raw provider/ST errors to the
   client — classify with `src/lib/upstream-error.ts`, scrub with

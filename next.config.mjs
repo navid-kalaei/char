@@ -34,10 +34,18 @@ const nextConfig = {
   // and still caps the 25MB the character-card import advertises.
   //
   // This is the hard ceiling the chat-import caps are sized against; keep it in sync
-  // with MAX_REQUEST_BODY_CONFIG in src/lib/chat-import/limits.ts (a drift-guard test
-  // in scripts/chat-import-tests.ts fails if they diverge). It is deliberately NOT
-  // huge: it bounds how much an unauthenticated POST can make us buffer.
-  middlewareClientMaxBodySize: "24mb",
+  // with MAX_REQUEST_BODY_CONFIG in src/lib/chat-import/limits.ts. It is deliberately
+  // NOT huge: it bounds how much an unauthenticated POST can make us buffer.
+  //
+  // It lives under `experimental` — Next's config schema has it in
+  // ExperimentalConfig, and an unrecognized ROOT key is dropped with only a
+  // warning, silently restoring the 10MB default that TRUNCATES. If the startup
+  // banner ever says "Unrecognized key(s) ... ClientMaxBodySize", the cap is not
+  // in effect. (Next 16 renamed middlewareClientMaxBodySize → proxy…, matching
+  // the middleware→proxy rename this repo already follows in src/proxy.ts.)
+  experimental: {
+    proxyClientMaxBodySize: "24mb",
+  },
 
   // Dev-server heap guard. `next dev --webpack` OOM'd at ~6.7GB on 2026-08-03,
   // dying inside webpack's PackFileCacheStrategy (the crash stack was a zlib
