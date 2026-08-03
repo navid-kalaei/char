@@ -32,6 +32,7 @@
  */
 
 import { and, asc, desc, eq, isNull, lte, sql } from "drizzle-orm";
+import { chatUrl } from "@/lib/app-urls";
 import {
   db,
   chat as chatTable,
@@ -39,12 +40,17 @@ import {
   publishedChatMessage,
   publishedCharacter,
 } from "@/db/index";
-import { addPointer, createLineage, findLineagesByCurrentCard } from "@/lib/characters/character-store";
+import {
+  addPointer,
+  createLineage,
+  findLineagesByCurrentCard,
+  getLineage,
+} from "@/lib/characters/character-store";
 import { createForkedChat } from "@/lib/chat/chats";
 import { notifyTargetOwner } from "@/lib/community/notifications";
 import { liveOnly as chatLive } from "@/lib/community/published-chats";
 import { attributionUsers } from "@/lib/community/profiles";
-import { isPublicId } from "@/lib/community/public-id";
+import { isPublicId } from "@/lib/short-id";
 import { publishedChatUrl } from "@/lib/community/urls";
 import type { StoredRole } from "@/lib/inference/message-roles";
 import { nowMs } from "@/lib/now";
@@ -197,11 +203,16 @@ export async function forkPublishedChat(
     actorUserId: userId,
   });
 
+  // The URL the client lands on — canonical humane refs (§7.1), the only form
+  // the chat page resolves. The chat's alias rides the created shell; the
+  // lineage's needs one read (an existing lineage was found by card, a fresh
+  // one is returned as a bare id).
+  const lineage = existing ?? (await getLineage(userId, lineageId));
   return {
     ok: true,
     chatId: created.id,
     lineageId,
-    url: `/chat/${encodeURIComponent(lineageId)}/${encodeURIComponent(created.id)}`,
+    url: chatUrl(lineage?.shortId ?? lineageId, created.shortId ?? created.id),
     carriedMessages: messages.length,
   };
 }

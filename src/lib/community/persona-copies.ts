@@ -26,7 +26,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, persona as personaTable, publishedPersona, publishedPersonaVersion } from "@/db/index";
 import { setActivePersona } from "@/lib/personas/personas";
-import { isPublicId } from "@/lib/community/public-id";
+import { isPublicId, newPublicId } from "@/lib/short-id";
 import type { UpstreamMode } from "@/lib/community/types";
 import { nowMs } from "@/lib/now";
 
@@ -110,6 +110,7 @@ export async function copyPublishedPersona(
     const now = nowMs();
     await tx.insert(personaTable).values({
       id,
+      shortId: newPublicId(),
       userId,
       name: source.name,
       description: source.description,
@@ -307,6 +308,7 @@ export async function applyUpstream(
     const id = randomUUID();
     await db.insert(personaTable).values({
       id,
+      shortId: newPublicId(),
       userId,
       name: latest.name,
       description: latest.description,

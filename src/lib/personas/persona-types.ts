@@ -26,6 +26,9 @@ export type PersonaRole = (typeof PERSONA_ROLE)[keyof typeof PERSONA_ROLE];
 
 export interface Persona {
   id: string;
+  /** Humane URL alias (short-id.ts) — the ref links pass to `personaEditorUrl()`.
+   *  Set on rows read from the store; absent on a not-yet-inserted draft. */
+  shortId?: string;
   name: string;
   description: string;
   title: string;

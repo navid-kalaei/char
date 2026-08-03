@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
-import { and, asc, eq, gte, inArray, max, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, max, or, sql } from "drizzle-orm";
+import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import. Tables are aliased with a `Table`
@@ -62,6 +63,10 @@ export interface ChatMessage {
 
 export interface ChatSession {
   id: string;
+  /** Humane URL ref (short-id.ts) — the ONLY form /chat URLs accept. Optional
+   *  because pre-existing serialized copies (exports) may lack it; every store
+   *  read and every fresh shell sets it. */
+  shortId?: string;
   /** The PINNED snapshot this chat composes against (immutable cardId). Editing
    *  the character never disturbs a running chat — it stays on this snapshot. */
   characterId: string;
@@ -144,6 +149,7 @@ type SwipeRow = typeof messageSwipeTable.$inferSelect;
 function rowToChat(r: ChatRow): ChatSession {
   return {
     id: r.id,
+    shortId: r.shortId,
     characterId: r.characterId,
     lineageId: r.lineageId,
     title: r.title,
@@ -191,6 +197,22 @@ const swipeReadCols = {
   idx: messageSwipeTable.idx,
   content: messageSwipeTable.content,
 };
+
+/**
+ * Resolve a /chat/[id]/[chatId] URL ref — the humane short id, the ONLY form
+ * URLs accept — to the caller's OWN chat. Scoped by userId (fragility rule 6):
+ * someone else's ref resolves to null exactly like a nonexistent one.
+ */
+export async function resolveChatRef(userId: string, ref: string): Promise<ResolvedRef | null> {
+  const rows = await db
+    .select({ id: chatTable.id, shortId: chatTable.shortId })
+    .from(chatTable)
+    .where(
+      and(eq(chatTable.userId, userId), eq(chatTable.shortId, ref)),
+    )
+    .limit(1);
+  return rows[0] ?? null;
+}
 
 /** All of a user's chats (raw, unfiltered), messages + swipes assembled in batches. */
 async function listChatRows(userId: string): Promise<ChatSession[]> {
@@ -293,6 +315,7 @@ function newChatShell(characterId: string, lineageId: string | null): ChatSessio
   const now = Date.now();
   return {
     id: randomUUID(),
+    shortId: newPublicId(),
     characterId,
     lineageId,
     title: "",
@@ -392,6 +415,11 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
     .insert(chatTable)
     .values({
       id: chat.id,
+      // The shell's alias when it carries one (so the API response's shortId is
+      // the one persisted); minted fresh otherwise. Either way it only lands on
+      // a genuine INSERT — the DO UPDATE set list below deliberately omits it,
+      // so a chat's short URL never moves.
+      shortId: chat.shortId ?? newPublicId(),
       userId,
       characterId: chat.characterId,
       lineageId: chat.lineageId,
@@ -722,6 +750,7 @@ export async function createImportedChat(
 
     const shell: ChatSession = {
       id: randomUUID(),
+      shortId: newPublicId(),
       characterId: input.cardId,
       lineageId: input.lineageId,
       title: input.title,
@@ -779,6 +808,7 @@ async function insertChatWithMessages(
   // syncMessages:false semantics — the message rows are done in bulk below).
   await tx.insert(chatTable).values({
     id: shell.id,
+    shortId: shell.shortId ?? newPublicId(),
     userId,
     characterId: shell.characterId,
     lineageId: shell.lineageId,
@@ -1033,6 +1063,8 @@ export async function getResumeChatMap(userId: string): Promise<Record<string, s
 export interface ResumeInfo {
   /** The chat to resume into (same pick rule as getResumeChatMap). */
   chatId: string;
+  /** The resume chat's humane URL ref — what `chatUrl()` takes. */
+  chatShortId: string;
   /** Most-recent activity across ALL of the character's chats (ms epoch). */
   at: number;
   /** One-line preview of the resume chat's last message; "" when it has none. */
@@ -1071,6 +1103,7 @@ export async function getResumeInfoMap(
     out[c.lineageId] = takeover
       ? {
           chatId: c.id,
+          chatShortId: c.shortId ?? c.id,
           at: maxAt,
           snippet: messageSnippet(c.messages[c.messages.length - 1]?.content),
           started: hasUserTurn(c),

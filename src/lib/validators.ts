@@ -154,6 +154,8 @@ export const GeneratedImageViewSchema = z.object({
   negative: z.string().nullable(),
   explicit: z.boolean(),
   characterLineageId: z.string().nullable(),
+  /** The subject lineage's humane URL ref — what studio links emit. */
+  characterLineageShortId: z.string().nullable(),
   personaId: z.string().nullable(),
   createdAt: z.number(),
   /** The image's GALLERY publication id, or null (slice 5c). Non-null means the

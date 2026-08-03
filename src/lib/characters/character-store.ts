@@ -13,7 +13,8 @@ import { promises as fs } from "fs";
 import { createHash, randomUUID } from "crypto";
 import path from "path";
 import { z } from "zod";
-import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
+import { newPublicId, type ResolvedRef } from "@/lib/short-id";
+import { and, asc, desc, eq, inArray, max, or, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
@@ -243,6 +244,8 @@ export async function setTagsOverride(
 
 export interface Lineage {
   id: string;
+  /** Humane URL alias (short-id.ts) — what /chat and /characters URLs show. */
+  shortId: string;
   userId: string;
   currentCardId: string;
   source: OwnedSource;
@@ -258,6 +261,7 @@ export interface LineageHistoryEntry {
 
 const lineageCols = {
   id: characterLineage.id,
+  shortId: characterLineage.shortId,
   userId: characterLineage.userId,
   currentCardId: characterLineage.currentCardId,
   source: characterLineage.source,
@@ -267,6 +271,7 @@ const lineageCols = {
 
 function rowToLineage(r: {
   id: string;
+  shortId: string;
   userId: string;
   currentCardId: string;
   source: string;
@@ -275,6 +280,7 @@ function rowToLineage(r: {
 }): Lineage {
   return {
     id: r.id,
+    shortId: r.shortId,
     userId: r.userId,
     currentCardId: r.currentCardId,
     source: r.source as OwnedSource,
@@ -316,6 +322,7 @@ export async function createLineage(
   const id = randomUUID();
   await db.insert(characterLineage).values({
     id,
+    shortId: newPublicId(),
     userId,
     currentCardId,
     source,
@@ -334,6 +341,28 @@ export async function listLineages(userId: string): Promise<Lineage[]> {
     .where(eq(characterLineage.userId, userId))
     .orderBy(desc(characterLineage.addedAt));
   return rows.map(rowToLineage);
+}
+
+/**
+ * Resolve a /chat/[id] / /characters/[id] URL ref — the humane short id, the
+ * ONLY form URLs accept (legacy UUID URLs are gone by owner decision,
+ * 2026-08-03) — to the caller's OWN lineage. Scoped by userId (fragility rule
+ * 6): a ref that exists but belongs to someone else resolves to null, exactly
+ * like a ref that doesn't exist. Internal id → short lookups go through
+ * getLineage(), not this.
+ */
+export async function resolveLineageRef(
+  userId: string,
+  ref: string,
+): Promise<ResolvedRef | null> {
+  const rows = await db
+    .select({ id: characterLineage.id, shortId: characterLineage.shortId })
+    .from(characterLineage)
+    .where(
+      and(eq(characterLineage.userId, userId), eq(characterLineage.shortId, ref)),
+    )
+    .limit(1);
+  return rows[0] ?? null;
 }
 
 /** A single lineage scoped to its owner, or null. */

@@ -198,7 +198,16 @@ export interface CommitSelection {
 }
 
 export type CommitOutcome =
-  | { filename: string; ok: true; chatId: string; lineageId: string; messageCount: number }
+  | {
+      filename: string;
+      ok: true;
+      chatId: string;
+      lineageId: string;
+      /** Humane URL refs (short ids) — what the success links emit. */
+      chatShortId: string;
+      lineageShortId: string;
+      messageCount: number;
+    }
   | { filename: string; ok: false; error: string };
 
 /**
@@ -280,6 +289,8 @@ export async function commitFiles(
       ok: true,
       chatId: result.chat.id,
       lineageId,
+      chatShortId: result.chat.shortId ?? result.chat.id,
+      lineageShortId: character.shortId ?? lineageId,
       messageCount: parsed.chat.messages.length,
     });
   }

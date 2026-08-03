@@ -40,6 +40,11 @@ type CharacterNote = DepthPrompt;
 export interface Character {
   /** Identity = lineageId. Stable across edits; what routes/library/chat use. */
   id: string;
+  /** Humane URL alias (short-id.ts) — the ref links pass to `chatUrl()` /
+   *  `characterEditorUrl()`. Present on owned characters (set from the
+   *  lineage); absent on lineage-less projections (e.g. a public card view),
+   *  where callers fall back to `id` and the page 308s to the short form. */
+  shortId?: string;
   /** The snapshot bytes this view resolves to (current snapshot, or the pinned
    *  one for a chat). Used for avatar serving + prompt compose. */
   cardId: string;
@@ -452,6 +457,7 @@ function recordToCharacter(
   };
   const ch = toCharacter(entry, archived);
   ch.id = lineage.id; // identity = lineageId (toCharacter set it to the cardId)
+  ch.shortId = lineage.shortId;
   ch.cardId = record.cardId; // the snapshot bytes this view resolves to
   ch.source = lineage.source;
   if (lineage.tagsOverride) ch.tags = lineage.tagsOverride;
@@ -474,6 +480,9 @@ export function publicCardToCharacter(
     record,
     {
       id: entry.publicId,
+      // The catalog publicId already IS a humane short id (§7.1), so the
+      // synthetic lineage's alias is itself.
+      shortId: entry.publicId,
       userId: "", // catalog rows have no owner — never used for per-user scoping here
       currentCardId: record.cardId,
       source: "public",
