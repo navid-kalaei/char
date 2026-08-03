@@ -105,7 +105,7 @@ async function main() {
     const chatResolvable = randomUUID();
     const chatOrphan = randomUUID();
     await pool.query(
-      `INSERT INTO chat (id, user_id, character_id, created_at, updated_at) VALUES ($1,$3,$4,$6,$6), ($2,$3,$5,$6,$6)`,
+      `INSERT INTO chat (id, short_id, user_id, character_id, created_at, updated_at) VALUES ($1,substr(md5($1),1,12),$3,$4,$6,$6), ($2,substr(md5($2),1,12),$3,$5,$6,$6)`,
       [chatResolvable, chatOrphan, U, cardCreated, cardOrphan, now]
     );
     await pool.query(`INSERT INTO chat_active (user_id, character_id, chat_id) VALUES ($1,$2,$3)`, [
@@ -125,7 +125,7 @@ async function main() {
     ]);
     const lbId = randomUUID();
     await pool.query(
-      `INSERT INTO lorebook (id, user_id, name, created_at, updated_at) VALUES ($1,$2,'Book',$3,$3)`,
+      `INSERT INTO lorebook (id, short_id, user_id, name, created_at, updated_at) VALUES ($1,substr(md5($1),1,12),$2,'Book',$3,$3)`,
       [lbId, U, now]
     );
     await pool.query(`INSERT INTO lorebook_character (lorebook_id, character_id) VALUES ($1,$2)`, [
@@ -139,10 +139,21 @@ async function main() {
     // published_character UPDATE is unreachable history, skipped below.
 
     // ── Run the 0005 backfill DML over the legacy data ───────────────────────
+    // 0005 predates 0041's `short_id NOT NULL` (in real history 0041's own
+    // backfill covered every 0005-minted row). Replaying it against the current
+    // schema needs a stand-in: a TEMPORARY default for the replay window, then
+    // dropped — the seeded rows are wiped at the end regardless.
     const runBackfill = async () => {
-      for (const stmt of statements("migrations/0005_lineage_backfill.sql")) {
-        if (/published_character/i.test(stmt)) continue; // pre-0019 shape only — see NOTE above
-        await pool.query(stmt);
+      await pool.query(
+        `ALTER TABLE character_lineage ALTER COLUMN short_id SET DEFAULT substr(md5(random()::text),1,12)`,
+      );
+      try {
+        for (const stmt of statements("migrations/0005_lineage_backfill.sql")) {
+          if (/published_character/i.test(stmt)) continue; // pre-0019 shape only — see NOTE above
+          await pool.query(stmt);
+        }
+      } finally {
+        await pool.query(`ALTER TABLE character_lineage ALTER COLUMN short_id DROP DEFAULT`);
       }
     };
     await runBackfill();

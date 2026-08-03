@@ -55,8 +55,8 @@ async function main() {
 
   const insChat = (uid: string, id: string) =>
     pgPool.query(
-      `INSERT INTO chat (id, user_id, character_id, title, summary, created_at, updated_at)
-       VALUES ($1,$2,$3,'','',0,0)`,
+      `INSERT INTO chat (id, short_id, user_id, character_id, title, summary, created_at, updated_at)
+       VALUES ($1,substr(md5($1),1,12),$2,$3,'','',0,0)`,
       [id, uid, charId]
     );
   let mid = 0;

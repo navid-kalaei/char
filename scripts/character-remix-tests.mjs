@@ -241,8 +241,8 @@ async function seedCharacter(pool, uid, { tag, name, card = {}, avatar = null })
   );
   const lineageId = `charmix-${RUN}-lin-${tag}`;
   await pool.query(
-    `INSERT INTO character_lineage (id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, $2, $3, 'created', NULL, $4)`,
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -390,9 +390,13 @@ async function run(pool) {
     const ok = await remix(remixer, ORIGINAL_ID);
     check("200 — a live public character can be remixed", ok.status === 200, `got ${ok.status}`);
     remixLineage = ok.body.lineageId;
+    // editUrl carries the lineage's humane short id (§7.1 inward), not the UUID.
+    const remixShort = (
+      await pool.query(`SELECT short_id FROM character_lineage WHERE id = $1`, [remixLineage])
+    ).rows[0]?.short_id;
     check(
       "the response points at the EDITOR for the new copy (H1)",
-      ok.body.editUrl === `/characters/${encodeURIComponent(remixLineage)}/edit`,
+      ok.body.editUrl === `/characters/${encodeURIComponent(remixShort ?? "")}/edit`,
       ok.body.editUrl,
     );
     check("…and reports the source version it pinned", ok.body.sourceSeq === 1, JSON.stringify(ok.body));

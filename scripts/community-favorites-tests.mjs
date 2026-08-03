@@ -278,8 +278,8 @@ async function seedCharacter(pool, uid, { tag, name, avatar }) {
   );
   const lineageId = `charfav-${RUN}-lin-${tag}`;
   await pool.query(
-    `INSERT INTO character_lineage (id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, $2, $3, 'created', NULL, $4)`,
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(

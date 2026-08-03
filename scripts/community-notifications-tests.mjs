@@ -299,8 +299,8 @@ async function seedCharacter(pool, uid, { tag, name, avatar = null, lineageId = 
   );
   const lid = lineageId ?? `charnotif-${RUN}-lin-${tag}`;
   await pool.query(
-    `INSERT INTO character_lineage (id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, $2, $3, 'created', NULL, $4) ON CONFLICT (id) DO NOTHING`,
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4) ON CONFLICT (id) DO NOTHING`,
     [lid, uid, cardId, now],
   );
   await pool.query(
@@ -335,8 +335,8 @@ async function seedChat(pool, userId, cardId, title) {
   const chatId = crypto.randomUUID();
   const now = Date.now();
   await pool.query(
-    `INSERT INTO chat (id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, $2, $3, NULL, $4, $5, $5)`,
+    `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
     [chatId, userId, cardId, title, now],
   );
   const lines = [
@@ -663,8 +663,8 @@ async function run(pool) {
     // The holder holds an UNEDITED clone of v1 — exactly what
     // `upstreamCharacterUpdate` recognises per chat.
     await pool.query(
-      `INSERT INTO character_lineage (id, user_id, current_card_id, source, tags_override, added_at)
-       VALUES ($1, $2, $3, 'public', NULL, $4)`,
+      `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+       VALUES ($1, substr(md5($1),1,12), $2, $3, 'public', NULL, $4)`,
       [`charnotif-${RUN}-lin-held`, holderId, hero.cardId, Date.now()],
     );
     // v2: the author's lineage moves to new bytes, then republishes.

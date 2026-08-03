@@ -707,8 +707,8 @@ async function testGeneration(
   // first, so the poor user needs their OWN subject to reach the wallet gate) ──
   const poorLineage = `imglin-p-${RUN}`;
   await pgPool.query(
-    `INSERT INTO character_lineage (id, user_id, current_card_id, source, added_at)
-     VALUES ($1,$2,'imgcard','native',$3)`,
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
+     VALUES ($1,substr(md5($1),1,12),$2,'imgcard','native',$3)`,
     [poorLineage, poorId, Date.now()]
   );
   const ins = await gen(poor, { subject: { characterLineageId: poorLineage } });
@@ -1048,8 +1048,8 @@ async function main(): Promise<void> {
     if (!ownerId || !otherId || !poorId) throw new Error("seeded users not found");
 
     await pgPool.query(
-      `INSERT INTO character_lineage (id, user_id, current_card_id, source, added_at)
-       VALUES ($1,$2,'imgcard','native',$3), ($4,$5,'imgcard','native',$3)`,
+      `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
+       VALUES ($1,substr(md5($1),1,12),$2,'imgcard','native',$3), ($4,substr(md5($4),1,12),$5,'imgcard','native',$3)`,
       [LINEAGE, ownerId, Date.now(), OTHER_LINEAGE, otherId]
     );
 
