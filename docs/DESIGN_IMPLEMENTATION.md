@@ -2700,3 +2700,131 @@ Dev server on :3022 stopped, `.next-oq` deleted, `tsconfig.json` reverted.
 `.next-charimg` (a suite's dist dir) was deleted — its server left a truncated
 `routes.d.ts` that broke `tsc` via the `.next-*` include globs; it regenerates
 on the suite's next run.
+
+---
+
+# Image-generation entry points
+
+New handoff package: `docs/design_handoff_image_entry_points/`. One section per
+step of its `AGENT_PROMPT.md` order (2a+2c → 4a/4b/4c → 1a → 3a/3b+5a/5b → 2b).
+The studio itself is step 9 above and is NOT rebuilt here — these surfaces link
+into it.
+
+## Entry step 1 — Composer image mode (2a + 2c) (2026-08-03)
+
+Design frames: `#h2a` (image mode — same bar, retrained) and `#h2c` (the payoff
+lands in the thread), plus the composer button in `#h4a` and the SYSTEM NOTE's
+discoverability ladder.
+
+### Done
+
+**The ✨ lives in the composer, and nowhere else on the screen.**
+`ImageModeButton` (`src/app/chat/[id]/chat-image-mode.tsx`) sits left of the
+field at `h-11` (the textarea's own min-height, so the row still lines up) and
+walks the ladder verbatim:
+
+| rung | state | rendering |
+| --- | --- | --- |
+| 1 | empty field, < 3 generations | labeled pill — ✨ + "Image", violet outline |
+| 2 | typing, **or** ≥ 3 generations ever | icon-only, same seat, same 44px |
+| 3 | always | `title` + `aria-label` "Generate an image" |
+| — | in image mode | filled violet (`bg-remix`), `aria-pressed`, tap = back |
+
+The generation counter is `char.image.generations` in localStorage — a teaching
+counter, not a gate, so a wiped one simply re-teaches. Rung 4 (the mobile
+one-time coach mark) belongs to frame 4c and lands with entry step 2.
+
+**The bar flips in place.** `useChatImageMode` returns `{active, button, bar,
+cardsAfter, reset}` — the `useGenerateWand` shape, for the same reason: the chat
+panel places the pieces itself and never grows a second composer. In image mode
+the same row renders ✨ · field · Generate, where Generate is `Button` in Send's
+exact seat (`h-11 w-11 rounded-full sm:w-auto sm:px-4`), still the ONE blue
+primary. Field border carries the wand state: `border-remix/40` + the
+`✨ From this scene` tag while the text is the wand's, `border-primary/55` the
+moment the user types over it (tag drops). Under it, the studio's own pills —
+count stepper and the priced model chip (green `text-success`, the only money on
+the surface) — behind the mono `esc returns to chat — draft kept` hint. Esc (and
+the ✨ itself) flips back; the chat draft was never touched, so it is still
+there. Nothing navigates.
+
+**The prompt is the moment, not the card.** New managed task
+`image_prompt_from_scene` (`src/lib/prompts/tasks.ts`) — same shared
+`IMAGE_PROMPT_FORMAT_RULES` / `IMAGE_PROMPT_CONTENT_RULES` prose as its two
+siblings, plus one instruction that the END of the excerpt outranks the card.
+`description` is `contextVar` here, not `descriptionVar`: the scene carries the
+weight, so a thin character must still be able to visualise a moment. The
+excerpt is the last 6 non-hidden turns, speaker-labelled, capped at 6 000 chars
+(`sceneFrom`, unit-tested in `chat-image-mode.test.tsx` — newest-turns-not-
+oldest and hidden-turns-excluded are both silent failures in the UI). The wand
+auto-derives ONCE per fresh entry: the prompt is lifted above the bar, so
+escaping and re-entering re-uses what you already paid for.
+
+**The payoff lands in the thread (2c).** `ImageResultCard` is a centered
+`max-w-[330px]` system card anchored after the message the user was reading —
+the same anchoring mechanism the "now speaking as …" dividers already use.
+Violet ring (`border-remix` + `ring-remix/20`) marks the pick, tap any tile to
+move it; caption is `✨ generated · saved to your gallery`; actions are
+↻ Regenerate · Use as portrait · ⤓ · **✨ Another** (violet pill, right).
+Arriving images hold a `PendingImageTile` each. "Use as portrait" reuses the
+gallery panel's existing session-only swap; a delivered image refreshes the same
+SWR list the ▤ chip counts, so the gallery total moves live.
+
+**Shared machinery, not a second copy.** Two extractions, both consumed by the
+studio and the chat bar:
+
+- `src/components/images/use-image-generation.ts` — the POST loop, the 429
+  rate-brake-and-resume, the 402/422/other → notice mapping, the in-flight tile
+  count, the wallet read, and the rule-12 abort-on-unmount. Requests are
+  *tagged*, so each result card's skeletons resolve independently of a sibling's;
+  the studio uses the anonymous bucket and behaves exactly as before.
+- `src/components/images/image-settings.tsx` — `useImageCount` (the
+  `char.image.count` key), `ImageCountStepper`, `ImageModelChip`. The caption
+  says the chat's settings ARE the studio's pills, including the remembered
+  count, so there is one source (fragility rule 3).
+
+### Deviations
+
+- **The result card is session state, not a stored message.** 2c says results
+  land in the thread and are auto-saved to the gallery. The images *are*
+  persisted (that is the API's job) and appear in the gallery/filmstrip
+  immediately; the CARD is ephemeral and does not survive a reload or a chat
+  switch. Persisting it means a new message kind in the chat doc — which reaches
+  the store schema, export, import, publishing and the prompt composer. That is
+  its own change, and the design package doesn't ask for it.
+- **↻ Regenerate vs ✨ Another.** The mock shows both with no stated
+  difference. Read as: **Another** = one tap, same prompt, new roll, appended to
+  the same card (the caption's "compounding loop"); **Regenerate** = reopen image
+  mode carrying that card's prompt, so it can be tweaked before firing. Neither
+  deletes anything.
+- **Model chip order.** The mock puts `2 images` left of the model chip; the
+  studio's row is model-then-stepper. The chat row follows the mock; the studio
+  row is unchanged.
+
+### Not done in this step (by design)
+
+Frame 4a's filmstrip and labeled ▤ Gallery door, 4c's mobile pill and coach
+mark, and 2b's moment nudge — entry steps 2 and 5.
+
+### Verified
+
+`npx tsc --noEmit` clean · `npm run lint` clean (the new handoff folder joins
+the other two designer-authored mock dirs in `globalIgnores` — `support.js` is
+reference art, not app code) · `npx vitest run` 397/397 · `npm run test:images`
+164/164 · `npm run test:prompt-store` 27/27 · `test:prompt-admin` 26/26 ·
+`test:task-exec` 46/46 · `npm run test:guards` clean. No hard-coded hsl/hex in
+any new file.
+
+**Not yet verified:** no browser pass has been run on this step — the states
+below are code-level only and need a real pass (a seeded character + the
+`CHAR_FAKE_IMAGE` seam on a separate port/dist dir): the flip and its focus
+move, the auto-derive spinner, the 402 shortfall banner replacing the pill row,
+a 422 refusal keeping the prompt, and the mobile 44px row at 390px.
+
+### Open questions
+
+1. Should the result card persist across reloads? (See the first deviation — it
+   is a chat-document change, not a UI one.)
+2. Is the Regenerate/Another split above the intended one?
+3. Image mode currently offers no negative prompt or seed, unlike the studio's
+   API surface. Assumed deliberate — the bar is the fast path.
+

@@ -27,9 +27,8 @@
 // carries the wand state: violet + "✨ Suggested" tag while the text is the
 // wand's, primary once the user types over it.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { z } from "zod";
 import { useLocalStorage } from "usehooks-ts";
 import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,11 +36,9 @@ import { IconButton } from "@/components/ui/icon-button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { Modal } from "@/components/ui/modal";
 import { Textarea } from "@/components/ui/textarea";
-import { apiSend, ApiError } from "@/lib/api-client";
+import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
-  BalanceResponseSchema,
-  GenerateImageResponseSchema,
   ImageListResponseSchema,
   type GenerateImageResponse,
   type GeneratedImageView,
@@ -66,6 +63,12 @@ import {
   SafetyRefused,
 } from "@/components/images/image-states";
 import { usdFromMicro } from "@/components/images/price";
+import {
+  ImageCountStepper,
+  ImageModelChip,
+  useImageCount,
+} from "@/components/images/image-settings";
+import { useImageGeneration } from "@/components/images/use-image-generation";
 import { PublishImageButton, PublishImagesModal } from "@/components/community/publish-image";
 import { cn } from "@/lib/utils";
 
@@ -91,31 +94,6 @@ export type StudioSubject =
  *  and also handles the real case: a model that was retired since the last visit. */
 const LAST_MODEL_KEY = "char.image.model";
 
-/** The count stepper's last value, remembered beside the model. Untrusted like
- *  the model key: validated by RANGE, so a garbage value falls back to the
- *  default instead of buying 0 or 400 images. */
-const LAST_COUNT_KEY = "char.image.count";
-const COUNT_MIN = 1;
-const COUNT_MAX = 10;
-const COUNT_DEFAULT = 2;
-function clampCount(raw: unknown): number {
-  const n = typeof raw === "number" ? Math.round(raw) : NaN;
-  if (!Number.isFinite(n)) return COUNT_DEFAULT;
-  return Math.min(COUNT_MAX, Math.max(COUNT_MIN, n));
-}
-
-/** The money/safety notices. Generation itself is not a phase any more — it is a
- *  COUNT (`inflight`), because Generate stays live during a generation and every
- *  extra press queues more requests with their own skeleton tiles. */
-type Notice = "idle" | "failed" | "refused" | "insufficient";
-
-/** A queued generation that trips the per-user rate brake waits out the server's
- *  Retry-After and resumes — that is what makes "queue `count` requests" honest
- *  past the per-minute limit. Only up to this ceiling: a minute-window 429 is a
- *  short wait, a day-window one (hours) surfaces as the failure it is. */
-const RETRY_MAX_SEC = 120;
-const RateLimitedBodySchema = z.object({ retryAfterSec: z.number().positive() });
-
 /** What the result view and its actions need from an image — satisfied both by a
  *  fresh generation response and by a library row, so the viewer can walk the
  *  whole library, not just this session's results. */
@@ -124,10 +102,6 @@ export type StudioImage = Pick<GenerateImageResponse, "id" | "hash" | "url" | "e
 /** Always-visible glass chip ON the artwork (Hi-Fi v2: dim, never hide). */
 const GLASS_PILL =
   "inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-xs font-semibold text-white opacity-90 backdrop-blur-sm transition-all hover:bg-black/70 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-60";
-
-/** The composer's settings-row chip (model, stepper cells). */
-const SETTINGS_CHIP =
-  "inline-flex h-9 flex-none items-center gap-1 rounded-full border bg-card px-4 text-xs font-medium text-foreground/85 transition-colors hover:border-primary/30 max-sm:h-8 max-sm:px-3";
 
 export interface ImageStudioProps {
   subject: StudioSubject;
@@ -189,25 +163,13 @@ export function ImageStudio({
   const [pickerOpen, setPickerOpen] = useState(!compact); // compact's inline picker
   const [modelOpen, setModelOpen] = useState(false); // the page's model-chip modal
   const [prompt, setPrompt] = useState(initialPrompt ?? "");
-  const [notice, setNotice] = useState<Notice>("idle");
-  const [inflight, setInflight] = useState(0);
   const [result, setResult] = useState<GenerateImageResponse | null>(null);
-  const [message, setMessage] = useState("");
   const [applyBusy, setApplyBusy] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
 
   // How many images one press buys (page scale only — the modal generates one).
-  const [storedCount, setStoredCount] = useLocalStorage<number>(LAST_COUNT_KEY, COUNT_DEFAULT);
-  const count = compact ? 1 : clampCount(storedCount);
-  const bumpCount = useCallback(
-    (delta: number) => {
-      setStoredCount((c) => clampCount(clampCount(c) + delta));
-      // A server 402 pins the notice; changing the count changes the math, so
-      // let the derived `cantAfford` gate re-decide instead of a stale banner.
-      setNotice((n) => (n === "insufficient" ? "idle" : n));
-    },
-    [setStoredCount],
-  );
+  const [storedCount, bumpStoredCount] = useImageCount();
+  const count = compact ? 1 : storedCount;
 
   // The last text the wand produced. `prompt !== suggestion` is the whole
   // "Suggested vs. Edited" distinction — no extra state to keep in sync.
@@ -215,17 +177,6 @@ export function ImageStudio({
   const edited = suggestion !== null && prompt.trim() !== suggestion.trim();
 
   const model = useMemo(() => models.find((m) => m.id === modelId) ?? null, [models, modelId]);
-
-  const { data: balance, mutate: refreshBalance } = useApiQuery(
-    "/api/billing/balance",
-    BalanceResponseSchema,
-    { revalidateOnFocus: false },
-  );
-  const availableMicro = balance?.availableMicro ?? null;
-  // Pre-emptive only when we actually KNOW the balance. An unknown balance must
-  // not disable the button (rule 13): the server re-checks and answers 402.
-  const cantAfford =
-    model != null && availableMicro != null && availableMicro < model.priceMicroPerImage * count;
 
   // The subject's library, newest first — the SAME SWR key as the filmstrip, so
   // the strip costs no extra request. The viewer is a WINDOW onto this list:
@@ -253,6 +204,52 @@ export function ImageStudio({
   // Tap/click on the inline image opens it full size (ImageLightbox — which
   // also owns the touch swipe between images and the ← → keys).
   const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  // ── generation (the shared engine — POST loop, rate brake, notices, wallet) ─
+  const genSubject = useMemo(
+    () =>
+      subject.kind === "character"
+        ? { characterLineageId: subject.lineageId }
+        : { personaId: subject.personaId },
+    [subject],
+  );
+  const onDelivered = useCallback(
+    async (image: GenerateImageResponse) => {
+      setResult(image);
+      // Jump the viewer to the delivered image (it may not be in the list until
+      // the mutate lands — `shown` falls back to `result` for that gap).
+      setViewId(image.id);
+      // Hold this generation's skeleton tile until the refreshed list actually
+      // CONTAINS the image: releasing it first opened a gap where the card
+      // vanished before the thumb appeared.
+      await mutateLibrary().catch(() => {});
+      onGenerated?.(image);
+    },
+    [mutateLibrary, onGenerated],
+  );
+  const {
+    generate: runGeneration,
+    pendingTotal: inflight,
+    notice,
+    setNotice,
+    message,
+    availableMicro,
+  } = useImageGeneration(genSubject, onDelivered);
+
+  const bumpCount = useCallback(
+    (delta: number) => {
+      bumpStoredCount(delta);
+      // A server 402 pins the notice; changing the count changes the math, so
+      // let the derived `cantAfford` gate re-decide instead of a stale banner.
+      if (notice === "insufficient") setNotice("idle");
+    },
+    [bumpStoredCount, notice, setNotice],
+  );
+
+  // Pre-emptive only when we actually KNOW the balance. An unknown balance must
+  // not disable the button (rule 13): the server re-checks and answers 402.
+  const cantAfford =
+    model != null && availableMicro != null && availableMicro < model.priceMicroPerImage * count;
 
   // ── grid mode + implicit multi-select (page scale) ────────────────────────
   const [view, setView] = useState<"viewer" | "grid">("viewer");
@@ -331,7 +328,7 @@ export function ImageStudio({
   // and Generate stays disabled while the prompt is still being written.
   const [deriving, setDeriving] = useState(false);
   const onDerivingChange = useCallback((v: boolean) => setDeriving(v), []);
-  const onWandInsufficient = useCallback(() => setNotice("insufficient"), []);
+  const onWandInsufficient = useCallback(() => setNotice("insufficient"), [setNotice]);
 
   const {
     trigger: wandTrigger,
@@ -360,103 +357,6 @@ export function ImageStudio({
     // amber notice shows, not two stacked ones.
     onInsufficient: onWandInsufficient,
   });
-  // ── generation ────────────────────────────────────────────────────────────
-  // Rule 12: no request outlives the component. Several can be in flight at
-  // once (each Generate press queues `count`), so the unmount teardown aborts
-  // the whole set — a 30 s generation whose `setState` lands in an unmounted
-  // tree is exactly the leak the guard exists for.
-  const abortsRef = useRef(new Set<AbortController>());
-  useEffect(() => {
-    const aborts = abortsRef.current;
-    return () => aborts.forEach((c) => c.abort());
-  }, []);
-
-  /** One image: POST, deliver into the viewer, map 402/422/other to notices. */
-  const generateOne = useCallback(
-    async (promptText: string, generateModel: PublicImageModel) => {
-      setInflight((n) => n + 1);
-      const controller = new AbortController();
-      abortsRef.current.add(controller);
-      try {
-        for (;;) {
-          try {
-            const image = await apiSend(
-              "POST",
-              "/api/images/generate",
-              {
-                modelId: generateModel.id,
-                subject:
-                  subject.kind === "character"
-                    ? { characterLineageId: subject.lineageId }
-                    : { personaId: subject.personaId },
-                prompt: promptText,
-              },
-              GenerateImageResponseSchema,
-              { signal: controller.signal },
-            );
-            setResult(image);
-            // Jump the viewer to the delivered image (it may not be in the list
-            // until the mutate lands — `shown` falls back to `result` for that gap).
-            setViewId(image.id);
-            // Hold this generation's skeleton tile until the refreshed list
-            // actually CONTAINS the image: decrementing `inflight` first opened a
-            // gap where the card vanished before the thumb appeared. A failed
-            // refresh must not turn a delivered image into a "failed" notice.
-            await mutateLibrary().catch(() => {});
-            onGenerated?.(image);
-            break;
-          } catch (err) {
-            if (controller.signal.aborted) return; // unmounted — nothing to render into
-            if (err instanceof ApiError && err.status === 429) {
-              const retry = RateLimitedBodySchema.safeParse(err.body);
-              if (retry.success && retry.data.retryAfterSec <= RETRY_MAX_SEC) {
-                // Rate-braked, not failed: keep the tile, wait out the window,
-                // go again. The sleep aborts with the component (rule 12).
-                await new Promise<void>((res) => {
-                  const t = setTimeout(res, retry.data.retryAfterSec * 1000);
-                  controller.signal.addEventListener(
-                    "abort",
-                    () => {
-                      clearTimeout(t);
-                      res();
-                    },
-                    { once: true },
-                  );
-                });
-                if (controller.signal.aborted) return;
-                continue;
-              }
-            }
-            if (err instanceof ApiError && err.status === 402) {
-              setNotice("insufficient");
-            } else if (err instanceof ApiError && err.status === 422) {
-              // Screen refusal: prompt kept, calm copy, nothing charged.
-              setMessage(err.message);
-              setNotice("refused");
-            } else {
-              setMessage(
-                err instanceof Error && err.message
-                  ? err.message
-                  : "Something went wrong on our side.",
-              );
-              setNotice("failed");
-            }
-            break;
-          }
-        }
-      } finally {
-        abortsRef.current.delete(controller);
-        if (!controller.signal.aborted) {
-          setInflight((n) => n - 1);
-          // Every outcome moves the balance or proves it didn't: refetch either
-          // way, so the refund the copy promises is visible rather than asserted.
-          void refreshBalance();
-        }
-      }
-    },
-    [subject, onGenerated, refreshBalance, mutateLibrary],
-  );
-
   const generate = useCallback(() => {
     if (!model || !prompt.trim()) return;
     // The prompt is being SPENT on: this is the moment the suggestion became a
@@ -467,12 +367,9 @@ export function ImageStudio({
     // queues more generations (prompt + model captured here, so editing the
     // field meanwhile doesn't change what was paid for). One press = `count`
     // sibling requests, each with its own abort controller and spinner tile.
-    setNotice("idle");
-    setMessage("");
     setApplyError(null);
-    const promptText = prompt.trim();
-    for (let i = 0; i < count; i++) void generateOne(promptText, model);
-  }, [model, prompt, edited, count, recordOutcome, generateOne]);
+    runGeneration(prompt, model, count);
+  }, [model, prompt, edited, count, recordOutcome, runGeneration]);
 
   // What the viewer shows: the navigated-to image, else the just-delivered one
   // (whose list refresh may still be in flight), else the latest ever — which
@@ -981,31 +878,7 @@ export function ImageStudio({
       </div>
     ) : null;
 
-  const stepper = (
-    <div className="inline-flex h-9 flex-none items-stretch divide-x overflow-hidden rounded-full border bg-card max-sm:h-8">
-      <button
-        type="button"
-        aria-label="Fewer images"
-        disabled={count <= COUNT_MIN}
-        onClick={() => bumpCount(-1)}
-        className="px-3 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
-      >
-        −
-      </button>
-      <span className="flex items-center px-3 text-xs font-semibold">
-        {`${count} image${count > 1 ? "s" : ""}`}
-      </span>
-      <button
-        type="button"
-        aria-label="More images"
-        disabled={count >= COUNT_MAX}
-        onClick={() => bumpCount(1)}
-        className="px-3 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
-      >
-        +
-      </button>
-    </div>
-  );
+  const stepper = <ImageCountStepper count={count} onBump={bumpCount} />;
 
   const composer = (
     // Sticky on a phone, ABOVE the fixed 64px tab bar. The offset is an inline
@@ -1111,21 +984,7 @@ export function ImageStudio({
       ) : (
         <div className="flex items-center justify-end gap-2.5 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 sm:gap-5 sm:pr-28">
           {prompt.trim().length > 0 ? <span className="flex-none">{wandTrigger}</span> : null}
-          {model ? (
-            <button
-              type="button"
-              onClick={() => setModelOpen(true)}
-              aria-label={`Model: ${model.name}, ${price ?? ""} per image — change`}
-              className={SETTINGS_CHIP}
-            >
-              <span className="max-w-[140px] truncate">{model.name}</span>
-              <span aria-hidden>·</span>
-              <span className="font-mono text-success">{price}</span>
-              <span aria-hidden className="text-muted-foreground">
-                ▾
-              </span>
-            </button>
-          ) : null}
+          {model ? <ImageModelChip model={model} onClick={() => setModelOpen(true)} /> : null}
           {stepper}
         </div>
       )}

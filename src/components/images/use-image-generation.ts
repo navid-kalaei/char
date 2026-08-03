@@ -1,0 +1,201 @@
+"use client";
+
+// The image-generation engine, shared by the studio and the chat's image mode.
+//
+// It is the POST loop plus everything that has to be true around it: the
+// per-user rate brake (a 429 inside the minute window WAITS and resumes rather
+// than failing), the 402/422/other → notice mapping, the in-flight tile count,
+// the wallet read that both surfaces gate on, and the rule-12 teardown that
+// aborts every request when the host unmounts. Duplicating that per surface is
+// how one of them quietly loses the retry or the abort — so there is one copy.
+//
+// Requests are tagged: the studio uses one anonymous bucket, the chat tags each
+// result card so its own skeleton tiles resolve independently of a sibling card.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { z } from "zod";
+import { apiSend, ApiError } from "@/lib/api-client";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
+import {
+  BalanceResponseSchema,
+  GenerateImageResponseSchema,
+  type GenerateImageResponse,
+  type PublicImageModel,
+} from "@/lib/validators";
+
+/** Exactly one subject per generation (§10.2) — the API refuses anything else. */
+export type ImageSubject = { characterLineageId: string } | { personaId: string };
+
+/** The money/safety notices. Generation is not a phase but a COUNT: Generate
+ *  stays live during a run and every extra press queues more requests. */
+export type ImageNotice = "idle" | "failed" | "refused" | "insufficient";
+
+/** A queued generation that trips the rate brake waits out the server's
+ *  Retry-After and resumes. Only up to this ceiling: a minute-window 429 is a
+ *  short wait, a day-window one (hours) surfaces as the failure it is. */
+const RETRY_MAX_SEC = 120;
+const RateLimitedBodySchema = z.object({ retryAfterSec: z.number().positive() });
+
+/** The anonymous bucket for callers that don't tag (the studio). */
+const DEFAULT_TAG = "";
+
+export interface ImageGeneration {
+  /** Queue `count` sibling generations, each with its own tile and abort. */
+  generate: (
+    prompt: string,
+    model: PublicImageModel,
+    count: number,
+    tag?: string,
+  ) => void;
+  /** In-flight generations per tag — one skeleton tile each. */
+  pending: Readonly<Record<string, number>>;
+  pendingTotal: number;
+  notice: ImageNotice;
+  setNotice: (n: ImageNotice) => void;
+  /** The sanitized failure/refusal text behind `failed` / `refused`. */
+  message: string;
+  /** Null while unknown — an unknown balance must never disable Generate
+   *  (rule 13); the server re-checks and answers 402. */
+  availableMicro: number | null;
+}
+
+export function useImageGeneration(
+  subject: ImageSubject,
+  /** Awaited before the generation's skeleton tile is released, so a tile never
+   *  vanishes before the image it becomes is on screen. */
+  onDelivered?: (image: GenerateImageResponse, tag: string) => void | Promise<void>,
+): ImageGeneration {
+  const [pending, setPending] = useState<Readonly<Record<string, number>>>({});
+  const [notice, setNotice] = useState<ImageNotice>("idle");
+  const [message, setMessage] = useState("");
+
+  const { data: balance, mutate: refreshBalance } = useApiQuery(
+    "/api/billing/balance",
+    BalanceResponseSchema,
+    { revalidateOnFocus: false },
+  );
+
+  // Latest callback without making it a `generate` dependency (a caller that
+  // re-creates its handler each render would otherwise churn the whole engine).
+  const deliveredRef = useRef(onDelivered);
+  useEffect(() => {
+    deliveredRef.current = onDelivered;
+  });
+
+  const bump = useCallback((tag: string, delta: number) => {
+    setPending((p) => {
+      const next = (p[tag] ?? 0) + delta;
+      if (next > 0) return { ...p, [tag]: next };
+      const rest = { ...p };
+      delete rest[tag];
+      return rest;
+    });
+  }, []);
+
+  // Rule 12: no request outlives the component. Several can be in flight at
+  // once, so the unmount teardown aborts the whole set.
+  const abortsRef = useRef(new Set<AbortController>());
+  useEffect(() => {
+    const aborts = abortsRef.current;
+    return () => aborts.forEach((c) => c.abort());
+  }, []);
+
+  const generateOne = useCallback(
+    async (promptText: string, model: PublicImageModel, tag: string) => {
+      bump(tag, 1);
+      // The sidebar's live spinner is a sibling of every surface that can
+      // generate, so "a batch is running" is announced globally, not threaded
+      // through props (lib/images/generation-activity.ts).
+      beginImageGeneration();
+      const controller = new AbortController();
+      abortsRef.current.add(controller);
+      try {
+        for (;;) {
+          try {
+            const image = await apiSend(
+              "POST",
+              "/api/images/generate",
+              { modelId: model.id, subject, prompt: promptText },
+              GenerateImageResponseSchema,
+              { signal: controller.signal },
+            );
+            await deliveredRef.current?.(image, tag);
+            break;
+          } catch (err) {
+            if (controller.signal.aborted) return; // unmounted — nothing to render into
+            if (err instanceof ApiError && err.status === 429) {
+              const retry = RateLimitedBodySchema.safeParse(err.body);
+              if (retry.success && retry.data.retryAfterSec <= RETRY_MAX_SEC) {
+                // Rate-braked, not failed: keep the tile, wait out the window,
+                // go again. The sleep aborts with the component (rule 12).
+                await new Promise<void>((res) => {
+                  const t = setTimeout(res, retry.data.retryAfterSec * 1000);
+                  controller.signal.addEventListener(
+                    "abort",
+                    () => {
+                      clearTimeout(t);
+                      res();
+                    },
+                    { once: true },
+                  );
+                });
+                if (controller.signal.aborted) return;
+                continue;
+              }
+            }
+            if (err instanceof ApiError && err.status === 402) {
+              setNotice("insufficient");
+            } else if (err instanceof ApiError && err.status === 422) {
+              // Screen refusal: prompt kept, calm copy, nothing charged.
+              setMessage(err.message);
+              setNotice("refused");
+            } else {
+              setMessage(
+                err instanceof Error && err.message
+                  ? err.message
+                  : "Something went wrong on our side.",
+              );
+              setNotice("failed");
+            }
+            break;
+          }
+        }
+      } finally {
+        abortsRef.current.delete(controller);
+        endImageGeneration();
+        if (!controller.signal.aborted) {
+          bump(tag, -1);
+          // Every outcome moves the balance or proves it didn't: refetch either
+          // way, so the refund the copy promises is visible rather than asserted.
+          void refreshBalance();
+        }
+      }
+    },
+    [subject, bump, refreshBalance],
+  );
+
+  const generate = useCallback(
+    (promptText: string, model: PublicImageModel, count: number, tag = DEFAULT_TAG) => {
+      const text = promptText.trim();
+      if (!text) return;
+      // Deliberately NOT gated on an in-flight request: pressing again queues
+      // more (prompt + model captured here, so editing meanwhile never changes
+      // what was paid for).
+      setNotice("idle");
+      setMessage("");
+      for (let i = 0; i < count; i++) void generateOne(text, model, tag);
+    },
+    [generateOne],
+  );
+
+  return {
+    generate,
+    pending,
+    pendingTotal: Object.values(pending).reduce((a, b) => a + b, 0),
+    notice,
+    setNotice,
+    message,
+    availableMicro: balance?.availableMicro ?? null,
+  };
+}
