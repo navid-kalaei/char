@@ -1049,6 +1049,10 @@ Setup:
 5. **Slice 2b — enable generation itself.** The model roster + provider key live
    in the `image_catalog` Postgres doc, seeded once at boot from
    `data/image-models.yaml` (`CHAR_IMAGE_MODELS_CONFIG`). To go live:
+   - Copy the tracked template — `cp data/image-models.example.yaml
+     data/image-models.yaml` — which carries the full 18-model roster with the
+     key redacted. The live file is gitignored, so this copy is the ONLY way the
+     roster reaches a fresh host.
    - Put the **Novita API key** into the YAML's `credentials.novita` and push it
      with `npm run image-catalog:seed -- --force` (the doc encrypts it at rest;
      after the first seed the DB is authoritative and YAML edits do nothing

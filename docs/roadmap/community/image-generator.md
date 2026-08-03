@@ -29,6 +29,14 @@ repin-without-deploy property, one fewer mechanism.
 
 ### Seed roster (admin-tunable values, not constants)
 
+> **Superseded 2026-08-03.** The launch-day one-model roster below is history;
+> the live roster is 18 models and the current truth is
+> [`docs/features/image-studio.md` § The roster](../../features/image-studio.md#the-roster).
+> It grew exactly as this spec predicted — rows in `data/image-models.yaml` plus
+> a reseed, zero code. §76's "no admin UI, one model" premise is therefore spent:
+> the roster is past the ~4-model threshold that was supposed to trigger the
+> editor, and it is still a YAML edit.
+
 | catalog id | display name | hint tag | checkpoint (Novita) | user price | est. COGS |
 | --- | --- | --- | --- | --- | --- |
 | `realistic` | Realistic | photorealistic | `ponyRealism_v22MainVAE_822476.safetensors` | **$0.02/image** (20 000 µUSD) | ~$0.006–0.01 |
