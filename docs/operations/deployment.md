@@ -1160,6 +1160,23 @@ never has to set its vars.
    key, which routes through `logUpstreamError`) and confirm an issue appears in the
    GlitchTip project. `docker compose ... logs glitchtip-web` shows ingest activity.
 
+**Upstream events carry TAGS, and that is what makes them actionable.**
+`logUpstreamError(scope, status, raw, context)` promotes the context scalars to
+GlitchTip tags, so you can filter/alert on the thing that broke rather than reading a
+stream of identical "upstream failed" messages. The ones worth building searches on:
+
+| Scope | Tags | What a spike means |
+|---|---|---|
+| `llm-task/generate` | `task`, `model`, `promptId`, `attempt`, `code`, `timeout_ms`, `elapsed_ms` | One attempt failed. A `code=timeout` cluster on one `model` = that pin is too slow for its task — repin it in `/admin/prompts`. |
+| `llm-task/exhausted` | same, plus `chain`, `duration_ms`, `run_id` | A user got **nothing**. This is the alert-worthy one; a recovered fallback never emits it. |
+| `images.generate` | `stage`, `model`, `code`, `duration_ms` | `stage` separates the image provider from R2 storage, the safety screen, and the DB write. |
+
+The durable half lives in Postgres, not here: a failed task run records
+`failure_code` + `failure_detail` on its `llm_task_run` row (surfaced per prompt version
+in **Admin → Analytics → Prompts**, and per run in **Admin → Prompts → Recent runs**),
+and a failed image generation records an `image_generation_failed` analytics event.
+GlitchTip can be down or off without losing the record.
+
 ### Derived trace platform (self-hosted Langfuse)
 
 > **Agent: skip this entire section unless you were explicitly asked to enable the

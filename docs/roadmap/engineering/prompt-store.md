@@ -99,6 +99,8 @@ llm_task_run(
   cost_micro      bigint,    -- from meterCall, same units as usage_event
   duration_ms     int,       -- wall-clock of the provider call, request → full response
   outcome         text,      -- nullable until known: accepted | regenerated | edited | rejected
+  failure_code    text,      -- WHY it produced nothing (NULL on a run that produced output)
+  failure_detail  text,      -- one redacted line per attempted model: "char-prime: timeout after 60.0s"
   final_text      text,      -- when outcome = edited: the text the user actually kept
   outcome_at      timestamptz, -- when the outcome landed
   created_at      timestamptz
@@ -228,6 +230,28 @@ stored output — so fallback usage needs no extra column: a run whose `model`
 differs from its prompt version's primary *is* a fallback (its position in
 the chain is recoverable from the version's `fallback_models`), and the
 fallback rate per version is one `GROUP BY` away.
+
+### Wall-clock budgets and the failure record
+
+Each attempt is bounded by `providerTimeoutMsFor(model, base, ceiling)`: the
+base budget (`TASK_TIMEOUT_BASE_MS`, `lib/prompts/task-timing.ts`) for a normal
+model, stretched by the catalog's own `reasoningReserveMultiplier` for one
+flagged `reasoning: true`, and capped by `TASK_CHAIN_BUDGET_MS` across the whole
+chain. This matters because **the model pin is admin-editable per prompt
+version**, so any task can be pointed at a thinker; a flat budget made that pin
+a guaranteed dead-end instead of a slow success. `/admin/prompts` warns when a
+reasoning model is selected, using the same constants.
+
+A chain that ends with nothing writes **`failure_code` + `failure_detail`** on
+the run row and emits ONE `llm-task/exhausted` event tagged with task, model,
+prompt id, code and duration (per-attempt failures are tagged separately as
+`llm-task/generate`). Both halves exist because a failed run used to be written
+exactly like an abandoned one — output NULL, outcome NULL — so a model that
+timed out on every call was indistinguishable in `/admin/analytics` from a
+prompt users simply walked away from. `promptVersionStats` therefore counts
+`failed` as its own bucket (carved OUT of `unresolved`), lists the reasons, and
+computes latency over successful runs only — a timeout's duration is the budget,
+not the model's speed.
 
 **Tier gating (R10).** Task features are managed-tier-only. The executor
 checks entitlement server-side through one seam — `canUseLlmTasks(user)`,

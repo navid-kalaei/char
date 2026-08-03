@@ -120,9 +120,10 @@ async function main() {
   async function available(userId: string): Promise<number> {
     return (await wallet.getBalance(userId)).availableMicro;
   }
-  async function runRows(userId: string): Promise<Array<{ id: string; output: string | null; cost_micro: string | null; input: string; model: string; group_id: string; attempt: number }>> {
+  async function runRows(userId: string): Promise<Array<{ id: string; output: string | null; cost_micro: string | null; input: string; model: string; group_id: string; attempt: number; failure_code: string | null; failure_detail: string | null }>> {
     const { rows } = await pgPool.query(
-      `SELECT id, output, cost_micro, input, model, group_id, attempt FROM llm_task_run WHERE user_id = $1 ORDER BY created_at`,
+      `SELECT id, output, cost_micro, input, model, group_id, attempt, failure_code, failure_detail
+         FROM llm_task_run WHERE user_id = $1 ORDER BY created_at`,
       [userId],
     );
     return rows as any;
@@ -188,6 +189,13 @@ async function main() {
   const rowsA = await runRows(UA);
   check("exactly one llm_task_run row appended", rowsA.length === 1, String(rowsA.length));
   check("row records model that actually answered + cost", rowsA[0]?.model === "char-prime" && Number(rowsA[0]?.cost_micro) > 0, JSON.stringify(rowsA[0]));
+  // A run that WORKED must carry no failure reason, or every failure count in
+  // /admin/analytics is inflated by every successful run.
+  check(
+    "successful run leaves failure_code/detail NULL",
+    rowsA[0]?.failure_code === null && rowsA[0]?.failure_detail === null,
+    JSON.stringify({ code: rowsA[0]?.failure_code, detail: rowsA[0]?.failure_detail }),
+  );
   const afterMicro = await available(UA);
   check("wallet was debited (balance dropped)", afterMicro < before, `${before} -> ${afterMicro}`);
   check("exactly one debit ledger row", (await debitCount(UA)) === 1);
@@ -343,9 +351,14 @@ async function main() {
     });
     const hangMs = Date.now() - t0;
     check(
-      "hung provider → generation_failed (no throw, no pin)",
-      hung.ok === false && hung.code === "generation_failed",
+      "hung provider → generation_timeout (no throw, no pin)",
+      hung.ok === false && hung.code === "generation_timeout",
       JSON.stringify(hung),
+    );
+    check(
+      "failure is reported to the caller AS a timeout, not a generic failure",
+      hung.ok === false && hung.failureCode === "timeout" && /too long/i.test(hung.message),
+      hung.ok === false ? `${hung.failureCode}: ${hung.message}` : "",
     );
     check("aborted within the wall-clock budget", hangMs < 5000, `${hangMs}ms`);
     const hb = await wallet.getBalance(UA);
@@ -357,6 +370,23 @@ async function main() {
       hangRows.length === 1 && hangRows[0]?.output === null,
       JSON.stringify(hangRows.map((r) => ({ id: r.id, output: r.output }))),
     );
+    // The observability half: a failed run must be distinguishable from an
+    // abandoned one FOREVER, not just in the log line that scrolled past.
+    check(
+      "run row records WHY it failed (failure_code = timeout)",
+      hangRows[0]?.failure_code === "timeout",
+      String(hangRows[0]?.failure_code),
+    );
+    // The PINNED id (what an admin repins), not the resolved catalog object —
+    // same identifier the run row's `model` column and the alert tag carry.
+    check(
+      "failure_detail names the pinned model + how long it burned",
+      typeof hangRows[0]?.failure_detail === "string" &&
+        hangRows[0].failure_detail.includes("char-prime") &&
+        /timeout after \d/.test(hangRows[0].failure_detail),
+      String(hangRows[0]?.failure_detail),
+    );
+
     process.env.CHAR_FAKE_INFERENCE = prevHangFake;
   }
   hangServer.closeAllConnections();
