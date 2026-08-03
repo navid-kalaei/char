@@ -2994,3 +2994,50 @@ label.
 Unseen state is per character, client-side (`useChatImagesSeenAt`) — the same
 clock the sidebar uses, at a different scope.
 
+## Entry step 6 — Moment nudge (2b) (2026-08-03)
+
+A violet `✨ Visualize this moment` pill rendered in the THREAD's flow after the
+last turn, above the composer — never a toast. Tapping it enters image mode,
+which derives from a scene excerpt that already ends on that turn, so it is
+pre-filled with exactly that moment. ✕ snoozes for the session.
+
+Trigger: `isSceneSetting()` — the last visible character turn is ≥80 chars and
+matches at least 2 of 4 cue families (location · light/weather · outfit ·
+action/posture). Throttle: at least `NUDGE_EVERY` (10) messages since the last
+nudge. Snooze: `sessionStorage` read through `useSyncExternalStore`, so a ✕
+survives a reload and a chat switch, reaches every mount in the tab, and needs no
+setState-in-effect.
+
+`ponytail:` the cue heuristic is deliberately not a model call — a nudge that
+costs an inference per turn is one nobody would ship. The upgrade path is already
+in the product: the memory extractor writes a SCENE snapshot
+(location/outfit/present cast), so "the scene changed" is the real signal the day
+we want to spend a read per turn on it. Named in the code comment.
+
+### Verified (steps 2–6)
+
+`npx tsc --noEmit` clean · `npm run lint` clean · `npx vitest run` **401/401**
+(4 new `isSceneSetting` cases beside the 4 `sceneFrom` ones) · `npm run
+test:guards` 113 + 45 + 40 passed, drizzle check clean · `npm run test:images`
+164/164 · `npm run test:route-guard` 113/113 · `npm run test:community-urls`
+clean. No hard-coded hex/hsl in any file touched; the two on-artwork scrims use
+`bg-black/70`, matching the studio's existing `GLASS_PILL`. Three radii the
+frames call for resolved to existing tokens (`rounded-sm` = 8px, `rounded-lg` =
+12px); `--radius-15` was added to the scale for the peek's 15px shell.
+
+**Not yet verified:** no browser pass has been run on any of these steps. The
+states below are code-level only: the carousel's hover-cycle and swipe, the
+long-press menu on a real touch device, the peek's scroll restoration, the
+sidebar strip's live spinner during a real batch, the filmstrip's NEW ring, the
+mobile coach mark at 390px, and the nudge actually firing mid-roleplay.
+
+### Open questions
+
+1. The nudge's cue list is English-only. Non-English roleplay never nudges —
+   acceptable for v1, or should it fall back to a length/paragraph heuristic?
+2. `✨ Generate more` in the sidebar strip targets the newest image's character.
+   For a persona-rooted newest image it falls through to `/library`. Should
+   personas get a studio door there instead?
+3. The Discover gallery feed is capped at 600 tiles per render. A catalog past a
+   few hundred characters will start showing empty carousels on the tail of the
+   grid — is a per-character `DISTINCT ON` query worth it at that point?
