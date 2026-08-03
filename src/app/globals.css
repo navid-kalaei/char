@@ -1,12 +1,15 @@
-@import 'tailwindcss';
+/* `source('..')` roots Tailwind v4's auto content detection at `src/`. Left at its
+   default it scans every non-gitignored file in the REPO for class candidates —
+   prose included. A doc that merely QUOTES a class name gets that class emitted
+   for real; a doc that quotes a CORRUPT one emits an unparseable rule, and
+   Turbopack fails the whole stylesheet on a CSS parse error → every route 500s
+   (webpack ships the bad rule and the browser skips it, which is why `next dev
+   --webpack` looked like a fix — it only hid this). That has happened twice: a
+   .md incident note, then `docs/design_handoff_hifi/Nav Hi-Fi.dc.html`, which is
+   why blocklisting extensions is whack-a-mole. `src/` is the only place classes
+   are actually written. */
+@import 'tailwindcss' source('..');
 @import 'tw-animate-css';
-
-/* Tailwind v4 auto-scans every non-gitignored file for class candidates — markdown
-   prose included. An archived incident note quoted corrupt `env(safe-area…)` mojibake
-   verbatim, which Tailwind turned into a broken CSS rule that 500'd every page. No
-   markdown anywhere is a class source (README, CLAUDE.md, docs/, …); excluding the
-   whole type stops any prose file from ever poisoning the build. */
-@source not "**/*.md";
 
 @custom-variant dark (&:is(.dark *));
 
