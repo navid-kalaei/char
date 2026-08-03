@@ -21,14 +21,23 @@ import {
   imageScreenResultSchema,
   type ImageScreenResult,
 } from "@/lib/prompts/tasks";
-import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
+import {
+  loadCharConfig,
+  resolveCatalogModel,
+  getCredentialFrom,
+  providerTimeoutMsFor,
+} from "@/lib/billing/char-catalog";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { isFakeInferenceEnabled } from "@/lib/billing/fake-inference";
 import type { ModelMessage } from "ai";
 
 /** Wall-clock budget for the one screen call — inside the generation flow's own
- *  90 s provider budget, and far inside RESERVE_TTL_MIN (billing/timing.ts). */
+ *  90 s provider budget, and far inside RESERVE_TTL_MIN (billing/timing.ts).
+ *  The screen model is admin-repinnable like any task, so a REASONING pin gets
+ *  the same stretch the executor gives one (providerTimeoutMsFor) — bounded by
+ *  the ceiling, since the user is already waiting on the generated image. */
 const SCREEN_TIMEOUT_MS = 60_000;
+const SCREEN_TIMEOUT_CEILING_MS = 90_000;
 
 // ── Fake seam (dev/test only — same containment posture as CHAR_FAKE_INFERENCE:
 // gated on isFakeInferenceEnabled(), i.e. NODE_ENV !== production AND the flag;
@@ -110,7 +119,9 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
     schemaDescription: "Content-safety verdict for one generated image.",
     maxOutputTokens: def.outputTokenCap,
     temperature: 0,
-    signal: AbortSignal.timeout(SCREEN_TIMEOUT_MS),
+    signal: AbortSignal.timeout(
+      providerTimeoutMsFor(model, SCREEN_TIMEOUT_MS, SCREEN_TIMEOUT_CEILING_MS),
+    ),
   });
   // A refusal / filtered / truncated screen is indistinguishable from "no
   // verdict" — fail closed rather than guess.

@@ -461,6 +461,26 @@ export function catalogTokenizerId(m: CharModel): TokenizerId | null {
   return m.tokenizer ?? resolveTokenizerId(m.backends[0]?.model ?? m.id);
 }
 
+/**
+ * Wall-clock budget for ONE non-streaming call to this model.
+ *
+ * A REASONING model thinks before it emits its first token, so the same 384-token
+ * answer that a plain model returns in seconds can take minutes — one flat
+ * timeout across the catalog means "fast model wastes patience, reasoning model
+ * is guaranteed to fail". (That is exactly how an interactive wand pinned to
+ * `char-prime` dead-ended at 60 s.) The stretch is the operator's OWN
+ * `reasoningReserveMultiplier` — already parsed and clamped to
+ * MAX_REASONING_MULTIPLIER, already the number they tuned for how much extra a
+ * reasoning model spends — so there is no second knob to drift from the first.
+ *
+ * `ceilingMs` is the caller's hard limit (its route/flow budget); the model never
+ * gets to widen past it.
+ */
+export function providerTimeoutMsFor(m: CharModel, baseMs: number, ceilingMs: number): number {
+  const stretched = m.reasoning ? baseMs * Math.max(1, m.reasoningReserveMultiplier ?? 1) : baseMs;
+  return Math.round(Math.min(stretched, ceilingMs));
+}
+
 export function loadCharConfig(): Promise<CharConfig | null> {
   if (inflight) return inflight;
   inflight = (async () => {
