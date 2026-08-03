@@ -35,9 +35,15 @@ import {
   TASK_USER_TURN,
   type LlmTask,
   type TaskDef,
+  type TaskFailureCode,
   type TaskOutcome,
 } from "@/lib/prompts/tasks";
 import { nowMs } from "@/lib/now";
+import {
+  MIN_ATTEMPT_MS,
+  TASK_CHAIN_BUDGET_MS,
+  TASK_TIMEOUT_BASE_MS,
+} from "@/lib/prompts/task-timing";
 import { canUseLlmTasks } from "@/lib/prompts/entitlement";
 import { checkTaskRateLimit } from "@/lib/prompts/task-rate-limit";
 import { readEffectiveSettings, type AppSettings } from "@/lib/settings/settings";
@@ -45,6 +51,7 @@ import {
   resolveCatalogModel,
   loadCharConfig,
   getCredentialFrom,
+  providerTimeoutMsFor,
   type CharModel,
 } from "@/lib/billing/char-catalog";
 import { releaseReserve, reserveForTurn, settleTurn } from "@/lib/billing/wallet";
@@ -63,7 +70,12 @@ import {
 } from "@/lib/billing/fake-inference";
 import { preloadTokenizer } from "@/lib/prompts/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
-import { logUpstreamError } from "@/lib/inference/upstream-error";
+import {
+  classifyUpstreamError,
+  isTimeoutError,
+  logUpstreamError,
+  redactSecrets,
+} from "@/lib/inference/upstream-error";
 import { completionText, readCompletionBody } from "@/lib/inference/completion-response";
 
 // Kill switch (R23): the whole task family is ON by default and disabled only when
@@ -84,14 +96,94 @@ const DEFAULT_TASK_CONTEXT_TOKENS = 8192;
 const INPUT_SAFETY_MARGIN_TOKENS = 512;
 const MIN_VAR_TOKENS = 64;
 
-// #8: wall-clock budget for ONE provider attempt. This is an interactive wand
-// path whose largest output cap is 1024 tokens — a non-streaming answer that
-// takes a full minute is already a dead UX, so a hung upstream must abort and
-// let the fallback chain try the next model instead of pinning the request
-// while a wallet reserve is held. Even a whole chain of timed-out attempts
-// stays far inside RESERVE_TTL_MIN (10 min, billing/timing.ts), so the reserve
-// sweep never races an in-flight call.
-const TASK_PROVIDER_TIMEOUT_MS = 60_000;
+// #8: wall-clock budget for ONE provider attempt on a NON-reasoning model. This
+// is an interactive wand path whose largest output cap is 1024 tokens — a
+// non-streaming answer that takes a full minute is already a dead UX, so a hung
+// upstream must abort and let the fallback chain try the next model instead of
+// pinning the request while a wallet reserve is held.
+//
+// A REASONING model is the exception, and pretending otherwise is what broke:
+// the model pin is admin-editable per prompt version (/admin/prompts), so ANY
+// task can be pointed at a thinker, and a flat 60 s made that a guaranteed
+// dead-end rather than a slow success. `providerTimeoutMsFor` stretches the
+// budget by the operator's own reasoningReserveMultiplier, capped by the chain
+// budget. The figures live in task-timing.ts — the admin editor warns with the
+// same numbers this enforces.
+
+/** The one message shown for a failure the user can do nothing about. */
+const GENERIC_TASK_FAILURE = "Generation failed. Please try again.";
+
+/** One failed attempt in the chain — model, why, how long it burned. */
+interface AttemptFailure {
+  modelId: string;
+  code: TaskFailureCode;
+  ms: number;
+  note?: string;
+}
+
+/** A non-ok provider RESPONSE, with the status kept as DATA. Formatting the
+ *  status into a message string (the old `Task request failed (504): …`) meant
+ *  the only way back to it was a regex, so nothing downstream ever tried. */
+class ProviderResponseError extends Error {
+  // Explicit fields, not constructor parameter properties: the test harness runs
+  // TS through Node's strip-only loader, which rejects those outright.
+  readonly status: number;
+  readonly body: string;
+  constructor(status: number, body: string) {
+    super(`Task request failed (${status}): ${body.slice(0, 200)}`);
+    this.name = "ProviderResponseError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+const statusOf = (e: unknown): number | null =>
+  e instanceof ProviderResponseError ? e.status : null;
+
+/** Why did this attempt fail? A non-ok response classifies off status+body; a
+ *  THROW is either our abort budget or a dead socket. */
+function classifyProviderFailure(e: unknown): TaskFailureCode {
+  if (e instanceof ProviderResponseError) return classifyUpstreamError(e.status, e.body).code;
+  if (isTimeoutError(e)) return "timeout";
+  return "backend_unreachable";
+}
+
+/** The failure line stored on the run row: every attempt, in order, redacted.
+ *  Model ids + codes + durations only — never provider body text. */
+function describeFailures(failures: AttemptFailure[]): string {
+  return redactSecrets(
+    failures
+      .map((f) => `${f.modelId}: ${f.code}${f.note ? ` (${f.note})` : ""} after ${(f.ms / 1000).toFixed(1)}s`)
+      .join("; "),
+  ).slice(0, 500);
+}
+
+/**
+ * What the USER is told, per failure code. Deliberately NOT `messageForCode`:
+ * these tasks run on the PLATFORM's managed credential, so the connection-facing
+ * copy ("update your API key", "check your billing") would send a user to fix a
+ * setting they don't own. Only the two codes a user can actually act on say
+ * anything specific; the rest are ours to fix, and the admin gets the tagged
+ * event + the run row. Exhaustive Record → a new code can't ship without a
+ * deliberate decision about what the user sees.
+ */
+const TASK_FAILURE_MESSAGES: Record<TaskFailureCode, string> = {
+  timeout:
+    "The model took too long and the request was cut off. Try again — a shorter input, or a faster model, gets there sooner.",
+  rate_limit: "The AI is busy right now. Wait a moment and try again.",
+  context_overflow: "That input is too long for this model. Shorten it and try again.",
+  auth: GENERIC_TASK_FAILURE,
+  no_key: GENERIC_TASK_FAILURE,
+  quota: GENERIC_TASK_FAILURE,
+  model: GENERIC_TASK_FAILURE,
+  bad_request: GENERIC_TASK_FAILURE,
+  provider_down: GENERIC_TASK_FAILURE,
+  backend_unreachable: GENERIC_TASK_FAILURE,
+  unknown: GENERIC_TASK_FAILURE,
+  empty_output: GENERIC_TASK_FAILURE,
+  invalid_output: GENERIC_TASK_FAILURE,
+  no_model: GENERIC_TASK_FAILURE,
+};
 
 export type TaskErrorCode =
   | "feature_disabled"
@@ -101,7 +193,11 @@ export type TaskErrorCode =
   | "rate_limited"
   | "duplicate"
   | "prompt_unavailable"
-  | "generation_failed";
+  | "generation_failed"
+  // Split out of generation_failed so the HTTP status tells the truth (504, not
+  // 502): "POST /api/tasks/generate 502 in 60s" in an access log reads as a bug
+  // in us, when it was a model that never answered.
+  | "generation_timeout";
 
 export type TaskRunResult =
   | { ok: true; runId: string; groupId: string; attempt: number; model: string; output: string }
@@ -109,6 +205,9 @@ export type TaskRunResult =
       ok: false;
       code: TaskErrorCode;
       message: string;
+      /** Present on a generation failure: WHY, in the same vocabulary as the
+       *  `llm_task_run.failure_code` column and the GlitchTip tag. */
+      failureCode?: TaskFailureCode;
       retryAfterSec?: number;
       requiredMicro?: number;
       availableMicro?: number;
@@ -277,43 +376,109 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
 
   // 9. Provider call, ordered fallback chain (R8) — each model tried ONCE; advance
   // on a hard error or an empty answer. fake-inference keeps this zero-spend.
+  // Every attempt that fails is CLASSIFIED and kept: the chain's story is what the
+  // failure record and the GlitchTip event are made of.
   const chain = [active.model, ...active.fallbackModels];
   const started = Date.now();
+  const baseTimeoutMs = args.providerTimeoutMs ?? TASK_TIMEOUT_BASE_MS;
+  // The chain ceiling scales with the injected test budget so a 300 ms harness
+  // doesn't get a 150 s chain — but it is never smaller than one attempt.
+  const chainBudgetMs = args.providerTimeoutMs
+    ? args.providerTimeoutMs * chain.length
+    : TASK_CHAIN_BUDGET_MS;
+  const failures: AttemptFailure[] = [];
   let served: (InferenceRaw & { model: CharModel; modelId: string }) | null = null;
-  for (const modelId of chain) {
+  for (const [i, modelId] of chain.entries()) {
     const cm = modelId === active.model ? primaryModel : await resolveModel(modelId);
-    if (!cm) continue; // a stale/removed fallback id — skip, don't spend the run on it
-    const r = await callModel(
-      cm,
-      promptMessages,
-      settings.connection,
-      def.outputTokenCap,
-      args.providerTimeoutMs ?? TASK_PROVIDER_TIMEOUT_MS,
-    ).catch(
-      (e) => {
-        logUpstreamError("llm-task/generate", null, e);
-        return null;
-      },
-    );
-    if (r && r.text.trim()) {
-      served = { ...r, model: cm, modelId };
+    if (!cm) {
+      // A stale/removed pin — don't spend the run on it, but SAY so: a silent
+      // `continue` here made a mis-pinned fallback look like a provider outage.
+      failures.push({ modelId, code: "no_model", ms: 0 });
+      continue;
+    }
+    // A FALLBACK must not outlive the caller's patience: whatever is left of the
+    // total budget caps it, and one with no room to answer in isn't started at
+    // all (it would only burn the remainder to time out). The FIRST attempt is
+    // never gated this way — it IS the request, and refusing to start it would
+    // turn "the budget is tight" into "we never called the model".
+    const remainingMs = chainBudgetMs - (Date.now() - started);
+    if (i > 0 && remainingMs < MIN_ATTEMPT_MS) {
+      failures.push({ modelId, code: "timeout", ms: 0, note: "chain budget exhausted" });
       break;
     }
+    const modelBudgetMs = providerTimeoutMsFor(cm, baseTimeoutMs, chainBudgetMs);
+    const timeoutMs = i === 0 ? modelBudgetMs : Math.min(modelBudgetMs, remainingMs);
+    const attemptStart = Date.now();
+    let raw: InferenceRaw | null = null;
+    try {
+      raw = await callModel(cm, promptMessages, settings.connection, def.outputTokenCap, timeoutMs);
+    } catch (e) {
+      const failure: AttemptFailure = {
+        modelId,
+        code: classifyProviderFailure(e),
+        ms: Date.now() - attemptStart,
+      };
+      failures.push(failure);
+      // Tagged so this is filterable/alertable in GlitchTip by task + model +
+      // prompt version — the untagged version of this event could be seen but
+      // not acted on.
+      logUpstreamError("llm-task/generate", statusOf(e), e, {
+        task,
+        model: modelId,
+        promptId: active.id,
+        attempt,
+        code: failure.code,
+        timeout_ms: timeoutMs,
+        elapsed_ms: failure.ms,
+      });
+      continue;
+    }
+    if (!raw.text.trim()) {
+      failures.push({ modelId, code: "empty_output", ms: Date.now() - attemptStart });
+      continue;
+    }
+    served = { ...raw, model: cm, modelId };
+    break;
   }
   const durationMs = Date.now() - started;
 
   // Validate the output contract; a junk/blank answer is a failed generation.
   const outParse = served ? def.output.safeParse(served.text.trim()) : null;
+  if (served && !outParse?.success) {
+    failures.push({ modelId: served.modelId, code: "invalid_output", ms: durationMs });
+  }
   if (!served || !outParse?.success) {
     // Chain exhausted / no usable output. Fail loud (user-facing artifact policy):
     // release the hold (nothing billable) and keep the failed-attempt trace (input
     // recorded, output NULL) for observability.
     if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
+    // The PRIMARY model's failure is the actionable one (it's what an admin
+    // repins); the detail line carries every attempt, in order.
+    const failureCode = failures[0]?.code ?? "unknown";
+    const failureDetail = describeFailures(failures);
     await db
       .update(llmTaskRun)
-      .set({ durationMs })
+      .set({ durationMs, failureCode, failureDetail })
       .where(and(eq(llmTaskRun.id, runId), eq(llmTaskRun.userId, userId)));
-    return { ok: false, code: "generation_failed", message: "Generation failed. Please try again." };
+    // ONE event for "this user got nothing", distinct from the per-attempt events
+    // above — a chain that recovered on a fallback must not page anyone, and a
+    // chain that didn't must not have to be reassembled from N attempt events.
+    logUpstreamError("llm-task/exhausted", failureCode, failureDetail, {
+      task,
+      model: active.model,
+      promptId: active.id,
+      attempt,
+      code: failureCode,
+      duration_ms: durationMs,
+      chain: chain.join(">"),
+      run_id: runId,
+    });
+    return {
+      ok: false,
+      code: failureCode === "timeout" ? "generation_timeout" : "generation_failed",
+      message: TASK_FAILURE_MESSAGES[failureCode],
+      failureCode,
+    };
   }
   const output = outParse.data;
 
@@ -489,7 +654,10 @@ async function callModel(
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    throw new Error(`Task request failed (${res.status}): ${detail.slice(0, 200)}`);
+    // Status kept as DATA (not baked into a message) so the caller can classify:
+    // our own abort budget arrives here as a synthetic 504 (provider.ts), which
+    // is a TIMEOUT, not the provider refusing us.
+    throw new ProviderResponseError(res.status, detail);
   }
   const json = await readCompletionBody(res, "llm-task/generate");
   if (json.error) throw new Error(json.error.message ?? "Task generation error");

@@ -8,6 +8,9 @@
 
 import { z } from "zod";
 import { IMAGE_SCREEN_VERDICTS } from "@/lib/community/types";
+// The provider-failure classification set, so task failure codes EXTEND it
+// instead of re-listing it (fragility rule 5). Type-and-const only — no Sentry.
+import { UPSTREAM_ERROR_CODES } from "@/lib/inference/upstream-error";
 
 /** The closed set of managed task prompts. Add a task here (one line) + a def
  *  below; the union, the validator, and the def-completeness check all follow. */
@@ -75,6 +78,31 @@ export type OutcomeMode = "artifact" | "silent";
 export const TASK_OUTCOMES = ["accepted", "regenerated", "edited", "rejected"] as const;
 export type TaskOutcome = (typeof TASK_OUTCOMES)[number];
 export const taskOutcomeSchema = z.enum(TASK_OUTCOMES);
+
+/**
+ * Why a run produced nothing — recorded on `llm_task_run.failure_code` and the
+ * ONE reason an admin can act on a failure after the fact.
+ *
+ * Without it a failed run is written exactly like an abandoned one (output NULL,
+ * outcome NULL), so a model that times out on every call is indistinguishable in
+ * /admin/analytics from users who walked away — which is how a 100 %-failing
+ * prompt version can look like a mildly unpopular one.
+ *
+ * Derived from UPSTREAM_ERROR_CODES (one classification set, fragility rule 5)
+ * plus the three failures that are OURS, not the provider's:
+ *   • `empty_output`   — a 200 whose text was blank/whitespace.
+ *   • `invalid_output` — text that failed the task's own output contract.
+ *   • `no_model`       — a pinned model id that isn't in the catalog any more.
+ * Deliberately NOT a DB CHECK (same reasoning as the `task` column): the app is
+ * the only writer, and a CHECK would mean a migration per new provider code.
+ */
+export const TASK_FAILURE_CODES = [
+  ...UPSTREAM_ERROR_CODES,
+  "empty_output",
+  "invalid_output",
+  "no_model",
+] as const;
+export type TaskFailureCode = (typeof TASK_FAILURE_CODES)[number];
 
 /** The closed set of prompt-admin audit actions (R16 prompt-operation trail +
  *  R15 raw-content access log) — mirrors `llm_prompt_audit.action` (one source,

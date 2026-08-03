@@ -110,6 +110,17 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
     explicit: z.boolean().optional(),
     latency_ms: z.number().optional(),
   }),
+  // The other half of image_generated: a generation that delivered NOTHING.
+  // Images have no run log of their own (unlike llm_task_run), so this row is
+  // the durable record — without it a failing image model is visible only as
+  // ABSENT successes, which reads identically to nobody using the feature.
+  // `stage` says which step died (provider / storage / screen / DB write).
+  image_generation_failed: z.looseObject({
+    model_id: z.string().optional(),
+    stage: z.enum(["generate", "store", "screen", "record"]).optional(),
+    code: z.enum(["timeout", "failed"]).optional(),
+    latency_ms: z.number().optional(),
+  }),
 };
 
 export interface EventInput {

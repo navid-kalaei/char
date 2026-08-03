@@ -20,6 +20,7 @@ import {
   assertLlmTask,
   fallbackModelsSchema,
   type LlmTask,
+  type TaskFailureCode,
   type TaskOutcome,
   type PromptAuditAction,
 } from "@/lib/prompts/tasks";
@@ -60,11 +61,25 @@ export function incompatiblePlaceholders(task: LlmTask, template: string): strin
 
 // ── model validation (against the managed catalog) ──────────────────────────
 
+/** One selectable model in the prompt editor. Exported (rather than re-typed in
+ *  the client component) so the two halves of this dropdown can't drift —
+ *  fragility rule 11; `import type` is erased, so the client stays clean. */
+export interface ModelChoice {
+  id: string;
+  name: string;
+  /** A thinker: correct, and SLOW. The editor warns before an interactive task
+   *  is pinned to one, because that pairing is invisible until it times out in
+   *  production. */
+  reasoning: boolean;
+}
+
 /** Enabled managed-catalog model ids, for dropdowns and save-time validation. */
-export async function catalogModelChoices(): Promise<{ id: string; name: string }[]> {
+export async function catalogModelChoices(): Promise<ModelChoice[]> {
   const cfg = await loadCharConfig();
   if (!cfg) return [];
-  return cfg.catalog.filter((m) => m.enabled).map((m) => ({ id: m.id, name: m.name }));
+  return cfg.catalog
+    .filter((m) => m.enabled)
+    .map((m) => ({ id: m.id, name: m.name, reasoning: m.reasoning === true }));
 }
 
 async function assertModelsValid(model: string, fallbacks: string[]): Promise<void> {
@@ -247,6 +262,10 @@ export interface PromptRun {
   finalText: string | null;
   costMicro: number | null;
   durationMs: number | null;
+  /** Why it produced nothing (NULL when it produced output) — the difference
+   *  between "the user walked away" and "this model never answers". */
+  failureCode: TaskFailureCode | null;
+  failureDetail: string | null;
   createdAt: string;
 }
 
@@ -271,6 +290,8 @@ export async function getPromptRuns(task: LlmTask, limit = 25): Promise<PromptRu
       finalText: llmTaskRun.finalText,
       costMicro: llmTaskRun.costMicro,
       durationMs: llmTaskRun.durationMs,
+      failureCode: llmTaskRun.failureCode,
+      failureDetail: llmTaskRun.failureDetail,
       createdAt: llmTaskRun.createdAt,
     })
     .from(llmTaskRun)

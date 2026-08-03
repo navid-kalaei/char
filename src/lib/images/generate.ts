@@ -44,7 +44,7 @@ import { screenGeneratedImage } from "@/lib/images/screen";
 import { putBlob } from "@/lib/images/blobs";
 import { insertGeneratedImage, deleteBlobIfUnreferenced } from "@/lib/images/store";
 import { imagePath } from "@/lib/images/urls";
-import { logUpstreamError } from "@/lib/inference/upstream-error";
+import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { nowMs } from "@/lib/now";
 
@@ -152,6 +152,11 @@ export async function generateImage(
 
   const started = Date.now();
   let hash: string | null = null;
+  // WHICH step failed. One catch covers provider / storage / screen / DB, and a
+  // single generic message over four unrelated failures is unactionable for the
+  // user AND for whoever reads the alert — the stage is what separates "the
+  // image model is down" from "R2 is down" from "the screen model times out".
+  let stage: "generate" | "store" | "screen" | "record" = "generate";
   try {
     // 5. Generate. Quality prefix + default negatives are CATALOG fields applied
     // here, server-side — never part of (or visible in) the user's prompt.
@@ -172,11 +177,13 @@ export async function generateImage(
     });
 
     // 6. Content-addressed store (idempotent: same bytes → same key).
+    stage = "store";
     hash = createHash("sha256").update(bytes).digest("hex");
     await putBlob(hash, bytes);
 
     // 7. Screen — throws on ANY failure (fail-closed; caught below as a failed
     // generation: refund, bytes purged, nothing delivered).
+    stage = "screen";
     const screen = await screenGeneratedImage({
       bytes,
       prompt: input.prompt,
@@ -185,6 +192,7 @@ export async function generateImage(
 
     // 8. Record. The row stores the user's FINAL prompt (no quality prefix) and
     // the exact upstream params, screen verdict + classifier-stamped explicit.
+    stage = "record";
     const id = randomUUID();
     await insertGeneratedImage({
       id,
@@ -251,14 +259,33 @@ export async function generateImage(
     // Provider failure / timeout / screen failure / storage failure: full
     // refund (the hold was never debited), no row for a provider failure, and
     // no orphaned bytes. Never leak upstream detail to the client.
-    logUpstreamError("images.generate", null, err);
+    const timedOut = isTimeoutError(err);
+    const durationMs = Date.now() - started;
+    logUpstreamError("images.generate", timedOut ? "timeout" : null, err, {
+      stage,
+      model: model.id,
+      code: timedOut ? "timeout" : "failed",
+      duration_ms: durationMs,
+    });
+    // The durable, queryable half (images have no run log of their own): the
+    // same analytics sink that records every success, so a failure spike is
+    // visible next to the volume it happened in — not only in the error backend.
+    void recordEvent({
+      userId,
+      name: "image_generation_failed",
+      props: { model_id: model.id, stage, code: timedOut ? "timeout" : "failed", latency_ms: durationMs },
+    });
     if (hash) await deleteBlobIfUnreferenced(hash).catch(() => {});
     await releaseReserve(userId, reserveId).catch(() => {});
     return {
       ok: false,
       code: "generation_failed",
       // See the refusal branch: the "not charged" line is the UI's, in green.
-      message: "Something went wrong on our side.",
+      // A timeout is the one failure the user can act on (retry costs them
+      // nothing, and a busy model often answers on the second try).
+      message: timedOut
+        ? "The image model took too long to answer. Try again in a moment."
+        : "Something went wrong on our side.",
     };
   }
 }

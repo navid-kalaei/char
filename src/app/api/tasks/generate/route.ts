@@ -34,6 +34,10 @@ const STATUS: Record<TaskErrorCode, number> = {
   duplicate: 409,
   prompt_unavailable: 503,
   generation_failed: 502,
+  // 504, not 502: the model never answered inside our budget. An access log
+  // reading "502 in 60s" points the on-call at us; "504 in 60s" points at the
+  // model pinned to this task.
+  generation_timeout: 504,
 };
 
 export const POST = withUser(async (req, _ctx, userId) => {

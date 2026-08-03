@@ -38,5 +38,6 @@
   "0036_community_notifications.sql": "cc943ab35b1451d5713d28ba90199d57172c2fd85e2a340682cc70e506d5b666",
   "0037_community_gallery_index.sql": "8eaa0a305d86e0b4515bc8e42768dbffc637605da7346c22f327c54abfd4f801",
   "0038_community_moderation_actions.sql": "c68b1b625585c189a54ae72103acadd93d9a9e1f26042998f6eaa8302ae40383",
-  "0039_community_reaction_glyphs.sql": "8717b0f3af4d02722bfbebeb243f206e5bbcf76e5de196016657038566a75180"
+  "0039_community_reaction_glyphs.sql": "8717b0f3af4d02722bfbebeb243f206e5bbcf76e5de196016657038566a75180",
+  "0040_task_run_failure_reason.sql": "fb70e1312e39e77e2465af318eb908c69a61ec53e0f7f5dbafda2fa3e663ea92"
 }
