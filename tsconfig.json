@@ -68,7 +68,9 @@
     ".next-designtokens/types/**/*.ts",
     ".next-designtokens/dev/types/**/*.ts",
     ".next-studio-verify/types/**/*.ts",
-    ".next-studio-verify/dev/types/**/*.ts"
+    ".next-studio-verify/dev/types/**/*.ts",
+    ".next-charimg/types/**/*.ts",
+    ".next-charimg/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
