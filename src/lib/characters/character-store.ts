@@ -14,7 +14,7 @@ import { createHash, randomUUID } from "crypto";
 import path from "path";
 import { z } from "zod";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
-import { and, asc, desc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.

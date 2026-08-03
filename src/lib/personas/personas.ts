@@ -11,7 +11,7 @@ import {
 } from "@/lib/personas/persona-types";
 import { userDataPath } from "@/lib/user-paths";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
-import { and, asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import. `persona` is aliased to `personaTable`
