@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 // The closed outcome set is single-sourced in the task registry (fragility rule 5):
 // the TS union, the drizzle column `enum`, and the DB CHECK below all derive from
 // ONE list, so adding an outcome is a one-line change with no parallel edits to drift.
-import { TASK_OUTCOMES, PROMPT_AUDIT_ACTIONS } from "@/lib/prompts/tasks";
+import { TASK_OUTCOMES, TASK_FAILURE_CODES, PROMPT_AUDIT_ACTIONS } from "@/lib/prompts/tasks";
 
 // Managed prompt store (docs/roadmap/engineering/prompt-store.md §1) — the app-side
 // spine for runtime-editable LLM "task" prompts. Postgres is the AUTHORITATIVE
@@ -91,6 +91,17 @@ export const llmTaskRun = pgTable(
     output: text(),
     costMicro: bigint("cost_micro", { mode: "number" }),
     durationMs: integer("duration_ms"),
+    // WHY a run produced nothing (NULL on a run that produced output). Without
+    // this, a failed run and an abandoned one are the same row — output NULL,
+    // outcome NULL — so a model that times out on every call hides inside the
+    // "unresolved" bucket of /admin/analytics instead of showing as a failure.
+    // `enum` is TS-only narrowing (no DB CHECK — same reasoning as `task`: the
+    // app is the only writer and a CHECK means a migration per new code).
+    failureCode: text("failure_code", { enum: TASK_FAILURE_CODES }),
+    // One short, SECRET-REDACTED line per attempted model ("char-prime: timeout
+    // after 60.0s") — the fallback chain's story, which a single code can't tell.
+    // Never user content: only model ids, codes, and durations.
+    failureDetail: text("failure_detail"),
     outcome: text({ enum: TASK_OUTCOMES }),
     // When outcome = 'edited': the text the user actually kept (diff vs output).
     finalText: text("final_text"),

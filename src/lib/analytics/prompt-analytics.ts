@@ -36,8 +36,15 @@ export interface PromptVersionStats {
   runs: number;
   /** One count per TaskOutcome (Record-typed so a new outcome is a COMPILE error
    *  here, mirroring the schema's single-source promise), plus `unresolved` — the
-   *  outcome-still-NULL bucket (in-flight or abandoned before a PATCH; V1: reject). */
-  outcomes: Record<TaskOutcome, number> & { unresolved: number };
+   *  outcome-still-NULL bucket (in-flight or abandoned before a PATCH; V1: reject)
+   *  — plus `failed`, runs that never produced anything to resolve. `failed` is
+   *  carved OUT of `unresolved`: counting a timed-out run as "abandoned" reads as
+   *  a quality signal about the prompt when it is an availability signal about
+   *  the model. */
+  outcomes: Record<TaskOutcome, number> & { unresolved: number; failed: number };
+  /** Why the failed runs failed, biggest bucket first — the actionable half.
+   *  Empty when nothing failed in range. */
+  failures: { code: string; runs: number }[];
   /** accepted / (resolved outcomes), or null when no outcome is known yet. Matches
    *  the /admin/prompts acceptance metric (one definition, no drift). */
   acceptanceRate: number | null;
@@ -63,6 +70,7 @@ export async function promptVersionStats(r: Range): Promise<PromptVersionStats[]
     edited: number;
     rejected: number;
     unresolved: number;
+    failed: number;
     mean_cost: number | null;
   }>(sql`
     SELECT r.prompt_id, p.task, p.version, p.model AS primary_model, p.active,
@@ -71,7 +79,10 @@ export async function promptVersionStats(r: Range): Promise<PromptVersionStats[]
            count(*) FILTER (WHERE r.outcome = 'regenerated')::int AS regenerated,
            count(*) FILTER (WHERE r.outcome = 'edited')::int AS edited,
            count(*) FILTER (WHERE r.outcome = 'rejected')::int AS rejected,
-           count(*) FILTER (WHERE r.outcome IS NULL)::int AS unresolved,
+           -- A failed run has no outcome and never could have one, so it is
+           -- excluded here and counted in the failed bucket instead.
+           count(*) FILTER (WHERE r.outcome IS NULL AND r.failure_code IS NULL)::int AS unresolved,
+           count(*) FILTER (WHERE r.failure_code IS NOT NULL)::int AS failed,
            avg(r.cost_micro)::float8 AS mean_cost
       FROM llm_task_run r
       JOIN llm_prompt p ON p.id = r.prompt_id
@@ -94,8 +105,33 @@ export async function promptVersionStats(r: Range): Promise<PromptVersionStats[]
            avg(r.duration_ms)::float8 AS mean_ms,
            percentile_cont(0.95) WITHIN GROUP (ORDER BY r.duration_ms)::float8 AS p95_ms
       FROM llm_task_run r
-     WHERE ${rangeR} AND r.duration_ms IS NOT NULL
+      -- SUCCESSFUL runs only. A timed-out run's duration is the BUDGET, not the
+      -- model's speed, so including failures pins p95 to the ceiling and hides
+      -- how fast the model is when it answers. Failure rate is its own column.
+     WHERE ${rangeR} AND r.duration_ms IS NOT NULL AND r.failure_code IS NULL
      GROUP BY r.prompt_id, r.model
+  `);
+
+  // Why the failures failed, per version. Its own query for the same reason as
+  // latency: one row per (version, code) doesn't fit the one-row-per-version
+  // aggregate, and a jsonb rollup would need parsing back out on this side.
+  //
+  // Rule 14 — EXPLAINed at 200k rows: Seq Scan + HashAggregate, ~62 ms, on
+  // synthetic data with a 50% failure rate. Deliberately no partial index: the
+  // sibling aggregates above scan the same retention-pruned table on the same
+  // range filter, real failures are a small fraction of rows, and this is an
+  // admin-only page. Add `(prompt_id) WHERE failure_code IS NOT NULL` if this
+  // table ever outgrows its 30-day prune.
+  const failureRows = await db.execute<{
+    prompt_id: string;
+    failure_code: string;
+    n: number;
+  }>(sql`
+    SELECT r.prompt_id, r.failure_code, count(*)::int AS n
+      FROM llm_task_run r
+     WHERE ${rangeR} AND r.failure_code IS NOT NULL
+     GROUP BY r.prompt_id, r.failure_code
+     ORDER BY n DESC
   `);
 
   const latByPrompt = new Map<string, LatencyByModel[]>();
@@ -105,13 +141,21 @@ export async function promptVersionStats(r: Range): Promise<PromptVersionStats[]
     latByPrompt.set(l.prompt_id, list);
   }
 
+  const failByPrompt = new Map<string, { code: string; runs: number }[]>();
+  for (const f of failureRows.rows) {
+    const list = failByPrompt.get(f.prompt_id) ?? [];
+    list.push({ code: f.failure_code, runs: num(f.n) });
+    failByPrompt.set(f.prompt_id, list);
+  }
+
   return versionRows.rows.map((v) => {
-    const outcomes: Record<TaskOutcome, number> & { unresolved: number } = {
+    const outcomes: Record<TaskOutcome, number> & { unresolved: number; failed: number } = {
       accepted: num(v.accepted),
       regenerated: num(v.regenerated),
       edited: num(v.edited),
       rejected: num(v.rejected),
       unresolved: num(v.unresolved),
+      failed: num(v.failed),
     };
     // Denominator = every KNOWN outcome, summed over TASK_OUTCOMES (not a re-typed
     // literal list) so it can't silently omit a future outcome.
@@ -127,6 +171,7 @@ export async function promptVersionStats(r: Range): Promise<PromptVersionStats[]
       acceptanceRate: resolved > 0 ? num(v.accepted) / resolved : null,
       meanCostMicro: v.mean_cost,
       latency: (latByPrompt.get(v.prompt_id) ?? []).sort((a, b) => b.runs - a.runs),
+      failures: failByPrompt.get(v.prompt_id) ?? [],
     };
   });
 }

@@ -460,13 +460,21 @@ function VersionCard({ v }: { v: PromptVersionStats }) {
           {fmtNum(v.runs)} run{v.runs === 1 ? "" : "s"} ·{" "}
           {v.acceptanceRate == null ? "no outcomes" : `${fmtPct(v.acceptanceRate)} accepted`} ·{" "}
           {fmtMicroUsd(v.meanCostMicro)}/call
+          {/* Failure rate rides in the header, not buried in the breakdown: a
+              version that fails half its calls is the first thing to know about
+              it, and it used to be invisible (counted as "unresolved"). */}
+          {o.failed > 0 ? (
+            <span className="ml-1 font-medium text-destructive">
+              · {fmtPct(o.failed / Math.max(1, v.runs))} failed
+            </span>
+          ) : null}
         </div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <div className="mb-2 text-xs font-medium text-muted-foreground">Outcome distribution</div>
           <Breakdown
-            total={o.accepted + o.regenerated + o.edited + o.rejected + o.unresolved}
+            total={o.accepted + o.regenerated + o.edited + o.rejected + o.unresolved + o.failed}
             emptyLabel="No runs in range"
             items={[
               { label: "accepted", value: o.accepted },
@@ -474,11 +482,28 @@ function VersionCard({ v }: { v: PromptVersionStats }) {
               { label: "regenerated", value: o.regenerated },
               { label: "rejected", value: o.rejected },
               { label: "unresolved", value: o.unresolved },
+              { label: "failed", value: o.failed },
             ]}
           />
+          {/* WHY they failed — the part an admin can act on (repin the model,
+              raise a budget, chase a provider). Without it "failed: 12" is just
+              a nicer-looking dead end than "unresolved: 12" was. */}
+          {v.failures.length > 0 ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Failures:{" "}
+              {v.failures.map((f, i) => (
+                <span key={f.code}>
+                  {i > 0 ? ", " : ""}
+                  <span className="font-medium text-destructive">{f.code}</span> ×{fmtNum(f.runs)}
+                </span>
+              ))}
+            </p>
+          ) : null}
         </div>
         <div>
-          <div className="mb-2 text-xs font-medium text-muted-foreground">Latency by model</div>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">
+            Latency by model <span className="font-normal">(successful runs)</span>
+          </div>
           {v.latency.length === 0 ? (
             <p className="text-sm text-muted-foreground">No timed runs in range</p>
           ) : (

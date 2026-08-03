@@ -95,18 +95,21 @@ async function main() {
     input?: string;
     output?: string | null;
     finalText?: string | null;
+    failureCode?: string | null;
+    failureDetail?: string | null;
   }): Promise<string> {
     const id = uuid();
     const createdAt = new Date(Date.now() - (opts.ageDays ?? 0) * DAY_MS).toISOString();
     await pgPool.query(
       `INSERT INTO llm_task_run
          (id, user_id, task, prompt_id, model, group_id, attempt, input, output,
-          cost_micro, duration_ms, outcome, final_text, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,1,$7,$8,$9,$10,$11,$12,$13)`,
+          cost_micro, duration_ms, outcome, final_text, created_at, failure_code, failure_detail)
+       VALUES ($1,$2,$3,$4,$5,$6,1,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [
         id, opts.userId, TASK, opts.promptId, opts.model, uuid(),
         opts.input ?? "raw input", opts.output ?? "raw output",
         opts.costMicro, opts.durationMs, opts.outcome, opts.finalText ?? null, createdAt,
+        opts.failureCode ?? null, opts.failureDetail ?? null,
       ],
     );
     return id;
@@ -385,11 +388,51 @@ async function main() {
   // v2: 1 accepted only.
   await seedRun({ userId: UB, promptId: v2Id, model: "char-prime", outcome: "accepted", costMicro: 300, durationMs: 500 });
 
+  // Two FAILED v1 runs (no output, no outcome — and never able to get one).
+  // Before failure_code existed these were indistinguishable from the abandoned
+  // run above, so a dead model read as an unpopular prompt.
+  await seedRun({
+    userId: UA, promptId: v1Id, model: "char-prime", outcome: null, costMicro: null,
+    durationMs: 60_000, output: null, failureCode: "timeout",
+    failureDetail: "char-prime: timeout after 60.0s",
+  });
+  await seedRun({
+    userId: UA, promptId: v1Id, model: "char-prime", outcome: null, costMicro: null,
+    durationMs: 900, output: null, failureCode: "provider_down",
+    failureDetail: "char-prime: provider_down after 0.9s",
+  });
+
   const stats = await analytics.promptVersionStats(ALL_RANGE);
   const sv1 = stats.find((v) => v.promptId === v1Id);
   const sv2 = stats.find((v) => v.promptId === v2Id);
-  check("two prompt-version groups", stats.length === 2, `len=${stats.length}`);
-  check("v1 runs = 6", sv1?.runs === 6, String(sv1?.runs));
+  // Scoped to the two versions THIS test seeded, not a global count: the dev DB
+  // is lived-in, and one real run of any other task made a global `length === 2`
+  // fail for a reason that has nothing to do with the aggregation being tested.
+  check(
+    "two prompt-version groups for this task",
+    stats.filter((v) => v.task === TASK).length === 2,
+    `len=${stats.filter((v) => v.task === TASK).length} of ${stats.length}`,
+  );
+  check("v1 runs = 8", sv1?.runs === 8, String(sv1?.runs));
+  check("v1 outcomes.failed = 2", sv1?.outcomes.failed === 2, JSON.stringify(sv1?.outcomes));
+  check(
+    "a failed run is NOT counted as unresolved/abandoned",
+    sv1?.outcomes.unresolved === 1,
+    JSON.stringify(sv1?.outcomes),
+  );
+  check(
+    "failure reasons are broken out, biggest bucket first",
+    sv1?.failures.length === 2 &&
+      sv1.failures.every((f) => f.runs === 1) &&
+      sv1.failures.some((f) => f.code === "timeout") &&
+      sv1.failures.some((f) => f.code === "provider_down"),
+    JSON.stringify(sv1?.failures),
+  );
+  check(
+    "acceptance rate ignores failed runs (they had no chance to be accepted)",
+    sv1?.acceptanceRate === 0.6,
+    String(sv1?.acceptanceRate),
+  );
   check("v1 outcomes.accepted = 3", sv1?.outcomes.accepted === 3, JSON.stringify(sv1?.outcomes));
   check("v1 outcomes.edited = 1", sv1?.outcomes.edited === 1);
   check("v1 outcomes.rejected = 1", sv1?.outcomes.rejected === 1);

@@ -22,14 +22,18 @@ import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { lineDiff } from "@/lib/prompts/line-diff";
-import type { PromptDetailView as DetailView, PromptVersion, PromptRun } from "@/lib/prompts/admin-prompts";
+import { TASK_CHAIN_BUDGET_MS } from "@/lib/prompts/task-timing";
+import type {
+  PromptDetailView as DetailView,
+  PromptVersion,
+  PromptRun,
+  ModelChoice,
+} from "@/lib/prompts/admin-prompts";
 
 // Client mirror of the server MAX_FALLBACK_CHAIN cap (that constant lives in a
 // server-only module). The server rejects an over-long chain regardless — this is
 // just UX; keep the two equal.
 const MAX_FALLBACKS = 3;
-
-type ModelChoice = { id: string; name: string };
 
 function formatCost(micro: number | null): string {
   if (micro == null) return "—";
@@ -192,9 +196,20 @@ function PromptEditor({
   // entry, so editing a version pinned to a since-hidden model doesn't lose it.
   const modelOptions = useMemo(() => {
     const opts = [...models];
-    if (model && !opts.some((m) => m.id === model)) opts.unshift({ id: model, name: `${model} (not in catalog)` });
+    // A model that's gone from the catalog has no attributes to read — assume
+    // not-reasoning rather than warn about a model we can no longer describe.
+    if (model && !opts.some((m) => m.id === model))
+      opts.unshift({ id: model, name: `${model} (not in catalog)`, reasoning: false });
     return opts;
   }, [models, model]);
+
+  // Reasoning models THINK before answering, so the same short artifact can take
+  // minutes. The pin is what decides whether a wand feels instant or dies at its
+  // budget, and nothing on this page used to say which kind you were picking.
+  const reasoningPicks = useMemo(
+    () => [model, ...fallbacks].filter((id) => models.find((m) => m.id === id)?.reasoning),
+    [models, model, fallbacks],
+  );
 
   const setFallbackAt = (i: number, value: string) =>
     setFallbacks((f) => f.map((v, j) => (j === i ? value : v)));
@@ -262,6 +277,19 @@ function PromptEditor({
           )}
         </div>
       </div>
+
+      {reasoningPicks.length > 0 && (
+        <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+          <span className="font-medium">Slow model warning:</span>{" "}
+          {reasoningPicks.join(", ")} {reasoningPicks.length === 1 ? "is a" : "are"} reasoning{" "}
+          {reasoningPicks.length === 1 ? "model" : "models"} — it thinks before answering, so even a
+          short answer can take a minute or more. Its budget is stretched to match (never past{" "}
+          {Math.round(TASK_CHAIN_BUDGET_MS / 1000)}s for the whole chain), but a user-facing wand pinned
+          to one will feel slow, and a run that outlives the budget is recorded as a{" "}
+          <code>timeout</code> failure below. Check this version&rsquo;s p95 in Analytics → Prompts
+          before activating.
+        </p>
+      )}
 
       <div className="space-y-1">
         <Label className="text-xs text-muted-foreground">Change note</Label>
@@ -471,13 +499,23 @@ function RecentRuns({ task }: { task: string }) {
                 {r.outcome && <span>· {r.outcome}</span>}
                 <span>· {formatCost(r.costMicro)}</span>
                 {r.durationMs != null && <span>· {r.durationMs}ms</span>}
+                {r.failureCode && (
+                  <span className="font-medium text-destructive">· {r.failureCode}</span>
+                )}
                 <span className="ml-auto">{formatRelativeTime(new Date(r.createdAt).getTime())}</span>
               </div>
               <details>
                 <summary className="cursor-pointer select-none text-muted-foreground">input / output</summary>
                 <div className="mt-1 space-y-1">
                   <pre className="whitespace-pre-wrap rounded bg-muted/40 p-2">{r.input}</pre>
-                  <pre className="whitespace-pre-wrap rounded bg-muted/40 p-2">{r.output ?? "(no output — failed)"}</pre>
+                  <pre className="whitespace-pre-wrap rounded bg-muted/40 p-2">
+                    {r.output ??
+                      /* The chain's story per attempt — which model, which
+                         failure, how long — instead of the old bare "failed". */
+                      (r.failureDetail
+                        ? `(no output — ${r.failureDetail})`
+                        : "(no output — abandoned or still in flight)")}
+                  </pre>
                   {r.outcome === "edited" && r.finalText != null && (
                     <pre className="whitespace-pre-wrap rounded bg-success/10 p-2">kept: {r.finalText}</pre>
                   )}
