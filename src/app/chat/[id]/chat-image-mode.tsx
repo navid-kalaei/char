@@ -20,7 +20,7 @@
 // loop, rate brake, notices, wallet) and the studio's own settings pills.
 
 import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
-import { Sparkles } from "lucide-react";
+import { Download, Sparkles } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
 import { Button } from "@/components/ui/button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
@@ -159,8 +159,6 @@ interface Batch {
   afterIndex: number;
   prompt: string;
   images: GenerateImageResponse[];
-  /** The violet-ringed pick; null until the first image lands. */
-  pickId: string | null;
 }
 
 export interface ChatImageModeOptions {
@@ -173,8 +171,6 @@ export interface ChatImageModeOptions {
   /** The chat draft is non-empty — ladder rung 2, the ✨ label collapses. */
   typing: boolean;
   messages: Message[];
-  /** Session-only "use as chat portrait" (the gallery panel's own swap). */
-  onUsePortrait: (src: string) => void;
   /** A delivered image joins the character's gallery — refresh its count/strip. */
   onGenerated: () => void;
 }
@@ -206,7 +202,6 @@ export function useChatImageMode({
   userName,
   typing,
   messages,
-  onUsePortrait,
   onGenerated,
 }: ChatImageModeOptions): ChatImageMode {
   const [active, setActive] = useState(false);
@@ -251,11 +246,7 @@ export function useChatImageMode({
   const onDelivered = useCallback(
     (image: GenerateImageResponse, tag: string) => {
       setBatches((prev) =>
-        prev.map((b) =>
-          b.key === tag
-            ? { ...b, images: [...b.images, image], pickId: b.pickId ?? image.id }
-            : b,
-        ),
+        prev.map((b) => (b.key === tag ? { ...b, images: [...b.images, image] } : b)),
       );
       onGenerated();
     },
@@ -296,7 +287,6 @@ export function useChatImageMode({
           afterIndex: messages.length - 1,
           prompt: text,
           images: [],
-          pickId: null,
         },
       ]);
       fire(text, key);
@@ -420,16 +410,13 @@ export function useChatImageMode({
       batch={b}
       pending={gen.pending[b.key] ?? 0}
       characterName={characterName}
-      onPick={(id) =>
-        setBatches((prev) => prev.map((x) => (x.key === b.key ? { ...x, pickId: id } : x)))
-      }
+      canGenerate={model !== null}
       onAnother={() => fire(b.prompt, b.key)}
       onRegenerate={() => {
         setPrompt(b.prompt);
         setSuggestion(null); // it's the user's prompt now — blue field, no tag
         setActive(true);
       }}
-      onUsePortrait={onUsePortrait}
     />
   );
 
@@ -715,10 +702,7 @@ function ImageModeBar({
           <ImageCountStepper count={count} onBump={onBumpCount} />
         </InsufficientBalance>
       ) : (
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="mr-auto font-mono text-[10px] text-muted-foreground">
-            esc returns to chat — draft kept
-          </span>
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
           {prompt.trim().length > 0 ? <span className="flex-none">{wandTrigger}</span> : null}
           <ImageCountStepper count={count} onBump={onBumpCount} />
           {model ? <ImageModelChip model={model} onClick={onOpenModel} /> : null}
@@ -733,22 +717,22 @@ function ImageResultCard({
   batch,
   pending,
   characterName,
-  onPick,
+  canGenerate,
   onAnother,
   onRegenerate,
-  onUsePortrait,
 }: {
   batch: Batch;
   pending: number;
   characterName: string;
-  onPick: (id: string) => void;
+  /** The model roster is loaded — otherwise "Another" has nothing to fire. */
+  canGenerate: boolean;
   onAnother: () => void;
   onRegenerate: () => void;
-  onUsePortrait: (src: string) => void;
 }) {
-  const pick = batch.images.find((i) => i.id === batch.pickId) ?? batch.images[0] ?? null;
-  // Tapping a tile picks it AND opens the full-size viewer — the same lightbox
-  // the gallery panel uses, so a thumbnail behaves the same everywhere.
+  // A tile has ONE job: open the viewer. There is no "selected image" here —
+  // Regenerate and Another both act on the batch's PROMPT, and Download is
+  // per-image, so it lives in the viewer where the image actually is. A
+  // selection ring would promise a choice that changes nothing.
   const [viewIdx, setViewIdx] = useState<number | null>(null);
   const viewing = viewIdx !== null ? batch.images[viewIdx] : undefined;
   const cycle = (delta: number) =>
@@ -766,62 +750,42 @@ function ImageResultCard({
       className="mx-auto flex w-full max-w-[330px] flex-col gap-2"
     >
       <div className="grid grid-cols-2 gap-2">
-        {batch.images.map((img, i) => {
-          const picked = img.id === batch.pickId;
-          return (
-            <button
-              key={img.id}
-              type="button"
-              onClick={() => {
-                onPick(img.id);
-                setViewIdx(i);
-              }}
-              aria-label="View this image"
-              aria-pressed={picked}
-              className={cn(
-                "aspect-[3/4] overflow-hidden rounded-11 border bg-muted/30",
-                picked && "border-2 border-remix ring-3 ring-remix/20",
-              )}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
-                  is an authorizing route, not an optimizable static asset. */}
-              <img src={img.url} alt="" className="h-full w-full object-cover" />
-            </button>
-          );
-        })}
+        {batch.images.map((img, i) => (
+          <button
+            key={img.id}
+            type="button"
+            onClick={() => setViewIdx(i)}
+            aria-label={`View image ${i + 1} of ${batch.images.length}`}
+            className="aspect-[3/4] overflow-hidden rounded-11 border bg-muted/30 transition-opacity hover:opacity-90"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
+                is an authorizing route, not an optimizable static asset. */}
+            <img src={img.url} alt="" className="h-full w-full object-cover" />
+          </button>
+        ))}
         {Array.from({ length: pending }, (_, i) => (
           <PendingImageTile key={`pending-${i}`} />
         ))}
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <span className="font-mono text-[9.5px] text-remix">✨ generated</span>
-        <span className="font-mono text-[9.5px] text-muted-foreground">
-          · saved to your gallery
-        </span>
+      {/* Both act on the batch's prompt, so neither waits on an image landing —
+          they stay reachable while the tiles are still rendering. */}
+      <div className="flex flex-wrap items-center gap-3">
+        {/* Not "Regenerate" — that is what Another does. This one hands the
+            prompt back to the composer to CHANGE before spending again. */}
+        <button type="button" onClick={onRegenerate} className={action}>
+          ✎ Edit prompt
+        </button>
+        <button
+          type="button"
+          onClick={onAnother}
+          disabled={!canGenerate}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 px-3 py-1.5 text-[10.5px] font-semibold text-remix transition-colors hover:bg-remix/20 disabled:opacity-50 pointer-coarse:min-h-11"
+        >
+          <Sparkles className="size-3" aria-hidden />
+          Another
+        </button>
       </div>
-
-      {pick ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={onRegenerate} className={action}>
-            ↻ Regenerate
-          </button>
-          <button type="button" onClick={() => onUsePortrait(pick.url)} className={action}>
-            Use as portrait
-          </button>
-          <a href={pick.url} download aria-label="Download image" className={action}>
-            ⤓
-          </a>
-          <button
-            type="button"
-            onClick={onAnother}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 px-3 py-1.5 text-[10.5px] font-semibold text-remix transition-colors hover:bg-remix/20 pointer-coarse:min-h-11"
-          >
-            <Sparkles className="size-3" aria-hidden />
-            Another
-          </button>
-        </div>
-      ) : null}
 
       {viewing ? (
         <ImageLightbox
@@ -840,16 +804,14 @@ function ImageResultCard({
               : undefined
           }
           action={
-            <button
-              type="button"
-              onClick={() => {
-                onUsePortrait(viewing.url);
-                setViewIdx(null);
-              }}
-              className="min-h-11 rounded-full border border-border/80 bg-background/85 px-4 text-xs font-medium text-foreground transition-colors hover:bg-background"
+            <a
+              href={viewing.url}
+              download
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border/80 bg-background/85 px-4 text-xs font-medium text-foreground transition-colors hover:bg-background"
             >
-              Use as chat portrait
-            </button>
+              <Download className="size-3.5" aria-hidden />
+              Download
+            </a>
           }
         />
       ) : null}

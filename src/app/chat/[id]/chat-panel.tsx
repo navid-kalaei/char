@@ -343,7 +343,6 @@ export function ChatPanel({
     description: sheet.description,
     userName: personaName ?? "You",
     messages,
-    onUsePortrait: (src) => setPortraitOverride(src),
     onGenerated: () => void retryImages(),
   });
   // Authored lore (read-only) for this chat's character — drives the lore dot on
