@@ -12,7 +12,7 @@ import {
   Pencil,
   RefreshCw,
   StepForward,
-  X,
+  Trash2,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -119,7 +119,10 @@ function HoverActionBar({
 }) {
   const label = "flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
   return (
-    <div className="flex items-center gap-0.5 rounded-9 border bg-card p-0.5 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:hidden">
+    // delay-300 / group-hover:delay-0: appears instantly, lingers on exit — the
+    // bar sits flush with the row's bottom edge, so an instant fade made it
+    // vanish the moment the pointer overshot into the gap between messages.
+    <div className="flex items-center gap-0.5 rounded-9 border bg-card p-0.5 text-muted-foreground opacity-0 transition-opacity delay-300 focus-within:opacity-100 focus-within:delay-0 group-hover:opacity-100 group-hover:delay-0 pointer-coarse:hidden">
       {actions.onRegenerate ? (
         <button type="button" className={label} onClick={actions.onRegenerate} disabled={disabled}>
           <RefreshCw className="h-3 w-3" /> regenerate
@@ -161,7 +164,7 @@ function HoverActionBar({
         onClick={actions.onDeleteFrom}
         disabled={disabled}
       >
-        <X className="h-3 w-3" />
+        <Trash2 className="h-3 w-3" />
       </IconButton>
     </div>
   );
@@ -236,7 +239,7 @@ function ActionSheet({
           className={cn(row, "text-destructive")}
           onClick={run(actions.onDeleteFrom)}
         >
-          <X className="h-4 w-4" /> Delete from here
+          <Trash2 className="h-4 w-4" /> Delete from here
         </button>
       </div>
     </div>,
@@ -352,7 +355,9 @@ export function MessageRow({
         {!editing ? (
           <div className="flex items-center gap-2">
             {hiddenMarker}
-            <div className="flex items-center rounded-9 text-muted-foreground opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:hidden">
+            {/* delay: see HoverActionBar — linger on exit so the icons stay
+                aimable when the pointer overshoots the row. */}
+            <div className="flex items-center rounded-9 text-muted-foreground opacity-0 transition-opacity delay-300 focus-within:opacity-100 focus-within:delay-0 group-hover:opacity-100 group-hover:delay-0 pointer-coarse:hidden">
               <IconButton aria-label="Edit" title="Edit" onClick={onBeginEdit} disabled={disabled} className="h-6 w-6">
                 <Pencil className="h-3 w-3" />
               </IconButton>
@@ -373,7 +378,7 @@ export function MessageRow({
                 onClick={onDeleteFrom}
                 disabled={disabled}
               >
-                <X className="h-3 w-3" />
+                <Trash2 className="h-3 w-3" />
               </IconButton>
             </div>
           </div>
