@@ -235,8 +235,11 @@ export function useChatImageMode({
   // The roster comes over the wire: the chat is a client surface with no server
   // component above it holding the catalog. An empty array is a real answer, a
   // failed load is NOT (rule 13) — `rosterError` keeps them apart.
+  // Kept alive while a result card is on screen, not just while the bar is open:
+  // its "Another" fires a generation with no bar, and a null key would drop the
+  // roster — leaving `model` null and that button silently dead.
   const { data: roster, error: rosterError } = useApiQuery(
-    active ? "/api/images/generate" : null,
+    active || batches.length > 0 ? "/api/images/generate" : null,
     ImageRosterResponseSchema,
   );
   const models = useMemo(() => roster?.models ?? [], [roster]);
