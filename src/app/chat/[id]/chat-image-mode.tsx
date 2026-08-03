@@ -23,6 +23,7 @@ import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore 
 import { Sparkles } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
 import { Button } from "@/components/ui/button";
+import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { Modal } from "@/components/ui/modal";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
@@ -743,6 +744,16 @@ function ImageResultCard({
   onUsePortrait: (src: string) => void;
 }) {
   const pick = batch.images.find((i) => i.id === batch.pickId) ?? batch.images[0] ?? null;
+  // Tapping a tile picks it AND opens the full-size viewer — the same lightbox
+  // the gallery panel uses, so a thumbnail behaves the same everywhere.
+  const [viewIdx, setViewIdx] = useState<number | null>(null);
+  const viewing = viewIdx !== null ? batch.images[viewIdx] : undefined;
+  const cycle = (delta: number) =>
+    setViewIdx((i) =>
+      i === null || batch.images.length === 0
+        ? i
+        : (i + delta + batch.images.length) % batch.images.length,
+    );
   const action =
     "text-[10.5px] text-foreground/80 transition-colors hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-1";
   return (
@@ -752,14 +763,17 @@ function ImageResultCard({
       className="mx-auto flex w-full max-w-[330px] flex-col gap-2"
     >
       <div className="grid grid-cols-2 gap-2">
-        {batch.images.map((img) => {
+        {batch.images.map((img, i) => {
           const picked = img.id === batch.pickId;
           return (
             <button
               key={img.id}
               type="button"
-              onClick={() => onPick(img.id)}
-              aria-label="Choose this image"
+              onClick={() => {
+                onPick(img.id);
+                setViewIdx(i);
+              }}
+              aria-label="View this image"
               aria-pressed={picked}
               className={cn(
                 "aspect-[3/4] overflow-hidden rounded-11 border bg-muted/30",
@@ -804,6 +818,37 @@ function ImageResultCard({
             Another
           </button>
         </div>
+      ) : null}
+
+      {viewing ? (
+        <ImageLightbox
+          src={viewing.url}
+          alt={`Generated image of ${characterName}`}
+          open
+          onClose={() => setViewIdx(null)}
+          nav={
+            batch.images.length > 1 && viewIdx !== null
+              ? {
+                  index: viewIdx,
+                  count: batch.images.length,
+                  onPrev: () => cycle(-1),
+                  onNext: () => cycle(1),
+                }
+              : undefined
+          }
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                onUsePortrait(viewing.url);
+                setViewIdx(null);
+              }}
+              className="min-h-11 rounded-full border border-border/80 bg-background/85 px-4 text-xs font-medium text-foreground transition-colors hover:bg-background"
+            >
+              Use as chat portrait
+            </button>
+          }
+        />
       ) : null}
     </div>
   );
