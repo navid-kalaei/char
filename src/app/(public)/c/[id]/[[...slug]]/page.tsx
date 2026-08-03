@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { characterEditorUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { cache } from "react";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -36,7 +37,7 @@ import {
   HIGHLIGHT_SORTS,
   HIGHLIGHT_SORT_LABELS,
 } from "@/lib/community/highlights";
-import { findLineageByAnyCard } from "@/lib/characters/character-store";
+import { findLineageByAnyCard, getLineage } from "@/lib/characters/character-store";
 import { getActivePersona } from "@/lib/personas/personas";
 import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reactions";
 import {
@@ -302,10 +303,13 @@ export default async function CharacterPage(props: PageProps) {
   // Tag chips became doorways in 6c; stoplisted platform tags are dropped, so
   // this page and Discover agree on what counts as a browsable tag.
   const browsableTags = displayTags(character.tags);
+  // The viewer's own copy, as BOTH keys: internal id for data loads, humane
+  // short id for the links (UUID URLs no longer resolve).
+  const ownLineage =
+    isOwn && viewerId ? await getLineage(viewerId, row.sourceLineageId) : viewerLineage;
   const ownLineageId = isOwn ? row.sourceLineageId : (viewerLineage?.id ?? null);
-  const studioPath = ownLineageId
-    ? `/characters/${encodeURIComponent(ownLineageId)}/images`
-    : null;
+  const ownLineageRef = ownLineage?.shortId ?? ownLineageId;
+  const studioPath = ownLineageRef ? characterEditorUrl(ownLineageRef, "images") : null;
 
   // ONE batch lookup for every identity this page renders: story publishers, the
   // remix creators in the shelf, and the original's creator for the badge.
@@ -630,7 +634,7 @@ export default async function CharacterPage(props: PageProps) {
             />
             {isOwn ? (
               <Link
-                href={`/characters/${encodeURIComponent(row.sourceLineageId)}/edit`}
+                href={characterEditorUrl(ownLineageRef ?? row.sourceLineageId)}
                 className="self-start text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
               >
                 This is yours — edit character →

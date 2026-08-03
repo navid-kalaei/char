@@ -5,8 +5,17 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
+import { lorebookEditorUrl } from "@/lib/app-urls";
 
-export function LorebookListActions({ id }: { id: string }) {
+export function LorebookListActions({
+  id,
+  editRef,
+}: {
+  id: string;
+  /** URL ref for the Open link (humane short id); falls back to `id`. The
+   *  delete call keeps using the internal `id`. */
+  editRef?: string;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -25,7 +34,7 @@ export function LorebookListActions({ id }: { id: string }) {
 
   return (
     <div className="flex gap-2">
-      <Link href={`/lorebooks/${id}`}>
+      <Link href={lorebookEditorUrl(editRef ?? id)}>
         <Button variant="outline" size="sm">
           Open
         </Button>

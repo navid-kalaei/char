@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { characterEditorUrl } from "@/lib/app-urls";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import { useRouter } from "next/navigation";
@@ -60,12 +61,12 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
   async function copyToEdit() {
     setCopying(true);
     try {
-      const data = await apiSend<{ lineageId?: string }>(
+      const data = await apiSend<{ lineageId?: string; shortId?: string }>(
         "POST",
         `/api/characters/${encodeURIComponent(peek.lineageId)}/clone`
       );
       if (data.lineageId) {
-        router.push(`/characters/${encodeURIComponent(data.lineageId)}/edit?copied=1`);
+        router.push(characterEditorUrl(data.shortId ?? data.lineageId) + "?copied=1");
       }
     } finally {
       setCopying(false);

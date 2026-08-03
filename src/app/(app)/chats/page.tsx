@@ -41,6 +41,8 @@ export default async function ChatsPage() {
     return {
       chatId: chat.id,
       characterId: lineageId,
+      characterRef: char?.shortId ?? lineageId,
+      chatRef: chat.shortId ?? chat.id,
       characterName,
       characterAvatar: char?.avatarPath ?? "",
       title: chat.title || (isEmpty ? "Draft" : "New chat"),

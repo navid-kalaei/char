@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { characterEditorUrl } from "@/lib/app-urls";
 import { requireUserId, getSession } from "@/lib/auth/current-user";
 import {
   isCharacterCardPublic,
@@ -45,6 +46,9 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   const current = await getCharacter(userId, characterId);
   if (!current) notFound();
   const lineageId = current.id;
+  // The humane URL ref every link/push in this tree emits (§7.1 inward —
+  // UUID URLs no longer resolve, so this must be the short id).
+  const characterRef = current.shortId ?? lineageId;
 
   // No NSFW age gate here anymore: Char is 18+-only, every account that gets
   // past requireUserId (which locks out stored minors) is an adult by invariant.
@@ -223,7 +227,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
       name: b.name,
       enabledEntryCount: b.entries.filter((e) => e.enabled).length,
     })),
-    editHref: `/characters/${encodeURIComponent(lineageId)}/edit`,
+    editHref: characterEditorUrl(characterRef),
   };
 
   return (
@@ -235,6 +239,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
       />
       <ChatPanel
         characterId={character.id}
+        characterRef={characterRef}
         cardId={character.cardId}
         newerSnapshotAvailable={newerSnapshotAvailable}
         upstreamUpdate={upstreamUpdate}
@@ -262,6 +267,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         summary={chat.summary}
         siblingChats={siblingChats.map((c) => ({
           id: c.id,
+          shortId: c.shortId ?? c.id,
           // Raw title: the rename dialog prefers an empty input with its
           // placeholder over a pre-filled "New chat" to overwrite.
           title: c.title,

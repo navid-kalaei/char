@@ -3,9 +3,11 @@ import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
 import { getCharacter } from "@/lib/characters/characters";
+import { getLineage } from "@/lib/characters/character-store";
 import { clonePublicCharacter } from "@/lib/characters/public-library";
 import { bumpChatStarted } from "@/lib/characters/published-catalog";
 import { startUrl, type StartDestination } from "@/lib/community/urls";
+import { characterEditorUrl, chatUrl } from "@/lib/app-urls";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +63,7 @@ export default async function StartPage(props: {
     const owned = await getCharacter(userId, id);
     if (owned) {
       if (to === "chat") await bumpChatStarted(id);
-      redirect(landing(id, to));
+      redirect(landing(owned.shortId ?? id, to));
     }
   }
 
@@ -74,13 +76,15 @@ export default async function StartPage(props: {
   // for the chat destination — opening the studio is not starting a chat, and
   // counting it there would quietly inflate the one stat creators read.
   if (to === "chat") await bumpChatStarted(id);
-  redirect(landing(clonedId, to));
+  // Land on the canonical humane URL — the only form the chat page resolves.
+  const cloned = await getLineage(userId, clonedId);
+  redirect(landing(cloned?.shortId ?? clonedId, to));
 }
 
-/** The two landing paths, both built from the viewer's OWN lineage id. */
-function landing(lineageId: string, to: StartDestination): string {
-  const id = encodeURIComponent(lineageId);
-  return to === "images" ? `/characters/${id}/images` : `/chat/${id}`;
+/** The two landing paths, both built from the viewer's OWN lineage ref (the
+ *  humane short id — the only form the target pages resolve). */
+function landing(lineageRef: string, to: StartDestination): string {
+  return to === "images" ? characterEditorUrl(lineageRef, "images") : chatUrl(lineageRef);
 }
 
 /** `?to=` — anything that isn't the one extra literal means "chat". */

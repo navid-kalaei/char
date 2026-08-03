@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { chatUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
@@ -11,6 +12,8 @@ import { cn } from "@/lib/utils";
 
 export interface SiblingChatRef {
   id: string;
+  /** Humane URL ref (short id) — what the links emit. */
+  shortId: string;
   title: string;
   /** Last activity timestamp (last message's `at`, falling back to updatedAt). */
   updatedAt: number;
@@ -26,10 +29,13 @@ export interface SiblingChatRef {
  */
 export function HistoryDropdown({
   characterId,
+  characterRef,
   chats,
   variant,
 }: {
   characterId: string;
+  /** Humane URL ref (short id) — what links/pushes emit; APIs keep `characterId`. */
+  characterRef: string;
   chats: SiblingChatRef[];
   /** "chip" = desktop header title chip; "scrim" = mobile art-header title line. */
   variant: "chip" | "scrim";
@@ -51,17 +57,15 @@ export function HistoryDropdown({
   async function newChat() {
     setBusy(true);
     try {
-      const data = await apiSend<{ chat?: { id?: string } }>(
+      const data = await apiSend<{ chat?: { id?: string; shortId?: string } }>(
         "POST",
         `/api/chats/${encodeURIComponent(characterId)}`,
         { action: "new" }
       );
-      const newId = data.chat?.id;
+      const newRef = data.chat?.shortId ?? data.chat?.id;
       setOpen(false);
-      if (newId) {
-        router.push(
-          `/chat/${encodeURIComponent(characterId)}/${encodeURIComponent(newId)}`
-        );
+      if (newRef) {
+        router.push(chatUrl(characterRef, newRef));
       } else {
         router.refresh();
       }
@@ -111,7 +115,7 @@ export function HistoryDropdown({
               {visible.map((c) => (
                 <li key={c.id}>
                   <Link
-                    href={`/chat/${encodeURIComponent(characterId)}/${encodeURIComponent(c.id)}`}
+                    href={chatUrl(characterRef, c.shortId)}
                     onClick={() => setOpen(false)}
                     className={cn(
                       "flex min-h-11 items-center gap-3 rounded-lg px-2.5 py-2 lg:min-h-0",

@@ -23,6 +23,7 @@ import { CharacterHistory } from "./character-history";
 
 export function EditCharacterForm({
   lineageId,
+  lineageRef,
   initial,
   initialAvatarUrl,
   baseCardId,
@@ -31,6 +32,8 @@ export function EditCharacterForm({
   belowHistory,
 }: {
   lineageId: string;
+  /** Humane URL ref (short id), forwarded to history's chat push. */
+  lineageRef: string;
   initial: CharacterCardInput;
   /** Existing avatar to show as the portrait preview; reused unless replaced. */
   initialAvatarUrl: string | null;
@@ -277,7 +280,7 @@ export function EditCharacterForm({
         </div>
       </div>
 
-      <CharacterHistory lineageId={lineageId} reloadSignal={savedAt} openSignal={openHistory} />
+      <CharacterHistory lineageId={lineageId} lineageRef={lineageRef} reloadSignal={savedAt} openSignal={openHistory} />
 
       {belowHistory}
 

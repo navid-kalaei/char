@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { characterEditorUrl, chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,7 @@ function patchSession(chatId: string, body: unknown): Promise<unknown> {
  * item nor the handler nor its confirm exists anywhere in the tree. */
 export function ChatMenu({
   characterId,
+  characterRef,
   chatId,
   currentTitle,
   currentModel,
@@ -34,6 +36,8 @@ export function ChatMenu({
   scrim = false,
 }: {
   characterId: string;
+  /** Humane URL ref (short id) — what pushes emit; APIs keep `characterId`. */
+  characterRef: string;
   chatId: string;
   currentTitle: string;
   /** The live model, shown as the right-hint on "Connection & model…". */
@@ -105,7 +109,7 @@ export function ChatMenu({
       setOpen(false);
       // Route back to character; getOrCreateActiveChat picks the next session
       // or seeds a fresh one with the opener.
-      router.push(`/chat/${encodeURIComponent(characterId)}`);
+      router.push(chatUrl(characterRef));
       router.refresh();
     } finally {
       setBusy(false);
@@ -225,7 +229,7 @@ export function ChatMenu({
                 <div className="border-t" />
                 <button
                   className={item}
-                  onClick={() => router.push(`/characters/${encodeURIComponent(characterId)}/edit`)}
+                  onClick={() => router.push(characterEditorUrl(characterRef))}
                   disabled={busy}
                 >
                   Edit character

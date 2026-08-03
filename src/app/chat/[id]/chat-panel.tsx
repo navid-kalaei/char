@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { characterEditorUrl } from "@/lib/app-urls";
 import { ArrowUp, ChevronDown, GitBranch, Loader2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import type { UpstreamCharacterUpdate } from "@/lib/community/published-characters";
@@ -96,6 +97,8 @@ interface PersonaSwitchMark {
 interface ChatPanelProps {
   /** lineageId — the character identity, used for routing + the inference call. */
   characterId: string;
+  /** Humane URL ref (short id) — the ONLY form links/pushes emit. */
+  characterRef: string;
   /** The pinned snapshot cardId, used only for snapshot-grained analytics. */
   cardId: string;
   /** True when the character was edited after this chat started — surfaces the
@@ -149,6 +152,7 @@ interface ChatPanelProps {
 
 export function ChatPanel({
   characterId,
+  characterRef,
   cardId,
   newerSnapshotAvailable,
   upstreamUpdate,
@@ -545,6 +549,7 @@ export function ChatPanel({
   const menu = (scrim: boolean) => (
     <ChatMenu
       characterId={characterId}
+      characterRef={characterRef}
       chatId={chatId}
       currentTitle={currentTitle}
       currentModel={conn.model}
@@ -614,7 +619,7 @@ export function ChatPanel({
             </div>
           }
           titleSlot={
-            <HistoryDropdown characterId={characterId} chats={siblingChats} variant="scrim" />
+            <HistoryDropdown characterId={characterId} characterRef={characterRef} chats={siblingChats} variant="scrim" />
           }
           galleryPill={
             <MobileGalleryPill
@@ -628,7 +633,7 @@ export function ChatPanel({
 
         {/* Desktop header: title chip (history), persona chip, memory, ⋯. */}
         <header className="hidden items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5 lg:flex">
-          <HistoryDropdown characterId={characterId} chats={siblingChats} variant="chip" />
+          <HistoryDropdown characterId={characterId} characterRef={characterRef} chats={siblingChats} variant="chip" />
           <div className="flex-1" />
           <PersonaPicker
             personas={personas}
@@ -1032,6 +1037,7 @@ export function ChatPanel({
         <MemoryDrawer
           chatId={chatId}
           characterId={characterId}
+          characterRef={characterRef}
           open={memoryOpen}
           onClose={() => setOpenPanel(null)}
           refreshKey={memoryRefresh}
@@ -1047,7 +1053,7 @@ export function ChatPanel({
           cardArt={avatarPath}
           currentPortrait={portraitSrc}
           onUsePortrait={(src) => setPortraitOverride(src === avatarPath ? null : src)}
-          studioHref={`/characters/${encodeURIComponent(characterId)}/images`}
+          studioHref={characterEditorUrl(characterRef, "images")}
           data={galleryData}
           openImageId={galleryImageId}
         />

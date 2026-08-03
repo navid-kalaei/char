@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { characterEditorUrl } from "@/lib/app-urls";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import {
@@ -62,6 +63,8 @@ interface Props {
   chatId: string;
   /** lineageId — used to link to the character's editor for managing lore. */
   characterId: string;
+  /** Humane URL ref (short id) — what the editor link emits. */
+  characterRef: string;
   open: boolean;
   onClose: () => void;
   /** Bump to force a re-fetch (e.g. after an external "Remember this" capture). */
@@ -92,6 +95,7 @@ const SECTION_LABEL =
 export function MemoryDrawer({
   chatId,
   characterId,
+  characterRef,
   open,
   onClose,
   refreshKey,
@@ -376,7 +380,7 @@ export function MemoryDrawer({
         <div className="mt-5 flex flex-col gap-2.5 border-t pt-3">
           <AuthoredLoreFooter
             books={loreBooks}
-            characterId={characterId}
+            characterRef={characterRef}
             loreError={loreError}
             onRetryLore={onRetryLore}
           />
@@ -889,12 +893,12 @@ function RowActionSheet({
 // is not "this character has none" — the row becomes a retry affordance.
 function AuthoredLoreFooter({
   books,
-  characterId,
+  characterRef,
   loreError,
   onRetryLore,
 }: {
   books: AuthoredLoreBookDTO[];
-  characterId: string;
+  characterRef: string;
   loreError: boolean;
   onRetryLore: () => Promise<unknown>;
 }) {
@@ -963,7 +967,7 @@ function AuthoredLoreFooter({
           <p className="mb-2.5 flex items-center gap-2 text-xs text-muted-foreground">
             <span>{"What the character was written to know — read-only here."}</span>
             <Link
-              href={`/characters/${encodeURIComponent(characterId)}/edit`}
+              href={characterEditorUrl(characterRef)}
               className="ml-auto shrink-0 font-medium text-primary hover:underline"
             >
               {"Manage in editor →"}

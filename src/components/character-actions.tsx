@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { characterEditorUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { Archive, BookOpen, Globe, MoreVertical, Pencil, RefreshCw, RotateCcw, Star, Tag, Trash2 } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
@@ -17,6 +18,9 @@ import { cn } from "@/lib/utils";
 
 interface CharacterActionsProps {
   characterId: string;
+  /** Humane URL ref (short id) — what the editor/lore pushes emit; every API
+   *  call keeps the internal `characterId`. Falls back to `characterId`. */
+  editRef?: string;
   name: string;
   archived: boolean;
   /** "menu" = ⋯ dropdown (library grid); "inline" = visible buttons (archived view). */
@@ -65,6 +69,7 @@ interface CharacterActionsProps {
 
 export function CharacterActions({
   characterId,
+  editRef,
   name,
   archived,
   layout = "menu",
@@ -285,7 +290,7 @@ export function CharacterActions({
           {archived ? null : (
             <MenuItem
               icon={<Pencil className="h-4 w-4" />}
-              onClick={() => router.push(`/characters/${encodeURIComponent(characterId)}/edit`)}
+              onClick={() => router.push(characterEditorUrl(editRef ?? characterId))}
               disabled={busy}
             >
               Edit
@@ -294,7 +299,7 @@ export function CharacterActions({
           {archived ? null : (
             <MenuItem
               icon={<BookOpen className="h-4 w-4" />}
-              onClick={() => router.push(`/characters/${encodeURIComponent(characterId)}/lore`)}
+              onClick={() => router.push(characterEditorUrl(editRef ?? characterId, "lore"))}
               disabled={busy}
             >
               Lore

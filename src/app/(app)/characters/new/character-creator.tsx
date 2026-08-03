@@ -13,6 +13,7 @@
 // lore proposals — all isolated in `@/lib/characters/creator-mock`.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Wand2 } from "lucide-react";
@@ -74,7 +75,7 @@ export function CharacterCreator() {
   // Image generation must root in an owned lineage (§10.2), so the first
   // generation creates the character from the current draft; from then on the
   // final Create is an UPDATE against this pair (cardId = the PUT's baseCardId).
-  const [createdChar, setCreatedChar] = useState<{ lineageId: string; cardId: string } | null>(
+  const [createdChar, setCreatedChar] = useState<{ lineageId: string; cardId: string; shortId?: string } | null>(
     null,
   );
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -84,7 +85,7 @@ export function CharacterCreator() {
   // ── submit / result ──
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ id: string; name: string; loreNote: string } | null>(
+  const [created, setCreated] = useState<{ id: string; shortId: string; name: string; loreNote: string } | null>(
     null,
   );
   const [confirmRestart, setConfirmRestart] = useState(false);
@@ -257,13 +258,17 @@ export function CharacterCreator() {
     try {
       const fd = new FormData();
       fd.append("payload", JSON.stringify(buildPayload()));
-      const data = await apiSend<{ characterId?: string; cardId?: string; error?: string }>(
+      const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
         "POST",
         "/api/characters/create",
         fd,
       );
       if (!data.characterId || !data.cardId) throw new Error(data.error ?? "Request failed");
-      setCreatedChar({ lineageId: data.characterId, cardId: data.cardId });
+      setCreatedChar({
+        lineageId: data.characterId,
+        cardId: data.cardId,
+        ...(data.shortId ? { shortId: data.shortId } : {}),
+      });
       setDirty(true); // the draft now outlives the tab, but edits since are unsaved
       setGenerateOpen(true);
       router.refresh();
@@ -327,7 +332,7 @@ export function CharacterCreator() {
       // After an early-create (avatar generation needed a lineage) the character
       // already exists: Create is an UPDATE of it, not a second character.
       if (createdChar) fd.append("baseCardId", createdChar.cardId);
-      const data = await apiSend<{ characterId?: string; cardId?: string; error?: string }>(
+      const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
         createdChar ? "PUT" : "POST",
         createdChar
           ? `/api/characters/${encodeURIComponent(createdChar.lineageId)}`
@@ -336,7 +341,7 @@ export function CharacterCreator() {
       );
       if (!data.characterId) throw new Error(data.error ?? "Request failed");
       if (createdChar && data.cardId) {
-        setCreatedChar({ lineageId: createdChar.lineageId, cardId: data.cardId });
+        setCreatedChar({ ...createdChar, cardId: data.cardId });
       }
 
       // The lorebook is a SEPARATE, post-create step — the create contract accepts
@@ -345,7 +350,15 @@ export function CharacterCreator() {
       const loreNote = await persistLore(data.characterId, payload.name, lore);
 
       setDirty(false);
-      setCreated({ id: data.characterId, name: payload.name, loreNote });
+      setCreated({
+        id: data.characterId,
+        // The POST path returns it directly; the early-create PUT path carries
+        // it forward in `createdChar`. Bare id as last resort (link would 404 —
+        // never happens on either real path).
+        shortId: data.shortId ?? createdChar?.shortId ?? data.characterId,
+        name: payload.name,
+        loreNote,
+      });
       setScreen("created");
       router.refresh();
     } catch (err) {
@@ -517,7 +530,7 @@ function CreatedScreen({
   created,
   onAnother,
 }: {
-  created: { id: string; name: string; loreNote: string } | null;
+  created: { id: string; shortId: string; name: string; loreNote: string } | null;
   onAnother: () => void;
 }) {
   if (!created) return null;
@@ -535,7 +548,7 @@ function CreatedScreen({
         </p>
       ) : null}
       <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-        <Link href={`/chat/${encodeURIComponent(created.id)}`}>
+        <Link href={chatUrl(created.shortId)}>
           <Button type="button" size="lg">
             Start chatting
           </Button>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -108,7 +109,7 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
       // One chat imported → drop the user straight into it. That's the whole point.
       if (ok.length === 1 && ok[0]?.ok) {
         const only = ok[0];
-        router.push(`/chat/${encodeURIComponent(only.lineageId)}/${encodeURIComponent(only.chatId)}`);
+        router.push(chatUrl(only.lineageShortId, only.chatShortId));
         return;
       }
       setPhase({ kind: "done", results: res.results });
@@ -453,7 +454,7 @@ function DoneSummary({ results, onReset }: { results: CommitOutcome[]; onReset: 
             <li key={r.chatId} className="text-sm">
               <a
                 className="font-medium underline underline-offset-4"
-                href={`/chat/${encodeURIComponent(r.lineageId)}/${encodeURIComponent(r.chatId)}`}
+                href={chatUrl(r.lineageShortId, r.chatShortId)}
               >
                 {r.filename}
               </a>{" "}

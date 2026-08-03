@@ -49,6 +49,7 @@ const IMG: GeneratedImageView = {
   negative: null,
   explicit: false,
   publishedId: null,
+  characterLineageShortId: "lin1short2345",
   characterLineageId: "lin-1",
   personaId: null,
   createdAt: Date.UTC(2026, 6, 26),
