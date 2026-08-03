@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+  body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+  a{color:#3a3a3a}a:hover{color:#111}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .hifi{font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;color:hsl(220 14% 92%);background:hsl(222 24% 7%);border-radius:13px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.35);border:1px solid rgba(0,0,0,.4)}
+  .badge{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#fff;background:#2c2c2c;padding:4px 7px;border-radius:4px;align-self:flex-start;white-space:nowrap}
+  .badge.rec{background:#4a7a4a}
+  .note{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#8f8e8b;line-height:1.5}
+  .note b{color:#4a4a48;font-weight:600}
+  .si{display:flex;align-items:center;gap:10px;padding:8px 11px;border-radius:8px;font-size:13px;font-weight:500;color:hsl(220 9% 64%)}
+  .sico{width:15px;height:15px;border:1.5px solid hsl(220 9% 44%);border-radius:4px;flex:none}
+  .glass{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;color:#fff;background:rgba(8,10,18,.62);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:6px 12px;backdrop-filter:blur(6px);white-space:nowrap}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:9px;padding:9px 16px;font-size:12.5px;font-weight:600;white-space:nowrap}
+  .btn.pri{background:hsl(217 91% 60%);color:#fff}
+  .btn.wand{border:1px solid hsl(258 50% 34%);color:hsl(258 70% 78%);background:hsl(258 45% 18%)}
+  .thumb{flex:none;aspect-ratio:3/4;border-radius:7px;border:1px solid hsl(222 18% 20%);background-size:cover;position:relative}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style></helmet>
+
+<div style="padding:34px 40px 26px;max-width:1760px">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px">
+    <span style="font-weight:700;font-size:26px;color:#1c1c1c">Image Generation — Entry Points · Hi-Fi</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">HI-FI · app dark tokens</span>
+    <span class="mono" style="font-size:12px;color:#2c2c2c;background:#d5d4d1;border:1px solid #c2c1be;padding:3px 8px;border-radius:5px">renders wireframes 4a·4b·4c · 1a · 2a·2b·2c · 3a·3b</span>
+  </div>
+  <div class="mono" style="font-size:12.5px;color:#7f7e7b;max-width:940px;line-height:1.5">The recommended set from <b>Image Gen Entry Points Wireframes</b>, on shipped tokens (globals.css .dark): bg <b>222 24% 7%</b> · card <b>222 22% 10%</b> · primary <b>217 91% 60%</b> · violet 258 = ✨ generation identity, everywhere. One studio, four doors: the chat filmstrip + rail button (gap 4), the sidebar item + latest strip (gap 1), the composer image mode + moment nudge + in-thread card (gap 2), the discover hover row + gallery peek (gap 3).</div>
+</div>
+
+<!-- ══════ GAP 5 · CHARACTER PAGE FROM DISCOVER ══════ -->
+<section id="g5" data-screen-label="Gap 5 — Character page from Discover" style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 18px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">GAP 5</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Discover — the name is the door to the character page</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">wireframes 5a + 5b · the /c/ page exists, it just becomes reachable</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start">
+
+    <div id="h5a" style="display:flex;flex-direction:column;gap:9px">
+      <span style="display:flex;gap:6px"><span class="badge">5a · split-target card + menu entry</span><span class="badge rec">RECOMMENDED</span></span>
+      <div style="display:flex;gap:16px;align-items:flex-start">
+        <div class="hifi" style="width:210px;border-radius:13px;padding:14px;background:hsl(222 24% 6%)">
+          <div style="border:1px solid hsl(217 91% 60% / .5);border-radius:12px;background:hsl(222 22% 9%);overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.45)">
+            <div style="height:180px;position:relative;background:url('assets/seoyeon.png') center top/cover">
+              <span style="position:absolute;left:50%;bottom:7px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:hsl(222 24% 8% / .55);border-radius:999px;padding:4px 8px">
+                <span style="width:5px;height:5px;border-radius:50%;background:#fff"></span>
+                <span style="width:5px;height:5px;border-radius:50%;background:hsl(0 0% 100% / .45)"></span>
+                <span style="width:5px;height:5px;border-radius:50%;background:hsl(0 0% 100% / .45)"></span>
+                <span style="width:5px;height:5px;border-radius:50%;background:hsl(0 0% 100% / .45)"></span>
+                <span style="font-size:8.5px;font-weight:600;color:hsl(0 0% 100% / .85);margin-left:2px">14</span>
+              </span>
+            </div>
+            <div style="padding:10px 12px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <div style="font-size:12.5px;font-weight:600;color:hsl(217 91% 72%);text-decoration:underline;text-underline-offset:3px;text-decoration-color:hsl(217 91% 60% / .5)">Seoyeon <span style="font-weight:400;color:hsl(220 9% 52%)">→</span></div>
+                <span style="margin-left:auto;height:26px;padding:0 12px;border-radius:7px;background:hsl(217 91% 60%);color:#fff;font-weight:600;font-size:11px;display:flex;align-items:center">Chat</span>
+              </div>
+              <div style="font-size:10.5px;color:hsl(220 9% 52%);margin-top:3px">the retired idol next door</div>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:7px"><span style="width:16px;height:16px;border-radius:50%;background:url('assets/kim.png') center top/cover;border:1px solid hsl(222 18% 24%);flex:none"></span><span style="font-size:10.5px;color:hsl(220 9% 52%)">by <span style="font-weight:500;color:hsl(220 9% 66%)">@hana</span></span></div>
+            </div>
+          </div>
+          <div class="mono" style="margin-top:8px;font-size:8.5px;font-weight:700;letter-spacing:.06em;color:hsl(220 9% 48%);text-align:center">NAME HOVERED → /c/seoyeon</div>
+        </div>
+        <div class="hifi" style="width:200px;border-radius:11px;padding:5px;font-size:12px;color:hsl(220 14% 88%);box-shadow:0 16px 40px rgba(0,0,0,.5)">
+          <div style="padding:8px 11px;border-radius:8px;font-weight:600">Start chat</div>
+          <div style="padding:8px 11px;border-radius:8px;background:hsl(222 18% 16%)">View character</div>
+          <div style="padding:8px 11px;border-radius:8px">View gallery <span class="mono" style="color:hsl(220 9% 45%);font-size:10px">· 14</span></div>
+          <div style="padding:8px 11px;border-radius:8px;color:hsl(258 70% 82%)">✨ Generate images</div>
+          <div style="height:1px;background:hsl(222 18% 15%);margin:4px 7px"></div>
+          <div style="padding:8px 11px;border-radius:8px;color:hsl(220 9% 55%)">View creator</div>
+          <div style="padding:8px 11px;border-radius:8px;color:hsl(220 9% 55%)">Save for later</div>
+        </div>
+      </div>
+      <span class="note" style="max-width:440px">the card carries <b>three pieces of information</b> (portrait, name, hook) and <b>two actions</b>: card + Chat = chat (the compact blue chip fades in on hover), name → /c/ page · the art is a <b>carousel</b> — hover/swipe cycles the newest gallery shots, the dots + count pill is the gallery's whole footprint; tapping it opens the peek (<a href="#h5b">5b</a>) · the third row is the <b>creator byline</b> — 16px avatar + @hana, always visible (creators are the supply side; attribution on the browse surface is their reward and their hype loop), tap → /u/hana; on hover the handle underlines · generate, gallery count and save live one level deep — in the right-click / long-press menu and the peek — a browse card is not a control panel · <b>View character</b> joins the menu (<a href="#h3a">3a</a>) directly under Start chat, everywhere the card appears</span>
+    </div>
+
+    <div id="h5b" style="display:flex;flex-direction:column;gap:9px">
+      <span style="display:flex;gap:6px"><span class="badge">5b · peek — the page as the quiet third exit</span><span class="badge rec">RECOMMENDED</span></span>
+      <div class="hifi" style="width:460px;border-radius:15px;box-shadow:0 28px 70px rgba(0,0,0,.65)">
+        <div style="padding:11px 15px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px">
+          <span style="width:28px;height:28px;border-radius:50%;background:url('assets/seoyeon.png') center top/cover;border:1px solid hsl(222 18% 22%)"></span>
+          <span style="font-weight:700;font-size:13.5px;color:hsl(217 91% 72%);text-decoration:underline;text-underline-offset:3px;text-decoration-color:hsl(217 91% 60% / .5)">Seoyeon <span style="font-weight:400;color:hsl(220 9% 52%)">→</span></span>
+          <span class="mono" style="font-size:10px;color:hsl(220 9% 48%)">14 images · <span style="text-decoration:underline;text-underline-offset:2px;text-decoration-color:hsl(222 18% 32%);color:hsl(220 9% 58%)">by @hana</span></span>
+          <span style="margin-left:auto;color:hsl(220 9% 48%)">✕</span>
+        </div>
+        <div style="padding:13px 15px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+          <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') center top/cover;border:1px solid hsl(222 18% 18%)"></span>
+          <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') center 40%/cover;border:1px solid hsl(222 18% 18%)"></span>
+          <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') left 20%/cover;border:1px solid hsl(222 18% 18%)"></span>
+          <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') right 10%/cover;border:1px solid hsl(222 18% 18%)"></span>
+        </div>
+        <div style="padding:11px 15px 13px;border-top:1px solid hsl(222 18% 14%);display:flex;gap:9px">
+          <span class="btn wand" style="flex:1;height:38px;font-size:12.5px;border-radius:9px">✨ Generate images</span>
+          <span class="btn pri" style="flex:1;height:38px;font-size:12.5px">Start chatting</span>
+        </div>
+      </div>
+      <span class="note" style="max-width:460px">the peek (<a href="#h3b">3b</a>) keeps its two decisions — blue chat, violet generate — and exactly two: the /c/ page door is the <b>avatar + name in the header</b> (link blue, underline, →), the universal profile convention — the redundant "View full character page" footer row is gone · for the user who wants greetings, bio and creator before committing</span>
+    </div>
+
+  </div>
+</section>
+
+<!-- ══════ GAP 4 · SEEING THE IMAGES ══════ -->
+<section id="g4" data-screen-label="Gap 4 — In-chat gallery" style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 18px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">GAP 4</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Chat — the gallery previews itself</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">wireframes 4a + 4b + 4c · replaces the corner chip</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start">
+
+    <div id="h4a" style="display:flex;flex-direction:column;gap:9px">
+      <span style="display:flex;gap:6px"><span class="badge">4a+4b · chat with filmstrip portrait + labeled rail button</span><span class="badge rec">RECOMMENDED</span></span>
+      <div class="hifi" style="width:840px;height:600px;display:flex;overflow:hidden">
+        <div style="width:52px;flex:none;border-right:1px solid hsl(222 18% 14%);background:hsl(222 24% 6%);display:flex;flex-direction:column;align-items:center;gap:14px;padding:14px 0">
+          <span style="width:26px;height:26px;border-radius:8px;background:hsl(217 91% 60% / .18);border:1px solid hsl(217 91% 60% / .4)"></span>
+          <span style="width:22px;height:22px;border-radius:7px;background:hsl(222 18% 13%)"></span>
+        </div>
+        <div style="width:196px;flex:none;display:flex;flex-direction:column;border-right:1px solid hsl(222 18% 14%)">
+          <div style="flex:1;position:relative;background:hsl(258 22% 15%);min-height:0">
+            <img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top">
+            <div style="position:absolute;inset:auto 0 0 0;height:42%;background:linear-gradient(transparent,hsl(222 24% 7% / .92))"></div>
+            <div style="position:absolute;left:13px;right:13px;bottom:11px"><div style="font-size:14px;font-weight:600;color:hsl(220 14% 95%)">Mrs Graves</div><div style="font-size:11px;color:hsl(220 9% 62%);margin-top:2px">strict · teacher</div></div>
+          </div>
+          <div style="flex:none;padding:9px 10px 11px;background:hsl(222 24% 7%)">
+            <div style="display:flex;gap:6px">
+              <span class="thumb" style="flex:1;width:auto;border-radius:8px;background-image:url('assets/milena.png');background-position:center 20%;border:2px solid hsl(258 60% 62%);box-shadow:0 0 0 3px hsl(258 60% 62% / .22)"><span class="mono" style="position:absolute;top:-7px;left:50%;transform:translateX(-50%);font-size:8px;font-weight:700;color:#fff;background:hsl(258 55% 48%);padding:1px 6px;border-radius:4px;white-space:nowrap">NEW</span></span>
+              <span class="thumb" style="flex:1;width:auto;border-radius:8px;background-image:url('assets/milena.png');background-position:center 55%"></span>
+              <span class="thumb" style="flex:1;width:auto;border-radius:8px;background-image:url('assets/milena.png');background-position:left 30%"></span>
+              <span class="thumb" style="flex:1;width:auto;border-radius:8px;background-image:url('assets/milena.png');background-position:right 10%;overflow:hidden"><span class="mono" style="position:absolute;inset:0;background:rgba(8,10,18,.72);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:11px">+11</span></span>
+            </div>
+          </div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+          <div style="flex:none;display:flex;align-items:center;gap:9px;padding:10px 14px;border-bottom:1px solid hsl(222 18% 14%)">
+            <div style="font-size:13px;font-weight:600;color:hsl(220 14% 92%);white-space:nowrap">Detention, again <span style="color:hsl(220 9% 48%);font-weight:400">▾</span></div>
+            <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
+              <span style="position:relative;display:flex;align-items:center;gap:6px;border:1px solid hsl(258 50% 34%);background:hsl(258 45% 18% / .6);border-radius:9px;padding:5px 11px;font-size:11px;font-weight:600;color:hsl(258 70% 82%);white-space:nowrap;flex:none">▤ Gallery <span class="mono" style="font-size:9px;font-weight:700;color:#fff;background:hsl(258 55% 48%);border-radius:999px;padding:1px 6px">14</span><span style="position:absolute;top:-4px;right:-4px;width:8px;height:8px;border-radius:50%;background:hsl(258 65% 66%);border:2px solid hsl(222 24% 7%)"></span></span>
+              <span style="display:flex;align-items:center;border:1px solid hsl(222 18% 18%);border-radius:9px;padding:5px 11px;font-size:11px;font-weight:500;color:hsl(220 9% 58%);white-space:nowrap;flex:none">Memory</span>
+              <span style="color:hsl(220 9% 55%);font-size:13px">⋯</span>
+            </div>
+          </div>
+          <div style="flex:1;padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+            <div style="display:flex;gap:10px;max-width:90%"><div style="width:2px;flex:none;background:hsl(222 18% 20%);border-radius:2px"></div><div style="font-size:12.5px;line-height:1.65;font-style:italic;color:hsl(220 14% 84%)">She sets down her pen at last and crosses to the window, the late sun catching the chalk dust in the air.</div></div>
+            <div style="align-self:flex-end;background:hsl(222 22% 12%);border:1px solid hsl(222 18% 18%);border-radius:13px;padding:8px 12px;font-size:12.5px;color:hsl(220 14% 88%);max-width:70%">I didn't mean to fall asleep in class.</div>
+          </div>
+          <div style="flex:none;padding:11px 16px 14px;border-top:1px solid hsl(222 18% 14%);display:flex;align-items:flex-end;gap:9px">
+            <span style="height:40px;padding:0 13px;border:1px solid hsl(258 50% 34%);background:hsl(258 45% 18% / .5);border-radius:10px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:hsl(258 70% 80%);flex:none;white-space:nowrap">✨ Image</span>
+            <div style="flex:1;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:12px;padding:10px 12px;font-size:12px;color:hsl(220 9% 45%)">Say something…</div>
+            <span class="btn pri" style="height:40px;padding:0 18px;font-size:12.5px;flex:none">Send</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:840px">the corner chip is gone — the portrait band ends in a <b>live filmstrip</b>: newest 3 + "+11", any thumb opens the gallery panel on that image and the <b>+11 tile IS the view-all</b> — no label row needed · a finishing generation slides in at slot 1, violet ring + NEW · header gets the <b>labeled door</b> beside Memory — violet is the generation identity; the dot marks unseen finished images and clears on open · <b>one generate button per screen</b>: the composer's ✨ Image — the filmstrip block is read-only gallery, no second ✨ competing for the same action · the composer button reads <b>✨ Image</b> while the field is empty and collapses to icon-only the moment typing starts (and stays collapsed after the user's 3rd generation) — the label teaches the icon, the icon then earns the space back; hover/long-press tooltip "Generate an image" always</span>
+    </div>
+
+    <div id="h4c" style="display:flex;flex-direction:column;gap:9px">
+      <span class="badge">4c · mobile — gallery pill on the art header</span>
+      <div class="hifi" style="width:270px;height:600px;border-radius:24px;display:flex;flex-direction:column;overflow:hidden">
+        <div style="flex:none;position:relative;height:190px;background:hsl(258 22% 15%)">
+          <img src="assets/milena.png" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 12%">
+          <div style="position:absolute;inset:auto 0 0 0;height:55%;background:linear-gradient(transparent,hsl(222 24% 7% / .95))"></div>
+          <div style="position:absolute;left:14px;bottom:11px"><div style="font-size:15px;font-weight:600;color:hsl(220 14% 95%)">Mrs Graves</div><div style="font-size:11px;color:hsl(220 9% 66%);margin-top:1px">strict · teacher</div></div>
+          <span style="position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:6px;background:hsl(222 24% 7% / .85);border:1px solid hsl(258 50% 40% / .6);border-radius:999px;padding:5px 6px 5px 12px;font-size:11px;font-weight:600;color:hsl(258 70% 84%);backdrop-filter:blur(6px)">▤ 14 <span style="width:22px;height:22px;border-radius:6px;background:url('assets/milena.png') center 20%/cover;border:1px solid hsl(258 60% 62%)"></span></span>
+        </div>
+        <div style="flex:1;padding:14px;display:flex;flex-direction:column;gap:11px;overflow:hidden">
+          <div style="display:flex;gap:9px;max-width:94%"><div style="width:2px;flex:none;background:hsl(222 18% 20%);border-radius:2px"></div><div style="font-size:12px;line-height:1.6;font-style:italic;color:hsl(220 14% 84%)">She sets down her pen at last and crosses to the window.</div></div>
+          <div style="align-self:flex-end;background:hsl(222 22% 12%);border:1px solid hsl(222 18% 18%);border-radius:12px;padding:8px 11px;font-size:12px;color:hsl(220 14% 88%);max-width:78%">I didn't mean to fall asleep.</div>
+        </div>
+        <div style="flex:none;padding:10px 12px 16px;border-top:1px solid hsl(222 18% 14%);display:flex;align-items:flex-end;gap:8px">
+          <span style="position:relative;width:40px;height:44px;border:1px solid hsl(258 50% 34%);background:hsl(258 45% 18% / .5);border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:14px;color:hsl(258 70% 80%);flex:none">✨<span style="position:absolute;left:-2px;bottom:52px;background:hsl(258 45% 22%);border:1px solid hsl(258 50% 38%);border-radius:9px;padding:7px 10px;font-size:10.5px;font-weight:600;color:hsl(258 80% 88%);white-space:nowrap;box-shadow:0 8px 22px rgba(0,0,0,.5)">Make an image of this scene<span style="position:absolute;left:16px;bottom:-5px;width:8px;height:8px;background:hsl(258 45% 22%);border-right:1px solid hsl(258 50% 38%);border-bottom:1px solid hsl(258 50% 38%);transform:rotate(45deg)"></span></span></span>
+          <div style="flex:1;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:12px;padding:12px;font-size:12px;color:hsl(220 9% 45%)">Message…</div>
+        </div>
+      </div>
+      <span class="note" style="max-width:270px">44px pill, bottom-right of the art header against the scrim: count + a <b>live thumb of the newest image</b> — the thumb IS the preview · tap → full-screen gallery (existing 11b) · ✨ keeps its seat left of the field on touch too · no room for the label at 44px, so mobile gets a <b>one-time coach mark</b> on first chat-open instead (shown here) — dismisses on tap-anywhere, never returns after the first generation</span>
+    </div>
+
+  </div>
+</section>
+
+<!-- ══════ GAP 2 · CHAT COMPOSER ══════ -->
+<section id="g2" data-screen-label="Gap 2 — Composer image mode" style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 18px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">GAP 2</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Chat — ✨ flips the send bar into the composer</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">wireframes 2a + 2b + 2c · desire is mid-scene</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start">
+
+    <div id="h2a" style="display:flex;flex-direction:column;gap:9px">
+      <span style="display:flex;gap:6px"><span class="badge">2a · image mode — same bar, retrained</span><span class="badge rec">RECOMMENDED</span></span>
+      <div class="hifi" style="width:640px;border-radius:12px;padding:14px 16px 15px;display:flex;flex-direction:column;gap:11px;background:hsl(222 22% 9%)">
+        <div style="display:flex;align-items:flex-end;gap:9px">
+          <span style="width:38px;height:44px;border-radius:10px;background:hsl(258 55% 48%);display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;flex:none;box-shadow:0 6px 18px hsl(258 55% 48% / .35)">✨</span>
+          <div style="position:relative;flex:1;border:1px solid hsl(258 60% 60% / .4);border-radius:12px;background:hsl(258 60% 60% / .05);padding:12px 14px;font-size:12.5px;line-height:1.6;color:hsl(220 14% 86%)">
+            <span class="mono" style="position:absolute;top:-8px;left:13px;font-size:8.5px;font-weight:600;letter-spacing:.06em;color:hsl(258 70% 82%);background:hsl(258 45% 24%);border:1px solid hsl(258 50% 38%);padding:2px 7px;border-radius:4px;text-transform:uppercase">✨ From this scene</span>
+            Mrs Graves at the classroom window in late golden light, chalk dust in the air, arms crossed, a reluctant half-smile. Painterly realism, warm rim light.
+          </div>
+          <span class="btn pri" style="height:44px;padding:0 20px;font-size:13px;border-radius:10px;flex:none">Generate</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;justify-content:flex-end;padding-right:104px">
+          <span class="mono" style="font-size:10px;color:hsl(220 9% 45%);margin-right:auto">esc returns to chat — draft kept</span>
+          <span style="display:inline-flex;align-items:center;height:34px;font-size:11px;font-weight:500;color:hsl(220 14% 86%);border:1px solid hsl(222 18% 20%);border-radius:999px;padding:0 13px;background:hsl(222 22% 11%);white-space:nowrap;flex:none">2 images</span>
+          <span style="display:inline-flex;align-items:center;height:34px;font-size:11px;font-weight:500;color:hsl(220 14% 86%);border:1px solid hsl(222 18% 20%);border-radius:999px;padding:0 13px;background:hsl(222 22% 11%);white-space:nowrap;flex:none">Realistic&nbsp;·&nbsp;<b class="mono" style="color:hsl(145 55% 60%);font-size:10.5px">$0.02</b></span>
+        </div>
+      </div>
+      <span class="note" style="max-width:640px">one tap on the permanent ✨ (see <a href="#h4a">4a</a>'s composer) — the field refills with a prompt built from the last scene, violet border + tag = the wand's words (typing turns it blue, tag drops) · Send's seat becomes Generate, same size · settings are the studio's pills, green price on the model chip is the only money mention · nothing navigates away</span>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:26px">
+      <div id="h2b" style="display:flex;flex-direction:column;gap:9px">
+        <span style="display:flex;gap:6px"><span class="badge">2b · moment nudge</span><span class="badge rec">RECOMMENDED</span></span>
+        <div class="hifi" style="width:520px;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;gap:10px;max-width:92%"><div style="width:2px;flex:none;background:hsl(222 18% 20%);border-radius:2px"></div><div style="font-size:12.5px;line-height:1.65;font-style:italic;color:hsl(220 14% 84%)">She shrugs off the grey cardigan and pins her hair up, the evening rain streaking the tall windows behind her desk.</div></div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="display:inline-flex;align-items:center;gap:7px;border:1px solid hsl(258 50% 36%);background:hsl(258 45% 18% / .7);border-radius:999px;padding:7px 14px;font-size:11.5px;font-weight:600;color:hsl(258 70% 82%);white-space:nowrap">✨ Visualize this moment</span>
+            <span style="color:hsl(220 9% 42%);font-size:11px">✕</span>
+          </div>
+          <div style="display:flex;align-items:flex-end;gap:9px;border-top:1px solid hsl(222 18% 14%);padding-top:11px">
+            <span style="width:36px;height:40px;border:1px solid hsl(258 50% 34%);background:hsl(258 45% 18% / .5);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:13px;color:hsl(258 70% 80%);flex:none" title="Generate an image">✨</span>
+            <div style="flex:1;border:1px solid hsl(222 18% 18%);background:hsl(222 22% 10%);border-radius:11px;padding:10px 12px;font-size:12px;color:hsl(220 9% 45%)">Say something…</div>
+            <span class="btn pri" style="height:40px;padding:0 17px;font-size:12.5px;flex:none">Send</span>
+          </div>
+        </div>
+        <span class="note" style="max-width:520px">fires only after scene-setting turns (location / outfit / action), max once per ~10 turns; ✕ snoozes the session · tap → <a href="#h2a">2a</a> pre-filled with <b>that</b> moment · sits in the thread's flow above the composer — never a toast</span>
+      </div>
+
+      <div id="h2c" style="display:flex;flex-direction:column;gap:9px">
+        <span style="display:flex;gap:6px"><span class="badge">2c · the payoff lands in the thread</span><span class="badge rec">RECOMMENDED</span></span>
+        <div class="hifi" style="width:520px;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:11px">
+          <div style="align-self:center;display:flex;flex-direction:column;gap:8px;width:330px">
+            <div style="display:flex;gap:8px">
+              <span style="flex:1;aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 18%/cover;border:1px solid hsl(222 18% 20%)"></span>
+              <span style="flex:1;aspect-ratio:3/4;border-radius:11px;background:url('assets/milena.png') center 50%/cover;border:2px solid hsl(258 60% 62%);box-shadow:0 0 0 3px hsl(258 60% 62% / .22)"></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px"><span class="mono" style="font-size:9.5px;color:hsl(258 70% 78%)">✨ generated</span><span class="mono" style="font-size:9.5px;color:hsl(220 9% 45%)">· saved to your gallery</span></div>
+            <div style="display:flex;align-items:center;gap:13px">
+              <span style="font-size:10.5px;color:hsl(220 14% 78%)">↻ Regenerate</span>
+              <span style="font-size:10.5px;color:hsl(220 14% 78%)">Use as portrait</span>
+              <span style="font-size:10.5px;color:hsl(220 14% 78%)">⤓</span>
+              <span style="margin-left:auto;display:inline-flex;align-items:center;gap:5px;border:1px solid hsl(258 50% 36%);background:hsl(258 45% 18% / .7);border-radius:999px;padding:5px 12px;font-size:10.5px;font-weight:600;color:hsl(258 70% 82%);white-space:nowrap">✨ Another</span>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;max-width:92%"><div style="width:2px;flex:none;background:hsl(222 18% 20%);border-radius:2px"></div><div style="font-size:12.5px;line-height:1.65;font-style:italic;color:hsl(220 14% 84%)">"Well," she says, catching you looking. "Eyes on your work."</div></div>
+        </div>
+        <span class="note" style="max-width:520px">a centered system card in the conversation — the payoff shows where you asked for it, then the chat scrolls past · violet ring = the pick, auto-saved to <b>Yours</b> (and to <a href="#h4a">4a</a>'s filmstrip, slot 1) · <b>✨ Another</b> = same prompt, new roll, one tap — the compounding loop</span>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ══════ GAP 1 · SIDEBAR ══════ -->
+<section id="g1" data-screen-label="Gap 1 — Sidebar" style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 18px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">GAP 1</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Sidebar — Images destination + ambient strip</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">wireframe 1a · destinations and freshness, not ads</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start">
+
+    <div id="h1a" style="display:flex;flex-direction:column;gap:9px">
+      <span style="display:flex;gap:6px"><span class="badge">1a · expanded + collapsed rail</span><span class="badge rec">RECOMMENDED</span></span>
+      <div style="display:flex;gap:16px;align-items:flex-start">
+        <div class="hifi" style="width:236px;height:600px;border-radius:13px;padding:13px 11px;display:flex;flex-direction:column;gap:2px;background:hsl(222 24% 6%)">
+          <div style="display:flex;align-items:center;gap:9px;padding:4px 10px 13px"><span style="width:26px;height:26px;border-radius:8px;background:hsl(217 91% 60%);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">C</span><span style="font-weight:650;font-size:15px;color:hsl(220 14% 94%)">Char</span><span style="margin-left:auto;color:hsl(220 9% 40%);font-size:12px">«</span></div>
+          <div class="si"><span class="sico" style="border-radius:50%"></span>Discover</div>
+          <div class="si" style="background:hsl(222 18% 16%);color:hsl(220 14% 92%);font-weight:600"><span class="sico" style="border-color:hsl(220 14% 70%)"></span>Chats</div>
+          <div class="si"><span class="sico"></span>My characters</div>
+          <div class="si" style="color:hsl(258 70% 82%);font-weight:600"><span style="width:15px;height:15px;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px">✨</span>My images<span style="margin-left:auto;display:inline-flex;align-items:center;gap:5px"><span class="mono" style="font-size:8.5px;font-weight:700;letter-spacing:.05em;color:hsl(258 70% 78%)">NEW</span><span style="width:8px;height:8px;border-radius:50%;background:hsl(258 65% 66%)"></span></span></div>
+          <div style="height:1px;background:hsl(222 18% 13%);margin:9px 8px"></div>
+          <div class="mono" style="font-size:9.5px;letter-spacing:.08em;color:hsl(220 9% 38%);padding:0 10px 5px">WORKSHOP</div>
+          <div class="si"><span class="sico" style="border-radius:50%"></span>Personas</div>
+          <div class="si"><span class="sico"></span>Lorebooks</div>
+          <div class="si"><span class="sico"></span>Import</div>
+          <div style="flex:1"></div>
+          <div style="border:1px solid hsl(222 18% 17%);border-radius:11px;padding:10px;display:flex;flex-direction:column;gap:8px;background:hsl(222 22% 9%)">
+            <div style="display:flex;align-items:baseline;gap:6px"><span class="mono" style="font-size:9px;font-weight:700;letter-spacing:.07em;color:hsl(220 9% 50%)">YOUR LATEST</span><span class="mono" style="margin-left:auto;font-size:9px;color:hsl(220 9% 40%)">2m ago</span></div>
+            <div style="display:flex;gap:6px">
+              <span class="thumb" style="flex:1;width:auto;border-radius:8px;background-image:url('assets/milena.png');background-position:center 20%"></span>
+              <span class="thumb" style="flex:1;width:auto;border-radius:8px;background-image:url('assets/luna.png');background-position:center top"></span>
+              <span style="flex:1;aspect-ratio:3/4;border-radius:8px;border:1.5px dashed hsl(222 18% 24%);background:hsl(222 22% 8%);display:flex;align-items:center;justify-content:center"><span style="width:13px;height:13px;border-radius:50%;border:2px solid hsl(222 18% 22%);border-top-color:hsl(258 65% 70%);animation:spin .9s linear infinite"></span></span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px"><span style="font-size:11.5px;font-weight:600;color:hsl(258 70% 82%)">✨ Generate more</span><span class="mono" style="margin-left:auto;font-size:9.5px;color:hsl(145 55% 55%)">$1.20</span></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:9px;margin-top:10px;padding:8px 10px;border-radius:10px;background:hsl(222 22% 10%)"><span style="width:24px;height:24px;border-radius:50%;background:url('assets/kim.png') center top/cover;border:1px solid hsl(222 18% 22%);flex:none"></span><span style="font-size:12px;color:hsl(220 14% 82%)">mika</span></div>
+        </div>
+        <div class="hifi" style="width:56px;height:600px;border-radius:13px;padding:13px 0;display:flex;flex-direction:column;align-items:center;gap:13px;background:hsl(222 24% 6%)">
+          <span style="width:26px;height:26px;border-radius:8px;background:hsl(217 91% 60%);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">C</span>
+          <span style="height:6px"></span>
+          <span class="sico" style="border-radius:50%"></span>
+          <span class="sico" style="background:hsl(222 18% 16%);border-color:hsl(220 14% 70%)"></span>
+          <span class="sico"></span>
+          <span style="position:relative;width:15px;height:15px;display:flex;align-items:center;justify-content:center;font-size:12px;color:hsl(258 70% 78%)">✨<span style="position:absolute;top:-4px;right:-5px;width:8px;height:8px;border-radius:50%;background:hsl(258 65% 66%);border:2px solid hsl(222 24% 6%)"></span></span>
+          <div style="flex:1"></div>
+          <span style="width:28px;height:1px;background:hsl(222 18% 15%)"></span>
+          <span style="width:24px;height:24px;border-radius:50%;background:url('assets/kim.png') center top/cover;border:1px solid hsl(222 18% 22%)"></span>
+        </div>
+      </div>
+      <span class="note" style="max-width:520px"><b>My images</b> = your cross-character library, opening the studio grid — named to sit beside the shipped community <b>Gallery</b> nav entry (/gallery) without collision: Gallery = everyone's published images, My images = yours · the dot follows the same <b>teach-then-collapse</b> ladder as the ✨ button: first appearances pair it with a tiny <b>NEW</b> label (shown), which drops away after the user has followed it twice, leaving the bare dot · hover tooltip "New images since your last visit" always · it marks new finished renders since your last visit, clears on open — same dot the collapsed rail uses; in-progress lives in the strip's spinner · <b>Your latest</b>: newest 2 + a live spinner while any batch renders; a thumb deep-links to that image, ✨ Generate more → studio composer · green $ = the shipped wallet readout, quiet · collapsed rail: <b>icons only</b> — the strip collapses into the ✨ item's unseen dot, and a divider anchors the profile avatar as the sole image (a floating content thumb next to it read as a second account)</span>
+    </div>
+
+  </div>
+</section>
+
+<!-- ══════ GAP 3 · DISCOVER ══════ -->
+<section id="g3" data-screen-label="Gap 3 — Discover" style="padding:0 40px 44px;border-top:1px solid #d6d5d2">
+  <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:30px 0 18px">
+    <span class="mono" style="font-weight:600;font-size:12px;color:#fff;background:#1e1e1e;padding:4px 8px;border-radius:5px">GAP 3</span>
+    <span style="font-weight:600;font-size:19px;color:#1f1f1f">Discover — gallery and generation before the first message</span>
+    <span class="mono" style="font-size:12px;color:#8a8a8a">wireframes 3a + 3b · a card gets three actions</span>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start">
+
+    <div id="h3a" style="display:flex;flex-direction:column;gap:9px">
+      <span style="display:flex;gap:6px"><span class="badge">3a · card hover row + right-click menu</span><span class="badge rec">RECOMMENDED</span></span>
+      <div style="display:flex;gap:16px;align-items:flex-start">
+        <div class="hifi" style="width:400px;border-radius:13px;padding:16px;display:flex;gap:13px;background:hsl(222 24% 6%)">
+          <div style="flex:1;border:1px solid hsl(222 18% 17%);border-radius:12px;background:hsl(222 22% 9%);overflow:hidden">
+            <div style="height:180px;position:relative;background:url('assets/seoyeon.png') center top/cover">
+              <span style="position:absolute;left:50%;bottom:7px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:hsl(222 24% 8% / .55);border-radius:999px;padding:4px 8px"><span style="width:5px;height:5px;border-radius:50%;background:#fff"></span><span style="width:5px;height:5px;border-radius:50%;background:hsl(0 0% 100% / .45)"></span><span style="width:5px;height:5px;border-radius:50%;background:hsl(0 0% 100% / .45)"></span><span style="width:5px;height:5px;border-radius:50%;background:hsl(0 0% 100% / .45)"></span><span style="font-size:8.5px;font-weight:600;color:hsl(0 0% 100% / .85);margin-left:2px">14</span></span>
+            </div>
+            <div style="padding:10px 12px"><div style="font-size:12.5px;font-weight:600;color:hsl(220 14% 92%)">Seoyeon</div><div style="font-size:10.5px;color:hsl(220 9% 52%);margin-top:2px">the retired idol next door</div><div style="display:flex;align-items:center;gap:6px;margin-top:7px"><span style="width:16px;height:16px;border-radius:50%;background:url('assets/kim.png') center top/cover;border:1px solid hsl(222 18% 24%);flex:none"></span><span style="font-size:10.5px;color:hsl(220 9% 52%)">by <span style="font-weight:500;color:hsl(220 9% 66%)">@hana</span></span></div></div>
+          </div>
+          <div style="flex:1;position:relative">
+            <span class="mono" style="position:absolute;top:-9px;left:50%;transform:translateX(-50%);font-size:8.5px;font-weight:700;letter-spacing:.06em;color:#fff;background:#7a7a7a;padding:1px 6px;border-radius:3px;z-index:2">HOVER</span>
+            <div style="border:1px solid hsl(217 91% 60% / .5);border-radius:12px;background:hsl(222 22% 9%);overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,.45)">
+            <div style="height:180px;position:relative;background:url('assets/seoyeon.png') center top/cover">
+              <span style="position:absolute;left:50%;bottom:7px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:hsl(222 24% 8% / .55);border-radius:999px;padding:4px 8px"><span style="width:5px;height:5px;border-radius:50%;background:#fff"></span><span style="width:5px;height:5px;border-radius:50%;background:hsl(0 0% 100% / .45)"></span><span style="width:5px;height:5px;border-radius:50%;background:hsl(0 0% 100% / .45)"></span><span style="width:5px;height:5px;border-radius:50%;background:hsl(0 0% 100% / .45)"></span><span style="font-size:8.5px;font-weight:600;color:hsl(0 0% 100% / .85);margin-left:2px">14</span></span>
+            </div>
+            <div style="padding:10px 12px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <div style="font-size:12.5px;font-weight:600;color:hsl(217 91% 72%);text-decoration:underline;text-underline-offset:3px;text-decoration-color:hsl(217 91% 60% / .5)">Seoyeon <span style="font-weight:400;color:hsl(220 9% 52%)">→</span></div>
+                <span style="margin-left:auto;height:26px;padding:0 12px;border-radius:7px;background:hsl(217 91% 60%);color:#fff;font-weight:600;font-size:11px;display:flex;align-items:center">Chat</span>
+              </div>
+              <div style="font-size:10.5px;color:hsl(220 9% 52%);margin-top:3px">the retired idol next door</div>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:7px"><span style="width:16px;height:16px;border-radius:50%;background:url('assets/kim.png') center top/cover;border:1px solid hsl(222 18% 24%);flex:none"></span><span style="font-size:10.5px;color:hsl(220 9% 52%)">by <span style="font-weight:500;color:hsl(220 9% 66%)">@hana</span></span></div>
+            </div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <span class="mono" style="font-size:9px;font-weight:700;letter-spacing:.07em;color:#7d7d7a">RIGHT-CLICK / LONG-PRESS</span>
+          <div class="hifi" style="width:200px;border-radius:11px;padding:5px;font-size:12px;color:hsl(220 14% 88%);box-shadow:0 16px 40px rgba(0,0,0,.5)">
+            <div style="padding:8px 11px;border-radius:8px;background:hsl(222 18% 16%);font-weight:600">Start chat</div>
+            <div style="padding:8px 11px;border-radius:8px">View gallery <span class="mono" style="color:hsl(220 9% 45%);font-size:10px">· 14</span></div>
+            <div style="padding:8px 11px;border-radius:8px;color:hsl(258 70% 82%)">✨ Generate images</div>
+            <div style="height:1px;background:hsl(222 18% 15%);margin:4px 7px"></div>
+            <div style="padding:8px 11px;border-radius:8px;color:hsl(220 9% 55%)">View creator</div>
+            <div style="padding:8px 11px;border-radius:8px;color:hsl(220 9% 55%)">Save for later</div>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:620px">the art is a <b>carousel with a dots + count pill</b> (same treatment as <a href="#h5a">5a</a>) — a gallery becomes merchandising, not a surprise; tapping the pill opens the peek (<a href="#h3b">3b</a>) · hover: name takes the link treatment (→ /c/ page) and a compact blue <b>Chat</b> chip fades in — the card's only button · ✨ generate, creator and save live in the right-click / long-press menu, everywhere the card appears</span>
+    </div>
+
+    <div id="h3b" style="display:flex;flex-direction:column;gap:9px">
+      <span style="display:flex;gap:6px"><span class="badge">3b · gallery peek overlay</span><span class="badge rec">RECOMMENDED</span></span>
+      <div style="width:600px;height:440px;border-radius:13px;position:relative;overflow:hidden;border:1px solid rgba(0,0,0,.4);background:hsl(222 24% 5%)">
+        <div style="position:absolute;inset:0;opacity:.22;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:16px">
+          <span style="border-radius:11px;background:url('assets/freya.png') center top/cover;height:160px"></span><span style="border-radius:11px;background:url('assets/luna.png') center top/cover;height:160px"></span><span style="border-radius:11px;background:url('assets/jade.png') center top/cover;height:160px"></span><span style="border-radius:11px;background:url('assets/olivia.png') center top/cover;height:160px"></span>
+          <span style="border-radius:11px;background:url('assets/rosalia.png') center top/cover;height:160px"></span><span style="border-radius:11px;background:url('assets/juliet.png') center top/cover;height:160px"></span><span style="border-radius:11px;background:url('assets/azalea.png') center top/cover;height:160px"></span><span style="border-radius:11px;background:url('assets/claire.png') center top/cover;height:160px"></span>
+        </div>
+        <div class="hifi" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:460px;border-radius:15px;box-shadow:0 28px 70px rgba(0,0,0,.65)">
+          <div style="padding:11px 15px;border-bottom:1px solid hsl(222 18% 14%);display:flex;align-items:center;gap:9px">
+            <span style="width:28px;height:28px;border-radius:50%;background:url('assets/seoyeon.png') center top/cover;border:1px solid hsl(222 18% 22%)"></span>
+            <span style="font-weight:700;font-size:13.5px;color:hsl(217 91% 72%);text-decoration:underline;text-underline-offset:3px;text-decoration-color:hsl(217 91% 60% / .5)">Seoyeon <span style="font-weight:400;color:hsl(220 9% 52%)">→</span></span>
+            <span class="mono" style="font-size:10px;color:hsl(220 9% 48%)">14 images · <span style="text-decoration:underline;text-underline-offset:2px;text-decoration-color:hsl(222 18% 32%);color:hsl(220 9% 58%)">by @hana</span></span>
+            <span style="margin-left:auto;color:hsl(220 9% 48%)">✕</span>
+          </div>
+          <div style="padding:13px 15px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+            <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') center top/cover;border:1px solid hsl(222 18% 18%)"></span>
+            <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') center 40%/cover;border:1px solid hsl(222 18% 18%)"></span>
+            <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') left 20%/cover;border:1px solid hsl(222 18% 18%)"></span>
+            <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') right 10%/cover;border:1px solid hsl(222 18% 18%)"></span>
+            <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') center 65%/cover;border:1px solid hsl(222 18% 18%)"></span>
+            <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') left 50%/cover;border:1px solid hsl(222 18% 18%)"></span>
+            <span style="aspect-ratio:3/4;border-radius:9px;background:url('assets/seoyeon.png') center 85%/cover;border:1px solid hsl(222 18% 18%)"></span>
+            <span style="aspect-ratio:3/4;border-radius:9px;border:1px solid hsl(222 18% 18%);background:url('assets/seoyeon.png') right 60%/cover;position:relative;overflow:hidden"><span class="mono" style="position:absolute;inset:0;background:rgba(8,10,18,.72);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:12px">+6</span></span>
+          </div>
+          <div style="padding:11px 15px 14px;border-top:1px solid hsl(222 18% 14%);display:flex;gap:9px">
+            <span class="btn wand" style="flex:1;height:38px;font-size:12.5px;border-radius:9px">✨ Generate images</span>
+            <span class="btn pri" style="flex:1;height:38px;font-size:12.5px">Start chatting</span>
+          </div>
+        </div>
+      </div>
+      <span class="note" style="max-width:600px">from the ▤ chip or the menu — an overlay, <b>not a page</b>: esc / click-out lands back at the same scroll · any thumb → lightbox (10b) · two equal exits: blue chat, violet generate — the studio opens with Seoyeon loaded, her gallery as the reference strip</span>
+    </div>
+
+  </div>
+</section>
+
+<div class="mono" style="padding:26px 40px 60px;font-size:11px;color:#7f7e7b;line-height:1.6;max-width:940px;border-top:1px solid #d6d5d2">SYSTEM NOTE — violet (258) is the single generation identity across all four doors: the ✨ composer button, the nav item, the hover ✨, the NEW ring, the "Another" pill. DISCOVERABILITY LADDER for the composer button — the color code alone can't carry a first-timer, so: (1) empty field = labeled "✨ Image" pill, (2) typing or 3+ generations = icon-only, (3) tooltip "Generate an image" always on hover/long-press, (4) mobile trades the label for a one-time coach mark. Blue stays the one primary per surface (Send / Chat / Start chatting / Generate-as-Send). Money appears exactly twice, both quiet and green: the model chip's price and the sidebar strip's balance. Ship order unchanged from the wireframes: 2a+2c → 3a → 1a+4a/4b → 2b+3b.</div>
+
+</x-dc>
+</body>
+</html>
