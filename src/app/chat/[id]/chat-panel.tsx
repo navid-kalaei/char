@@ -855,6 +855,11 @@ export function ChatPanel({
                         ? continueReply
                         : undefined
                     }
+                    onVisualize={
+                      isLast && m.role === "character" && !image.active
+                        ? image.visualize
+                        : undefined
+                    }
                     onToggleHidden={() => toggleHidden(i)}
                     onRemember={() => rememberText(m.content)}
                     swipe={swipeCtl}

@@ -11,6 +11,7 @@ import {
   Eye,
   Pencil,
   RefreshCw,
+  Sparkles,
   StepForward,
   Trash2,
 } from "lucide-react";
@@ -102,6 +103,7 @@ interface RowActions {
   onBeginEdit: () => void;
   onRegenerate?: () => void;
   onContinue?: () => void;
+  onVisualize?: () => void;
   onToggleHidden: () => void;
   onDeleteFrom: () => void;
   onRemember?: () => void;
@@ -140,6 +142,17 @@ function HoverActionBar({
           data-testid="continue-reply"
         >
           <StepForward className="h-3 w-3" /> continue
+        </button>
+      ) : null}
+      {actions.onVisualize ? (
+        <button
+          type="button"
+          className={label}
+          onClick={actions.onVisualize}
+          disabled={disabled}
+          data-testid="visualize-scene"
+        >
+          <Sparkles className="h-3 w-3 text-remix" /> image
         </button>
       ) : null}
       {actions.onRemember ? (
@@ -217,6 +230,11 @@ function ActionSheet({
             <StepForward className="h-4 w-4" /> Continue reply
           </button>
         ) : null}
+        {actions.onVisualize ? (
+          <button type="button" className={row} onClick={run(actions.onVisualize)}>
+            <Sparkles className="h-4 w-4 text-remix" /> Make an image of this scene
+          </button>
+        ) : null}
         {actions.onRemember ? (
           <button type="button" className={row} onClick={run(actions.onRemember)}>
             <CircleDot className="h-4 w-4" /> Remember this
@@ -260,6 +278,7 @@ export function MessageRow({
   onDeleteFrom,
   onRegenerate,
   onContinue,
+  onVisualize,
   onToggleHidden,
   onRemember,
   swipe,
@@ -278,6 +297,8 @@ export function MessageRow({
   onRegenerate?: () => void;
   /** Extend the reply in place (ST continue) — last character message only. */
   onContinue?: () => void;
+  /** Open image mode on this moment — last character message only. */
+  onVisualize?: () => void;
   /** Toggle hidden-from-prompt ("Hide from story"). */
   onToggleHidden: () => void;
   /** Capture this message's text into the chat's Memory store. */
@@ -294,6 +315,7 @@ export function MessageRow({
     onBeginEdit,
     onRegenerate,
     onContinue,
+    onVisualize,
     onToggleHidden,
     onDeleteFrom,
     onRemember,

@@ -187,6 +187,9 @@ export interface ChatImageMode {
   button: React.ReactNode;
   /** The whole flipped bar (✨ + field + Generate + settings), or null. */
   bar: React.ReactNode;
+  /** Enter image mode from the thread itself — the last reply's ✨ action. Same
+   *  door as the nudge pill, so it also spends this turn's nudge. */
+  visualize: () => void;
   /** Result cards anchored after this row; `last` also sweeps up any card whose
    *  anchor has since been truncated away by a delete-from-here. */
   cardsAfter: (index: number, last: boolean) => React.ReactNode[];
@@ -314,17 +317,19 @@ export function useChatImageMode({
     // Either never nudged, or ~10 turns have passed since the last one.
     nudgeIndex - nudgedAt >= NUDGE_EVERY;
 
+  // "Pre-filled with THAT moment": the scene excerpt already ends on this turn,
+  // so entering image mode derives from exactly it.
+  const visualize = useCallback(() => {
+    setNudgedAt(nudgeIndex);
+    setCoachSeen(true);
+    setActive(true);
+  }, [nudgeIndex, setCoachSeen]);
+
   const nudge = nudgeVisible ? (
     <div className="flex items-center gap-2">
       <button
         type="button"
-        onClick={() => {
-          setNudgedAt(nudgeIndex);
-          setCoachSeen(true);
-          // "Pre-filled with THAT moment": the scene excerpt already ends on
-          // this turn, so entering image mode derives from exactly it.
-          setActive(true);
-        }}
+        onClick={visualize}
         className="inline-flex items-center gap-1.5 rounded-full border border-remix/50 bg-remix/15 px-3.5 py-[7px] text-[11.5px] font-semibold text-remix transition-colors hover:bg-remix/25 pointer-coarse:min-h-11"
       >
         <Sparkles className="size-3" aria-hidden />
@@ -430,6 +435,7 @@ export function useChatImageMode({
   return {
     active,
     nudge,
+    visualize,
     pending: pendingTotal,
     button,
     bar: (
