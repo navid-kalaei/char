@@ -2898,3 +2898,24 @@ starting a chat, and counting it there would inflate the one stat creators read.
   the initial state the first tap could silently UN-save, so the grid reads it in
   the one batch above.
 
+## Entry step 3 — Gallery peek overlay (3b + 5b) (2026-08-03)
+
+New `gallery-peek.tsx`. `character-peek.tsx` was NOT modified — that profile
+dialog answers a different question and stays.
+
+Header is 28px avatar + name as ONE link to `/c/` (blue, underlined, →) — the
+universal profile convention, and the reason 5b drops the redundant "View full
+character page" footer row. Beside it, `N images · by @handle`, then ✕. Body is a
+4-col grid of 3:4 thumbs (8 max), the last carrying the `+N` overflow against the
+true total; any thumb opens the EXISTING `ImageLightbox` with its nav wired, so
+arrow keys and touch swipe come for free. Footer is exactly two equal-width
+exits in the frames' order: violet-outline **✨ Generate images** LEFT, blue
+**Start chatting** RIGHT (primary position).
+
+Overlay, not a page: esc and click-out close it, the lightbox owns Escape while
+IT is open, and the body's scroll is locked and then **restored to the exact
+prior offset** on close — "lands back at the same scroll" is the caption, and
+`overflow:hidden` alone does not guarantee it.
+
+Opens from the card's dots pill and from the menu's View gallery.
+
