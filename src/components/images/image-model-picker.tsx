@@ -6,9 +6,9 @@
 // component can't accidentally start showing one.
 //
 // ponytail: one responsive radio-card list instead of the wireframe's separate
-// desktop list + mobile bottom sheet. The roster is ONE model today and the cards
-// stack fine on a phone; build the sheet when the roster is long enough that
-// scrolling it costs something.
+// desktop list + mobile bottom sheet — now capped in height and scrolled inside
+// itself, because an 18-model roster otherwise pushes the modal's own chrome off
+// screen. Build the bottom sheet / search field if the roster outgrows a scroll.
 
 import { cn } from "@/lib/utils";
 import { usdFromMicro } from "@/components/images/price";
@@ -32,7 +32,7 @@ export function ImageModelPicker({
   return (
     <fieldset disabled={disabled} className="min-w-0">
       <legend className={cn("mb-2.5", FIELD_LABEL)}>Model</legend>
-      <div className="flex flex-col gap-2.5">
+      <div className="flex max-h-[min(52vh,24rem)] flex-col gap-2.5 overflow-y-auto overscroll-contain pr-1">
         {models.map((m) => {
           const selected = m.id === value;
           return (
