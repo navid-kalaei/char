@@ -28,6 +28,15 @@ export function CharacterHeroCtas({
 }) {
   const rowRef = React.useRef<HTMLDivElement | null>(null);
   const [pinned, setPinned] = React.useState(false);
+  // The signed-in shell's sidebar is a flex sibling, so the content column's
+  // center is NOT the viewport's center — a `left-1/2` pill sits ~112px off.
+  // Measure the <main> column and center the pill on it (px from viewport
+  // left; the bar's `--cta-center` var, falling back to 50% pre-hydration).
+  const [center, setCenter] = React.useState<number | null>(null);
+  // The bar must not cover the root-layout footer at the end of the scroll —
+  // unpin while any part of it is on screen (Start chat is long gone by then;
+  // the empty-state CTAs further up cover the funnel).
+  const [footerVisible, setFooterVisible] = React.useState(false);
 
   React.useEffect(() => {
     const el = rowRef.current;
@@ -36,7 +45,34 @@ export function CharacterHeroCtas({
       setPinned(!(entry?.isIntersecting ?? true));
     });
     obs.observe(el);
-    return () => obs.disconnect();
+    const footers = document.querySelectorAll("footer");
+    const footer = footers[footers.length - 1];
+    let footerObs: IntersectionObserver | null = null;
+    if (footer) {
+      footerObs = new IntersectionObserver(([entry]) => {
+        setFooterVisible(entry?.isIntersecting ?? false);
+      });
+      footerObs.observe(footer);
+    }
+    const main = el.closest("main");
+    let ro: ResizeObserver | null = null;
+    if (main) {
+      const update = () => {
+        const r = main.getBoundingClientRect();
+        setCenter(r.left + r.width / 2);
+      };
+      update();
+      // Observe main's PARENT too: collapsing the sidebar shifts main without
+      // changing its width (max-w'd), so only the flex content area resizes.
+      ro = new ResizeObserver(update);
+      ro.observe(main);
+      if (main.parentElement) ro.observe(main.parentElement);
+    }
+    return () => {
+      obs.disconnect();
+      footerObs?.disconnect();
+      ro?.disconnect();
+    };
   }, []);
 
   // The signed-in mobile shell has its own fixed tab bar (AppNav, max-lg); the
@@ -58,12 +94,13 @@ export function CharacterHeroCtas({
         className={cn(
           "fixed inset-x-0 z-30 border-t border-border bg-background/90 backdrop-blur",
           // Floating pill from sm up; docked full-width bar below.
-          "sm:inset-x-auto sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:shadow-xl",
-          pinned ? "flex" : "hidden max-sm:flex",
+          "sm:inset-x-auto sm:left-[var(--cta-center,50%)] sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:shadow-xl",
+          footerVisible ? "hidden" : pinned ? "flex" : "hidden max-sm:flex",
           signedIn ? "bottom-[68px] sm:bottom-[84px] lg:bottom-4" : "bottom-0 sm:bottom-4",
         )}
         style={{
           paddingBottom: signedIn ? "0.625rem" : "max(0.625rem, env(safe-area-inset-bottom))",
+          ...(center !== null ? ({ "--cta-center": `${center}px` } as React.CSSProperties) : {}),
         }}
       >
         <div className="mx-auto flex w-full max-w-4xl items-center gap-2.5 px-4 pt-2.5 sm:px-3">
