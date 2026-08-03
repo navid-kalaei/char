@@ -169,7 +169,10 @@ export function YourLatestCard({
           YOUR LATEST
         </span>
         {newest ? (
-          <span className="ml-auto font-mono text-[9px] text-muted-foreground/70">
+          <span
+            suppressHydrationWarning
+            className="ml-auto font-mono text-[9px] text-muted-foreground/70"
+          >
             {formatRelativeTime(newest.createdAt)}
           </span>
         ) : null}

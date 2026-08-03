@@ -430,8 +430,9 @@ export function MessageRow({
           <span className="text-[11.5px] font-semibold text-foreground lg:text-[13px]">
             {characterName}
           </span>
+          {/* suppressHydrationWarning: relative time drifts between SSR and hydration */}
           {message.at ? (
-            <span className="text-[10.5px] text-muted-foreground">
+            <span suppressHydrationWarning className="text-[10.5px] text-muted-foreground">
               {formatRelativeTime(message.at, { suffix: false })}
             </span>
           ) : null}

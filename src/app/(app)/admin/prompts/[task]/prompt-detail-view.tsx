@@ -93,7 +93,7 @@ export function PromptDetailView({ initial, models }: { initial: DetailView; mod
                 {active.model}
                 {active.fallbackModels.length > 0 && ` → ${active.fallbackModels.join(" → ")}`}
               </span>
-              <span className="ml-auto text-xs text-muted-foreground">
+              <span suppressHydrationWarning className="ml-auto text-xs text-muted-foreground">
                 edited {formatRelativeTime(new Date(active.createdAt).getTime())}
                 {active.createdBy ? ` · by ${active.createdBy}` : " · seed"}
               </span>
@@ -371,7 +371,7 @@ function VersionHistory({
                     {v.notes}
                   </p>
                 )}
-                <p className="text-xs text-muted-foreground">
+                <p suppressHydrationWarning className="text-xs text-muted-foreground">
                   {formatRelativeTime(new Date(v.createdAt).getTime())}
                   {v.createdBy ? ` · by ${v.createdBy}` : " · seed"}
                   {v.fallbackModels.length > 0 && ` · fallbacks: ${v.fallbackModels.join(" → ")}`}
@@ -456,7 +456,9 @@ function AuditTrail({ audit }: { audit: DetailView["audit"] }) {
                 : `${a.action === "rollback" ? "rolled back to" : "activated"} v${a.version ?? "?"}`}
             </span>
             <span>· {a.actorUserId}</span>
-            <span>· {formatRelativeTime(new Date(a.createdAt).getTime())}</span>
+            <span suppressHydrationWarning>
+              · {formatRelativeTime(new Date(a.createdAt).getTime())}
+            </span>
           </li>
         ))}
       </ul>
@@ -502,7 +504,9 @@ function RecentRuns({ task }: { task: string }) {
                 {r.failureCode && (
                   <span className="font-medium text-destructive">· {r.failureCode}</span>
                 )}
-                <span className="ml-auto">{formatRelativeTime(new Date(r.createdAt).getTime())}</span>
+                <span suppressHydrationWarning className="ml-auto">
+                  {formatRelativeTime(new Date(r.createdAt).getTime())}
+                </span>
               </div>
               <details>
                 <summary className="cursor-pointer select-none text-muted-foreground">input / output</summary>

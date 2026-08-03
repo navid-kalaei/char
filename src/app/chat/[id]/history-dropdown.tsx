@@ -123,7 +123,10 @@ export function HistoryDropdown({
                     <span className="min-w-0 flex-1 truncate">
                       {c.title || (c.isEmpty && !c.isActive ? "Draft" : "Untitled chat")}
                     </span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                    <span
+                      suppressHydrationWarning
+                      className="shrink-0 text-[11px] text-muted-foreground"
+                    >
                       {formatRelativeTime(c.updatedAt, { suffix: false })}
                     </span>
                   </Link>
