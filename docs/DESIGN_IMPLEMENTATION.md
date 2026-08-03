@@ -2919,3 +2919,46 @@ prior offset** on close — "lands back at the same scroll" is the caption, and
 
 Opens from the card's dots pill and from the menu's View gallery.
 
+## Entry step 4 — Sidebar (1a) (2026-08-03)
+
+**`✨ My images`** (`nav-images.tsx`, mounted by `app-nav.tsx`) — violet row under
+the primary destinations, → `/images`, the viewer's cross-character library. New
+page `(app)/images/` (inside the route group, so it inherits auth / 18+ /
+onboarding — the route-group trap) rendering the studio's own `ImageGridView`
+plus the shared lightbox; `ImageGridView.onBack` became optional so the
+standalone page doesn't grow a dead "← Viewer" button. Named to sit beside the
+community `/gallery` without collision: Gallery = everyone's published images,
+My images = yours.
+
+**The unseen dot** is an 8px violet dot driven by a timestamp, not a count
+(`lib/images/unseen.ts`): an image is unseen when it finished after the last time
+you opened the surface that shows it. It follows the same teach-then-collapse
+ladder as the ✨ button — a tiny `NEW` label rides beside it until the user has
+followed it twice (`NEW_LABEL_FOLLOWS`), then the bare dot carries it. Tooltip
+"New images since your last visit", always. Cleared by opening `/images`, keyed
+to the newest image so a render finishing WHILE you read stays unseen.
+
+**"Your latest"** sits above the profile row on the expanded desktop sidebar:
+newest 2 thumbs + a live spinner tile while any batch renders, `✨ Generate more`
+→ the newest image's own studio ("more of what you were just making"), and the
+quiet green wallet balance. It renders NOTHING when there is nothing to show.
+Collapsed rail: icons only, the ✨ icon carries the same dot, no content thumbs
+beside the account avatar. Chat's rail carries neither — and pays for neither
+read.
+
+**The live-spinner signal** is `lib/images/generation-activity.ts`: a module
+counter + `useSyncExternalStore`, bumped by `useImageGeneration`. The sidebar is
+a sibling of every surface that can generate, with no common React ancestor, and
+this is a smaller answer than threading a provider through the whole shell.
+Per-tab and non-persistent on purpose.
+
+### Deviations
+
+- **Mobile gets My images in the "More" sheet**, as a plain row (no dot). The
+  phone has no sidebar and the bottom bar's slots are fixed destinations; without
+  it the library would be unreachable from phone chrome.
+- **Two extra client reads in the shell.** The row's dot and the strip both need
+  the image list, so `AppNav` (non-rail) fetches `/api/images?scope=all` and
+  `/api/billing/balance` through SWR with `revalidateOnFocus: false`. Deduped per
+  key for the session. Flagged as the one real cost of this step.
+

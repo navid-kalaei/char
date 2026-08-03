@@ -17,6 +17,7 @@ import {
   PanelLeftOpen,
   Settings,
   Shield,
+  Sparkles,
   Star,
   User,
   UserCog,
@@ -27,6 +28,7 @@ import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH } from "@/lib/community/urls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
+import { MyImagesRow, MY_IMAGES_PATH, useNavImages, YourLatestCard } from "@/components/nav-images";
 import { cn, initialsFrom } from "@/lib/utils";
 
 type NavItem = {
@@ -78,6 +80,10 @@ const WORKSHOP: NavItem[] = [
 const TABS: NavItem[] = PRIMARY.map((item) =>
   item.href === "/library" ? { ...item, label: "Characters" } : item
 );
+
+/** The mobile sheet's form of the ✨ My images row (the sidebar renders the
+ *  violet row with its dot; the sheet is a plain destination). */
+const MY_IMAGES_ITEM: NavItem = { href: MY_IMAGES_PATH, label: "My images", icon: Sparkles };
 
 const SETTINGS_ITEM: NavItem = { href: "/settings", label: "Settings", icon: Settings };
 const ADMIN_ITEM: NavItem = { href: "/admin", label: "Admin", icon: Shield };
@@ -341,6 +347,9 @@ export function AppNav({
   // collapsed rendering — no expanded flash, no width animation on load.
   const collapsed = variant === "rail" || storedCollapsed;
   const toggleCollapsed = () => writeCollapsed(!collapsed);
+  // Entry point 1a. The chat rail carries the three PRIMARY destinations only,
+  // so it neither renders these nor pays for their reads.
+  const navImages = useNavImages(variant !== "rail");
 
   // Navigating anywhere closes the transient surfaces. Adjusted during render
   // (the alternative to a sync effect) so it never sets state inside one.
@@ -428,7 +437,8 @@ export function AppNav({
   // here for that reason: 6c put Gallery in the sheet but not in this list, so
   // standing on /gallery lit no tab at all.
   const moreActive =
-    moreOpen || [...browseItems, ...WORKSHOP, ...tailItems].some((item) => isActive(item));
+    moreOpen ||
+    [...browseItems, MY_IMAGES_ITEM, ...WORKSHOP, ...tailItems].some((item) => isActive(item));
 
   return (
     // Rail mode is h-dvh, not min-h-screen: chat owns the viewport, and
@@ -531,6 +541,20 @@ export function AppNav({
             />
           ))}
 
+          {/* ✨ My images (1a) — the viewer's own cross-character library, which
+              is a different thing from the community Gallery above it. */}
+          {variant !== "rail" ? (
+            <MyImagesRow
+              active={isActive(MY_IMAGES_PATH)}
+              collapsed={collapsed}
+              unseen={navImages.unseen}
+              rowClass={ROW}
+              railClass={RAIL_ROW}
+              idleClass={ROW_IDLE}
+              activeClass={ROW_ACTIVE}
+            />
+          ) : null}
+
           {variant !== "rail" ? (
             <>
               {collapsed ? (
@@ -608,6 +632,17 @@ export function AppNav({
           </>
           ) : null}
         </nav>
+
+        {/* "Your latest" (1a): freshness above the profile row. The collapsed
+            rail deliberately has none — a floating content thumb beside the
+            account avatar read as a second account. */}
+        {variant === "full" && !collapsed ? (
+          <YourLatestCard
+            images={navImages.images}
+            inflight={navImages.inflight}
+            balanceMicro={navImages.balanceMicro}
+          />
+        ) : null}
 
         {/* Account card — the only place Sign out lives on desktop. */}
         <div
@@ -810,6 +845,13 @@ export function AppNav({
                 onNavigate={() => setMoreOpen(false)}
               />
             ))}
+            {/* Mobile has no sidebar, so the sheet is the only door to the
+                image library from the phone chrome. */}
+            <SheetLink
+              item={MY_IMAGES_ITEM}
+              active={isActive(MY_IMAGES_PATH)}
+              onNavigate={() => setMoreOpen(false)}
+            />
             <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
             <p className="px-2.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground/80">
               WORKSHOP
