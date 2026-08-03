@@ -306,8 +306,8 @@ async function seedChat(pool, userId, cardId, messages, { title = "" } = {}) {
   const chatId = crypto.randomUUID();
   const now = Date.now();
   await pool.query(
-    `INSERT INTO chat (id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, $2, $3, NULL, $4, $5, $5)`,
+    `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
     [chatId, userId, cardId, title, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {

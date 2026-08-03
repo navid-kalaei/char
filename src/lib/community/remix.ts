@@ -25,6 +25,7 @@
  */
 
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { characterEditorUrl } from "@/lib/app-urls";
 import { alias } from "drizzle-orm/pg-core";
 import {
   db,
@@ -32,7 +33,12 @@ import {
   characterRemix,
   publishedCharacter,
 } from "@/db/index";
-import { addPointer, createLineage, getCard } from "@/lib/characters/character-store";
+import {
+  addPointer,
+  createLineage,
+  getCard,
+  getLineage,
+} from "@/lib/characters/character-store";
 import { parseStoredCard } from "@/lib/characters/characters";
 import {
   getPublishedCharacterRow,
@@ -126,6 +132,7 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
     actorUserId: userId,
   });
 
+  const lineageRef = await getLineage(userId, lineageId);
   return {
     ok: true,
     lineageId,
@@ -134,7 +141,8 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
     // Straight into the editor (H1: "copies the character into the user's own
     // editable characters and opens the editor") — the remix is only worth
     // anything once it diverges, and the H2 gate will insist on it anyway.
-    editUrl: `/characters/${encodeURIComponent(lineageId)}/edit`,
+    // Canonical humane ref (§7.1), so the hop never bounces through the 308.
+    editUrl: characterEditorUrl(lineageRef?.shortId ?? lineageId),
   };
 }
 

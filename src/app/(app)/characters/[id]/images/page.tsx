@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { FooterLegalLine } from "@/components/app-footer";
 import { requireUserId } from "@/lib/auth/current-user";
+import { resolveLineageRef } from "@/lib/characters/character-store";
 import { readAdminSettings } from "@/lib/settings/settings";
 import { getCharacter } from "@/lib/characters/characters";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
@@ -30,8 +31,12 @@ export default async function CharacterImageStudioPage(props: {
   searchParams: Promise<{ prompt?: string; model?: string }>;
 }) {
   const [{ id }, sp] = await Promise.all([props.params, props.searchParams]);
-  const lineageId = decodeURIComponent(id);
+  const ref = decodeURIComponent(id);
   const userId = await requireUserId();
+  // [id] is the lineage's humane short id — the ONLY form this page resolves.
+  const resolved = await resolveLineageRef(userId, ref);
+  if (!resolved) notFound();
+  const lineageId = resolved.id;
   const character = await getCharacter(userId, lineageId);
   if (!character) notFound();
 

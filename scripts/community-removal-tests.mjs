@@ -327,8 +327,8 @@ async function seedCharacter(pool, uid, { tag, name, avatarTag = null, cardId = 
   );
   const lineageId = `charrm-${RUN}-lin-${tag}`;
   await pool.query(
-    `INSERT INTO character_lineage (id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, $2, $3, 'created', NULL, $4)`,
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, id, now],
   );
   await pool.query(
@@ -373,8 +373,8 @@ async function seedChat(pool, uid, cardId, messages, { title = "" } = {}) {
   const chatId = crypto.randomUUID();
   const now = Date.now();
   await pool.query(
-    `INSERT INTO chat (id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, $2, $3, NULL, $4, $5, $5)`,
+    `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
     [chatId, uid, cardId, title, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {

@@ -10,9 +10,10 @@
 // (image-generator.md §5·11), their bytes are already purged, and they are not
 // part of the provenance registry.
 
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
+import { characterLineage } from "@/db/schema/character";
 import { getBlob } from "@/lib/images/blobs";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import {
@@ -75,6 +76,17 @@ export async function listUserImages(
   const byId = new Map(catalog.map((m) => [m.id, m]));
   // Slice 5c: which of these are already published, in ONE query for the page.
   const published = await publishedImageIdsFor(userId, rows.map((r) => r.id));
+  // Humane URL refs for the subject lineages — one batched lookup.
+  const lineageIds = [
+    ...new Set(rows.map((r) => r.characterLineageId).filter((v): v is string => v !== null)),
+  ];
+  const shortRows = lineageIds.length
+    ? await db
+        .select({ id: characterLineage.id, shortId: characterLineage.shortId })
+        .from(characterLineage)
+        .where(and(eq(characterLineage.userId, userId), inArray(characterLineage.id, lineageIds)))
+    : [];
+  const shortByLineage = new Map(shortRows.map((r) => [r.id, r.shortId]));
 
   return rows.map((r) => {
     const model = byId.get(r.modelId);
@@ -89,6 +101,9 @@ export async function listUserImages(
       negative: r.negative,
       explicit: r.explicit,
       characterLineageId: r.characterLineageId,
+      characterLineageShortId: r.characterLineageId
+        ? (shortByLineage.get(r.characterLineageId) ?? null)
+        : null,
       personaId: r.personaId,
       createdAt: r.createdAt,
       publishedId: published.get(r.id) ?? null,

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
+import { resolveLineageRef } from "@/lib/characters/character-store";
+import { characterEditorUrl } from "@/lib/app-urls";
 import { getCharacter, characterToCardInput } from "@/lib/characters/characters";
 import { characterLoreView } from "@/lib/lorebooks/lorebooks";
 import { Button } from "@/components/ui/button";
@@ -20,8 +22,12 @@ export default async function CharacterLorePage(props: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await props.params;
-  const lineageId = decodeURIComponent(id);
+  const ref = decodeURIComponent(id);
   const userId = await requireUserId();
+  // [id] is the lineage's humane short id — the ONLY form this page resolves.
+  const resolved = await resolveLineageRef(userId, ref);
+  if (!resolved) notFound();
+  const lineageId = resolved.id;
   const character = await getCharacter(userId, lineageId);
   if (!character) notFound();
 
@@ -33,7 +39,7 @@ export default async function CharacterLorePage(props: {
   return (
     <main className="container mx-auto max-w-form py-10">
       <div className="mb-6">
-        <Link href={`/characters/${encodeURIComponent(lineageId)}/edit`}>
+        <Link href={characterEditorUrl(resolved.shortId)}>
           <Button variant="ghost" size="sm">
             ← Back to {character.name}
           </Button>

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getLineage } from "@/lib/characters/character-store";
 import { importCardFile, MAX_IMPORT_BYTES } from "@/lib/characters/import";
 import { ageRestrictedResponse, getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
@@ -56,8 +57,11 @@ export async function POST(req: Request) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
+  // The lineage's humane URL ref — what the success panel's chat link emits.
+  const shortId = (await getLineage(userId, result.characterId))?.shortId ?? null;
   return NextResponse.json({
     fileName: result.fileName,
     characterId: result.characterId,
+    shortId,
   });
 }

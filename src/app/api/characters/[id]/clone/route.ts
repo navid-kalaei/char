@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
+import { getLineage } from "@/lib/characters/character-store";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { clonePublicCharacter } from "@/lib/characters/public-library";
 
@@ -23,7 +24,9 @@ export const POST = withUser(async (_req, { params }: Ctx, userId) => {
     if (!lineageId) {
       return NextResponse.json({ error: "That character isn't available to copy." }, { status: 404 });
     }
-    return NextResponse.json({ lineageId, characterId: lineageId });
+    // `shortId` is the clone's humane URL ref — what the client navigates to.
+    const shortId = (await getLineage(userId, lineageId))?.shortId ?? null;
+    return NextResponse.json({ lineageId, characterId: lineageId, shortId });
   } catch (err) {
     const message = publicErrorMessage(err, "Failed to make a copy. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });

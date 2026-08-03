@@ -26,7 +26,7 @@ import { user } from "@/db/schema/auth";
 import { getPublishedCharacterRow } from "@/lib/characters/published-catalog";
 import { liveOnly as chatLive } from "@/lib/community/published-chats";
 import { liveOnly as personaLive } from "@/lib/community/published-personas";
-import { isPublicId } from "@/lib/community/public-id";
+import { isPublicId } from "@/lib/short-id";
 import { publishedImageExists } from "@/lib/community/published-images";
 import { parseChatMessageTargetId, type CommunityTargetKind } from "@/lib/community/types";
 import { assertNever } from "@/lib/utils";

@@ -70,6 +70,9 @@ export interface LorebookEntry {
 
 export interface Lorebook {
   id: string;
+  /** Humane URL alias (short-id.ts) — the ref links pass to `lorebookEditorUrl()`.
+   *  Set on rows read from the store; absent on a not-yet-inserted draft. */
+  shortId?: string;
   name: string;
   description: string;
   /** Inject this book on every chat regardless of character link. */

@@ -300,8 +300,8 @@ async function seedCharacter(pool, uid, { tag, name, card = {}, avatar = null })
   );
   const lineageId = `charpub-${RUN}-lin-${tag}`;
   await pool.query(
-    `INSERT INTO character_lineage (id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, $2, $3, 'created', NULL, $4)`,
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -384,8 +384,8 @@ async function seedChat(pool, uid, cardId, messages) {
   const chatId = crypto.randomUUID();
   const now = Date.now();
   await pool.query(
-    `INSERT INTO chat (id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, $2, $3, NULL, '', $4, $4)`,
+    `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, '', $4, $4)`,
     [chatId, uid, cardId, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {
@@ -698,9 +698,14 @@ async function run(pool) {
     const start = await raw.fetch(`/start/${hero.publicId}?v=1`);
     check("/start?v=1 redirects into a chat", start.status === 307 || start.status === 303, `got ${start.status}`);
     const dest = start.headers.get("location") ?? "";
+    // The redirect carries the lineage's humane short id (§7.1 inward); accept
+    // the legacy UUID form too so this check doesn't pin the URL scheme.
     const clonedLineage = decodeURIComponent(dest.replace("/chat/", ""));
     const clonedCard = (
-      await pool.query(`SELECT current_card_id FROM character_lineage WHERE id = $1`, [clonedLineage])
+      await pool.query(
+        `SELECT current_card_id FROM character_lineage WHERE id = $1 OR short_id = $1`,
+        [clonedLineage],
+      )
     ).rows[0]?.current_card_id;
     check(
       "…and the clone pins v1's card, NOT the current one (decision 18)",
@@ -1082,8 +1087,8 @@ async function run(pool) {
     // what saving from Discover produces.
     const theirLineage = `charpub-${RUN}-lin-clone`;
     await pool.query(
-      `INSERT INTO character_lineage (id, user_id, current_card_id, source, tags_override, added_at)
-       VALUES ($1, $2, $3, 'public', NULL, $4)`,
+      `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+       VALUES ($1, substr(md5($1),1,12), $2, $3, 'public', NULL, $4)`,
       [theirLineage, otherId, cardId, Date.now()],
     );
     await pool.query(

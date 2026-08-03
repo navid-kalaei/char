@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChatActions } from "@/components/chat-actions";
 import { cn } from "@/lib/utils";
+import { chatUrl } from "@/lib/app-urls";
 
 /**
  * One row of the chats list. Owned here (the renderer) and imported by
@@ -17,6 +18,10 @@ import { cn } from "@/lib/utils";
 export interface ChatRow {
   chatId: string;
   characterId: string;
+  /** URL refs (humane short ids) — for `chatUrl()` only; the API mutations on
+   *  this row keep using the internal `chatId`/`characterId`. */
+  characterRef: string;
+  chatRef: string;
   characterName: string;
   characterAvatar: string;
   title: string;
@@ -157,7 +162,7 @@ export function ChatsView({ rows }: Props) {
               className="group relative flex items-stretch transition-colors hover:bg-accent/40 focus-within:bg-accent/40"
             >
               <Link
-                href={`/chat/${encodeURIComponent(row.characterId)}/${encodeURIComponent(row.chatId)}`}
+                href={chatUrl(row.characterRef, row.chatRef)}
                 className="flex min-w-0 flex-1 items-start gap-4 py-3 pl-4 pr-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <Avatar className="h-12 w-12 shrink-0">

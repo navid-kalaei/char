@@ -10,6 +10,7 @@ import {
   type PersonaRole,
 } from "@/lib/personas/persona-types";
 import { userDataPath } from "@/lib/user-paths";
+import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import { and, asc, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
@@ -46,6 +47,7 @@ type PersonaRow = typeof personaTable.$inferSelect;
 function rowToPersona(r: PersonaRow): Persona {
   return {
     id: r.id,
+    shortId: r.shortId,
     name: r.name,
     description: r.description,
     title: r.title,
@@ -76,12 +78,14 @@ function normaliseInput(input: PersonaInput): Required<PersonaInput> {
 function makePersona(input: PersonaInput, id = randomUUID()): Persona {
   const now = Date.now();
   const fields = normaliseInput(input);
-  return { id, ...fields, avatarPath: null, createdAt: now, updatedAt: now };
+  // Minted here so the create API's response already carries the URL ref.
+  return { id, shortId: newPublicId(), ...fields, avatarPath: null, createdAt: now, updatedAt: now };
 }
 
 async function insertPersona(userId: string, p: Persona): Promise<void> {
   await db.insert(personaTable).values({
     id: p.id,
+    shortId: p.shortId ?? newPublicId(),
     userId,
     name: p.name,
     description: p.description,
@@ -119,6 +123,21 @@ export async function listPersonas(userId: string): Promise<{
     readPref(userId),
   ]);
   return { personas: rows.map(rowToPersona), ...pref };
+}
+
+/**
+ * Resolve a /personas/[id] URL ref — the humane short id, the ONLY form URLs
+ * accept — to the caller's OWN persona. Scoped by userId (fragility rule 6).
+ */
+export async function resolvePersonaRef(userId: string, ref: string): Promise<ResolvedRef | null> {
+  const rows = await db
+    .select({ id: personaTable.id, shortId: personaTable.shortId })
+    .from(personaTable)
+    .where(
+      and(eq(personaTable.userId, userId), eq(personaTable.shortId, ref)),
+    )
+    .limit(1);
+  return rows[0] ?? null;
 }
 
 export async function getPersona(userId: string, id: string): Promise<Persona | null> {

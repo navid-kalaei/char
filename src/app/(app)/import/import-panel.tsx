@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,8 @@ import { cn } from "@/lib/utils";
 
 interface ImportResult {
   characterId?: string;
+  /** Humane URL ref (short id) — what the chat link emits. */
+  shortId?: string;
   fileName?: string;
   error?: string;
 }
@@ -21,7 +24,7 @@ const ADMIN_EXTS = [".yaml", ".yml", ".charx", ".byaf"];
 type Status =
   | { kind: "idle" }
   | { kind: "uploading"; label: string }
-  | { kind: "success"; characterId: string; fileName: string }
+  | { kind: "success"; characterRef: string; fileName: string }
   | { kind: "error"; message: string };
 
 export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats?: boolean }) {
@@ -45,7 +48,7 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
       }
       setStatus({
         kind: "success",
-        characterId: data.characterId,
+        characterRef: data.shortId ?? data.characterId,
         fileName: data.fileName ?? file.name,
       });
       router.refresh();
@@ -69,7 +72,7 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
       }
       setStatus({
         kind: "success",
-        characterId: data.characterId,
+        characterRef: data.shortId ?? data.characterId,
         fileName: data.fileName ?? target,
       });
       setUrl("");
@@ -186,7 +189,7 @@ function StatusBanner({ status }: { status: Status }) {
         <div className="flex items-center justify-between rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm text-success">
           <span>Imported {status.fileName} successfully.</span>
           <a
-            href={`/chat/${encodeURIComponent(status.characterId)}`}
+            href={chatUrl(status.characterRef)}
             className="underline-offset-2 hover:underline"
           >
             Start chat →

@@ -481,6 +481,15 @@ neither unique (H2 allows same-name remixes) nor immutable (decision 20):
   index + atomic `WHERE handle IS NULL` claim): random generation + DB unique
   constraint, nothing else.
 
+*Extended INWARD (2026-08-03): the same humane-id posture now covers the
+signed-in surfaces — `/chat`, `/characters`, `/personas`, `/lorebooks` carry a
+`short_id` column (UUID PK stays internal; no slugs — a name-slug is ambiguous
+with the chatId segment). By owner decision the same day there is NO legacy
+form: the short id is the only ref the pages resolve — a UUID URL is a plain
+404. The generator moved to `src/lib/short-id.ts`; the private URL builders
+live in `src/lib/app-urls.ts` and the §7.1 static guard covers both modules.
+See `docs/features/humane-urls.md`.*
+
 APIs: all mutations `withUser` + zod `readJsonBody` (reactions, comments,
 favorites, reports, publish/fork/remix/copy actions); public page data loads
 are server components reading `published_*` directly (no private-table access);

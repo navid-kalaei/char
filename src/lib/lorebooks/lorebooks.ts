@@ -11,6 +11,7 @@ import {
 // The pure matching engine lives in ./lorebook-matching; the store keeps only the
 // CRUD path. `clampProbability` is shared with it so there's one clamp.
 import { clampProbability } from "@/lib/lorebooks/lorebook-matching";
+import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import type { AuthoredLoreBookDTO, AuthoredLoreViewDTO } from "@/lib/validators";
 import { and, asc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
@@ -127,6 +128,7 @@ async function assemble(books: LorebookRow[]): Promise<Lorebook[]> {
   }
   return books.map((b) => ({
     id: b.id,
+    shortId: b.shortId,
     name: b.name,
     description: b.description,
     globallyEnabled: b.globallyEnabled,
@@ -214,13 +216,30 @@ export async function getLorebook(userId: string, id: string): Promise<Lorebook 
   return rows[0] ? (await assemble(rows))[0] ?? null : null;
 }
 
+/**
+ * Resolve a /lorebooks/[id] URL ref — the humane short id, the ONLY form URLs
+ * accept — to the caller's OWN lorebook. Scoped by userId (fragility rule 6).
+ */
+export async function resolveLorebookRef(userId: string, ref: string): Promise<ResolvedRef | null> {
+  const rows = await db
+    .select({ id: lorebook.id, shortId: lorebook.shortId })
+    .from(lorebook)
+    .where(
+      and(eq(lorebook.userId, userId), eq(lorebook.shortId, ref)),
+    )
+    .limit(1);
+  return rows[0] ?? null;
+}
+
 export async function createLorebook(userId: string, input: LorebookInput): Promise<Lorebook> {
   if (!input.name?.trim()) throw new LorebookError(400, "Lorebook name is required");
   const now = Date.now();
   const id = randomUUID();
+  const shortId = newPublicId();
   const characterIds = Array.isArray(input.characterIds) ? [...input.characterIds] : [];
   await db.insert(lorebook).values({
     id,
+    shortId,
     userId,
     name: input.name.trim(),
     description: input.description?.trim() ?? "",
@@ -231,6 +250,7 @@ export async function createLorebook(userId: string, input: LorebookInput): Prom
   await setCharacterLinks(id, characterIds);
   return {
     id,
+    shortId,
     name: input.name.trim(),
     description: input.description?.trim() ?? "",
     globallyEnabled: Boolean(input.globallyEnabled),
@@ -549,6 +569,7 @@ export async function importCharacterBook(
   const now = Date.now();
   await db.insert(lorebook).values({
     id,
+    shortId: newPublicId(),
     userId,
     name,
     description: typeof book.description === "string" ? book.description : "",

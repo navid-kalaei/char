@@ -18,6 +18,10 @@ export const chat = pgTable(
   "chat",
   {
     id: text().primaryKey().notNull(),
+    // Humane URL alias (short-id.ts): the [chatId] segment of /chat/[id]/[chatId].
+    // The UUID PK stays the internal key (advisory locks, FKs, APIs); UUID URLs
+    // 308 to the short form. Globally unique, resolution is userId-scoped.
+    shortId: text("short_id").notNull(),
     userId: text("user_id").notNull(),
     // The PINNED snapshot this chat composes against (immutable cardId). Editing
     // the character never disturbs a running chat — it stays on this snapshot.
@@ -70,6 +74,7 @@ export const chat = pgTable(
     forkedFromSeq: integer("forked_from_seq"),
   },
   (table) => [
+    uniqueIndex("chat_short_id_uq").on(table.shortId),
     index("chat_user_char_idx").using(
       "btree",
       table.userId.asc().nullsLast(),

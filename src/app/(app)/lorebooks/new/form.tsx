@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { lorebookEditorUrl } from "@/lib/app-urls";
 import { useState } from "react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ export function NewLorebookForm() {
         description,
         globallyEnabled,
       });
-      router.push(`/lorebooks/${data.lorebook.id}`);
+      router.push(lorebookEditorUrl(data.lorebook.shortId ?? data.lorebook.id));
       router.refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Network error");

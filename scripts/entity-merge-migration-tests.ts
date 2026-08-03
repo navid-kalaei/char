@@ -91,7 +91,7 @@ async function main() {
       [chatB1, userB],
     ] as const) {
       await pool.query(
-        `INSERT INTO chat (id, user_id, character_id, created_at, updated_at) VALUES ($1,$2,'card-x',1000,1000)`,
+        `INSERT INTO chat (id, short_id, user_id, character_id, created_at, updated_at) VALUES ($1,substr(md5($1),1,12),$2,'card-x',1000,1000)`,
         [id, uid]
       );
     }

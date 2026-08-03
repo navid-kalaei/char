@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { chatUrl } from "@/lib/app-urls";
 import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import { apiGet, apiSend } from "@/lib/api-client";
@@ -22,10 +23,13 @@ type HistoryEntry = CharacterHistoryEntry;
  */
 export function CharacterHistory({
   lineageId,
+  lineageRef,
   reloadSignal = 0,
   openSignal = 0,
 }: {
   lineageId: string;
+  /** Humane URL ref (short id) — what the chat push emits; APIs keep lineageId. */
+  lineageRef: string;
   /** Bumped by the edit form on each successful save: reload the list (kept closed)
    *  so the just-created version shows up with its "Current" badge on next open. */
   reloadSignal?: number;
@@ -67,14 +71,14 @@ export function CharacterHistory({
   const chatFrom = useAsyncAction(async (cardId: string) => {
     setBusyId(cardId);
     try {
-      const data = await apiSend<{ chat?: { id?: string } }>(
+      const data = await apiSend<{ chat?: { id?: string; shortId?: string } }>(
         "POST",
         `/api/chats/${encodeURIComponent(lineageId)}`,
         { action: "new", cardId }
       );
-      const newId = data.chat?.id;
-      if (newId) {
-        router.push(`/chat/${encodeURIComponent(lineageId)}/${encodeURIComponent(newId)}`);
+      const newRef = data.chat?.shortId ?? data.chat?.id;
+      if (newRef) {
+        router.push(chatUrl(lineageRef, newRef));
       } else {
         router.refresh();
       }

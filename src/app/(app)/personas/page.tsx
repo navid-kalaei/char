@@ -112,6 +112,7 @@ export default async function PersonasPage() {
                     </p>
                     <PersonaListActions
                       id={p.id}
+                      {...(p.shortId ? { editRef: p.shortId } : {})}
                       isActive={isActive}
                       isDefault={isDefault}
                       isPublished={published !== null}

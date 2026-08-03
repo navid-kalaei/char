@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
+import { resolveLineageRef } from "@/lib/characters/character-store";
+import { characterEditorUrl } from "@/lib/app-urls";
 import {
   getCharacter,
   characterToCardInput,
@@ -27,12 +29,15 @@ export default async function EditCharacterPage(props: {
   searchParams: Promise<{ copied?: string }>;
 }) {
   const [{ id }, sp] = await Promise.all([props.params, props.searchParams]);
-  const lineageId = decodeURIComponent(id);
+  const ref = decodeURIComponent(id);
   const userId = await requireUserId();
+  const isCopy = sp?.copied === "1";
+  // [id] is the lineage's humane short id — the ONLY form this page resolves.
+  const resolved = await resolveLineageRef(userId, ref);
+  if (!resolved) notFound();
+  const lineageId = resolved.id;
   const character = await getCharacter(userId, lineageId);
   if (!character) notFound();
-
-  const isCopy = sp?.copied === "1";
   // getCharacter sets `id` to the lineageId — the key the lorebook junction and
   // the inference path both use. Derive the lore view + current version number on
   // the server (not a client effect).
@@ -69,6 +74,7 @@ export default async function EditCharacterPage(props: {
       </header>
       <EditCharacterForm
         lineageId={lineageId}
+        lineageRef={resolved.shortId}
         initial={cardInput}
         initialAvatarUrl={character.avatarPath}
         baseCardId={character.cardId}
@@ -87,7 +93,7 @@ export default async function EditCharacterPage(props: {
                   {global > 0 ? ` · ${global} global` : ""}
                 </span>
               </div>
-              <Link href={`/characters/${encodeURIComponent(lineageId)}/lore`}>
+              <Link href={characterEditorUrl(resolved.shortId, "lore")}>
                 <Button variant="outline" size="sm">
                   Manage lore →
                 </Button>
@@ -96,7 +102,7 @@ export default async function EditCharacterPage(props: {
             <CharacterImageLibrary
               lineageId={lineageId}
               characterName={character.name}
-              studioHref={`/characters/${encodeURIComponent(lineageId)}/images`}
+              studioHref={characterEditorUrl(resolved.shortId, "images")}
               {...(priceFloorMicro != null ? { priceFloorMicro } : {})}
               publish={{
                 characterPublic: publicId !== null,

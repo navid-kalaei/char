@@ -7,6 +7,7 @@ import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
+import { chatUrl } from "@/lib/app-urls";
 import { previewFor } from "@/lib/chat/chat-preview";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { ContinueStrip, type ContinueRow } from "./continue-strip";
@@ -74,22 +75,26 @@ export default async function LibraryPage() {
   // exists) for characters still in the roster. listChats is already sorted
   // by last activity, so the first matches are the most recent.
   const ownedById = new Map(owned.map((c) => [c.id, c]));
-  const continueRows: ContinueRow[] = [];
+  const picked: { chat: (typeof allChats)[number]; char: Character }[] = [];
   for (const chat of allChats) {
-    if (continueRows.length >= 4) break;
+    if (picked.length >= 4) break;
     const char = chat.lineageId ? ownedById.get(chat.lineageId) : undefined;
     if (!char) continue;
     if (!chat.messages.some((m) => m.role === "user")) continue;
-    continueRows.push({
-      characterId: char.id,
-      chatId: chat.id,
-      characterName: char.name,
-      avatarPath: char.avatarPath,
-      title: chat.title || "New chat",
-      preview: previewFor(chat, char.name, userName).preview,
-      activityAt: lastActivityAt(chat),
-    });
+    picked.push({ chat, char });
   }
+  // Humane URLs: /chat links use the short-id aliases — the only form the chat
+  // pages resolve. Sessions carry their alias, so this is an in-memory map.
+  const chatShortById = new Map(allChats.map((c) => [c.id, c.shortId ?? c.id]));
+  const continueRows: ContinueRow[] = picked.map(({ chat, char }) => ({
+    characterRef: char.shortId ?? char.id,
+    chatRef: chatShortById.get(chat.id) ?? chat.id,
+    characterName: char.name,
+    avatarPath: char.avatarPath,
+    title: chat.title || "New chat",
+    preview: previewFor(chat, char.name, userName).preview,
+    activityAt: lastActivityAt(chat),
+  }));
 
   return (
     <main className="container mx-auto max-w-list py-8">
@@ -142,8 +147,8 @@ export default async function LibraryPage() {
           {owned.map((c) => {
             const resumeChatId = resumeChatMap[c.id] ?? null;
             const href = resumeChatId
-              ? `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(resumeChatId)}`
-              : `/chat/${encodeURIComponent(c.id)}`;
+              ? chatUrl(c.shortId ?? c.id, chatShortById.get(resumeChatId) ?? resumeChatId)
+              : chatUrl(c.shortId ?? c.id);
             const realCount = realChatCounts.get(c.id) ?? 0;
             // The live publication, if any — drives both the user's publish
             // state and (for admins) the Feature toggle's target + state.
@@ -155,6 +160,7 @@ export default async function LibraryPage() {
               <li key={c.id} className="relative">
                 <CharacterActions
                   characterId={c.id}
+                  {...(c.shortId ? { editRef: c.shortId } : {})}
                   name={c.name}
                   archived={false}
                   publish={

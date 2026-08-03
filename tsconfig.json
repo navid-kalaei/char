@@ -70,7 +70,19 @@
     ".next-studio-verify/types/**/*.ts",
     ".next-studio-verify/dev/types/**/*.ts",
     ".next-charimg/types/**/*.ts",
-    ".next-charimg/dev/types/**/*.ts"
+    ".next-charimg/dev/types/**/*.ts",
+    ".next-profile/types/**/*.ts",
+    ".next-profile/dev/types/**/*.ts",
+    ".next-charnotif/types/**/*.ts",
+    ".next-charnotif/dev/types/**/*.ts",
+    ".next-share-test/types/**/*.ts",
+    ".next-share-test/dev/types/**/*.ts",
+    ".next-charrm/types/**/*.ts",
+    ".next-charrm/dev/types/**/*.ts",
+    ".next-charmix/types/**/*.ts",
+    ".next-charmix/dev/types/**/*.ts",
+    ".next-charfav/types/**/*.ts",
+    ".next-charfav/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

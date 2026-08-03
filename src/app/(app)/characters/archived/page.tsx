@@ -67,6 +67,7 @@ export default async function ArchivedCharactersPage() {
                     <div className="mt-auto pt-2">
                       <CharacterActions
                         characterId={c.id}
+                        {...(c.shortId ? { editRef: c.shortId } : {})}
                         name={c.name}
                         archived
                         layout="inline"

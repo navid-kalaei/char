@@ -41,11 +41,14 @@ const SRC = path.join(ROOT, "src");
 const ALLOW = new Set([
   path.join(SRC, "lib", "community", "urls.ts"),
   path.join(SRC, "lib", "images", "urls.ts"),
+  // The private-surface twin (humane short-id URLs): /chat, /characters,
+  // /personas, /lorebooks are spelled ONLY there.
+  path.join(SRC, "lib", "app-urls.ts"),
   path.join(SRC, "proxy.ts"),
 ]);
 
-/** `/c/${…}` — a dynamic public path assembled by hand. */
-const DYNAMIC = /["'`]\/(c|s|p|u|t|img|start)\/\$\{/;
+/** `/c/${…}` — a dynamic public OR private app path assembled by hand. */
+const DYNAMIC = /["'`]\/(c|s|p|u|t|img|start|chat|characters|personas|lorebooks)\/\$\{/;
 /** A fixed community route with a named constant in urls.ts. */
 const LITERAL = /["'`]\/(gallery|favorites|inbox)["'`]/;
 
@@ -76,7 +79,7 @@ for (const file of walk(SRC)) {
     if (!code.trim()) return;
     if (OK_COMMENT.test(line) || OK_COMMENT.test(lines[i - 1] ?? "")) return;
     const what = DYNAMIC.test(code)
-      ? "a hand-built dynamic community path"
+      ? "a hand-built dynamic community/app path"
       : LITERAL.test(code)
         ? "a bare literal for a named community route"
         : null;
@@ -92,8 +95,11 @@ for (const h of hits) {
 if (hits.length) {
   console.log(
     `\n\x1b[31m${hits.length} bypass(es)\x1b[0m — import the builder from ` +
-      `@/lib/community/urls instead (architecture §7.1).\n`,
+      `@/lib/community/urls (public) or @/lib/app-urls (private) instead ` +
+      `(architecture §7.1).\n`,
   );
   process.exit(1);
 }
-console.log(`\x1b[32m✓ every community URL goes through lib/community/urls.ts\x1b[0m\n`);
+console.log(
+  `\x1b[32m✓ every community/app URL goes through lib/community/urls.ts / lib/app-urls.ts\x1b[0m\n`,
+);

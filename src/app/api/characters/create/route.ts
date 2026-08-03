@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
+import { getLineage } from "@/lib/characters/character-store";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { createCharacterCard } from "@/lib/characters/characters";
 import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from "@/lib/characters/character-card";
@@ -71,7 +72,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
     const { characterId, cardId, avatarFile } = await createCharacterCard(userId, input, avatar);
     // `cardId` is the snapshot a follow-up PUT needs as `baseCardId` — the creator
     // early-creates (no avatar) to root image generation, then saves via update.
-    return NextResponse.json({ characterId, cardId, avatarFile });
+    // `shortId` is the lineage's humane URL ref — what the client's links emit.
+    const shortId = (await getLineage(userId, characterId))?.shortId ?? null;
+    return NextResponse.json({ characterId, shortId, cardId, avatarFile });
   } catch (err) {
     const message = publicErrorMessage(err, "Failed to create the character. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });

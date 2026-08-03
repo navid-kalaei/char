@@ -68,8 +68,8 @@ async function main() {
     const msgId = `${chatId}-m0`;
     const now = Date.now();
     await pgPool.query(
-      `INSERT INTO chat (id, user_id, character_id, title, created_at, updated_at)
-       VALUES ($1,$2,'charX','intimate title',$3,$3)`,
+      `INSERT INTO chat (id, short_id, user_id, character_id, title, created_at, updated_at)
+       VALUES ($1,substr(md5($1),1,12),$2,'charX','intimate title',$3,$3)`,
       [chatId, userId, now],
     );
     await pgPool.query(

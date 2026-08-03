@@ -30,7 +30,7 @@ import { isUniqueViolation } from "@/lib/db/errors";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import { purgeImageCache } from "@/lib/images/purge";
 import { imagePath } from "@/lib/images/urls";
-import { newPublicId } from "@/lib/community/public-id";
+import { newPublicId } from "@/lib/short-id";
 import { characterImageUrl } from "@/lib/community/urls";
 import type { RemovalKind, ImageScreenVerdict } from "@/lib/community/types";
 import { nowMs } from "@/lib/now";

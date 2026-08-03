@@ -35,6 +35,7 @@ import {
 } from "@/lib/discover/discover-rank";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeInfoMap } from "@/lib/chat/chats";
+import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { Button } from "@/components/ui/button";
@@ -230,9 +231,9 @@ export default async function Home(
     let href: string;
     if (ownedClone) {
       const resumeChatId = resumeInfo[ownedClone.id]?.chatId ?? null;
-      href = resumeChatId
-        ? `/chat/${encodeURIComponent(ownedClone.id)}/${encodeURIComponent(resumeChatId)}`
-        : `/chat/${encodeURIComponent(ownedClone.id)}`;
+      const ownedRef = ownedClone.shortId ?? ownedClone.id;
+      const resumeRef = resumeInfo[ownedClone.id]?.chatShortId ?? resumeChatId;
+      href = resumeRef ? chatUrl(ownedRef, resumeRef) : chatUrl(ownedRef);
     } else {
       // /start clones the public character (by its lineage id) into the viewer's
       // library (or bounces to /login).
@@ -259,7 +260,7 @@ export default async function Home(
         // owns a clone, otherwise the clone-then-studio entry, which re-runs
         // every gate /start owns (auth, 18+, onboarding).
         generateHref: ownedClone
-          ? `/characters/${encodeURIComponent(ownedClone.id)}/images`
+          ? characterEditorUrl(ownedClone.shortId ?? ownedClone.id, "images")
           : startUrl(c.id, { to: "images" }),
         favorited: favoritedIds.has(c.id),
         attribution: attributionFor(c.id),
@@ -455,7 +456,7 @@ export default async function Home(
         id: c.id,
         name: c.name,
         avatarPath: c.avatarPath,
-        href: `/chat/${encodeURIComponent(c.id)}/${encodeURIComponent(info?.chatId ?? "")}`,
+        href: chatUrl(c.shortId ?? c.id, info?.chatShortId ?? ""),
         snippet: applyTemplating(info?.snippet ?? "", c.name, userName),
       };
     });

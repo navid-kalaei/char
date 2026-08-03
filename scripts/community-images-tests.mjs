@@ -288,8 +288,8 @@ async function seedCharacter(pool, uid, { tag, name, avatar = null, source = "cr
   );
   const lineageId = `charimg-${RUN}-lin-${tag}`;
   await pool.query(
-    `INSERT INTO character_lineage (id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, $2, $3, $4, NULL, $5)`,
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, $4, NULL, $5)`,
     [lineageId, uid, cardId, source, now],
   );
   await pool.query(
@@ -734,7 +734,7 @@ async function run(pool) {
       `${pinnedBefore} → ${pinnedAfter}`,
     );
 
-    const room = await text(await holder.page(`/chat/${encodeURIComponent(chatRow.lineage_id)}`));
+    const room = await text(await holder.page(`/chat/${encodeURIComponent(await lineageRef(chatRow.lineage_id))}`));
     check(
       "the holder is OFFERED the new version in the room",
       room.includes("The creator published"),
@@ -748,7 +748,7 @@ async function run(pool) {
     check("…and merely rendering the offer changes nothing", stillPinned === pinnedBefore);
 
     const creatorRoom = await text(
-      await creator.page(`/chat/${encodeURIComponent(hero.lineageId)}`),
+      await creator.page(`/chat/${encodeURIComponent(await lineageRef(hero.lineageId))}`),
     );
     check(
       "the CREATOR never sees the upstream offer on their own character",
@@ -891,6 +891,13 @@ if (!EXTERNAL) {
 }
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
+
+/** A lineage's humane URL ref — pages resolve ONLY the short id now. */
+async function lineageRef(id) {
+  const r = await pool.query(`SELECT short_id FROM character_lineage WHERE id = $1`, [id]);
+  return r.rows[0]?.short_id ?? id;
+}
+
 let code = 0;
 try {
   await run(pool);

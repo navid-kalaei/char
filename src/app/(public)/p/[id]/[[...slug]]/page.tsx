@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { personaEditorUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { cache } from "react";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -12,6 +13,7 @@ import {
 import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { existingCopyOf } from "@/lib/community/persona-copies";
+import { getPersona } from "@/lib/personas/personas";
 import {
   countPublishedChatsForPersona,
   listPublishedChatsForPersona,
@@ -163,6 +165,13 @@ export default async function PersonaPage(props: PageProps) {
         : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
 
   const isOwn = !!persona.sourceUserId && session?.user?.id === persona.sourceUserId;
+  // The owner's edit link needs the private persona's humane URL ref (UUID URLs
+  // no longer resolve). Null when the source persona was deleted — the CTA's
+  // fallback ref then simply 404s, same as the deleted state always did.
+  const ownPersonaRef =
+    isOwn && session?.user?.id
+      ? ((await getPersona(session.user.id, persona.sourcePersonaId))?.shortId ?? null)
+      : null;
   const firstPublished = versions.at(-1)?.publishedAt ?? persona.publishedAt;
   const lastPublished = versions[0]?.publishedAt ?? persona.publishedAt;
 
@@ -317,7 +326,7 @@ export default async function PersonaPage(props: PageProps) {
         <section className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:justify-center">
           {isOwn ? (
             <OwnPersonaCta
-              editHref={`/personas/${encodeURIComponent(persona.sourcePersonaId)}`}
+              editHref={personaEditorUrl(ownPersonaRef ?? persona.sourcePersonaId)}
               signedIn={!!viewerId}
             />
           ) : (

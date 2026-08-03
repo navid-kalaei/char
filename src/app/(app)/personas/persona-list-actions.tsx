@@ -5,14 +5,19 @@ import Link from "next/link";
 import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
+import { personaEditorUrl } from "@/lib/app-urls";
 
 export function PersonaListActions({
   id,
+  editRef,
   isActive,
   isDefault,
   isPublished = false,
 }: {
   id: string;
+  /** URL ref for the Edit link (humane short id); falls back to `id`. The API
+   *  mutations here keep using the internal `id`. */
+  editRef?: string;
   isActive: boolean;
   isDefault: boolean;
   /** Live on a public page — deleting then leaves a permanent tombstone (§1.3). */
@@ -63,7 +68,7 @@ export function PersonaListActions({
 
   return (
     <div className="flex flex-wrap gap-2">
-      <Link href={`/personas/${id}`}>
+      <Link href={personaEditorUrl(editRef ?? id)}>
         <Button variant="outline" size="sm">
           Edit
         </Button>

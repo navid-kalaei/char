@@ -2,10 +2,12 @@ import Link from "next/link";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { chatUrl } from "@/lib/app-urls";
 
 export interface ContinueRow {
-  characterId: string;
-  chatId: string;
+  /** URL refs (humane short ids) — for `chatUrl()`, NOT for API calls. */
+  characterRef: string;
+  chatRef: string;
   characterName: string;
   avatarPath: string;
   title: string;
@@ -28,9 +30,9 @@ export function ContinueStrip({ rows }: { rows: ContinueRow[] }) {
       </h2>
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {rows.map((r) => (
-          <li key={r.chatId}>
+          <li key={r.chatRef}>
             <Link
-              href={`/chat/${encodeURIComponent(r.characterId)}/${encodeURIComponent(r.chatId)}`}
+              href={chatUrl(r.characterRef, r.chatRef)}
               className="group block h-full focus-visible:outline-hidden"
             >
               <Card className="flex h-full flex-row items-start gap-3 p-3 transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">

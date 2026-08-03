@@ -358,8 +358,8 @@ async function seedCharacter(pool, uid, { tag, name, avatar }) {
   );
   const lineageId = `charshare-${RUN}-lin-${tag}`;
   await pool.query(
-    `INSERT INTO character_lineage (id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, $2, $3, 'created', NULL, $4)`,
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -396,8 +396,8 @@ async function seedChat(pool, uid, cardId, title) {
   const chatId = crypto.randomUUID();
   const now = Date.now();
   await pool.query(
-    `INSERT INTO chat (id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, $2, $3, NULL, $4, $5, $5)`,
+    `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
     [chatId, uid, cardId, title, now],
   );
   const msgs = [
@@ -677,6 +677,10 @@ async function run(pool) {
     const galleryOff = await ogGet(urls.ogImageUrl("g", "new"));
     check("gallery card 404s while CHAR_GALLERY is off (it must not advertise a 404 page)",
       galleryOff.status === 404, `got ${galleryOff.status}`);
+    // Pin the flag OFF for the in-process half too: loadEnvLocal() imports the
+    // whole .env.local, so a dev machine with CHAR_GALLERY=on would otherwise
+    // fail this check against its own dev data.
+    process.env.CHAR_GALLERY = "";
     check("…and resolveOgCard agrees", (await og.resolveOgCard("g", "new")) === null);
   }
   // The flag is ENVIRONMENT, and this suite runs the resolver in-process — so
@@ -796,7 +800,9 @@ async function run(pool) {
   const appHtml = appMount.status === 200 ? await appMount.text() : "";
   const publicMount = await reader.fetch("/");
   const publicHtml = publicMount.status === 200 ? await publicMount.text() : "";
-  const railMount = await creator.fetch(`/chat/${encodeURIComponent(heroSafe.lineageId)}`);
+  // The chat page resolves ONLY the humane short id now (legacy UUID URLs
+  // retired) — mount via the seeded lineage's alias.
+  const railMount = await creator.page(`/chat/${encodeURIComponent(await lineageRef(heroSafe.lineageId))}`);
   const railHtml = railMount.status === 200 ? await railMount.text() : "";
 
   check("(app) layout mount renders the shell", appHtml.includes("Primary"), `status ${appMount.status}`);
@@ -806,11 +812,15 @@ async function run(pool) {
   for (const [label, html] of [
     ["(app) layout", appHtml],
     ["PublicShell", publicHtml],
-    ["chat rail", railHtml],
   ]) {
     check(`${label}: Favorites entry present`, navHas(html, urls.FAVORITES_PATH));
     check(`${label}: inbox bell present`, navHas(html, urls.INBOX_PATH));
   }
+  // The chat rail deliberately carries NEITHER (frame 4a, 2026-07-29 redesign:
+  // "the chat rail carries the three PRIMARY destinations only — no browse
+  // extras, no chrome cluster"). Assert the design, not the old expectation.
+  check("chat rail: Favorites deliberately absent (frame 4a)", !navHas(railHtml, urls.FAVORITES_PATH));
+  check("chat rail: inbox bell deliberately absent (frame 4a)", !navHas(railHtml, urls.INBOX_PATH));
 
   const loggedOut = await anon.fetch("/");
   const loggedOutHtml = loggedOut.status === 200 ? await loggedOut.text() : "";
@@ -885,6 +895,13 @@ if (!EXTERNAL) {
 }
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
+
+/** A lineage's humane URL ref — pages resolve ONLY the short id now. */
+async function lineageRef(id) {
+  const r = await pool.query(`SELECT short_id FROM character_lineage WHERE id = $1`, [id]);
+  return r.rows[0]?.short_id ?? id;
+}
+
 try {
   await run(pool);
 } catch (err) {

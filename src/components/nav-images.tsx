@@ -10,6 +10,7 @@
 // counts, and it disappears entirely when there is nothing to show.
 
 import * as React from "react";
+import { characterEditorUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -158,8 +159,8 @@ export function YourLatestCard({
   // studio of the newest image's own subject. A persona-rooted image has no
   // character studio, so it falls through to the library rather than a 404.
   const newest = images[0];
-  const generateHref = newest?.characterLineageId
-    ? `/characters/${encodeURIComponent(newest.characterLineageId)}/images`
+  const generateHref = newest?.characterLineageShortId
+    ? characterEditorUrl(newest.characterLineageShortId, "images")
     : "/library";
 
   return (

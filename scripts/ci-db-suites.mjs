@@ -20,6 +20,7 @@ const SUITES = [
   ["test:chat-export", {}],
   ["test:lorebooks", {}],
   ["test:lorebook-store", {}],
+  ["test:short-ids", {}],
   ["test:character-store", {}],
   ["test:characters-native", {}],
   ["test:character-edit", {}],
