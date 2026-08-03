@@ -19,7 +19,7 @@
  * but unreachable").
  */
 
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, favorite, publishedChat, publishedImage, publishedCharacter } from "@/db/index";
 import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
 import { imageUrl } from "@/lib/images/urls";
@@ -52,6 +52,34 @@ export async function isFavorited(
     )
     .limit(1);
   return rows.length > 0;
+}
+
+/**
+ * Which of these targets the viewer has already saved — one indexed read for a
+ * whole grid (Discover's card menus need "Save for later" vs "Saved" per card,
+ * and N round-trips for N cards is not a browse page).
+ *
+ * Still every-read-is-userId-scoped (rule 6) and still countless: it answers
+ * only about the CALLER's own rows, and the PK leads with `user_id`, so this is
+ * a prefix scan of one user's favorites, never a scan of a target's savers.
+ */
+export async function favoritedTargetIds(
+  userId: string | null,
+  kind: FavoriteTargetKind,
+  ids: string[],
+): Promise<Set<string>> {
+  if (!userId || ids.length === 0) return new Set();
+  const rows = await db
+    .select({ targetId: favorite.targetId })
+    .from(favorite)
+    .where(
+      and(
+        eq(favorite.userId, userId),
+        eq(favorite.targetKind, kind),
+        inArray(favorite.targetId, ids),
+      ),
+    );
+  return new Set(rows.map((r) => r.targetId));
 }
 
 /**

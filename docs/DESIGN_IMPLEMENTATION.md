@@ -2828,3 +2828,73 @@ a 422 refusal keeping the prompt, and the mobile 44px row at 390px.
 3. Image mode currently offers no negative prompt or seed, unlike the studio's
    API surface. Assumed deliberate — the bar is the fast path.
 
+## Entry step 2 — Discover card redesign (3a + 5a) (2026-08-03)
+
+Design frames: `#h3a` (card hover row + right-click menu) and `#h5a` (split-
+target card + menu entry).
+
+### Done
+
+**The poster card is gone.** `discover-card.tsx` was a full-bleed 3:4 poster —
+art with the copy on a bottom scrim, plus a sheen sweep, a hover zoom+saturate,
+tag pills, the spotlight badge, the reaction heart, the hover "Start chatting"
+pill and the ⓘ peek button. It is now the frames' STACKED card: 3:4 art on top,
+a text block below it on `bg-card` inside a rounded border. Deleted per the
+brief: tag pills (and their `TagAnchor`), spotlight badge, reaction count, sheen,
+hover CTA pill, `CharacterPeekButton`. Kept: the saved chip, the remix corner
+glyph, the image-error fallback, the stretched link into chat, and the H3
+variants button.
+
+`character-peek.tsx` and `peek-data.ts` are untouched and still live — the
+`/library` page mounts them; only Discover stopped passing `peek`.
+
+**Three facts, two actions.** The text block is name row → tagline → creator
+byline. The card (and its Chat chip) go to chat; the NAME goes to `/c/`, taking
+link treatment on hover (primary blue, underline at `decoration-primary/50`, a
+trailing →). The compact blue **Chat** chip fades in on hover and is the card's
+only button — always visible on touch, which has no hover to reveal it. The
+byline is a 16px `Avatar` + `by @handle` → `/u/[handle]`, always visible, handle
+underlining on hover; a legacy/deleted creator is named but not linked, because
+there is no profile to land on.
+
+**The art is a carousel.** Frames are `[card art, ...newest gallery shots]`, so
+"no gallery yet" is simply a one-frame carousel with no pill. Desktop cycles on
+hover and stops at the end (a preview, not a slideshow), resetting to the
+portrait on leave; touch swipes horizontally, and a drag with more vertical than
+horizontal travel is left alone so the page still scrolls. The dots + count pill
+at bottom-center caps at 4 dots, carries the TRUE live total, and opens the peek.
+
+**The menu** (`discover-card-menu.tsx`) opens on right-click or a 500 ms
+long-press (cancelled by 10 px of travel, so a scroll never triggers it), in the
+frames' order with **View character** directly under Start chat: Start chat ·
+View character · View gallery ·N · ✨ Generate images (violet) · ─ · View creator
+· Save for later. It is a real `role="menu"`: esc / outside pointer / scroll
+close it, arrow keys walk it, the first item takes focus on open, and it flips
+away from the viewport edges. "Save for later" toggles the existing private
+favorite through `POST /api/community/favorites`, optimistically, and rolls back
+and says "failed" if the request does (rule 13).
+
+**Server plumbing** (`(discover)/page.tsx`): ONE `listGalleryForCharacters()`
+feed read for the whole grid (capped at 600 tiles) bucketed per character, plus
+one `favoritedTargetIds()` batch — never a request per card. New in
+`lib/community/favorites.ts`: `favoritedTargetIds()`, still userId-scoped and
+still countless (it answers only about the caller's own rows; the PK leads with
+`user_id`, so it is a prefix scan of one user's favorites, never a scan of a
+target's savers).
+
+**`/start?to=images`** — new, and the reason ✨ Generate images works from a
+character the viewer doesn't own yet. `StartDestination` is a CLOSED union of two
+literals in `urls.ts` (never a caller-supplied redirect, rule 9); the route runs
+the identical clone + 18+ + onboarding gates and only the last hop differs.
+`bumpChatStarted` fires for the chat destination only — opening the studio is not
+starting a chat, and counting it there would inflate the one stat creators read.
+
+### Deviations
+
+- **The spotlight cell survives, its badge does not.** The brief removes the
+  badge; the 2×2 grid cell is a Discover-grid feature, not a card feature, so it
+  stays — the card just flexes its art to fill it and scales the name/tagline.
+- **`favorited` is server-seeded.** The frames only draw the menu row. Without
+  the initial state the first tap could silently UN-save, so the grid reads it in
+  the one batch above.
+
