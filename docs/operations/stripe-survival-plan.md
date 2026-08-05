@@ -62,21 +62,24 @@ balance on refund — negative balances block further spend
 
 ## 3. Auto-refund on `radar.early_fraud_warning.created`
 
-**Status:** ☐ &nbsp; **Effort:** small code change &nbsp; **Type:** Code
+**Status:** ☑ code done 2026-08-05 — Dashboard step pending &nbsp; **Effort:** small code change &nbsp; **Type:** Code
 
-The webhook dispatcher (`src/lib/billing/stripe.ts:212-343`) handles exactly
-`checkout.session.completed`, `charge.refunded`, `charge.dispute.created` —
-early fraud warnings fall through to `handled: false`. An EFW is Stripe saying
-"this charge is likely to become a dispute"; refunding **before** the dispute
-files means it never counts against the chargeback ratio.
+An EFW is Stripe saying "this charge is likely to become a dispute"; refunding
+**before** the dispute files means it never counts against the chargeback ratio.
 
-- [ ] Add a `radar.early_fraud_warning.created` case: retrieve the charge,
-      issue a full refund via the Stripe API (first refund-initiating code in
-      the repo — currently Dashboard-only), and let the existing
-      `charge.refunded` webhook do the wallet clawback via
-      `clawbackForCharge`.
-- [ ] Alert (report-error, sanitized) so each EFW is seen by a human.
-- [ ] Extend the webhook tests (billing suite) with an EFW event fixture.
+- [x] `radar.early_fraud_warning.created` case in the dispatcher
+      (`src/lib/billing/stripe.ts`): full refund via `refunds.create`
+      (`reason: "fraudulent"`, idempotency key `efw-<event.id>`); the existing
+      `charge.refunded` webhook does the wallet clawback via `clawbackForCharge`.
+      Transient refund failure → 500 (Stripe retries); permanent → alert + no-op.
+- [x] Alerts: `stripe-early-fraud-warning` on every EFW (human sees each one),
+      `stripe-efw-refund-failed` on a permanent refund failure.
+- [x] Webhook tests: `scripts/billing-tests.mjs` TEST 5e (real test-mode refund,
+      no wallet move on the EFW itself, clawback on the follow-up
+      `charge.refunded`, already-refunded → applied:false) + 5f (missing charge).
+- [ ] **Dashboard**: subscribe the live webhook endpoint to
+      `radar.early_fraud_warning.created` (documented in
+      `docs/operations/deployment.md` payments-hardening).
 
 ## 4. Crypto rail for wallet top-ups
 

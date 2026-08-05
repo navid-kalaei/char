@@ -197,6 +197,14 @@ settle` on every run, charge always exact.
   credits/clawbacks on checkout/refund alert rather than vanish.
 - **Currency guard** — non-USD webhook events are rejected + alerted (the wallet is
   µUSD-as-USD; a non-USD amount would mis-credit).
+- **Early fraud warning auto-refund** (`stripe.ts`) — `radar.early_fraud_warning.created`
+  alerts (`stripe-early-fraud-warning`) then issues a full refund
+  (`reason: "fraudulent"`, idempotency key `efw-<event.id>`) so the charge never
+  becomes a dispute counting against the chargeback ratio
+  (`docs/operations/stripe-survival-plan.md` item 3). The wallet clawback rides the
+  refund's own `charge.refunded` webhook — the EFW case never touches the wallet.
+  Refund failure is classified like dispute lookups: transient re-throws (Stripe
+  retries), permanent alerts (`stripe-efw-refund-failed`) + no-ops.
 
 ---
 
@@ -235,7 +243,7 @@ providers; exits 0 when there's no catalog (BYOK-only). Run it after any catalog
 | `npm run test:billing:reserve` | reserve ≥ settle on dense prompts, completion overage, cross-tokenizer drift, the reasoning multiplier (pure pricing + real tokenizers). |
 | `npm run test:billing:invariants` | property-based: balance == Σledger, reserve ≥ settle within pad incl. completion drift, clawback never over-claws, idempotency. |
 | `npm run test:billing:routing` / `:catalog` | catalog parse (incl. the new field) + failover billing. |
-| `node scripts/billing-tests.mjs` | HTTP webhook path: credit/refund/chargeback idempotency, dispute classification, currency guard (Stripe test mode). |
+| `node scripts/billing-tests.mjs` | HTTP webhook path: credit/refund/chargeback idempotency, dispute classification, currency guard, EFW auto-refund (Stripe test mode). |
 | `node scripts/billing-realchat-verify.mjs` | **REAL** managed turns (no fake seam): charge = branded × real tokens, reserve ≥ settle (incl. reasoning models), balance/invariant. Spends a few cents of real OpenRouter credit. |
 
 ---
