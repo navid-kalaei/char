@@ -191,6 +191,12 @@ doc §2 ("auth-gating" + "publish-time screening") + the content-graph notes:
 
 - **Preemptive migration to an adult processor** — revisit at real revenue or
   the first Stripe question (their 10–15% + reserves vs. current ~0 revenue).
+- **Adding PayPal** (decided 2026-08-05) — same adult-prohibition class as
+  Stripe but with harsher enforcement history and a 180-day balance freeze on
+  termination. It doubles exposure to the same review event without hedging
+  anything; the real hedges are the crypto rail (item 4) and the drafted
+  adult-processor application (item 5). Revisit only for a future
+  SFW-by-construction product line.
 - **Card→crypto on-ramps** in checkout — transaction-laundering shape.
 - **sticky.io / multi-MID orchestration** — stage-two, after one high-risk MID
   exists and revenue justifies redundancy.
