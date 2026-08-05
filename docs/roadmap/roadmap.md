@@ -250,6 +250,16 @@ the character + linked lorebook are created. Extends the existing manual creator
   other published text. Natural build moment: community slice 5 (`/c/[id]` shelves) or as a
   published-chat enhancement after 4b.
 - **PNG character-card export** (old #12) — public viewing exists via `/start/[id]`; finish with v3-card PNG download for owners (turns users into a distribution channel).
+- **Reaper for never-used public clones + draft chats** (noted 2026-08-03, discover click-model
+  review) — every Discover body-tap runs `clonePublicCharacter()`
+  (`src/lib/characters/public-library.ts`) and then `getOrCreateActiveChat` on arrival, so
+  exploratory browsing accumulates `public`-sourced lineages and zero-user-turn chats without
+  bound. **Not a UX bug** — the display layer already hides them ("Jump back in" and `/chats`
+  both require a real user turn) and the clone is a reference (no blob copy), so this is pure
+  row hygiene. The deliberate fix is an eventual prune, not deferring the clone (chatting
+  against un-owned cards would fork the one user-scoped ownership model): e.g. delete
+  un-edited `public`-sourced lineages whose chats all have zero user turns after ~90 days,
+  chats included. Build it when a cron/maintenance home exists; don't invent one for this.
 - **BYOK / per-user embeddings** — intentionally *not* prioritized; external embedders refuse NSFW and ship private chats to third parties. Keep embeddings local/self-hosted (memory doc §11.4).
 
 ---
