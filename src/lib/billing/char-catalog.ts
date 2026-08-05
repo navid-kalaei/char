@@ -820,6 +820,13 @@ async function mutateCatalog(
     const obj = fromStoredDoc(current);
     mutate(obj);
     validateConfig(obj); // throws LOUD if the edit produced something invalid
+    // Margin guard on the ADMIN write path (the deploy-time check:catalog only
+    // sees the YAML seed — an admin edit lands straight in the DB and would
+    // bypass it). Deterministic (declared costs only); the daily margin sweep
+    // covers live upstream pricing. Deliberately NOT in validateConfig: an
+    // existing doc must keep loading — only a NEW edit that creates a loss is
+    // rejected.
+    assertPriceCoversDeclaredCosts(obj);
     return toStoredDoc(obj);
   });
   await reloadCharConfig();
@@ -829,6 +836,35 @@ async function mutateCatalog(
 function catalogArray(root: Record<string, unknown>): Array<Record<string, unknown>> {
   if (!Array.isArray(root.catalog)) throw new Error("catalog is not a list");
   return root.catalog as Array<Record<string, unknown>>;
+}
+
+/** Reject a catalog whose branded price sits BELOW a backend's operator-declared
+ * cost on either leg — every turn that backend serves would lose money (audit
+ * F2's admin-edit hole). Only declared `backends[].cost` is compared (offline,
+ * deterministic — a save path must not depend on the network); the margin sweep
+ * (margin-watch.ts) covers live upstream pricing daily. Exported for the
+ * billing-catalog test suite (pure — no DB). */
+export function assertPriceCoversDeclaredCosts(root: Record<string, unknown>): void {
+  for (const m of catalogArray(root)) {
+    const price = m.price as { inputPerMillion?: unknown; outputPerMillion?: unknown } | undefined;
+    const priceIn = Number(price?.inputPerMillion);
+    const priceOut = Number(price?.outputPerMillion);
+    if (!Number.isFinite(priceIn) || !Number.isFinite(priceOut)) continue; // validateConfig owns shape
+    const backends = Array.isArray(m.backends) ? (m.backends as Array<Record<string, unknown>>) : [];
+    for (const b of backends) {
+      const cost = b.cost as { inputPerMillion?: unknown; outputPerMillion?: unknown } | undefined;
+      const costIn = Number(cost?.inputPerMillion);
+      const costOut = Number(cost?.outputPerMillion);
+      if (!Number.isFinite(costIn) || !Number.isFinite(costOut)) continue;
+      if (priceIn < costIn || priceOut < costOut) {
+        throw new Error(
+          `Model "${String(m.id)}" price ($${priceIn}/M in, $${priceOut}/M out) is below backend "${String(
+            b.model
+          )}" declared cost ($${costIn}/M in, $${costOut}/M out) — every turn it serves would lose money. Raise the price or fix the cost.`
+        );
+      }
+    }
+  }
 }
 function findModel(root: Record<string, unknown>, id: string): Record<string, unknown> {
   const m = catalogArray(root).find((x) => x.id === id);

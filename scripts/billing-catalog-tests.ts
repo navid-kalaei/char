@@ -396,6 +396,69 @@ catalog:
     check("secret-box: plaintext legacy passes through", secretBox.decryptString("plain-value") === "plain-value");
   }
 
+  // ── Margin guards (audit F2 follow-through): admin-write assert + live sweep ──
+  // Pure halves of the two dynamic guards: assertPriceCoversDeclaredCosts is
+  // what mutateCatalog runs on EVERY admin edit; findMarginRisks is what the
+  // daily margin-watch sweep runs against live OpenRouter pricing.
+  {
+    console.log("\nMargin guards (price vs cost)");
+    const root = (priceOut: number, costOut?: number) => ({
+      catalog: [
+        {
+          id: "m1",
+          price: { inputPerMillion: 1, outputPerMillion: priceOut },
+          backends: [
+            {
+              credential: "or-primary",
+              model: "vendor/model-x",
+              priority: 1,
+              ...(costOut != null ? { cost: { inputPerMillion: 0.5, outputPerMillion: costOut } } : {}),
+            },
+          ],
+        },
+      ],
+    });
+    try {
+      cat.assertPriceCoversDeclaredCosts(root(2, 1.5));
+      check("price above declared cost passes", true);
+    } catch (e) {
+      check("price above declared cost passes", false, String(e));
+    }
+    try {
+      cat.assertPriceCoversDeclaredCosts(root(1, 1.5));
+      check("price BELOW declared cost throws (admin edit rejected)", false, "no throw");
+    } catch {
+      check("price BELOW declared cost throws (admin edit rejected)", true);
+    }
+    try {
+      cat.assertPriceCoversDeclaredCosts(root(2)); // no declared cost → nothing to compare
+      check("no declared cost → passes (sweep owns live pricing)", true);
+    } catch (e) {
+      check("no declared cost → passes (sweep owns live pricing)", false, String(e));
+    }
+
+    const { findMarginRisks } = await import("../src/lib/billing/margin-watch.ts");
+    const cfg = (await cat.loadCharConfig())!;
+    const model = (over: Partial<(typeof cfg.catalog)[number]>) => ({
+      ...cfg.catalog[0]!,
+      id: "sweep-m",
+      price: { inputPerMillion: 1, outputPerMillion: 1 },
+      backends: [{ credential: "or-primary", model: "vendor/model-x", priority: 1 }],
+      ...over,
+    });
+    const pricing = new Map([["vendor/model-x", { inputPerMillion: 0.5, outputPerMillion: 2 }]]);
+    const risky = findMarginRisks(cfg, [model({})], pricing);
+    check("sweep flags price below LIVE openrouter output cost", risky.length === 1 && risky[0]?.source === "openrouter pricing", JSON.stringify(risky));
+    const declared = findMarginRisks(
+      cfg,
+      [model({ backends: [{ credential: "or-primary", model: "vendor/model-x", priority: 1, cost: { inputPerMillion: 0.1, outputPerMillion: 0.2 } }] })],
+      pricing
+    );
+    check("declared cost WINS over live pricing (no risk when declared is cheap)", declared.length === 0, JSON.stringify(declared));
+    const unknown = findMarginRisks(cfg, [model({ backends: [{ credential: "or-primary", model: "vendor/unlisted", priority: 1 }] })], pricing);
+    check("unverifiable backend (no cost, not in pricing map) is skipped", unknown.length === 0, JSON.stringify(unknown));
+  }
+
   rmSync(cfgPath, { force: true });
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
   console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);

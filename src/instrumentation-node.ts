@@ -236,6 +236,61 @@ export function startMemoryBackfillLoop() {
   console.log(`[memory-jobs] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
 }
 
+// Catalog margin watch (audit F2, dynamic half): daily comparison of every
+// branded price against backend cost — operator-declared first, else
+// OpenRouter's LIVE published pricing — so an upstream reprice between deploys
+// (or a pre-guard DB doc) alerts within a day instead of at the next
+// `check:catalog`. Distinct lock key; same fleet coordination as the others.
+export const MARGIN_WATCH_LOCK_KEY = 4915_2030;
+const DEFAULT_MARGIN_WATCH_INTERVAL_MS = 86_400_000; // 24h
+const MARGIN_WATCH_WARMUP_MS = 180_000; // first sweep ~3 min after boot
+
+/**
+ * In-process catalog margin watch. ON by default; set
+ * CHAR_MARGIN_WATCH_INTERVAL_MS=0 to disable. Daily by default with a first
+ * sweep ~3 min after boot; a try-advisory-lock makes exactly one instance in a
+ * fleet run each tick. The sweep itself (runCatalogMarginSweep) is read-only
+ * and never throws — a pricing-fetch failure only skips the live comparison.
+ */
+export function startMarginWatchLoop() {
+  const intervalMs = numEnv(process.env.CHAR_MARGIN_WATCH_INTERVAL_MS, DEFAULT_MARGIN_WATCH_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    const { pgPool } = await import("./lib/auth/db");
+    const client = await pgPool.connect();
+    try {
+      const { rows } = await client.query<{ got: boolean }>(
+        "SELECT pg_try_advisory_lock($1) AS got",
+        [MARGIN_WATCH_LOCK_KEY]
+      );
+      if (!rows[0]?.got) return;
+      try {
+        const { runCatalogMarginSweep } = await import("./lib/billing/margin-watch");
+        await runCatalogMarginSweep();
+      } finally {
+        await client.query("SELECT pg_advisory_unlock($1)", [MARGIN_WATCH_LOCK_KEY]).catch(() => {});
+      }
+    } catch (err) {
+      console.error("[margin-watch] tick failed (will retry next tick):", err);
+    } finally {
+      client.release();
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), MARGIN_WATCH_WARMUP_MS);
+  warmup.unref?.();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(
+    `[margin-watch] enabled — every ${Math.round(intervalMs / 1000)}s (first sweep in ${MARGIN_WATCH_WARMUP_MS / 1000}s)`
+  );
+}
+
 // Tiered-retention prune for llm_task_run raw bodies (D10c). Distinct advisory-lock
 // key from the reconcile/integrity sweeps so the fleet coordinates independently.
 export const RETENTION_LOCK_KEY = 4915_2029;

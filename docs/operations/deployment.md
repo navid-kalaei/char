@@ -468,6 +468,16 @@ webhook URLs use your real domain in place of `char.chat`.
 > # 04:15 daily — wallet balance == ledger sum, for every wallet. Non-zero exit = drift.
 > 15 4 * * * cd /srv/char && docker compose -f docker-compose.prod.yml exec -T app npm run billing:integrity
 > ```
+>
+> **Catalog margin watch** (audit F2, dynamic half) runs on the same pattern:
+> `startMarginWatchLoop()` — daily, fleet advisory-locked, first sweep ~3 min
+> after boot — compares every branded price against backend cost
+> (operator-declared first, else OpenRouter's **live** published pricing, read
+> from the LIVE DB catalog so admin edits are covered). A losing pair fires a
+> `catalog-margin-risk` payment anomaly, so an upstream reprice between deploys
+> is caught within a day. `CHAR_MARGIN_WATCH_INTERVAL_MS=0` opts out. The other
+> two layers: `mutateCatalog` **rejects** an admin edit priced below a declared
+> backend cost at save time, and `check:catalog` fails the deploy (§ catalog).
 
 ### Validate `.env.production` before building
 

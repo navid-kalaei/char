@@ -131,6 +131,7 @@ export async function register() {
       startMemoryBackfillLoop,
       startBalanceIntegrityLoop,
       startRetentionPruneLoop,
+      startMarginWatchLoop,
     } = await import("./instrumentation-node");
 
     // Guard against `next dev` HMR re-invoking register(): module-level state
@@ -158,6 +159,12 @@ export async function register() {
     // retention window (D10c) while keeping per-version aggregate stats forever.
     // Fleet advisory-locked; ON by default, CHAR_RETENTION_INTERVAL_MS=0 opts out.
     startRetentionPruneLoop();
+
+    // Daily catalog margin watch: branded price vs backend cost (declared +
+    // OpenRouter live pricing) so an upstream reprice between deploys alerts as
+    // a catalog-margin-risk anomaly instead of waiting for the next
+    // check:catalog. ON by default; CHAR_MARGIN_WATCH_INTERVAL_MS=0 opts out.
+    startMarginWatchLoop();
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("../sentry.edge.config");
