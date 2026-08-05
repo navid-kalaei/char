@@ -154,15 +154,15 @@ async function postWebhook(stripe, event, { badSig = false } = {}) {
     body: payload,
   });
 }
-function checkoutEvent(id, userId, cents) {
+function checkoutEvent(id, userId, cents, { type = "checkout.session.completed", paymentStatus = "paid", sessionId = null } = {}) {
   return {
     id,
-    type: "checkout.session.completed",
+    type,
     data: {
       object: {
-        id: `cs_${id}`,
+        id: sessionId ?? `cs_${id}`,
         object: "checkout.session",
-        payment_status: "paid",
+        payment_status: paymentStatus,
         amount_total: cents,
         metadata: { userId },
       },
@@ -381,6 +381,56 @@ async function runTests() {
       await new Promise((r) => setTimeout(r, 300));
       const afterReplay = (await getBalance(f)).balanceUsd;
       check("replay does NOT double-credit (idempotent)", Math.round((afterReplay - after) * 100) === 0, `Δ=${(afterReplay - after).toFixed(2)}`);
+    }
+
+    console.log("\nTEST 3b — async payment flow (audit F1): unpaid completed → async_payment_succeeded");
+    {
+      // A delayed-notification method (ACH etc.): `completed` arrives UNPAID and
+      // must credit nothing; the later `async_payment_succeeded` is the one
+      // settled event and credits exactly once.
+      const before = (await getBalance(f)).balanceUsd;
+      const sessionId = `cs_async_${RUN}`;
+      const unpaid = await postWebhook(
+        stripe,
+        checkoutEvent(`evt_async_unpaid_${RUN}`, userId, 2000, { paymentStatus: "unpaid", sessionId })
+      );
+      check("completed with payment_status=unpaid → 200", unpaid.status === 200);
+      await new Promise((r) => setTimeout(r, 300));
+      const afterUnpaid = (await getBalance(f)).balanceUsd;
+      check("unpaid completed credits NOTHING", Math.round((afterUnpaid - before) * 100) === 0, `Δ=${(afterUnpaid - before).toFixed(2)}`);
+
+      const succEvt = `evt_async_succ_${RUN}`;
+      const succ = await postWebhook(
+        stripe,
+        checkoutEvent(succEvt, userId, 2000, { type: "checkout.session.async_payment_succeeded", sessionId })
+      );
+      check("async_payment_succeeded → 200", succ.status === 200);
+      await new Promise((r) => setTimeout(r, 300));
+      const afterSucc = (await getBalance(f)).balanceUsd;
+      check("async settle credits the $20.00", Math.round((afterSucc - before) * 100) === 2000, `Δ=${(afterSucc - before).toFixed(2)}`);
+
+      // Replay the async event → idempotent, no double credit.
+      await postWebhook(stripe, checkoutEvent(succEvt, userId, 2000, { type: "checkout.session.async_payment_succeeded", sessionId }));
+      await new Promise((r) => setTimeout(r, 300));
+      const afterReplay = (await getBalance(f)).balanceUsd;
+      check("async replay does NOT double-credit", Math.round((afterReplay - afterSucc) * 100) === 0, `Δ=${(afterReplay - afterSucc).toFixed(2)}`);
+
+      // async_payment_failed: no wallet write, 200 (alert + bookkeeping only).
+      const fail = await postWebhook(
+        stripe,
+        checkoutEvent(`evt_async_fail_${RUN}`, userId, 2000, { type: "checkout.session.async_payment_failed", paymentStatus: "unpaid", sessionId: `cs_asyncfail_${RUN}` })
+      );
+      check("async_payment_failed → 200, applied:false", fail.status === 200 && (await fail.json().catch(() => ({}))).applied === false);
+      await new Promise((r) => setTimeout(r, 300));
+      const afterFail = (await getBalance(f)).balanceUsd;
+      check("async failure does not move the balance", Math.round((afterFail - afterReplay) * 100) === 0, `Δ=${(afterFail - afterReplay).toFixed(2)}`);
+
+      // expired: routine bookkeeping, 200, no wallet write.
+      const exp = await postWebhook(
+        stripe,
+        checkoutEvent(`evt_expired_${RUN}`, userId, 2000, { type: "checkout.session.expired", paymentStatus: "unpaid", sessionId: `cs_expired_${RUN}` })
+      );
+      check("checkout.session.expired → 200", exp.status === 200);
     }
 
     console.log("\nTEST 4 — concurrent credits: no lost updates, ledger == balance");

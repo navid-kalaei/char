@@ -214,6 +214,14 @@ settle` on every run, charge always exact.
   credits/clawbacks on checkout/refund alert rather than vanish.
 - **Currency guard** — non-USD webhook events are rejected + alerted (the wallet is
   µUSD-as-USD; a non-USD amount would mis-credit).
+- **Async payments** (audit F1, 2026-08-05) — Checkout runs without
+  `payment_method_types`, so delayed-notification methods can pay: `completed`
+  arrives `unpaid` (credits nothing, normal), the settled
+  `checkout.session.async_payment_succeeded` credits through the same
+  idempotent path. `async_payment_failed` alerts
+  (`stripe-async-payment-failed`) + marks the topup row `failed`;
+  `checkout.session.expired` marks it `expired`. The Dashboard webhook must
+  subscribe to all three (operator backlog).
 - **Early fraud warning auto-refund** (`stripe.ts`) — `radar.early_fraud_warning.created`
   alerts (`stripe-early-fraud-warning`) then issues a full refund
   (`reason: "fraudulent"`, idempotency key `efw-<event.id>`) so the charge never

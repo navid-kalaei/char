@@ -777,6 +777,9 @@ character, send a chat message (requires connecting a provider key in settings).
   - **Live Stripe + fraud** — confirm `sk_live_…` + the live `whsec_…`, and enable
     **Stripe Radar**. The webhook endpoint must subscribe to
     `radar.early_fraud_warning.created` (alongside `checkout.session.completed`,
+    `checkout.session.async_payment_succeeded` / `.async_payment_failed` /
+    `checkout.session.expired` — the async trio, audit F1: without the first, a
+    delayed-method payer is never credited —
     `charge.refunded`, `charge.dispute.created`) — the handler auto-refunds the
     flagged charge *before* it becomes a dispute so it never counts against the
     chargeback ratio (see `docs/operations/stripe-survival-plan.md` item 3).

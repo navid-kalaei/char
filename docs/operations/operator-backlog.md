@@ -15,6 +15,13 @@ new owner-actions here as they come up.
       The auto-refund handler shipped 2026-08-05 and is dead code until this is
       clicked. Also add it to any staging/test-mode endpoint. See
       [`deployment.md`](deployment.md) payments-hardening.
+- [ ] **Subscribe the same webhook to the async-payment session events** (audit
+      F1, handlers shipped 2026-08-05, dead code until clicked):
+      `checkout.session.async_payment_succeeded` (credits a delayed-method
+      top-up — without it a bank-debit payer is never credited),
+      `checkout.session.async_payment_failed` (alert + topup marked failed),
+      `checkout.session.expired` (closes stale topup rows). Same endpoint, same
+      signing secret; add to staging too.
 - [ ] **Statement descriptor + business description** (survival plan §1, 10 min) —
       recognizable + googleable descriptor; description favorable but never false.
 - [ ] **Adopt the refund-on-request iron rule** (survival plan §2) — any refund

@@ -209,48 +209,102 @@ export async function handleStripeEvent(
   return result;
 }
 
+/**
+ * Credit a Checkout Session's settled funds — shared by `checkout.session.completed`
+ * (sync payment methods: cards) and `checkout.session.async_payment_succeeded`
+ * (delayed-notification methods: bank debits etc., audit F1). NO double-credit
+ * across the pair: `completed` carries `payment_status: "paid"` only for sync
+ * payments; for a delayed method it arrives `"unpaid"` (credited nothing) and
+ * the later `async_payment_succeeded` is the one settled event. Belt-and-braces,
+ * the paid gate below runs for BOTH events, and each credit is idempotent on its
+ * own event.id via the ledger's (source, ref_id) unique key.
+ */
+async function creditCheckoutSession(
+  event: Stripe.Event,
+  session: Stripe.Checkout.Session
+): Promise<{ handled: boolean; applied: boolean }> {
+  // Credit ONLY settled funds.
+  if (session.payment_status !== "paid") return { handled: true, applied: false };
+  // Wallet is µUSD-as-USD: a non-USD amount would be mis-credited (e.g. ¥1000
+  // → "$10"). Our Checkout is USD-only, so any other currency is anomalous.
+  if (session.currency && session.currency !== "usd") {
+    alertPaymentAnomaly("stripe-checkout-currency", { eventId: event.id, currency: session.currency, sessionId: session.id });
+    return { handled: true, applied: false };
+  }
+  const userId = session.metadata?.userId;
+  if (!userId) {
+    // A settled payment we can't attribute → the user paid but won't be
+    // credited. Never silent; alert for manual reconciliation.
+    alertPaymentAnomaly("stripe-checkout-unresolved-user", { eventId: event.id, sessionId: session.id });
+    return { handled: true, applied: false };
+  }
+  // Trust Stripe's charged amount, NOT our stored/metadata value.
+  const cents = session.amount_total ?? 0;
+  const amountMicro = cents * MICRO_PER_CENT;
+  if (amountMicro <= 0) return { handled: true, applied: false };
+  const res = await credit({
+    userId,
+    amountMicro,
+    source: PROVIDER,
+    refId: event.id, // idempotent: one credit per event
+    meta: { sessionId: session.id, kind: "topup" },
+  });
+  await db
+    .update(paymentTopup)
+    .set({ status: "succeeded", updatedAt: sql`now()` })
+    .where(and(eq(paymentTopup.provider, PROVIDER), eq(paymentTopup.providerRef, session.id)))
+    .catch(() => {});
+  // Best-effort receipt.
+  if (res.applied) {
+    void sendReceipt(userId, amountMicro, res.balanceMicro, session.id);
+  }
+  return { handled: true, applied: res.applied };
+}
+
+/** Set a topup row's status from a session lifecycle event (failed/expired).
+ * Best-effort bookkeeping — the wallet is untouched (nothing was credited). */
+async function markTopupStatus(sessionId: string, status: "failed" | "expired"): Promise<void> {
+  await db
+    .update(paymentTopup)
+    .set({ status, updatedAt: sql`now()` })
+    .where(and(eq(paymentTopup.provider, PROVIDER), eq(paymentTopup.providerRef, sessionId)))
+    .catch(() => {});
+}
+
 async function dispatchStripeEvent(
   event: Stripe.Event
 ): Promise<{ handled: boolean; applied: boolean }> {
   switch (event.type) {
-    case "checkout.session.completed": {
+    // Sync payment (card): payment_status is "paid" here. For a delayed method
+    // this arrives "unpaid" — a normal intermediate state, NOT an anomaly —
+    // and the credit lands on async_payment_succeeded below.
+    case "checkout.session.completed":
+      return creditCheckoutSession(event, event.data.object);
+
+    // Delayed-notification method settled (audit F1) — the ONE settled event
+    // for that flow; its `completed` arrived unpaid and credited nothing.
+    case "checkout.session.async_payment_succeeded":
+      return creditCheckoutSession(event, event.data.object);
+
+    case "checkout.session.async_payment_failed": {
+      // The user attempted to pay and the funds never settled — nothing was
+      // credited (completed was unpaid), so no wallet write. Alert: the user
+      // experienced a failed top-up after redirect, support should see it.
       const session = event.data.object;
-      // Credit ONLY settled funds.
-      if (session.payment_status !== "paid") return { handled: true, applied: false };
-      // Wallet is µUSD-as-USD: a non-USD amount would be mis-credited (e.g. ¥1000
-      // → "$10"). Our Checkout is USD-only, so any other currency is anomalous.
-      if (session.currency && session.currency !== "usd") {
-        alertPaymentAnomaly("stripe-checkout-currency", { eventId: event.id, currency: session.currency, sessionId: session.id });
-        return { handled: true, applied: false };
-      }
-      const userId = session.metadata?.userId;
-      if (!userId) {
-        // A settled payment we can't attribute → the user paid but won't be
-        // credited. Never silent; alert for manual reconciliation.
-        alertPaymentAnomaly("stripe-checkout-unresolved-user", { eventId: event.id, sessionId: session.id });
-        return { handled: true, applied: false };
-      }
-      // Trust Stripe's charged amount, NOT our stored/metadata value.
-      const cents = session.amount_total ?? 0;
-      const amountMicro = cents * MICRO_PER_CENT;
-      if (amountMicro <= 0) return { handled: true, applied: false };
-      const res = await credit({
-        userId,
-        amountMicro,
-        source: PROVIDER,
-        refId: event.id, // idempotent: one credit per event
-        meta: { sessionId: session.id, kind: "topup" },
+      alertPaymentAnomaly("stripe-async-payment-failed", {
+        eventId: event.id,
+        sessionId: session.id,
+        userId: session.metadata?.userId ?? null,
       });
-      await db
-        .update(paymentTopup)
-        .set({ status: "succeeded", updatedAt: sql`now()` })
-        .where(and(eq(paymentTopup.provider, PROVIDER), eq(paymentTopup.providerRef, session.id)))
-        .catch(() => {});
-      // Best-effort receipt.
-      if (res.applied) {
-        void sendReceipt(userId, amountMicro, res.balanceMicro, session.id);
-      }
-      return { handled: true, applied: res.applied };
+      await markTopupStatus(session.id, "failed");
+      return { handled: true, applied: false };
+    }
+
+    case "checkout.session.expired": {
+      // Abandoned checkout (tab closed, never paid) — routine; just stop the
+      // payment_topup row reading as forever-"created".
+      await markTopupStatus(event.data.object.id, "expired");
+      return { handled: true, applied: false };
     }
 
     case "charge.refunded": {
