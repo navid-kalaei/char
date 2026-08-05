@@ -24,14 +24,14 @@ export default async function TermsPage() {
     <main className="container mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-semibold tracking-tight">Terms of Service</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        Char — AI character chat for adults. Last updated July 2026.
+        Char — AI character chat for adults. Last updated August 2026.
       </p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted-foreground">
         <section>
           <h2 className="text-lg font-semibold text-foreground">1. 18+ eligibility</h2>
           <p className="mt-2">
-            Char is an adult platform. You must be at least 18 years old (or the age of
+            Char is an adults-only platform. You must be at least 18 years old (or the age of
             majority in your jurisdiction, if higher) to create an account or use Char in
             any way. We ask for your date of birth at registration and refuse accounts
             below this age; providing a false date of birth is a violation of these terms
@@ -57,8 +57,8 @@ export default async function TermsPage() {
           <h2 className="text-lg font-semibold text-foreground">3. Your wellbeing</h2>
           <p className="mt-2">
             Char is entertainment, and it should stay that way. If you are in emotional
-            distress, at risk of harming yourself, or not in a state of mind to engage
-            with fictional adult content, step away from the platform. Support is
+            distress, at risk of harming yourself, or not in the right headspace, step
+            away from the platform. Support is
             available at{" "}
             <a
               href={settings.helplineUrl}

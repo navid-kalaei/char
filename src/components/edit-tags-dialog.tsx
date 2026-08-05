@@ -118,7 +118,7 @@ export function EditTagsDialog({ open, characterId, name, tags, onClose }: EditT
             className="h-4 w-4 rounded border-input bg-background accent-primary"
           />
           <span>
-            Mark as <span className="font-medium">NSFW</span> — shown in Discover only with After Dark on
+            Mark as <span className="font-medium">After Dark</span> — shown in Discover only when After Dark is on
           </span>
         </label>
 

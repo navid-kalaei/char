@@ -73,7 +73,7 @@ export function ConsentGate({ open, helplineText, helplineUrl, safeExitUrl }: Co
     >
       <div className="my-auto w-full max-w-lg rounded-xl border bg-card p-6 shadow-2xl">
         <h2 id="consent-gate-title" className="text-xl font-semibold">
-          Char is an adult platform — 18+
+          Char is for adults only — 18+
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
           Before you continue, please confirm the following:
@@ -89,7 +89,7 @@ export function ConsentGate({ open, helplineText, helplineUrl, safeExitUrl }: Co
           <li>
             <strong className="text-foreground">I am in a good state of mind.</strong>
             <span>
-              {" I understand that everything here is fictional adult entertainment, and I'm choosing to engage with it freely."}
+              {" I understand that everything here is AI-generated fiction made for adults, and I'm choosing to engage with it freely."}
             </span>
           </li>
           <li>

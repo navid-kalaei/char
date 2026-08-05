@@ -340,7 +340,7 @@ export function AuthForm({
                 // 18+ platform notice. The enforced gate is the birthdate check
                 // at onboarding (validateBirthdate); this is the honest heads-up.
                 <p className="mt-4 text-center text-xs text-muted-foreground">
-                  Char is an adult platform for users{" "}
+                  Char is for adults —{" "}
                   <span className="font-medium text-foreground">18 and older</span>. All
                   characters and conversations are AI-generated fiction. By signing up
                   you confirm you are at least 18 years old and agree to our{" "}
