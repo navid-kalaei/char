@@ -8,6 +8,8 @@ import { readSecretValue } from "@/lib/connection/secrets";
 import { getProvider } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
 import { logUpstreamError } from "@/lib/inference/upstream-error";
+import { recordUsage } from "@/lib/billing/usage-log";
+import { estimateCost } from "@/lib/billing/usage-pricing";
 
 /**
  * Best-effort content moderation for imported character cards.
@@ -169,6 +171,25 @@ export async function moderateCardText(args: ModerateArgs): Promise<ModerationVe
       logUpstreamError("import/moderation", null, json.error.message ?? "classifier error");
       return ALLOW;
     }
+    // Spend-tracking (ai-spend-tracking.md invariant): this classifier call is
+    // an LLM spend — record it. Runs on the USER'S OWN connection/key, so
+    // cost_usd keeps the usage-log's BYOK semantic (the user's own spend, money
+    // char never touched). Best-effort, never blocks the verdict path.
+    const u = json.usage;
+    const promptTokens = typeof u?.prompt_tokens === "number" ? u.prompt_tokens : 0;
+    const completionTokens = typeof u?.completion_tokens === "number" ? u.completion_tokens : 0;
+    const est = estimateCost(args.connection.model, promptTokens, completionTokens);
+    void recordUsage({
+      userId: args.userId,
+      kind: "screen",
+      provider: args.connection.source,
+      model: args.connection.model,
+      promptTokens,
+      completionTokens,
+      tokenSource: u ? "provider" : "estimated",
+      costUsd: est.costUsd,
+      priceKnown: est.priceKnown,
+    });
     const out = completionText(json);
     const verdict = parseVerdict(out);
     if (!verdict) {
