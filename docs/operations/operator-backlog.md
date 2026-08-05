@@ -25,6 +25,13 @@ new owner-actions here as they come up.
       BTCPay; the build is code, the pick is yours.
 - [ ] **Draft the adult-processor application** (survival plan §5) — one
       afternoon of writing, banks weeks of underwriting lead time.
+- [ ] **Swap the server's `sk_` secret key for a restricted key (`rk_`)** —
+      Dashboard → API keys → create restricted key with only: Checkout Sessions
+      (write), Customers (write), Charges (read), Refunds (write). Least
+      privilege caps the blast radius of a leaked key. Do it for live mode at
+      minimum.
+- [ ] **IP-allowlist the live API key** to prod's egress IP (Dashboard, on the
+      key) once the server IP is stable.
 
 ## Legal — detail: [`legal-risk-and-content-compliance.md`](legal-risk-and-content-compliance.md) §6
 
