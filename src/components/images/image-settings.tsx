@@ -10,7 +10,6 @@
 
 import { useCallback } from "react";
 import { useLocalStorage } from "usehooks-ts";
-import { usdFromMicro } from "@/components/images/price";
 import type { PublicImageModel } from "@/lib/validators";
 
 /** The count stepper's last value. Untrusted like every stored value (rule 4)
@@ -77,8 +76,9 @@ export function ImageCountStepper({
   );
 }
 
-/** The model chip — and one of exactly TWO places money speaks on these
- *  surfaces (the other is the amber shortfall banner). Quiet, green. */
+/** The model chip — name only, deliberately price-free (owner call 2026-08-03):
+ *  money speaks in the picker modal (per-model price) and the amber shortfall
+ *  banner, never beside the model name on the composer row. */
 export function ImageModelChip({
   model,
   onClick,
@@ -86,17 +86,14 @@ export function ImageModelChip({
   model: PublicImageModel;
   onClick: () => void;
 }) {
-  const price = usdFromMicro(model.priceMicroPerImage);
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label={`Model: ${model.name}, ${price} per image — change`}
+      aria-label={`Model: ${model.name} — change`}
       className={SETTINGS_CHIP}
     >
       <span className="max-w-[140px] truncate">{model.name}</span>
-      <span aria-hidden>·</span>
-      <span className="font-mono text-success">{price}</span>
       <span aria-hidden className="text-muted-foreground">
         ▾
       </span>

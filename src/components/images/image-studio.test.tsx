@@ -146,10 +146,12 @@ beforeEach(() => {
 });
 
 describe("ImageStudio — the composer", () => {
-  it("prices the model chip (the ONLY resting money UI) and never shows a wallet readout", () => {
+  it("keeps the model chip price-free and never shows a wallet readout", () => {
     const { container } = setup();
-    // The price lives on the model chip, once.
-    expect(screen.getByRole("button", { name: /model: realistic, \$0\.02/i })).toBeInTheDocument();
+    // Name only on the chip — the price lives in the picker modal and the
+    // shortfall banner, never beside the model name (owner call 2026-08-03).
+    const chip = screen.getByRole("button", { name: /^model: realistic — change$/i });
+    expect(chip.textContent).not.toMatch(/\$/);
     expect(screen.getByRole("button", { name: /^generate$/i })).toBeEnabled();
     // No wallet balance readout anywhere (the mocked balance is $5).
     expect(container.textContent).not.toMatch(/\$5/);
@@ -239,6 +241,9 @@ describe("ImageStudio — insufficient balance (the ONLY unprompted money UI)", 
     expect(btn).toBeDisabled();
     expect(screen.getByText(/nothing was charged/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /top up/i })).toHaveAttribute("href", "/settings/billing");
+    // The model chip rides the banner too — switching to a cheaper model must
+    // stay reachable while the shortfall gate is up.
+    expect(screen.getByRole("button", { name: /^model:/i })).toBeInTheDocument();
   });
 
   it("prices the WHOLE press and re-enables the moment the count drops to affordable", () => {
@@ -510,9 +515,9 @@ describe("ImageStudio — the library viewer (first visit + navigation)", () => 
   it("the empty library teaches instead of showing an empty viewer", () => {
     setup({ initialPrompt: undefined });
     expect(screen.getByText(/no images of mirelle yet/i)).toBeInTheDocument();
-    // Price floor named up front (card) beside the model chip's price — the
-    // wand chip is the way in.
-    expect(screen.getAllByText(/\$0\.02/)).toHaveLength(2);
+    // Price floor named up front on the teaching card ONLY — the model chip is
+    // price-free now, so the card is the one resting money mention.
+    expect(screen.getAllByText(/\$0\.02/)).toHaveLength(1);
     expect(screen.getByRole("button", { name: /suggest a prompt/i })).toBeInTheDocument();
   });
 

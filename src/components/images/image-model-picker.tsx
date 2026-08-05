@@ -45,7 +45,10 @@ export function ImageModelPicker({
               aria-checked={selected}
               onClick={() => onChange(m.id)}
               className={cn(
-                "flex min-h-11 flex-col gap-1 rounded-md border px-3 py-2.5 text-left transition-colors",
+                // shrink-0: rows are flex items in the scrolling column — without
+                // it a long roster COMPRESSES every row to min-h and the hint-tag
+                // line collapses to 0px instead of the list scrolling.
+                "flex min-h-11 shrink-0 flex-col gap-1 rounded-md border px-3 py-2.5 text-left transition-colors",
                 "disabled:cursor-not-allowed disabled:opacity-60",
                 selected
                   ? "border-primary/55 bg-primary/[0.08]"
@@ -71,7 +74,8 @@ export function ImageModelPicker({
                   {m.name}
                 </span>
                 {/* Money is green (README §Color semantics) — but only on the model
-                    you are actually about to be charged for. */}
+                    you are actually about to be charged for. "/ image" because a
+                    bare figure beside a name doesn't say what it buys. */}
                 <span
                   className={cn(
                     "shrink-0 font-mono text-[11px] tabular-nums",
@@ -79,6 +83,7 @@ export function ImageModelPicker({
                   )}
                 >
                   {usdFromMicro(m.priceMicroPerImage)}
+                  <span className="opacity-70"> / image</span>
                 </span>
               </span>
               <span className="truncate pl-[22px] font-mono text-[10.5px] text-muted-foreground">

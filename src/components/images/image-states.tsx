@@ -100,7 +100,9 @@ export function InsufficientBalance({
         Nothing was charged.
       </span>
       {children}
-      <Link href="/settings/billing" className="shrink-0">
+      {/* ml-auto: when the banner wraps (phones), Top up right-aligns on its row
+          instead of landing bottom-left under the floating nav avatar. */}
+      <Link href="/settings/billing" className="ml-auto shrink-0">
         <Button type="button" size="sm" className="min-h-9 px-3.5 text-xs pointer-coarse:min-h-11">
           Top up
         </Button>

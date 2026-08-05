@@ -912,7 +912,9 @@ export function ImageStudio({
       <div className="flex items-end gap-2.5">
         <div
           className={cn(
-            "relative flex min-w-0 flex-1 items-end gap-2 rounded-xl border bg-background p-3 text-sm leading-relaxed transition-colors focus-within:border-primary/55",
+            // py-[9px]: 9 + min-h-6 content (24) + 9 + 2px border = 44px — the
+            // single-line field must equal the h-11 Generate seat beside it.
+            "relative flex min-w-0 flex-1 items-end gap-2 rounded-xl border bg-background px-3 py-[9px] text-sm leading-relaxed transition-colors focus-within:border-primary/55",
             // Violet = the wand's words, blue = the user's own (§01).
             suggestion !== null && !edited && "border-remix/35 bg-remix/[0.05]",
             (edited || suggestion === null) && prompt.trim().length > 0 && "border-primary/55",
@@ -973,14 +975,16 @@ export function ImageStudio({
       </div>
 
       {/* Row 2 — settings chips… or the amber shortfall banner in their place
-          (the ONLY unprompted money UI). The stepper rides the banner so
-          dropping the count back to affordable stays one tap away. */}
+          (the ONLY unprompted money UI). The stepper AND model chip ride the
+          banner so dropping the count back to affordable — or switching to a
+          cheaper model — stays one tap away. */}
       {showInsufficient && model ? (
         <InsufficientBalance
           count={count}
           priceMicro={model.priceMicroPerImage}
           availableMicro={availableMicro}
         >
+          <ImageModelChip model={model} onClick={() => setModelOpen(true)} />
           {stepper}
         </InsufficientBalance>
       ) : (

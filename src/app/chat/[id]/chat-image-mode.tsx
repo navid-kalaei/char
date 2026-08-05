@@ -409,6 +409,7 @@ export function useChatImageMode({
       onDismissNotice={() => gen.setNotice("idle")}
       showInsufficient={showInsufficient}
       availableMicro={gen.availableMicro}
+      onInsufficient={() => gen.setNotice("insufficient")}
       onOpenModel={() => setModelOpen(true)}
       onGenerate={() => startBatch(prompt)}
       onExit={exit}
@@ -548,6 +549,7 @@ function ImageModeBar({
   onDismissNotice,
   showInsufficient,
   availableMicro,
+  onInsufficient,
   onOpenModel,
   onGenerate,
   onExit,
@@ -571,6 +573,9 @@ function ImageModeBar({
   onDismissNotice: () => void;
   showInsufficient: boolean;
   availableMicro: number | null;
+  /** The wand's 402 hands off to the bar's own balance gate (the studio's OQ 29
+   *  rule): ONE shortfall banner with ONE Top up, never a second wand banner. */
+  onInsufficient: () => void;
   onOpenModel: () => void;
   onGenerate: () => void;
   onExit: () => void;
@@ -603,6 +608,7 @@ function ImageModeBar({
     variant: "inline",
     onAccept: onSuggestion,
     onGeneratingChange: onDerivingChange,
+    onInsufficient,
     // The whole point of 2a: the bar arrives carrying the moment. Entering image
     // mode IS the tap, so this one auto-derive is the user's own request — and
     // it only fires on a fresh entry, because the prompt is lifted above this
@@ -652,7 +658,9 @@ function ImageModeBar({
         <ImageModeButton collapsed={collapsed} active onClick={onExit} />
         <div
           className={cn(
-            "relative flex min-w-0 flex-1 items-end gap-2 rounded-lg border bg-background p-3 text-sm leading-relaxed transition-colors focus-within:border-primary/55",
+            // py-[9px]: 9 + min-h-6 content (24) + 9 + 2px border = 44px — the
+            // single-line field must equal the h-11 ✨/Generate seats beside it.
+            "relative flex min-w-0 flex-1 items-end gap-2 rounded-lg border bg-background px-3 py-[9px] text-sm leading-relaxed transition-colors focus-within:border-primary/55",
             // Violet = the wand's words, blue = the user's own.
             suggestion !== null && !edited && "border-remix/40 bg-remix/[0.05]",
             (edited || suggestion === null) && prompt.trim().length > 0 && "border-primary/55",
@@ -705,20 +713,26 @@ function ImageModeBar({
       </div>
 
       {/* Row 2 — the studio's pills, or the amber shortfall in their place (the
-          stepper rides the banner so dropping back to affordable is one tap). */}
+          stepper AND model chip ride the banner so dropping the count back to
+          affordable — or switching to a cheaper model — stays one tap away). */}
       {showInsufficient && model ? (
         <InsufficientBalance
           count={count}
           priceMicro={model.priceMicroPerImage}
           availableMicro={availableMicro}
         >
+          <ImageModelChip model={model} onClick={onOpenModel} />
           <ImageCountStepper count={count} onBump={onBumpCount} />
         </InsufficientBalance>
       ) : (
-        <div className="flex flex-wrap items-center justify-end gap-2.5">
-          {prompt.trim().length > 0 ? <span className="flex-none">{wandTrigger}</span> : null}
-          <ImageCountStepper count={count} onBump={onBumpCount} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Model on the LEFT — it must not sit directly under Generate, where a
+              mis-tap on the seat above changes what a press buys. */}
           {model ? <ImageModelChip model={model} onClick={onOpenModel} /> : null}
+          <span className="ml-auto flex flex-wrap items-center gap-2.5">
+            {prompt.trim().length > 0 ? <span className="flex-none">{wandTrigger}</span> : null}
+            <ImageCountStepper count={count} onBump={onBumpCount} />
+          </span>
         </div>
       )}
     </div>
