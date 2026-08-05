@@ -196,6 +196,14 @@ export function DiscoverCard({
           />
         )}
 
+        {/* The portrait is chat too — the same destination as the text block's
+            stretched link, so the card's biggest surface is never a dead tap.
+            Pointer convenience only (aria-hidden, unfocusable): keyboard/AT
+            users already have the labelled link below. Sits UNDER the z-20
+            dots pill / remix glyph; a carousel swipe moves past the tap slop,
+            so it never fires a click. */}
+        <Link href={href} aria-hidden tabIndex={-1} className="absolute inset-0 z-10" />
+
         {/* Saved state, top-right (the common unsaved case shows nothing). */}
         {saved ? (
           <span className="absolute right-2 top-2 z-20 inline-flex items-center gap-1 rounded-full bg-primary/90 px-2 py-0.5 text-[11px] font-medium text-primary-foreground shadow-xs backdrop-blur-sm">
