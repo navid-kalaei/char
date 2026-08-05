@@ -103,6 +103,8 @@ export function topupReceiptEmail(
     `Reference: ${ref}`,
     "",
     "Credit is used to run inference, metered per token.",
+    "",
+    "Questions about this charge, or changed your mind? Reply to this email and we'll refund you in full — no questions asked.",
   ].join("\n");
 
   const html = `
@@ -117,8 +119,12 @@ export function topupReceiptEmail(
     <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0 0 4px;">
       Reference: ${ref}
     </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
+    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0 0 12px;">
       Credit is used to run inference, metered per token.
+    </p>
+    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
+      Questions about this charge, or changed your mind? Reply to this email and
+      we&rsquo;ll refund you in full &mdash; no questions asked.
     </p>
   </div>`.trim();
 
