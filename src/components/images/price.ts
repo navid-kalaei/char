@@ -1,14 +1,20 @@
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import type { PublicImageModel } from "@/lib/validators";
 
+/** µUSD in one cent — the threshold below which two decimals would lie. */
+const MICRO_PER_CENT = 10_000;
+
 /**
  * µUSD → the price string the studio puts ON the generate button and beside each
- * model. Two decimals because that is the granularity of the roster ($0.02) and
- * of a wallet balance; a price that rendered as "$0.0200" would read as a
- * technical figure rather than a thing you are about to be charged.
+ * model. Whole-cent figures keep the money-standard two decimals; sub-cent
+ * prices exist in the roster (`quick` sells at $0.0025 — see
+ * docs/operations/image-model-pricing.md) and MUST NOT round to a lying
+ * "$0.00", so those render up to four decimals with trailing zeros trimmed.
  */
 export function usdFromMicro(micro: number): string {
-  return `$${(micro / MICRO_PER_USD).toFixed(2)}`;
+  const usd = micro / MICRO_PER_USD;
+  if (micro % MICRO_PER_CENT === 0) return `$${usd.toFixed(2)}`;
+  return `$${usd.toFixed(4).replace(/0+$/, "")}`;
 }
 
 /**
