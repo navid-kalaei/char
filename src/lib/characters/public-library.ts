@@ -12,6 +12,7 @@ import {
   createLineage,
   findLineagesByCurrentCard,
   getCard,
+  getLineage,
 } from "@/lib/characters/character-store";
 import {
   archivePublished,
@@ -105,6 +106,16 @@ export async function clonePublicCharacter(
 ): Promise<string | null> {
   const entry = await getCatalogEntry(id);
   if (!entry) return null; // unknown or unpublished → not a live public character
+  // The AUTHOR starting a chat with their own publication (the /c/[id] CTA links
+  // here with the catalog public_id, which /start's owned fast-path can't
+  // resolve): reuse their source lineage instead of minting a duplicate clone.
+  // Bare (latest) form only — `?v=` pins a specific snapshot, and the author's
+  // lineage may sit on a different card. A source lineage deleted since publish
+  // falls through to a normal clone.
+  if (seq === undefined && entry.sourceUserId === userId) {
+    const own = await getLineage(userId, entry.sourceLineageId);
+    if (own) return own.id;
+  }
   // An explicit version pins THAT snapshot's bytes instead of the current ones.
   // Unknown/out-of-range seq is the same miss as an unknown character — never a
   // silent fall back to the latest, which would quietly hand the visitor a

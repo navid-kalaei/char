@@ -104,6 +104,12 @@ async function main() {
   check("clone: resolves to the shared snapshot for the cloner", (await getCharacter(USER_A, clonedA!))?.cardId === cardId);
   check("clone: source recorded as public", (await getCharacter(USER_A, clonedA!))?.source === "public");
   check("clone: idempotent — re-cloning reuses the user's lineage", (await clonePublicCharacter(USER_A, publicId!)) === clonedA);
+  // The author hitting /start on their own publication must land on their
+  // source lineage, never a duplicate "public" clone (the real-world dup bug).
+  check(
+    "clone: the AUTHOR reuses their own source lineage (no duplicate)",
+    (await clonePublicCharacter(ADMIN, publicId!)) === adminLineage,
+  );
 
   // --- THE DEDUP WIN: one record, pointers for admin + 2 cloners (no lib acct) --
   const rec = await getCard(cardId);
