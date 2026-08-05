@@ -29,6 +29,9 @@ import { parseOrThrow } from "@/lib/validation";
 // TTL string, the grace/abandon defaults, and the ordering clamp all derive from
 // shared minute constants there, so `RESERVE_TTL < grace <= abandon` can't drift.
 import { RESERVE_TTL_INTERVAL, resolveReconcileWindow } from "@/lib/billing/timing";
+// The ONE meta key margin analytics filter on (margin-sql.ts) — the negative-
+// margin guard below must read the same key or it guards a different figure.
+import { BASE_COST_KEY } from "@/lib/billing/margin-sql";
 
 // Drizzle transaction handle — the query-builder surface scoped to the open
 // transaction. Derived from db.transaction's callback so we don't depend on
@@ -173,6 +176,30 @@ async function applyLedger(
           previousBalanceMicro: currentBalance,
           newBalanceMicro: newBalance,
           crossedZero: currentBalance >= 0,
+        })
+      )
+      .catch(() => {});
+  }
+  // Money-anomaly alert: a debit whose recorded provider COGS EXCEEDS what the
+  // user was charged — char paid upstream more than it billed (audit F2). The
+  // charge itself stays exact (the user received the service); this only makes
+  // the bleed loud on the FIRST occurrence instead of waiting for someone to
+  // open the margin dashboard. baseCostEstimated distinguishes a substring-table
+  // guess from a real (provider-reported / operator-declared) negative margin.
+  // Same lazy-import, never-throws discipline as wallet-went-negative above.
+  const baseCostMicro = opts.meta?.[BASE_COST_KEY];
+  if (kind === LEDGER_KIND.DEBIT && typeof baseCostMicro === "number" && baseCostMicro > -amountMicro) {
+    const chargedMicro = -amountMicro;
+    void import("@/lib/report-error")
+      .then((m) =>
+        m.alertPaymentAnomaly("negative-margin", {
+          userId,
+          source: opts.source ?? null,
+          refId: opts.refId ?? null,
+          chargedMicro,
+          baseCostMicro,
+          baseCostEstimated: typeof opts.meta?.baseCostEstimated === "boolean" ? opts.meta.baseCostEstimated : null,
+          marginMicro: chargedMicro - baseCostMicro,
         })
       )
       .catch(() => {});

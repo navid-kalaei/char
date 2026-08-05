@@ -26,6 +26,15 @@
 // backends (failover means the smallest one may serve the turn). Authoritative for
 // openrouter backends only; an unknown/private backend WARNs, never fails.
 //
+// Fourth job (2026-08-05, audit F2): FAIL the deploy if a model's branded `price`
+// is BELOW a backend's real cost on either leg (input or output, per 1M tokens) —
+// a mispriced model loses money on EVERY turn it serves, silently. Cost source per
+// backend: operator-declared `backends[].cost` (deterministic), else OpenRouter's
+// published pricing (authoritative, from the same /models fetch); an unverifiable
+// backend WARNs, never fails. Any backend counts — failover means any of them can
+// serve the turn. Runtime twin: the `negative-margin` payment anomaly
+// (src/lib/billing/wallet.ts applyLedger) catches what this static check can't.
+//
 // Usage:
 //   node scripts/check-catalog.mjs [path]      (default: $CHAR_MODELS_CONFIG or data/char-models.yaml)
 //
@@ -108,6 +117,14 @@ async function loadOpenRouterMeta() {
     for (const m of json.data ?? []) {
       const sp = m.supported_parameters ?? [];
       const ctx = Number(m.context_length);
+      // OpenRouter pricing is USD PER TOKEN (string) — convert to per-1M so it
+      // compares directly against the catalog's price/cost fields. null when
+      // absent, garbage, or negative ("-1" is OpenRouter's dynamic-pricing
+      // sentinel — an unknown cost, not a real one; 0 is real: free models).
+      const perMillion = (v) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n >= 0 ? n * 1_000_000 : null;
+      };
       map.set(m.id, {
         reasoning: sp.includes("reasoning") || sp.includes("include_reasoning"),
         // `structured_outputs` is the strict-json-schema signal our generateObject
@@ -118,6 +135,9 @@ async function loadOpenRouterMeta() {
         // Real max context the backend accepts (§11.18) — the ceiling the declared
         // catalog contextWindow is cross-checked against. null when absent/garbage.
         contextLength: Number.isFinite(ctx) && ctx > 0 ? ctx : null,
+        // Real backend cost per 1M tokens (margin check, audit F2). null = unknown.
+        promptPerMillion: perMillion(m.pricing?.prompt),
+        completionPerMillion: perMillion(m.pricing?.completion),
       });
     }
     return { ok: true, map };
@@ -272,6 +292,58 @@ async function main() {
         oks.push(`"${id}" — contextWindow ${declared} fits every known backend (min real limit ${ceiling}).`);
       }
     }
+
+    // Margin vs backend cost (audit F2). The branded price is what the user pays;
+    // if it sits below a backend's real cost on EITHER leg, every turn that
+    // backend serves loses money — and failover means ANY backend can serve.
+    // Cost source per backend: operator-declared `cost` (offline, deterministic),
+    // else OpenRouter's published pricing; neither → WARN (same precedent as the
+    // reasoning/contextWindow checks: only a verifiable violation fails a deploy).
+    const priceIn = Number(model?.price?.inputPerMillion);
+    const priceOut = Number(model?.price?.outputPerMillion);
+    if (!Number.isFinite(priceIn) || !Number.isFinite(priceOut)) {
+      warns.push(
+        `"${id}" has no usable price (inputPerMillion/outputPerMillion) — cannot margin-check it.`
+      );
+    } else {
+      const losing = [];
+      let verifiable = 0;
+      for (const b of backends) {
+        const cred = credentials[b?.credential];
+        const bm = b?.model ?? "";
+        let costIn = Number(b?.cost?.inputPerMillion);
+        let costOut = Number(b?.cost?.outputPerMillion);
+        let src = "declared cost";
+        if (!Number.isFinite(costIn) || !Number.isFinite(costOut)) {
+          const meta = cred?.provider === "openrouter" && or.ok ? or.map.get(bm) : undefined;
+          if (meta && meta.promptPerMillion != null && meta.completionPerMillion != null) {
+            costIn = meta.promptPerMillion;
+            costOut = meta.completionPerMillion;
+            src = "OpenRouter pricing";
+          } else {
+            warns.push(
+              `"${id}" backend "${bm}" — no declared cost and no OpenRouter pricing; cannot verify the branded price covers this backend's cost.`
+            );
+            continue;
+          }
+        }
+        verifiable++;
+        if (priceIn < costIn || priceOut < costOut) {
+          losing.push(`${bm} (${src}: in $${costIn}/M, out $${costOut}/M)`);
+        }
+      }
+      if (losing.length > 0) {
+        errors.push(
+          `"${id}" branded price (in $${priceIn}/M, out $${priceOut}/M) is BELOW backend cost for [${losing.join(
+            "; "
+          )}] — every turn that backend serves LOSES money. Raise the price or fix the backend cost. Runtime backstop: the negative-margin payment anomaly (wallet.ts).`
+        );
+      } else if (verifiable > 0) {
+        oks.push(
+          `"${id}" — branded price clears cost on ${verifiable}/${backends.length} verifiable backend(s).`
+        );
+      }
+    }
   }
 
   for (const o of oks) console.log(`  ✓ ${o}`);
@@ -280,7 +352,7 @@ async function main() {
 
   if (errors.length) {
     console.error(
-      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve, structuredOutput capability, and/or contextWindow vs backend limit).`
+      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve, structuredOutput capability, contextWindow vs backend limit, and/or branded price below backend cost).`
     );
     process.exit(1);
   }

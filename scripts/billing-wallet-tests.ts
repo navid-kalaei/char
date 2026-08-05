@@ -381,6 +381,51 @@ async function main() {
       check("baseCostEstimated stored as JSON boolean 'false' (round-trip typed)", rawJson.rows[0]?.v === "false", rawJson.rows[0]?.v);
     }
 
+    // ── Negative-margin anomaly alert (applyLedger, audit F2) ──────────────────
+    // A debit whose recorded provider COGS (meta.baseCostMicro) EXCEEDS the charge
+    // means char paid upstream more than it billed — must emit
+    // `[payment-anomaly] negative-margin` on the first occurrence, never silently
+    // wait for someone to open the margin dashboard. Healthy and break-even
+    // margins must stay quiet. Same console.error capture as wallet-went-negative.
+    console.log("\nNegative-margin anomaly alert (audit F2)");
+    {
+      const captured: string[] = [];
+      const orig = console.error;
+      console.error = (...args: unknown[]) => {
+        captured.push(args.map((a) => (typeof a === "string" ? a : String(a))).join(" "));
+      };
+      try {
+        // (a) charge 5000µ, COGS 8000µ → NEGATIVE margin → alert.
+        await debit({
+          userId: USER5, amountMicro: 5_000, source: "inference", refId: "nm-loss",
+          meta: { baseCostMicro: 8_000, baseCostEstimated: false },
+        });
+        // (b) charge 5000µ, COGS 2000µ → healthy margin → no alert.
+        await debit({
+          userId: USER5, amountMicro: 5_000, source: "inference", refId: "nm-healthy",
+          meta: { baseCostMicro: 2_000, baseCostEstimated: false },
+        });
+        // (c) charge 5000µ, COGS 5000µ → break-even → no alert (only NEGATIVE alerts).
+        await debit({
+          userId: USER5, amountMicro: 5_000, source: "inference", refId: "nm-even",
+          meta: { baseCostMicro: 5_000, baseCostEstimated: true },
+        });
+        // Fire-and-forget (lazy import + .then) — let it resolve.
+        await new Promise((r) => setTimeout(r, 600));
+      } finally {
+        console.error = orig;
+      }
+      const margins = captured.filter((l) => l.includes("[payment-anomaly] negative-margin"));
+      const loss = margins.find((l) => l.includes('"refId":"nm-loss"'));
+      check("COGS > charge emits the negative-margin alert", !!loss, JSON.stringify(margins));
+      check("alert carries charged/base/margin figures + baseCostEstimated",
+        !!loss && loss.includes('"chargedMicro":5000') && loss.includes('"baseCostMicro":8000') && loss.includes('"marginMicro":-3000') && loss.includes('"baseCostEstimated":false'),
+        loss ?? "(no loss alert)");
+      check("healthy margin does NOT alert", !margins.some((l) => l.includes('"refId":"nm-healthy"')), JSON.stringify(margins));
+      check("break-even margin does NOT alert", !margins.some((l) => l.includes('"refId":"nm-even"')), JSON.stringify(margins));
+      check("invariant holds after margin-alert debits", (await verifyBalanceInvariant(USER5)).ok);
+    }
+
     // ── Invariant ──────────────────────────────────────────────────────────────
     const inv = await pool.query<{ cached: string; summed: string }>(
       `SELECT balance_micro AS cached,

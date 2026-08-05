@@ -190,6 +190,23 @@ settle` on every run, charge always exact.
 - **`settle-exceeds-reserve`** — emitted from `settleTurn` when a settle is larger
   than its held reserve. Quantifies residual drift and flags any model whose
   reasoning multiplier / pad needs tuning.
+- **`negative-margin`** (audit F2, 2026-08-05) — emitted from `applyLedger` when a
+  debit's recorded provider COGS (`meta.baseCostMicro`, the same key margin
+  analytics filter on) EXCEEDS the amount charged: char paid upstream more than it
+  billed. The charge stays exact (the user received the service); the alert makes a
+  mispriced model loud on the FIRST turn instead of waiting for someone to open the
+  margin dashboard. Payload carries `chargedMicro`/`baseCostMicro`/`marginMicro` +
+  `baseCostEstimated` (so a substring-table guess is distinguishable from a real
+  provider-reported loss). Covers every debit that records `baseCostMicro`
+  (chat settle, summariser, extraction, wand tasks, images, reconcile replay).
+  Three static/periodic layers back it up: `mutateCatalog` **rejects** an admin
+  edit that prices a model below a backend's declared cost (save-time, offline);
+  `npm run check:catalog` fails the deploy on declared **or**
+  OpenRouter-published cost (§6); and the **daily margin watch**
+  (`margin-watch.ts`, ON by default, `CHAR_MARGIN_WATCH_INTERVAL_MS=0` opts out)
+  re-compares the LIVE (DB) catalog against OpenRouter's live pricing and fires
+  **`catalog-margin-risk`** per losing model/backend pair — an upstream reprice
+  between deploys alerts within a day.
 - **Chargeback resolution** (`stripe.ts`) — a `charge.dispute.created` whose
   `charges.retrieve` fails is **classified**: a transient error (network/5xx/429)
   re-throws so the webhook 500s and Stripe **retries** (a chargeback is never lost);
@@ -228,7 +245,10 @@ to detect reasoning backends (`supported_parameters` contains `reasoning` /
 `include_reasoning` — authoritative), and **exits 1** if any model that is *detected
 or flagged* (`reasoning: true`) as reasoning is missing `reasoningReserveMultiplier`.
 It also **warns** when a backend looks like reasoning but `reasoning: true` is unset
-(set it so the boot gate — which is flag-only — covers the model too). Falls back to a
+(set it so the boot gate — which is flag-only — covers the model too), and **exits 1**
+when a model's branded `price` is BELOW a backend's cost on either leg (per-1M input or
+output) — operator-declared `backends[].cost` first, else OpenRouter's published pricing
+from the same `/models` fetch; an unverifiable backend only warns. Falls back to a
 static name list (with a warning) when the API is unreachable or for non-OpenRouter
 providers; exits 0 when there's no catalog (BYOK-only). Run it after any catalog edit
 — see the deploy doc's

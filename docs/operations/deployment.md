@@ -913,7 +913,7 @@ OPENROUTER_MANAGED_KEY=sk-or-… npm run check:catalog   # or: node scripts/chec
 ```
 
 It reads `data/char-models.yaml`, queries OpenRouter's model metadata, and **fails
-with exit 1** on any of three problems:
+with exit 1** on any of four problems:
 
 1. **Reasoning reserve** — a model *detected or flagged* (`reasoning: true`) is missing
    `reasoningReserveMultiplier`. It also **warns** when a backend looks like a reasoning
@@ -930,6 +930,12 @@ with exit 1** on any of three problems:
    and each backend's real limit are printed. A model that declares **no** `contextWindow`
    only warns (it falls back to `maxContextTokens`). The admin editor shows the same as a
    non-blocking warning next to the field; **this deploy check is the enforcement.**
+4. **Negative margin (audit F2)** — a branded `price` **below** a backend's cost on
+   either leg (per-1M input or output): every turn that backend serves loses money.
+   Cost source per backend: operator-declared `backends[].cost` first, else
+   OpenRouter's published pricing; a backend with neither only warns. Runtime
+   backstop: the `negative-margin` payment anomaly (`wallet.ts` `applyLedger`)
+   fires on the first losing debit.
 
 With the key it's authoritative; without it (or if the API is unreachable) reasoning falls
 back to a static name list, and the structured-output/context-window checks warn instead of

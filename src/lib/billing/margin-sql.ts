@@ -12,14 +12,17 @@
 // amounts are negative for debits, hence the leading `-`); cost is that recorded
 // COGS; margin is the difference over the SAME rows.
 //
-// NOTE — meta.baseCostMicro is a CONVENTION, not a constraint. The four debit
+// NOTE — meta.baseCostMicro is a CONVENTION, not a constraint. The five debit
 // producers (chat-billing → settleTurn, chat-summarisation → debit,
-// entity-extraction → debit, and reconcileUnsettledReserves replaying the
-// persisted settle_meta) each set it by hand; the DB check constraint only
-// requires meta be a JSON object. A future producer that omits it type-checks and
-// inserts cleanly — it would then be excluded from BOTH legs consistently (margin
-// stays coherent) but silently invisible to margin analytics. Making it
-// structurally required at the debit seam is a separate, open item.
+// entity-extraction → debit, prompts/task-executor → settleTurn, and
+// reconcileUnsettledReserves replaying the persisted settle_meta) each set it by
+// hand; the DB check constraint only requires meta be a JSON object. IMAGE debits
+// still omit it (fixed per-image price; COGS is the static measured Novita cost,
+// not per-call) — excluded from BOTH legs consistently, see
+// docs/operations/ai-spend-tracking.md. A future producer that omits it
+// type-checks and inserts cleanly — margin stays coherent but that spend is
+// silently invisible to margin analytics. Making it structurally required at the
+// debit seam is a separate, open item.
 //
 // Pure module by design: NO db import (mirrors ./timing). The fragments are 100%
 // internal literal text — no user input ever reaches them — so wallet-analytics
@@ -29,8 +32,10 @@
 /** Table alias prefix for the wallet_ledger columns: "" (unaliased FROM) or "l." (joined). */
 export type LedgerAlias = "" | "l.";
 
-/** The meta key holding provider COGS (µUSD) on an inference debit row. */
-const BASE_COST_KEY = "baseCostMicro";
+/** The meta key holding provider COGS (µUSD) on an inference debit row. Exported
+ * so the runtime negative-margin guard (wallet.ts applyLedger) reads the SAME key
+ * these aggregates filter on — one literal, no drift. */
+export const BASE_COST_KEY = "baseCostMicro";
 
 /**
  * The row subset all four money aggregates share: an inference debit that
