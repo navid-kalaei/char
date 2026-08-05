@@ -19,7 +19,11 @@ repin-without-deploy property, one fewer mechanism.
   prompts, explicit-capable; the `image-director` pipeline's primary). More
   models = new catalog rows later, zero code.
 - **Pricing: per-model price stored in the catalog** (mirrors `char_catalog`'s
-  admin-set ALL-IN price), seeded at **~2–3× COGS rounded**.
+  admin-set ALL-IN price). Originally seeded at ~2–3× estimated COGS; since
+  2026-08-03 the rule is **sell = 2× the MEASURED Novita cost** — current
+  numbers + measurement method live in
+  `docs/operations/image-model-pricing.md` (the $0.02 figures below are the
+  historical launch prices, kept for the paper trail).
 - Already decided upstream (§11.1, restated for one-page completeness):
   **paid-only** (no free tier; unfunded users can't pass the avatar gate —
   accepted), **metered on the prepaid wallet, refund on failure**, provider
