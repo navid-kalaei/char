@@ -1,0 +1,61 @@
+# Operator backlog — manual tasks outside the repo
+
+One flat list of everything the **owner** must do by hand — dashboard clicks,
+registrations, account config, habits. Nothing here is done by deploying code.
+Each line links to the doc that owns the detail (single-source: the detail
+lives THERE, this is only the index). Tick items here as you do them, and add
+new owner-actions here as they come up.
+
+## Stripe / payments — detail: [`stripe-survival-plan.md`](stripe-survival-plan.md)
+
+- [ ] **Subscribe the live webhook to `radar.early_fraud_warning.created`** —
+      Dashboard → Developers → Webhooks → the existing
+      `https://char.chat/api/billing/webhook/stripe` endpoint → add the event
+      (do NOT create a second endpoint; the signing secret must stay the same).
+      The auto-refund handler shipped 2026-08-05 and is dead code until this is
+      clicked. Also add it to any staging/test-mode endpoint. See
+      [`deployment.md`](deployment.md) payments-hardening.
+- [ ] **Statement descriptor + business description** (survival plan §1, 10 min) —
+      recognizable + googleable descriptor; description favorable but never false.
+- [ ] **Adopt the refund-on-request iron rule** (survival plan §2) — any refund
+      ask → instant Dashboard refund, no questions.
+- [ ] **Record the RTA posture decision** in the survival plan (§6) — recommended:
+      keep the label; then never justify surface cosmetics with Stripe reasoning.
+- [ ] **Pick the crypto-rail provider** (survival plan §4) — NowPayments vs
+      BTCPay; the build is code, the pick is yours.
+- [ ] **Draft the adult-processor application** (survival plan §5) — one
+      afternoon of writing, banks weeks of underwriting lead time.
+
+## Legal — detail: [`legal-risk-and-content-compliance.md`](legal-risk-and-content-compliance.md) §6
+
+- [ ] **Register a DMCA agent** with the US Copyright Office (~$6, online).
+- [ ] **Lawyer-reviewed ToS/AUP + privacy policy** — one consult with a
+      Canadian tech lawyer (governing law, arbitration, user-content
+      responsibility).
+- [ ] **Write the real-person-likeness policy** for image gen (the screen
+      already enforces a likeness axis; the written policy is the missing half).
+
+## Email
+
+- [ ] **Production email is live**: Resend domain verified, `RESEND_API_KEY` +
+      `EMAIL_FROM` set in the encrypted prod env (`npm run env:edit`). Without
+      it: no verification emails, no top-up receipts, and — critical — no
+      moderation-report alerts (`underage`/`nonconsensual` reports email every
+      admin immediately; see `.env.production.example`).
+- [ ] **Daily inbox habit** — one monitored address covering support + billing +
+      abuse, checked daily. Backs both the 24 h moderation SLA
+      ([`moderation-runbook.md`](moderation-runbook.md)) and the
+      refund-on-request rule above.
+
+## Edge / infra — detail: [`cloudflare.md`](cloudflare.md) (its own ordered owner list)
+
+- [ ] Work the Cloudflare owner-action list: trusted-proxy hop count (task 0 —
+      possible live misconfig), origin lock-down, UK/US-states geo-block kept
+      current with new age-verification laws.
+
+## Recurring (not one-offs)
+
+- [ ] Periodic **logged-out self-crawl** of production, grepped like a
+      monitoring vendor would (legal doc §2) — repeat, don't tick.
+- [ ] Keep the **complaint-response habit**: fast replies, honored takedowns,
+      SLA met.
