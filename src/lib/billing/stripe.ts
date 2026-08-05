@@ -18,6 +18,7 @@ import { db, paymentCustomer, paymentTopup, webhookEvent } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { credit, clawbackForCharge } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { MIN_TOPUP_MICRO, MAX_TOPUP_MICRO } from "@/lib/billing/topup-limits";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { sendEmail } from "@/lib/email/send";
 import { topupReceiptEmail } from "@/lib/email/templates";
@@ -41,8 +42,9 @@ function stripeErrCode(err: unknown): string {
   const e = err as { code?: string; type?: string; statusCode?: number };
   return e?.code ?? e?.type ?? String(e?.statusCode ?? "unknown");
 }
-/** Minimum top-up: $10.00. Enforced SERVER-SIDE. */
-export const MIN_TOPUP_MICRO = 10 * MICRO_PER_USD;
+// Limits live in the pure, client-safe module (the billing form imports them
+// too); re-exported here so existing server importers keep working.
+export { MIN_TOPUP_MICRO, MAX_TOPUP_MICRO };
 const PROVIDER = "stripe";
 
 let stripeSingleton: Stripe | null = null;
@@ -127,7 +129,7 @@ export async function createTopupCheckout(args: {
 }): Promise<{ url: string }> {
   const cents = Math.round(args.amountMicro / MICRO_PER_CENT);
   const creditMicro = cents * MICRO_PER_CENT;
-  if (!Number.isFinite(cents) || creditMicro < MIN_TOPUP_MICRO) {
+  if (!Number.isFinite(cents) || creditMicro < MIN_TOPUP_MICRO || creditMicro > MAX_TOPUP_MICRO) {
     throw new InvalidAmountError();
   }
   const stripe = getStripe();

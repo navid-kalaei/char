@@ -346,6 +346,10 @@ async function runTests() {
     check("below $10 minimum → 400", tooSmall.status === 400);
     // Cool down the per-user throttle before the next create.
     await new Promise((r) => setTimeout(r, 2100));
+    // Audit F5: a card-testing-sized amount must be refused server-side.
+    const tooBig = await f("/api/billing/topup/create", json({ amountUsd: 10_000 }));
+    check("above $500 maximum → 400", tooBig.status === 400);
+    await new Promise((r) => setTimeout(r, 2100));
     const ten = await f("/api/billing/topup/create", json({ amountUsd: 10 }));
     if (STRIPE_SECRET) {
       const data = await ten.json().catch(() => ({}));

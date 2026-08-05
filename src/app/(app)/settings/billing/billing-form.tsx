@@ -9,6 +9,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { track } from "@/lib/analytics/analytics-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { MIN_TOPUP_MICRO, MAX_TOPUP_MICRO } from "@/lib/billing/topup-limits";
 
 /**
  * Funding surface. Balance + ledger are read from /api/billing/*; top-ups go
@@ -36,7 +37,10 @@ interface LedgerEntry {
 }
 
 const PRESETS = [10, 25, 50, 100];
-const MIN_TOPUP = 10;
+// Limits derive from the ONE server-side declaration (topup-limits.ts, pure and
+// client-safe) — the server re-validates; these only shape the UX.
+const MIN_TOPUP = MIN_TOPUP_MICRO / MICRO_PER_USD;
+const MAX_TOPUP = MAX_TOPUP_MICRO / MICRO_PER_USD;
 
 function Section({
   title,
@@ -131,6 +135,10 @@ export function BillingForm() {
       setError(`Minimum top-up is ${usd(MIN_TOPUP)}.`);
       return;
     }
+    if (value > MAX_TOPUP) {
+      setError(`Maximum top-up is ${usd(MAX_TOPUP)} — split larger amounts across multiple top-ups.`);
+      return;
+    }
     setBusy(true);
     track("topup_started", { amountUsd: value });
     try {
@@ -183,7 +191,7 @@ export function BillingForm() {
 
       <Section
         title="Add funds"
-        description={`Minimum ${usd(MIN_TOPUP)}. Card entry is handled securely by Stripe.`}
+        description={`Minimum ${usd(MIN_TOPUP)}, maximum ${usd(MAX_TOPUP)} per top-up. Card entry is handled securely by Stripe.`}
       >
         {balance && !balance.topupEnabled ? (
           <p className="text-sm text-muted-foreground">
@@ -210,6 +218,7 @@ export function BillingForm() {
                   id="topup-amount"
                   type="number"
                   min={MIN_TOPUP}
+                  max={MAX_TOPUP}
                   step="1"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}

@@ -8,6 +8,7 @@ import {
   isStripeConfigured,
   InvalidAmountError,
   MIN_TOPUP_MICRO,
+  MAX_TOPUP_MICRO,
 } from "@/lib/billing/stripe";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { logPaymentError, publicPaymentMessage } from "@/lib/billing/payment-error";
@@ -79,6 +80,15 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         error: `Minimum top-up is $${(MIN_TOPUP_MICRO / MICRO_PER_USD).toFixed(2)}.`,
+        code: "invalid_amount",
+      },
+      { status: 400 }
+    );
+  }
+  if (amountMicro > MAX_TOPUP_MICRO) {
+    return NextResponse.json(
+      {
+        error: `Maximum top-up is $${(MAX_TOPUP_MICRO / MICRO_PER_USD).toFixed(2)} — split larger amounts across multiple top-ups.`,
         code: "invalid_amount",
       },
       { status: 400 }
