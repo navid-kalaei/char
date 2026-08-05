@@ -246,6 +246,16 @@ providers; exits 0 when there's no catalog (BYOK-only). Run it after any catalog
 | `node scripts/billing-tests.mjs` | HTTP webhook path: credit/refund/chargeback idempotency, dispute classification, currency guard, EFW auto-refund (Stripe test mode). |
 | `node scripts/billing-realchat-verify.mjs` | **REAL** managed turns (no fake seam): charge = branded × real tokens, reserve ≥ settle (incl. reasoning models), balance/invariant. Spends a few cents of real OpenRouter credit. |
 
+**Live-fire webhook verification** (beyond the synthetic suite): boot an isolated dev
+server with `STRIPE_WEBHOOK_SECRET=$(stripe listen --print-secret)`, run
+`stripe listen --forward-to localhost:<port>/api/billing/webhook/stripe`, then make
+Stripe generate the real event. `stripe trigger` does **not** support
+`radar.early_fraud_warning.created`; instead create a charge with the documented test
+token — `stripe charges create -d source=tok_createIssuerFraudRecord` (the token for
+EFW card `4000000000005423`). Always use named `tok_`/`pm_card_` tokens from
+[docs.stripe.com/testing](https://docs.stripe.com/testing) — **never post raw card
+numbers to the API**, even test ones (blocked + triggers an account advisory email).
+
 ---
 
 ## 8. Limitations
