@@ -337,6 +337,47 @@ async function dispatchStripeEvent(
       return { handled: true, applied: res.applied };
     }
 
+    case "radar.early_fraud_warning.created": {
+      // An EFW is Stripe saying "this charge is likely to become a dispute".
+      // Refunding BEFORE the dispute files keeps it off the chargeback ratio
+      // (stripe-survival-plan.md item 3). Refund ONLY here — the wallet
+      // clawback happens when the refund's own `charge.refunded` webhook
+      // arrives (clawing here too would double-count).
+      const warning = event.data.object;
+      const chargeId =
+        typeof warning.charge === "string" ? warning.charge : warning.charge?.id;
+      // Every EFW is seen by a human, regardless of what the code does next.
+      alertPaymentAnomaly("stripe-early-fraud-warning", {
+        eventId: event.id,
+        chargeId: chargeId ?? null,
+        fraudType: warning.fraud_type,
+        actionable: warning.actionable,
+      });
+      // actionable:false = the charge is already refunded/disputed — nothing to do.
+      if (!chargeId || !warning.actionable) return { handled: true, applied: false };
+      try {
+        await getStripe().refunds.create(
+          { charge: chargeId, reason: "fraudulent" },
+          // A webhook retry re-sends the same event.id → same key → no double refund.
+          { idempotencyKey: `efw-${event.id}` }
+        );
+      } catch (err) {
+        // Same discipline as the dispute case: transient (network/5xx/429) →
+        // rethrow so the webhook 500s and Stripe RETRIES. Permanent (charge
+        // missing, already refunded, already disputed) → alert + no-op 200.
+        if (isPermanentStripeError(err)) {
+          alertPaymentAnomaly("stripe-efw-refund-failed", {
+            eventId: event.id,
+            chargeId,
+            error: stripeErrCode(err),
+          });
+          return { handled: true, applied: false };
+        }
+        throw err;
+      }
+      return { handled: true, applied: true };
+    }
+
     default:
       return { handled: false, applied: false };
   }

@@ -184,6 +184,31 @@ function refundEvent(id, userId, cents) {
     },
   };
 }
+// Create a REAL test-mode charge carrying metadata.userId — the dispute and EFW
+// handlers both hit live Stripe for the charge. Prefer the legacy
+// charges.create(tok_visa); if the account/apiVersion rejects it, fall back to a
+// confirmed PaymentIntent and tag its charge with metadata.userId (PI metadata
+// doesn't propagate to the charge). Throws when neither path works.
+async function createTestCharge(stripe, userId, description) {
+  try {
+    const charge = await stripe.charges.create({
+      amount: 1500, currency: "usd", source: "tok_visa",
+      metadata: { userId }, description,
+    });
+    return charge.id;
+  } catch {
+    const pi = await stripe.paymentIntents.create({
+      amount: 1500, currency: "usd", payment_method: "pm_card_visa",
+      confirm: true, metadata: { userId },
+      automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+    });
+    const cid = typeof pi.latest_charge === "string" ? pi.latest_charge : pi.latest_charge?.id;
+    if (!cid) throw new Error("PaymentIntent produced no charge");
+    await stripe.charges.update(cid, { metadata: { userId } });
+    return cid;
+  }
+}
+
 // A dispute references a REAL charge id — the handler retrieves the charge from
 // Stripe to resolve the user, so `chargeId` must be a charge created with
 // metadata.userId on the same test account.
@@ -198,6 +223,23 @@ function disputeEvent(id, chargeId, cents) {
         charge: chargeId,
         amount: cents,
         currency: "usd",
+      },
+    },
+  };
+}
+// An EFW references a REAL charge id — the handler issues refunds.create against
+// live (test-mode) Stripe, so `chargeId` must exist on the same test account.
+function efwEvent(id, chargeId) {
+  return {
+    id,
+    type: "radar.early_fraud_warning.created",
+    data: {
+      object: {
+        id: `issfr_${id}`,
+        object: "radar.early_fraud_warning",
+        charge: chargeId,
+        actionable: true,
+        fraud_type: "made_with_stolen_card",
       },
     },
   };
@@ -375,33 +417,12 @@ async function runTests() {
     {
       // A real test-mode charge carrying metadata.userId — the dispute handler
       // RETRIEVES the charge to resolve the user (unlike refund, which reads the
-      // event inline). Prefer the legacy charges.create(tok_visa); if the account/
-      // apiVersion rejects it, fall back to a confirmed PaymentIntent and tag its
-      // charge with metadata.userId so charges.retrieve still resolves the user.
+      // event inline).
       let chargeId = null;
       try {
-        const charge = await stripe.charges.create({
-          amount: 1500, currency: "usd", source: "tok_visa",
-          metadata: { userId }, description: "char billing-tests dispute fixture",
-        });
-        chargeId = charge.id;
-      } catch {
-        try {
-          const pi = await stripe.paymentIntents.create({
-            amount: 1500, currency: "usd", payment_method: "pm_card_visa",
-            confirm: true, metadata: { userId },
-            automatic_payment_methods: { enabled: true, allow_redirects: "never" },
-          });
-          const cid = typeof pi.latest_charge === "string" ? pi.latest_charge : pi.latest_charge?.id;
-          if (cid) {
-            // PI metadata doesn't propagate to the charge — set it on the charge so
-            // the dispute handler's charges.retrieve(...).metadata.userId resolves.
-            await stripe.charges.update(cid, { metadata: { userId } });
-            chargeId = cid;
-          }
-        } catch (e2) {
-          skip("chargeback end-to-end", `could not create a Stripe test charge (${e2?.message ?? e2})`);
-        }
+        chargeId = await createTestCharge(stripe, userId, "char billing-tests dispute fixture");
+      } catch (e2) {
+        skip("chargeback end-to-end", `could not create a Stripe test charge (${e2?.message ?? e2})`);
       }
       if (chargeId) {
         const before = (await getBalance(f)).balanceUsd;
@@ -464,6 +485,70 @@ async function runTests() {
       await new Promise((r) => setTimeout(r, 300));
       const after = (await getBalance(f)).balanceUsd;
       check("EUR checkout did not credit the wallet", Math.round((after - before) * 100) === 0, `Δ=${(after - before).toFixed(2)}`);
+    }
+
+    console.log("\nTEST 5e — early fraud warning auto-refunds the charge");
+    {
+      // radar.early_fraud_warning.created → the handler issues a REAL (test-mode)
+      // full refund. The wallet must NOT move on the EFW itself — the clawback
+      // arrives via the refund's own charge.refunded webhook (simulated below,
+      // since Stripe can't deliver to this local server).
+      let chargeId = null;
+      try {
+        chargeId = await createTestCharge(stripe, userId, "char billing-tests EFW fixture");
+      } catch (e2) {
+        skip("EFW auto-refund end-to-end", `could not create a Stripe test charge (${e2?.message ?? e2})`);
+      }
+      if (chargeId) {
+        const before = (await getBalance(f)).balanceUsd;
+        const r = await postWebhook(stripe, efwEvent(`evt_efw_${RUN}`, chargeId));
+        const rBody = await r.json().catch(() => ({}));
+        check("EFW → 200 applied:true (refund issued)", r.status === 200 && rBody.applied === true, `status ${r.status} ${JSON.stringify(rBody)}`);
+        const refreshed = await stripe.charges.retrieve(chargeId);
+        check("charge is fully refunded on Stripe", refreshed.refunded === true, `refunded=${refreshed.refunded}`);
+        const mid = (await getBalance(f)).balanceUsd;
+        check("EFW itself did not move the balance (clawback rides charge.refunded)", Math.round((before - mid) * 100) === 0, `Δ=${(before - mid).toFixed(2)}`);
+
+        // Simulate the charge.refunded webhook the refund triggers → clawback once.
+        const refunded = {
+          id: `evt_efw_refund_${RUN}`,
+          type: "charge.refunded",
+          data: {
+            object: {
+              id: chargeId,
+              object: "charge",
+              amount_refunded: refreshed.amount_refunded,
+              metadata: { userId },
+              customer: null,
+            },
+          },
+        };
+        const cr = await postWebhook(stripe, refunded);
+        check("follow-up charge.refunded → 200", cr.status === 200);
+        await new Promise((res) => setTimeout(res, 300));
+        const after = (await getBalance(f)).balanceUsd;
+        check("balance clawed back by the refunded $15.00", Math.round((mid - after) * 100) === 1500, `Δ=${(mid - after).toFixed(2)}`);
+
+        // A SECOND EFW for the now-refunded charge (new event id → new idempotency
+        // key) hits Stripe's charge_already_refunded → permanent → alert + no-op.
+        const again = await postWebhook(stripe, efwEvent(`evt_efw_again_${RUN}`, chargeId));
+        const againBody = await again.json().catch(() => ({}));
+        check("EFW on already-refunded charge → 200 applied:false (permanent, no retry storm)", again.status === 200 && againBody.applied === false, `status ${again.status} ${JSON.stringify(againBody)}`);
+        const sum = await ledgerSum(f);
+        check("ledger sum == balance after EFW flow", Math.round(sum * 100) === Math.round(after * 100), `sum=${sum} bal=${after}`);
+      }
+    }
+
+    console.log("\nTEST 5f — EFW on a MISSING charge is not silently dropped");
+    {
+      const before = (await getBalance(f)).balanceUsd;
+      // refunds.create on a nonexistent charge → 4xx (permanent) → handler alerts
+      // + returns applied:false (200 — a 3-day retry storm won't help).
+      const res = await postWebhook(stripe, efwEvent(`evt_efw_missing_${RUN}`, `ch_does_not_exist_${RUN}`));
+      const body = await res.json().catch(() => ({}));
+      check("missing-charge EFW → 200 applied:false (permanent: alerted, not retried)", res.status === 200 && body.applied === false, `status ${res.status} ${JSON.stringify(body)}`);
+      const after = (await getBalance(f)).balanceUsd;
+      check("missing-charge EFW did not move the balance", Math.round((before - after) * 100) === 0, `Δ=${(before - after).toFixed(2)}`);
     }
   }
 

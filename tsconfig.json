@@ -82,7 +82,9 @@
     ".next-charmix/types/**/*.ts",
     ".next-charmix/dev/types/**/*.ts",
     ".next-charfav/types/**/*.ts",
-    ".next-charfav/dev/types/**/*.ts"
+    ".next-charfav/dev/types/**/*.ts",
+    ".next-billing/types/**/*.ts",
+    ".next-billing/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
