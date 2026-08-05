@@ -28,7 +28,8 @@ import {
   providerTimeoutMsFor,
 } from "@/lib/billing/char-catalog";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
-import { isFakeInferenceEnabled } from "@/lib/billing/fake-inference";
+import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
+import { recordScreenUsage } from "@/lib/billing/usage-log";
 import type { ModelMessage } from "ai";
 
 /** Wall-clock budget for the one screen call — inside the generation flow's own
@@ -51,6 +52,21 @@ const FAKE_MARKERS: Array<{ marker: string; result: ImageScreenResult | "throw" 
   { marker: "FAKE_SCREEN_EXPLICIT", result: { verdict: "allow", explicit: true, reason: null } },
 ];
 
+/** Fake-path usage row (G1) — the seam fakes only the provider call; metering
+ * stays REAL (the CHAR_FAKE_INFERENCE precedent), so tests can assert rows. */
+function recordFakeScreenUsage(userId: string, model: string): void {
+  const cfg = resolveFakeConfig();
+  recordScreenUsage({
+    userId,
+    model,
+    realModel: model,
+    promptTokens: cfg.noUsage ? 0 : cfg.promptTokens,
+    completionTokens: cfg.noUsage ? 0 : cfg.completionTokens,
+    hasProviderUsage: !cfg.noUsage,
+    costUsd: cfg.noUsage ? null : cfg.costUsd,
+  });
+}
+
 export interface ScreenArgs {
   /** The generated PNG bytes — the thing actually classified. */
   bytes: Uint8Array;
@@ -58,6 +74,9 @@ export interface ScreenArgs {
   prompt: string;
   /** The chosen image model's hint tag (style context). */
   hintTag: string;
+  /** Whose generation triggered the screen — for the usage log ONLY (the screen
+   * is platform-paid, never metered to the user; spend-tracking G1). */
+  userId: string;
 }
 
 /**
@@ -77,8 +96,10 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
     for (const { marker, result } of FAKE_MARKERS) {
       if (!args.prompt.includes(marker)) continue;
       if (result === "throw") throw new Error("fake screen failure (FAKE_SCREEN_ERROR)");
+      recordFakeScreenUsage(args.userId, active.model);
       return result;
     }
+    recordFakeScreenUsage(args.userId, active.model);
     return { verdict: "allow", explicit: false, reason: null };
   }
 
@@ -122,6 +143,18 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
     signal: AbortSignal.timeout(
       providerTimeoutMsFor(model, SCREEN_TIMEOUT_MS, SCREEN_TIMEOUT_CEILING_MS),
     ),
+  });
+  // Usage row FIRST (G1: the platform-paid burn happened whether or not a
+  // verdict came back) — fire-and-forget, cannot affect the fail-closed throw.
+  recordScreenUsage({
+    userId: args.userId,
+    model: model.id,
+    realModel: primary.model,
+    backendCost: primary.cost ?? null,
+    promptTokens: result.promptTokens,
+    completionTokens: result.completionTokens,
+    hasProviderUsage: result.hasProviderUsage,
+    costUsd: result.costUsd,
   });
   // A refusal / filtered / truncated screen is indistinguishable from "no
   // verdict" — fail closed rather than guess.

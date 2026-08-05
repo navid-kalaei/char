@@ -39,6 +39,7 @@ ensureDatabaseUrl();
 // goes into the booted server's env; the DB doc is snapshotted and restored in
 // cleanup so a dev database's real roster survives the run.
 const PRICE = 20_000; // µUSD — the temp roster's per-image price
+const COST = 10_000; // µUSD — the roster's declared per-image COGS (audit G2)
 const IMG_YAML = path.join(mkdtempSync(path.join(tmpdir(), "char-imgcat-")), "image-models.yaml");
 writeFileSync(
   IMG_YAML,
@@ -50,6 +51,7 @@ writeFileSync(
     "    hintTag: photorealistic",
     "    enabled: true",
     `    priceMicroPerImage: ${PRICE}`,
+    `    costMicroPerImage: ${COST}`,
     "    promptFormat: booru",
     "    explicitCapable: true",
     '    qualityPrefix: "score_9, score_8_up"',
@@ -302,7 +304,7 @@ async function cleanup(): Promise<void> {
   ).rows.map((r) => r.id);
   if (ids.length) {
     // Slice-2b residue: money rows, task runs, analytics, personas, images.
-    for (const t of ["wallet_ledger", "wallet_reserve", "wallet", "llm_task_run", "analytics_event", "chat_rate_hit", "generated_image", "persona"]) {
+    for (const t of ["wallet_ledger", "wallet_reserve", "wallet", "llm_task_run", "usage_event", "analytics_event", "chat_rate_hit", "generated_image", "persona"]) {
       await pgPool.query(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [ids]).catch(() => {});
     }
   }
@@ -627,6 +629,33 @@ async function testGeneration(
   check("💰 debit is EXACTLY the catalog price", (await balanceOf(ownerId)) === b - PRICE, `bal ${await balanceOf(ownerId)} want ${b - PRICE}`);
   check("💰 exactly one new debit ledger row", (await debitCount(ownerId)) === d + 1);
   check("💰 no leaked reserve", (await heldOf(ownerId)) === 0);
+  // Audit G2 drift guard: the image debit must stamp the catalog COGS in its
+  // meta, or image margin falls back out of margin-sql analytics and the
+  // negative-margin anomaly.
+  const debitMeta = (
+    await pgPool.query<{ meta: Record<string, unknown> }>(
+      `SELECT meta FROM wallet_ledger WHERE user_id = $1 AND kind = 'debit' ORDER BY created_at DESC LIMIT 1`,
+      [ownerId],
+    )
+  ).rows[0]?.meta;
+  check(
+    "💰 image debit meta carries baseCostMicro (COGS in margin analytics)",
+    debitMeta?.baseCostMicro === COST && debitMeta?.baseCostEstimated === false,
+    JSON.stringify(debitMeta),
+  );
+  // G1: the (platform-paid) image screen must leave a usage_event row — its
+  // only cost trace. The fake seam fakes the provider call; metering runs real.
+  const screenRows = (
+    await pgPool.query<{ kind: string; cost_usd: string }>(
+      `SELECT kind, cost_usd FROM usage_event WHERE user_id = $1 AND kind = 'screen'`,
+      [ownerId],
+    )
+  ).rows;
+  check(
+    "🧾 screen call recorded in usage_event (kind=screen, cost present)",
+    screenRows.length >= 1 && Number(screenRows[0]?.cost_usd) > 0,
+    JSON.stringify(screenRows),
+  );
   const okRow = await rowById(okBody.id);
   deliveredHashes.push(okBody.hash);
   check("provenance row written, owner-scoped", okRow?.user_id === ownerId && okRow?.hash === okBody.hash);

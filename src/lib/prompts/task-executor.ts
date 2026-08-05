@@ -54,8 +54,10 @@ import {
   providerTimeoutMsFor,
   type CharModel,
 } from "@/lib/billing/char-catalog";
-import { releaseReserve, reserveForTurn, settleTurn } from "@/lib/billing/wallet";
-import { quoteFromTokensPriceMicro, quoteMaxFromPriceMicro } from "@/lib/billing/usage-pricing";
+import { recordSettleInputs, releaseReserve, reserveForTurn, settleTurn } from "@/lib/billing/wallet";
+import { MICRO_PER_USD, quoteBaseCostMicro, quoteFromTokensPriceMicro, quoteMaxFromPriceMicro } from "@/lib/billing/usage-pricing";
+import { recordUsage } from "@/lib/billing/usage-log";
+import { MANAGED_SOURCE } from "@/lib/connection/providers";
 import {
   buildGenerateBody,
   resolveBackendConnection,
@@ -237,6 +239,9 @@ interface InferenceRaw {
   completionTokens: number;
   /** Provider's own reported cost (COGS), if any — NOT what the user is charged. */
   costUsd: number | null;
+  /** True when the token counts are the provider's (else tokenizer estimates) —
+   * feeds usage_event.tokenSource (G3). */
+  hasProviderUsage: boolean;
 }
 
 /**
@@ -490,12 +495,62 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     served.completionTokens,
   ).costMicro;
   if (reserveId) {
+    // COGS base for margin analytics + the negative-margin anomaly (audit F2/F3):
+    // provider-reported cost when the backend sent one, else the operator-declared
+    // backend cost, else the estimate table (baseCostEstimated marks that). Same
+    // resolution + meta shape as chat-billing's settleMeta, so margin-sql's
+    // priced-debit subset now covers llm_task debits too. callModel always hits
+    // the served model's PRIMARY backend, so that is the COGS backend.
+    const servedBk = served.model.backends[0];
+    const base = quoteBaseCostMicro({
+      providerCostUsd: served.costUsd,
+      backendCost: servedBk?.cost ?? null,
+      realModel: servedBk?.model ?? served.modelId,
+      promptTokens: served.promptTokens,
+      completionTokens: served.completionTokens,
+    });
+    const settleMeta = {
+      kind: "llm_task",
+      task,
+      model: served.modelId,
+      promptId: active.id,
+      baseCostMicro: base.costMicro,
+      baseCostEstimated: !base.priceKnown,
+    };
+    // Durable settle anchor FIRST (audit F4, chat-billing's load-bearing ordering):
+    // if the awaited settle below fails, reconcileUnsettledReserves finishes the
+    // turn exactly from these values instead of releasing the hold uncharged.
+    await recordSettleInputs({
+      userId,
+      reserveId,
+      actualCostMicro: costMicro,
+      meta: settleMeta,
+    }).catch((e) => console.warn("[llm-task] settle-anchor write failed (swallowed):", e));
     await settleTurn({
       userId,
       reserveId,
       actualCostMicro: costMicro,
-      meta: { kind: "llm_task", task, model: served.modelId, promptId: active.id },
+      meta: settleMeta,
     }).catch((e) => logUpstreamError("llm-task/settle", null, e));
+    // Usage row (G3): wand-task inference lands in usage_event like every other
+    // managed call. cost_usd keeps the log's semantic — provider COGS (or the
+    // estimate the base resolution produced), NEVER the branded charge (that is
+    // the ledger debit / llm_task_run.costMicro). Best-effort, never awaited on
+    // the response path beyond this fire-and-forget.
+    void recordUsage({
+      userId,
+      kind: "task",
+      provider: MANAGED_SOURCE,
+      model: served.modelId,
+      promptTokens: served.promptTokens,
+      completionTokens: served.completionTokens,
+      tokenSource: served.hasProviderUsage ? "provider" : "estimated",
+      costUsd: served.costUsd ?? base.costMicro / MICRO_PER_USD,
+      priceKnown: base.priceKnown,
+      generationDurationMs: durationMs,
+      // One usage row per claimed run — a retried insert can't double-count.
+      dedupKey: `task:${runId}`,
+    });
   }
 
   // 11. Update the authoritative row — record the model that ACTUALLY answered
@@ -676,6 +731,7 @@ async function callModel(
       promptTokens: u.prompt_tokens,
       completionTokens: u.completion_tokens,
       costUsd: typeof u.cost === "number" && Number.isFinite(u.cost) && u.cost >= 0 ? u.cost : null,
+      hasProviderUsage: true,
     };
   }
   const tokModel = model.backends[0]?.model ?? model.id;
@@ -685,5 +741,6 @@ async function callModel(
     promptTokens: estimateMessagesTokens(messages, tokModel, model.tokenizer ?? null),
     completionTokens: estimateTokens(text, tokModel, model.tokenizer ?? null),
     costUsd: null,
+    hasProviderUsage: false,
   };
 }

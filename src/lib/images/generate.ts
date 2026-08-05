@@ -188,6 +188,7 @@ export async function generateImage(
       bytes,
       prompt: input.prompt,
       hintTag: model.hintTag,
+      userId,
     });
 
     // 8. Record. The row stores the user's FINAL prompt (no quality prefix) and
@@ -240,7 +241,20 @@ export async function generateImage(
 
     // 9. Settle — durable anchor FIRST (awaited), so a lost debit is finished by
     // the reconciler instead of abandoned (chat-billing's load-bearing ordering).
-    const settleMeta = { kind: IMAGE_LEDGER_META_KIND, imageId: id, modelId: model.id };
+    // COGS stamp (audit G2): the operator-measured per-image cost from the
+    // image catalog (`costMicroPerImage`, the figure image-model-pricing.md
+    // prescribes measuring — price is 2× it). Static by nature, but recording it
+    // puts image debits into margin analytics (margin-sql's priced-debit subset)
+    // and under the negative-margin anomaly — which then fires the day the
+    // recorded cost exceeds the price.
+    const settleMeta = {
+      kind: IMAGE_LEDGER_META_KIND,
+      imageId: id,
+      modelId: model.id,
+      ...(model.costMicroPerImage != null
+        ? { baseCostMicro: model.costMicroPerImage, baseCostEstimated: false }
+        : {}),
+    };
     await recordSettleInputs({
       userId,
       reserveId,

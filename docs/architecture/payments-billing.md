@@ -55,11 +55,15 @@ them to agree would be wrong. They answer different questions:
   **observability** figure covering **EVERY inference, including BYOK** — the
   usage log records a row whatever connection served the turn (`src/lib/usage-log.ts`;
   a catalog turn logs the branded model under provider `char`, BYOK logs the real
-  source). For a managed turn it holds char's **provider COGS** (the provider's own
+  source). Since 2026-08-05 (spend-tracking G1/G3) that is literally every managed
+  call: wand/prompt tasks record `kind='task'` and the platform-paid
+  image/publish content screens record `kind='screen'` (their only cost trace —
+  screens are never metered to a user), alongside `chat`/`summary`/`extraction`.
+  For a managed call it holds char's **provider COGS** (the provider's own
   reported cost when we get one, else our market-rate estimate from
-  `src/lib/usage-pricing.ts`); for a BYOK turn it holds **the user's own spend**,
-  money char never touched. Writes are best-effort — `recordUsage` never throws, so
-  a row can be missing.
+  `src/lib/usage-pricing.ts`) — never the branded charge; for a BYOK turn it holds
+  **the user's own spend**, money char never touched. Writes are best-effort —
+  `recordUsage` never throws, so a row can be missing.
 - **`wallet_ledger` debits** (Admin → Billing, "Spent (revenue)") are
   **money**: the branded all-in charge (COGS + commission) actually debited from a
   user's prepaid balance. `settleMeteredTurn` is a documented **no-op for BYOK**

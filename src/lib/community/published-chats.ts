@@ -100,6 +100,7 @@ export function planScreenChunks(lines: readonly string[]): string[] {
  *  scheduling further chunks), else flag is sticky. THROWS on any screen
  *  failure — fail-closed, the caller blocks the publish. */
 async function screenChunks(
+  userId: string,
   chunks: readonly string[],
 ): Promise<{ verdict: StoredVerdict } | { verdict: "refuse"; reason: string | null }> {
   let flagged = false;
@@ -111,7 +112,7 @@ async function screenChunks(
       next += 1;
       const content = chunks[i];
       if (content === undefined) return;
-      const result = await screenPublishText({ kind: "chat", content });
+      const result = await screenPublishText({ kind: "chat", userId, content });
       if (result.verdict === "refuse") refusal = { verdict: "refuse", reason: result.reason };
       else if (result.verdict === "flag") flagged = true;
     }
@@ -275,7 +276,7 @@ export async function publishChat(
   }
   let screen;
   try {
-    screen = await screenChunks(chunks);
+    screen = await screenChunks(userId, chunks);
   } catch {
     return {
       ok: false,
@@ -386,6 +387,7 @@ export async function updatePublishedChatMeta(
   try {
     screen = await screenPublishText({
       kind: "chat",
+      userId,
       content: `Title: ${input.title}\n\nDescription: ${input.description}`,
     });
   } catch {

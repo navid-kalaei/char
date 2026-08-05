@@ -270,6 +270,7 @@ export async function publishCharacter(
   try {
     screen = await screenPublishText({
       kind: "character",
+      userId,
       content: screenableCardText(character),
       image: avatarBytes ? { bytes: avatarBytes, mediaType: "image/png" } : undefined,
     });

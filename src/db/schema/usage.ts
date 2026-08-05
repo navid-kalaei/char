@@ -8,9 +8,12 @@ import { sql } from "drizzle-orm";
 // metadata) and the DB CHECK below so they cannot drift. `sql.raw` (not `${}`)
 // is deliberate: an interpolated param would serialize as a placeholder and
 // change the constraint's stored SQL text — this renders the identical literal
-// list the migration created. (lib/billing/usage-log.ts's UsageEvent union
-// still spells its own copy; it is a hand-written DTO, not the row type.)
-const USAGE_KINDS = ["chat", "summary", "extraction"] as const;
+// list the migration created. (lib/billing/usage-log.ts's UsageEvent derives
+// its union from this column, so editing this list is the whole change.)
+// "task" = wand/prompt tasks (task-executor); "screen" = the platform-paid
+// image/publish content screens — added 2026-08-05 (spend-tracking G1/G3) so
+// EVERY managed inference lands in this log, not only the chat pipeline.
+const USAGE_KINDS = ["chat", "summary", "extraction", "task", "screen"] as const;
 const TOKEN_SOURCES = ["provider", "estimated"] as const;
 
 const inList = (column: string, values: readonly string[]) =>

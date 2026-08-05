@@ -40,5 +40,6 @@
   "0038_community_moderation_actions.sql": "c68b1b625585c189a54ae72103acadd93d9a9e1f26042998f6eaa8302ae40383",
   "0039_community_reaction_glyphs.sql": "8717b0f3af4d02722bfbebeb243f206e5bbcf76e5de196016657038566a75180",
   "0040_task_run_failure_reason.sql": "fb70e1312e39e77e2465af318eb908c69a61ec53e0f7f5dbafda2fa3e663ea92",
-  "0041_cuddly_the_fallen.sql": "d5ebd2a6c34b61cdc9c889b365979c7e4300ea16fb74f4fc2f788000fbef9c04"
+  "0041_cuddly_the_fallen.sql": "d5ebd2a6c34b61cdc9c889b365979c7e4300ea16fb74f4fc2f788000fbef9c04",
+  "0042_eminent_masque.sql": "c1423695cf1ea82afc6796a26989e52c6ffa2ce659e977a8e6a55bfddbc076f4"
 }

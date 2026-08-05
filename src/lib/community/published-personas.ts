@@ -75,6 +75,7 @@ export async function publishPersona(
   try {
     screen = await screenPublishText({
       kind: "persona",
+      userId,
       content: `${source.name}\n\n${source.description}`,
     });
   } catch {

@@ -345,9 +345,11 @@ export function UsageTable(props: UsageTableProps) {
                 </div>
                 <span
                   className={
-                    r.kind === "summary"
-                      ? "shrink-0 rounded-full border border-muted-foreground/20 bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground"
-                      : "shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary"
+                    // Chat turns are the primary event; every rider/background
+                    // kind (summary/extraction/task/screen) renders muted.
+                    r.kind === "chat"
+                      ? "shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary"
+                      : "shrink-0 rounded-full border border-muted-foreground/20 bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground"
                   }
                 >
                   {r.kind}
@@ -419,9 +421,9 @@ export function UsageTable(props: UsageTableProps) {
                   <td className="px-3 py-2.5">
                     <span
                       className={
-                        r.kind === "summary"
-                          ? "rounded-full border border-muted-foreground/20 bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground"
-                          : "rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary"
+                        r.kind === "chat"
+                          ? "rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary"
+                          : "rounded-full border border-muted-foreground/20 bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground"
                       }
                     >
                       {r.kind}

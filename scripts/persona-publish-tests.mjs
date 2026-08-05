@@ -273,7 +273,7 @@ async function cleanup() {
       await pool
         .query(`DELETE FROM published_persona WHERE source_user_id = ANY($1::text[])`, [ids])
         .catch(() => {});
-      for (const t of ["generated_image", "analytics_event", "chat_rate_hit", "persona_pref", "persona"]) {
+      for (const t of ["generated_image", "usage_event", "analytics_event", "chat_rate_hit", "persona_pref", "persona"]) {
         await pool.query(`DELETE FROM ${t} WHERE user_id = ANY($1::text[])`, [ids]).catch(() => {});
       }
     }
@@ -455,6 +455,22 @@ async function run(pool) {
     flagged.status === 200 && flagRow?.screen_verdict === "flag",
     `status ${flagged.status} verdict ${flagRow?.screen_verdict}`,
   );
+  {
+    // G1: every publish-screen call leaves a usage_event row (kind='screen') —
+    // the platform-paid burn's only trace. The fake seam fakes the provider
+    // call; metering runs real, so rows must exist for this publisher.
+    const screenUsage = await pool.query(
+      `SELECT count(*) AS n FROM usage_event ue
+         JOIN "user" u ON u.id = ue.user_id
+        WHERE u.email = $1 AND ue.kind = 'screen'`,
+      [PUBLISHER_EMAIL],
+    );
+    check(
+      "🧾 publish-screen calls recorded in usage_event (kind=screen)",
+      Number(screenUsage.rows[0]?.n) >= 1,
+      `rows=${screenUsage.rows[0]?.n}`,
+    );
+  }
 
   // ── §10.2 avatar gate ──────────────────────────────────────────────────────
   const personaAv = await createPersona(publisher, `Avatar Owl ${RUN}`, `has an avatar ${RUN}`);

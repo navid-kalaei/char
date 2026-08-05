@@ -137,6 +137,7 @@ async function main() {
   }
   async function wipe(): Promise<void> {
     await pgPool.query(`DELETE FROM llm_task_run WHERE user_id = ANY($1)`, [[UA, UB]]);
+    await pgPool.query(`DELETE FROM usage_event WHERE user_id = ANY($1)`, [[UA, UB]]);
     await pgPool.query(`DELETE FROM wallet_ledger WHERE user_id = ANY($1)`, [[UA, UB]]);
     await pgPool.query(`DELETE FROM wallet_reserve WHERE user_id = ANY($1)`, [[UA, UB]]);
     await pgPool.query(`DELETE FROM wallet WHERE user_id = ANY($1)`, [[UA, UB]]);
@@ -199,6 +200,34 @@ async function main() {
   const afterMicro = await available(UA);
   check("wallet was debited (balance dropped)", afterMicro < before, `${before} -> ${afterMicro}`);
   check("exactly one debit ledger row", (await debitCount(UA)) === 1);
+  // Drift guard (audit F3): the task settle must carry its COGS base in the
+  // ledger meta, or llm_task debits fall back out of margin analytics and the
+  // negative-margin anomaly silently stops covering wand tasks.
+  const debitMeta = (
+    await pgPool.query<{ meta: Record<string, unknown> }>(
+      `SELECT meta FROM wallet_ledger WHERE user_id = $1 AND kind = 'debit'`,
+      [UA],
+    )
+  ).rows[0]?.meta;
+  check(
+    "task debit meta carries baseCostMicro + baseCostEstimated (margin analytics)",
+    typeof debitMeta?.baseCostMicro === "number" && typeof debitMeta?.baseCostEstimated === "boolean",
+    JSON.stringify(debitMeta),
+  );
+  // G3: wand-task inference must land in usage_event (kind=task) with the COGS
+  // cost, so platform Analytics stops undercounting task inference.
+  const usageRow = (
+    await pgPool.query<{ kind: string; model: string; cost_usd: string; token_source: string }>(
+      `SELECT kind, model, cost_usd, token_source FROM usage_event WHERE user_id = $1`,
+      [UA],
+    )
+  ).rows;
+  check("exactly one usage_event row for the run", usageRow.length === 1, JSON.stringify(usageRow));
+  check(
+    "usage row is kind=task on the branded model with a positive COGS cost",
+    usageRow[0]?.kind === "task" && usageRow[0]?.model === "char-prime" && Number(usageRow[0]?.cost_usd) > 0,
+    JSON.stringify(usageRow[0]),
+  );
   check("input is fenced (untrusted vars are DATA)", rowsA[0]?.input.includes("<var_description") === true, rowsA[0]?.input.slice(0, 80));
   check("derived trace mirrored to the platform", platform.recordedTraces().length === 1 && platform.recordedTraces()[0]?.id === rowsA[0]?.id);
 

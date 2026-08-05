@@ -13,6 +13,8 @@
 import { randomUUID } from "crypto";
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db, usageEvent } from "@/db/index";
+import { quoteBaseCostMicro, MICRO_PER_USD, type CatalogPrice } from "@/lib/billing/usage-pricing";
+import { MANAGED_SOURCE } from "@/lib/connection/providers";
 import { asStr, asStrOrNull, asNum, asNumOrNull, asBool, asIso } from "@/db/coerce";
 import type { UsageRow as UsageRowDTO, UsageResult as UsageResultDTO } from "@/lib/validators";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
@@ -27,8 +29,10 @@ export const USAGE_KIND_CHAT = "chat" satisfies UsageEvent["kind"];
 
 export interface UsageEvent {
   userId: string;
-  /** Which inference produced this row. */
-  kind: "chat" | "summary" | "extraction";
+  /** Which inference produced this row — derived from the column (db/schema/
+   * usage.ts owns the ONE list, which also feeds the DB CHECK); adding a kind
+   * there is the whole type change here. */
+  kind: (typeof usageEvent.$inferSelect)["kind"];
   /** ST chat_completion_source id (see lib/providers). */
   provider: string;
   model: string;
@@ -134,6 +138,47 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
   } catch (err) {
     console.warn("[usage-log] recordUsage failed (swallowed):", err);
   }
+}
+
+/**
+ * Record one platform-paid SCREEN call (image_screen / publish_screen —
+ * spend-tracking G1). The screens are deliberately never metered to the user;
+ * this row is the ONLY trace their provider burn leaves. cost_usd keeps the
+ * usage-log semantic (payments-billing.md): the provider's own reported cost
+ * when present, else the model's declared backend cost / estimate table.
+ * Fire-and-forget wrapper over recordUsage (never throws) — safe inside the
+ * fail-closed screen paths.
+ */
+export function recordScreenUsage(args: {
+  userId: string;
+  /** Branded screen model id (the active prompt's pin). */
+  model: string;
+  /** The served backend's model id + declared cost, for the COGS fallback. */
+  realModel: string;
+  backendCost?: CatalogPrice | null;
+  promptTokens: number;
+  completionTokens: number;
+  hasProviderUsage: boolean;
+  costUsd: number | null;
+}): void {
+  const base = quoteBaseCostMicro({
+    providerCostUsd: args.costUsd,
+    backendCost: args.backendCost ?? null,
+    realModel: args.realModel,
+    promptTokens: args.promptTokens,
+    completionTokens: args.completionTokens,
+  });
+  void recordUsage({
+    userId: args.userId,
+    kind: "screen",
+    provider: MANAGED_SOURCE,
+    model: args.model,
+    promptTokens: args.promptTokens,
+    completionTokens: args.completionTokens,
+    tokenSource: args.hasProviderUsage ? "provider" : "estimated",
+    costUsd: args.costUsd ?? base.costMicro / MICRO_PER_USD,
+    priceKnown: base.priceKnown,
+  });
 }
 
 export interface UsageQuery {

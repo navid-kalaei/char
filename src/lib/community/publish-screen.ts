@@ -23,7 +23,8 @@ import {
 import { moderationPolicyText } from "@/lib/prompts/moderation-policy";
 import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
-import { isFakeInferenceEnabled } from "@/lib/billing/fake-inference";
+import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
+import { recordScreenUsage } from "@/lib/billing/usage-log";
 import type { ModelMessage } from "ai";
 
 const SCREEN_TIMEOUT_MS = 60_000;
@@ -37,8 +38,26 @@ const FAKE_MARKERS: Array<{ marker: string; result: PublishScreenResult | "throw
   { marker: "FAKE_SCREEN_FLAG", result: { verdict: "flag", reason: "borderline (fake screen)" } },
 ];
 
+/** Fake-path usage row (G1) — the seam fakes only the provider call; metering
+ * stays REAL (the CHAR_FAKE_INFERENCE precedent), so tests can assert rows. */
+function recordFakeScreenUsage(userId: string, model: string): void {
+  const cfg = resolveFakeConfig();
+  recordScreenUsage({
+    userId,
+    model,
+    realModel: model,
+    promptTokens: cfg.noUsage ? 0 : cfg.promptTokens,
+    completionTokens: cfg.noUsage ? 0 : cfg.completionTokens,
+    hasProviderUsage: !cfg.noUsage,
+    costUsd: cfg.noUsage ? null : cfg.costUsd,
+  });
+}
+
 export interface PublishScreenArgs {
   kind: "persona" | "character" | "chat";
+  /** The publisher — for the usage log ONLY (the screen is platform-paid,
+   * never metered to the user; spend-tracking G1). */
+  userId: string;
   /** The full text becoming public (server-assembled, e.g. name + description). */
   content: string;
   /**
@@ -76,8 +95,10 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
     for (const { marker, result } of FAKE_MARKERS) {
       if (!args.content.includes(marker)) continue;
       if (result === "throw") throw new Error("fake screen failure (FAKE_SCREEN_ERROR)");
+      recordFakeScreenUsage(args.userId, active.model);
       return result;
     }
+    recordFakeScreenUsage(args.userId, active.model);
     return { verdict: "allow", reason: null };
   }
 
@@ -126,6 +147,18 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
     maxOutputTokens: def.outputTokenCap,
     temperature: 0,
     signal: AbortSignal.timeout(SCREEN_TIMEOUT_MS),
+  });
+  // Usage row FIRST (G1: the platform-paid burn happened whether or not a
+  // verdict came back) — fire-and-forget, cannot affect the fail-closed throw.
+  recordScreenUsage({
+    userId: args.userId,
+    model: model.id,
+    realModel: primary.model,
+    backendCost: primary.cost ?? null,
+    promptTokens: result.promptTokens,
+    completionTokens: result.completionTokens,
+    hasProviderUsage: result.hasProviderUsage,
+    costUsd: result.costUsd,
   });
   // A refusal / filtered / truncated screen is indistinguishable from "no
   // verdict" — fail closed rather than guess.
