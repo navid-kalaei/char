@@ -146,9 +146,11 @@ catalog:
     description: Internal — vision model for the image-generation content screen (not user-facing).
     enabled: true
     showToUsers: false
+    # ~2× backend cost (house rule). Keep price ≥ the backend's real per-1M rates
+    # on BOTH legs or `npm run check:catalog` fails the deploy (negative margin).
     price:
-      inputPerMillion: 0.30
-      outputPerMillion: 0.30
+      inputPerMillion: 0.50
+      outputPerMillion: 1.50
     contextWindow: 32768
     structuredOutput: true
     backends:
