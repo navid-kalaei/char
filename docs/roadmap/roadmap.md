@@ -261,6 +261,33 @@ the character + linked lorebook are created. Extends the existing manual creator
   un-edited `public`-sourced lineages whose chats all have zero user turns after ~90 days,
   chats included. Build it when a cron/maintenance home exists; don't invent one for this.
 - **BYOK / per-user embeddings** — intentionally *not* prioritized; external embedders refuse NSFW and ship private chats to third parties. Keep embeddings local/self-hosted (memory doc §11.4).
+- **Provider prompt caching for cheaper COGS** (owner idea, 2026-08-05, unscoped) — chat
+  prompts re-send a mostly-stable prefix every turn; providers' caching mechanisms
+  (e.g. Anthropic prompt caching, OpenAI automatic caching) discount cached input tokens.
+  Wire it into the inference layer and the margin math (`char-models.yaml` pricing) so the
+  discount reaches our COGS.
+- **Auto-moderation on report, batched offline** (owner idea, 2026-08-05, unscoped) — a
+  content report could trigger automatic moderation (LLM screen of the reported content)
+  immediately on submission, but processed as an offline/batch job rather than in-request —
+  feeds the existing 7b moderation queue instead of waiting for a human first pass.
+- **Character design studio — needs a real review** (2026-08-05) — the character design
+  studio hasn't had a proper design/QA review pass; do one (e.g. `/design-review` + browse
+  pass) before building on it.
+- **Share buttons — manual browser test + Discord announce** (2026-08-05) — the share
+  buttons (community slice 8) still need a manual cross-browser test (clipboard, native
+  share sheet, OG previews). Related idea: automate announcing newly published content to
+  Discord.
+- **Telegram platform** (owner idea, 2026-08-05, unscoped) — add Telegram alongside
+  Discord (login and/or announce/share surface — scope TBD).
+- **Mobile view validation — all pages** (2026-08-05) — systematically validate every
+  page's mobile viewport (not just chat, which had its own pass); a browse-driven sweep
+  across the route list.
+- **Blog** (owner idea, 2026-08-05, unscoped) — a public blog (announcements, SEO,
+  feature write-ups).
+- **Guidelines & best practices** (owner idea, 2026-08-05, unscoped) — published
+  guidelines and best-practices content (e.g. community/content guidelines, character-
+  creation best practices). Overlaps the legal doc's policy items (real-person-likeness,
+  AUP) — link, don't duplicate, when scoped.
 
 ---
 
