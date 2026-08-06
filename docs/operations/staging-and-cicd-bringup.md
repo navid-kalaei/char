@@ -539,10 +539,9 @@ NEXT_PUBLIC_SOCIAL_GITHUB_URL             NEXT_PUBLIC_FORCE_CAPTCHA
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | **test mode only**; `check:env` hard-refuses `sk_live_` under `CHAR_ENV=staging` |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | set **both or neither**; site key is build-time, secret is runtime |
 | `CHAR_R2_*` (4 vars) | the staging bucket from [§3.6](#36-r2-bucket--separate-from-prod) |
-| `RESEND_API_KEY`, `EMAIL_FROM` | `EMAIL_FROM` must be on a **verified** Resend domain |
-| `REQUIRE_EMAIL_VERIFICATION` + `NEXT_PUBLIC_` twin | must **match**; `check:env` asserts it |
-| `DISCORD_CLIENT_ID`/`_SECRET`, `NEXT_PUBLIC_DISCORD_AUTH_ENABLED` | separate OAuth app; redirect URI `https://staging.char.chat/api/auth/callback/discord` |
-| `NEXT_PUBLIC_DISCORD_INVITE_URL` | separate knob from login — gates **every** Discord community surface |
+| `RESEND_API_KEY`, `EMAIL_FROM` | see [§7.4](#74-email-resend--verification-on) — **required**, since verification is on |
+| `REQUIRE_EMAIL_VERIFICATION` + `NEXT_PUBLIC_` twin | both **`1`**; must match, and the `NEXT_PUBLIC_` one is build-time |
+| Discord (6 vars) | see [§7.5](#75-discord--two-independent-features-six-vars) |
 | `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN` | a **separate GlitchTip project**, or staging errors pollute prod |
 | `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_PURGE_TOKEN` | from [§3.7](#37-cache-purge-token) |
 | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `B2_ACCOUNT_ID`, `B2_ACCOUNT_KEY` | see [§10.2](#102-off-host-backups) |
@@ -559,7 +558,149 @@ If staging is to prove prod, close every one of those that is not deliberately
 environment-specific. The reconcile ones matter most — without them staging never
 exercises the wallet-settle sweep.
 
-### 7.4 Validate
+### 7.4 Email (Resend) — verification ON
+
+Staging runs with `REQUIRE_EMAIL_VERIFICATION=1` so the real signup flow is
+exercised end to end. That makes Resend **mandatory**, not optional.
+
+#### There is no fake option
+
+`check-env.mjs:395` makes `CHAR_FAKE_EMAIL_LOG` a **hard error, unconditionally** —
+it is not gated on `CHAR_ENV`, so it fails staging exactly as it fails prod. That
+sink is CI-only (the nightly workflow uses it). Staging gets real Resend or no
+email at all.
+
+#### What the three check:env rules force
+
+```
+check-env.mjs:130  REQUIRE_EMAIL_VERIFICATION must EQUAL its NEXT_PUBLIC_ twin
+check-env.mjs:133  REQUIRE_EMAIL_VERIFICATION=1 + blank RESEND_API_KEY  → ERROR
+check-env.mjs:137  RESEND_API_KEY set + blank EMAIL_FROM                → ERROR
+```
+
+#### Setup — use a SUBDOMAIN, not the prod domain ⚠
+
+Verify `mail-staging.char.chat` as its own domain entry in Resend (same account,
+its own API key). Sending staging test traffic from the domain prod sends from
+puts **prod's deliverability reputation** behind your test bounces and spam
+complaints. A subdomain isolates that at zero cost.
+
+- [ ] Resend → Domains → Add `mail-staging.char.chat`
+- [ ] Add the SPF/DKIM/DMARC records it gives you to Cloudflare DNS
+      (**grey-clouded** — DNS-only; these are TXT/CNAME records, not proxied traffic)
+- [ ] Wait for verification (minutes to an hour)
+- [ ] Create a staging-only API key
+
+```
+RESEND_API_KEY=re_…
+EMAIL_FROM=Char Staging <noreply@mail-staging.char.chat>
+REQUIRE_EMAIL_VERIFICATION=1
+NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=1
+```
+
+#### The six emails you can now test
+
+`src/lib/email/templates.ts` — all six should be exercised in [§9.6](#96-functional-parity-pass):
+
+| Email | Triggered by |
+|---|---|
+| Email verification | signup (`sendOnSignUp`), and re-mailed if an unverified user signs in (`sendOnSignIn`) |
+| Password reset | forgot-password |
+| 2FA OTP | the email-code 2FA path |
+| Top-up receipt | a Stripe test-mode top-up |
+| Low-balance notice | wallet crossing the threshold |
+| **Priority content report** | a report on a public target — the **24 h SLA** admin alert |
+
+The priority report is the one worth deliberately triggering: it is a compliance
+path, and without email it would ship unproven.
+
+> **2FA is not blocked by email.** `auth.ts:331` configures `twoFactor` with TOTP
+> as well as email OTP, so you can always enrol an admin with an authenticator
+> app. Useful to know if Resend verification is still pending when you reach
+> [§9.5](#95-first-user--admin--two-traps).
+
+Verification behaviour worth knowing: the link expires in **1 hour**, and
+`autoSignInAfterVerification` logs the user in the moment they click it.
+
+### 7.5 Discord — two independent features, six vars
+
+`DISCORD_*` covers **three unrelated things**. Wiring one does not wire another,
+and it is easy to assume the login button appearing means the community surfaces
+work (it does not).
+
+| Feature | Vars | Timing |
+|---|---|---|
+| **A. Social login** | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `NEXT_PUBLIC_DISCORD_AUTH_ENABLED` | secret runtime, flag **build-time** |
+| **B. Community funnel** | `NEXT_PUBLIC_DISCORD_INVITE_URL`, `DISCORD_GUILD_ID`, `NEXT_PUBLIC_DISCORD_CLICK_COOLDOWN_DAYS` | invite + cooldown **build-time**, guild id runtime |
+| **C. Ops alerting** | `DISCORD_OPS_WEBHOOK_URL` | runtime — unrelated to A and B, see [§10.1](#101-set-the-ops-webhook-first) |
+
+#### A. Social login — a SEPARATE Discord application
+
+Do not reuse prod's app; its redirect URI is a fixed allowlist and staging needs
+its own entry.
+
+- [ ] https://discord.com/developers/applications → **New Application**
+      (e.g. "Char Staging")
+- [ ] OAuth2 → Redirects → add **exactly**:
+      `https://staging.char.chat/api/auth/callback/discord`
+- [ ] Copy Client ID + Client Secret
+
+```
+DISCORD_CLIENT_ID=…
+DISCORD_CLIENT_SECRET=…
+NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1     # BUILD-TIME; set only when both above are filled
+```
+
+> **Account linking is automatic and trusted.** `auth.ts:128` enables
+> `accountLinking` with `trustedProviders: ["discord"]` — a user who signed up
+> with email/password can later "Continue with Discord" on the same address and
+> get **linked** rather than hitting an "account exists" wall. This is safe
+> because Discord verifies emails. Worth testing explicitly on staging: sign up
+> with email, then sign in with Discord on the same address, and confirm you land
+> in the *same* account rather than a duplicate.
+
+#### B. Community funnel — invite URL + guild id
+
+`NEXT_PUBLIC_DISCORD_INVITE_URL` is **build-time** and is the on/off switch for
+**every** Discord community surface: nav, footer, first-visit modal, contextual
+nudges, the Discover online-count strip, Settings → Community, and the welcome
+email. Blank means they all self-hide — no dead buttons.
+
+- [ ] Discord → your server → Invite People → Edit invite link →
+      **Expire: Never**, **Max uses: No limit**
+- [ ] Validate it before shipping:
+      ```bash
+      npm run discord:activate https://discord.gg/<code>
+      ```
+- [ ] Server Settings → Widget → **Enable Server Widget** (required for the
+      online-count strip's server-side `widget.json` fetch)
+- [ ] Copy the **guild id** (Server Settings → Widget, or right-click the server
+      with Developer Mode on)
+
+```
+NEXT_PUBLIC_DISCORD_INVITE_URL=https://discord.gg/<code>   # BUILD-TIME
+DISCORD_GUILD_ID=…                                          # RUNTIME
+NEXT_PUBLIC_DISCORD_CLICK_COOLDOWN_DAYS=3                   # BUILD-TIME, defaults to 3
+```
+
+⚠ **`DISCORD_GUILD_ID` is a known parity gap** — it is absent from
+`.env.staging.enc` entirely. Without it the online-count strip never fetches.
+The strip also hides itself below **20 members online** or on any fetch failure,
+so on a quiet staging server it will be invisible even when correctly configured
+— do not read that as broken.
+
+- [ ] Decide: separate staging Discord server, or point staging at the same
+      server as prod? Same server is fine (the invite is just a link) and saves
+      standing one up; a separate one keeps test traffic out of your real
+      community.
+
+#### C. Ops webhook
+
+Different thing entirely — a channel webhook, not an OAuth app. Covered in
+[§10.1](#101-set-the-ops-webhook-first). It goes in **both** the env file (for
+cron jobs) and the GitHub repo secrets (for workflows).
+
+### 7.6 Validate
 
 ```bash
 npm run config:diff                                       # names only, no values
@@ -688,8 +829,18 @@ session, which you have through Access.
 
 Walk the surfaces that only exist when their integration is wired:
 
-- [ ] Sign-up + email verification arrives (Resend)
+- [ ] Sign-up → **verification email arrives** and the link signs you straight in
+      (`autoSignInAfterVerification`); it expires after 1 hour
+- [ ] Forgot-password email arrives
+- [ ] A content report on a public target fires the **priority report** email to
+      the admin address (the 24 h SLA path — deliberately trigger this one)
 - [ ] "Continue with Discord" works (OAuth redirect URI)
+- [ ] **Account linking**: sign up with email/password, then "Continue with
+      Discord" on the *same* address → lands in the SAME account, not a duplicate
+      (`auth.ts:128`, `trustedProviders: ["discord"]`)
+- [ ] Discord community surfaces render (nav / footer / Settings → Community) —
+      they self-hide entirely if `NEXT_PUBLIC_DISCORD_INVITE_URL` was blank at
+      **build** time
 - [ ] A chat turn completes and is metered (managed inference + wallet)
 - [ ] Image generation writes and reads back (R2)
 - [ ] A Stripe **test-mode** top-up credits the wallet (webhook + bypass policy)
@@ -965,6 +1116,9 @@ Every one of these fails **silently** — no error, no alert, just wrong behavio
 | 15 | **Host-only alarms** | box dies, nothing tells you | external pinger §10.5 |
 | 16 | **Backup never restored** | discovered at the worst possible moment | drill §10.4 |
 | 17 | **Stripe events not subscribed** | bank-debit payers never credited | §11.4 |
+| 18 | **Staging mails from the prod domain** | staging bounces degrade **prod's** deliverability reputation | subdomain §7.4 |
+| 19 | **`NEXT_PUBLIC_DISCORD_INVITE_URL` blank at build** | every Discord surface self-hides — looks like a feature that doesn't exist, not a config error | §7.5 |
+| 20 | **`DISCORD_GUILD_ID` unset / widget disabled** | online-count strip never fetches; also hides below 20 online, so "invisible" is ambiguous | §7.5 |
 
 ---
 
@@ -1079,8 +1233,10 @@ ENV FILE
 [ ] BETTER_AUTH_URL + TRUSTED_ORIGINS = https://staging.char.chat
 [ ] CHAR_TRUST_PROXY_HOPS = 2
 [ ] all 12 NEXT_PUBLIC_* correct BEFORE first build
-[ ] Stripe test, Turnstile, R2, Resend, Discord, Sentry, Cloudflare, restic
-[ ] config:diff parity gaps closed (CHAR_RECONCILE_* especially)
+[ ] Stripe test, Turnstile, R2, Sentry, Cloudflare, restic
+[ ] Resend: mail-staging.char.chat verified, REQUIRE_EMAIL_VERIFICATION=1 + twin
+[ ] Discord: staging OAuth app + redirect URI, permanent invite, guild id, widget on
+[ ] config:diff parity gaps closed (CHAR_RECONCILE_*, DISCORD_GUILD_ID)
 [ ] check:env = 0 errors
 [ ] committed + pushed
 
@@ -1093,7 +1249,10 @@ VERIFY
 [ ] Access prompts; webhook path bypasses
 [ ] verify:edge clean
 [ ] registered first user, ENROLLED 2FA
-[ ] email / Discord / chat / image / Stripe / GlitchTip all exercised
+[ ] all six emails fire (verification, reset, 2FA OTP, receipt, low-balance,
+    priority content report)
+[ ] Discord login works AND links to an existing email account
+[ ] chat / image / Stripe / GlitchTip all exercised
 [ ] billing:integrity + reconcile + health:char clean
 
 MONITORING
