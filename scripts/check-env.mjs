@@ -53,6 +53,26 @@ if (charEnv === "staging") {
     W(`CHAR_ENV=staging but BETTER_AUTH_URL (${env.BETTER_AUTH_URL}) doesn't look like a staging domain`);
 }
 
+// ── Host port: staging and prod share ONE machine ────────────────────────────
+// The two stacks are isolated by compose project + container prefix, but the
+// published port is a HOST-WIDE resource: two env files that both leave
+// CHAR_HTTP_PORT unset both default to 3000 and the second stack dies on
+// "address already in use" — at `up`, i.e. AFTER the pre-deploy backup and the
+// image build. So the port is REQUIRED, not defaulted, once CHAR_ENV names a
+// real environment. Convention: prod 3000, staging 3001 (both loopback-only;
+// host nginx maps each domain to its port).
+if (charEnv === "staging" || charEnv === "production") {
+  const port = (env.CHAR_HTTP_PORT ?? "").trim();
+  const expected = charEnv === "staging" ? "3001" : "3000";
+  if (!port)
+    E(`CHAR_HTTP_PORT not set — staging and production share the host, so both would default to 3000 and collide at bind time. Set it explicitly (${charEnv} → ${expected}).`);
+  else if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)
+    E(`CHAR_HTTP_PORT=${port} is not a valid port number`);
+  else if (charEnv === "staging" && port === "3000")
+    E(`CHAR_ENV=staging with CHAR_HTTP_PORT=3000 — that is production's port on this host; use 3001`);
+  else OK(`CHAR_HTTP_PORT=${port} (${charEnv})`);
+}
+
 // ── Required for any working deploy ──────────────────────────────────────────
 for (const k of [
   "POSTGRES_PASSWORD",

@@ -21,6 +21,12 @@
 # up -d --no-build, or GIT_SHA=previous for the last one). The <env> half is
 # load-bearing on a shared host: NEXT_PUBLIC_* is baked in at build time, so a
 # bare :<sha> tag lets staging and prod overwrite each other's image.
+#
+# HOST PORT MAP (all loopback-only; host nginx terminates TLS per domain):
+#   prod app 3000 · staging app 3001 · glitchtip 8000. CHAR_HTTP_PORT must be
+#   set EXPLICITLY per env file — check:env fails a deploy that leaves it to the
+#   default, because two envs silently defaulting to 3000 collide at bind time,
+#   i.e. AFTER the backup and the build.
 name: char
 
 services:

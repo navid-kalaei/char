@@ -233,6 +233,21 @@ GitHub secrets, never in the repo.
    Stripe keys + a staging Discord OAuth app only — `check:env` refuses
    `sk_live_` under `CHAR_ENV=staging`.
 
+   > **Host port map** (everything binds loopback-only; nginx maps each domain
+   > to its port, and the two domains differ — staging is NOT a path on prod):
+   >
+   > | Port | Stack | Set by |
+   > |------|-------|--------|
+   > | 3000 | prod app | `CHAR_HTTP_PORT` in `.env.production.enc` |
+   > | 3001 | staging app | `CHAR_HTTP_PORT` in `.env.staging.enc` |
+   > | 8000 | GlitchTip | `GLITCHTIP_HOST_PORT` (one shared instance) |
+   >
+   > Postgres publishes **no** host port in either stack, so the two databases
+   > can't collide. `CHAR_HTTP_PORT` is **required, never defaulted**, once
+   > `CHAR_ENV` names a real environment: two env files both leaving it unset
+   > would both bind 3000, and the collision surfaces at `docker compose up` —
+   > *after* the pre-deploy backup and the image build. `check:env` fails first.
+
    Image tags are env-scoped too (`char-app:<env>-<sha>`), because the two
    stacks share this host's docker daemon and `NEXT_PUBLIC_*` is baked in at
    build time — a bare `:<sha>` would let whichever env built last overwrite the
