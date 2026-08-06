@@ -69,7 +69,15 @@ describe("useGenerateWand — autoStart reports the probe wait as generating", (
     const onGeneratingChange = vi.fn();
     render(<Host autoStart onGeneratingChange={onGeneratingChange} />);
     await waitFor(() => expect(apiSend).toHaveBeenCalled());
-    expect(onGeneratingChange).toHaveBeenLastCalledWith(true);
+    // waitFor the EMIT, don't assert it synchronously off the back of apiSend:
+    // reporting `generating` is a SEPARATE effect keyed on `phase`, so apiSend
+    // having been called does not mean the re-render that flips phase→"loading"
+    // (and emits `true`) has flushed. In between, the effect can emit one
+    // transient `false` — managed resolved, phase still stale — which React
+    // re-renders past before paint, so it is invisible to users but visible to a
+    // synchronous assertion. Locally the DOM settles before waitFor's next poll;
+    // a loaded CI runner caught the window and read that `false` as the last call.
+    await waitFor(() => expect(onGeneratingChange).toHaveBeenLastCalledWith(true));
   });
 
   it("a plain (non-autoStart) wand never reports generating on mount", async () => {

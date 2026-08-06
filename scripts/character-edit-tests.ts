@@ -62,6 +62,17 @@ async function main() {
   const { clonePublicCharacter, publishCharacter } = await import("../src/lib/characters/public-library.ts");
   const { getCard } = await import("../src/lib/characters/character-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
+  // The clone-to-edit section publishes, and slice 5a routes EVERY publish through
+  // the §10.1 screen — whose first act is `getActivePrompt("publish_screen")`,
+  // which fails closed when no active row exists. Prompts are normally seeded at
+  // BOOT (instrumentation.ts → seedPromptsIfAbsent), and a test script never boots
+  // the app: on a dev database that has run the server the row is already there, so
+  // this only bites a FRESH database — i.e. it passed locally and failed in CI with
+  // a bare "Character not found" (publish returned 503, then clonePublicCharacter
+  // threw on the null id). Seed it here, as task-exec/task-outcome/prompt-admin do.
+  // Absent-only + advisory-locked, so it never clobbers an existing row.
+  const { seedPromptsIfAbsent } = await import("../src/lib/prompts/prompt-store.ts");
+  await seedPromptsIfAbsent();
   await wipeUsers(pgPool, USERS);
 
   const base = emptyCharacterCard();
