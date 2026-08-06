@@ -89,6 +89,21 @@ const nextConfig = {
           },
         ],
       },
+      {
+        // /sitemap.xml is `force-dynamic` (it queries Postgres, and ISR would
+        // prerender it at BUILD time where there is no database — see the
+        // comment in src/app/sitemap.ts). The hourly cache it used to get from
+        // `revalidate = 3600` is preserved HERE instead: the edge serves one
+        // cached copy per hour, so four table scans can't be driven per request
+        // by anything hammering the path.
+        source: "/sitemap.xml",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400",
+          },
+        ],
+      },
     ];
   },
 };

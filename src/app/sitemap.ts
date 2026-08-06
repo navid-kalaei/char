@@ -15,9 +15,20 @@ import { GALLERY_PATH } from "@/lib/community/urls";
  * surface (`/favorites`, `/inbox`, the whole app), which 307s to `/login`.
  *
  * Recomputed hourly rather than per request: it is four table scans and no
- * crawler needs a fresher one.
+ * crawler needs a fresher one. That hourly cache lives at the EDGE
+ * (`Cache-Control: s-maxage=3600` on this path in `next.config.mjs`), NOT in
+ * `export const revalidate` — because ISR makes Next prerender the route at
+ * BUILD time, and `docker build` has no Postgres:
+ *
+ *     Error: connect ECONNREFUSED …:5432
+ *     Export encountered an error on /sitemap.xml/route, exiting the build.
+ *
+ * That failed every image build (deploy.sh step 5/6 runs the same Dockerfile),
+ * so the route must render at request time. Keep this `force-dynamic`; if you
+ * ever reintroduce `revalidate`, the build breaks again the moment the DB isn't
+ * reachable from the builder.
  */
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const entries = await sitemapEntries();
