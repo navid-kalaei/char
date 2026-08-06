@@ -49,8 +49,16 @@ jobs:
       - run: npm ci
       # BACKUP_DIR sits OUTSIDE the runner workdir: actions/checkout cleans the
       # work tree, and backups + deploys.log must survive it.
+      # CATALOG_FILE, like BACKUP_DIR, points OUTSIDE the runner workdir:
+      # data/char-models.yaml is gitignored, so the checkout never contains it
+      # and the pre-flight catalog gate would silently skip. Absent + no managed
+      # key = a genuine BYOK deploy and the gate stays a no-op; absent WITH a
+      # managed key now fails the deploy instead of waving it through.
       - name: Deploy (gated deploy.sh, same script as manual)
-        run: BACKUP_DIR="$HOME/char-ops/staging/backups" ./scripts/deploy.sh .env.staging.enc
+        run: |
+          BACKUP_DIR="$HOME/char-ops/staging/backups" \
+          CATALOG_FILE="$HOME/char-ops/staging/char-models.yaml" \
+          ./scripts/deploy.sh .env.staging.enc
       # An auto-deploy that fails silently is worse than a manual one (§13.6).
       # No-ops when the DISCORD_OPS_WEBHOOK_URL repo secret is unset.
       - name: Notify Discord on failure

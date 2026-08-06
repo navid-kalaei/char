@@ -10,6 +10,7 @@
 #   ./scripts/deploy.sh .env.staging.enc     # SOPS-encrypted env file (decrypted transiently)
 #   COMPOSE_FILE=docker-compose.yml ./scripts/deploy.sh
 #   BACKUP_DIR=$HOME/char-ops/production/backups ./scripts/deploy.sh   # backups + deploys.log home
+#   CATALOG_FILE=$HOME/char-ops/production/char-models.yaml ./scripts/deploy.sh  # host-side catalog to validate
 #
 # Needs on the host: node (for the checks), docker compose, git, and — only for
 # .enc env files — sops + the project age key in ~/.config/sops/age/keys.txt.
@@ -68,7 +69,18 @@ echo "==> 3/6 Validating managed model catalog — reasoning reserves (check:cat
 # Hand the catalog check the managed key for AUTHORITATIVE OpenRouter detection.
 # (It also falls back to the catalog's own key / a static name list, so this is
 # best-effort — a blank key just means the static fallback + a warning.)
-OPENROUTER_MANAGED_KEY="$(envval OPENROUTER_MANAGED_KEY)" node scripts/check-catalog.mjs
+# CATALOG_FILE is a HOST path, deliberately NOT the env file's
+# CHAR_MODELS_CONFIG — that one is resolved inside the container (compose passes
+# it to the app, where data/ is the char-data volume), so reusing it here would
+# check the wrong filesystem. data/char-models.yaml is gitignored, so a workflow
+# deploy's fresh actions/checkout never has it: point CATALOG_FILE at a copy
+# kept outside the runner workdir (see deployment.md §0b), the same way
+# BACKUP_DIR is. CHAR_ENV turns "file missing" from a silent skip into a hard
+# error when the env sells managed inference — see check-catalog.mjs.
+CATALOG_FILE="${CATALOG_FILE:-data/char-models.yaml}"
+CHAR_ENV="$CHAR_ENV" \
+  OPENROUTER_MANAGED_KEY="$(envval OPENROUTER_MANAGED_KEY)" \
+  node scripts/check-catalog.mjs "$CATALOG_FILE"
 
 DC="docker compose --env-file $ENV_FILE -f $COMPOSE_FILE${PROJECT:+ -p $PROJECT}"
 

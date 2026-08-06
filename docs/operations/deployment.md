@@ -245,9 +245,19 @@ GitHub secrets, never in the repo.
    repo. **Invariant: nothing PR-triggered ever runs on this runner** — CI runs
    on GitHub-hosted runners only (a PR's code executing on the box that holds
    prod secrets would be game over). Keep the repo private.
-4. Workflow-driven deploys keep backups + `deploys.log` OUTSIDE the runner
-   workdir (checkout cleans it): `~/char-ops/<env>/backups`, set via
-   `BACKUP_DIR` in the workflow env.
+4. Workflow-driven deploys keep state OUTSIDE the runner workdir, because
+   `actions/checkout` cleans it and because `.gitignore`d files are never in a
+   fresh checkout at all. Two paths, both set in the workflow env:
+   - `BACKUP_DIR=~/char-ops/<env>/backups` — backups + `deploys.log`.
+   - `CATALOG_FILE=~/char-ops/<env>/char-models.yaml` — the managed model
+     catalog the pre-flight validates. `data/char-models.yaml` is gitignored (it
+     holds real credentials), so without this the deploy's reasoning-reserve,
+     structured-output, context-window and negative-margin gates silently
+     no-op'd on every workflow deploy. Copy the live catalog there once per env.
+     Absent **and** no `OPENROUTER_MANAGED_KEY` = a real BYOK-only deploy and the
+     check stays a no-op; absent **with** a managed key now fails the deploy.
+     This is a host path, deliberately not the env file's `CHAR_MODELS_CONFIG` —
+     that one resolves inside the container.
 
 ### Rollback runbook
 
