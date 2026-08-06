@@ -386,7 +386,41 @@ served through the Cloudflare cache against the NCMEC hash lists.
 > It is a zone feature, so it has **no dev or local equivalent** and cannot be
 > tested on staging behind Access (nothing there is publicly cached).
 
-### 3.10 Origin lock-down
+### 3.10 Domain categorization — declare the zone as adult content
+
+**Not previously recorded anywhere in this repo** (added 2026-08-06). Cloudflare
+maintains the content categories that DNS filters, school/workplace networks,
+parental controls and `1.1.1.1 for Families` consume. If `char.chat` is
+uncategorized — or miscategorized as something benign — those filters do not
+block it, which is the opposite of what an 18+ platform wants.
+
+Declaring it yourself is both the responsible posture and a cheap piece of
+evidence that the platform takes age-gating seriously, alongside the geo-block
+and the in-app 18+ gate.
+
+**Where:** Security Center → **Investigate** → search the domain → *Request to
+change categorization* → **content category**. Also submittable via
+[Cloudflare Radar](https://radar.cloudflare.com/domains/feedback) or the Intel
+API `miscategorization` endpoint.
+
+- [ ] `char.chat` submitted with an adult content category (pornography / nudity /
+      sexuality / adult themes, whichever the picker offers)
+- [ ] Check what it is categorized as **today** before submitting — a domain can
+      hold at most **two** content categories, so adding one may require removing
+      an existing one
+
+Do this for the **apex/prod** domain. `staging.char.chat` is closed by Access and
+not publicly reachable, so it needs nothing here.
+
+> **Related, and now resolved:** Cloudflare's old §2.8 CDN content restriction —
+> the clause that historically made image-heavy sites nervous — was retired and
+> moved into the CDN-specific Service-Specific Terms. Serving images through the
+> CDN is explicitly permitted **when the bytes are hosted by a Cloudflare service
+> — Stream, Images, or R2**. Char serves generated images out of R2, so this is
+> already the sanctioned path and needs no action. Worth knowing before someone
+> proposes "moving images off Cloudflare to be safe."
+
+### 3.11 Origin lock-down
 
 A geo-block at the edge is bypassable by anyone who finds the origin IP.
 
@@ -1216,6 +1250,7 @@ Every one of these fails **silently** — no error, no alert, just wrong behavio
 | 21 | **Geo-block missing the Stripe webhook exclusion** | US-egress webhook dropped: no credit applied, no error the user sees — and it is a SECOND mechanism on the same path as the Access bypass | §3.8 |
 | 22 | **Stale US state list in the geo rule** | legally exposed; the list goes stale in months | quarterly re-check §3.8 |
 | 23 | **Counting CSAM Scanning as coverage** | it only sees CACHED bytes — private `/img/[hash]` is never scanned | §3.9 |
+| 24 | **Zone left uncategorized** | DNS/parental filters and 1.1.1.1 for Families don't block an 18+ site they don't know is 18+ | §3.10 |
 | 6 | **Image tag not env-scoped** | rollback serves the *other* env's Turnstile key + Sentry DSN | fixed — `char-app:<env>-<sha>` |
 | 7 | **Catalog file missing on the runner** | every reasoning-reserve and margin check skips | fixed — `CATALOG_FILE` hard-fails |
 | 8 | **`CHAR_HTTP_PORT` left to default** | staging and prod both bind 3000; fails *after* backup + build | fixed — `check:env` requires it |
@@ -1330,6 +1365,8 @@ CLOUDFLARE
 [ ] custom error page or redirect (not a bare 403)
 [ ] WAF zone-vs-host scope decided
 [ ] CSAM Scanning Tool enabled + notification address
+[ ] char.chat submitted for ADULT content categorization (Security Center →
+    Investigate → Request to change categorization; max 2 categories)
 [ ] origin firewalled to Cloudflare IPs
 
 GITHUB
