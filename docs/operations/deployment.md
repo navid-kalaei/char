@@ -185,6 +185,12 @@ any volume (§11 destructive), or anything a release note flags as manual.
 
 ## 0b. CI/CD: staging, secrets custody, rollback (design: docs/CICD-DEVOPS-PROPOSAL.md)
 
+> **Standing the pipeline up for the FIRST time?** Use
+> [`staging-and-cicd-bringup.md`](staging-and-cicd-bringup.md) — the ordered,
+> self-contained, checkbox-driven runbook (blockers → keys → Cloudflare → GitHub
+> → server → nginx → env → deploy → verify → monitoring → prod catch-up). This
+> section stays the *reference* for the same ground; that one is the *sequence*.
+
 ### Branch model & triggers
 
 | Branch | CI | Deploy |

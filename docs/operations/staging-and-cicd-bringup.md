@@ -1,0 +1,1112 @@
+# Staging + CI/CD bring-up — the complete runbook
+
+**Status:** nothing on the server is set up yet. Production is running but far
+behind `main`. This document takes you from that state to: a working
+`staging.char.chat`, an automatic deploy pipeline, monitoring that actually
+pages you, and a safe path to finally catching production up.
+
+**This document is self-contained.** Every command you need is here. Where a
+sibling doc owns deeper detail it is linked, but you should not need to open one
+to finish a step.
+
+**How to use it:** work top to bottom. The phases are ordered by dependency, not
+by importance — Cloudflare before the env file because the env file needs keys
+Cloudflare hands you; the env file before the first build because a dozen
+`NEXT_PUBLIC_*` values are **baked into the image at build time** and getting one
+wrong costs a full rebuild. Tick the boxes as you go.
+
+**Time:** roughly a full day, most of it waiting on DNS and dashboards.
+
+---
+
+## Table of contents
+
+| Phase | What | Blocking? |
+|-------|------|-----------|
+| [§0](#0-decisions-already-settled) | Decisions already settled | — |
+| [§1](#1-clear-the-blockers-first) | Clear the blockers | **yes — nothing builds until done** |
+| [§2](#2-phase-1--secrets--key-custody) | Secrets & key custody | yes |
+| [§3](#3-phase-2--cloudflare) | Cloudflare | yes |
+| [§4](#4-phase-3--github) | GitHub | yes |
+| [§5](#5-phase-4--the-server) | The server | yes |
+| [§6](#6-phase-5--nginx--tls) | nginx + TLS | yes |
+| [§7](#7-phase-6--the-staging-env-file) | The staging env file | yes |
+| [§8](#8-phase-7--first-deploy) | First deploy | yes |
+| [§9](#9-phase-8--verification--smoke-tests) | Verification & smoke tests | yes |
+| [§10](#10-phase-9--monitoring-cron-and-alerting) | Monitoring, cron, alerting | no, but do it |
+| [§11](#11-phase-10--catching-production-up) | Catching production up | — |
+| [§12](#12-ongoing-operations) | Ongoing operations | — |
+| [§13](#13-rollback) | Rollback | — |
+| [§14](#14-the-trap-index) | The trap index | — |
+| [§15](#15-appendix) | Appendix: commands, ports, env vars | — |
+
+---
+
+## 0. Decisions already settled
+
+Recorded here so no step re-litigates them.
+
+| Decision | Value | Why |
+|---|---|---|
+| Staging domain | `staging.char.chat` | subdomain of the existing zone |
+| Host | `5.78.204.241` — **same box as production** | one host, two isolated compose projects |
+| Staging access | **Cloudflare Access** (zero-trust) | a public staging serving adult content is real exposure, not untidiness |
+| Service coverage | **full parity with prod** | staging exists so a prod deploy is boring; one that stubs half the integrations cannot tell you that |
+| TLS on staging | **Cloudflare Origin CA**, not certbot | Access breaks the ACME HTTP-01 challenge — see [§6](#6-phase-5--nginx--tls) |
+| Prod deploys | manual only (`workflow_dispatch`) | a commit landing on `main` must never auto-ship |
+
+**Isolation between the two stacks on one host** is entirely three variables in
+`.env.staging.enc`, and nothing else:
+
+```
+COMPOSE_PROJECT_NAME=char-staging     # separate volume + network namespace
+CHAR_CONTAINER_PREFIX=char-staging    # container names are host-wide unique
+CHAR_HTTP_PORT=3001                   # separate published loopback port
+```
+
+Image tags are additionally scoped by environment (`char-app:<env>-<sha>`)
+because both stacks share one docker daemon — see [§14](#14-the-trap-index).
+
+---
+
+## 1. Clear the blockers first
+
+**Do not start Phase 1 until this section is green.** CI on `main` is currently
+red for three reasons, and one of them will stop the staging deploy dead.
+
+Check the current state:
+
+```bash
+gh auth switch -u navid-kalaei          # navidkalaei 404s on this repo
+gh run list -R demsters/loob --limit 3
+```
+
+### 1.1 `docker-build` — the sitemap prerender ⚠ **hard blocker**
+
+`src/app/sitemap.ts` sets `export const revalidate = 3600`, which makes Next
+prerender it at build time. It queries `published_character`, and there is no
+Postgres inside `docker build`:
+
+```
+Error: connect ECONNREFUSED 127.0.0.1:5432
+Export encountered an error on /sitemap.xml/route: /sitemap.xml, exiting the build.
+```
+
+`scripts/deploy.sh` runs `docker compose up -d --build` — **the same Dockerfile**.
+So the staging deploy fails at step 5/6 before the app ever boots.
+
+Production built fine historically because prod predates this route. This is a
+new blocker that appears the first time you deploy current `main` anywhere.
+
+- [ ] Fix it, then confirm `docker build --build-arg GIT_SHA=test .` succeeds locally.
+
+### 1.2 `unit-tests` — an env var documented but never forwarded
+
+```
+AssertionError: documented runtime vars the app reads but docker-compose.prod.yml
+never forwards: CHAR_MARGIN_WATCH_INTERVAL_MS
+```
+
+`src/lib/env-contract.test.ts` asserts every documented runtime var is actually
+passed to the char service. Fix by adding it to the `environment:` block in
+`docker-compose.prod.yml`, or to that test's `NOT_FORWARDED` list with a reason.
+
+- [ ] Fixed; `npx vitest run src/lib/env-contract.test.ts` passes.
+
+### 1.3 `database` — two `clone-to-edit` cases
+
+`test:character-edit` fails on `clone-to-edit: publish returns a catalog public
+id` and `clone-to-edit: a new lineage owned by the user`, both with
+`Error: Character not found`.
+
+- [ ] Fixed; `npm run test:character-edit` passes.
+
+### 1.4 Gate
+
+```bash
+npm run ci:local          # predicts CI locally; --no-db to skip the database phase
+```
+
+- [ ] `ci:local` green, and `gh run list` shows a green run on `main`.
+
+> **Why this matters more than it looks:** staging is where you rehearse the prod
+> migration backlog. If staging cannot build, you have no rehearsal, and the prod
+> catch-up in [§11](#11-phase-10--catching-production-up) becomes the unrehearsed
+> big-bang deploy this whole exercise exists to avoid.
+
+---
+
+## 2. Phase 1 — Secrets & key custody
+
+Everything downstream needs the age key, so this is first.
+
+### 2.1 The three unrecoverable secrets
+
+| Secret | Must live in | If all copies are lost |
+|---|---|---|
+| **age private key** | laptop `keys.txt` + host `keys.txt` + **password manager** | every `.env.*.enc` is unreadable forever |
+| **`RESTIC_PASSWORD`** | encrypted env + **password manager** | every offsite snapshot is unreadable |
+| **`CHAR_SECRETS_KEY`** | encrypted env + **password manager** | all BYOK + catalog provider credentials undecryptable |
+
+**`CHAR_SECRETS_KEY` deserves special fear.** Per `src/lib/crypto/secret-box.ts`
+it encrypts, at rest in Postgres, both every user's BYOK provider key *and* the
+managed catalog's own provider credentials. Change it or lose it and all of that
+becomes garbage — **and a database backup does not save you, because the backup
+contains the ciphertext, not the plaintext.** It falls back to
+`BETTER_AUTH_SECRET` when unset, which means changing *that* has the same effect.
+
+- [ ] age key is in the password manager as its own entry ("age key — char")
+- [ ] `CHAR_SECRETS_KEY` for **production** is in the password manager
+- [ ] Laptop key present: `ls -l ~/.config/sops/age/keys.txt` (mode `600`)
+- [ ] macOS symlink exists — sops also reads
+      `~/Library/Application Support/sops/age/keys.txt`
+
+### 2.2 How the encrypted env files work
+
+Real env files are committed **encrypted**: `.env.production.enc`,
+`.env.staging.enc`. Variable *names* stay plaintext so `git diff` shows which var
+changed; values are AES-256-GCM. Access = possession of the age key.
+
+```bash
+npm run env:edit -- .env.staging.enc     # decrypt → $EDITOR → re-encrypt on save
+npm run config:diff                      # compare the two files by NAME only
+```
+
+Always go through `env:edit` or `deploy.sh` rather than bare `sops` — the
+`--input-type dotenv --output-type dotenv` flags matter and bare `sops` omits them.
+
+`deploy.sh` decrypts to a `chmod 600` tempfile and removes it on exit. Plaintext
+never persists.
+
+### 2.3 Rotation reality
+
+Git history keeps old ciphertext decryptable by any key-holder **forever**. So:
+
+- **Rotating a leaked secret means rotating it at the provider.** Re-encrypting
+  the file accomplishes nothing.
+- **Revoking a person** = remove their public key from `.sops.yaml` +
+  `sops updatekeys .env.*.enc` + **rotate the underlying secrets**. Removal stops
+  future reads, not past knowledge.
+
+### 2.4 What must never go in GitHub
+
+- [ ] Confirm the age key is **not** in any GitHub secret. GitHub holds only
+      `DISCORD_OPS_WEBHOOK_URL` and Stripe **test** keys.
+- [ ] Confirm the repo is **private**. The self-hosted runner holds prod secrets
+      and the age key on disk; a public repo means a PR could run code on that box.
+
+---
+
+## 3. Phase 2 — Cloudflare
+
+Do this before the env file: several steps hand you values the env file needs.
+
+### 3.1 DNS
+
+- [ ] `A` record: `staging` → `5.78.204.241`, **orange-clouded** (proxied).
+
+### 3.2 Cloudflare Access — this is what closes staging
+
+Zero Trust → Access → Applications → **Add an application** → Self-hosted.
+
+- [ ] Application domain: `staging.char.chat`
+- [ ] Policy: **Allow** → Include → **Emails** → your address
+- [ ] Session duration: whatever you like (24h is comfortable)
+
+### 3.3 Access bypass for the Stripe webhook ⚠
+
+**Access intercepts every request to the hostname, including machine callers.**
+Stripe's webhook POST would be 302'd to a login page, and Stripe records only a
+delivery failure with no hint why.
+
+- [ ] Add a second Access policy on path `/api/billing/webhook/stripe`, action
+      **Bypass**, source **Everyone**. Do this **before** registering the webhook
+      in Stripe.
+
+Browser-driven flows need nothing: the Discord OAuth callback and Resend
+verification links arrive in a browser that already carries the Access cookie.
+
+- [ ] Create an Access **service token** for `npm run verify:edge`, which probes
+      through the edge. (`deploy.sh`'s health gate polls the container on the
+      origin and is unaffected.)
+
+### 3.4 TLS — Origin CA certificate
+
+SSL/TLS → Origin Server → **Create Certificate**.
+
+- [ ] Hostnames: `staging.char.chat` (add `char.chat`, `*.char.chat` if you want one cert)
+- [ ] Save the certificate and key to the host as
+      `/etc/ssl/char.chat/origin.pem` and `/etc/ssl/char.chat/origin.key`
+      (`chmod 600` the key)
+- [ ] Zone SSL/TLS mode → **Full (strict)**
+
+Why not certbot: see [§6.1](#61-why-not-certbot).
+
+### 3.5 Turnstile widget
+
+- [ ] Dashboard → Turnstile → create a widget, **or** add `staging.char.chat` to
+      the existing widget's allowed-hostnames list.
+- [ ] Record **both** the site key and the secret key.
+
+A site key does not validate on a hostname it does not list, and the failure mode
+is a captcha that simply never passes.
+
+### 3.6 R2 bucket — separate from prod
+
+- [ ] Create bucket `char-images-staging`, **private** — never enable public
+      access. `/img/[hash]` is the only intended reader.
+- [ ] API token scoped **Object Read & Write** on that bucket only.
+- [ ] Record: `CHAR_R2_ENDPOINT` (`https://<accountid>.r2.cloudflarestorage.com`),
+      `CHAR_R2_BUCKET`, `CHAR_R2_ACCESS_KEY_ID`, `CHAR_R2_SECRET_ACCESS_KEY`.
+
+Sharing a bucket with prod turns a staging mistake into a prod incident.
+
+### 3.7 Cache purge token
+
+- [ ] Record `CLOUDFLARE_ZONE_ID` and create `CLOUDFLARE_PURGE_TOKEN` (Zone →
+      Cache Purge permission).
+
+Without it, a removed or moderated image stays served from the edge until the
+route's 24-hour TTL expires.
+
+### 3.8 WAF — decide explicitly
+
+**Custom rules are ZONE-wide by default.** A geo-block written for `char.chat`
+also covers `staging.char.chat` — usually what you want. But a rule scoped with
+`http.host` to the prod hostname leaves staging **completely ungated**.
+
+- [ ] Decided which, and the rule reflects it.
+
+### 3.9 Origin lock-down
+
+A geo-block at the edge is bypassable by anyone who finds the origin IP.
+
+- [ ] Firewall inbound 443/80 to [Cloudflare's published IP ranges](https://www.cloudflare.com/ips/) only.
+
+This also makes the Origin CA certificate's "only trusted by Cloudflare" property
+a non-issue — nothing else can reach the origin anyway.
+
+---
+
+## 4. Phase 3 — GitHub
+
+Repo: `demsters/loob` (private). Use `gh auth switch -u navid-kalaei`.
+
+### 4.1 Environments
+
+Both deploy workflows declare an `environment:`; GitHub auto-creates them on
+first run, but you want the protection rules in place *before* that.
+
+```bash
+gh api -X PUT repos/demsters/loob/environments/staging
+gh api -X PUT repos/demsters/loob/environments/production
+```
+
+- [ ] `staging` created
+- [ ] `production` created, with a **required reviewer** (yourself)
+
+The required reviewer is what makes a prod deploy a deliberate act rather than a
+button someone clicks by accident.
+
+### 4.2 Repo secrets
+
+```bash
+gh secret set DISCORD_OPS_WEBHOOK_URL   -R demsters/loob
+gh secret set STRIPE_TEST_SECRET_KEY    -R demsters/loob
+gh secret set STRIPE_TEST_WEBHOOK_SECRET -R demsters/loob
+```
+
+- [ ] `DISCORD_OPS_WEBHOOK_URL` — **set this first.** `scripts/notify-discord.sh`
+      is a deliberate no-op when it is unset, which means every deploy, nightly,
+      offsite-backup and disk-alarm failure is currently **silent**.
+- [ ] Stripe test keys (the nightly billing job skips loudly without them).
+
+### 4.3 Self-hosted runner
+
+Settings → Actions → Runners → **New self-hosted runner** (Linux x64).
+
+- [ ] Install under a **dedicated user**, not root
+- [ ] That user is in the `docker` group
+- [ ] The age key is at that user's `~/.config/sops/age/keys.txt` (`chmod 600`)
+- [ ] Label: **`deploy-host`** (both deploy workflows target `[self-hosted, deploy-host]`)
+- [ ] Run as a service: `./svc.sh install && ./svc.sh start`
+- [ ] Runner is scoped to **this repo only**, not the org
+
+```bash
+gh api repos/demsters/loob/actions/runners   # verify it registered
+```
+
+> ### ⚠ The runner security invariant
+> **Nothing PR-triggered may ever run on the self-hosted runner.** It holds the
+> prod secrets and the age key; a PR's code executing there would be game over.
+> All four workflows already respect this — every CI job is `ubuntu-latest`, only
+> deploy jobs are `deploy-host`. If you add a workflow, keep it that way.
+
+Node is installed by `actions/setup-node` from `.nvmrc`, so the host's own Node
+version does not matter.
+
+---
+
+## 5. Phase 4 — The server
+
+SSH to `5.78.204.241`.
+
+### 5.1 Packages
+
+```bash
+sudo apt update
+sudo apt install -y sops age restic git curl
+```
+
+Docker is already present (prod runs on it). Verify:
+
+```bash
+docker --version && docker compose version
+```
+
+- [ ] All present.
+
+### 5.2 Age key on the host
+
+- [ ] Append the `AGE-SECRET-KEY-…` line from the password manager to
+      `~/.config/sops/age/keys.txt` for the **deploy user** and the **runner user**
+      (they may be the same user).
+- [ ] `chmod 600 ~/.config/sops/age/keys.txt`
+- [ ] Verify it works:
+      ```bash
+      cd /opt/char && sops -d --input-type dotenv --output-type dotenv .env.staging.enc | head -3
+      ```
+
+### 5.3 Repo checkout
+
+```bash
+sudo mkdir -p /opt/char && sudo chown $USER /opt/char
+git clone git@github.com:demsters/loob.git /opt/char
+```
+
+- [ ] Cloned. (The runner uses its own `_work` checkout; `/opt/char` is for
+      by-hand deploys and the cron jobs.)
+
+### 5.4 The ops directory — outside the runner workdir ⚠
+
+`actions/checkout` **cleans the work tree** on every run, and `.gitignore`d files
+are never in a fresh checkout at all. Two things must therefore live outside it:
+
+```bash
+mkdir -p ~/char-ops/staging/backups ~/char-ops/production/backups
+```
+
+- [ ] `~/char-ops/<env>/backups` — backups + the append-only `deploys.log`
+      (passed as `BACKUP_DIR`)
+- [ ] `~/char-ops/<env>/char-models.yaml` — the managed model catalog
+      (passed as `CATALOG_FILE`). Copy the live catalog there for each env.
+
+`data/char-models.yaml` is gitignored because it holds real credentials. Without
+`CATALOG_FILE`, the deploy's reasoning-reserve, structured-output, context-window
+and negative-margin checks would all silently skip. They now **hard-fail** instead
+when the file is missing and `OPENROUTER_MANAGED_KEY` is set.
+
+> This is a host path, deliberately **not** the env file's `CHAR_MODELS_CONFIG` —
+> that one resolves *inside the container*, against the mounted data volume.
+
+---
+
+## 6. Phase 5 — nginx + TLS
+
+### 6.1 Why not certbot
+
+Cloudflare Access intercepts **every** path on `staging.char.chat`, including
+`/.well-known/acme-challenge/`. An HTTP-01 challenge gets 302'd to a login page,
+so certbot fails — **and it fails at renewal, 90 days later**, when you have long
+forgotten this constraint exists.
+
+Use the **Cloudflare Origin CA** certificate from [§3.4](#34-tls--origin-ca-certificate):
+free, valid 15 years, no ACME, no renewal cron, no Access conflict. It is trusted
+only by Cloudflare, which is precisely your topology since the origin is
+firewalled to Cloudflare IPs anyway.
+
+If you prefer Let's Encrypt, use **DNS-01** (`certbot-dns-cloudflare` with an API
+token). Never HTTP-01 behind Access.
+
+Production's existing certbot setup is fine as-is — prod has no Access in front of it.
+
+### 6.2 The staging server block
+
+⚠ **Do not copy the `map $http_upgrade` directive.** It belongs in the `http{}`
+context **once**, and the prod config already declares it. A second declaration
+makes `nginx -t` fail with `duplicate map`.
+
+```nginx
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name staging.char.chat;
+
+    ssl_certificate     /etc/ssl/char.chat/origin.pem;
+    ssl_certificate_key /etc/ssl/char.chat/origin.key;
+
+    # src/app/robots.ts serves allow:"/" unconditionally, so staging must be
+    # made un-indexable here. (Access already blocks crawlers; this is belt
+    # and braces for the day Access is misconfigured.)
+    add_header X-Robots-Tag "noindex, nofollow" always;
+
+    # Chat responses stream; don't buffer, allow long-lived requests.
+    proxy_buffering off;
+    proxy_read_timeout 3600s;
+    client_max_body_size 25m;   # >= the app's own 24 MB ceiling
+
+    location / {
+        proxy_pass http://127.0.0.1:3001;      # staging port
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        $connection_upgrade;
+    }
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name staging.char.chat;
+    return 301 https://$host$request_uri;
+}
+```
+
+`Host` and `X-Forwarded-Proto` are load-bearing: auth checks the request origin
+against `BETTER_AUTH_TRUSTED_ORIGINS`, and production cookies are `Secure`, so
+the app must see the request as `https://staging.char.chat`.
+
+Keep `client_max_body_size` at or above the app's cap
+(`MAX_REQUEST_BODY_CONFIG = "24mb"` in `src/lib/chat-import/limits.ts`) — if nginx
+rejects first, you mask the app's own, better error.
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+- [ ] `nginx -t` passes and nginx reloaded.
+
+---
+
+## 7. Phase 6 — The staging env file
+
+```bash
+npm run env:edit -- .env.staging.enc
+```
+
+`check:env` currently reports **2 errors** (the two `CHANGE_ME` domains) and 10
+warnings. For full parity, fill everything below.
+
+### 7.1 Required — the deploy aborts without these
+
+| Var | Value |
+|---|---|
+| `CHAR_ENV` | `staging` (already set) |
+| `COMPOSE_PROJECT_NAME` | `char-staging` (already set) |
+| `CHAR_CONTAINER_PREFIX` | `char-staging` (already set) |
+| `CHAR_HTTP_PORT` | `3001` (already set) |
+| `POSTGRES_PASSWORD` | pre-generated, URL-safe hex — leave as is |
+| `BETTER_AUTH_SECRET` | pre-generated — leave as is |
+| `CHAR_SECRETS_KEY` | pre-generated — leave as is, and **never change it later** |
+| `BETTER_AUTH_URL` | `https://staging.char.chat` ⚠ currently `CHANGE_ME` |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | `https://staging.char.chat` ⚠ currently `CHANGE_ME` |
+
+### 7.2 Build-time — must be correct **before** the first build ⚠
+
+These 12 are inlined into the client bundle by the Dockerfile. Adding one later
+means a **rebuild**, not a restart.
+
+```
+NEXT_PUBLIC_TURNSTILE_SITE_KEY            NEXT_PUBLIC_SENTRY_DSN
+NEXT_PUBLIC_DISCORD_AUTH_ENABLED          NEXT_PUBLIC_DISCORD_INVITE_URL
+NEXT_PUBLIC_DISCORD_CLICK_COOLDOWN_DAYS   NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION
+NEXT_PUBLIC_POSTHOG_KEY                   NEXT_PUBLIC_POSTHOG_HOST
+NEXT_PUBLIC_SOCIAL_X_URL                  NEXT_PUBLIC_SOCIAL_REDDIT_URL
+NEXT_PUBLIC_SOCIAL_GITHUB_URL             NEXT_PUBLIC_FORCE_CAPTCHA
+```
+
+- [ ] `npm run check:nextpublic` — verifies each is wired
+      example ↔ Dockerfile ARG ↔ compose build arg.
+
+### 7.3 Full-parity services
+
+| Var(s) | Notes |
+|---|---|
+| `CHAR_TRUST_PROXY_HOPS` | **`2`** for orange-clouded. Re-derive it — see [§9.4](#94-the-edge) |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | **test mode only**; `check:env` hard-refuses `sk_live_` under `CHAR_ENV=staging` |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | set **both or neither**; site key is build-time, secret is runtime |
+| `CHAR_R2_*` (4 vars) | the staging bucket from [§3.6](#36-r2-bucket--separate-from-prod) |
+| `RESEND_API_KEY`, `EMAIL_FROM` | `EMAIL_FROM` must be on a **verified** Resend domain |
+| `REQUIRE_EMAIL_VERIFICATION` + `NEXT_PUBLIC_` twin | must **match**; `check:env` asserts it |
+| `DISCORD_CLIENT_ID`/`_SECRET`, `NEXT_PUBLIC_DISCORD_AUTH_ENABLED` | separate OAuth app; redirect URI `https://staging.char.chat/api/auth/callback/discord` |
+| `NEXT_PUBLIC_DISCORD_INVITE_URL` | separate knob from login — gates **every** Discord community surface |
+| `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN` | a **separate GlitchTip project**, or staging errors pollute prod |
+| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_PURGE_TOKEN` | from [§3.7](#37-cache-purge-token) |
+| `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `B2_ACCOUNT_ID`, `B2_ACCOUNT_KEY` | see [§10.2](#102-off-host-backups) |
+| `DISCORD_OPS_WEBHOOK_URL` | same webhook as the GitHub secret |
+| `CHAR_GALLERY` | `on` if you want `/gallery` exercised — its launch default is off |
+| `CHAR_RECONCILE_*` (4 vars) | ⚠ **currently prod-only** — see below |
+
+⚠ **Known parity gap.** `npm run config:diff` shows these exist only in
+`.env.production.enc`: `CHAR_RECONCILE_{INTERVAL_MS,GRACE_MIN,ABANDON_MIN,LIMIT}`,
+`CHAR_DEFAULT_{MODEL,SOURCE,TEMPERATURE,MAX_TOKENS}`, `CHAR_MAX_CONTEXT_TOKENS`,
+`CHAR_MODELS_{CONFIG,RELOAD_TTL_MS}`, `SENTRY_DSN`, `GLITCHTIP_HOST_PORT`.
+
+If staging is to prove prod, close every one of those that is not deliberately
+environment-specific. The reconcile ones matter most — without them staging never
+exercises the wallet-settle sweep.
+
+### 7.4 Validate
+
+```bash
+npm run config:diff                                       # names only, no values
+sops -d --input-type dotenv --output-type dotenv .env.staging.enc > /tmp/s.env
+chmod 600 /tmp/s.env && node scripts/check-env.mjs /tmp/s.env; rm -f /tmp/s.env
+```
+
+- [ ] `check:env` reports **0 errors**.
+- [ ] Committed: `git add .env.staging.enc && git commit && git push`
+
+---
+
+## 8. Phase 7 — First deploy
+
+### 8.1 By hand first — this proves the box, not the runner
+
+```bash
+cd /opt/char && git pull
+BACKUP_DIR=$HOME/char-ops/staging/backups \
+CATALOG_FILE=$HOME/char-ops/staging/char-models.yaml \
+  ./scripts/deploy.sh .env.staging.enc
+```
+
+`deploy.sh` runs one ordered, gated sequence. Any failure aborts **before**
+anything is deployed:
+
+| Step | What | On failure |
+|---|---|---|
+| 1/6 | decrypt env (sops → transient tempfile, removed on exit) | abort |
+| 2/6 | `check:env` | abort |
+| 3/6 | `check:catalog` — reasoning reserves, structured output, context windows, margins | abort |
+| 4/6 | **pre-migration backup — unconditional, no skip flag** | abort |
+| 5/6 | build + migrate (one-shot service) + start | abort; app never starts if migration fails |
+| 6/6 | health gate — poll the container healthcheck for ~2 min | abort + dump logs |
+
+There is deliberately **no `--no-backup` escape hatch**. A backup failure aborting
+the deploy is the correct behaviour when the safety net is broken.
+
+On the first deploy, step 4 prints `char-staging-postgres is not running — first
+deploy, nothing to back up yet`. Expected.
+
+- [ ] Deploy completed and reported healthy.
+
+### 8.2 Then the real pipeline
+
+```bash
+git push origin main:staging      # force-push is fine; it's a pointer, not a merge station
+```
+
+`staging` is a **deploy pointer**. Pushing any branch to it means "run this on the
+staging host now". The workflow gates on CI-lite (tsc, lint, route-guard) on a
+GitHub-hosted runner, then deploys on your self-hosted one via the same
+`deploy.sh`.
+
+- [ ] `gh run list -R demsters/loob` shows `Deploy staging` green.
+
+### 8.3 Branch model, for reference
+
+| Branch | CI | Deploy |
+|---|---|---|
+| feature branches / PRs | full CI | never |
+| `main` | full CI on every push | **manual** to prod |
+| `staging` | CI-lite | **automatic** to staging |
+
+---
+
+## 9. Phase 8 — Verification & smoke tests
+
+### 9.1 Containers and database
+
+```bash
+docker ps --filter name=char-staging
+docker compose --env-file /tmp/s.env -f docker-compose.prod.yml -p char-staging exec postgres \
+  psql -U char -d char -c '\dt'      # lists user/session/account/verification + app tables
+```
+
+- [ ] Both containers up, postgres healthy, auth tables present.
+
+### 9.2 Origin
+
+```bash
+curl -sI http://127.0.0.1:3001 | head -1        # 200 or a redirect — NOT 502/500
+curl -s  http://127.0.0.1:3001/api/health       # {"status":"ok","db":true, "version":"<sha>"}
+```
+
+- [ ] `/api/health` reports the SHA you just deployed.
+
+This bypasses Cloudflare entirely, so it says nothing about the edge — that's §9.4.
+
+### 9.3 Through the edge
+
+- [ ] `https://staging.char.chat` prompts for **Cloudflare Access**, then loads.
+- [ ] The Stripe webhook path does **not** prompt (bypass policy works):
+      `curl -sI https://staging.char.chat/api/billing/webhook/stripe` → not a 302 to Access.
+
+### 9.4 The edge
+
+```bash
+npm run verify:edge -- --url https://staging.char.chat
+```
+
+Run it **on the server** (or pass `--hops`) to get a verdict on the hop count —
+only the server knows what the app is actually running with. It probes the live
+topology, feeds the resulting `X-Forwarded-For` chain into the **real**
+`clientIp()`, and asserts it returns the visitor rather than Cloudflare's edge.
+
+- [ ] Cloudflare proxying detected, `CHAR_TRUST_PROXY_HOPS` matches, `clientIp()`
+      resolves the visitor.
+
+It cannot prove the geo-block works — that needs a request from a blocked
+jurisdiction. The VPN-free recipe (temporarily match your own IP) is
+`cloudflare.md` task 3.
+
+### 9.5 First user = admin ⚠ two traps
+
+The **first account to register** becomes the instance admin.
+
+- [ ] Register yourself at `https://staging.char.chat/signup`.
+- [ ] **Enrol 2FA immediately.** `requireAdmin`/`withAdmin` enforce 2FA
+      enrolment, so an admin who has not enrolled is **locked out of `/admin`**.
+
+With Turnstile on, signup cannot be scripted with curl — it needs a real browser
+session, which you have through Access.
+
+### 9.6 Functional parity pass
+
+Walk the surfaces that only exist when their integration is wired:
+
+- [ ] Sign-up + email verification arrives (Resend)
+- [ ] "Continue with Discord" works (OAuth redirect URI)
+- [ ] A chat turn completes and is metered (managed inference + wallet)
+- [ ] Image generation writes and reads back (R2)
+- [ ] A Stripe **test-mode** top-up credits the wallet (webhook + bypass policy)
+- [ ] An error appears in the staging GlitchTip project
+
+### 9.7 Money integrity
+
+```bash
+npm run billing:integrity     # wallet.balance_micro == SUM(wallet_ledger), every wallet
+npm run billing:reconcile     # unsettled reserves; idempotent
+npm run health:char           # probes every managed backend down the REAL path
+```
+
+- [ ] All three clean.
+
+---
+
+## 10. Phase 9 — Monitoring, cron, and alerting
+
+### 10.1 Set the ops webhook first
+
+Everything below routes failures through `scripts/notify-discord.sh`, which is a
+**deliberate no-op when `DISCORD_OPS_WEBHOOK_URL` is unset**. Until you set it,
+every alarm here is silent.
+
+- [ ] Set as a **repo secret** (workflows) *and* in **both env files** (cron jobs).
+- [ ] Test it: `DISCORD_OPS_WEBHOOK_URL=… ./scripts/notify-discord.sh "test"`
+
+### 10.2 Off-host backups
+
+Local backups die with the host disk. That is the whole point of this step.
+
+One-time:
+
+- [ ] `restic` installed (done in §5.1)
+- [ ] B2 bucket + a **bucket-scoped** application key created
+- [ ] `RESTIC_PASSWORD` generated (`openssl rand -hex 32`) and stored **in the
+      password manager** — losing it makes every offsite snapshot unreadable
+- [ ] `RESTIC_*` / `B2_*` filled into the encrypted env files
+
+Cron (`crontab -e` on the host):
+
+```cron
+17 3 * * *    cd /opt/char && sops exec-env .env.production.enc './scripts/offsite-backup.sh'
+*/30 * * * *  cd /opt/char && sops exec-env .env.production.enc './scripts/disk-alarm.sh'
+```
+
+`offsite-backup.sh` pushes archives to restic with keep-daily 7 / weekly 4 /
+monthly 6 and a 1% read-data integrity check. `disk-alarm.sh` is the pre-Grafana
+tripwire (default threshold 85%).
+
+### 10.3 Nightly local backup
+
+The pre-deploy backup covers only the deploy window. Add a nightly one.
+
+⚠ `backups.md`'s suggested cron line hardcodes the **laptop** path
+`/Users/navid/typescript/loob`. On the server it is `/opt/char`:
+
+```cron
+30 3 * * * cd /opt/char && ./scripts/backup.sh >> /home/<user>/char-ops/production/backup.log 2>&1
+```
+
+- [ ] Added, with the server path.
+
+### 10.4 The restore drill ⚠ highest value hour in this document
+
+**A backup you have never restored is a hypothesis, not a backup.**
+
+```bash
+scripts/restore.sh <archive.tar.gz> /tmp/char-restore-check char_restore_check
+```
+
+`restore.sh` refuses the production database name as a target — it only ever
+restores to a scratch DB. Then verify per `backups.md`: compare row counts per
+table, and check the avatar blobs specifically (`character_avatar`,
+`persona.avatar_blob`) since those are what prove images survived.
+
+- [ ] Done once now.
+- [ ] Also drill the restic path once: `restic restore latest --target /tmp/restore-drill`
+
+### 10.5 External uptime monitoring ⚠ the biggest gap
+
+**Every alarm above runs on the host. If the box dies, they die with it and
+nothing tells you.**
+
+- [ ] Add a free external pinger (UptimeRobot, Better Stack) on
+      `https://char.chat/api/health`. Five minutes of work; it is the only thing
+      that survives the host being gone.
+
+### 10.6 Model + catalog health
+
+```cron
+*/5 * * * * cd /opt/char && npm run health:char >> /var/log/char-health.log 2>&1
+```
+
+Writes `data/char-health.json`, which the admin dashboard reads — so the status
+page stays fresh without anyone clicking.
+
+### 10.7 Stack registry
+
+```bash
+scripts/stack.sh list                    # every compose stack on this host
+scripts/stack.sh ps|logs|up|down|backup <stack>
+```
+
+Stacks: `app` (deploys **only** via the gated `deploy.sh` — `stack.sh` refuses
+`up`/`down` on it), `langfuse`, `glitchtip`.
+
+### 10.8 What is still NOT covered — honestly
+
+- **No cert expiry alarm.** Moot for staging (15-year Origin CA); prod's Let's
+  Encrypt needs one.
+- **No log rotation or retention policy.**
+- **No metrics/dashboards.** `disk-alarm.sh` describes itself as "the pre-Grafana
+  tripwire". A Prometheus/Grafana stack would join as one more `stack.sh` case
+  with zero changes to the deploy pipeline.
+
+---
+
+## 11. Phase 10 — Catching production up
+
+Production is far behind `main`. Do **not** skip to this until staging is green.
+
+### 11.1 Fix `.env.production.enc` ⚠ before anything else
+
+It is currently a **localhost template**, not the real prod config:
+
+```
+BETTER_AUTH_URL=http://localhost:3000
+```
+
+Deploying prod from it would supply a different `CHAR_SECRETS_KEY` and
+`POSTGRES_PASSWORD`. Per [§2.1](#21-the-three-unrecoverable-secrets) that makes
+**every stored BYOK key and every managed catalog credential undecryptable** —
+platform-wide, instantly, and unrecoverable from backup.
+
+- [ ] `scp` the host's real `.env.production` down
+- [ ] `npm run env:edit -- .env.production.enc`, paste the real contents
+- [ ] Add `CHAR_HTTP_PORT=3000` explicitly — `check:env` now requires it
+- [ ] `npm run config:diff` to confirm the two files agree by name
+- [ ] Commit and push
+
+### 11.2 Rehearse the migration backlog
+
+This is what staging is *for*.
+
+- [ ] Restore the latest **prod** backup into staging's database
+- [ ] `git push origin main:staging`
+- [ ] Watch the migrate service run the whole backlog against prod-shaped data
+
+⚠ Staging then holds real user data (PII) and must stay as locked down as prod.
+Access already covers that.
+
+### 11.3 Deploy production
+
+```bash
+gh workflow run deploy-prod.yml -R demsters/loob
+```
+
+Or on the host:
+
+```bash
+BACKUP_DIR=$HOME/char-ops/production/backups \
+CATALOG_FILE=$HOME/char-ops/production/char-models.yaml \
+  ./scripts/deploy.sh .env.production.enc
+```
+
+- [ ] Deployed; `/api/health` shows the new SHA.
+
+### 11.4 The operator backlog — shipped code that stays dead until you click
+
+`docs/operations/operator-backlog.md` is the index. Two entries are handlers that
+already exist in the codebase and do **nothing** until subscribed in the Stripe
+Dashboard — add them to the existing endpoint, **do not create a second one**
+(the signing secret must stay the same):
+
+- [ ] `radar.early_fraud_warning.created` — the auto-refund handler
+- [ ] `checkout.session.async_payment_succeeded` — **without it a bank-debit
+      payer is never credited**
+- [ ] `checkout.session.async_payment_failed`, `checkout.session.expired`
+- [ ] Add all of them to the staging **test-mode** endpoint too — otherwise
+      staging cannot prove the path works, which defeats the parity decision.
+
+---
+
+## 12. Ongoing operations
+
+| Cadence | Task |
+|---|---|
+| **Every deploy** | automatic: pre-migration backup, `check:env`, `check:catalog`, health gate |
+| **Every 5 min** | `billing:reconcile` (in-process), `health:char` (cron) |
+| **Every 30 min** | `disk-alarm.sh` |
+| **Daily** | `billing:integrity` (in-process by default), local backup, offsite restic push |
+| **Nightly (CI)** | billing e2e + security gates (`nightly.yml`, 07:00 UTC) |
+| **Quarterly** | **restore drill** — scratch-restore + verify row counts and avatar blobs |
+| **Quarterly** | re-run `verify:edge` after any Cloudflare change |
+| **On any secret leak** | rotate **at the provider**, not by re-encrypting |
+
+**Normal release flow:**
+
+```bash
+# 1. develop on a branch, PR to main → full CI
+# 2. land on main → full CI, no deploy
+git push origin main:staging          # 3. exercise it on staging
+gh workflow run deploy-prod.yml       # 4. ship prod deliberately
+```
+
+---
+
+## 13. Rollback
+
+Rollback drives `docker compose` directly (`deploy.sh` only rolls *forward*), so
+decrypt the env transiently first:
+
+```bash
+sops -d --input-type dotenv --output-type dotenv .env.production.enc > /tmp/char-env
+chmod 600 /tmp/char-env       # rm it when done
+```
+
+### 13.1 App-only rollback (bad code, schema fine — the common case)
+
+```bash
+GIT_SHA=previous docker compose --env-file /tmp/char-env \
+  -f docker-compose.prod.yml up -d --no-build char
+```
+
+Image tags are **env-scoped**: `char-app:<env>-<sha>`, plus the alias
+`char-app:<env>-previous` that `deploy.sh` stamps on the running image before
+every build. The `<env>` half comes from `CHAR_ENV` in the env file you pass, so
+the same command rolls back staging or prod depending on `--env-file` — and
+staging can never hand prod its image.
+
+`deploy.sh` keeps the last 5 SHA tags **per environment**
+(`docker images char-app`); any of those works as `GIT_SHA=<sha>`.
+
+Verify: `curl .../api/health` shows the expected `version`.
+
+### 13.2 Schema rollback too (the migration was the problem)
+
+```bash
+ls -1t ~/char-ops/production/backups/char-backup-*-pre-deploy-production-*.tar.gz | head -1
+# scratch-verify FIRST, then restore:
+./scripts/restore.sh <that-archive> /tmp/char-restore char_restore
+GIT_SHA=<pre-deploy-sha> docker compose --env-file /tmp/char-env \
+  -f docker-compose.prod.yml up -d --no-build char
+```
+
+The pre-deploy SHA is in the archive name. `deploys.log` in `BACKUP_DIR` is the
+append-only history of what went out when.
+
+---
+
+## 14. The trap index
+
+Every one of these fails **silently** — no error, no alert, just wrong behaviour.
+
+| # | Trap | Symptom | Guard |
+|---|---|---|---|
+| 1 | **`CHAR_SECRETS_KEY` changed** | all BYOK + catalog credentials undecryptable; backups don't help | password manager + §11.1 |
+| 2 | **Access blocks machine callers** | Stripe records delivery failures with no explanation | bypass policy §3.3 |
+| 3 | **certbot HTTP-01 behind Access** | cert renewal fails 90 days later | Origin CA §6.1 |
+| 4 | **`CHAR_TRUST_PROXY_HOPS` wrong** | too low: every visitor shares one rate-limit bucket. too high: trusts a client header | `verify:edge` §9.4 |
+| 5 | **WAF rule scoped to prod host** | staging completely ungated | §3.8 |
+| 6 | **Image tag not env-scoped** | rollback serves the *other* env's Turnstile key + Sentry DSN | fixed — `char-app:<env>-<sha>` |
+| 7 | **Catalog file missing on the runner** | every reasoning-reserve and margin check skips | fixed — `CATALOG_FILE` hard-fails |
+| 8 | **`CHAR_HTTP_PORT` left to default** | staging and prod both bind 3000; fails *after* backup + build | fixed — `check:env` requires it |
+| 9 | **`NEXT_PUBLIC_*` added after the build** | value is empty in the browser bundle | `check:nextpublic` |
+| 10 | **Turnstile site key on an unlisted hostname** | captcha never passes | §3.5 |
+| 11 | **Admin without 2FA** | locked out of `/admin` | §9.5 |
+| 12 | **`DISCORD_OPS_WEBHOOK_URL` unset** | every failure alarm is a no-op | §10.1 |
+| 13 | **Duplicate `map $http_upgrade`** | `nginx -t` fails outright (loud, for once) | §6.2 |
+| 14 | **Node version drift** | CI validates on a Node the app never runs on | fixed — `test:node-version` |
+| 15 | **Host-only alarms** | box dies, nothing tells you | external pinger §10.5 |
+| 16 | **Backup never restored** | discovered at the worst possible moment | drill §10.4 |
+| 17 | **Stripe events not subscribed** | bank-debit payers never credited | §11.4 |
+
+---
+
+## 15. Appendix
+
+### 15.1 Host port map
+
+All bind **loopback only**; nginx maps each domain to its port.
+
+| Port | Stack | Set by |
+|---|---|---|
+| 3000 | prod app | `CHAR_HTTP_PORT` in `.env.production.enc` |
+| 3001 | staging app | `CHAR_HTTP_PORT` in `.env.staging.enc` |
+| 8000 | GlitchTip | `GLITCHTIP_HOST_PORT` (one shared instance) |
+
+Postgres publishes **no** host port in either stack, so the two databases cannot
+collide.
+
+### 15.2 Command reference
+
+```bash
+# Secrets
+npm run env:edit -- .env.staging.enc      # decrypt → edit → re-encrypt
+npm run config:diff                       # compare env files by NAME only
+node scripts/check-env.mjs <path>         # validate a decrypted env file
+
+# Pre-flight
+npm run ci:local                          # predict CI locally (--no-db to skip DB)
+npm run check:nextpublic                  # NEXT_PUBLIC wiring
+npm run check:catalog                     # managed model catalog
+npm run test:guards                       # all fast static guards
+
+# Deploy
+BACKUP_DIR=… CATALOG_FILE=… ./scripts/deploy.sh .env.staging.enc
+git push origin main:staging              # auto-deploy staging
+gh workflow run deploy-prod.yml -R demsters/loob
+
+# Verify
+curl -s http://127.0.0.1:3001/api/health
+npm run verify:edge -- --url https://staging.char.chat
+npm run billing:integrity
+npm run billing:reconcile
+npm run health:char
+
+# Backup / restore
+scripts/backup.sh --tag <tag>
+scripts/restore.sh <archive> <extract-dir> <scratch-db>
+scripts/stack.sh list
+
+# Rollback
+GIT_SHA=previous docker compose --env-file /tmp/char-env \
+  -f docker-compose.prod.yml up -d --no-build char
+```
+
+### 15.3 Where the deeper detail lives
+
+| Topic | Doc |
+|---|---|
+| Full deploy reference, env, Docker, migrations, R2, GlitchTip | [`deployment.md`](deployment.md) (§0 agent runbook, §0b CI/CD) |
+| CI/CD design rationale | [`../CICD-DEVOPS-PROPOSAL.md`](../CICD-DEVOPS-PROPOSAL.md) |
+| The edge: hop count, origin lock, geo-block | [`cloudflare.md`](cloudflare.md) |
+| Backup archive format, verification procedure | [`backups.md`](backups.md) |
+| Migration ownership + rollback | [`db-migrations.md`](db-migrations.md) |
+| Owner's manual-task list | [`operator-backlog.md`](operator-backlog.md) |
+| Stripe risk posture | [`stripe-survival-plan.md`](stripe-survival-plan.md) |
+| Postgres major upgrades | [`postgres-major-upgrade.md`](postgres-major-upgrade.md) |
+
+---
+
+## 16. Master checklist
+
+```
+BLOCKERS
+[ ] sitemap prerender fixed — docker build succeeds
+[ ] env-contract test passes
+[ ] character-edit test passes
+[ ] ci:local green
+
+SECRETS
+[ ] age key in password manager + laptop + host
+[ ] CHAR_SECRETS_KEY (prod) in password manager
+[ ] RESTIC_PASSWORD in password manager
+[ ] repo is private; age key not in GitHub
+
+CLOUDFLARE
+[ ] DNS staging → 5.78.204.241, orange-clouded
+[ ] Access application on staging.char.chat
+[ ] Access BYPASS on /api/billing/webhook/stripe
+[ ] Access service token for verify:edge
+[ ] Origin CA cert issued + installed; SSL mode Full (strict)
+[ ] Turnstile widget covers staging.char.chat
+[ ] R2 bucket char-images-staging (private) + scoped token
+[ ] Cache purge token + zone id
+[ ] WAF geo-rule scope decided
+[ ] origin firewalled to Cloudflare IPs
+
+GITHUB
+[ ] environments staging + production (production has a reviewer)
+[ ] DISCORD_OPS_WEBHOOK_URL secret
+[ ] Stripe test key secrets
+[ ] self-hosted runner, label deploy-host, dedicated user, docker group, age key
+
+SERVER
+[ ] sops age restic git installed
+[ ] age key at ~/.config/sops/age/keys.txt (600)
+[ ] repo cloned to /opt/char
+[ ] ~/char-ops/{staging,production}/backups created
+[ ] ~/char-ops/<env>/char-models.yaml copied
+[ ] nginx staging block + reload (no duplicate map)
+
+ENV FILE
+[ ] BETTER_AUTH_URL + TRUSTED_ORIGINS = https://staging.char.chat
+[ ] CHAR_TRUST_PROXY_HOPS = 2
+[ ] all 12 NEXT_PUBLIC_* correct BEFORE first build
+[ ] Stripe test, Turnstile, R2, Resend, Discord, Sentry, Cloudflare, restic
+[ ] config:diff parity gaps closed (CHAR_RECONCILE_* especially)
+[ ] check:env = 0 errors
+[ ] committed + pushed
+
+DEPLOY
+[ ] hand deploy succeeded
+[ ] git push origin main:staging succeeded
+[ ] /api/health shows the right SHA
+
+VERIFY
+[ ] Access prompts; webhook path bypasses
+[ ] verify:edge clean
+[ ] registered first user, ENROLLED 2FA
+[ ] email / Discord / chat / image / Stripe / GlitchTip all exercised
+[ ] billing:integrity + reconcile + health:char clean
+
+MONITORING
+[ ] ops webhook set and tested
+[ ] restic + B2 + cron
+[ ] nightly local backup cron (SERVER path, not laptop path)
+[ ] RESTORE DRILL done
+[ ] external uptime pinger on /api/health
+[ ] health:char cron
+
+PRODUCTION
+[ ] .env.production.enc replaced with the REAL config
+[ ] migration backlog rehearsed on staging with a prod backup
+[ ] prod deployed
+[ ] Stripe events subscribed (EFW + 3 async-payment)
+```
