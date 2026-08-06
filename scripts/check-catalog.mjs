@@ -57,12 +57,33 @@
 import { readFileSync } from "node:fs";
 import yaml from "js-yaml";
 
-const path = process.argv[2] ?? process.env.CHAR_MODELS_CONFIG ?? "data/char-models.yaml";
+// `||` not `??`: deploy.sh passes CHAR_MODELS_CONFIG through unconditionally, so
+// an env file that doesn't set it hands us "" — which is present-but-empty, and
+// would resolve to readFileSync("") → the "no catalog" skip below.
+const path = process.argv[2] || process.env.CHAR_MODELS_CONFIG || "data/char-models.yaml";
 
 let raw;
 try {
   raw = readFileSync(path, "utf8");
 } catch {
+  // A missing catalog is legitimately fine for a BYOK-only deploy — but it is
+  // NOT fine for an env that sells managed inference, and skipping silently is
+  // exactly how this gate stopped running: data/char-models.yaml is gitignored,
+  // so a workflow deploy's fresh actions/checkout NEVER has it, and every
+  // reasoning-reserve and negative-margin check below was quietly no-oping.
+  // Managed inference is on iff OPENROUTER_MANAGED_KEY is set (deploy.sh reads
+  // it out of the env file); CHAR_ENV present means this is a real deploy, not
+  // a local/CI template check.
+  const charEnv = (process.env.CHAR_ENV ?? "").trim();
+  if (charEnv && (process.env.OPENROUTER_MANAGED_KEY ?? "").trim()) {
+    console.error(
+      `✗ no managed catalog at ${path}, but OPENROUTER_MANAGED_KEY is set for CHAR_ENV=${charEnv} — ` +
+        `every reasoning-reserve, structured-output, context-window and margin check would be SKIPPED. ` +
+        `Keep a copy outside the runner workdir and point deploy.sh's CATALOG_FILE at it ` +
+        `(deployment.md §0b step 4), or unset OPENROUTER_MANAGED_KEY for a genuinely BYOK-only deploy.`,
+    );
+    process.exit(1);
+  }
   console.log(`⊘ no managed catalog at ${path} — BYOK-only deploy, nothing to check.`);
   process.exit(0);
 }

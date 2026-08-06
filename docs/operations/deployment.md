@@ -54,7 +54,7 @@ git pull
 # One gated command — deploy.sh runs the whole ordered sequence:
 #   1/6 decrypt env (.enc via sops, transient)   2/6 check:env   3/6 check:catalog
 #   4/6 PRE-MIGRATION BACKUP (unconditional — no skip flag; a backup failure aborts)
-#   5/6 build (image tagged char-app:<git-sha>) + migrate (one-shot service; failure
+#   5/6 build (image tagged char-app:<env>-<git-sha>) + migrate (one-shot service; failure
 #       stops the app from ever starting) + start   6/6 health gate
 ./scripts/deploy.sh .env.production.enc   # plaintext .env.production also still works
 # Smoke. NOTE: the health curl hits the ORIGIN, so it bypasses Cloudflare entirely
@@ -232,6 +232,27 @@ GitHub secrets, never in the repo.
    names) + `CHAR_HTTP_PORT=3001`, all inside `.env.staging.enc`. Test-mode
    Stripe keys + a staging Discord OAuth app only — `check:env` refuses
    `sk_live_` under `CHAR_ENV=staging`.
+
+   > **Host port map** (everything binds loopback-only; nginx maps each domain
+   > to its port, and the two domains differ — staging is NOT a path on prod):
+   >
+   > | Port | Stack | Set by |
+   > |------|-------|--------|
+   > | 3000 | prod app | `CHAR_HTTP_PORT` in `.env.production.enc` |
+   > | 3001 | staging app | `CHAR_HTTP_PORT` in `.env.staging.enc` |
+   > | 8000 | GlitchTip | `GLITCHTIP_HOST_PORT` (one shared instance) |
+   >
+   > Postgres publishes **no** host port in either stack, so the two databases
+   > can't collide. `CHAR_HTTP_PORT` is **required, never defaulted**, once
+   > `CHAR_ENV` names a real environment: two env files both leaving it unset
+   > would both bind 3000, and the collision surfaces at `docker compose up` —
+   > *after* the pre-deploy backup and the image build. `check:env` fails first.
+
+   Image tags are env-scoped too (`char-app:<env>-<sha>`), because the two
+   stacks share this host's docker daemon and `NEXT_PUBLIC_*` is baked in at
+   build time — a bare `:<sha>` would let whichever env built last overwrite the
+   other's image, and a `--no-build` rollback would serve the wrong
+   environment's Turnstile key and Sentry DSN.
 3. **Self-hosted runner** (deploy jobs only): GitHub repo → Settings → Actions →
    Runners → New self-hosted runner; install under a dedicated user with docker
    group + the age key; add the label **`deploy-host`**; run as a systemd
@@ -239,9 +260,29 @@ GitHub secrets, never in the repo.
    repo. **Invariant: nothing PR-triggered ever runs on this runner** — CI runs
    on GitHub-hosted runners only (a PR's code executing on the box that holds
    prod secrets would be game over). Keep the repo private.
-4. Workflow-driven deploys keep backups + `deploys.log` OUTSIDE the runner
-   workdir (checkout cleans it): `~/char-ops/<env>/backups`, set via
-   `BACKUP_DIR` in the workflow env.
+4. Workflow-driven deploys keep state OUTSIDE the runner workdir, because
+   `actions/checkout` cleans it and because `.gitignore`d files are never in a
+   fresh checkout at all. Two paths, both set in the workflow env:
+   - `BACKUP_DIR=~/char-ops/<env>/backups` — backups + `deploys.log`.
+   - `CATALOG_FILE=~/char-ops/<env>/char-models.yaml` — the managed model
+     catalog the pre-flight validates. `data/char-models.yaml` is gitignored (it
+     holds real credentials), so without this the deploy's reasoning-reserve,
+     structured-output, context-window and negative-margin gates silently
+     no-op'd on every workflow deploy. Copy the live catalog there once per env.
+     Absent **and** no `OPENROUTER_MANAGED_KEY` = a real BYOK-only deploy and the
+     check stays a no-op; absent **with** a managed key now fails the deploy.
+     This is a host path, deliberately not the env file's `CHAR_MODELS_CONFIG` —
+     that one resolves inside the container.
+5. **Node on the runner**: the deploy jobs install Node via `actions/setup-node`
+   with `node-version-file: .nvmrc`, so the host's own Node version is
+   irrelevant (the pre-flight checks and `npm ci` run on the host; only the app
+   build is in Docker). `.nvmrc` is the single source for CI, the deploy
+   pre-flight, and the Dockerfile's `ARG NODE_VERSION` — `npm run
+   test:node-version` (in `test:guards`) fails if any of them drift, which they
+   had: `.nvmrc` said 20 and the workflows pinned 22 while the runtime image was
+   already 24, so CI was validating the app on a Node it never runs on. The
+   runner user still needs docker group membership, `git`, `sops`, and the age
+   key.
 
 ### Rollback runbook
 
@@ -256,20 +297,24 @@ sops -d --input-type dotenv --output-type dotenv .env.production.enc > /tmp/char
 
 1. **App-only rollback** (bad code, schema fine — the common case):
    ```bash
-   GIT_SHA=previous-production docker compose --env-file .env.production \
+   GIT_SHA=previous docker compose --env-file /tmp/char-env \
      -f docker-compose.prod.yml up -d --no-build char
    ```
-   `deploy.sh` tags the running image `char-app:previous-<env>` before every
-   build, and keeps the last 5 SHA tags (`docker images char-app`) — any of
-   those SHAs works as `GIT_SHA=<sha>`. Verify: `curl .../api/health` shows the
-   expected `version`.
+   Image tags are **env-scoped**: `char-app:<env>-<sha>`, plus the alias
+   `char-app:<env>-previous` that `deploy.sh` stamps on the running image before
+   every build. The `<env>` half comes from `CHAR_ENV` in the env file you pass,
+   so the same command rolls back staging or prod depending on `--env-file` —
+   and staging can never hand prod its image. `deploy.sh` keeps the last 5 SHA
+   tags **per environment** (`docker images char-app`); any of those SHAs works
+   as `GIT_SHA=<sha>`. Verify: `curl .../api/health` shows the expected
+   `version`.
 2. **Schema rollback too** (migration was the problem): restore the
    SHA-stamped pre-deploy backup, then roll the app back:
    ```bash
    ls -1t <BACKUP_DIR>/char-backup-*-pre-deploy-production-*.tar.gz | head -1
    # scratch-verify first, then restore per §10 / docs/operations/backups.md:
    ./scripts/restore.sh <that-archive>
-   GIT_SHA=<pre-deploy-sha> docker compose --env-file .env.production \
+   GIT_SHA=<pre-deploy-sha> docker compose --env-file /tmp/char-env \
      -f docker-compose.prod.yml up -d --no-build char
    ```
    The pre-deploy SHA is in the archive name; `deploys.log` (in `BACKUP_DIR`)

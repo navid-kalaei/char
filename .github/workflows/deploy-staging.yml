@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - name: Type check
@@ -44,13 +44,31 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # Pin node on the self-hosted runner too. Without this the deploy uses
+      # whatever node the host happens to have, so a host upgrade (or a fresh
+      # box) silently changes what `npm ci` and the pre-flight checks run on.
+      # The version comes from .nvmrc, which test:node-version keeps equal to
+      # the Dockerfile's NODE_VERSION — so CI, the deploy pre-flight, and the
+      # runtime image are one number, not three.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
       # deploy.sh's pre-flight checks (check-env/check-catalog) run on host node
       # and need js-yaml; the app build itself happens inside Docker.
       - run: npm ci
       # BACKUP_DIR sits OUTSIDE the runner workdir: actions/checkout cleans the
       # work tree, and backups + deploys.log must survive it.
+      # CATALOG_FILE, like BACKUP_DIR, points OUTSIDE the runner workdir:
+      # data/char-models.yaml is gitignored, so the checkout never contains it
+      # and the pre-flight catalog gate would silently skip. Absent + no managed
+      # key = a genuine BYOK deploy and the gate stays a no-op; absent WITH a
+      # managed key now fails the deploy instead of waving it through.
       - name: Deploy (gated deploy.sh, same script as manual)
-        run: BACKUP_DIR="$HOME/char-ops/staging/backups" ./scripts/deploy.sh .env.staging.enc
+        run: |
+          BACKUP_DIR="$HOME/char-ops/staging/backups" \
+          CATALOG_FILE="$HOME/char-ops/staging/char-models.yaml" \
+          ./scripts/deploy.sh .env.staging.enc
       # An auto-deploy that fails silently is worse than a manual one (§13.6).
       # No-ops when the DISCORD_OPS_WEBHOOK_URL repo secret is unset.
       - name: Notify Discord on failure

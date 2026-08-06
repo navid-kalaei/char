@@ -16,8 +16,17 @@
 # host-wide), and CHAR_HTTP_PORT=3001 (published port). Prod's defaults below
 # keep today's names/port exactly as they were.
 #
-# GIT_SHA is exported by scripts/deploy.sh — images are tagged char-app:<sha>
-# for traceable rollback (rollback = GIT_SHA=<old-sha> … up -d --no-build).
+# GIT_SHA is exported by scripts/deploy.sh — images are tagged
+# char-app:<env>-<sha> for traceable rollback (rollback = GIT_SHA=<old-sha> …
+# up -d --no-build, or GIT_SHA=previous for the last one). The <env> half is
+# load-bearing on a shared host: NEXT_PUBLIC_* is baked in at build time, so a
+# bare :<sha> tag lets staging and prod overwrite each other's image.
+#
+# HOST PORT MAP (all loopback-only; host nginx terminates TLS per domain):
+#   prod app 3000 · staging app 3001 · glitchtip 8000. CHAR_HTTP_PORT must be
+#   set EXPLICITLY per env file — check:env fails a deploy that leaves it to the
+#   default, because two envs silently defaulting to 3000 collide at bind time,
+#   i.e. AFTER the backup and the build.
 name: char
 
 services:
@@ -50,9 +59,10 @@ services:
     build:
       context: .
       target: migrator
-    # Env-agnostic image, SHA-tagged: staging and prod at the same commit share
-    # one image (the divergence is all runtime env, never baked in).
-    image: char-migrate:${GIT_SHA:-latest}
+    # ENV-SCOPED SHA tag, like char below. The migrator genuinely bakes nothing
+    # env-specific, but it shares deploy.sh's rollback + prune bookkeeping, and
+    # one tag scheme for both images is what keeps that bookkeeping honest.
+    image: char-migrate:${CHAR_ENV:-production}-${GIT_SHA:-latest}
     container_name: ${CHAR_CONTAINER_PREFIX:-char}-migrate
     restart: "no"
     depends_on:
@@ -94,7 +104,12 @@ services:
         # Browser error reporting — client DSN, inlined at build time. Use the
         # PUBLIC GlitchTip origin here (the browser must reach it); blank = off.
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
-    image: char-app:${GIT_SHA:-latest}
+    # Tag is ENV-SCOPED, not just SHA-scoped. Staging and prod share this host's
+    # docker daemon, and the NEXT_PUBLIC_* args above are BAKED INTO the client
+    # bundle at build time — so a bare char-app:<sha> would let whichever env
+    # built last overwrite the other's image. A later `up -d --no-build` rollback
+    # would then serve the wrong environment's Turnstile site key and Sentry DSN.
+    image: char-app:${CHAR_ENV:-production}-${GIT_SHA:-latest}
     container_name: ${CHAR_CONTAINER_PREFIX:-char}-app
     restart: unless-stopped
     depends_on:

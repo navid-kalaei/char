@@ -19,11 +19,24 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # Pin node on the self-hosted runner (same reason as deploy-staging.yml):
+      # .nvmrc is the one source, kept equal to the Dockerfile's NODE_VERSION by
+      # test:node-version.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
       - run: npm ci
       # BACKUP_DIR sits OUTSIDE the runner workdir: actions/checkout cleans the
       # work tree, and backups + deploys.log must survive it.
+      # CATALOG_FILE sits outside the runner workdir for the same reason as
+      # BACKUP_DIR — see deploy-staging.yml. Production HAS a managed key, so a
+      # missing file here is now a failed pre-flight, not a skipped gate.
       - name: Deploy (gated deploy.sh, same script as manual)
-        run: BACKUP_DIR="$HOME/char-ops/production/backups" ./scripts/deploy.sh .env.production.enc
+        run: |
+          BACKUP_DIR="$HOME/char-ops/production/backups" \
+          CATALOG_FILE="$HOME/char-ops/production/char-models.yaml" \
+          ./scripts/deploy.sh .env.production.enc
       # No-ops when the DISCORD_OPS_WEBHOOK_URL repo secret is unset (§13.6).
       - name: Notify Discord on failure
         if: failure()
