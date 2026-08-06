@@ -297,8 +297,10 @@ without touching its own import lines.
   MANUAL only (`deploy-prod.yml` dispatch or on-host `deploy.sh`). Real env
   files live SOPS/age-encrypted in git (`.env.production.enc`/`.env.staging.enc`
   — edit with `npm run env:edit -- <file>`, never commit plaintext). `deploy.sh`
-  takes an unconditional pre-migration backup (no skip flag) and SHA-tags images
-  (`char-app:<sha>`, `:previous-<env>` = rollback). `npm run ci:local` predicts
+  takes an unconditional pre-migration backup (no skip flag) and ENV+SHA-tags
+  images (`char-app:<env>-<sha>`, `:<env>-previous` = rollback — the `<env>` half
+  matters because staging and prod share one docker daemon and `NEXT_PUBLIC_*`
+  is baked in at build time). `npm run ci:local` predicts
   CI before pushing; the DB suite list is single-sourced in
   `scripts/ci-db-suites.mjs` (never copy it into YAML). Nothing PR-triggered may
   ever run on the self-hosted runner. Keep §0 + `.env.production.example` accurate when a feature adds env vars,

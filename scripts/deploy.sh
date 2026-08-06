@@ -92,17 +92,18 @@ else
 fi
 
 # Rollback seam: tag the image the app container is CURRENTLY running before we
-# build over it. Rollback = GIT_SHA=previous-${ENV_NAME} $DC up -d --no-build char
+# build over it. Every tag is env-scoped (char-app:<env>-<sha>), so the rollback
+# alias slots into the same scheme: GIT_SHA=previous $DC up -d --no-build char
 prev_id="$(docker inspect --format '{{.Image}}' "${PREFIX}-app" 2>/dev/null || true)"
 if [ -n "$prev_id" ]; then
-  docker tag "$prev_id" "char-app:previous-${ENV_NAME}"
+  docker tag "$prev_id" "char-app:${ENV_NAME}-previous"
 fi
 
-echo "==> 5/6 Build images (char-app:${GIT_SHA}) + bootstrap DB + start"
+echo "==> 5/6 Build images (char-app:${ENV_NAME}-${GIT_SHA}) + bootstrap DB + start"
 # Ordering is enforced by compose: postgres (wait healthy) → migrate (must exit 0)
 # → char. If the migration fails, `up` exits non-zero and the app NEVER starts —
 # set -e stops the deploy right here. Restore path: scripts/restore.sh with the
-# pre-deploy backup above + the previous-${ENV_NAME} image tag.
+# pre-deploy backup above + the ${ENV_NAME}-previous image tag.
 if ! $DC up -d --build; then
   echo "✗ deploy failed during build/migrate/start. Migration log:" >&2
   $DC logs migrate 2>&1 | tail -40 >&2 || true
@@ -124,10 +125,14 @@ done
 # Traceability postscript (R2): local append-only deploy log + bounded image
 # history (keep the newest 5 SHA tags per image; `docker rmi` refuses in-use
 # images, so an active rollback target can't be pruned away).
+#
+# The prune is scoped to THIS env's tags. Staging and prod share one docker
+# daemon on this host: an unscoped "newest 5" let five staging deploys evict
+# prod's entire rollback history, leaving exactly the :<env>-previous alias.
 mkdir -p "$BACKUP_DIR"
 echo "$(date -u +%FT%TZ) env=${ENV_NAME} sha=${GIT_SHA} by=$(whoami)" >> "$BACKUP_DIR/deploys.log"
 for img in char-app char-migrate; do
-  docker images "$img" --format '{{.Tag}}' | grep -E '^[0-9a-f]{7,40}$' | tail -n +6 \
+  docker images "$img" --format '{{.Tag}}' | grep -E "^${ENV_NAME}-[0-9a-f]{7,40}$" | tail -n +6 \
     | sed "s/^/${img}:/" | xargs docker rmi >/dev/null 2>&1 || true
 done
 

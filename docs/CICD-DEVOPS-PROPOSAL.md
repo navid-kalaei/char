@@ -221,10 +221,16 @@ it changes**, and each tier has a different correct home:
 
 Three layers, all cheap:
 
-1. **Image = commit.** `deploy.sh` tags the built image
-   `char-app:<git-sha>` (plus `latest`), and tags the previously-running image
-   `char-app:previous` before building. Rollback = `compose up` pinned to
-   `previous` (or any earlier SHA still present).
+1. **Image = commit + environment.** `deploy.sh` tags the built image
+   `char-app:<env>-<git-sha>`, and tags the previously-running image
+   `char-app:<env>-previous` before building. Rollback = `compose up` pinned to
+   `previous` (or any earlier SHA still present). The `<env>` half is not
+   decoration: staging and prod share one docker daemon on the host, and
+   `NEXT_PUBLIC_*` is baked into the client bundle at build time, so a bare
+   `:<sha>` tag lets whichever environment built last overwrite the other's
+   image — and a `--no-build` rollback then serves the wrong environment's
+   Turnstile site key and Sentry DSN. Tag pruning is env-scoped for the same
+   reason (an unscoped "keep newest 5" let staging evict prod's rollback history).
 2. **The app knows its version.** The git SHA is passed as a build arg and
    exposed by `/api/health` (alongside the existing health signal). "What is
    staging running?" is one `curl`.
