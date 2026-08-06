@@ -220,6 +220,41 @@ GitHub secrets, never in the repo.
 
 ### One-time host setup (staging + runner)
 
+> **Settled decisions** (2026-08-06, owner): staging is **`staging.char.chat`**
+> on the **same host as prod** (5.78.204.241), closed with **Cloudflare Access**
+> rather than nginx basic auth, and built at **full service parity with prod** —
+> its own R2 bucket, its own Resend sender, Stripe **test-mode** keys, its own
+> Discord OAuth app. Parity is the whole point: staging exists so a prod deploy
+> is boring, and a staging that stubs out half the integrations can't tell you
+> that. Everything below assumes those four choices.
+>
+> **Three ways this bites you silently:**
+>
+> 1. **Cloudflare Access blocks machine callers, not just people.** Access
+>    intercepts *every* request to the hostname and 302s it to a login page —
+>    including Stripe's webhook POST to `/api/billing/webhook/stripe`, which
+>    Stripe records as a delivery failure with no hint why. Add an Access
+>    **bypass policy** for that path before registering the test-mode webhook,
+>    and a **service token** for anything else scripted (`npm run verify:edge`
+>    goes through the edge; `deploy.sh`'s health gate does not — it polls the
+>    container healthcheck on the origin, so it is unaffected). Browser flows
+>    (Discord OAuth callback, Resend verification links) are fine: the browser
+>    already carries the Access cookie.
+> 2. **`CHAR_TRUST_PROXY_HOPS` must be re-derived for staging, independently.**
+>    An orange-clouded `staging.char.chat` needs **2**; grey-clouded needs 1. The
+>    failure is silent in both directions — too low and `clientIp()` returns
+>    Cloudflare's edge IP, so per-IP rate limits bucket every visitor together;
+>    too high and it trusts a client-supplied header. Run cloudflare.md task 0
+>    against staging on its own; do not copy prod's number on faith.
+> 3. **WAF custom rules are ZONE-wide.** A geo-block written for `char.chat`
+>    covers `staging.char.chat` too (usually what you want) — but a rule scoped
+>    to the prod hostname with `http.host` leaves staging completely ungated.
+>    Decide which, explicitly.
+>
+> Staging must also be **un-indexable** (it serves the same adult content) and
+> must never share an R2 bucket, a Stripe key, or a database with prod — that is
+> what turns a staging mistake into a prod incident.
+
 1. **Age key onto the host**: append the project's `AGE-SECRET-KEY-…` line (from
    the password manager) to `~/.config/sops/age/keys.txt` (`chmod 600`) for the
    user that runs deploys. Install `sops` (and `age`) on the host.
