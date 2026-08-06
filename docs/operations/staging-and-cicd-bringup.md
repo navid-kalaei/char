@@ -69,6 +69,72 @@ because both stacks share one docker daemon — see [§14](#14-the-trap-index).
 
 ---
 
+## 0.1 Progress log — where to pick up
+
+Updated as steps complete and verified. **If you are resuming cold, start at the
+first ⬜ row.**
+
+| # | Step | Status | Verified how |
+|---|------|--------|--------------|
+| 1 | DNS `staging` → `5.78.204.241`, proxied | ✅ **done** 2026-08-06 | `dig` on 3 public resolvers returns Cloudflare edge IPs (`104.21.88.219`, `172.67.153.193`) — proxied, same edge as prod |
+| 2 | Cloudflare Access application | ✅ **done** | `curl` → 302 to `charchat.cloudflareaccess.com`, JWT claim `auth_status: NONE` |
+| 3 | Stripe webhook Bypass (separate app) | ✅ **done** | 8 paths protected, only `/api/billing/webhook/stripe` open; near-miss + `..` traversal paths all still protected; `POST` reaches origin → 400 (unsigned payload rejected by the app) |
+| 4 | Origin CA certificate + SSL mode | ⬜ **NEXT** | — |
+| 5 | Turnstile widget | ⬜ | — |
+| 6 | R2 bucket (staging, private) | ⬜ | — |
+| 7 | Cache purge token | ⬜ | — |
+| 8 | Geo-block + CSAM + categorization | ⬜ | prod-gating, can trail staging |
+| 9 | GitHub environments / secrets / runner | ⬜ | — |
+| 10 | Server: packages, age key, clone, ops dirs | ⬜ | — |
+| 11 | nginx staging block | ⬜ | ⚠ see the note below — this one is more urgent than its position suggests |
+| 12 | Env file | ⬜ | — |
+| 13 | First deploy | ⬜ | — |
+
+**Settled during bring-up:**
+
+- Zero Trust team domain: **`charchat.cloudflareaccess.com`** (account-level —
+  covers every future Access app, prod included)
+- Identity provider: **One-time PIN** (email code). Google was deliberately
+  deferred — it needs a Google Cloud OAuth client and is addable later without
+  touching the application.
+- "Apply instant authentication" left **off** (one extra click at login; nothing
+  structural).
+
+### ⚠ Live right now: `staging.char.chat` is serving PRODUCTION
+
+Creating the DNS record in step 1 was sufficient to do this, and it surprised
+both of us. nginx on the host has no server block for `staging.char.chat`, so the
+request falls through to the **default server** — which is prod:
+
+```
+staging.char.chat/api/health → {"status":"ok","db":true}     ← prod's app
+staging.char.chat/           → <title>Char — Character Chat</title>
+```
+
+Exposure is limited (prod is public anyway, so this is duplicate-content rather
+than a data leak) and Access now blocks everything except the one bypassed path.
+**Step 11's nginx block is the fix.**
+
+Two consequences until then:
+
+- **Do NOT register the Stripe test-mode webhook yet.** It would point test
+  events at the *production* app. Register it after the nginx block exists.
+- Anything you `curl` against `staging.char.chat` is answering from prod. Read
+  results accordingly.
+
+### Open code items (not manual — these are mine, tracked separately)
+
+- The three CI blockers in [§1](#1-clear-the-blockers-first) — **still open**.
+  §13 (first deploy) cannot complete until the sitemap one is fixed.
+- ⚠ **`check:env` misses restricted Stripe keys.** `check-env.mjs:50` tests
+  `/^sk_live_/` only, so a **`rk_live_…`** restricted key passes the staging
+  guard silently — and Stripe's own current best practice recommends `rk_` over
+  `sk_`, so following it defeats the guard. Line 168's prod-side `sk_test_`
+  warning has the mirror-image hole. Fix before any Stripe key goes in the
+  staging env file.
+
+---
+
 ## 1. Clear the blockers first
 
 **Do not start Phase 1 until this section is green.** CI on `main` is currently
@@ -203,28 +269,121 @@ Do this before the env file: several steps hand you values the env file needs.
 
 ### 3.1 DNS
 
+`char.chat` is already a Cloudflare zone — do **not** use "Add a site" /
+"Connect your domain". A subdomain needs no onboarding; it is just a record
+inside the existing zone. (Cloudflare's subdomain-setup / partial-zone feature is
+Enterprise and irrelevant here.)
+
+Websites → **char.chat** → DNS → Records → Add record.
+
 - [ ] `A` record: `staging` → `5.78.204.241`, **orange-clouded** (proxied).
+
+The orange cloud decides three later things: whether Access can protect the host
+at all (it cannot, grey-clouded), whether `CHAR_TRUST_PROXY_HOPS` is 2 or 1, and
+whether the Origin CA cert works. Verify with `dig +short staging.char.chat A` —
+**Cloudflare IPs = proxied**; the raw `5.78.204.241` = grey-clouded, fix it.
+
+> ⚠ **Creating this record immediately exposes the hostname**, because nginx has
+> no server block for it yet and falls through to the default server (prod). See
+> [§0.1](#01-progress-log--where-to-pick-up). Get Access ([§3.2](#32-cloudflare-access--this-is-what-closes-staging))
+> on within the same sitting, and treat the nginx block ([§6](#6-phase-5--nginx--tls))
+> as due earlier than its number implies.
 
 ### 3.2 Cloudflare Access — this is what closes staging
 
-Zero Trust → Access → Applications → **Add an application** → Self-hosted.
+Zero Trust → Access → Applications → **Add an application** → **Self-hosted**.
 
-- [ ] Application domain: `staging.char.chat`
+On the destination-type tabs, choose **Public DNS** — the hostname is publicly
+resolvable and proxied. (*Private destinations* needs WARP or a tunnel;
+*Workers* is for a Worker; *Service auth* is machine-to-machine only, and is
+**not** how the webhook bypass is built.)
+
+- [ ] Destination: `staging.char.chat`, **no path**
 - [ ] Policy: **Allow** → Include → **Emails** → your address
 - [ ] Session duration: whatever you like (24h is comfortable)
+- [ ] Authentication → leave **Accept all available identity providers** ON
 
-### 3.3 Access bypass for the Stripe webhook ⚠
+A fresh Zero Trust team has exactly one identity provider: **One-time PIN**
+(email code), which needs no setup and delivers to the same address the policy
+allows. Google requires a Google Cloud OAuth client whose redirect URI is
+`https://<team>.cloudflareaccess.com/cdn-cgi/access/callback`, added at
+**Settings → Authentication → Login methods**; it is addable later without
+touching this application, so it is not worth blocking on.
+
+**Verify before adding any bypass:** `curl -sI https://staging.char.chat` must
+302 to `<team>.cloudflareaccess.com`. Establish this baseline first — a bypass
+added before it hides whether the Allow policy works at all.
+
+### 3.3 Access bypass for the Stripe webhook ⚠ needs a SECOND application
 
 **Access intercepts every request to the hostname, including machine callers.**
 Stripe's webhook POST would be 302'd to a login page, and Stripe records only a
 delivery failure with no hint why.
 
-- [ ] Add a second Access policy on path `/api/billing/webhook/stripe`, action
-      **Bypass**, source **Everyone**. Do this **before** registering the webhook
-      in Stripe.
+> ### ⚠ A policy CANNOT be scoped to one destination
+> Policies bind to the **application**, not to individual destinations — an app's
+> path is part of the *application's* definition. And **Bypass policies are
+> evaluated first**, ahead of Allow/Block. So adding a Bypass policy plus a
+> path-destination to the main app **opens every destination on it**, including
+> the bare hostname. This was measured, not theorised: `/`, `/login`,
+> `/api/health` all went from 302-to-Access to 200-open the moment the bypass
+> was attached.
+>
+> Multi-destination exists to group destinations that share the *same* policy
+> set, not to vary policy between them. A second application is **compulsory**;
+> the more specific path wins, with no rule inherited in either direction.
+>
+> Related: **Bypass policies cannot use identity selectors at all** — "Everyone"
+> is the only option — which is a second reason it must be path-isolated.
 
-Browser-driven flows need nothing: the Discord OAuth callback and Resend
-verification links arrive in a browser that already carries the Access cookie.
+App 1 (from §3.2) keeps exactly one destination and one Allow policy. Then:
+
+- [ ] **Add an application** → Self-hosted → name `Char Staging — Stripe webhook`
+- [ ] Destination: subdomain `staging` · domain `char.chat` · **path**
+      `api/billing/webhook/stripe`
+- [ ] Policy: action **Bypass**, Include **Everyone**
+
+⚠ **Check the action.** The creation wizard defaults to **Allow**, and an Allow
+policy here looks correct in the list while still enforcing Access. The symptom
+is subtle: the path still 302s, but the redirect carries the *new* app's ID — so
+routing works and only the action is wrong.
+
+⚠ Never scope the path to `/api/*` or `/api/billing/*` — that exposes every API
+route on staging.
+
+**If a policy refuses to delete** with `policy is being used by at least one app`,
+it is a *reusable* policy object. Detach it from the application (Policies tab →
+Remove); the object survives and can be attached to the new app.
+
+**Verify both halves**, since one silently breaks the other:
+
+```bash
+curl -sI https://staging.char.chat/api/billing/webhook/stripe   # must NOT redirect to Access
+curl -sI https://staging.char.chat/                             # must STILL redirect to Access
+curl -sI https://staging.char.chat/api/billing/webhook          # must STILL redirect (no prefix leak)
+```
+
+A `POST` to the bypassed path should reach the origin and return **400** — Access
+let it through, the app rejected the unsigned payload. That two-layer result is
+the pass condition, not the 400 alone.
+
+#### Nothing else needs a bypass
+
+> **The rule: bypass only what an external machine calls directly. Browser-driven
+> flows never need one** — the browser already carries the Access cookie.
+
+| Flow | Bypass? |
+|---|---|
+| Stripe webhook | ✅ the only one |
+| Discord OAuth callback | ✗ browser redirect — Discord never contacts your server |
+| Resend verification / reset links | ✗ browser |
+| Discord guild-widget fetch, Cloudflare purge | ✗ outbound from your server |
+| `verify:edge` | ✗ use the service token below |
+| External uptime pinger | ✗ [§10.5](#105-external-uptime-monitoring--the-biggest-gap) points it at **prod** |
+
+Bypassing `/api/auth/*` for Discord would expose every Better Auth endpoint —
+signup, login, password reset — with no Access in front, destroying the reason
+Access was chosen. Don't.
 
 - [ ] Create an Access **service token** for `npm run verify:edge`, which probes
       through the edge. (`deploy.sh`'s health gate polls the container on the
@@ -322,7 +481,7 @@ and not (http.request.uri.path in {"/api/health" "/api/billing/webhook/stripe"})
 
 > **Same path, two independent mechanisms, both silent.**
 > `/api/billing/webhook/stripe` needs an exclusion **here** *and* a Cloudflare
-> Access **bypass** ([§3.3](#33-access-bypass-for-the-stripe-webhook-)). They are
+> Access **bypass** ([§3.3](#33-access-bypass-for-the-stripe-webhook--needs-a-second-application)). They are
 > different systems; satisfying one does nothing for the other, and each fails
 > the same invisible way.
 
@@ -679,7 +838,7 @@ NEXT_PUBLIC_SOCIAL_GITHUB_URL             NEXT_PUBLIC_FORCE_CAPTCHA
 | Var(s) | Notes |
 |---|---|
 | `CHAR_TRUST_PROXY_HOPS` | **`2`** for orange-clouded. Re-derive it — see [§9.4](#94-the-edge) |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | **test mode only**; `check:env` hard-refuses `sk_live_` under `CHAR_ENV=staging` |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | **test mode only** — see [§7.6](#76-stripe-on-staging--test-mode-and-the-cli) |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | set **both or neither**; site key is build-time, secret is runtime |
 | `CHAR_R2_*` (4 vars) | the staging bucket from [§3.6](#36-r2-bucket--separate-from-prod) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | see [§7.4](#74-email-resend--verification-on) — **required**, since verification is on |
@@ -843,7 +1002,48 @@ Different thing entirely — a channel webhook, not an OAuth app. Covered in
 [§10.1](#101-set-the-ops-webhook-first). It goes in **both** the env file (for
 cron jobs) and the GitHub repo secrets (for workflows).
 
-### 7.6 Validate
+### 7.6 Stripe on staging — test mode, and the CLI
+
+**Test mode only.** `check-env.mjs:50` hard-errors on a live key under
+`CHAR_ENV=staging`: *"a paste mistake here moves real money."* Keep it.
+
+The reasoning, since "but I want to test real payments" is a fair instinct:
+staging proves the **code path**, and test mode exercises byte-identical code. A
+real charge only proves the **Stripe account** configuration — a production
+concern, best tested on prod with a small real top-up you then refund. Running
+live keys against a database you will repeatedly wipe and restore from prod
+backups is how test events end up entangled with real ledger rows.
+
+⚠ **Known hole:** that guard matches `/^sk_live_/` only, so a **restricted** live
+key (`rk_live_…`) passes silently — and Stripe's current best practice recommends
+`rk_` over `sk_`. Line 168's prod-side `sk_test_` warning has the mirror-image
+hole. Fix both before putting any key here.
+
+#### The CLI works because of the §3.3 bypass
+
+```bash
+stripe listen --forward-to https://staging.char.chat/api/billing/webhook/stripe
+```
+
+Without the Bypass application, Access would 302 every forwarded event to a login
+page and the CLI would report delivery failures with no explanation. This is the
+main day-to-day payoff of §3.3 — the prod webhook is the other half.
+
+Alternative when you would rather not go through the edge: run the CLI **on the
+host** and forward to `localhost:3001`.
+
+- [ ] Use a Stripe **sandbox**, not the live account's test mode, so test data
+      stays isolated
+- [ ] Set `STRIPE_WEBHOOK_SECRET` from `stripe listen --print-secret` when using
+      the CLI (it differs from a Dashboard endpoint's secret)
+- [ ] ⚠ **Named `tok_`/`pm_card_` tokens only — never post a raw card number**,
+      even a test one: Stripe blocks it *and* emails the account owner an advisory
+- [ ] `radar.early_fraud_warning.created` cannot be `stripe trigger`ed — use
+      `stripe charges create -d source=tok_createIssuerFraudRecord`
+
+Full live-fire recipe: `docs/architecture/billing-reserve-and-reasoning.md` §7.
+
+### 7.7 Validate
 
 ```bash
 npm run config:diff                                       # names only, no values
@@ -1251,6 +1451,10 @@ Every one of these fails **silently** — no error, no alert, just wrong behavio
 | 22 | **Stale US state list in the geo rule** | legally exposed; the list goes stale in months | quarterly re-check §3.8 |
 | 23 | **Counting CSAM Scanning as coverage** | it only sees CACHED bytes — private `/img/[hash]` is never scanned | §3.9 |
 | 24 | **Zone left uncategorized** | DNS/parental filters and 1.1.1.1 for Families don't block an 18+ site they don't know is 18+ | §3.10 |
+| 25 | **Access Bypass on a multi-destination app** | opens EVERY destination, incl. the bare hostname — Bypass is evaluated before Allow. Measured, not theoretical | second app §3.3 |
+| 26 | **Bypass policy created as Allow** | wizard defaults to Allow; the path still 302s but the redirect carries the new app's ID, so routing looks right | check the action §3.3 |
+| 27 | **New subdomain inherits nginx's default server** | `staging.char.chat` served PRODUCTION from the moment the DNS record existed | nginx block §6 |
+| 28 | **`rk_live_` Stripe key on staging** | `check-env.mjs:50` matches `sk_live_` only, and Stripe now recommends `rk_` — best practice defeats the guard | open, §0.1 |
 | 6 | **Image tag not env-scoped** | rollback serves the *other* env's Turnstile key + Sentry DSN | fixed — `char-app:<env>-<sha>` |
 | 7 | **Catalog file missing on the runner** | every reasoning-reserve and margin check skips | fixed — `CATALOG_FILE` hard-fails |
 | 8 | **`CHAR_HTTP_PORT` left to default** | staging and prod both bind 3000; fails *after* backup + build | fixed — `check:env` requires it |
