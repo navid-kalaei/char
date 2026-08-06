@@ -235,7 +235,18 @@ services:
       CHAR_RECONCILE_LIMIT: ${CHAR_RECONCILE_LIMIT:-500}
       # Wallet ledger-integrity backstop. Blank = in-process DAILY scan ON (fleet
       # advisory-locked); =0 opts out (e.g. run `npm run billing:integrity` cron).
-      CHAR_INTEGRITY_INTERVAL_MS: ${CHAR_INTEGRITY_INTERVAL_MS:-}
+      # ⚠ The explicit default is LOAD-BEARING, not decoration: `${VAR:-}` passes an
+      # EMPTY STRING, and `numEnv("")` is 0 (Number("") === 0, which is finite — a
+      # deliberate, tested semantic, see env-flags.test.ts), so `intervalMs <= 0`
+      # would return early and the daily scan would be silently OFF — the exact
+      # opposite of what .env.production.example promises. Mirrors
+      # DEFAULT_INTEGRITY_INTERVAL_MS in instrumentation-node.ts.
+      CHAR_INTEGRITY_INTERVAL_MS: ${CHAR_INTEGRITY_INTERVAL_MS:-86400000}
+      # Catalog margin watch — daily sweep comparing sell price against declared
+      # and LIVE provider cost, raising `catalog-margin-risk`. Same empty-string
+      # trap as above, so same explicit default (DEFAULT_MARGIN_WATCH_INTERVAL_MS).
+      # =0 turns it off. Read-only; a pricing-fetch failure only skips the live half.
+      CHAR_MARGIN_WATCH_INTERVAL_MS: ${CHAR_MARGIN_WATCH_INTERVAL_MS:-86400000}
       # Per-user chat rate limit (turns per window; 0 disables a window). The
       # numeric vars below carry explicit defaults mirroring the code defaults:
       # an empty-but-set var parses as 0 (= "disabled"), not "use the default".
