@@ -269,15 +269,124 @@ Sharing a bucket with prod turns a staging mistake into a prod incident.
 Without it, a removed or moderated image stays served from the edge until the
 route's 24-hour TTL expires.
 
-### 3.8 WAF — decide explicitly
+### 3.8 The age-verification geo-block (WAF custom rule) ⚠ gates the first public prod deploy
 
-**Custom rules are ZONE-wide by default.** A geo-block written for `char.chat`
-also covers `staging.char.chat` — usually what you want. But a rule scoped with
+This is the "age" piece. It is **not** age *detection* — there is no
+age-estimation product involved. It is **jurisdiction blocking**: the UK plus the
+US states with age-verification laws, blocked at the edge so the site is never
+served there. `architecture.md` §11 decided this must be live **before the first
+public page is reachable**, and `/u/[handle]` is that page.
+
+Because prod deploys are manual, merging shipped nothing — so this is a gate on
+**the next production deploy** ([§11.3](#113-deploy-production)), not on a merge.
+
+**Where:** Security → WAF → **Custom rules** → Create rule, action **Block**.
+
+**Expression shape** — build it in the dashboard's Expression Editor, do not
+paste; the editor only offers fields your plan supports:
+
+```
+(ip.src.country eq "GB")
+or (ip.src.country eq "US" and ip.src.subdivision_1_iso_code in {"XX" "YY" ...})
+```
+
+- [ ] ⚠ Confirm `ip.src.subdivision_1_iso_code` **exists on your plan** first. If
+      it does not, the choice is whole-US or a plan upgrade — decide deliberately
+      rather than discovering it mid-rule.
+
+#### The state list must NOT come from this document
+
+`GB` is stable. **The US state list is not.** Adoption accelerated sharply after
+the Supreme Court upheld Texas's HB1181 in *Free Speech Coalition v. Paxton*
+(June 2025), and any list written down here goes stale within months — where
+stale means **legally exposed**.
+
+- [ ] Pull the current set from a maintained tracker (or counsel) **on the day you
+      write the rule**
+- [ ] Record the date + source in the rule's **description field**, so the next
+      review knows what it was based on
+
+#### Exclusions that must be in the rule ⚠
+
+Skip these paths or the block breaks things **silently**:
+
+| Path | Why |
+|---|---|
+| `/api/billing/webhook/stripe` | Stripe's egress is US-based. A state-scoped block drops top-up webhooks — **no credit applied, no error the user ever sees** |
+| `/api/health` | container / load-balancer healthcheck |
+| `/img/*` | must serve logged-out visitors **and** OG scrapers |
+
+```
+and not (http.request.uri.path in {"/api/health" "/api/billing/webhook/stripe"})
+```
+
+> **Same path, two independent mechanisms, both silent.**
+> `/api/billing/webhook/stripe` needs an exclusion **here** *and* a Cloudflare
+> Access **bypass** ([§3.3](#33-access-bypass-for-the-stripe-webhook-)). They are
+> different systems; satisfying one does nothing for the other, and each fails
+> the same invisible way.
+
+#### Don't serve a bare 403
+
+Cloudflare's default block response is an unbranded 403, which reads as "the site
+is broken" to a real person in a blocked state.
+
+- [ ] Set a **Custom Error Page**, or use a **Redirect Rule** (evaluated before
+      WAF) pointing at a short explainer page — excluded from the geo rule itself,
+      or hosted off-origin.
+
+#### Verify it fires — the only check that works
+
+`verify:edge` **cannot** prove the geo rule works: it runs from an allowed
+jurisdiction, so a passing run says nothing about what a UK visitor sees. This is
+the only method, which is why it is not automated away:
+
+1. Temporarily append `or ip.src eq <your.public.ip>` to the rule's expression
+2. Load the site — you should be blocked / redirected
+3. Confirm the page a blocked visitor sees is comprehensible, not a raw 403
+4. **Remove that clause**
+5. Re-run `npm run verify:edge -- --url https://char.chat` — it asserts the
+   exclusions are not returning 403, which is how over-blocking shows up
+
+- [ ] Verified, clause removed, date recorded in the rule description.
+- [ ] **Quarterly**: re-check the state list against a current tracker. Put it in
+      a calendar, not in a file.
+
+#### Zone scope vs staging
+
+**Custom rules are ZONE-wide by default**, so a rule written for `char.chat` also
+covers `staging.char.chat` — usually what you want. A rule scoped with
 `http.host` to the prod hostname leaves staging **completely ungated**.
 
-- [ ] Decided which, and the rule reflects it.
+- [ ] Decided which, and the rule reflects it. (Staging is closed by Access
+      anyway, so zone-wide is belt-and-braces rather than load-bearing there.)
 
-### 3.9 Origin lock-down
+### 3.9 Cloudflare CSAM Scanning Tool — the "content" piece
+
+Free, zone-level, and an **open ops task since slice 2**. It fuzzy-hashes content
+served through the Cloudflare cache against the NCMEC hash lists.
+
+**Where:** dashboard → account + zone → **Caching → Configuration** →
+*CSAM Scanning Tool* → **Configure**.
+
+- [ ] Enabled, with a **notification address** (matches are emailed once a day
+      with the file paths; Cloudflare also blocks matched content where it can)
+- [ ] Note for later: managing blocks needs the **Admin, Super Admin or Trust &
+      Safety** role → Security Center → *Blocked Content*
+
+> ### ⚠ It only sees what Cloudflare CACHES
+> The tool compares content *served through the Cloudflare cache*. `/img/[hash]`
+> responds `Cache-Control: private` for private images, which **never enter the
+> edge cache** — so the tool scans nothing for them. It covers real traffic only
+> where published images are served `public, max-age=86400`.
+>
+> Turn it on regardless — it is free and changes nothing else — but **do not
+> count it as coverage.** The fail-closed in-app `image_screen` gate at
+> generation time is the real control; this is a backstop on public bytes only.
+> It is a zone feature, so it has **no dev or local equivalent** and cannot be
+> tested on staging behind Access (nothing there is publicly cached).
+
+### 3.10 Origin lock-down
 
 A geo-block at the edge is bypassable by anyone who finds the origin IP.
 
@@ -1104,6 +1213,9 @@ Every one of these fails **silently** — no error, no alert, just wrong behavio
 | 3 | **certbot HTTP-01 behind Access** | cert renewal fails 90 days later | Origin CA §6.1 |
 | 4 | **`CHAR_TRUST_PROXY_HOPS` wrong** | too low: every visitor shares one rate-limit bucket. too high: trusts a client header | `verify:edge` §9.4 |
 | 5 | **WAF rule scoped to prod host** | staging completely ungated | §3.8 |
+| 21 | **Geo-block missing the Stripe webhook exclusion** | US-egress webhook dropped: no credit applied, no error the user sees — and it is a SECOND mechanism on the same path as the Access bypass | §3.8 |
+| 22 | **Stale US state list in the geo rule** | legally exposed; the list goes stale in months | quarterly re-check §3.8 |
+| 23 | **Counting CSAM Scanning as coverage** | it only sees CACHED bytes — private `/img/[hash]` is never scanned | §3.9 |
 | 6 | **Image tag not env-scoped** | rollback serves the *other* env's Turnstile key + Sentry DSN | fixed — `char-app:<env>-<sha>` |
 | 7 | **Catalog file missing on the runner** | every reasoning-reserve and margin check skips | fixed — `CATALOG_FILE` hard-fails |
 | 8 | **`CHAR_HTTP_PORT` left to default** | staging and prod both bind 3000; fails *after* backup + build | fixed — `check:env` requires it |
@@ -1212,7 +1324,12 @@ CLOUDFLARE
 [ ] Turnstile widget covers staging.char.chat
 [ ] R2 bucket char-images-staging (private) + scoped token
 [ ] Cache purge token + zone id
-[ ] WAF geo-rule scope decided
+[ ] WAF geo-block: GB + current US state list (dated + sourced in the rule)
+[ ] geo-block exclusions: /api/health, /api/billing/webhook/stripe, /img/*
+[ ] geo-block verified via the temporary own-IP clause, then clause REMOVED
+[ ] custom error page or redirect (not a bare 403)
+[ ] WAF zone-vs-host scope decided
+[ ] CSAM Scanning Tool enabled + notification address
 [ ] origin firewalled to Cloudflare IPs
 
 GITHUB
