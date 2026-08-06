@@ -74,21 +74,43 @@ because both stacks share one docker daemon — see [§14](#14-the-trap-index).
 Updated as steps complete and verified. **If you are resuming cold, start at the
 first ⬜ row.**
 
+> ### 🔄 Cold resume, 2026-08-06 — read this first
+>
+> **Steps 1–7, 10 and 11 are DONE and verified. You are at step 9 (GitHub), then
+> 12 (env file).** The two things a cold reader would otherwise get wrong:
+>
+> 1. **`staging.char.chat` no longer serves production.** The scary warning below
+>    is now historical. Staging returns **502** until step 13 — that is correct.
+> 2. **The §1 blockers are fixed but UNCOMMITTED**, so CI on `main` is still red.
+>    Nothing deploys until they land.
+>
+> **The one thing blocking step 12** is not Cloudflare — it is the §7.3 parity
+> services the owner chose to set up in full: **Resend** (start first, it has a DNS
+> verification wait), **Discord**, **GlitchTip**, **Stripe test keys**, **B2**.
+>
+> Trust the machine over this table — it can go stale:
+> ```bash
+> git status --short && gh run list -R demsters/loob --limit 3   # code state
+> ssh root@5.78.204.241 'node --version; sops --version | head -1; ls /etc/ssl/char.chat/'
+> curl -s -o /dev/null -w "staging origin: %{http_code}\n" \
+>   --resolve staging.char.chat:443:5.78.204.241 -k https://staging.char.chat/api/health
+> ```
+
 | # | Step | Status | Verified how |
 |---|------|--------|--------------|
 | 1 | DNS `staging` → `5.78.204.241`, proxied | ✅ **done** 2026-08-06 | `dig` on 3 public resolvers returns Cloudflare edge IPs (`104.21.88.219`, `172.67.153.193`) — proxied, same edge as prod |
 | 2 | Cloudflare Access application | ✅ **done** | `curl` → 302 to `charchat.cloudflareaccess.com`, JWT claim `auth_status: NONE` |
 | 3 | Stripe webhook Bypass (separate app) | ✅ **done** | 8 paths protected, only `/api/billing/webhook/stripe` open; near-miss + `..` traversal paths all still protected; `POST` reaches origin → 400 (unsigned payload rejected by the app) |
-| 4 | Origin CA certificate + SSL mode | ⬜ **NEXT** | — |
-| 5 | Turnstile widget | ⬜ | — |
-| 6 | R2 bucket (staging, private) | ⬜ | — |
-| 7 | Cache purge token | ⬜ | — |
+| 4 | Origin CA certificate + SSL mode | ✅ **done** 2026-08-06 | cert at `/etc/ssl/char.chat/origin.{pem,key}` (key `600`), SAN `*.char.chat, char.chat`, valid to **2041**; cert↔key moduli match (`openssl rsa -modulus`) and a throwaway `nginx -t` loaded the pair. Zone set to **Full (strict)** AFTER the block existed — `char.chat` 200, `www` 200, staging 302→Access, webhook path reaches origin (no 526) |
+| 5 | Turnstile widget | ✅ **done** | hostnames verified manually by the owner. ⚠ site-key↔hostname binding is **only** provable in a browser — deferred to the [§9.6](#96-functional-parity-pass) pass (console error `110200` = domain not allowed) |
+| 6 | R2 bucket (staging, private) | ✅ **done** | `char-images-staging`, private, Account-scoped token (Object Read & Write, that bucket only). **Round-trip verified** with `/root/char-ops/r2check.mjs` (mirrors `images/blobs.ts` client): HeadBucket → Put → Get byte-compare → Delete, all ✅ |
+| 7 | Cache purge token | ✅ **done** | `/user/tokens/verify` → `success: true, status: active`; a scoped `purge_cache` POST on the real zone id → `success: true` (proves the token can purge **this** zone, not merely that it exists) |
 | 8 | Geo-block + CSAM + categorization | ⬜ | prod-gating, can trail staging |
-| 9 | GitHub environments / secrets / runner | ⬜ | — |
-| 10 | Server: packages, age key, clone, ops dirs | ⬜ | — |
-| 11 | nginx staging block | ⬜ | ⚠ see the note below — this one is more urgent than its position suggests |
-| 12 | Env file | ⬜ | — |
-| 13 | First deploy | ⬜ | — |
+| 9 | GitHub environments / secrets / runner | ⬜ **NEXT** | — |
+| 10 | Server: packages, age key, clone, ops dirs | ✅ **done** 2026-08-06 | node/npm symlinked from nvm → resolve in non-interactive **and** `env -i` cron-like shells; `sops 3.13.3` (upstream .deb — **not in Ubuntu 26.04 repos**), `age 1.2.1`, `restic 0.18.1`; `/opt/char` cloned + `npm ci`; `~/char-ops/{staging,production}/backups`. Age key at `~/.config/sops/age/keys.txt` (`600`, pubkey `age173j0wm…`) **decrypts both env files**, and a simulated `deploy.sh` 1/6→2/6 on the host printed the same `14 ok · 10 warnings · 2 errors` as the laptop |
+| 11 | nginx staging block | ✅ **done** 2026-08-06 | `/etc/nginx/conf.d/staging.char.chat.conf` → `127.0.0.1:3001`; `nginx -t` passed before reload; backup at `/root/char-ops/nginx-conf.d.bak-20260806-202931`. **staging now 502s** (nothing on 3001 yet) instead of serving prod, and each hostname selects its own cert by SNI |
+| 12 | Env file | ⬜ | blocked on the §7.3 parity services (Resend / Discord / GlitchTip / Stripe test / B2) — owner chose **full parity** |
+| 13 | First deploy | ⬜ | needs 9 + 12, and the §1 blockers merged (fixed locally, **not yet on `main`**) |
 
 **Settled during bring-up:**
 
@@ -100,32 +122,68 @@ first ⬜ row.**
 - "Apply instant authentication" left **off** (one extra click at login; nothing
   structural).
 
-### ⚠ Live right now: `staging.char.chat` is serving PRODUCTION
+### ✅ RESOLVED — `staging.char.chat` no longer serves production
 
-Creating the DNS record in step 1 was sufficient to do this, and it surprised
-both of us. nginx on the host has no server block for `staging.char.chat`, so the
-request falls through to the **default server** — which is prod:
+*Historical, kept because it is the most surprising failure in this document and
+[trap #27](#14-the-trap-index) exists because of it.* Creating the DNS record in
+step 1 was enough to expose the hostname: nginx had no server block for it, so
+requests fell through to the **default server**, which is prod. For a while
+`staging.char.chat/api/health` answered `{"status":"ok","db":true}` — from
+**prod's app**.
 
+Step 11's server block (2026-08-06) fixed it. The hostname now resolves to
+`127.0.0.1:3001` and returns **502** until the staging stack is deployed. A 502
+here is the CORRECT answer; if you ever see a real Char page on
+`staging.char.chat` before step 13, the block is gone and you are looking at prod
+again.
+
+**Now unblocked:** registering the Stripe **test-mode** webhook is safe — events
+land on the staging app, not prod.
+
+Verify at any time:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" --resolve staging.char.chat:443:5.78.204.241 \
+  -k https://staging.char.chat/api/health          # 502 before deploy, 200 after
 ```
-staging.char.chat/api/health → {"status":"ok","db":true}     ← prod's app
-staging.char.chat/           → <title>Char — Character Chat</title>
-```
 
-Exposure is limited (prod is public anyway, so this is duplicate-content rather
-than a data leak) and Access now blocks everything except the one bypassed path.
-**Step 11's nginx block is the fix.**
+### ⚠ Server audit 2026-08-06 — read this before Phase 4
 
-Two consequences until then:
+[`prod-server-audit-2026-08-06.md`](prod-server-audit-2026-08-06.md) is the first
+direct inspection of the host. Three things it changes:
 
-- **Do NOT register the Stripe test-mode webhook yet.** It would point test
-  events at the *production* app. Register it after the nginx block exists.
-- Anything you `curl` against `staging.char.chat` is answering from prod. Read
-  results accordingly.
+- **The plan is now swap, not upgrade.** Prod keeps running untouched; the new
+  instance is built via staging and swapped in when ready. GlitchTip, SillyTavern
+  and `loob-st` need no backup or migration. This **replaces [§11](#11-phase-10--catching-production-up)** —
+  there is no 871-commit in-place catch-up to rehearse.
+- **[§5](#5-phase-4--the-server) understated the work** (now **done** — kept for
+  the reasoning). The host had docker + git, a node that **no shell could see**
+  (nvm installed, sourced by nothing — so `deploy.sh` could not run at all), no
+  sops/age/restic, no age key, no `/opt/char`, no `~/char-ops`, no runner, an
+  empty crontab, and no backups.
+- **A verified backup now exists**, off-host in `~/char-prod-recovery/`, along
+  with the live env file. ⚠ `CHAR_SECRETS_KEY` is unset in prod, so
+  `BETTER_AUTH_SECRET` alone decrypts both 2FA enrolments and both BYOK keys —
+  **it must be carried verbatim into the new instance** or the restore is
+  worthless. See the audit's §3.
 
 ### Open code items (not manual — these are mine, tracked separately)
 
-- The three CI blockers in [§1](#1-clear-the-blockers-first) — **still open**.
-  §13 (first deploy) cannot complete until the sitemap one is fixed.
+- The [§1](#1-clear-the-blockers-first) blockers — **fixed in the working tree,
+  NOT yet committed or pushed, so CI on `main` is still red.** There turned out to
+  be **four**, not three. `ci:local` is green. Detail + what is proven vs not is
+  in §1; the short version:
+  - 1.1 sitemap prerender, 1.2 `CHAR_MARGIN_WATCH_INTERVAL_MS`, 1.3 the two
+    `clone-to-edit` cases — **all proven**.
+  - 1.4 `generate-wand.test.tsx` (a race, not in the original list) — fix applied
+    but **unproven**: it has never failed on this machine, and the attempt to
+    reproduce it under `act` died on an unrelated emulated-worker crash. **Real CI
+    is the only adjudicator.**
+  - Bonus, found en route: the daily wallet **ledger-integrity scan was silently
+    OFF in production** (compose passed an empty string; `numEnv("")` is `0`).
+    Fixed in the same change.
+- **Next action on this front:** push the branch and let CI settle 1.4 — it also
+  runs `docker-build`, which neither `ci:local` nor `act` covered locally.
 - ⚠ **`check:env` misses restricted Stripe keys.** `check-env.mjs:50` tests
   `/^sk_live_/` only, so a **`rk_live_…`** restricted key passes the staging
   guard silently — and Stripe's own current best practice recommends `rk_` over
@@ -137,8 +195,21 @@ Two consequences until then:
 
 ## 1. Clear the blockers first
 
-**Do not start Phase 1 until this section is green.** CI on `main` is currently
-red for three reasons, and one of them will stop the staging deploy dead.
+> ### Status 2026-08-06: all FOUR fixed locally, none pushed
+> There were **four** failures, not three (§1.4 was never in the original list).
+> Every fix is in the working tree and `ci:local` is green, but **nothing is
+> committed**, so CI on `main` is still red. The per-blocker "what proves it"
+> notes below are the point — one of the four is not actually proven yet.
+>
+> Cold-resuming? Check reality first, don't trust this box:
+> ```bash
+> git status --short                      # are the fixes still uncommitted?
+> gh run list -R demsters/loob --limit 3  # is main still red?
+> ```
+
+**Do not start Phase 1 until this section is green.** CI on `main` was red for
+three reasons (a fourth surfaced during the fix), and one of them stops the
+staging deploy dead.
 
 Check the current state:
 
@@ -164,7 +235,13 @@ So the staging deploy fails at step 5/6 before the app ever boots.
 Production built fine historically because prod predates this route. This is a
 new blocker that appears the first time you deploy current `main` anywhere.
 
-- [ ] Fix it, then confirm `docker build --build-arg GIT_SHA=test .` succeeds locally.
+- [x] **FIXED (uncommitted).** `revalidate = 3600` replaced with
+      `export const dynamic = "force-dynamic"`, and the hourly cache moved to the
+      EDGE (`Cache-Control: s-maxage=3600` for `/sitemap.xml` in `next.config.mjs`)
+      so the "four table scans, no crawler needs fresher" intent survives.
+      **Proven:** `NEXT_DIST_DIR=.next-buildtest DATABASE_URL=<unreachable> npx next build`
+      now succeeds and reports `/sitemap.xml` as `ƒ (Dynamic)`; the identical build
+      previously died at `Export encountered an error on /sitemap.xml/route`.
 
 ### 1.2 `unit-tests` — an env var documented but never forwarded
 
@@ -177,7 +254,16 @@ never forwards: CHAR_MARGIN_WATCH_INTERVAL_MS
 passed to the char service. Fix by adding it to the `environment:` block in
 `docker-compose.prod.yml`, or to that test's `NOT_FORWARDED` list with a reason.
 
-- [ ] Fixed; `npx vitest run src/lib/env-contract.test.ts` passes.
+- [x] **FIXED (uncommitted).** Forwarded in `docker-compose.prod.yml` — with an
+      EXPLICIT default (`${CHAR_MARGIN_WATCH_INTERVAL_MS:-86400000}`), not `:-}`.
+      **Proven:** test 4/4, and `docker compose --env-file <staging> config` on the
+      host renders `"86400000"`.
+      ⚠ **Same edit fixed a live production bug:** `CHAR_INTEGRITY_INTERVAL_MS` was
+      `${…:-}`, which passes an EMPTY STRING, and `numEnv("")` is `0` (deliberate +
+      tested — `env-flags.test.ts:112`), so `intervalMs <= 0` returned early and the
+      daily **wallet ledger-integrity scan never ran in prod**, contradicting both
+      its code comment and `.env.production.example`. See
+      [`verification-pitfalls.md`](verification-pitfalls.md) §4.
 
 ### 1.3 `database` — two `clone-to-edit` cases
 
@@ -185,15 +271,60 @@ passed to the char service. Fix by adding it to the `environment:` block in
 id` and `clone-to-edit: a new lineage owned by the user`, both with
 `Error: Character not found`.
 
-- [ ] Fixed; `npm run test:character-edit` passes.
+- [x] **FIXED (uncommitted).** Not a code bug — **database state**. Slice 5a routes
+      publishing through the §10.1 screen, whose first act is
+      `getActivePrompt("publish_screen")`, which fails closed with no active row.
+      Prompts are seeded at **boot** (`instrumentation.ts` → `seedPromptsIfAbsent`),
+      and a test script never boots the app: a dev DB that has run `next dev` already
+      has the row, CI's fresh DB does not. Publish returned 503 and the next line
+      threw the misleading `Error: Character not found`. Added
+      `seedPromptsIfAbsent()` to the suite's setup, as `task-exec` / `task-outcome` /
+      `prompt-admin` already do.
+      **Proven:** reproduced the exact CI failure on a freshly `db:setup` database,
+      then 36/36 after the fix.
 
-### 1.4 Gate
+### 1.4 `unit-tests` — a fourth failure, never in the original list
+
+`src/components/generate-wand.test.tsx > stays generating straight through probe →
+derive` fails in CI with `expected last "vi.fn()" call to have been called with
+[ true ]`. A race: reporting `generating` is a **separate effect keyed on `phase`**,
+so `apiSend` having been called does NOT mean the re-render that flips
+phase→`"loading"` (and emits `true`) has flushed. In between, one transient `false`
+can be the last recorded call — React re-renders past it before paint, so users
+never see it, but a synchronous assertion does.
+
+- [x] Fix applied: the assertion is wrapped in `waitFor`.
+- [ ] ⚠ **NOT PROVEN.** It has never failed on this machine (6/6 runs green), and
+      the attempt to reproduce it under `act` failed for an unrelated reason — an
+      emulated-Linux vitest `Worker exited unexpectedly` crash that was briefly
+      mistaken for a reproduction. **Only real CI can settle this one**; if it still
+      fails there, the log names the assertion and it gets fixed properly rather
+      than by inference.
+
+### 1.5 Gate
 
 ```bash
 npm run ci:local          # predicts CI locally; --no-db to skip the database phase
 ```
 
 - [ ] `ci:local` green, and `gh run list` shows a green run on `main`.
+
+> ⚠ **`ci:local` is a predictor, not CI.** It re-implements the steps in
+> `scripts/ci-local.mjs`, runs on your macOS, and **skips `docker-build`
+> entirely** — the job that the sitemap blocker above actually broke. For a
+> workflow change, or a test that passes locally and fails in CI, run the real
+> YAML on Linux:
+>
+> ```bash
+> export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+> act -j unit-tests -W .github/workflows/ci.yml --container-daemon-socket -
+> ```
+>
+> Both flags are mandatory on this machine (Colima isn't at the default socket
+> path, and act tries to *mount* the socket, which its VM rejects). Full list of
+> the traps that have produced confident wrong answers here — including why
+> `| tail` makes a failed build report success —
+> **[`verification-pitfalls.md`](verification-pitfalls.md)**.
 
 > **Why this matters more than it looks:** staging is where you rehearse the prod
 > migration backlog. If staging cannot build, you have no rehearsal, and the prod
@@ -399,7 +530,7 @@ SSL/TLS → Origin Server → **Create Certificate**.
       (`chmod 600` the key)
 - [ ] Zone SSL/TLS mode → **Full (strict)**
 
-Why not certbot: see [§6.1](#61-why-not-certbot).
+Why not certbot: see [§6.1](#61-why-not-certbot-for-staging).
 
 ### 3.5 Turnstile widget
 
@@ -655,9 +786,24 @@ SSH to `5.78.204.241`.
 
 ### 5.1 Packages
 
+⚠ **Audited 2026-08-06: the box has docker + git, and a node that no shell can
+see** (see below). No sops/age/restic. Treat this as an install list, not a
+verification list.
+
 ```bash
 sudo apt update
-sudo apt install -y sops age restic git curl
+sudo apt install -y age restic git curl
+```
+
+⚠ **`sops` is NOT in the Ubuntu repos** (checked on 26.04 — `apt-cache policy sops`
+returns no candidate). Install the upstream `.deb`:
+
+```bash
+VER=$(curl -fsSL https://api.github.com/repos/getsops/sops/releases/latest \
+        | grep -m1 '"tag_name"' | cut -d'"' -f4)
+curl -fsSL -o /tmp/sops.deb \
+  "https://github.com/getsops/sops/releases/download/${VER}/sops_${VER#v}_amd64.deb"
+sudo dpkg -i /tmp/sops.deb && rm -f /tmp/sops.deb
 ```
 
 Docker is already present (prod runs on it). Verify:
@@ -667,6 +813,42 @@ docker --version && docker compose version
 ```
 
 - [ ] All present.
+
+#### Node — installed, but INVISIBLE to scripts ⚠
+
+`deploy.sh` shells out to `node scripts/check-env.mjs` (step 2/6) and
+`node scripts/check-catalog.mjs` (step 3/6), and **both `import yaml from
+"js-yaml"`** — so the host needs node on `PATH` *and* an installed
+`node_modules`. Without them the very first deploy in
+[§8.1](#81-by-hand-first--this-proves-the-box-not-the-runner) dies before it does
+anything.
+
+> **Do not install a second node.** Audited 2026-08-06: node 24 is *already*
+> present via nvm — `~/.nvm/versions/node/v24.16.0` and `v24.19.0`, both run
+> fine by absolute path. What is missing is the **wiring**: nvm is sourced by
+> nothing (no init lines in `~/.bashrc`, `/etc/profile`, `/etc/profile.d/*`,
+> `/etc/bash.bashrc`), so `node` is on `PATH` in **no** shell — not
+> non-interactive, not login, not even with a TTY. `npm` fails by absolute path
+> too, because its shebang is `#!/usr/bin/env node`.
+
+Symlink the existing binaries instead. This is the version-stable fix that also
+works where a shell profile never runs — **cron and systemd**, which is what
+[§10.6](#106-model--catalog-health)'s `npm run health:char` needs:
+
+```bash
+NV=$HOME/.nvm/versions/node/v24.19.0/bin      # matches .nvmrc (24) and the Dockerfile
+sudo ln -sf $NV/node $NV/npm $NV/npx /usr/local/bin/
+node --version && npm --version               # must print v24.x from a plain shell
+```
+
+Sourcing nvm from `~/.bashrc` instead is NOT equivalent: it fixes interactive
+shells only, so the deploy works by hand and the cron jobs stay silently broken.
+
+The workflow path is unaffected either way (`actions/setup-node` + `npm ci` run
+on the runner, see [§4.3](#43-self-hosted-runner)).
+
+- [ ] `node --version` prints v24.x from a **non-interactive** shell:
+      `ssh <host> 'node --version'`
 
 ### 5.2 Age key on the host
 
@@ -683,11 +865,27 @@ docker --version && docker compose version
 
 ```bash
 sudo mkdir -p /opt/char && sudo chown $USER /opt/char
-git clone git@github.com:demsters/loob.git /opt/char
+# HTTPS, not SSH: the host has no GitHub deploy key, but it DOES have an
+# authenticated `gh` whose credential helper is wired into ~/.gitconfig
+# (credential.https://github.com.helper=!/usr/bin/gh auth git-credential),
+# so HTTPS clones of the private repo just work.
+git clone https://github.com/demsters/loob.git /opt/char
+cd /opt/char && npm ci        # ⚠ the pre-flight checks need js-yaml — see §5.1
 ```
 
-- [ ] Cloned. (The runner uses its own `_work` checkout; `/opt/char` is for
-      by-hand deploys and the cron jobs.)
+npm 11 prints `allow-scripts` warnings and skips postinstall for `sharp`,
+`onnxruntime-node` and friends. **Harmless here** — this checkout only runs the
+pre-flight checks and cron scripts; the app itself builds its own `node_modules`
+inside Docker. Confirm what actually matters instead:
+
+```bash
+node scripts/check-env.mjs .env.production.example    # must RUN (errors about blanks are fine)
+node scripts/check-catalog.mjs data/char-models.example.yaml
+```
+
+- [ ] Cloned **and `npm ci` run**. (The runner uses its own `_work` checkout and
+      its own `npm ci`; `/opt/char` is for by-hand deploys and the cron jobs, and
+      needs its own `node_modules`.)
 
 ### 5.4 The ops directory — outside the runner workdir ⚠
 
@@ -715,7 +913,36 @@ when the file is missing and `OPENROUTER_MANAGED_KEY` is set.
 
 ## 6. Phase 5 — nginx + TLS
 
-### 6.1 Why not certbot
+### 6.0 There are TWO TLS legs — know which one you're solving
+
+Almost every confusion here comes from treating "SSL" as one thing. Proxied
+through Cloudflare, it is two independent hops:
+
+```
+Browser  ──TLS #1──>  Cloudflare edge  ──TLS #2──>  your nginx (5.78.204.241)
+```
+
+Measured on the box, 2026-08-06:
+
+| Leg | Certificate | Who issues it | Status |
+|---|---|---|---|
+| **#1** browser → edge | `CN=char.chat`, issuer **Google Trust Services** | Cloudflare **Universal SSL** — automatic + free | ✅ already working, and already covers `staging.char.chat` |
+| **#2** edge → origin | `CN=char.chat`, issuer **Let's Encrypt**, expires 2026-10-29 | your certbot (snap, `snap.certbot.renew.timer` active) | ✅ for prod, ❌ **nothing for staging** |
+
+"Use Cloudflare for SSL" **is leg #1, and you already have it** — which is why
+`https://staging.char.chat` serves valid TLS today with no origin cert at all.
+Everything below is only ever about **leg #2**, which no visitor sees.
+
+⚠ **The gap:** the LE cert's SANs are `char.chat, www.char.chat` — nothing else.
+For SNI `staging.char.chat` the origin presents that same cert, i.e. a hostname
+mismatch. Verify any time with:
+
+```bash
+echo | openssl s_client -connect 5.78.204.241:443 -servername staging.char.chat 2>/dev/null \
+  | openssl x509 -noout -subject -ext subjectAltName
+```
+
+### 6.1 Why not certbot (for staging)
 
 Cloudflare Access intercepts **every** path on `staging.char.chat`, including
 `/.well-known/acme-challenge/`. An HTTP-01 challenge gets 302'd to a login page,
@@ -725,12 +952,73 @@ forgotten this constraint exists.
 Use the **Cloudflare Origin CA** certificate from [§3.4](#34-tls--origin-ca-certificate):
 free, valid 15 years, no ACME, no renewal cron, no Access conflict. It is trusted
 only by Cloudflare, which is precisely your topology since the origin is
-firewalled to Cloudflare IPs anyway.
+firewalled to Cloudflare IPs anyway ([§3.11](#311-origin-lock-down)).
 
-If you prefer Let's Encrypt, use **DNS-01** (`certbot-dns-cloudflare` with an API
-token). Never HTTP-01 behind Access.
+Two alternatives that *do* work, and why they lose:
 
-Production's existing certbot setup is fine as-is — prod has no Access in front of it.
+| Alternative | Why not |
+|---|---|
+| Access **bypass** for `/.well-known/acme-challenge/*` | needs a **third** Access application (policies bind to applications — trap #25), leaves a permanently open path, and keeps the 90-day treadmill |
+| certbot **DNS-01** (`certbot-dns-cloudflare`) | works behind Access, but adds an API token and a *second* issuance mechanism alongside prod's HTTP-01, and still renews forever |
+
+**Never HTTP-01 behind Access.** Production's existing certbot is fine as-is —
+prod has no Access in front of it.
+
+### 6.1a Create + install the Origin CA certificate
+
+**Dashboard:** `char.chat` zone → **SSL/TLS** → **Origin Server** →
+**Create Certificate**.
+
+- Leave **"Generate private key and CSR with Cloudflare"** selected
+- Private key type: **RSA (2048)**
+- Hostnames — all three:
+  ```
+  char.chat
+  *.char.chat
+  staging.char.chat
+  ```
+  ⚠ A wildcard does **not** cover the apex, so `char.chat` must be listed
+  separately. Listing it now is what makes [§6.3](#63-migrating-production-onto-the-origin-ca-later)
+  a two-line edit later instead of a re-issue.
+- Validity: **15 years** · key format **PEM**
+- ⚠ **The private key is shown exactly once.** Copy both blocks before leaving.
+
+**Install** (paste each block, then Ctrl-D):
+
+```bash
+ssh root@<host> 'mkdir -p /etc/ssl/char.chat && cat > /etc/ssl/char.chat/origin.pem'
+ssh root@<host> 'cat > /etc/ssl/char.chat/origin.key && chmod 600 /etc/ssl/char.chat/origin.key'
+```
+
+**Verify before wiring nginx** — that the key matches the cert (equal moduli) and
+that it really covers the staging hostname:
+
+```bash
+openssl x509 -noout -modulus -in /etc/ssl/char.chat/origin.pem | openssl md5
+openssl rsa  -noout -modulus -in /etc/ssl/char.chat/origin.key | openssl md5   # must MATCH
+openssl x509 -noout -ext subjectAltName -in /etc/ssl/char.chat/origin.pem
+```
+
+- [ ] Both files installed, key `600`, moduli match, SAN covers `staging.char.chat`.
+
+### 6.1b Encryption mode — do this LAST ⚠
+
+**SSL/TLS → Overview → Full (strict)**, and **only after
+[§6.2](#62-the-staging-server-block)'s server block is live.**
+
+**The mode is ZONE-WIDE.** Flip it before staging has a matching cert and
+Cloudflare rejects the origin's mismatched certificate with **526** on
+`staging.char.chat`. (Harmless today — Access blocks everything but the Stripe
+bypass path — but there is no reason to do it in the wrong order.)
+
+Evidence the zone is currently on plain **Full**, not strict: the bypassed
+webhook path reaches the origin and returns 405, which strict mode would have
+turned into a 526 given the hostname mismatch above.
+
+Once staging has its Origin CA cert, Full (strict) is safe zone-wide: prod's LE
+cert covers both its SANs and is publicly trusted.
+
+- [ ] Order followed: cert installed → nginx block live → **then** Full (strict).
 
 ### 6.2 The staging server block
 
@@ -790,6 +1078,42 @@ sudo nginx -t && sudo systemctl reload nginx
 ```
 
 - [ ] `nginx -t` passes and nginx reloaded.
+
+### 6.3 Migrating production onto the Origin CA (later)
+
+Because the §6.1a certificate already lists `char.chat`, moving prod off certbot
+is a **two-line edit**, not a re-issue:
+
+```nginx
+# /etc/nginx/conf.d/char.chat.conf
+ssl_certificate     /etc/ssl/char.chat/origin.pem;   # was /etc/letsencrypt/live/char.chat/fullchain.pem
+ssl_certificate_key /etc/ssl/char.chat/origin.key;   # was …/privkey.pem
+```
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Rollback is the same edit reversed, so the risk is genuinely low. Two ways to
+time it:
+
+- **At the swap (recommended).** The new instance's nginx points at the Origin CA
+  from the start — one config, no certbot, nothing to migrate.
+- **Any time before.** The edit above works today and retires the 90-day renewal
+  cycle immediately.
+
+> ### ⚠ Two prerequisites before prod depends on it
+> 1. **Finish [§3.11](#311-origin-lock-down)'s origin lock-down** (443/80 → Cloudflare
+>    IPs only). An Origin CA cert is trusted *only* by Cloudflare; locking the
+>    origin makes that a property rather than a gap.
+> 2. **Keep certbot installed and its timer running** until you are confident.
+>    It is the escape hatch: if you ever grey-cloud the DNS during an incident,
+>    traffic hits the origin directly and an Origin-CA-only box serves an
+>    **untrusted certificate to every visitor** — a full outage at the worst
+>    possible moment. With LE still renewing, recovery is those same two lines in
+>    reverse.
+>
+> Do **not** delete `/etc/letsencrypt` either way. It costs nothing and buys the
+> fallback.
 
 ---
 
@@ -1305,6 +1629,28 @@ Stacks: `app` (deploys **only** via the gated `deploy.sh` — `stack.sh` refuses
 
 ## 11. Phase 10 — Catching production up
 
+> ### ⛔ SUPERSEDED 2026-08-06 — prod is **replaced**, not upgraded
+> The [server audit](prod-server-audit-2026-08-06.md) settled a different plan:
+> leave prod running untouched, build the new instance through staging, and swap.
+> **Do not execute §11.2 or §11.3 as written** — there is no 871-commit in-place
+> upgrade to rehearse, and the new database is migrated from zero rather than
+> restored from prod's dump.
+>
+> What survives from this section:
+> - **§11.1 still applies in spirit** — whatever env file becomes the new prod
+>   must be the real one, not the localhost template. (Confirmed still a template
+>   on 2026-08-06.)
+> - **§11.4's Stripe event subscriptions still apply**, unchanged.
+>
+> What replaces §11.2/§11.3: the cutover in the audit's §6 — migrate a fresh
+> database from zero, carry `user` + `account` across with
+> `scripts/carry-credentials.sh`, import **before anyone registers**, re-enrol
+> both admins' 2FA, stop `sillytavern` + `loob-st`, repoint nginx. Rehearse the
+> carry on staging first; that is the whole cutover risk.
+>
+> The rest of this section is kept for context and for the day a genuine
+> in-place upgrade is needed again.
+
 Production is far behind `main`. Do **not** skip to this until staging is green.
 
 ### 11.1 Fix `.env.production.enc` ⚠ before anything else
@@ -1455,6 +1801,8 @@ Every one of these fails **silently** — no error, no alert, just wrong behavio
 | 26 | **Bypass policy created as Allow** | wizard defaults to Allow; the path still 302s but the redirect carries the new app's ID, so routing looks right | check the action §3.3 |
 | 27 | **New subdomain inherits nginx's default server** | `staging.char.chat` served PRODUCTION from the moment the DNS record existed | nginx block §6 |
 | 28 | **`rk_live_` Stripe key on staging** | `check-env.mjs:50` matches `sk_live_` only, and Stripe now recommends `rk_` — best practice defeats the guard | open, §0.1 |
+| 29 | **node installed but on no `PATH`** | nvm node 24 exists yet nvm is sourced by nothing, so `node` resolves in NO shell and `npm`'s `env node` shebang fails — a by-hand `deploy.sh` dies at step 2/6, and `health:char` cron would too. "node is installed" is true and irrelevant; symlink into `/usr/local/bin` | §5.1 + §5.3 |
+| 30 | **Carried-over `twoFactorEnabled` with no `twoFactor` row** | at cutover: Better Auth demands a TOTP code whose secret was never carried — both admins hard-locked out of `/admin` | `carry-credentials.sh` clears the flag — [audit §3](prod-server-audit-2026-08-06.md) |
 | 6 | **Image tag not env-scoped** | rollback serves the *other* env's Turnstile key + Sentry DSN | fixed — `char-app:<env>-<sha>` |
 | 7 | **Catalog file missing on the runner** | every reasoning-reserve and margin check skips | fixed — `CATALOG_FILE` hard-fails |
 | 8 | **`CHAR_HTTP_PORT` left to default** | staging and prod both bind 3000; fails *after* backup + build | fixed — `check:env` requires it |
@@ -1542,11 +1890,13 @@ GIT_SHA=previous docker compose --env-file /tmp/char-env \
 ## 16. Master checklist
 
 ```
-BLOCKERS
-[ ] sitemap prerender fixed — docker build succeeds
-[ ] env-contract test passes
-[ ] character-edit test passes
-[ ] ci:local green
+BLOCKERS  (all fixed in the working tree 2026-08-06, NOT committed — CI still red)
+[x] sitemap prerender fixed — build with an unreachable DB succeeds
+[x] env-contract test passes (+ fixed the silently-OFF integrity scan)
+[x] character-edit test passes (needed seedPromptsIfAbsent, not a code fix)
+[x] ci:local green
+[ ] generate-wand race (§1.4) — fix applied but UNPROVEN, only real CI can say
+[ ] committed + pushed, and `gh run list` shows GREEN on main
 
 SECRETS
 [ ] age key in password manager + laptop + host
@@ -1555,14 +1905,14 @@ SECRETS
 [ ] repo is private; age key not in GitHub
 
 CLOUDFLARE
-[ ] DNS staging → 5.78.204.241, orange-clouded
-[ ] Access application on staging.char.chat
-[ ] Access BYPASS on /api/billing/webhook/stripe
-[ ] Access service token for verify:edge
-[ ] Origin CA cert issued + installed; SSL mode Full (strict)
-[ ] Turnstile widget covers staging.char.chat
-[ ] R2 bucket char-images-staging (private) + scoped token
-[ ] Cache purge token + zone id
+[x] DNS staging → 5.78.204.241, orange-clouded
+[x] Access application on staging.char.chat
+[x] Access BYPASS on /api/billing/webhook/stripe
+[ ] Access service token for verify:edge          <-- still open
+[x] Origin CA cert issued + installed; SSL mode Full (strict)
+[x] Turnstile widget covers staging.char.chat (site-key binding proven only in §9.6)
+[x] R2 bucket char-images-staging (private) + scoped token — round-trip verified
+[x] Cache purge token + zone id — verified against the real zone
 [ ] WAF geo-block: GB + current US state list (dated + sourced in the rule)
 [ ] geo-block exclusions: /api/health, /api/billing/webhook/stripe, /img/*
 [ ] geo-block verified via the temporary own-IP clause, then clause REMOVED
@@ -1579,13 +1929,17 @@ GITHUB
 [ ] Stripe test key secrets
 [ ] self-hosted runner, label deploy-host, dedicated user, docker group, age key
 
-SERVER
-[ ] sops age restic git installed
-[ ] age key at ~/.config/sops/age/keys.txt (600)
-[ ] repo cloned to /opt/char
-[ ] ~/char-ops/{staging,production}/backups created
-[ ] ~/char-ops/<env>/char-models.yaml copied
-[ ] nginx staging block + reload (no duplicate map)
+SERVER  (all done 2026-08-06 except the catalog file)
+[x] sops age restic git installed (sops from the upstream .deb — not in Ubuntu repos)
+[x] node 24 REACHABLE from a non-interactive shell (symlinked from nvm; do NOT
+    install a second node, and do NOT "fix" it by sourcing nvm in ~/.bashrc —
+    that leaves cron broken)
+[x] age key at ~/.config/sops/age/keys.txt (600) — decrypts both env files
+[x] repo cloned to /opt/char AND `npm ci` run there (js-yaml)
+[x] ~/char-ops/{staging,production}/backups created
+[ ] ~/char-ops/<env>/char-models.yaml copied   <-- STILL OPEN, deploy.sh hard-fails
+    without it once OPENROUTER_MANAGED_KEY is set
+[x] nginx staging block + reload (no duplicate map) — staging 502s, no longer prod
 
 ENV FILE
 [ ] BETTER_AUTH_URL + TRUSTED_ORIGINS = https://staging.char.chat
@@ -1621,9 +1975,12 @@ MONITORING
 [ ] external uptime pinger on /api/health
 [ ] health:char cron
 
-PRODUCTION
-[ ] .env.production.enc replaced with the REAL config
-[ ] migration backlog rehearsed on staging with a prod backup
-[ ] prod deployed
+PRODUCTION  (§11 SUPERSEDED — swap, don't upgrade; see the 2026-08-06 audit)
+[ ] new prod env file is the REAL config, not the localhost template
+[ ] credential carry REHEARSED on staging (old password still signs in)
+[ ] new instance migrated from ZERO, then user+account imported
+    BEFORE anyone registers
+[ ] both admins re-enrolled 2FA
+[ ] sillytavern + loob-st stopped, nginx repointed
 [ ] Stripe events subscribed (EFW + 3 async-payment)
 ```
