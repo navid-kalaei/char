@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - name: Type check
@@ -44,6 +44,16 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # Pin node on the self-hosted runner too. Without this the deploy uses
+      # whatever node the host happens to have, so a host upgrade (or a fresh
+      # box) silently changes what `npm ci` and the pre-flight checks run on.
+      # The version comes from .nvmrc, which test:node-version keeps equal to
+      # the Dockerfile's NODE_VERSION — so CI, the deploy pre-flight, and the
+      # runtime image are one number, not three.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
       # deploy.sh's pre-flight checks (check-env/check-catalog) run on host node
       # and need js-yaml; the app build itself happens inside Docker.
       - run: npm ci

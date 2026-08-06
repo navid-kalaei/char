@@ -273,6 +273,16 @@ GitHub secrets, never in the repo.
      check stays a no-op; absent **with** a managed key now fails the deploy.
      This is a host path, deliberately not the env file's `CHAR_MODELS_CONFIG` —
      that one resolves inside the container.
+5. **Node on the runner**: the deploy jobs install Node via `actions/setup-node`
+   with `node-version-file: .nvmrc`, so the host's own Node version is
+   irrelevant (the pre-flight checks and `npm ci` run on the host; only the app
+   build is in Docker). `.nvmrc` is the single source for CI, the deploy
+   pre-flight, and the Dockerfile's `ARG NODE_VERSION` — `npm run
+   test:node-version` (in `test:guards`) fails if any of them drift, which they
+   had: `.nvmrc` said 20 and the workflows pinned 22 while the runtime image was
+   already 24, so CI was validating the app on a Node it never runs on. The
+   runner user still needs docker group membership, `git`, `sops`, and the age
+   key.
 
 ### Rollback runbook
 

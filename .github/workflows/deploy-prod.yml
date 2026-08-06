@@ -19,6 +19,13 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # Pin node on the self-hosted runner (same reason as deploy-staging.yml):
+      # .nvmrc is the one source, kept equal to the Dockerfile's NODE_VERSION by
+      # test:node-version.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
       - run: npm ci
       # BACKUP_DIR sits OUTSIDE the runner workdir: actions/checkout cleans the
       # work tree, and backups + deploys.log must survive it.

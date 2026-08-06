@@ -5,8 +5,16 @@
 # crashes silently) at build/runtime. Multi-stage so the final runtime image only
 # carries the standalone server + static assets, not the toolchain.
 
+# The major version lives here ONCE and must equal .nvmrc — a Dockerfile FROM
+# can't read a file, so this is the one place the number is duplicated, and
+# `npm run test:node-version` (in test:guards) fails if the two drift. That
+# guard exists because they HAD drifted: .nvmrc said 20 and every CI workflow
+# pinned 22 while the actual runtime image was 24, so CI validated the app on a
+# Node it never runs on.
+ARG NODE_VERSION=24
+
 # ── deps: full deps (incl. dev) for the build + migrations ────────────────────
-FROM node:24-bookworm-slim AS deps
+FROM node:${NODE_VERSION}-bookworm-slim AS deps
 WORKDIR /app
 # Build toolchain so ANY native dep without a prebuilt binary compiles loudly at
 # install time (rather than failing later at runtime). Removed from the final
@@ -18,7 +26,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 # ── builder: compile the Next standalone server ──────────────────────────────
-FROM node:24-bookworm-slim AS builder
+FROM node:${NODE_VERSION}-bookworm-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 # Config the build needs. Tailwind 4 has no JS/TS config (CSS-first, via
@@ -80,7 +88,7 @@ ENV NODE_ENV=production
 CMD ["sh", "-c", "npm run db:setup && npm run db:migrate:status"]
 
 # ── runner: minimal runtime ──────────────────────────────────────────────────
-FROM node:24-bookworm-slim AS runner
+FROM node:${NODE_VERSION}-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000

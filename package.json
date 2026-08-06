@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "next dev",
@@ -113,7 +113,8 @@
     "test:community-urls": "node scripts/community-url-guard.mjs",
     "test:migration-checksums": "node scripts/migration-checksum-guard.mjs",
     "test:body-ceiling": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/body-ceiling-guard.ts",
-    "test:guards": "npm run test:route-guard && npm run test:spend-guard && npm run test:client-cleanup && npm run test:community-urls && npm run test:body-ceiling && npm run test:migration-checksums && npx drizzle-kit check",
+    "test:guards": "npm run test:route-guard && npm run test:spend-guard && npm run test:client-cleanup && npm run test:community-urls && npm run test:body-ceiling && npm run test:node-version && npm run test:migration-checksums && npx drizzle-kit check",
+    "test:node-version": "node scripts/node-version-guard.mjs",
     "test:e2e:smoke": "node scripts/e2e-smoke.mjs",
     "test:e2e:full": "node scripts/e2e-full.mjs",
     "test:lorebook-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-store-tests.ts",
