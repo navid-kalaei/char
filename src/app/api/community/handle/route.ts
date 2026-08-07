@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/lib/auth/auth";
 import { withUser } from "@/lib/auth/current-user";
+import { expireSessionCookieCache } from "@/lib/auth/session-cache";
 import { readJsonBody } from "@/lib/validation";
 import { reportError } from "@/lib/report-error";
 import { claimHandle, takenHandles } from "@/lib/community/handles";
@@ -123,13 +123,6 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // THE GOTCHA: session.cookieCache (auth.ts, 5 min) still holds the pre-claim
   // user, and needsOnboarding() reads handle off session.user — so without this
   // the gate keeps bouncing the user back to /onboarding for up to five minutes.
-  // Expiring Better Auth's cached-session cookie forces the next getSession() to
-  // read through to the DB (which re-populates the cache). The name comes from
-  // Better Auth's own cookie config, never hard-coded.
-  const { authCookies } = await auth.$context;
-  res.cookies.set(authCookies.sessionData.name, "", {
-    path: authCookies.sessionData.attributes.path,
-    maxAge: 0,
-  });
+  await expireSessionCookieCache(res);
   return res;
 });

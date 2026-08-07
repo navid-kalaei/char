@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/lib/auth/auth";
 import { withUser } from "@/lib/auth/current-user";
+import { expireSessionCookieCache } from "@/lib/auth/session-cache";
 import { readJsonBody } from "@/lib/validation";
 import { reportError } from "@/lib/report-error";
 import { updateBio, updateDisplayName } from "@/lib/community/profiles";
@@ -86,10 +86,6 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // Same gotcha as the handle claim: Better Auth's cookie cache (5 min) still
   // holds the old name, which AppNav renders from session.user.name — expire the
   // cached-session cookie so the next getSession() reads through to the DB.
-  const { authCookies } = await auth.$context;
-  res.cookies.set(authCookies.sessionData.name, "", {
-    path: authCookies.sessionData.attributes.path,
-    maxAge: 0,
-  });
+  await expireSessionCookieCache(res);
   return res;
 });
