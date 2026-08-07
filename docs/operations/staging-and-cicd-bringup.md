@@ -77,8 +77,9 @@ first ⬜ row.**
 > ### 🔄 Cold resume, 2026-08-07 — read this first
 >
 > **Steps 1–7, 9, 10 and 11 are DONE and verified. You are at step 12 (the env
-> file) — every §7.3 parity service except Discord's final values is collected
-> in the password manager.** Things a cold reader would otherwise get wrong:
+> file): every input is collected in the password manager and the file itself
+> is the ONLY thing left — work the [step-12 worksheet](#012-step-12-worksheet--fill-envstagingenc)
+> below, then step 13.** Things a cold reader would otherwise get wrong:
 >
 > 1. **`staging.char.chat` no longer serves production.** The scary warning below
 >    is now historical. Staging returns **502** until step 13 — that is correct.
@@ -111,17 +112,42 @@ first ⬜ row.**
 >    CI-proven end to end**: billing HTTP suite 60/0/0 including webhook
 >    credit/idempotency/refund against the real test-mode API.
 >
-> **The one thing blocking step 12** is not Cloudflare — it is the §7.3 parity
-> services the owner chose to set up in full: **Resend** ✅ (2026-08-07 —
-> `mail-staging.char.chat` verified, SPF/DKIM `dig`-confirmed on two public
-> resolvers, staging-scoped API key in the password manager; DMARC deliberately
-> skipped for staging — required for prod's mail domain later), **B2** ✅
-> (2026-08-07 — bucket `char-backups`, one bucket for BOTH envs (isolation is
-> the restic repo PATH, `b2:char-backups:staging` vs `:prod`), bucket-scoped
-> Read+Write key, no list-buckets, no expiry; keyID+applicationKey in the
-> password manager; restic-init verification deferred to §10 wiring),
-> **Discord** ⬜, **GlitchTip** ⬜ (`char-staging` project),
-> **Stripe test keys** (repo-secret halves ✅ — the env-file halves remain).
+> **All §7.3 parity services are DONE (2026-08-07), inputs in the password
+> manager:**
+>
+> - **Resend** ✅ — `mail-staging.char.chat` verified, SPF/DKIM `dig`-confirmed
+>   on two public resolvers, staging-scoped API key stored. DMARC deliberately
+>   skipped for staging — required for prod's mail domain later.
+> - **B2** ✅ — bucket `char-backups`, ONE bucket for BOTH envs (isolation is
+>   the restic repo PATH, `b2:char-backups:staging` vs `:prod`), bucket-scoped
+>   Read+Write key, no list-buckets, no expiry; keyID+applicationKey stored;
+>   restic-init verification deferred to §10 wiring.
+> - **GlitchTip** ✅ — `char-staging` project created, DSN stored. ⚠ The env
+>   file's `SENTRY_DSN` must rewrite the DSN's scheme+host to
+>   `http://…@glitchtip-web:8080/<project-id>` — see the worksheet. The
+>   `glitchtip-ingest` docker network that makes this resolvable from
+>   STAGING's containers was created + alias-connected on the host and
+>   HTTP-200-verified 2026-08-07, and is declarative in both compose files
+>   (commit `17364fac8`). Staging must NEVER join `char_internal` instead —
+>   there the DNS name `postgres` is PROD's database.
+> - **Discord** ✅ — separate OAuth app "Char Staging" (redirect
+>   `https://staging.char.chat/api/auth/callback/discord`), client id+secret
+>   stored; invite `https://discord.gg/Gc5jHp9hgA` validated non-expiring via
+>   `npm run discord:activate` (resolves to the char.chat server); Server
+>   Widget enabled, guild id stored. One shared server/invite for both envs is
+>   deliberate; prod can mint its own invite LINK later for join attribution.
+> - **Stripe test keys** ✅ — repo-secret halves CI-proven (green nightly);
+>   env-file halves stored: sandbox `sk_test_…`, plus the TEST-MODE webhook
+>   endpoint at `https://staging.char.chat/api/billing/webhook/stripe`
+>   subscribed to exactly six events (`checkout.session.completed`,
+>   `…async_payment_succeeded`, `…async_payment_failed`,
+>   `checkout.session.expired`, `charge.refunded`,
+>   `radar.early_fraud_warning.created`) — its `whsec_…` signing secret is the
+>   env `STRIPE_WEBHOOK_SECRET`. Verify the whsec entry exists in the password
+>   manager before filling; re-copyable from the endpoint page anytime.
+> - **PostHog: deliberately NOT configured** — prod's live container has no
+>   key either; the integration is opt-in and no-ops blank. Decide before the
+>   prod cutover build (build-time var; two projects like GlitchTip if used).
 >
 > Trust the machine over this table — it can go stale:
 > ```bash
@@ -141,11 +167,87 @@ first ⬜ row.**
 | 6 | R2 bucket (staging, private) | ✅ **done** | `char-images-staging`, private, Account-scoped token (Object Read & Write, that bucket only). **Round-trip verified** with `/root/char-ops/r2check.mjs` (mirrors `images/blobs.ts` client): HeadBucket → Put → Get byte-compare → Delete, all ✅ |
 | 7 | Cache purge token | ✅ **done** | `/user/tokens/verify` → `success: true, status: active`; a scoped `purge_cache` POST on the real zone id → `success: true` (proves the token can purge **this** zone, not merely that it exists) |
 | 8 | Geo-block + CSAM + categorization | ⬜ | prod-gating, can trail staging |
-| 9 | GitHub environments / secrets / runner | ✅ **done** 2026-08-07 | Runner `so-dev-hil-deploy` **online**, labels `[self-hosted, Linux, X64, deploy-host]`, repo-scoped, systemd service (`actions.runner.demsters-loob.so-dev-hil-deploy`), dedicated `runner` user in the `docker` group, age key at its `~/.config/sops/age/keys.txt` (600) — **decrypt verified as that user** against `.env.staging.enc`. Rest of the row: | `staging` + `production` environments created (`gh api`) — ⚠ required-reviewer rule NOT set: the repo's GitHub plan doesn't support it on private repos (422); prod deploys stay deliberate via `workflow_dispatch` only. All 3 repo secrets set + live-verified: `DISCORD_OPS_WEBHOOK_URL` (curl test message seen in channel, and the nightly's failure alert fired for real), Stripe test key + self-signed webhook secret (**CI-proven 2026-08-07**: nightly run 31151965051 fully green, billing suite 60/0/0 incl. real webhook signature/credit/refund tests). **Runner remains** |
+| 9 | GitHub environments / secrets / runner | ✅ **done** 2026-08-07 | Runner `so-dev-hil-deploy` **online**, labels `[self-hosted, Linux, X64, deploy-host]`, repo-scoped, systemd service (`actions.runner.demsters-loob.so-dev-hil-deploy`), dedicated `runner` user in the `docker` group, age key at its `~/.config/sops/age/keys.txt` (600) — **decrypt verified as that user** against `.env.staging.enc`. `staging` + `production` environments created (`gh api`) — ⚠ required-reviewer rule NOT set: the repo's GitHub plan doesn't support it on private repos (422); prod deploys stay deliberate via `workflow_dispatch` only. All 3 repo secrets set + live-verified: `DISCORD_OPS_WEBHOOK_URL` (curl test message seen in channel, and the nightly's failure alert fired for real), Stripe test key + self-signed webhook secret (**CI-proven**: nightly run 31151965051 fully green, billing suite 60/0/0 incl. real webhook signature/credit/refund tests) |
 | 10 | Server: packages, age key, clone, ops dirs | ✅ **done** 2026-08-06 | node/npm symlinked from nvm → resolve in non-interactive **and** `env -i` cron-like shells; `sops 3.13.3` (upstream .deb — **not in Ubuntu 26.04 repos**), `age 1.2.1`, `restic 0.18.1`; `/opt/char` cloned + `npm ci`; `~/char-ops/{staging,production}/backups`. Age key at `~/.config/sops/age/keys.txt` (`600`, pubkey `age173j0wm…`) **decrypts both env files**, and a simulated `deploy.sh` 1/6→2/6 on the host printed the same `14 ok · 10 warnings · 2 errors` as the laptop |
 | 11 | nginx staging block | ✅ **done** 2026-08-06 | `/etc/nginx/conf.d/staging.char.chat.conf` → `127.0.0.1:3001`; `nginx -t` passed before reload; backup at `/root/char-ops/nginx-conf.d.bak-20260806-202931`. **staging now 502s** (nothing on 3001 yet) instead of serving prod, and each hostname selects its own cert by SNI |
-| 12 | Env file | ⬜ | blocked on the §7.3 parity services (Resend / Discord / GlitchTip / Stripe test / B2) — owner chose **full parity** |
-| 13 | First deploy | ⬜ | needs 9 + 12, and the §1 blockers merged (fixed locally, **not yet on `main`**) |
+| 12 | Env file | 🟡 **NEXT — inputs all collected** | every value sits in the password manager (see the ✅ parity list above); the file has NOT been edited yet. Work the [step-12 worksheet](#012-step-12-worksheet--fill-envstagingenc) |
+| 13 | First deploy | ⬜ | needs only 12 — runner online, CI + nightly green on `main`, compose network wiring landed (`17364fac8`) |
+
+### 0.1.2 Step-12 worksheet — fill `.env.staging.enc`
+
+*Written 2026-08-07 with the file's ACTUAL state (skeleton exists; core identity
+vars set; the rest blank or missing). Every value below is in the password
+manager. §7's subsections own the deeper rationale.*
+
+```bash
+EDITOR="code --wait" npm run env:edit -- .env.staging.enc
+```
+
+`--wait` is load-bearing: sops re-encrypts when the editor **exits** — without
+it, `code` returns instantly and sops saves the file unchanged. The buffer that
+opens is a temp file with a random name (correct); edit → save → **close the
+tab** to trigger re-encryption.
+
+**Fix the two `CHANGE_ME` placeholders** (check:env errors):
+`BETTER_AUTH_URL=https://staging.char.chat` ·
+`BETTER_AUTH_TRUSTED_ORIGINS=https://staging.char.chat`
+
+**Fill the blanks** (var → password-manager entry):
+
+| Var | Value/source |
+|---|---|
+| `RESEND_API_KEY` | staging `re_…` key |
+| `EMAIL_FROM` | `Char Staging <noreply@mail-staging.char.chat>` |
+| `TURNSTILE_SECRET_KEY` + `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | step-5 widget |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | "Char Staging" OAuth app |
+| `NEXT_PUBLIC_DISCORD_AUTH_ENABLED` | `1` |
+| `STRIPE_SECRET_KEY` | sandbox `sk_test_…` |
+| `STRIPE_WEBHOOK_SECRET` | the staging TEST-endpoint `whsec_…` |
+| `OPENROUTER_MANAGED_KEY` | OpenRouter API key (a second key named `char-staging` keeps it separable) |
+
+**Add these lines** (not in the skeleton at all):
+
+```
+SENTRY_DSN=http://<key>@glitchtip-web:8080/<project-id>   # ⚠ SURGERY: keep the
+        # <key> and trailing project number from the DSN GlitchTip shows, but
+        # replace scheme+host with exactly http://glitchtip-web:8080 — that is
+        # the glitchtip-ingest docker-network path (verified reachable). The
+        # dashboard-shown host only works in a browser through the SSH tunnel.
+DISCORD_GUILD_ID=…                                        # from the Widget page
+NEXT_PUBLIC_DISCORD_INVITE_URL=https://discord.gg/Gc5jHp9hgA
+NEXT_PUBLIC_DISCORD_CLICK_COOLDOWN_DAYS=3
+DISCORD_OPS_WEBHOOK_URL=…                                 # same URL as the repo secret
+CHAR_R2_ENDPOINT=… CHAR_R2_BUCKET=char-images-staging
+CHAR_R2_ACCESS_KEY_ID=… CHAR_R2_SECRET_ACCESS_KEY=…       # step-6 token
+CLOUDFLARE_ZONE_ID=… CLOUDFLARE_PURGE_TOKEN=…             # step-7 token
+RESTIC_REPOSITORY=b2:char-backups:staging
+RESTIC_PASSWORD=…   # ⚠ GENERATE fresh (openssl rand -base64 24) and store in
+                    # the password manager BEFORE pasting — unrecoverable (§2.1)
+B2_ACCOUNT_ID=…     # the B2 key's keyID
+B2_ACCOUNT_KEY=…    # the B2 key's applicationKey
+```
+
+**Deliberately left blank:** `NEXT_PUBLIC_SENTRY_DSN` (parity with prod — the
+browser ingest path would need a public route through Access anyway),
+`NEXT_PUBLIC_POSTHOG_KEY` (see the parity list above), `CHAR_GALLERY` (launch
+flag stays off = parity with prod today).
+
+**Verify without leaking values** (names/status only):
+
+```bash
+umask 077; sops -d --input-type dotenv --output-type dotenv .env.staging.enc > /tmp/envcheck \
+  && node scripts/check-env.mjs /tmp/envcheck; rm -f /tmp/envcheck
+```
+
+Target: **0 errors**; the remaining warnings should only be ones this worksheet
+names as deliberate. Then commit the re-encrypted file (values are encrypted;
+names diff in plaintext — that is by design) and go to step 13 ([§8](#8-phase-7--first-deploy)).
+
+⚠ Step-13 pre-flight from the nightly repair: the host catalog
+`~/char-ops/staging/char-models.yaml` (deploy `CATALOG_FILE`) must contain a
+**`char-prime`** entry — every registry prompt pins that model id and the task
+executor fails loud (503) without it. Copy from the live prod catalog (which
+has it) or extend from `data/char-models.example.yaml`.
 
 **Settled during bring-up:**
 
@@ -204,37 +306,30 @@ direct inspection of the host. Three things it changes:
 
 ### Open code items (not manual — these are mine, tracked separately)
 
-- The [§1](#1-clear-the-blockers-first) blockers — **fixed in the working tree,
-  NOT yet committed or pushed, so CI on `main` is still red.** There turned out to
-  be **four**, not three. `ci:local` is green. Detail + what is proven vs not is
-  in §1; the short version:
-  - 1.1 sitemap prerender, 1.2 `CHAR_MARGIN_WATCH_INTERVAL_MS`, 1.3 the two
-    `clone-to-edit` cases — **all proven**.
-  - 1.4 `generate-wand.test.tsx` (a race, not in the original list) — fix applied
-    but **unproven**: it has never failed on this machine, and the attempt to
-    reproduce it under `act` died on an unrelated emulated-worker crash. **Real CI
-    is the only adjudicator.**
-  - Bonus, found en route: the daily wallet **ledger-integrity scan was silently
-    OFF in production** (compose passed an empty string; `numEnv("")` is `0`).
-    Fixed in the same change.
-- **Next action on this front:** push the branch and let CI settle 1.4 — it also
-  runs `docker-build`, which neither `ci:local` nor `act` covered locally.
-- ⚠ **`check:env` misses restricted Stripe keys.** `check-env.mjs:50` tests
-  `/^sk_live_/` only, so a **`rk_live_…`** restricted key passes the staging
-  guard silently — and Stripe's own current best practice recommends `rk_` over
-  `sk_`, so following it defeats the guard. Line 168's prod-side `sk_test_`
-  warning has the mirror-image hole. Fix before any Stripe key goes in the
-  staging env file.
+- ~~The §1 blockers~~ — **LANDED 2026-08-06, CI green** (run 31130213429 proved
+  all four incl. the previously-unproven 1.4, plus `docker-build`). Historical
+  detail stays in §1.
+- ~~The chronic-red nightly~~ — **GREEN 2026-08-07** after the eight-layer
+  repair (cold-resume note 3).
+- ⚠ **STILL OPEN: `check:env` misses restricted Stripe keys.**
+  `check-env.mjs:50` tests `/^sk_live_/` only, so a **`rk_live_…`** restricted
+  key passes the staging guard silently — and Stripe's own best practice
+  recommends `rk_` over `sk_`, so following it defeats the guard. Line 168's
+  prod-side `sk_test_` warning has the mirror-image hole. Harmless for step 12
+  (the staging file gets `sk_test_…`), but fix before the PROD env file gets a
+  live key — the operator backlog's "swap sk_ for rk_" item is exactly when the
+  hole would bite.
 
 ---
 
 ## 1. Clear the blockers first
 
-> ### Status 2026-08-06: all FOUR fixed locally, none pushed
-> There were **four** failures, not three (§1.4 was never in the original list).
-> Every fix is in the working tree and `ci:local` is green, but **nothing is
-> committed**, so CI on `main` is still red. The per-blocker "what proves it"
-> notes below are the point — one of the four is not actually proven yet.
+> ### ✅ Status 2026-08-07: RESOLVED — all four LANDED, CI on `main` green
+> Run 31130213429 passed all four jobs, which settled §1.4 (the only fix real
+> CI alone could prove) and exercised `docker-build`. This whole section is now
+> historical — kept because the per-blocker "what proves it" notes are the
+> useful part. (There were **four** failures, not three; §1.4 was never in the
+> original list.)
 >
 > Cold-resuming? Check reality first, don't trust this box:
 > ```bash
