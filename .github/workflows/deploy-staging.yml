@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -43,20 +43,24 @@ jobs:
     environment: staging
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Pin node on the self-hosted runner too. Without this the deploy uses
       # whatever node the host happens to have, so a host upgrade (or a fresh
       # box) silently changes what `npm ci` and the pre-flight checks run on.
       # The version comes from .nvmrc, which test:node-version keeps equal to
       # the Dockerfile's NODE_VERSION — so CI, the deploy pre-flight, and the
       # runtime image are one number, not three.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
       # deploy.sh's pre-flight checks (check-env/check-catalog) run on host node
       # and need js-yaml; the app build itself happens inside Docker.
-      - run: npm ci
+      # --ignore-scripts: this install exists ONLY for those pure-JS checks, and
+      # the runner holds the age key — no third-party postinstall should ever
+      # execute here. (Also silences npm 11's allow-scripts warnings, which were
+      # npm skipping the same scripts implicitly.)
+      - run: npm ci --ignore-scripts
       # BACKUP_DIR sits OUTSIDE the runner workdir: actions/checkout cleans the
       # work tree, and backups + deploys.log must survive it.
       # No CATALOG_FILE: the catalog is committed sops-encrypted as

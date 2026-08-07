@@ -127,8 +127,8 @@ jobs:
       CHAR_COMMENT_RATE_PER_MIN: "1000"
       CHAR_COMMENT_RATE_PER_DAY: "10000"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
