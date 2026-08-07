@@ -76,9 +76,9 @@ first ⬜ row.**
 
 > ### 🔄 Cold resume, 2026-08-07 — read this first
 >
-> **Steps 1–7, 10 and 11 are DONE and verified. Step 9 is PARTIALLY done**
-> (environments + all three repo secrets ✅; the self-hosted runner remains),
-> **then 12 (env file).** Things a cold reader would otherwise get wrong:
+> **Steps 1–7, 9, 10 and 11 are DONE and verified. You are at step 12 (the env
+> file) — every §7.3 parity service except Discord's final values is collected
+> in the password manager.** Things a cold reader would otherwise get wrong:
 >
 > 1. **`staging.char.chat` no longer serves production.** The scary warning below
 >    is now historical. Staging returns **502** until step 13 — that is correct.
@@ -141,7 +141,7 @@ first ⬜ row.**
 | 6 | R2 bucket (staging, private) | ✅ **done** | `char-images-staging`, private, Account-scoped token (Object Read & Write, that bucket only). **Round-trip verified** with `/root/char-ops/r2check.mjs` (mirrors `images/blobs.ts` client): HeadBucket → Put → Get byte-compare → Delete, all ✅ |
 | 7 | Cache purge token | ✅ **done** | `/user/tokens/verify` → `success: true, status: active`; a scoped `purge_cache` POST on the real zone id → `success: true` (proves the token can purge **this** zone, not merely that it exists) |
 | 8 | Geo-block + CSAM + categorization | ⬜ | prod-gating, can trail staging |
-| 9 | GitHub environments / secrets / runner | 🟡 **partial** 2026-08-07 | `staging` + `production` environments created (`gh api`) — ⚠ required-reviewer rule NOT set: the repo's GitHub plan doesn't support it on private repos (422); prod deploys stay deliberate via `workflow_dispatch` only. All 3 repo secrets set + live-verified: `DISCORD_OPS_WEBHOOK_URL` (curl test message seen in channel, and the nightly's failure alert fired for real), Stripe test key + self-signed webhook secret (**CI-proven 2026-08-07**: nightly run 31151965051 fully green, billing suite 60/0/0 incl. real webhook signature/credit/refund tests). **Runner remains** |
+| 9 | GitHub environments / secrets / runner | ✅ **done** 2026-08-07 | Runner `so-dev-hil-deploy` **online**, labels `[self-hosted, Linux, X64, deploy-host]`, repo-scoped, systemd service (`actions.runner.demsters-loob.so-dev-hil-deploy`), dedicated `runner` user in the `docker` group, age key at its `~/.config/sops/age/keys.txt` (600) — **decrypt verified as that user** against `.env.staging.enc`. Rest of the row: | `staging` + `production` environments created (`gh api`) — ⚠ required-reviewer rule NOT set: the repo's GitHub plan doesn't support it on private repos (422); prod deploys stay deliberate via `workflow_dispatch` only. All 3 repo secrets set + live-verified: `DISCORD_OPS_WEBHOOK_URL` (curl test message seen in channel, and the nightly's failure alert fired for real), Stripe test key + self-signed webhook secret (**CI-proven 2026-08-07**: nightly run 31151965051 fully green, billing suite 60/0/0 incl. real webhook signature/credit/refund tests). **Runner remains** |
 | 10 | Server: packages, age key, clone, ops dirs | ✅ **done** 2026-08-06 | node/npm symlinked from nvm → resolve in non-interactive **and** `env -i` cron-like shells; `sops 3.13.3` (upstream .deb — **not in Ubuntu 26.04 repos**), `age 1.2.1`, `restic 0.18.1`; `/opt/char` cloned + `npm ci`; `~/char-ops/{staging,production}/backups`. Age key at `~/.config/sops/age/keys.txt` (`600`, pubkey `age173j0wm…`) **decrypts both env files**, and a simulated `deploy.sh` 1/6→2/6 on the host printed the same `14 ok · 10 warnings · 2 errors` as the laptop |
 | 11 | nginx staging block | ✅ **done** 2026-08-06 | `/etc/nginx/conf.d/staging.char.chat.conf` → `127.0.0.1:3001`; `nginx -t` passed before reload; backup at `/root/char-ops/nginx-conf.d.bak-20260806-202931`. **staging now 502s** (nothing on 3001 yet) instead of serving prod, and each hostname selects its own cert by SNI |
 | 12 | Env file | ⬜ | blocked on the §7.3 parity services (Resend / Discord / GlitchTip / Stripe test / B2) — owner chose **full parity** |
