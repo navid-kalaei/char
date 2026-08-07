@@ -28,9 +28,13 @@ fi
 
 nohup npx next dev -p "${PORT}" >> server.log 2>&1 &
 echo "waiting for server…"
+# Unauthenticated get-session is a 200 (null session) once the auth route is
+# genuinely compiled + serving. Accepting any 2xx-4xx here let a 404 served
+# MID-COMPILE by the dev router pass the gate — the very next request (the
+# seed's sign-in) then 404ed (run 31150307542). Demand the real 200.
 for i in $(seq 1 180); do
   code=$(curl -s -o /dev/null -w "%{http_code}" "${CHAR_BASE}/api/auth/get-session" 2>/dev/null || true)
-  case "$code" in 2*|3*|4*) echo "server up after ${i}s"; exit 0;; esac
+  if [ "$code" = "200" ]; then echo "server up after ${i}s"; exit 0; fi
   sleep 1
 done
 echo "server failed to start; logs:"
