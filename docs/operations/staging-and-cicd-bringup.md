@@ -85,17 +85,31 @@ first ⬜ row.**
 > 2. **The §1 blockers LANDED and CI on `main` is green** (run 31130213429: all
 >    four jobs ✅ — which also settled §1.4, the only unproven fix, and proved
 >    `docker-build`). The old "uncommitted, main is red" notes below are history.
-> 3. **The nightly workflow is a separate chronic red** — failing every night
->    since ≥2026-07-29 on four `test:profile` Discover checks, silent until
->    `DISCORD_OPS_WEBHOOK_URL` existed. Root cause: the suite seeds
->    `published_character` by SQL (bypassing the publish core's
->    `revalidateTag`), and nightly CI shares ONE server across suites, so an
->    earlier suite's `/` render is still cached (`DISCOVER_REVALIDATE_SEC` =
->    300 s). Fixed in `scripts/profile-tests.mjs` (admin no-op un-feature PATCH
->    as the sanctioned tag-bust + a short poll for revalidation propagation);
->    reproduced and verified against a warm-cache server. **Uncommitted** —
->    nightly stays red until it lands; billing steps skip until then, so the
->    Stripe secrets remain unproven by CI.
+> 3. **The nightly workflow is GREEN** (run 31151965051, 2026-08-07) — for the
+>    first time in its history, after an eight-layer repair. It had been red
+>    every night since ≥2026-07-29 (silent until `DISCORD_OPS_WEBHOOK_URL`
+>    existed), and each fix exposed the next suite that had NEVER executed in
+>    CI. The layers, each reproduced locally before fixing (details in the
+>    commits): ① profile suite's SQL-seeded catalog row vs the shared server's
+>    warm Discover cache (admin no-op un-feature PATCH as the sanctioned
+>    tag-bust + poll); ② `CHAR_FAKE_IMAGE` seam + image-rate env missing from
+>    the workflow; ③ empty managed catalog on the fresh CI DB → all users BYOK
+>    → 403s (`CHAR_MODELS_CONFIG: data/char-models.example.yaml`); ④ the
+>    example catalog lacked `char-prime`, which every registry prompt pins —
+>    a REAL config bug: any instance seeded from the example had a broken
+>    prompt spine (⚠ the staging catalog at `~/char-ops/staging/` must carry
+>    `char-prime` too); ⑤ hosted-runner OOM from one `next dev` serving all 17
+>    suites (heap cap + suites now run in TWO chunks with a server reboot —
+>    `scripts/ci-boot-server.sh`, `SUITE_CHUNK` in `ci-http-suites.mjs`);
+>    ⑥ `metadataBase` and `resolveAppUrl()` had drifted fallbacks (canonical
+>    said char.chat, og:image said localhost — single-sourced now); ⑦ the boot
+>    health gate accepted a mid-compile 404 as "up" (now demands the genuine
+>    200); ⑧ the seeded CI admin wasn't 2FA-enrolled, so withAdmin correctly
+>    stripped its admin powers and the billing audit's credits 403ed silently
+>    (seed now enrolls TOTP — `scripts/totp.mjs` — and the audit/billing
+>    suites satisfy the challenge). **The Stripe test secrets are now
+>    CI-proven end to end**: billing HTTP suite 60/0/0 including webhook
+>    credit/idempotency/refund against the real test-mode API.
 >
 > **The one thing blocking step 12** is not Cloudflare — it is the §7.3 parity
 > services the owner chose to set up in full: **Resend** ✅ (2026-08-07 —
@@ -127,7 +141,7 @@ first ⬜ row.**
 | 6 | R2 bucket (staging, private) | ✅ **done** | `char-images-staging`, private, Account-scoped token (Object Read & Write, that bucket only). **Round-trip verified** with `/root/char-ops/r2check.mjs` (mirrors `images/blobs.ts` client): HeadBucket → Put → Get byte-compare → Delete, all ✅ |
 | 7 | Cache purge token | ✅ **done** | `/user/tokens/verify` → `success: true, status: active`; a scoped `purge_cache` POST on the real zone id → `success: true` (proves the token can purge **this** zone, not merely that it exists) |
 | 8 | Geo-block + CSAM + categorization | ⬜ | prod-gating, can trail staging |
-| 9 | GitHub environments / secrets / runner | 🟡 **partial** 2026-08-07 | `staging` + `production` environments created (`gh api`) — ⚠ required-reviewer rule NOT set: the repo's GitHub plan doesn't support it on private repos (422); prod deploys stay deliberate via `workflow_dispatch` only. All 3 repo secrets set + live-verified: `DISCORD_OPS_WEBHOOK_URL` (curl test message seen in channel, and the nightly's failure alert fired for real), Stripe test key + self-signed webhook secret (CI proof pending — see cold-resume note 3). **Runner remains** |
+| 9 | GitHub environments / secrets / runner | 🟡 **partial** 2026-08-07 | `staging` + `production` environments created (`gh api`) — ⚠ required-reviewer rule NOT set: the repo's GitHub plan doesn't support it on private repos (422); prod deploys stay deliberate via `workflow_dispatch` only. All 3 repo secrets set + live-verified: `DISCORD_OPS_WEBHOOK_URL` (curl test message seen in channel, and the nightly's failure alert fired for real), Stripe test key + self-signed webhook secret (**CI-proven 2026-08-07**: nightly run 31151965051 fully green, billing suite 60/0/0 incl. real webhook signature/credit/refund tests). **Runner remains** |
 | 10 | Server: packages, age key, clone, ops dirs | ✅ **done** 2026-08-06 | node/npm symlinked from nvm → resolve in non-interactive **and** `env -i` cron-like shells; `sops 3.13.3` (upstream .deb — **not in Ubuntu 26.04 repos**), `age 1.2.1`, `restic 0.18.1`; `/opt/char` cloned + `npm ci`; `~/char-ops/{staging,production}/backups`. Age key at `~/.config/sops/age/keys.txt` (`600`, pubkey `age173j0wm…`) **decrypts both env files**, and a simulated `deploy.sh` 1/6→2/6 on the host printed the same `14 ok · 10 warnings · 2 errors` as the laptop |
 | 11 | nginx staging block | ✅ **done** 2026-08-06 | `/etc/nginx/conf.d/staging.char.chat.conf` → `127.0.0.1:3001`; `nginx -t` passed before reload; backup at `/root/char-ops/nginx-conf.d.bak-20260806-202931`. **staging now 502s** (nothing on 3001 yet) instead of serving prod, and each hostname selects its own cert by SNI |
 | 12 | Env file | ⬜ | blocked on the §7.3 parity services (Resend / Discord / GlitchTip / Stripe test / B2) — owner chose **full parity** |
