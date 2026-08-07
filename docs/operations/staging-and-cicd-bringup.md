@@ -1203,7 +1203,7 @@ case. Audited 2026-08-06.
 
 | Service | Shared? | What makes it safe |
 |---|---|---|
-| **GlitchTip** | **ONE instance**, port 8000 — staging gets no copy of its own | a **separate GlitchTip PROJECT** → its own `SENTRY_DSN`. Without it, staging errors land in prod's inbox. ⚠ `NEXT_PUBLIC_SENTRY_DSN` is **build-time** — wrong value = rebuild. (`GLITCHTIP_HOST_PORT` staying prod-only is CORRECT: it configures the GlitchTip stack, which prod launches.) |
+| **GlitchTip** | **ONE instance**, dashboard on `127.0.0.1:8001` (measured 2026-08-07 — NOT 8000, that's legacy sillytavern; loopback-only, reach it via `ssh -L 8001:127.0.0.1:8001` → http://localhost:8001) — staging gets no copy of its own | a **separate GlitchTip PROJECT** → its own `SENTRY_DSN`. Without it, staging errors land in prod's inbox. ⚠ `NEXT_PUBLIC_SENTRY_DSN` is **build-time** — wrong value = rebuild. (`GLITCHTIP_HOST_PORT` staying prod-only is CORRECT: it configures the GlitchTip stack, which prod launches.) |
 | **Discord ops webhook** | same channel for both by default | `disk-alarm.sh` reports `$(hostname)` — and **both stacks are on the same host**, so the hostname disambiguates nothing. Use a separate webhook/channel for staging, or add `CHAR_ENV` to the message. |
 | **restic / B2** | one repo if you let it | give each env its OWN repository path (`b2:char-backups:staging` vs `…:prod`). `offsite-backup.sh` tags everything `--tag char` with no env, and `restic forget --tag char --keep-daily 7 --prune` would then prune ACROSS environments — staging's churn evicting prod's snapshots. |
 | **R2** | separate bucket | `char-images-staging`, done — a shared bucket turns a staging mistake into a prod incident |
@@ -1886,7 +1886,8 @@ All bind **loopback only**; nginx maps each domain to its port.
 |---|---|---|
 | 3000 | prod app | `CHAR_HTTP_PORT` in `.env.production.enc` |
 | 3001 | staging app | `CHAR_HTTP_PORT` in `.env.staging.enc` |
-| 8000 | GlitchTip | `GLITCHTIP_HOST_PORT` (one shared instance) |
+| 8000 | sillytavern (legacy) | loopback-only |
+| 8001 | GlitchTip web | `GLITCHTIP_HOST_PORT` (one shared instance, loopback-only — SSH tunnel to reach) |
 
 Postgres publishes **no** host port in either stack, so the two databases cannot
 collide.
