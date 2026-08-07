@@ -91,6 +91,20 @@ jobs:
           # suites act faster than any human; the REPORT knob stays
           # production-shaped on purpose — its 429 is an assertion.
           CHAR_FAKE_EMAIL_LOG: ${{ github.workspace }}/nightly-mail.jsonl
+          # test:images needs the image-provider seam (metering/screen/storage
+          # still run real) and generation-rate headroom — same values the suite
+          # gives its own server when self-booting.
+          CHAR_FAKE_IMAGE: "1"
+          CHAR_IMAGE_RATE_PER_MIN: "1000"
+          CHAR_IMAGE_RATE_PER_DAY: "100000"
+          # A managed catalog for the fresh CI database. Without one,
+          # seedProfilesForRead seeds NOTHING (settings.ts case 2), every new
+          # user defaults to BYOK, and all metered task/wand routes 403
+          # (tier_restricted) — which is what kept test:images red in CI while
+          # green on every dev machine (dev DBs have a real catalog). The
+          # example file is credential-free; CHAR_FAKE_INFERENCE fakes the
+          # provider HTTP, so its dummy creds are never exercised.
+          CHAR_MODELS_CONFIG: data/char-models.example.yaml
           CHAR_PERSONA_PUBLISH_RATE_PER_MIN: "1000"
           CHAR_PERSONA_PUBLISH_RATE_PER_DAY: "10000"
           CHAR_CHAT_PUBLISH_RATE_PER_MIN: "1000"
