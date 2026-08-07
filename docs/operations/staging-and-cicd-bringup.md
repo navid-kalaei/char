@@ -98,9 +98,16 @@ first ⬜ row.**
 >    Stripe secrets remain unproven by CI.
 >
 > **The one thing blocking step 12** is not Cloudflare — it is the §7.3 parity
-> services the owner chose to set up in full: **Resend** (started 2026-08-07 —
-> `mail-staging.char.chat`, DNS verification pending), **Discord**, **GlitchTip**,
-> **Stripe test keys** (repo-secret halves ✅ — the env-file halves remain), **B2**.
+> services the owner chose to set up in full: **Resend** ✅ (2026-08-07 —
+> `mail-staging.char.chat` verified, SPF/DKIM `dig`-confirmed on two public
+> resolvers, staging-scoped API key in the password manager; DMARC deliberately
+> skipped for staging — required for prod's mail domain later), **B2** ✅
+> (2026-08-07 — bucket `char-backups`, one bucket for BOTH envs (isolation is
+> the restic repo PATH, `b2:char-backups:staging` vs `:prod`), bucket-scoped
+> Read+Write key, no list-buckets, no expiry; keyID+applicationKey in the
+> password manager; restic-init verification deferred to §10 wiring),
+> **Discord** ⬜, **GlitchTip** ⬜ (`char-staging` project),
+> **Stripe test keys** (repo-secret halves ✅ — the env-file halves remain).
 >
 > Trust the machine over this table — it can go stale:
 > ```bash
