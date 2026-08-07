@@ -60,6 +60,15 @@ new owner-actions here as they come up.
       abuse, checked daily. Backs both the 24 h moderation SLA
       ([`moderation-runbook.md`](moderation-runbook.md)) and the
       refund-on-request rule above.
+- [ ] **Reply-able receipts (the reply-to-refund path)** — today every email is
+      sent from `noreply@…` with no `Reply-To`, so a customer replying to a
+      top-up receipt (e.g. to ask for a refund) is silently dropped. Two halves:
+      (1) owner: create the receiving mailbox — Cloudflare → char.chat →
+      Email Routing → `support@char.chat` → forward to the monitored inbox
+      above; (2) code (in-repo task): `sendEmail` gains an env-configurable
+      `replyTo` pointing at that address. Refunds stay a manual Dashboard
+      action per the iron rule — never automate a refund off an inbound email
+      (the sender is trivially spoofable).
 
 ## Edge / infra — detail: [`cloudflare.md`](cloudflare.md) (its own ordered owner list)
 
