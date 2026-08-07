@@ -198,6 +198,7 @@ tab** to trigger re-encryption.
 |---|---|
 | `RESEND_API_KEY` | staging `re_…` key |
 | `EMAIL_FROM` | `Char Staging <noreply@mail-staging.char.chat>` |
+| `REQUIRE_EMAIL_VERIFICATION` + `NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION` | **both `1`** (must match; the `NEXT_PUBLIC_` one is build-time). ⚠ The skeleton ships them `0` under an "off by default on staging" comment — that comment is STALE and contradicts [§7.4](#74-email-resend--verification-on), which is the decision of record: verification ON so the real signup flow is exercised. Fix the comment while you're in the buffer |
 | `TURNSTILE_SECRET_KEY` + `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | step-5 widget |
 | `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | "Char Staging" OAuth app |
 | `NEXT_PUBLIC_DISCORD_AUTH_ENABLED` | `1` |
@@ -238,7 +239,8 @@ defaults, which is correct).
 **Deliberately left blank:** `NEXT_PUBLIC_SENTRY_DSN` (parity with prod — the
 browser ingest path would need a public route through Access anyway),
 `NEXT_PUBLIC_POSTHOG_KEY`/`_HOST` (see the parity list above), `CHAR_GALLERY`
-(launch flag stays off = parity with prod today), and the remaining
+(launch flag stays off = parity with prod today — set `on` instead if you want
+`/gallery` exercised on staging, §7.3), and the remaining
 `NEXT_PUBLIC_*` of §7's twelve: `NEXT_PUBLIC_SOCIAL_X_URL` / `_REDDIT_URL` /
 `_GITHUB_URL` (social links self-hide) and `NEXT_PUBLIC_FORCE_CAPTCHA` (off).
 
@@ -253,11 +255,35 @@ Target: **0 errors**; the remaining warnings should only be ones this worksheet
 names as deliberate. Then commit the re-encrypted file (values are encrypted;
 names diff in plaintext — that is by design) and go to step 13 ([§8](#8-phase-7--first-deploy)).
 
-⚠ Step-13 pre-flight from the nightly repair: the host catalog
-`~/char-ops/staging/char-models.yaml` (deploy `CATALOG_FILE`) must contain a
-**`char-prime`** entry — every registry prompt pins that model id and the task
-executor fails loud (503) without it. Copy from the live prod catalog (which
-has it) or extend from `data/char-models.example.yaml`.
+⚠ Step-13 pre-flight from the nightly repair — **mechanism changed 2026-08-07**:
+the catalog now lives **sops-encrypted in the repo** as
+`data/char-models.staging.enc.yaml` (seeded from the example, so it already
+carries the **`char-prime`** entry every registry prompt pins — the task
+executor 503s without it). `.sops.yaml` ciphers the whole `credentials` block
+(fail-closed — the two catalogs name their key fields differently), so the
+model/price roster still diffs in git. `deploy.sh` decrypts it
+transiently, validates it, and syncs it into the `char-data` volume after `up`
+— the old host-side `~/char-ops/<env>/char-models.yaml` copy is retired (an
+explicit `CATALOG_FILE` still overrides). Before step 13, fill the real keys:
+
+Both files were populated 2026-08-07 from the laptop's tested dev catalogs
+(deliberate: same keys as dev, owner's call) and verified — decrypt
+round-trips identical to the source YAMLs, `check:catalog` 13 checks /
+0 warnings, no plaintext secrets in the committed files. The image catalog
+matters because nothing in `check:env` gates it: without its Novita key every
+staging image generation fails cleanly with a refund — a quiet parity hole.
+For future catalog changes:
+
+```bash
+npm run catalog:edit -- data/char-models.staging.enc.yaml
+npm run catalog:edit -- data/image-models.staging.enc.yaml   # Novita key — image gen
+``` ⚠ Don't delete placeholder credentials outright — backends
+reference credentials by name and `check:catalog` fails on a dangling
+reference; either leave unused ones as placeholders (runtime failover skips
+them) or remove the credential AND every backend that names it. On the very
+first boot the file may land seconds after the app starts: reads fall back to
+the YAML (5 s reload TTL) so managed inference works immediately, and the next
+restart seeds Postgres.
 
 **Settled during bring-up:**
 
@@ -2114,8 +2140,11 @@ SERVER  (all done 2026-08-06 except the catalog file)
 [x] age key at ~/.config/sops/age/keys.txt (600) — decrypts both env files
 [x] repo cloned to /opt/char AND `npm ci` run there (js-yaml)
 [x] ~/char-ops/{staging,production}/backups created
-[ ] ~/char-ops/<env>/char-models.yaml copied   <-- STILL OPEN, deploy.sh hard-fails
-    without it once OPENROUTER_MANAGED_KEY is set
+[x] catalog: SUPERSEDED (2026-08-07) — the catalog is now committed sops-encrypted
+    as data/char-models.<env>.enc.yaml (secrets-only cipher, .sops.yaml);
+    deploy.sh decrypts, validates, and syncs it into the char-data volume
+    itself, so NO ~/char-ops/<env>/char-models.yaml copy is needed. Fill the
+    real apiKeys first: npm run catalog:edit -- data/char-models.staging.enc.yaml
 [x] nginx staging block + reload (no duplicate map) — staging 502s, no longer prod
 
 ENV FILE

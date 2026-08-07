@@ -296,7 +296,11 @@ without touching its own import lines.
   `staging` auto-deploys to staging via the self-hosted runner; prod deploys are
   MANUAL only (`deploy-prod.yml` dispatch or on-host `deploy.sh`). Real env
   files live SOPS/age-encrypted in git (`.env.production.enc`/`.env.staging.enc`
-  — edit with `npm run env:edit -- <file>`, never commit plaintext). `deploy.sh`
+  — edit with `npm run env:edit -- <file>`, never commit plaintext), and so does
+  the managed model + image catalogs (`data/{char,image}-models.<env>.enc.yaml`,
+  secrets-only cipher — edit with `npm run catalog:edit -- <file>`; `deploy.sh`
+  decrypts, validates, and syncs them into the `char-data` volume — no host-side
+  copy). `deploy.sh`
   takes an unconditional pre-migration backup (no skip flag) and ENV+SHA-tags
   images (`char-app:<env>-<sha>`, `:<env>-previous` = rollback — the `<env>` half
   matters because staging and prod share one docker daemon and `NEXT_PUBLIC_*`

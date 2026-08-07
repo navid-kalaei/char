@@ -305,15 +305,22 @@ GitHub secrets, never in the repo.
    `actions/checkout` cleans it and because `.gitignore`d files are never in a
    fresh checkout at all. Two paths, both set in the workflow env:
    - `BACKUP_DIR=~/char-ops/<env>/backups` — backups + `deploys.log`.
-   - `CATALOG_FILE=~/char-ops/<env>/char-models.yaml` — the managed model
-     catalog the pre-flight validates. `data/char-models.yaml` is gitignored (it
-     holds real credentials), so without this the deploy's reasoning-reserve,
-     structured-output, context-window and negative-margin gates silently
-     no-op'd on every workflow deploy. Copy the live catalog there once per env.
-     Absent **and** no `OPENROUTER_MANAGED_KEY` = a real BYOK-only deploy and the
-     check stays a no-op; absent **with** a managed key now fails the deploy.
-     This is a host path, deliberately not the env file's `CHAR_MODELS_CONFIG` —
-     that one resolves inside the container.
+   - `CATALOG_FILE` — **usually unnecessary since 2026-08-07**: the catalog is
+     committed sops-encrypted as `data/char-models.<env>.enc.yaml` (`.sops.yaml`
+     ciphers the whole `credentials` block; edit with
+     `npm run catalog:edit -- data/char-models.<env>.enc.yaml`). When that file
+     exists, `deploy.sh` decrypts it transiently, runs the pre-flight gates
+     (reasoning-reserve, structured-output, context-window, negative-margin)
+     against it, and after `up` syncs it into the `char-data` volume as
+     `data/char-models.yaml`, where `CHAR_MODELS_CONFIG` resolves inside the
+     container. Setting `CATALOG_FILE` to a host path still overrides (the old
+     `~/char-ops/<env>/char-models.yaml` contract). No encrypted file, no
+     `CATALOG_FILE`, **and** no `OPENROUTER_MANAGED_KEY` = a real BYOK-only
+     deploy and the check stays a no-op; a managed key with no catalog fails
+     the deploy. The image-generation catalog
+     (`data/image-models.<env>.enc.yaml`, Novita key) rides the same
+     decrypt-and-sync path when present — it has no pre-flight validator, and
+     without it image generation fails per-request with a refund.
 5. **Node on the runner**: the deploy jobs install Node via `actions/setup-node`
    with `node-version-file: .nvmrc`, so the host's own Node version is
    irrelevant (the pre-flight checks and `npm ci` run on the host; only the app
