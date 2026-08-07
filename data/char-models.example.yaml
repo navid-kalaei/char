@@ -85,6 +85,32 @@ catalog:
       - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2, cost: { inputPerMillion: 0.15, outputPerMillion: 0.60 } }
       - { credential: openai-main, model: gpt-4o-mini, priority: 3 }
 
+# The flagship chat model. REQUIRED in any real catalog: the prompt-task
+  # registry (src/lib/prompts/tasks.ts) seeds every wand/creator task pinned to
+  # "char-prime", and the task executor fails LOUD (503 prompt_unavailable) when
+  # an active prompt pins a model the catalog doesn't carry. An instance seeded
+  # from a catalog without this id has a broken prompt spine out of the box —
+  # that is exactly how nightly CI (which boots from THIS file) failed.
+  - id: char-prime
+    name: Char Prime
+    description: The flagship — best all-round quality for chat and creation.
+    enabled: true
+    showToUsers: true
+    price:
+      inputPerMillion: 3.0
+      outputPerMillion: 15.0
+    contextWindow: 200000
+    # Same backend as char-smart, so the same reasoning-reserve rule applies
+    # (see the boot-gate note on char-smart below).
+    reasoning: true
+    reasoningReserveMultiplier: 3
+    tokenizer: o200k_base
+    defaultSampling:
+      temperature: 0.9
+      topP: 1.0
+    backends:
+      - { credential: or-primary, model: anthropic/claude-sonnet-4, priority: 1 }
+
   - id: char-smart
     name: Char Smart
     description: Deeper reasoning for complex scenes and long-form roleplay.
