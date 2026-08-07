@@ -74,12 +74,15 @@ because both stacks share one docker daemon — see [§14](#14-the-trap-index).
 Updated as steps complete and verified. **If you are resuming cold, start at the
 first ⬜ row.**
 
-> ### 🔄 Cold resume, 2026-08-07 — read this first
+> ### 🔄 Cold resume, 2026-08-07 (evening) — read this first
 >
-> **Steps 1–7, 9, 10 and 11 are DONE and verified. You are at step 12 (the env
-> file): every input is collected in the password manager and the file itself
-> is the ONLY thing left — work the [step-12 worksheet](#012-step-12-worksheet--fill-envstagingenc)
-> below, then step 13.** Things a cold reader would otherwise get wrong:
+> **Steps 1–7 and 9–13 are DONE and verified: STAGING IS LIVE** (origin
+> `/api/health` 200 at `695d727a3b98`, edge closed by Access, runner
+> auto-deploy proven green on the `staging` branch). Step 8 (geo-block/CSAM/
+> categorization) is parked — it gates the first public **prod** deploy. **You
+> are at [§9 verification](#9-phase-8--verification--smoke-tests): first
+> user/admin (§9.5), then the §9.6 functional parity pass, then §10
+> monitoring.** Things a cold reader would otherwise get wrong:
 >
 > 1. **`staging.char.chat` no longer serves production.** The scary warning below
 >    is now historical. Staging returns **502** until step 13 — that is correct.
@@ -170,8 +173,8 @@ first ⬜ row.**
 | 9 | GitHub environments / secrets / runner | ✅ **done** 2026-08-07 | Runner `so-dev-hil-deploy` **online**, labels `[self-hosted, Linux, X64, deploy-host]`, repo-scoped, systemd service (`actions.runner.demsters-loob.so-dev-hil-deploy`), dedicated `runner` user in the `docker` group, age key at its `~/.config/sops/age/keys.txt` (600) — **decrypt verified as that user** against `.env.staging.enc`. `staging` + `production` environments created (`gh api`) — ⚠ required-reviewer rule NOT set: the repo's GitHub plan doesn't support it on private repos (422); prod deploys stay deliberate via `workflow_dispatch` only. All 3 repo secrets set + live-verified: `DISCORD_OPS_WEBHOOK_URL` (curl test message seen in channel, and the nightly's failure alert fired for real), Stripe test key + self-signed webhook secret (**CI-proven**: nightly run 31151965051 fully green, billing suite 60/0/0 incl. real webhook signature/credit/refund tests) |
 | 10 | Server: packages, age key, clone, ops dirs | ✅ **done** 2026-08-06 | node/npm symlinked from nvm → resolve in non-interactive **and** `env -i` cron-like shells; `sops 3.13.3` (upstream .deb — **not in Ubuntu 26.04 repos**), `age 1.2.1`, `restic 0.18.1`; `/opt/char` cloned + `npm ci`; `~/char-ops/{staging,production}/backups`. Age key at `~/.config/sops/age/keys.txt` (`600`, pubkey `age173j0wm…`) **decrypts both env files**, and a simulated `deploy.sh` 1/6→2/6 on the host printed the same `14 ok · 10 warnings · 2 errors` as the laptop |
 | 11 | nginx staging block | ✅ **done** 2026-08-06 | `/etc/nginx/conf.d/staging.char.chat.conf` → `127.0.0.1:3001`; `nginx -t` passed before reload; backup at `/root/char-ops/nginx-conf.d.bak-20260806-202931`. **staging now 502s** (nothing on 3001 yet) instead of serving prod, and each hostname selects its own cert by SNI |
-| 12 | Env file | 🟡 **NEXT — inputs all collected** | every value sits in the password manager (see the ✅ parity list above); the file has NOT been edited yet. Work the [step-12 worksheet](#012-step-12-worksheet--fill-envstagingenc) |
-| 13 | First deploy | ⬜ | needs only 12 — runner online, CI + nightly green on `main`, compose network wiring landed (`17364fac8`) |
+| 12 | Env file | ✅ **done** 2026-08-07 | `check:env` **25 ok · 0 errors** (laptop AND host); email-verification flags `1` per §7.4; SENTRY_DSN host-surgeried to `glitchtip-web:8080`; name-parity closed (only `GLITCHTIP_HOST_PORT` stays prod-only, correct); committed `758dcf264`. Catalogs went sops-encrypted **in-repo** the same day (`ab4b7c5f0`): `data/{char,image}-models.staging.enc.yaml`, staging-scoped OpenRouter + Novita keys |
+| 13 | First deploy | ✅ **done** 2026-08-07 | **Staging is LIVE.** By-hand deploy per §8.1: 43 migrations 0 pending, both encrypted catalogs decrypt-and-synced into `char-staging_char-data`, app healthy, origin `/api/health` **200** `{db:true}` at sha `695d727a3b98`; edge 302→Access (closed). Then `staging` branch pushed → runner auto-deploy run 31218137307 **green** (ci-lite + deploy), which also proved the pre-migration backup (postgres running this time). ⚠ Quirk: `BACKUP_DIR`/`deploys.log` live under the DEPLOYING user's `$HOME` — by-hand=`/root/char-ops/…`, runner=`/home/runner/char-ops/…` — check both when auditing deploy history |
 
 ### 0.1.2 Step-12 worksheet — fill `.env.staging.enc`
 
