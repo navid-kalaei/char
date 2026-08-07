@@ -24,7 +24,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts # scripts were never run in CI (allow-scripts skipped them); explicit + silent
       - name: Migration consistency (drizzle-kit check)
         run: npx drizzle-kit check
       - name: Type check
@@ -68,7 +68,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts # scripts were never run in CI (allow-scripts skipped them); explicit + silent
       - name: Unit tests (vitest)
         run: npm test
 
@@ -114,7 +114,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts # scripts were never run in CI (allow-scripts skipped them); explicit + silent
 
       # Ordered bootstrap from empty: Better Auth tables, THEN drizzle migrations.
       - name: Bootstrap schema (db:setup)

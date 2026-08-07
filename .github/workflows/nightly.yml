@@ -132,7 +132,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts # scripts were never run in CI (allow-scripts skipped them); explicit + silent
 
       - name: Bootstrap schema (db:setup)
         run: npm run db:setup
