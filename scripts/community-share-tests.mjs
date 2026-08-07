@@ -699,17 +699,30 @@ async function run(pool) {
   // The invariant that must always hold is therefore CONSISTENCY, not presence:
   // assert the card exists exactly when the page has something on it. Asserting
   // presence outright is what made this check flaky against a warm cache.
-  const tagPageForCard = await anon.page(urls.tagUrl(TAG_KEY));
-  const tagPageHtml = tagPageForCard.status === 200 ? await tagPageForCard.text() : "";
-  const tagPageHasContent = tagPageHtml.includes(SAFE_NAME);
   // Compared SERVER-to-SERVER: the in-process resolver has its own (uncached)
   // view of the catalog, so asking it would compare two different caches and
-  // fail for a reason that is not a bug.
-  const tagCardStatus = (await ogGet(urls.ogImageUrl("t", TAG_KEY))).status;
+  // fail for a reason that is not a bug. The two server surfaces are also only
+  // EVENTUALLY consistent with each other — a publish's revalidateTag lands
+  // moments after the response resolves (the same propagation race
+  // profile-tests polls through), so poll briefly for AGREEMENT rather than
+  // sampling the pair once mid-transition.
+  let tagPageStatus = 0;
+  let tagPageHasContent = false;
+  let tagCardStatus = 0;
+  let tagAgree = false;
+  for (let i = 0; i < 10 && !tagAgree; i++) {
+    const tagPageForCard = await anon.page(urls.tagUrl(TAG_KEY));
+    tagPageStatus = tagPageForCard.status;
+    const tagPageHtml = tagPageForCard.status === 200 ? await tagPageForCard.text() : "";
+    tagPageHasContent = tagPageHtml.includes(SAFE_NAME);
+    tagCardStatus = (await ogGet(urls.ogImageUrl("t", TAG_KEY))).status;
+    tagAgree = tagPageHasContent ? tagCardStatus === 200 : tagCardStatus === 404;
+    if (!tagAgree) await new Promise((r) => setTimeout(r, 500));
+  }
   check(
     `tag card and tag page agree (page ${tagPageHasContent ? "populated" : "empty/stale"})`,
-    tagPageHasContent ? tagCardStatus === 200 : tagCardStatus === 404,
-    `page ${tagPageForCard.status}, card ${tagCardStatus}`,
+    tagAgree,
+    `page ${tagPageStatus}, card ${tagCardStatus}`,
   );
   if (tagCardStatus === 200) {
     check("tag card renders a PNG", await isPng(await ogGet(urls.ogImageUrl("t", TAG_KEY))));
