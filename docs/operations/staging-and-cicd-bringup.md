@@ -225,12 +225,22 @@ RESTIC_PASSWORD=…   # ⚠ GENERATE fresh (openssl rand -base64 24) and store i
                     # the password manager BEFORE pasting — unrecoverable (§2.1)
 B2_ACCOUNT_ID=…     # the B2 key's keyID
 B2_ACCOUNT_KEY=…    # the B2 key's applicationKey
+CHAR_TRUST_PROXY_HOPS=2   # staging is Cloudflare→nginx→app = 2 proxy hops
+                          # (prod's own file says 1 — do NOT copy prod here)
 ```
+
+Then close the name-parity gaps against prod (§16 names `CHAR_RECONCILE_*` and
+`DISCORD_GUILD_ID` as known ones): `npm run config:diff` compares the two
+encrypted files by NAME — mirror any var prod has that staging lacks (value may
+legitimately differ or stay blank; blank `CHAR_RECONCILE_INTERVAL_MS` = ON with
+defaults, which is correct).
 
 **Deliberately left blank:** `NEXT_PUBLIC_SENTRY_DSN` (parity with prod — the
 browser ingest path would need a public route through Access anyway),
-`NEXT_PUBLIC_POSTHOG_KEY` (see the parity list above), `CHAR_GALLERY` (launch
-flag stays off = parity with prod today).
+`NEXT_PUBLIC_POSTHOG_KEY`/`_HOST` (see the parity list above), `CHAR_GALLERY`
+(launch flag stays off = parity with prod today), and the remaining
+`NEXT_PUBLIC_*` of §7's twelve: `NEXT_PUBLIC_SOCIAL_X_URL` / `_REDDIT_URL` /
+`_GITHUB_URL` (social links self-hide) and `NEXT_PUBLIC_FORCE_CAPTCHA` (off).
 
 **Verify without leaking values** (names/status only):
 
@@ -365,7 +375,7 @@ So the staging deploy fails at step 5/6 before the app ever boots.
 Production built fine historically because prod predates this route. This is a
 new blocker that appears the first time you deploy current `main` anywhere.
 
-- [x] **FIXED (uncommitted).** `revalidate = 3600` replaced with
+- [x] **FIXED (landed).** `revalidate = 3600` replaced with
       `export const dynamic = "force-dynamic"`, and the hourly cache moved to the
       EDGE (`Cache-Control: s-maxage=3600` for `/sitemap.xml` in `next.config.mjs`)
       so the "four table scans, no crawler needs fresher" intent survives.
@@ -384,7 +394,7 @@ never forwards: CHAR_MARGIN_WATCH_INTERVAL_MS
 passed to the char service. Fix by adding it to the `environment:` block in
 `docker-compose.prod.yml`, or to that test's `NOT_FORWARDED` list with a reason.
 
-- [x] **FIXED (uncommitted).** Forwarded in `docker-compose.prod.yml` — with an
+- [x] **FIXED (landed).** Forwarded in `docker-compose.prod.yml` — with an
       EXPLICIT default (`${CHAR_MARGIN_WATCH_INTERVAL_MS:-86400000}`), not `:-}`.
       **Proven:** test 4/4, and `docker compose --env-file <staging> config` on the
       host renders `"86400000"`.
@@ -401,7 +411,7 @@ passed to the char service. Fix by adding it to the `environment:` block in
 id` and `clone-to-edit: a new lineage owned by the user`, both with
 `Error: Character not found`.
 
-- [x] **FIXED (uncommitted).** Not a code bug — **database state**. Slice 5a routes
+- [x] **FIXED (landed).** Not a code bug — **database state**. Slice 5a routes
       publishing through the §10.1 screen, whose first act is
       `getActivePrompt("publish_screen")`, which fails closed with no active row.
       Prompts are seeded at **boot** (`instrumentation.ts` → `seedPromptsIfAbsent`),
@@ -2055,13 +2065,14 @@ GIT_SHA=previous docker compose --env-file /tmp/char-env \
 ## 16. Master checklist
 
 ```
-BLOCKERS  (all fixed in the working tree 2026-08-06, NOT committed — CI still red)
+BLOCKERS  (RESOLVED 2026-08-07 — landed, CI green on main, run 31130213429)
 [x] sitemap prerender fixed — build with an unreachable DB succeeds
 [x] env-contract test passes (+ fixed the silently-OFF integrity scan)
 [x] character-edit test passes (needed seedPromptsIfAbsent, not a code fix)
 [x] ci:local green
-[ ] generate-wand race (§1.4) — fix applied but UNPROVEN, only real CI can say
-[ ] committed + pushed, and `gh run list` shows GREEN on main
+[x] generate-wand race (§1.4) — PROVEN by real CI (green unit-tests job)
+[x] committed + pushed, and `gh run list` shows GREEN on main
+[x] BONUS: nightly workflow green too (run 31151965051 — cold-resume note 3)
 
 SECRETS
 [ ] age key in password manager + laptop + host
@@ -2088,11 +2099,12 @@ CLOUDFLARE
     Investigate → Request to change categorization; max 2 categories)
 [ ] origin firewalled to Cloudflare IPs
 
-GITHUB
-[ ] environments staging + production (production has a reviewer)
-[ ] DISCORD_OPS_WEBHOOK_URL secret
-[ ] Stripe test key secrets
-[ ] self-hosted runner, label deploy-host, dedicated user, docker group, age key
+GITHUB  (all done 2026-08-07)
+[x] environments staging + production (reviewer rule UNAVAILABLE on this plan —
+    prod stays deliberate via workflow_dispatch only)
+[x] DISCORD_OPS_WEBHOOK_URL secret — live-proven (real failure alerts landed)
+[x] Stripe test key secrets — CI-proven (billing suite 60/0/0)
+[x] self-hosted runner, label deploy-host, dedicated user, docker group, age key
 
 SERVER  (all done 2026-08-06 except the catalog file)
 [x] sops age restic git installed (sops from the upstream .deb — not in Ubuntu repos)
