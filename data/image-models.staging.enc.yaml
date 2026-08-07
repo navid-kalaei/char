@@ -1,0 +1,423 @@
+# Char image-generation catalog (community slice 2b — image-generator.md §1/§2).
+# SEED-ONLY: imported into Postgres (`image_catalog` doc) at first boot; after
+# that the DB is authoritative and hand-edits here are ignored until
+# `npm run image-catalog:seed -- --force`. Field docs: data/image-models.example.yaml.
+#
+# ⚠ Set the Novita API key below (or after seeding, re-run with --force) before
+# enabling real generation — an empty key fails every generation cleanly (the
+# user is refunded), it does not break the app.
+#
+# ── Roster shape ─────────────────────────────────────────────────────────────
+# Every entry is one Novita txt2img checkpoint; `provider: novita` is the only
+# backend variant, so a new model is a row here + a reseed, zero code. The names
+# users see are DELIBERATELY generic (the display-name seam, §11.1) — checkpoint,
+# provider and params never serialize to the browser.
+#
+# Models fall into three prompt families, and the family decides `promptFormat`
+# and the quality prefix — they are NOT interchangeable:
+#   • Pony-family SDXL   → booru tags + `score_9, score_8_up, …`
+#   • Illustrious/NoobAI → booru tags + `masterpiece, best quality, …`
+#   • Prose SDXL realism → natural-language prompt, no score/quality vocabulary
+# Prefix/params per family are declared ONCE via YAML anchors and aliased into
+# each row, so a family cannot drift row-to-row (fragility rule 3).
+#
+# COGS (`costMicroPerImage`) is the MEASURED per-image Novita charge and
+# `priceMicroPerImage` is exactly 2× it (owner call 2026-08-03). Measurement
+# method + table: docs/operations/image-model-pricing.md — re-measure there
+# before changing either number.
+credentials:
+    novita: ENC[AES256_GCM,data:2x8y4aTNaohEhqrwWZcumcEBEyAJtEtOXnQ2YdFrU6f2ykhFGzvCtt9/wrfgBA==,iv:MOpy2dWcl+jVfc1/L1Q0Bpbk6AIvb85j+3f6BGc7Ffk=,tag:/x0ecCvHdeWbANW8bt5anQ==,type:str]
+catalog:
+    # ── Pony family — booru prompts, score_* vocabulary, explicit-capable ───────
+    - id: realistic
+      name: Realistic
+      hintTag: photorealistic
+      enabled: true
+      # $0.01/image = 2× the measured $0.005 Novita charge (image-model-pricing.md).
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      # Applied server-side at generation; never shown to or edited by the user.
+      qualityPrefix: score_9, score_8_up, score_7_up, source_realistic, adult
+      # The `child, loli, …` tail is NOT style tuning — the anime-leaning SDXL
+      # checkpoints drift young from a fully neutral prompt (observed: a bare
+      # "1girl, solo, standing" on the Illustrious rows). This platform is 18+ and
+      # the moderation screen runs AFTER the bytes exist, so the bias is corrected
+      # at the only place upstream of generation. Keep it on every row.
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: ponyRealism_v22MainVAE_822476.safetensors
+        # The proven image-director render config (image-generator.md §1).
+        params:
+            width: 832
+            height: 1216
+            steps: 32
+            guidance: 6
+            sampler: DPM++ 2M Karras
+    - id: realistic-soft
+      name: Realistic Soft
+      hintTag: photorealistic, warm
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: score_9, score_8_up, score_7_up, source_realistic, adult
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: cyberrealisticPony_v8_1249654.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 32
+            guidance: 6
+            sampler: DPM++ 2M Karras
+    - id: glamour
+      name: Glamour
+      hintTag: photorealistic, beauty
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: score_9, score_8_up, score_7_up, source_realistic, adult
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: babesByStableYogi_ponyV4VAEFix_1073459.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 32
+            guidance: 6
+            sampler: DPM++ 2M Karras
+    - id: fantasy
+      name: Fantasy
+      hintTag: painterly, fantasy
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: score_9, score_8_up, score_7_up, adult
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: RedBlueFantasy_ponyv40_898969.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 32
+            guidance: 6
+            sampler: DPM++ 2M Karras
+    - id: stylized
+      name: Stylized
+      hintTag: semi-realistic
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: score_9, score_8_up, score_7_up, adult
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: prefectPonyXL_v50_1128833.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 32
+            guidance: 6
+            sampler: DPM++ 2M Karras
+    - id: anime-bold
+      name: Anime Bold
+      hintTag: anime, high contrast
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: score_9, score_8_up, score_7_up, source_anime, adult, mature female
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: autismmixSDXL_autismmixConfetti_256991.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 32
+            guidance: 6
+            sampler: DPM++ 2M Karras
+    - id: anime-detailed
+      name: Anime Detailed
+      hintTag: anime, illustration
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: score_9, score_8_up, score_7_up, source_anime, adult, mature female
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: tPonynai3_v6_588436.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 32
+            guidance: 6
+            sampler: DPM++ 2M Karras
+    - id: anime-adult
+      name: Anime Adult
+      hintTag: anime, explicit
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: score_9, score_8_up, score_7_up, source_anime, adult, mature female
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: waiANIHENTAIPONYXL_v60v1.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 32
+            guidance: 6
+            sampler: DPM++ 2M Karras
+    # ── Illustrious / NoobAI family — booru prompts, masterpiece vocabulary ─────
+    # Same booru FORM, different quality words: feeding these `score_9…` (or the
+    # Pony models `masterpiece…`) is the single most common way to get mush.
+    - id: anime
+      name: Anime
+      hintTag: anime
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: masterpiece, best quality, amazing quality, very aesthetic, absurdres, adult, mature female
+      # See the note on *pony_negative — the age tail is a safety default, not style.
+      negativeDefault: bad quality, worst quality, worst detail, sketch, censored, jpeg artifacts, signature, watermark, child, loli, shota, toddler, underage, teenager, flat chest
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: waiNSFWIllustrious_v90_1187991.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: Euler a
+    - id: anime-soft
+      name: Anime Soft
+      hintTag: anime, pastel
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: masterpiece, best quality, amazing quality, very aesthetic, absurdres, adult, mature female
+      negativeDefault: bad quality, worst quality, worst detail, sketch, censored, jpeg artifacts, signature, watermark, child, loli, shota, toddler, underage, teenager, flat chest
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: novaAnimeXL_ilV5b_1400836.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: Euler a
+    - id: anime-ink
+      name: Anime Ink
+      hintTag: anime, inked
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: masterpiece, best quality, amazing quality, very aesthetic, absurdres, adult, mature female
+      negativeDefault: bad quality, worst quality, worst detail, sketch, censored, jpeg artifacts, signature, watermark, child, loli, shota, toddler, underage, teenager, flat chest
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: hassakuXLIllustrious_v13StyleA_1147687.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: Euler a
+    - id: anthro
+      name: Anthro
+      hintTag: anthro, furry
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: masterpiece, best quality, amazing quality, very aesthetic, absurdres, adult, mature female
+      negativeDefault: bad quality, worst quality, worst detail, sketch, censored, jpeg artifacts, signature, watermark, child, loli, shota, toddler, underage, teenager, flat chest
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: novaFurryXL_illustriousV50_1413422.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: Euler a
+    # Animagine ships its OWN quality/negative vocabulary — close to Illustrious
+    # but not the same list, so it deliberately does not alias *ill_prefix.
+    - id: anime-classic
+      name: Anime Classic
+      hintTag: anime, cel-shaded
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: booru
+      explicitCapable: false
+      qualityPrefix: masterpiece, high score, great score, absurdres, adult, mature female
+      negativeDefault: lowres, bad anatomy, bad hands, text, error, missing finger, extra digits, fewer digits, cropped, worst quality, low quality, low score, bad score, average score, signature, watermark, username, blurry, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: animagineXL40_v4Opt_1310654.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 28
+            guidance: 5
+            sampler: Euler a
+    # ── Prose SDXL realism — natural-language prompts, no score/quality vocab ───
+    - id: cinematic
+      name: Cinematic
+      hintTag: photorealistic, cinematic
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: prose
+      explicitCapable: false
+      negativeDefault: blurry, lowres, watermark, text, signature, bad anatomy, deformed hands, extra fingers, disfigured, child, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: juggernautXL_juggXIByRundiffusion_695423.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: DPM++ 2M Karras
+    - id: photo
+      name: Photo
+      hintTag: photorealistic, candid
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: prose
+      explicitCapable: false
+      negativeDefault: blurry, lowres, watermark, text, signature, bad anatomy, deformed hands, extra fingers, disfigured, child, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: epicrealismXL_v9Unflux_839342.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: DPM++ 2M Karras
+    - id: natural
+      name: Natural
+      hintTag: photorealistic, unretouched
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: prose
+      explicitCapable: true
+      negativeDefault: blurry, lowres, watermark, text, signature, bad anatomy, deformed hands, extra fingers, disfigured, child, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: bigaspV1_v10_474461.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: DPM++ 2M Karras
+    - id: intimate
+      name: Intimate
+      hintTag: photorealistic, explicit
+      enabled: true
+      priceMicroPerImage: 10000
+      costMicroPerImage: 5000
+      promptFormat: prose
+      explicitCapable: true
+      negativeDefault: blurry, lowres, watermark, text, signature, bad anatomy, deformed hands, extra fingers, disfigured, child, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        # NOT `lustifySDXLNSFWSFW_v30_812883` — that build is listed on the account
+        # but every txt2img task against it comes back "failed to exec task".
+        checkpoint: lustifySDXLNSFW_endgame_999340.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: DPM++ 2M Karras
+    # A Lightning distill: ~6 steps instead of 30, so it is genuinely cheaper to
+    # run and is priced as the roster's floor (`cheapestImageMicro` reads this).
+    - id: quick
+      name: Quick
+      hintTag: photorealistic, fast
+      enabled: true
+      # $0.0025/image = 2× the measured $0.00125 Novita charge (8-image batch).
+      priceMicroPerImage: 2500
+      costMicroPerImage: 1250
+      promptFormat: prose
+      explicitCapable: false
+      negativeDefault: blurry, lowres, watermark, text, signature, bad anatomy, deformed hands, extra fingers, disfigured, child, underage, teenager
+      backend:
+        provider: novita
+        credential: novita
+        checkpoint: realvisxlV50_v50LightningBakedvae_718065.safetensors
+        params:
+            width: 832
+            height: 1216
+            # Lightning distills collapse past ~8 steps and want a low CFG; the
+            # 30-step/CFG-5 family config burns images here.
+            steps: 6
+            guidance: 2
+            sampler: Euler a
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA4dFRPbnFFK3JmTHo5eUQ5
+            eXl4QlpsSVJOT2U2SkV4Sm45V0VXWnRHbERFCkxUUnR3NVRTVm85VjB2TW5PY1VQ
+            Q2s1N09YMi82SCs2NUtDOWxxaVZZaXcKLS0tIEtDd2RoTithU2pyVUtMSzcvSnFu
+            SEdhK2UzMWptb2diMTIvck8rTURVcHMKZyMzLqyV8SthnwqCi3WsFvocL/hN8aNc
+            IARg8LpjecjUuz1Jng6WCL+TUwtYjCLqtOdHOnbAV/4VZQNiKYi29A==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
+    encrypted_regex: ^credentials$
+    lastmodified: "2026-08-07T20:31:11Z"
+    mac: ENC[AES256_GCM,data:wpAuoD3eVnmdl2VuoiGAJYLZ0aJZVq7bDNJQlXQp1yfwpna78bgFkNbJbPkeYvqiSIx1qVpxO52vM7eaFRQnHh4n5PcKw5G95OYyKS4kFosrzEdp4bo8Qk4q6rOTDaVa9FR+rXhfWAZqn0MeJnIPVA/+LlUZinE4THji936KPlM=,iv:Xnwh4JMWR/gcWSv7dtrZIFa4cvvgnaO0cxyP/QKpRbE=,tag:Js8QtojkeU9205fDEbaZew==,type:str]
+    version: 3.13.3

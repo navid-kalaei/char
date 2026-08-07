@@ -30,7 +30,13 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 
 PLAIN=""
-cleanup() { if [ -n "$PLAIN" ]; then rm -f "$PLAIN"; fi; }
+CATALOG_PLAIN=""
+IMAGE_CATALOG_PLAIN=""
+cleanup() {
+  if [ -n "$PLAIN" ]; then rm -f "$PLAIN"; fi
+  if [ -n "$CATALOG_PLAIN" ]; then rm -f "$CATALOG_PLAIN"; fi
+  if [ -n "$IMAGE_CATALOG_PLAIN" ]; then rm -f "$IMAGE_CATALOG_PLAIN"; fi
+}
 trap cleanup EXIT   # plaintext never persists on disk past this run
 case "$ENV_FILE" in
   *.enc)
@@ -77,7 +83,28 @@ echo "==> 3/6 Validating managed model catalog — reasoning reserves (check:cat
 # kept outside the runner workdir (see deployment.md §0b), the same way
 # BACKUP_DIR is. CHAR_ENV turns "file missing" from a silent skip into a hard
 # error when the env sells managed inference — see check-catalog.mjs.
+# Encrypted-in-repo catalog (preferred): data/char-models.<env>.enc.yaml is
+# committed sops-encrypted (.sops.yaml ciphers the credentials block, so the
+# model/price roster still diffs in git). Every fresh checkout — the
+# runner's included — carries it, which retires the host-side
+# ~/char-ops/<env>/char-models.yaml copy. An explicitly set CATALOG_FILE wins.
+ENC_CATALOG="data/char-models.${ENV_NAME}.enc.yaml"
+if [ -z "${CATALOG_FILE:-}" ] && [ -f "$ENC_CATALOG" ]; then
+  echo "    using encrypted catalog $ENC_CATALOG (sops → transient tmp, removed on exit)"
+  CATALOG_PLAIN="$(mktemp)"
+  chmod 600 "$CATALOG_PLAIN"
+  sops -d "$ENC_CATALOG" > "$CATALOG_PLAIN"
+  CATALOG_FILE="$CATALOG_PLAIN"
+fi
 CATALOG_FILE="${CATALOG_FILE:-data/char-models.yaml}"
+# Same custody for the image-generation catalog (holds the Novita key). No
+# pre-flight validator exists for it — decrypt now, sync after `up` below.
+ENC_IMAGE_CATALOG="data/image-models.${ENV_NAME}.enc.yaml"
+if [ -f "$ENC_IMAGE_CATALOG" ]; then
+  IMAGE_CATALOG_PLAIN="$(mktemp)"
+  chmod 600 "$IMAGE_CATALOG_PLAIN"
+  sops -d "$ENC_IMAGE_CATALOG" > "$IMAGE_CATALOG_PLAIN"
+fi
 CHAR_ENV="$CHAR_ENV" \
   OPENROUTER_MANAGED_KEY="$(envval OPENROUTER_MANAGED_KEY)" \
   node scripts/check-catalog.mjs "$CATALOG_FILE"
@@ -124,6 +151,21 @@ fi
 
 echo "==> Migration status (from the one-shot migrate service):"
 $DC logs migrate 2>&1 | sed 's/^/    /' | tail -25
+
+# Sync the decrypted catalog into the char-data volume, where the app reads it
+# (CHAR_MODELS_CONFIG defaults to data/char-models.yaml under /app). After `up`
+# so compose owns volume creation/ownership; the catalog's 5s reload TTL picks
+# the file up, and the NEXT boot seeds Postgres from it (reads fall back to the
+# YAML until then, so managed inference works either way). Uses the app image
+# itself — no extra image pull on the host.
+VOL="${PROJECT:-char}_char-data"   # prod's compose project defaults to the checkout dir name "char"
+sync_into_volume() {              # $1 = decrypted tmpfile, $2 = filename inside the volume
+  echo "==> Syncing catalog into volume ${VOL} (as data/$2)"
+  docker run --rm -i --user root --entrypoint sh -v "$VOL:/data" \
+    "char-app:${ENV_NAME}-${GIT_SHA}" -c "umask 022; cat > /data/$2" < "$1"
+}
+if [ -n "$CATALOG_PLAIN" ]; then sync_into_volume "$CATALOG_PLAIN" char-models.yaml; fi
+if [ -n "$IMAGE_CATALOG_PLAIN" ]; then sync_into_volume "$IMAGE_CATALOG_PLAIN" image-models.yaml; fi
 
 echo "==> 6/6 Waiting for the app to report healthy"
 for i in $(seq 1 60); do

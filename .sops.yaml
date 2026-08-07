@@ -14,5 +14,15 @@
 # One keypair PER PROJECT: this repo's files decrypt with this project's key
 # only — a compromised host or leaked key exposes one project, not all.
 creation_rules:
+  # Managed-model catalogs, committed per env (data/char-models.<env>.enc.yaml).
+  # The whole `credentials` block is ciphered — FAIL-CLOSED: the two catalogs
+  # name their key fields differently (char: credentials.<name>.apiKey, image:
+  # credentials.novita = the key itself), and a field-name regex silently left
+  # the image key in plaintext once already. The model/price roster stays
+  # plaintext so git diff shows catalog changes, mirroring the env files'
+  # names-visible design. Edit: npm run catalog:edit -- data/char-models.staging.enc.yaml
+  - path_regex: data/(char|image)-models\..*\.enc\.yaml$
+    encrypted_regex: ^credentials$
+    age: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
   - path_regex: \.env\..*
     age: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644

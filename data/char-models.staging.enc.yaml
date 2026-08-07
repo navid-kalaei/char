@@ -1,0 +1,127 @@
+# Char managed-inference catalog.
+# Edited via the admin "Char models" page (hand-edits are fine too — changes
+# hot-reload within a few seconds). Field docs: data/char-models.example.yaml.
+credentials:
+    or-primary:
+        provider: ENC[AES256_GCM,data:xmKVT+lpjaDJEQ==,iv:P6qsSO7JSCiRIRflUVYVgAeh5wRtcYCUFiP096+cJaU=,tag:k+w7SGjOaQ4jel2RFYPxPQ==,type:str]
+        apiKey: ENC[AES256_GCM,data:UUtEDizzXLx9icSc4S8eK5sDdN4efu8NmKYdYmJN5McT0sxOBKFOR7OcYQ6Dx299DgNZ3MtyBPTjFobO12Lc8xwBJZzufoz+lg==,iv:4eI/NnVVYjJmdZFIT5P5HeSY855Px+0FLrC1SCcMdbY=,tag:fdQET2kasA/M1W056iXQUA==,type:str]
+    or-secondary:
+        provider: ENC[AES256_GCM,data:YjKPdFhhLZClyg==,iv:14i0IkrcuRtNvsjYUEZo96WqUy/eSxBAQbg2Ufe34Ko=,tag:pim0CR+400NUn7Ce4gpy0w==,type:str]
+        apiKey: ENC[AES256_GCM,data:3GD40pdgH4odDEf857o1apMbfUu0wG9ejYSEgDTlZKH5pTGeJAdrdF9pQSOrJuQMBmum8B1mXQomE8oEi6xRebrf4HXFfX4mUg==,iv:8dzJKOhOw7Zr8h11LHdLrs7ItsZbmuV4nK1sKKKIJoM=,tag:hpAJ3pLqZ5fKVSG5DLCtcA==,type:str]
+    openai-main:
+        provider: ENC[AES256_GCM,data:W53SAXGLWP12KA==,iv:re3N3hU/tEEqhg481ga8RaSg5N1lg9mZS28+nZpBFa0=,tag:w1qRF2BibXziVdO0nVBF1w==,type:str]
+        apiKey: ENC[AES256_GCM,data:A2zMUnNg20gfxq6P5vuAljTSRjJ8YsMQyvP6gAH3045iEXInVi2CenKEJX5J1JL5t4klknhrAqJDrdkeF5J8eg1ZCrf/n82DyQ==,iv:7CDLXE8GL0a8Xj9VQ/4fhyE0JhqEOCkRL7QhehGo9A0=,tag:3c4LBcMUtbTsNAD7TiPZKw==,type:str]
+defaultModelId: char-prime
+extractionModelId: char-extract
+catalog:
+    - id: char-prime
+      name: Char Prime
+      description: Our flagship — sharp reasoning and richly coherent storytelling for the most demanding scenes.
+      enabled: true
+      showToUsers: true
+      price:
+        inputPerMillion: 1.2
+        outputPerMillion: 2.4
+      contextWindow: 131072
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: aion-labs/aion-2.0
+          priority: 1
+    - id: char-rp
+      name: Char Roleplay
+      description: Purpose-built for character roleplay — stays in voice, leans into the scene, and never breaks character.
+      enabled: true
+      showToUsers: true
+      price:
+        inputPerMillion: 1
+        outputPerMillion: 2
+      contextWindow: 32768
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: aion-labs/aion-rp-llama-3.1-8b
+          priority: 1
+    - id: char-saga
+      name: Char Saga
+      description: A 70B storyteller tuned for immersive long-form roleplay — vivid prose and strong character consistency across long threads.
+      enabled: true
+      showToUsers: true
+      price:
+        inputPerMillion: 1
+        outputPerMillion: 1.5
+      contextWindow: 131072
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: sao10k/l3.3-euryale-70b
+          priority: 1
+    - id: char-screen
+      name: Char Screen
+      description: Internal — vision model for the image-generation content screen (not user-facing).
+      enabled: true
+      showToUsers: false
+      # Priced at ~2× backend cost (house rule, cf. image-model-pricing.md).
+      # Backend real cost 2026-08-05 (OpenRouter): in $0.25/M, out $0.75/M — the
+      # old 0.3/0.3 sat BELOW output cost (audit F2's first live catch).
+      price:
+        inputPerMillion: 0.5
+        outputPerMillion: 1.5
+      contextWindow: 32768
+      structuredOutput: true
+      backends:
+        # Qwen-VL-class critic (the image-director pipeline's vision model family).
+        # The screen call is PLATFORM-paid (never metered to a user) — the price
+        # above only bounds internal accounting. Screen calls are structured-output
+        # + image-part; a model swap here is an /admin/prompts repin away.
+        - credential: or-primary
+          model: qwen/qwen2.5-vl-72b-instruct
+          priority: 1
+    - id: char-extract
+      name: Char Extract
+      description: Internal — dedicated memory-extraction model (not user-facing).
+      enabled: true
+      showToUsers: false
+      price:
+        inputPerMillion: 0.1
+        outputPerMillion: 0.3
+      # Mistral Small 3 (2501) is a 32k-context model (nemo was 128k). Extraction
+      # windows are input-budgeted + chunked (Concern 9), so the smaller window just
+      # means slightly smaller chunks on huge backlogs.
+      contextWindow: 32768
+      structuredOutput: true
+      backends:
+        # Scene-evolve + explicit-NSFW validated (probe:presence 9/9,
+        # probe:structured-nsfw PASS, 2026-07-17 — docs/architecture/memory.md §6).
+        # Replaces mistral-nemo, which echoed the fenced current_scene back
+        # unchanged instead of evolving it (stale `present` → wrong presence gate).
+        - credential: or-primary
+          model: mistralai/mistral-small-24b-instruct-2501
+          priority: 1
+          # Real backend COGS (Item 11 seam) — OpenRouter list price 2026-07-17.
+          cost:
+            inputPerMillion: 0.05
+            outputPerMillion: 0.08
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA0VFZGS1NxaFhJb0FOTnR0
+            b0JGOU4yS0RET0xwalo1eTN4UG01YlRpVldjClREZExMRjBoVXVrQWpLcDI0ZFNz
+            anZ4QkxlMUdjQlZzbHFPS2puRHJEVm8KLS0tIFgvTHpMOWEzRUtmZGU2bDRpUFBE
+            eWFEZkFaVzhMZERueXdMWGQvOVRQeG8K6k/kwpz0QaM2GTwg8NKKZnAOOMBowiC1
+            dUwv5TW9+gr98sv+3DFnhtIEryCgSzEA4Pqq5buqOm+efvwZqzUaCQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
+    encrypted_regex: ^credentials$
+    lastmodified: "2026-08-07T20:21:28Z"
+    mac: ENC[AES256_GCM,data:5LHLQ4hM485gVVWpmwsacInsNtGcgUw9r+sBsAq/at2lECfFkldNaTLHcxinD7J2xhrHF4gnF7G0m31y+l8u3+UeMqxRO8M+ppFKrqAC0mVsPQsruj4Q2RtPmn8c0M52xn4g7vSB3UzdsHamRYueC+fWSZWE2X6/xOs87HzMvoo=,iv:kU6QtyJIeRPGoJpPEnSZ6Ram3guBuFJYBrGkH7M15PU=,tag:9kwYljuew0KLAylkS89NcA==,type:str]
+    version: 3.13.3
