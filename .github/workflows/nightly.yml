@@ -75,6 +75,14 @@ jobs:
         env:
           # The fake-inference seam: NODE_ENV stays non-production under next dev.
           CHAR_FAKE_INFERENCE: "1"
+          # next dev keeps every compiled route resident; 17 HTTP suites touch
+          # enough of the app that the server grew past the hosted runner's RAM
+          # (run 31145293007 died at suite 11 with a runner-level SIGTERM — all
+          # post-failure steps skipped, the abrupt-teardown signature). Cap the
+          # heap so V8 GCs under pressure instead of ballooning. A prod server
+          # (next start) would be smaller, but the CHAR_FAKE_* seams are
+          # deliberately dev-only, so the seam containment keeps us on next dev.
+          NODE_OPTIONS: "--max-old-space-size=4096"
           # managedEnabled (the balance flag) keys off this env var; the value is
           # never used because the seam fakes the provider HTTP response.
           OPENROUTER_MANAGED_KEY: dummy-managed-key-for-fake-inference
