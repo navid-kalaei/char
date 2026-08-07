@@ -9,12 +9,17 @@ import { CONSENT_COOKIE } from "@/lib/auth/consent";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { readAdminSettings } from "@/lib/settings/settings";
 import { getUserId } from "@/lib/auth/current-user";
+import { resolveAppUrl } from "@/lib/billing/app-url";
 
 const DESCRIPTION =
   "AI character chat for adults (18+). Pick a character and start chatting. All characters are AI-generated fiction.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.BETTER_AUTH_URL || "https://char.chat"),
+  // Same source as og.ts's absoluteUrl(): canonicals (metadataBase-resolved)
+  // and og:image URLs (absoluteUrl-built) must share ONE origin, or the two
+  // drift the moment only one env var is set. Prod always has BETTER_AUTH_URL
+  // (check:env requires it), so the localhost fallback is dev/CI-only.
+  metadataBase: new URL(resolveAppUrl()),
   title: "Char — AI Character Chat (18+)",
   description: DESCRIPTION,
   applicationName: "Char",
