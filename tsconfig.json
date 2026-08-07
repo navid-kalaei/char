@@ -86,7 +86,9 @@
     ".next-billing/types/**/*.ts",
     ".next-billing/dev/types/**/*.ts",
     ".next-persona/types/**/*.ts",
-    ".next-persona/dev/types/**/*.ts"
+    ".next-persona/dev/types/**/*.ts",
+    ".next-onboard/types/**/*.ts",
+    ".next-onboard/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -373,6 +373,10 @@ async function run(pool) {
   const visitorRes = await visitor.fetch(`/u/${OWNER_HANDLE}`);
   check("onboarded non-admin → 200", visitorRes.status === 200, `status ${visitorRes.status}`);
 
+  // The 2FA-enrolled admin client, hoisted so the Discover section below can
+  // reuse it to bust the public-library cache.
+  let adminBust = null;
+
   if (pool) {
     // Stored minor: flag an onboarded account, then re-sign-in so the session
     // cookie cache reflects it.
@@ -407,6 +411,7 @@ async function run(pool) {
       const challenge = await a2.fetch("/api/auth/two-factor/verify-totp", json({ code: totp(parsed.secret, parsed) }));
       const admin2Res = await a2.fetch(`/u/${OWNER_HANDLE}`);
       check("admin with 2FA → 200", admin2Res.status === 200, `status ${admin2Res.status} (challenge ${challenge.status})`);
+      adminBust = a2;
     } else {
       check("admin with 2FA → 200", false, `two-factor enable returned no totpURI (${enableRes.status})`);
     }
@@ -457,9 +462,31 @@ async function run(pool) {
 
   // ── Discover attribution chip ──────────────────────────────────────────────
   if (pool) {
-    const discover = await fetch(`${BASE}/`, { headers: { Cookie: "char_consent=1" } });
-    const discoverHtml = discover.status === 200 ? await discover.text() : "";
-    const cardShown = discoverHtml.includes(PUBLIC_CHAR);
+    // The catalog row was seeded by SQL, which bypasses the publish core's
+    // revalidateTag(PUBLIC_LIBRARY_TAG) — so on a SHARED server (nightly CI runs
+    // every suite against one `next dev`) an earlier suite has already rendered
+    // "/" and cached a grid without our character, for DISCOVER_REVALIDATE_SEC
+    // (5 min). Bust it through the sanctioned admin door: an un-feature PATCH is
+    // a no-op on the never-featured row, but its side effect is exactly that
+    // revalidateTag. This was the cause of 10+ nights of red nightlies.
+    if (adminBust) {
+      const bust = await adminBust.fetch(`/api/admin/publish/${encodeURIComponent(`profpub-${RUN}`)}`, {
+        ...json({ featured: false }),
+        method: "PATCH",
+      });
+      check("public-library cache bust (admin curation PATCH)", bust.status === 200, `status ${bust.status}`);
+    }
+    // revalidateTag's effect can land just AFTER the PATCH response resolves,
+    // so poll briefly rather than asserting on the very next render.
+    let discover = null;
+    let discoverHtml = "";
+    let cardShown = false;
+    for (let i = 0; i < 10 && !cardShown; i++) {
+      discover = await fetch(`${BASE}/`, { headers: { Cookie: "char_consent=1" } });
+      discoverHtml = discover.status === 200 ? await discover.text() : "";
+      cardShown = discoverHtml.includes(PUBLIC_CHAR);
+      if (!cardShown) await new Promise((r) => setTimeout(r, 500));
+    }
     check("seeded public character renders on Discover", cardShown, `status ${discover.status}`);
     check(
       "Discover card renders the creator @handle",
