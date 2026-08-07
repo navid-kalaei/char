@@ -305,7 +305,12 @@ services:
       # Mount the whole data dir, not just data/users: instance-wide admin
       # settings live at data/admin-settings.json and must survive rebuilds.
       - char-data:/app/data
-    networks: [internal]
+    # glitchtip-ingest is how SENTRY_DSN's host (glitchtip-web:8080) resolves —
+    # for BOTH envs. It exists because staging's own `internal` network can't
+    # see GlitchTip (prod's historically could, only because GlitchTip joins
+    # char_internal), and staging must never join char_internal itself: there
+    # the DNS name "postgres" is PROD's database.
+    networks: [internal, glitchtip-ingest]
     ports:
       # Loopback ONLY. Your host nginx proxies https://char.chat -> 127.0.0.1:3000
       # (staging: its own server block -> 127.0.0.1:${CHAR_HTTP_PORT}).
@@ -314,6 +319,11 @@ services:
 networks:
   internal:
     driver: bridge
+  # External, created once on the host (`docker network create glitchtip-ingest`);
+  # carries ONLY glitchtip-web. See docker-compose.glitchtip.yml.
+  glitchtip-ingest:
+    external: true
+    name: glitchtip-ingest
 
 volumes:
   char-pgdata:

@@ -85,7 +85,11 @@ services:
       ENABLE_OPEN_USER_REGISTRATION: ${GLITCHTIP_OPEN_REGISTRATION:-false}
     volumes:
       - glitchtip-uploads:/code/uploads
-    networks: [internal]
+    # glitchtip-ingest carries ONLY this web endpoint: each env's char service
+    # joins it (docker-compose.prod.yml) so staging can reach glitchtip-web:8080
+    # too. Staging must NEVER join char_internal instead — on that network the
+    # DNS name "postgres" resolves to PROD's database.
+    networks: [internal, glitchtip-ingest]
     ports:
       # Loopback ONLY — host nginx proxies https://glitchtip.<domain> here.
       # Host port is configurable via GLITCHTIP_HOST_PORT (default 8000; set to
@@ -125,6 +129,12 @@ networks:
   internal:
     external: true
     name: char_internal
+  # External, created once on the host (`docker network create glitchtip-ingest`).
+  # The env-agnostic ingest network: prod AND staging apps join it to reach
+  # glitchtip-web:8080 without sharing each other's internal networks.
+  glitchtip-ingest:
+    external: true
+    name: glitchtip-ingest
 
 volumes:
   # External: reuse the volumes created back when this file's project was
