@@ -74,19 +74,33 @@ because both stacks share one docker daemon — see [§14](#14-the-trap-index).
 Updated as steps complete and verified. **If you are resuming cold, start at the
 first ⬜ row.**
 
-> ### 🔄 Cold resume, 2026-08-06 — read this first
+> ### 🔄 Cold resume, 2026-08-07 — read this first
 >
-> **Steps 1–7, 10 and 11 are DONE and verified. You are at step 9 (GitHub), then
-> 12 (env file).** The two things a cold reader would otherwise get wrong:
+> **Steps 1–7, 10 and 11 are DONE and verified. Step 9 is PARTIALLY done**
+> (environments + all three repo secrets ✅; the self-hosted runner remains),
+> **then 12 (env file).** Things a cold reader would otherwise get wrong:
 >
 > 1. **`staging.char.chat` no longer serves production.** The scary warning below
 >    is now historical. Staging returns **502** until step 13 — that is correct.
-> 2. **The §1 blockers are fixed but UNCOMMITTED**, so CI on `main` is still red.
->    Nothing deploys until they land.
+> 2. **The §1 blockers LANDED and CI on `main` is green** (run 31130213429: all
+>    four jobs ✅ — which also settled §1.4, the only unproven fix, and proved
+>    `docker-build`). The old "uncommitted, main is red" notes below are history.
+> 3. **The nightly workflow is a separate chronic red** — failing every night
+>    since ≥2026-07-29 on four `test:profile` Discover checks, silent until
+>    `DISCORD_OPS_WEBHOOK_URL` existed. Root cause: the suite seeds
+>    `published_character` by SQL (bypassing the publish core's
+>    `revalidateTag`), and nightly CI shares ONE server across suites, so an
+>    earlier suite's `/` render is still cached (`DISCOVER_REVALIDATE_SEC` =
+>    300 s). Fixed in `scripts/profile-tests.mjs` (admin no-op un-feature PATCH
+>    as the sanctioned tag-bust + a short poll for revalidation propagation);
+>    reproduced and verified against a warm-cache server. **Uncommitted** —
+>    nightly stays red until it lands; billing steps skip until then, so the
+>    Stripe secrets remain unproven by CI.
 >
 > **The one thing blocking step 12** is not Cloudflare — it is the §7.3 parity
-> services the owner chose to set up in full: **Resend** (start first, it has a DNS
-> verification wait), **Discord**, **GlitchTip**, **Stripe test keys**, **B2**.
+> services the owner chose to set up in full: **Resend** (started 2026-08-07 —
+> `mail-staging.char.chat`, DNS verification pending), **Discord**, **GlitchTip**,
+> **Stripe test keys** (repo-secret halves ✅ — the env-file halves remain), **B2**.
 >
 > Trust the machine over this table — it can go stale:
 > ```bash
@@ -106,7 +120,7 @@ first ⬜ row.**
 | 6 | R2 bucket (staging, private) | ✅ **done** | `char-images-staging`, private, Account-scoped token (Object Read & Write, that bucket only). **Round-trip verified** with `/root/char-ops/r2check.mjs` (mirrors `images/blobs.ts` client): HeadBucket → Put → Get byte-compare → Delete, all ✅ |
 | 7 | Cache purge token | ✅ **done** | `/user/tokens/verify` → `success: true, status: active`; a scoped `purge_cache` POST on the real zone id → `success: true` (proves the token can purge **this** zone, not merely that it exists) |
 | 8 | Geo-block + CSAM + categorization | ⬜ | prod-gating, can trail staging |
-| 9 | GitHub environments / secrets / runner | ⬜ **NEXT** | — |
+| 9 | GitHub environments / secrets / runner | 🟡 **partial** 2026-08-07 | `staging` + `production` environments created (`gh api`) — ⚠ required-reviewer rule NOT set: the repo's GitHub plan doesn't support it on private repos (422); prod deploys stay deliberate via `workflow_dispatch` only. All 3 repo secrets set + live-verified: `DISCORD_OPS_WEBHOOK_URL` (curl test message seen in channel, and the nightly's failure alert fired for real), Stripe test key + self-signed webhook secret (CI proof pending — see cold-resume note 3). **Runner remains** |
 | 10 | Server: packages, age key, clone, ops dirs | ✅ **done** 2026-08-06 | node/npm symlinked from nvm → resolve in non-interactive **and** `env -i` cron-like shells; `sops 3.13.3` (upstream .deb — **not in Ubuntu 26.04 repos**), `age 1.2.1`, `restic 0.18.1`; `/opt/char` cloned + `npm ci`; `~/char-ops/{staging,production}/backups`. Age key at `~/.config/sops/age/keys.txt` (`600`, pubkey `age173j0wm…`) **decrypts both env files**, and a simulated `deploy.sh` 1/6→2/6 on the host printed the same `14 ok · 10 warnings · 2 errors` as the laptop |
 | 11 | nginx staging block | ✅ **done** 2026-08-06 | `/etc/nginx/conf.d/staging.char.chat.conf` → `127.0.0.1:3001`; `nginx -t` passed before reload; backup at `/root/char-ops/nginx-conf.d.bak-20260806-202931`. **staging now 502s** (nothing on 3001 yet) instead of serving prod, and each hostname selects its own cert by SNI |
 | 12 | Env file | ⬜ | blocked on the §7.3 parity services (Resend / Discord / GlitchTip / Stripe test / B2) — owner chose **full parity** |
@@ -1156,6 +1170,40 @@ NEXT_PUBLIC_SOCIAL_GITHUB_URL             NEXT_PUBLIC_FORCE_CAPTCHA
 
 - [ ] `npm run check:nextpublic` — verifies each is wired
       example ↔ Dockerfile ARG ↔ compose build arg.
+
+### 7.3a What is ISOLATED vs SHARED between staging and prod ⚠
+
+The two stacks share one host, one docker daemon, and several external accounts.
+Some of that is isolated **by construction** and needs no thought; the rest is
+isolated **only if you configure it**, and the failure mode is quiet in every
+case. Audited 2026-08-06.
+
+**Isolated automatically — nothing to do:**
+
+| Thing | How |
+|---|---|
+| Postgres data | volumes are namespaced by `COMPOSE_PROJECT_NAME`: `char-staging_char-pgdata` vs `char_char-pgdata` |
+| App data (`/app/data`) | `char-staging_char-data` vs `char_char-data` |
+| Containers / published port | `CHAR_CONTAINER_PREFIX`, `CHAR_HTTP_PORT` 3001 vs 3000 |
+| Image tags + rollback alias | `char-app:<env>-<sha>` / `:<env>-previous` |
+| Backups + `deploys.log` | `BACKUP_DIR` = `~/char-ops/<env>/backups` |
+| Managed catalog | `CATALOG_FILE` = `~/char-ops/<env>/char-models.yaml` |
+
+> ⚠ `COMPOSE_PROJECT_NAME` is what makes the volume split real. Editing it points
+> the stack at a **new, empty** volume — which looks exactly like data loss.
+
+**Isolated ONLY if you configure it — these are the ones that bite:**
+
+| Service | Shared? | What makes it safe |
+|---|---|---|
+| **GlitchTip** | **ONE instance**, port 8000 — staging gets no copy of its own | a **separate GlitchTip PROJECT** → its own `SENTRY_DSN`. Without it, staging errors land in prod's inbox. ⚠ `NEXT_PUBLIC_SENTRY_DSN` is **build-time** — wrong value = rebuild. (`GLITCHTIP_HOST_PORT` staying prod-only is CORRECT: it configures the GlitchTip stack, which prod launches.) |
+| **Discord ops webhook** | same channel for both by default | `disk-alarm.sh` reports `$(hostname)` — and **both stacks are on the same host**, so the hostname disambiguates nothing. Use a separate webhook/channel for staging, or add `CHAR_ENV` to the message. |
+| **restic / B2** | one repo if you let it | give each env its OWN repository path (`b2:char-backups:staging` vs `…:prod`). `offsite-backup.sh` tags everything `--tag char` with no env, and `restic forget --tag char --keep-daily 7 --prune` would then prune ACROSS environments — staging's churn evicting prod's snapshots. |
+| **R2** | separate bucket | `char-images-staging`, done — a shared bucket turns a staging mistake into a prod incident |
+| **Stripe** | separate by key | test keys only; `check:env` hard-errors on `sk_live_` under `CHAR_ENV=staging` |
+| **Resend** | separate subdomain | `mail-staging.char.chat` so staging bounces never touch prod's deliverability ([§7.4](#74-email-resend--verification-on)) |
+| **Discord OAuth** | separate application | redirect URIs are a fixed allowlist ([§7.5](#75-discord--two-independent-features-six-vars)) |
+| **Cloudflare zone** | ONE zone | WAF custom rules are **zone-wide by default** ([§3.8](#38-the-age-verification-geo-block-waf-custom-rule--gates-the-first-public-prod-deploy)), and so is the SSL mode ([§6.1b](#61b-encryption-mode--do-this-last-)) |
 
 ### 7.3 Full-parity services
 
