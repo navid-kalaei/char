@@ -23,6 +23,7 @@ import Stripe from "stripe";
 import pg from "pg";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { totp } from "./totp.mjs";
 
 // Pull .env.local into process.env (DATABASE_URL etc. for the child server, and
 // any STRIPE_* keys that ungate the webhook tests) without overriding real env.
@@ -105,6 +106,14 @@ async function signIn(email, password, name) {
     cookie = cookiesFrom(res, cookie);
     return res;
   };
+  // The nightly-seeded admin is 2FA-enrolled (withAdmin demands it), so its
+  // sign-in lands in a challenge; the comp-credit tests need it satisfied.
+  // Regular test users are never enrolled — skip.
+  const totpSecret = process.env.CHAR_ADMIN_TOTP_SECRET || "";
+  if (totpSecret && email === process.env.CHAR_ADMIN_EMAIL) {
+    const chal = await f("/api/auth/two-factor/verify-totp", json({ code: totp(totpSecret) }));
+    if (!chal.ok) throw new Error(`admin TOTP challenge failed: ${chal.status}`);
+  }
   return f;
 }
 

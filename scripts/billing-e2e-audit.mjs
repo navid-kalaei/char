@@ -20,6 +20,7 @@
 
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { totp } from "./totp.mjs";
 
 const CHAR = process.env.CHAR_BASE ?? "http://localhost:3000";
 const EMAIL = process.env.CHAR_ADMIN_EMAIL ?? "admin@char.dev";
@@ -65,13 +66,26 @@ async function signIn(email, password) {
   });
   if (!res.ok) throw new Error(`sign-in failed: ${res.status} ${await res.text()}`);
   let cookie = cookiesFrom(res);
-  return async (path, opts = {}) => {
+  const f = async (path, opts = {}) => {
     const headers = { ...(opts.headers ?? {}), Cookie: cookie };
     if (opts.method && opts.method !== "GET") headers.Origin = CHAR;
     const r = await fetch(`${CHAR}${path}`, { ...opts, headers });
     cookie = cookiesFrom(r, cookie);
     return r;
   };
+  // A 2FA-enrolled admin (the nightly seed enrolls one — withAdmin demands it)
+  // signs in into a CHALLENGE, not a session; satisfy it or every /api/admin/*
+  // call in this audit 403s with the enrolment bounce.
+  const totpSecret = process.env.CHAR_ADMIN_TOTP_SECRET || "";
+  if (totpSecret) {
+    const chal = await f("/api/auth/two-factor/verify-totp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: totp(totpSecret) }),
+    });
+    if (!chal.ok) throw new Error(`TOTP challenge failed: ${chal.status}`);
+  }
+  return f;
 }
 const jsonBody = (b) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 // /api/settings is PUT-only (POST → 405). Use this for settings writes; jsonBody

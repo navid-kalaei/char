@@ -12,6 +12,7 @@
 
 import { appendFileSync } from "node:fs";
 import pg from "pg";
+import { totp, parseTotpUri } from "./totp.mjs";
 
 const BASE = process.env.CHAR_BASE ?? "http://localhost:3199";
 const EMAIL = process.env.CHAR_ADMIN_EMAIL ?? "billing-admin@local.dev";
@@ -57,15 +58,47 @@ async function promoteToAdmin(email) {
   }
 }
 
+const jsonOpts = (b) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(b),
+});
+
 async function main() {
   // First signup is auto-admin (auth.ts); promote via SQL too so this is robust
   // even if the row already exists from a prior run.
   await signIn(EMAIL, PASSWORD, "Billing Admin");
   await promoteToAdmin(EMAIL);
   // Re-sign-in so the session carries role=admin.
-  const f = await signIn(EMAIL, PASSWORD, "Billing Admin");
+  let f = await signIn(EMAIL, PASSWORD, "Billing Admin");
   const session = await (await f("/api/auth/get-session")).json().catch(() => ({}));
   if (session?.user?.role !== "admin") throw new Error(`admin promotion failed (role=${session?.user?.role})`);
+
+  // ── 2FA enrolment. withAdmin — and the admin fields of PUT /api/settings —
+  // require a 2FA-SATISFIED admin session; a bare admin has NO admin powers
+  // (the real platform rule, so the CI admin must be shaped like a real one:
+  // the billing audit's first true CI run failed exactly here, its
+  // /api/admin/billing credits silently 403ing). Enroll TOTP, then sign in
+  // fresh and complete the challenge; the secret is exported so the audit and
+  // billing suites can pass their OWN sign-in challenge.
+  let totpSecret = process.env.CHAR_ADMIN_TOTP_SECRET || "";
+  if (!totpSecret) {
+    const enable = await f("/api/auth/two-factor/enable", jsonOpts({ password: PASSWORD }));
+    const enableBody = await enable.json().catch(() => ({}));
+    const totpURI = enableBody.totpURI ?? enableBody?.data?.totpURI;
+    if (typeof totpURI !== "string") {
+      throw new Error(
+        `two-factor enable returned no totpURI (${enable.status}) — already-enrolled admin? pass CHAR_ADMIN_TOTP_SECRET`,
+      );
+    }
+    const parsed = parseTotpUri(totpURI);
+    totpSecret = parsed.secret;
+    const verified = await f("/api/auth/two-factor/verify-totp", jsonOpts({ code: totp(totpSecret, parsed) }));
+    if (!verified.ok) throw new Error(`TOTP enrolment verify failed: ${verified.status}`);
+  }
+  f = await signIn(EMAIL, PASSWORD, "Billing Admin");
+  const challenge = await f("/api/auth/two-factor/verify-totp", jsonOpts({ code: totp(totpSecret) }));
+  if (!challenge.ok) throw new Error(`TOTP challenge failed: ${challenge.status}`);
 
   // Enable managed (metered) inference AND point the connection at a catalog
   // model — otherwise the connection defaults to "openrouter" (BYOK), the audit's
@@ -93,6 +126,7 @@ async function main() {
   const out = [
     `CHAR_ADMIN_EMAIL=${EMAIL}`,
     `CHAR_ADMIN_PASSWORD=${PASSWORD}`,
+    `CHAR_ADMIN_TOTP_SECRET=${totpSecret}`,
     `CHAR_TEST_CHARACTER_ID=${characterId}`,
   ];
   console.log("seeded billing nightly fixtures:");
