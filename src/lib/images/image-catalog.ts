@@ -102,6 +102,8 @@ export type { PublicImageModel };
 const CATALOG_TABLE = "image_catalog";
 const CATALOG_KEY = "global";
 const RELOAD_TTL_MS = numEnv(process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS, 5000);
+// Known build warning tolerated here for the same reason as char-catalog.ts's
+// CONFIG_PATH (env-overridable runtime read; see the comment there).
 const CONFIG_PATH =
   process.env.CHAR_IMAGE_MODELS_CONFIG ?? path.join(process.cwd(), "data", "image-models.yaml");
 

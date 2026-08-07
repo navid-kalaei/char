@@ -88,7 +88,9 @@
     ".next-persona/types/**/*.ts",
     ".next-persona/dev/types/**/*.ts",
     ".next-onboard/types/**/*.ts",
-    ".next-onboard/dev/types/**/*.ts"
+    ".next-onboard/dev/types/**/*.ts",
+    ".next-buildtest/types/**/*.ts",
+    ".next-buildtest/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

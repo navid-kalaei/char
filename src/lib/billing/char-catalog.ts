@@ -32,6 +32,12 @@ import { encryptString, decryptString } from "@/lib/crypto/secret-box";
  *  so the admin edit route can validate the field against the same list. */
 export { TOKENIZER_IDS };
 
+// KNOWN BUILD WARNING, tolerated: this env-overridable runtime read (the file
+// lives on the data volume, never in the bundle) is not statically traceable,
+// so `next build` logs "Encountered unexpected file in NFT list" and traces
+// broadly into the standalone output — cosmetic bloat, nothing breaks. Next's
+// own suggested `path.join(/*turbopackIgnore: true*/ …)` annotation does NOT
+// suppress it as of Next 16.2.9 (tried, both wrappings). Revisit on Next bumps.
 const CONFIG_PATH =
   process.env.CHAR_MODELS_CONFIG ?? path.join(process.cwd(), "data", "char-models.yaml");
 
