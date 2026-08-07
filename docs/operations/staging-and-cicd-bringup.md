@@ -2143,6 +2143,14 @@ SERVER  (all done 2026-08-06 except the catalog file)
 [x] age key at ~/.config/sops/age/keys.txt (600) — decrypts both env files
 [x] repo cloned to /opt/char AND `npm ci` run there (js-yaml)
 [x] ~/char-ops/{staging,production}/backups created
+[x] 8G swapfile (added 2026-08-07, persisted in /etc/fstab, vm.swappiness=10):
+    the 7.6G box has NO headroom for a docker image rebuild while prod +
+    staging + GlitchTip are all resident — the first real staging rebuild was
+    OOM-killed mid-build (dmesg: oom-kill of docker-buildx under the runner
+    service; deploy.sh reported `Killed` at `$DC up -d --build`). The runner's
+    oom_score_adj makes BUILDS the first victim, so running services survive —
+    but every cache-cold deploy would die. Swap turns the build spike into
+    slowness instead of death; swappiness=10 keeps services in RAM
 [x] catalog: SUPERSEDED (2026-08-07) — the catalog is now committed sops-encrypted
     as data/char-models.<env>.enc.yaml (secrets-only cipher, .sops.yaml);
     deploy.sh decrypts, validates, and syncs it into the char-data volume
