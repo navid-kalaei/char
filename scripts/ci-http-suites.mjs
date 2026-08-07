@@ -156,7 +156,27 @@ if (!process.env.CHAR_BASE) {
   process.exit(2);
 }
 
-for (const [name, why, needs] of SUITES) {
+// Optional SUITE_CHUNK="k/n": run only the k-th of n equal slices. nightly.yml
+// reboots the server between chunks (scripts/ci-boot-server.sh) because one
+// next-dev process's compile cache outgrows the hosted runner's RAM when it
+// serves the whole list — the ONE list still lives here, chunking is display
+// math over it, so adding a suite never touches the YAML.
+let suites = SUITES;
+const chunk = process.env.SUITE_CHUNK;
+if (chunk) {
+  const m = /^([1-9]\d*)\/([1-9]\d*)$/.exec(chunk);
+  const k = m ? Number(m[1]) : 0;
+  const n = m ? Number(m[2]) : 0;
+  if (!m || k > n) {
+    console.error(`bad SUITE_CHUNK "${chunk}" — want "k/n" with k <= n, e.g. "1/2"`);
+    process.exit(2);
+  }
+  const per = Math.ceil(SUITES.length / n);
+  suites = SUITES.slice((k - 1) * per, k * per);
+  console.log(`SUITE_CHUNK ${k}/${n}: suites ${(k - 1) * per + 1}–${(k - 1) * per + suites.length} of ${SUITES.length}`);
+}
+
+for (const [name, why, needs] of suites) {
   const t0 = Date.now();
   console.log(`\n══ ${name} — ${why} ══`);
   if (needs.length) console.log(`   (server must set: ${needs.join(", ")})`);
@@ -167,4 +187,4 @@ for (const [name, why, needs] of SUITES) {
   }
   console.log(`✓ ${name} (${Math.round((Date.now() - t0) / 1000)}s)`);
 }
-console.log(`\n✓ all ${SUITES.length} HTTP security suites passed`);
+console.log(`\n✓ all ${suites.length}${chunk ? ` (chunk ${chunk})` : ""} HTTP security suites passed`);

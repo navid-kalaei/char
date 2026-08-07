@@ -52,14 +52,80 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+    # Server env lives at JOB level: the server is booted twice (once per suite
+    # chunk — see "Restart server" below), both boots must see identical env,
+    # and the billing audit reads CHAR_FAKE_INFERENCE from its own env too (it
+    # silently skipped its metered tests when this was server-step-only).
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
       BETTER_AUTH_SECRET: ci-not-a-real-secret-ci-not-a-real-secret
       CHAR_BASE: http://localhost:3199
+      PORT: "3199"
+      NEXT_DIST_DIR: .next-nightly
       # Stripe TEST keys (repo secrets). When unset, the chargeback/credit tests
       # SKIP loudly — the suite still runs and passes on its non-Stripe coverage.
       STRIPE_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
       STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_TEST_WEBHOOK_SECRET }}
+      # The fake-inference seam: NODE_ENV stays non-production under next dev.
+      CHAR_FAKE_INFERENCE: "1"
+      # next dev keeps every compiled route resident; cap the heap so V8 GCs
+      # under pressure instead of ballooning (run 31145293007 OOMed the runner
+      # agent). The cap alone is not enough — see "Restart server" below.
+      NODE_OPTIONS: "--max-old-space-size=4096"
+      # managedEnabled (the balance flag) keys off this env var; the value is
+      # never used because the seam fakes the provider HTTP response.
+      OPENROUTER_MANAGED_KEY: dummy-managed-key-for-fake-inference
+      # Headless auth: no captcha, no per-IP signup rate limit.
+      TURNSTILE_SECRET_KEY: ""
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: ""
+      AUTH_DISABLE_RATELIMIT: "1"
+      # Community suites (see scripts/ci-http-suites.mjs). The mail sink is
+      # what makes "the priority report emailed an admin" observable at all;
+      # check:env denies this var in production, so it can only ever be a
+      # CI/dev value. The publish/react/copy knobs are raised because these
+      # suites act faster than any human; the REPORT knob stays
+      # production-shaped on purpose — its 429 is an assertion.
+      CHAR_FAKE_EMAIL_LOG: ${{ github.workspace }}/nightly-mail.jsonl
+      # test:images needs the image-provider seam (metering/screen/storage
+      # still run real) and generation-rate headroom — same values the suite
+      # gives its own server when self-booting.
+      CHAR_FAKE_IMAGE: "1"
+      CHAR_IMAGE_RATE_PER_MIN: "1000"
+      CHAR_IMAGE_RATE_PER_DAY: "100000"
+      # A managed catalog for the fresh CI database. Without one,
+      # seedProfilesForRead seeds NOTHING (settings.ts case 2), every new
+      # user defaults to BYOK, and all metered task/wand routes 403
+      # (tier_restricted) — which is what kept test:images red in CI while
+      # green on every dev machine (dev DBs have a real catalog). The
+      # example file is credential-free; CHAR_FAKE_INFERENCE fakes the
+      # provider HTTP, so its dummy creds are never exercised.
+      CHAR_MODELS_CONFIG: data/char-models.example.yaml
+      CHAR_PERSONA_PUBLISH_RATE_PER_MIN: "1000"
+      CHAR_PERSONA_PUBLISH_RATE_PER_DAY: "10000"
+      CHAR_CHAT_PUBLISH_RATE_PER_MIN: "1000"
+      CHAR_CHAT_PUBLISH_RATE_PER_DAY: "10000"
+      CHAR_CHARACTER_PUBLISH_RATE_PER_MIN: "1000"
+      CHAR_CHARACTER_PUBLISH_RATE_PER_DAY: "10000"
+      CHAR_REMIX_RATE_PER_MIN: "1000"
+      CHAR_REMIX_RATE_PER_DAY: "10000"
+      CHAR_IMAGE_PUBLISH_RATE_PER_MIN: "1000"
+      CHAR_IMAGE_PUBLISH_RATE_PER_DAY: "10000"
+      CHAR_FAVORITE_RATE_PER_MIN: "1000"
+      CHAR_FAVORITE_RATE_PER_DAY: "10000"
+      # Slice 6c's launch flag. ON here so test:community-browse can exercise
+      # /gallery at all; the flag's OFF side is proven by that suite's own
+      # second server boot, not by this one.
+      CHAR_GALLERY: "on"
+      CHAR_REACT_RATE_PER_MIN: "1000"
+      CHAR_REACT_RATE_PER_DAY: "10000"
+      CHAR_PERSONA_COPY_RATE_PER_MIN: "1000"
+      CHAR_PERSONA_COPY_RATE_PER_DAY: "10000"
+      CHAR_REPORT_RATE_PER_MIN: "8"
+      CHAR_REPORT_RATE_PER_DAY: "100"
+      CHAR_FORK_RATE_PER_MIN: "1000"
+      CHAR_FORK_RATE_PER_DAY: "10000"
+      CHAR_COMMENT_RATE_PER_MIN: "1000"
+      CHAR_COMMENT_RATE_PER_DAY: "10000"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,84 +138,7 @@ jobs:
         run: npm run db:setup
 
       - name: Start server (next dev, fake-inference seam)
-        env:
-          # The fake-inference seam: NODE_ENV stays non-production under next dev.
-          CHAR_FAKE_INFERENCE: "1"
-          # next dev keeps every compiled route resident; 17 HTTP suites touch
-          # enough of the app that the server grew past the hosted runner's RAM
-          # (run 31145293007 died at suite 11 with a runner-level SIGTERM — all
-          # post-failure steps skipped, the abrupt-teardown signature). Cap the
-          # heap so V8 GCs under pressure instead of ballooning. A prod server
-          # (next start) would be smaller, but the CHAR_FAKE_* seams are
-          # deliberately dev-only, so the seam containment keeps us on next dev.
-          NODE_OPTIONS: "--max-old-space-size=4096"
-          # managedEnabled (the balance flag) keys off this env var; the value is
-          # never used because the seam fakes the provider HTTP response.
-          OPENROUTER_MANAGED_KEY: dummy-managed-key-for-fake-inference
-          # Headless auth: no captcha, no per-IP signup rate limit.
-          TURNSTILE_SECRET_KEY: ""
-          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ""
-          AUTH_DISABLE_RATELIMIT: "1"
-          NEXT_DIST_DIR: .next-nightly
-          PORT: "3199"
-          # Community suites (see scripts/ci-http-suites.mjs). The mail sink is
-          # what makes "the priority report emailed an admin" observable at all;
-          # check:env denies this var in production, so it can only ever be a
-          # CI/dev value. The publish/react/copy knobs are raised because these
-          # suites act faster than any human; the REPORT knob stays
-          # production-shaped on purpose — its 429 is an assertion.
-          CHAR_FAKE_EMAIL_LOG: ${{ github.workspace }}/nightly-mail.jsonl
-          # test:images needs the image-provider seam (metering/screen/storage
-          # still run real) and generation-rate headroom — same values the suite
-          # gives its own server when self-booting.
-          CHAR_FAKE_IMAGE: "1"
-          CHAR_IMAGE_RATE_PER_MIN: "1000"
-          CHAR_IMAGE_RATE_PER_DAY: "100000"
-          # A managed catalog for the fresh CI database. Without one,
-          # seedProfilesForRead seeds NOTHING (settings.ts case 2), every new
-          # user defaults to BYOK, and all metered task/wand routes 403
-          # (tier_restricted) — which is what kept test:images red in CI while
-          # green on every dev machine (dev DBs have a real catalog). The
-          # example file is credential-free; CHAR_FAKE_INFERENCE fakes the
-          # provider HTTP, so its dummy creds are never exercised.
-          CHAR_MODELS_CONFIG: data/char-models.example.yaml
-          CHAR_PERSONA_PUBLISH_RATE_PER_MIN: "1000"
-          CHAR_PERSONA_PUBLISH_RATE_PER_DAY: "10000"
-          CHAR_CHAT_PUBLISH_RATE_PER_MIN: "1000"
-          CHAR_CHAT_PUBLISH_RATE_PER_DAY: "10000"
-          CHAR_CHARACTER_PUBLISH_RATE_PER_MIN: "1000"
-          CHAR_CHARACTER_PUBLISH_RATE_PER_DAY: "10000"
-          CHAR_REMIX_RATE_PER_MIN: "1000"
-          CHAR_REMIX_RATE_PER_DAY: "10000"
-          CHAR_IMAGE_PUBLISH_RATE_PER_MIN: "1000"
-          CHAR_IMAGE_PUBLISH_RATE_PER_DAY: "10000"
-          CHAR_FAVORITE_RATE_PER_MIN: "1000"
-          CHAR_FAVORITE_RATE_PER_DAY: "10000"
-          # Slice 6c's launch flag. ON here so test:community-browse can exercise
-          # /gallery at all; the flag's OFF side is proven by that suite's own
-          # second server boot, not by this one.
-          CHAR_GALLERY: "on"
-          CHAR_REACT_RATE_PER_MIN: "1000"
-          CHAR_REACT_RATE_PER_DAY: "10000"
-          CHAR_PERSONA_COPY_RATE_PER_MIN: "1000"
-          CHAR_PERSONA_COPY_RATE_PER_DAY: "10000"
-          CHAR_REPORT_RATE_PER_MIN: "8"
-          CHAR_REPORT_RATE_PER_DAY: "100"
-          CHAR_FORK_RATE_PER_MIN: "1000"
-          CHAR_FORK_RATE_PER_DAY: "10000"
-          CHAR_COMMENT_RATE_PER_MIN: "1000"
-          CHAR_COMMENT_RATE_PER_DAY: "10000"
-        run: |
-          nohup npx next dev -p 3199 > server.log 2>&1 &
-          echo "waiting for server…"
-          for i in $(seq 1 180); do
-            if curl -sf -o /dev/null "$CHAR_BASE/api/auth/get-session" 2>/dev/null || \
-               curl -s -o /dev/null -w "%{http_code}" "$CHAR_BASE/api/auth/get-session" | grep -qE '^[2-4]'; then
-              echo "server up after ${i}s"; exit 0
-            fi
-            sleep 1
-          done
-          echo "server failed to start; logs:"; tail -50 server.log; exit 1
+        run: bash scripts/ci-boot-server.sh
 
       - name: Seed admin + character
         run: node scripts/billing-nightly-seed.mjs
@@ -159,14 +148,24 @@ jobs:
       # copy this replaced had already drifted (persona-publish and
       # community-social were missing, so the newest public surfaces and every
       # community auth gate ran only when a human remembered them locally).
-      # Each suite documents the server env it needs; the "Start server" step
-      # above is where that env is set.
-      - name: Security gates (onboarding + 2FA + public + community surfaces)
+      # Each suite documents the server env it needs; the job-level env above
+      # is where that env is set. The list runs in TWO chunks with a server
+      # reboot between them: one next-dev process's compile cache outgrows the
+      # hosted runner's RAM over the full list (run 31145293007 OOMed the
+      # runner agent at suite 11; run 31147910796, node heap capped, starved
+      # Postgres instead). Chunk math lives in ci-http-suites.mjs — adding a
+      # suite never touches this file.
+      - name: Security gates, chunk 1/2
         env:
-          CHAR_BASE: http://localhost:3199
-          # Must match the server's sink (set in "Start server") — the
-          # priority-report assertions read the file the SERVER writes.
-          CHAR_FAKE_EMAIL_LOG: ${{ github.workspace }}/nightly-mail.jsonl
+          SUITE_CHUNK: "1/2"
+        run: npm run test:ci:http
+
+      - name: Restart server (fresh compile cache — RAM ceiling)
+        run: bash scripts/ci-boot-server.sh
+
+      - name: Security gates, chunk 2/2
+        env:
+          SUITE_CHUNK: "2/2"
         run: npm run test:ci:http
 
       # ── Billing steps: nightly/manual only — PR runs stop at the security gates ──
