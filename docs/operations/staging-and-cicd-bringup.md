@@ -882,6 +882,9 @@ not publicly reachable, so it needs nothing here.
 ### 3.11 Origin lock-down
 
 A geo-block at the edge is bypassable by anyone who finds the origin IP.
+**Confirmed still open 2026-08-07** — a direct `curl -k --resolve` to
+`5.78.204.241` returns 200, skipping Access entirely. Threat explanation, proof,
+fix sketch and verify-after checklist: [`origin-lockdown.md`](origin-lockdown.md).
 
 - [ ] Firewall inbound 443/80 to [Cloudflare's published IP ranges](https://www.cloudflare.com/ips/) only.
 
@@ -1751,12 +1754,28 @@ One-time:
       password manager** — losing it makes every offsite snapshot unreadable
 - [ ] `RESTIC_*` / `B2_*` filled into the encrypted env files
 
-Cron (`crontab -e` on the host):
+Cron — **installed for staging 2026-08-08** (root's crontab; `crontab -l` is the
+truth). ⚠ Two traps make the naive lines fail, both hit for real during wiring:
+
+1. **`sops exec-env` cannot read `*.enc`** — it infers the store format from the
+   file EXTENSION and has no `--input-type` flag, so `.enc` dies with
+   `Could not unmarshal input data`. Fix: a symlink whose name ends in `.env`
+   (`ln -s /opt/char/.env.staging.enc /root/char-ops/staging.env`) — kept outside
+   the repo so `/opt/char` stays git-clean. (Trap #32.)
+2. **`BACKUP_DIR` must point at the RUNNER's dir** — auto-deploy archives land
+   under `/home/runner/char-ops/staging/backups` (the deploying user's `$HOME`),
+   while root's staging dir holds only `deploys.log`. A root cron with the
+   default would back up an empty directory and report success. (Trap #31.)
 
 ```cron
-17 3 * * *    cd /opt/char && sops exec-env .env.production.enc './scripts/offsite-backup.sh'
-*/30 * * * *  cd /opt/char && sops exec-env .env.production.enc './scripts/disk-alarm.sh'
+17 4 * * *   cd /opt/char && sops exec-env /root/char-ops/staging.env 'env BACKUP_DIR=/home/runner/char-ops/staging/backups ./scripts/offsite-backup.sh' >> /root/char-ops/staging/offsite.log 2>&1
+*/30 * * * * cd /opt/char && sops exec-env /root/char-ops/staging.env './scripts/disk-alarm.sh' >> /root/char-ops/staging/disk-alarm.log 2>&1
 ```
+
+The disk-alarm log doubles as a **cron heartbeat**: 48 `disk ok` lines/day
+proves cron itself runs. Prod's offsite line stays uninstalled until
+`.env.production.enc` is real (§11.1) and gets its own `RESTIC_*`/`B2_*` vars
+(fresh `RESTIC_PASSWORD`, repo path `b2:char-backups:prod`).
 
 `offsite-backup.sh` pushes archives to restic with keep-daily 7 / weekly 4 /
 monthly 6 and a 1% read-data integrity check. `disk-alarm.sh` is the pre-Grafana
@@ -1767,13 +1786,17 @@ tripwire (default threshold 85%).
 The pre-deploy backup covers only the deploy window. Add a nightly one.
 
 ⚠ `backups.md`'s suggested cron line hardcodes the **laptop** path
-`/Users/navid/typescript/loob`. On the server it is `/opt/char`:
+`/Users/navid/typescript/loob`. On the server it is `/opt/char` — and each env
+needs its own `PG_CONTAINER` + `BACKUP_DIR` (see the §10.2 traps). Installed
+2026-08-08:
 
 ```cron
-30 3 * * * cd /opt/char && ./scripts/backup.sh >> /home/<user>/char-ops/production/backup.log 2>&1
+30 3 * * * cd /opt/char && PG_CONTAINER=char-staging-postgres BACKUP_DIR=/home/runner/char-ops/staging/backups ./scripts/backup.sh --tag nightly-staging >> /root/char-ops/staging/backup.log 2>&1
+40 3 * * * cd /opt/char && BACKUP_DIR=/root/char-ops/production/backups ./scripts/backup.sh --tag nightly-production >> /root/char-ops/production/backup.log 2>&1
 ```
 
-- [ ] Added, with the server path.
+- [x] Added, with the server path — both envs (prod's needs no env file; pg_dump
+      + docker only).
 
 ### 10.4 The restore drill ⚠ highest value hour in this document
 
@@ -2006,6 +2029,8 @@ Every one of these fails **silently** — no error, no alert, just wrong behavio
 | 28 | **`rk_live_` Stripe key on staging** | `check-env.mjs:50` matches `sk_live_` only, and Stripe now recommends `rk_` — best practice defeats the guard | open, §0.1 |
 | 29 | **node installed but on no `PATH`** | nvm node 24 exists yet nvm is sourced by nothing, so `node` resolves in NO shell and `npm`'s `env node` shebang fails — a by-hand `deploy.sh` dies at step 2/6, and `health:char` cron would too. "node is installed" is true and irrelevant; symlink into `/usr/local/bin` | §5.1 + §5.3 |
 | 30 | **Carried-over `twoFactorEnabled` with no `twoFactor` row** | at cutover: Better Auth demands a TOTP code whose secret was never carried — both admins hard-locked out of `/admin` | `carry-credentials.sh` clears the flag — [audit §3](prod-server-audit-2026-08-06.md) |
+| 31 | **`BACKUP_DIR` split by deploying user** | runner deploys write archives under `/home/runner/char-ops/…`, root's dir has only `deploys.log` — a root cron with the default path backs up an EMPTY dir and reports success | point cron at the runner's dir §10.2 |
+| 32 | **`sops exec-env` on a `.enc` file** | store format is inferred from the file EXTENSION (no `--input-type` flag): `Could not unmarshal input data` — the runbook's own original cron lines had this | `.env`-suffixed symlink §10.2 |
 | 6 | **Image tag not env-scoped** | rollback serves the *other* env's Turnstile key + Sentry DSN | fixed — `char-app:<env>-<sha>` |
 | 7 | **Catalog file missing on the runner** | every reasoning-reserve and margin check skips | fixed — `CATALOG_FILE` hard-fails |
 | 8 | **`CHAR_HTTP_PORT` left to default** | staging and prod both bind 3000; fails *after* backup + build | fixed — `check:env` requires it |

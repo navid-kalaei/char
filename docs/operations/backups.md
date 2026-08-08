@@ -117,16 +117,50 @@ Only after verifying on a scratch target, and only with the app stopped:
 
 ## Suggested schedule
 
-A nightly backup at 03:30 via cron (`crontab -e`):
+**On the server this is DONE — installed 2026-08-08** in root's crontab:
+nightly `backup.sh` per env (03:30 staging / 03:40 prod), the 04:17 restic
+offsite push, and the 30-min disk alarm. The exact working lines — including
+the two traps that break the naive ones (`sops exec-env` can't read `*.enc`;
+`BACKUP_DIR` must point at the RUNNER's dir) — live in
+[`staging-and-cicd-bringup.md` §10.2–10.3](staging-and-cicd-bringup.md). `crontab -l` on the host is the truth.
+
+For a laptop/dev checkout, a nightly line is:
 
 ```cron
 30 3 * * * cd /Users/navid/typescript/loob && ./scripts/backup.sh >> backups/backup.log 2>&1
 ```
 
-On macOS, a `launchd` job survives the machine being asleep at the scheduled
-time better than cron; for a single-host hobby deployment the cron line above
-is fine. Prune old archives occasionally — e.g. keep the last 14:
+Prune old archives occasionally — e.g. keep the last 14:
 
 ```sh
 ls -t backups/char-backup-*.tar.gz | tail -n +15 | xargs rm -f
 ```
+
+## Why `backup.sh` and not a service/platform — the decision of record
+
+*(2026-08-08, so this doesn't get re-litigated. Short version: the "platform"
+half already exists — restic + B2 IS the standard backup platform; `backup.sh`
+is 65 lines of glue that make the dump application-consistent.)*
+
+| Alternative | Verdict | Why |
+|---|---|---|
+| **Managed Postgres** (RDS, Neon, Supabase…) | no, for now | app+DB share one box by design (latency, cost) — and it adds a vendor with ToS-termination power over an 18+ platform; deplatforming is risk #1 in [`legal-risk-and-content-compliance.md`](legal-risk-and-content-compliance.md). Revisit the day the DB outgrows the box or needs HA. |
+| **Backup SaaS** (SimpleBackups, SnapShooter…) | no | they run pg_dump on a schedule and push to object storage — exactly what the scripts already do, execution-verified, for a monthly fee plus handing a third party DB credentials. |
+| **Hetzner automated server backups** | **worth adding** (owner click) | ~20% of server price, 7 daily whole-disk images. Covers what `backup.sh` doesn't: nginx, GlitchTip, the runner, the whole box. Limits: all-or-nothing restore, crash-consistent (not app-consistent). A *layer under* the file-level backups, not a replacement. |
+| **Borg/borgmatic** | no | restic-equivalent; switching resets a verified chain to hypothesis for zero gain. |
+
+What keeps `backup.sh` the right answer today: the dump runs **inside** the
+container (client/server versions always match), one artifact holds everything
+including avatar bytea, and the whole chain is **execution-verified** (2026-08-08:
+dump → scratch-restore 66/66 tables; dump → B2 → restore byte-identical). Any
+tool swap starts that proof over.
+
+**The named ceiling: RPO.** Nightly dumps = up to 24 h of data loss, worst
+case. Fine with today's user base; not fine with real users and wallet money.
+The upgrade path, in order:
+
+1. **Cheap interim:** dumps are <1 MB — raise `backup.sh` cron to hourly
+   (worst case drops to 1 h, cost ≈ nothing).
+2. **Before public launch:** WAL archiving / PITR via pgBackRest or wal-g into
+   the same B2 bucket — continuous recovery, still no new vendor. This is the
+   operator-backlog item.
