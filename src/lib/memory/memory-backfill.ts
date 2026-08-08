@@ -149,3 +149,26 @@ export async function startBackfill(userId: string, chatId: string): Promise<Sta
   await enqueueMemoryJob(userId, chatId, "memory_backfill");
   return { ok: true };
 }
+
+/**
+ * RESUME a parked backfill — the retry after a mid-run failure (provider quota,
+ * outage). Unlike startBackfill this touches NOTHING: no rollback, no pointer
+ * rewind — the pointer is the cursor, so re-enqueueing continues from exactly
+ * where the failed run stopped and bills only the remaining chunks (already-
+ * committed chunks are behind the pointer and are never re-read). Idempotent
+ * while a job is live, and "nothing_to_do" once the pointer is already at the
+ * end (the failure happened after the last chunk committed).
+ */
+export async function resumeBackfill(userId: string, chatId: string): Promise<StartBackfillOutcome> {
+  const chat = await readChatById(userId, chatId);
+  if (!chat) return { ok: false, reason: "not_found" };
+
+  const settings = await readEffectiveSettings(userId);
+  if (!settings.memoryEnabled) return { ok: false, reason: "disabled" };
+
+  if (await hasLiveMemoryJob(userId, chatId, "memory_backfill")) return { ok: true };
+  if (chat.extractedThrough >= chat.messages.length) return { ok: false, reason: "nothing_to_do" };
+
+  await enqueueMemoryJob(userId, chatId, "memory_backfill");
+  return { ok: true };
+}

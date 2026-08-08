@@ -54,11 +54,13 @@ export function MemoryBackfillPanel({ chatId, refreshKey }: { chatId: string; re
     void load();
   }, [load, refreshKey]);
 
-  async function start() {
+  // `resume` re-enqueues WITHOUT the rollback+rewind — the retry after a parked
+  // failure, continuing from the pointer and billing only the remainder.
+  async function start(resume = false) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(url, { method: "POST" });
+      const res = await fetch(resume ? `${url}?resume=1` : url, { method: "POST" });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         setError(body.error ?? "Couldn’t start the memory build.");
@@ -76,8 +78,12 @@ export function MemoryBackfillPanel({ chatId, refreshKey }: { chatId: string; re
   if (!data) return null;
 
   const { estimate, jobs } = data;
-  const live = jobs.find((j) => j.kind === "memory_backfill" && (j.status === "queued" || j.status === "running"));
-  const failed = jobs.find((j) => j.kind === "memory_backfill" && j.status === "failed");
+  // Judge state by the LATEST backfill job only (readJobsForChat is ordered
+  // oldest→newest). A rebuild leaves the older rows behind, and matching ANY
+  // failed row kept a long-since-recovered chat showing "Memory build stopped".
+  const latest = jobs.filter((j) => j.kind === "memory_backfill").at(-1);
+  const live = latest && (latest.status === "queued" || latest.status === "running") ? latest : undefined;
+  const failed = latest?.status === "failed" ? latest : undefined;
 
   // In progress — the work is queued, so this survives a reload and a server restart.
   if (live) {
@@ -103,14 +109,32 @@ export function MemoryBackfillPanel({ chatId, refreshKey }: { chatId: string; re
     return (
       <div
         role="alert"
-        className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+        className="flex flex-col gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
       >
-        <History className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-        <p>
-          <span className="font-medium">Memory build stopped.</span>
-          <br />
-          {failed.lastError ?? "It kept failing."} Nothing was lost — you can try again.
-        </p>
+        <div className="flex items-start gap-2">
+          <History className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <p>
+            <span className="font-medium">Memory build stopped.</span>
+            <br />
+            {failed.lastError ?? "It kept failing."} Nothing was lost — everything read so far is kept.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => void start(true)}
+          className="w-full"
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <History className="h-4 w-4" aria-hidden />}
+          Resume build
+        </Button>
+        {error ? (
+          <p className="text-xs" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
     );
   }

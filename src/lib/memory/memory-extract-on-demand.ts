@@ -7,7 +7,7 @@ import { getModelCapabilities } from "@/lib/connection/model-capabilities";
 import { resolveContextWindow, computeContextBudget } from "@/lib/prompts/context-budget";
 import { effectiveMaxCompletion } from "@/lib/billing/usage-pricing";
 import { preloadTokenizer, isExactTokenizer } from "@/lib/prompts/tokenizer";
-import { maybeExtractEntities } from "@/lib/entity-extraction";
+import { maybeExtractEntities, type ExtractionPassOutcome } from "@/lib/entity-extraction";
 import { isManagedSource } from "@/lib/connection/providers";
 
 // On-demand "Update memory now" (3.4). The per-turn extraction runs inside the
@@ -21,7 +21,7 @@ import { isManagedSource } from "@/lib/connection/providers";
 // loader re-resolves under it, so this can never reach another user's chat.
 
 export type ManualExtractionOutcome =
-  | { ok: true }
+  | { ok: true; pass: ExtractionPassOutcome }
   | { ok: false; reason: "not_found" | "disabled" };
 
 /**
@@ -81,7 +81,7 @@ export async function runManualExtraction(
     exactTokenizer: isExactTokenizer(settings.connection.model, turnTokenizerId),
   });
 
-  await maybeExtractEntities({
+  const pass = await maybeExtractEntities({
     userId,
     chat,
     history: chat.messages,
@@ -96,5 +96,5 @@ export async function runManualExtraction(
     manual: true,
   });
 
-  return { ok: true };
+  return { ok: true, pass };
 }

@@ -17,8 +17,22 @@ import {
   requeueJob,
   type MemoryJob,
 } from "@/lib/memory/memory-jobs";
-import { publicErrorMessage } from "@/lib/inference/upstream-error";
+import { publicErrorMessage, type UpstreamErrorCode } from "@/lib/inference/upstream-error";
+import { recordEvent } from "@/lib/analytics/analytics-events";
 import { reportError } from "@/lib/report-error";
+
+/** A slice failure that carries the extraction pass's CLASSIFIED upstream code,
+ *  so the retry decision below can be made on the code, not message-sniffing. */
+class SliceError extends Error {
+  // No constructor parameter property: this module is also loaded by the
+  // strip-only script loader (ts-register), which can't lower that syntax.
+  readonly code?: UpstreamErrorCode;
+  constructor(message: string, code?: UpstreamErrorCode) {
+    super(message);
+    this.name = "SliceError";
+    this.code = code;
+  }
+}
 import { assertNever } from "@/lib/utils";
 
 /**
@@ -28,8 +42,9 @@ import { assertNever } from "@/lib/utils";
  */
 export const VECTOR_BATCH = 200;
 
-/** Progress of one slice: is there more to do? */
-type SliceOutcome = { done: boolean };
+/** Progress of one slice: is there more to do? (+ message count when known, for
+ *  the completion event's props). */
+type SliceOutcome = { done: boolean; totalMessages?: number };
 
 /**
  * Run one slice. Returns nothing — it drives the job row itself (complete / requeue /
@@ -38,13 +53,37 @@ type SliceOutcome = { done: boolean };
 export async function runMemoryJob(job: MemoryJob): Promise<void> {
   try {
     const outcome = await runSlice(job);
-    if (outcome.done) await completeJob(job.id);
-    else await requeueJob(job.id);
+    if (outcome.done) {
+      await completeJob(job.id);
+      // Admin observability: one row per finished backfill with its whole-job
+      // wall time (enqueue → done, spanning every lease + backoff). Best-effort.
+      if (job.kind === "memory_backfill") {
+        await recordEvent({
+          userId: job.userId,
+          name: "memory_backfill_done",
+          props: {
+            chat_id: job.chatId,
+            wall_ms: Date.now() - job.createdAt,
+            messages: outcome.totalMessages,
+            attempts: job.attempts,
+          },
+        }).catch(() => {});
+      }
+    } else await requeueJob(job.id);
   } catch (err) {
-    // An out-of-funds backfill must not retry forever burning attempts — it's a
-    // terminal state the user has to act on (top up), and the drawer says so.
+    // A failure the user has to ACT on must not retry forever burning attempts:
+    // out-of-funds (top up), provider quota (fix their provider billing), or a
+    // dead/missing API key (fix Connection settings). Retrying those five times
+    // with backoff is ~7 minutes of pointless calls against a state only the
+    // user can change. The classified code (SliceError) is authoritative; the
+    // message regex stays as the fallback for paths that don't classify.
     const raw = err instanceof Error ? err.message : String(err);
-    const terminal = /insufficient|no funds|balance|payment required/i.test(raw);
+    const code = err instanceof SliceError ? err.code : undefined;
+    const terminal =
+      code === "quota" ||
+      code === "auth" ||
+      code === "no_key" ||
+      /insufficient|no funds|balance|payment required/i.test(raw);
     reportError("memory-job", err, { kind: job.kind, chatId: job.chatId });
     await failJob(job, publicErrorMessage(err, "Memory backfill failed."), terminal);
   }
@@ -121,7 +160,8 @@ async function runExtractionSlice(job: MemoryJob): Promise<SliceOutcome> {
   const { userId, chatId } = job;
   const before = await readChatById(userId, chatId);
   if (!before) return { done: true };
-  if (before.extractedThrough >= before.messages.length) return { done: true };
+  if (before.extractedThrough >= before.messages.length)
+    return { done: true, totalMessages: before.messages.length };
 
   const outcome = await runManualExtraction(userId, chatId);
   if (!outcome.ok) {
@@ -132,7 +172,8 @@ async function runExtractionSlice(job: MemoryJob): Promise<SliceOutcome> {
 
   const after = await readChatById(userId, chatId);
   if (!after) return { done: true };
-  if (after.extractedThrough >= after.messages.length) return { done: true };
+  if (after.extractedThrough >= after.messages.length)
+    return { done: true, totalMessages: after.messages.length };
 
   // No forward progress despite a pass that didn't throw. This is a REAL state, not a
   // paranoia guard: the extractor deliberately HOLDS the pointer when a response is
@@ -142,8 +183,17 @@ async function runExtractionSlice(job: MemoryJob): Promise<SliceOutcome> {
   // attempt: that routes it through the backoff, and after MAX_ATTEMPTS it parks as
   // `failed` with a reason instead of burning tokens in a loop. Any entities it did
   // manage to write are kept.
+  //
+  // The pass outcome carries the CLASSIFIED cause (refusal / truncation / drift /
+  // a hard error's upstream code) — put THAT on the job row instead of a generic
+  // "couldn't finish", so the drawer and the maintainer see the real reason.
   if (after.extractedThrough <= before.extractedThrough) {
-    throw new Error("Couldn’t finish reading this chat’s history. Some memories may still have been saved.");
+    const failure = outcome.pass.failure;
+    throw new SliceError(
+      failure?.message ??
+        "Couldn’t finish reading this chat’s history. Some memories may still have been saved.",
+      failure?.code
+    );
   }
   return { done: false };
 }

@@ -215,7 +215,33 @@ sweep) drains the queue:
   A partial unique index on `(chat_id, kind) WHERE status IN ('queued','running')`
   makes enqueue idempotent — a double-click cannot queue (or bill) the work twice.
 - **Retry with backoff**, then park as `failed` with a sanitized reason the Memory
-  drawer shows. Out-of-funds is terminal (top up), not an infinite retry.
+  drawer shows. The reason is the extraction pass's **classified** cause
+  (`ExtractionPassOutcome` → `messageForCode`), not a generic "couldn't finish" — a
+  hard provider error is also reported to GlitchTip (`memory/extraction-hard`, tagged
+  with the upstream code) and lands in the `memory_extraction` analytics row as
+  `reason: "hard_error"`, so a deterministic failure loop is maintainer-visible, not
+  console-only. Failures only the USER can fix — `quota` / `auth` / `no_key` (their
+  provider's billing or key) and out-of-funds — are **terminal on the first classified
+  attempt** (SliceError carries the code), not five backoff retries against a state
+  that won't change.
+- **A parked failure RESUMES, it doesn't restart.** The panel's failed card offers
+  "Resume build" → `POST …/backfill?resume=1` → `resumeBackfill`, which re-enqueues
+  WITHOUT the rollback+rewind: the pointer is the cursor, so it continues from where
+  the run stopped and bills only the remainder. A fresh "Build memory" click stays
+  full-rebuild semantics (rollback + rewind + new billing epoch). The panel judges
+  state by the LATEST backfill job (`readJobsForChat` is ordered) — matching *any*
+  failed row kept a long-since-recovered chat showing "Memory build stopped".
+- **Chatting during a backfill is fine — and cheap.** The chat route PAUSES its
+  per-turn auto-extraction while a `memory_backfill` job is live
+  (`hasLiveMemoryJob`): each lease re-reads the chat, so the job itself drains
+  messages sent mid-backfill, and cadence resumes on the first turn after it
+  completes. Correctness never depended on this (the `commitExtraction` CAS
+  arbitrates), but the CAS loser is a real, unbillable provider call — the gate
+  exists so the race is never paid for.
+- **Duration is observable.** Each extraction call's wall time goes to
+  `usage_event.generation_duration_ms` (+ `durationMs` on the `memory_extraction`
+  row), and a completed backfill emits one `memory_backfill_done` event with the
+  whole-job wall time (enqueue → done) — what the user actually waited.
 
 Tunable with `CHAR_MEMORY_JOB_INTERVAL_MS` (`0` = off).
 

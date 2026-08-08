@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { estimateBackfill, startBackfill } from "@/lib/memory/memory-backfill";
+import { estimateBackfill, resumeBackfill, startBackfill } from "@/lib/memory/memory-backfill";
 import { readJobsForChat } from "@/lib/memory/memory-jobs";
 import { assertNever } from "@/lib/utils";
 
@@ -32,9 +32,14 @@ export const GET = withUser(async (_req, { params }: Ctx, userId) => {
   return NextResponse.json({ estimate, jobs });
 });
 
-export const POST = withUser(async (_req, { params }: Ctx, userId) => {
+export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const chatId = decodeURIComponent((await params).chatId);
-  const outcome = await startBackfill(userId, chatId);
+  // `?resume=1` — the retry after a parked failure: re-enqueue WITHOUT the
+  // rollback+rewind, so the build continues from the pointer and bills only the
+  // remainder. A plain POST stays the full (re)build. Query flag, not a body —
+  // there is still nothing to validate beyond a boolean.
+  const resume = new URL(req.url).searchParams.get("resume") === "1";
+  const outcome = resume ? await resumeBackfill(userId, chatId) : await startBackfill(userId, chatId);
   if (outcome.ok) return NextResponse.json({ queued: true });
 
   switch (outcome.reason) {
@@ -46,7 +51,14 @@ export const POST = withUser(async (_req, { params }: Ctx, userId) => {
         { status: 409 }
       );
     case "nothing_to_do":
-      return NextResponse.json({ error: "This chat has no history to build memory from." }, { status: 409 });
+      return NextResponse.json(
+        {
+          error: resume
+            ? "Nothing left to resume — the build already covered this chat's history."
+            : "This chat has no history to build memory from.",
+        },
+        { status: 409 }
+      );
     default:
       return assertNever(outcome.reason);
   }
