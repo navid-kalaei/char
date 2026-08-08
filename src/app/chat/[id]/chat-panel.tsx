@@ -278,6 +278,22 @@ export function ChatPanel({
     pending,
     chatId,
   });
+  // The desktop header's grid-row animation needs overflow clipping while the
+  // row height is in flight (and while collapsed) — but a settled-open header
+  // must NOT clip, or the ⋯ menu / persona dropdowns hanging below it get cut
+  // off. Timer (not transitionend) so motion-reduce can't strand it clipped.
+  const HEADER_ANIM_MS = 350; // a beat past the 300ms grid-row transition
+  const [headerAnimating, setHeaderAnimating] = useState(false);
+  const [prevHeaderCollapsed, setPrevHeaderCollapsed] = useState(headerCollapsed);
+  if (prevHeaderCollapsed !== headerCollapsed) {
+    setPrevHeaderCollapsed(headerCollapsed);
+    setHeaderAnimating(true);
+  }
+  useEffect(() => {
+    if (!headerAnimating) return;
+    const t = setTimeout(() => setHeaderAnimating(false), HEADER_ANIM_MS);
+    return () => clearTimeout(t);
+  }, [headerAnimating, HEADER_ANIM_MS]);
   // Touch screens: Enter must insert a newline (mobile keyboards have no
   // Shift+Enter), and auto-focusing would pop the keyboard over the chat.
   const coarse = useCoarsePointer();
@@ -644,7 +660,7 @@ export function ChatPanel({
           )}
           inert={headerCollapsed || undefined}
         >
-          <div className="min-h-0 overflow-hidden">
+          <div className={cn("min-h-0", (headerCollapsed || headerAnimating) && "overflow-hidden")}>
             <header className="flex items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5">
               <HistoryDropdown characterId={characterId} characterRef={characterRef} chats={siblingChats} variant="chip" />
               <div className="flex-1" />

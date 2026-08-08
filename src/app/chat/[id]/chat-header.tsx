@@ -226,9 +226,13 @@ export function MobileArtHeader({
 }) {
   const router = useRouter();
   return (
+    // No overflow-hidden: every layer is absolutely anchored inside the band
+    // (art inset-0, scrims top-0/bottom-0), so nothing spills during the height
+    // transition — and clipping here would cut off the ⋯/persona/history
+    // dropdowns, which hang below the top row.
     <div
       className={cn(
-        "relative shrink-0 overflow-hidden transition-[height] duration-300 motion-reduce:transition-none lg:hidden",
+        "relative shrink-0 transition-[height] duration-300 motion-reduce:transition-none lg:hidden",
         collapsed ? "h-[calc(env(safe-area-inset-top,0px)+52px)]" : "h-[210px]",
       )}
     >
