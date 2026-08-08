@@ -37,6 +37,8 @@ export interface MemoryJob {
   status: MemoryJobStatus;
   attempts: number;
   lastError: string | null;
+  /** Epoch ms the job was first enqueued — whole-backfill wall time derives from it. */
+  createdAt: number;
 }
 
 /** Give up after this many failed attempts and park the job as `failed`. */
@@ -93,6 +95,7 @@ export async function leaseNextJob(): Promise<MemoryJob | null> {
     status: string;
     attempts: number;
     last_error: string | null;
+    created_at: number;
   }>(sql`
     UPDATE chat_memory_job
        SET status = 'running', updated_at = ${now}
@@ -103,7 +106,7 @@ export async function leaseNextJob(): Promise<MemoryJob | null> {
         FOR UPDATE SKIP LOCKED
         LIMIT 1
      )
-    RETURNING id, user_id, chat_id, kind, status, attempts, last_error
+    RETURNING id, user_id, chat_id, kind, status, attempts, last_error, created_at
   `);
   const row = rows.rows[0];
   if (!row) return null;
@@ -117,7 +120,60 @@ export async function leaseNextJob(): Promise<MemoryJob | null> {
     status: "running",
     attempts: row.attempts,
     lastError: row.last_error,
+    createdAt: Number(row.created_at),
   };
+}
+
+/**
+ * How many jobs of this kind have EVER been enqueued for the chat (any status).
+ * This is the extraction BILLING EPOCH: each confirmed "Build memory" click
+ * creates one job row, and the extractor folds the count into its debit refIds
+ * (`<chatId>:b<epoch>:<to>`), so a rebuild the user explicitly confirmed (and
+ * was quoted for) bills anew instead of no-op'ing against the previous run's
+ * idempotent (source, ref_id) rows — that was a real under-billing hole: N
+ * rebuild clicks cost the platform N provider runs and billed the user once.
+ * Retries WITHIN one run share the job row, so the epoch — and the idempotency
+ * guarantee — is unchanged where it matters.
+ */
+export async function countMemoryJobs(
+  userId: string,
+  chatId: string,
+  kind: MemoryJobKind
+): Promise<number> {
+  const rows = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(chatMemoryJob)
+    .where(
+      and(eq(chatMemoryJob.userId, userId), eq(chatMemoryJob.chatId, chatId), eq(chatMemoryJob.kind, kind))
+    );
+  return rows[0]?.n ?? 0;
+}
+
+/**
+ * Is a backfill of this kind currently live (queued or running) for the chat?
+ * Same predicate as the partial unique index, so it's an index hit. The chat
+ * route uses it to PAUSE the per-turn auto-extraction while a backfill drains —
+ * the job re-reads the chat each lease and extracts new messages itself, so a
+ * concurrent auto pass would only race the CAS and waste a model call.
+ */
+export async function hasLiveMemoryJob(
+  userId: string,
+  chatId: string,
+  kind: MemoryJobKind
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: chatMemoryJob.id })
+    .from(chatMemoryJob)
+    .where(
+      and(
+        eq(chatMemoryJob.userId, userId),
+        eq(chatMemoryJob.chatId, chatId),
+        eq(chatMemoryJob.kind, kind),
+        sql`${chatMemoryJob.status} IN ('queued', 'running')`
+      )
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 /** The slice finished and there is more to do — put it back at the front. */
@@ -166,7 +222,10 @@ export interface MemoryJobView {
 
 /**
  * The live/most-recent job for a chat, for the Memory drawer. Scoped by userId — a
- * chat's job is only visible to its owner.
+ * chat's job is only visible to its owner. ORDERED oldest→newest: with rebuilds a
+ * chat accumulates several backfill rows, and the panel must judge state by the
+ * LATEST one — an unordered list is how a long-since-recovered chat kept showing
+ * its old "Memory build stopped" card.
  */
 export async function readJobsForChat(userId: string, chatId: string): Promise<MemoryJobView[]> {
   const rows = await db
@@ -176,7 +235,8 @@ export async function readJobsForChat(userId: string, chatId: string): Promise<M
       lastError: chatMemoryJob.lastError,
     })
     .from(chatMemoryJob)
-    .where(and(eq(chatMemoryJob.userId, userId), eq(chatMemoryJob.chatId, chatId)));
+    .where(and(eq(chatMemoryJob.userId, userId), eq(chatMemoryJob.chatId, chatId)))
+    .orderBy(chatMemoryJob.createdAt);
   return rows.map((r) => ({
     kind: r.kind === "memory_backfill" ? "memory_backfill" : "vector_backfill",
     status: toStatus(r.status),
