@@ -2329,6 +2329,309 @@ async function main() {
     );
   }
 
+  // ── W. Extractor-window clamp (the imported-backfill over-context bug) ──────
+  //   The INVERSE of scenario M: there the TURN budget was tight; here the turn
+  //   budget is huge (200k-class model) but the DEDICATED extractor's own window
+  //   is small — exactly the shape that made a 43k-token imported history go out
+  //   as ONE chunk to a 32k extractor and 400 deterministically. Chunk planning
+  //   must consult the window of the model actually CALLED, not just the turn's.
+  console.log("\nMemory — eval harness: extractor-window clamp (over-context regression)");
+  {
+    const bigBudget = computeContextBudget({
+      contextWindow: 200_000,
+      maxOutput: 2_000,
+      targetReply: 300,
+      reasoningReserveMultiplier: 1,
+      exactTokenizer: false,
+    });
+    // A cheap dedicated extractor whose OWN context is tiny relative to the turn
+    // model's — the clamp source. (catalog `contextWindow`, as char-extract has.)
+    const SMALL_WINDOW_EXTRACTOR: import("../src/lib/billing/char-catalog.ts").CharModel = {
+      ...CHEAP_MODEL,
+      id: "mem-small-window-extractor",
+      name: "Small-Window Extractor",
+      contextWindow: 1400,
+    };
+
+    const c = await freshEvalChat("The caravan sets out across the dunes.");
+    const longLine = (who: string) =>
+      `${who} recounts at length: ` +
+      "the wells at the second oasis ran brackish, two camels went lame past the ridge, " +
+      "the star charts disagree with the guide's reckoning, the salt merchants doubled " +
+      "their prices, and the night watch heard drums beyond the escarpment before dawn.";
+    for (let i = 0; i < 6; i++) {
+      await chats.appendMessage(userA, c.id, {
+        role: i % 2 === 0 ? "user" : "character",
+        content: longLine(i % 2 === 0 ? "The guide" : "The merchant"),
+      });
+    }
+    const totalW = (await chats.readChatById(userA, c.id))!.messages.length;
+
+    const billedW = await runExtraction(
+      c.id,
+      { status: "ok", entities: [{ type: "character", name: "The Guide", description: "caravan guide" }] },
+      { charModel: TURN_MODEL, extractionModel: SMALL_WINDOW_EXTRACTOR, finish: "stop", budget: bigBudget }
+    );
+    await billedW;
+
+    const afterW = (await chats.readChatById(userA, c.id))!;
+    check(
+      "WINDOW-CLAMP: a huge turn budget still chunks to the EXTRACTOR's small window",
+      (await countExtractionUsage(c.id)) >= 2
+    );
+    check("WINDOW-CLAMP: the whole window is covered (pointer at total)", afterW.extractedThrough === totalW);
+    check("WINDOW-CLAMP: no breaker trip on the clamped pass", afterW.extractionFailures === 0);
+  }
+
+  // ── X. Backfill job: drain-to-done, completion event, classified last_error ──
+  //   Drives the REAL "Build memory" spine (startBackfill → chat_memory_job →
+  //   runMemoryJob slices) against this chat, including a message appended AFTER
+  //   the backfill was queued (the chat-during-backfill contract: the job drains
+  //   it; the route's auto-pass is paused via hasLiveMemoryJob).
+  console.log("\nMemory — backfill job runner (drain / completion event / classified failure)");
+  {
+    const { startBackfill } = await import("../src/lib/memory/memory-backfill.ts");
+    const { hasLiveMemoryJob, MAX_ATTEMPTS } = await import("../src/lib/memory/memory-jobs.ts");
+    const { runMemoryJob } = await import("../src/lib/memory/memory-job-runner.ts");
+    const { messageForCode } = await import("../src/lib/inference/upstream-error.ts");
+
+    // Read OUR chat's backfill job row directly (never leaseNextJob here — the
+    // shared dev queue may hold other users' real jobs; a test must not drain those).
+    const readJob = async (chatId: string) => {
+      const r = await pgPool.query(
+        "SELECT id, user_id, chat_id, kind, status, attempts, last_error, created_at FROM chat_memory_job WHERE chat_id = $1 AND kind = 'memory_backfill' ORDER BY created_at DESC LIMIT 1",
+        [chatId]
+      );
+      const row = r.rows[0];
+      return row
+        ? {
+            id: row.id as string,
+            userId: row.user_id as string,
+            chatId: row.chat_id as string,
+            kind: "memory_backfill" as const,
+            status: row.status as "queued" | "running" | "done" | "failed",
+            attempts: row.attempts as number,
+            lastError: row.last_error as string | null,
+            createdAt: Number(row.created_at),
+          }
+        : null;
+    };
+
+    // Part 1 — happy drain. Mid-backfill append included.
+    const c = await freshEvalChat("The expedition reaches the glacier.");
+    for (let i = 0; i < 3; i++) {
+      await chats.appendMessage(userA, c.id, {
+        role: i % 2 === 0 ? "user" : "character",
+        content: `Entry ${i}: the ice groans and the rope bridges hold, barely.`,
+      });
+    }
+    fakeExtraction(
+      { status: "ok", entities: [{ type: "character", name: "The Cartographer", description: "maps the glacier" }] },
+      "stop"
+    );
+    const started = await startBackfill(userA, c.id);
+    check("BACKFILL: startBackfill queues the job", started.ok);
+    check("BACKFILL: hasLiveMemoryJob sees the queued job (route auto-pass pauses)", await hasLiveMemoryJob(userA, c.id, "memory_backfill"));
+    // A message sent WHILE the backfill is live — the job must drain it too.
+    await chats.appendMessage(userA, c.id, { role: "user", content: "Mid-backfill: we found a frozen signal tower." });
+
+    for (let i = 0; i < 10; i++) {
+      const job = await readJob(c.id);
+      if (!job || job.status === "done" || job.status === "failed") break;
+      await runMemoryJob(job);
+    }
+    const jobDone = await readJob(c.id);
+    const chatDone = (await chats.readChatById(userA, c.id))!;
+    check("BACKFILL: job drains to done", jobDone?.status === "done");
+    check("BACKFILL: pointer covers messages appended MID-backfill", chatDone.extractedThrough === chatDone.messages.length);
+    check("BACKFILL: entities written", (await mem.memoryView(userA, c.id)).cast.some((e) => e.name === "The Cartographer"));
+    check("BACKFILL: hasLiveMemoryJob clears once done (auto-pass resumes)", !(await hasLiveMemoryJob(userA, c.id, "memory_backfill")));
+    const doneEvt = await pgPool.query(
+      "SELECT props FROM analytics_event WHERE user_id = $1 AND name = 'memory_backfill_done' AND props->>'chat_id' = $2",
+      [userA, c.id]
+    );
+    check(
+      "BACKFILL: memory_backfill_done event with whole-job wall time",
+      doneEvt.rows.length === 1 && Number(doneEvt.rows[0].props.wall_ms) >= 0
+    );
+
+    // Part 2 — hard error: the job parks with the CLASSIFIED message (not the
+    // generic "couldn't finish"), and the attempt row lands in analytics.
+    const c2 = await freshEvalChat("The archive doors are sealed.");
+    await chats.appendMessage(userA, c2.id, { role: "user", content: "Try the north entrance." });
+    fakeExtraction({ status: "ok", entities: [] }, "stop");
+    process.env.CHAR_FAKE_EXTRACTION_THROW = "1";
+    const started2 = await startBackfill(userA, c2.id);
+    check("BACKFILL-FAIL: startBackfill queues", started2.ok);
+    for (let i = 0; i < MAX_ATTEMPTS + 1; i++) {
+      const job = await readJob(c2.id);
+      if (!job || job.status === "done" || job.status === "failed") break;
+      await runMemoryJob(job);
+    }
+    delete process.env.CHAR_FAKE_EXTRACTION_THROW;
+    const jobFailed = await readJob(c2.id);
+    check("BACKFILL-FAIL: parks failed after MAX_ATTEMPTS", jobFailed?.status === "failed" && jobFailed.attempts === MAX_ATTEMPTS);
+    // The fake hard error carries no sniffable provider text → classified
+    // "unknown"; the point is the CLASSIFIED channel reaches last_error verbatim.
+    check(
+      "BACKFILL-FAIL: last_error is the classified upstream message",
+      jobFailed?.lastError === messageForCode("unknown")
+    );
+    const hardRows = await pgPool.query(
+      "SELECT count(*)::int AS n FROM analytics_event WHERE user_id = $1 AND name = 'memory_extraction' AND props->>'reason' = 'hard_error'",
+      [userA]
+    );
+    check("BACKFILL-FAIL: hard errors land in memory_extraction analytics", (hardRows.rows[0]?.n ?? 0) >= 1);
+
+    // Part 3 — BILLING, both directions. A rebuild the user explicitly confirmed
+    // (second "Build memory" click) must bill AGAIN — the epoch'd refId
+    // (`<chatId>:b<n>:<to>`) is what stops the fresh run's metering from
+    // no-op'ing against the previous run's idempotent rows (the under-billing
+    // hole: N rebuilds cost the platform N provider runs, billed once). Within
+    // one epoch the dedup still holds (no double-billing), which the CHUNK
+    // re-run scenario above pins for the job-less edit-rewind path.
+    const drain = async (chatId: string) => {
+      for (let i = 0; i < 10; i++) {
+        const job = await readJob(chatId);
+        if (!job || job.status === "done" || job.status === "failed") break;
+        await runMemoryJob(job);
+      }
+    };
+    // The metering tail (usage row + wallet debit) is fire-and-forget off the
+    // extraction path, so poll until two consecutive reads agree — a single
+    // read races the async tail and undercounts (it did; the debit assertions
+    // silently skipped).
+    const extractionMeter = async (chatId: string) => {
+      const read = async () => {
+        const usage = await pgPool.query(
+          "SELECT count(*)::int AS n FROM usage_event WHERE kind = 'extraction' AND chat_id = $1",
+          [chatId]
+        );
+        const debits = await pgPool.query(
+          "SELECT count(*)::int AS n, coalesce(sum(-amount_micro), 0)::bigint AS total FROM wallet_ledger WHERE source = 'extraction' AND ref_id LIKE $1 || '%'",
+          [chatId]
+        );
+        return {
+          usage: usage.rows[0]?.n ?? 0,
+          debits: debits.rows[0]?.n ?? 0,
+          debitedMicro: Number(debits.rows[0]?.total ?? 0),
+        };
+      };
+      let prev = await read();
+      for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        const next = await read();
+        if (next.usage === prev.usage && next.debits === prev.debits) return next;
+        prev = next;
+      }
+      return prev;
+    };
+
+    const c3 = await freshEvalChat("The auction house opens its vaults.");
+    for (let i = 0; i < 4; i++) {
+      await chats.appendMessage(userA, c3.id, {
+        role: i % 2 === 0 ? "user" : "character",
+        content: `Lot ${i}: a sealed reliquary with provenance papers from the northern abbey.`,
+      });
+    }
+    fakeExtraction(
+      { status: "ok", entities: [{ type: "fact", name: "Reliquary", description: "sealed, abbey provenance" }] },
+      "stop"
+    );
+    check("REBUILD: first build queues", (await startBackfill(userA, c3.id)).ok);
+    await drain(c3.id);
+    const m1 = await extractionMeter(c3.id);
+    check("REBUILD: first build metered at least one call", m1.usage >= 1);
+    // No under-billing WITHIN a run: every metered call has its wallet debit
+    // (managed path — locally the dev catalog resolves; in CI, charModel is null
+    // and there are no debits, so the equality is asserted only when they exist).
+    if (m1.debits > 0) {
+      check("REBUILD: debit per metered call (no unbilled committed chunk)", m1.debits === m1.usage);
+      check("REBUILD: debited amount is positive", m1.debitedMicro > 0);
+    }
+
+    check("REBUILD: second build queues", (await startBackfill(userA, c3.id)).ok);
+    await drain(c3.id);
+    const m2 = await extractionMeter(c3.id);
+    check("REBUILD: a confirmed rebuild bills AGAIN (usage rows doubled, not deduped)", m2.usage === m1.usage * 2);
+    if (m1.debits > 0) {
+      check("REBUILD: rebuild debits doubled too", m2.debits === m1.debits * 2 && m2.debitedMicro > m1.debitedMicro);
+    }
+    const epochKeys = await pgPool.query(
+      "SELECT count(*)::int AS n FROM usage_event WHERE chat_id = $1 AND dedup_key LIKE '%:b2:%'",
+      [c3.id]
+    );
+    check("REBUILD: second run's meter rows carry the b2 epoch refId", (epochKeys.rows[0]?.n ?? 0) >= 1);
+
+    // Part 4 — a DUPLICATE click while a backfill is live (second tab, refresh
+    // race, raw API call) must be a pure no-op: the queue insert already was
+    // (partial unique index), but the pre-steps weren't — rollback+rewind erased
+    // the live run's progress and forced an unbilled re-extraction from scratch.
+    const c4 = await freshEvalChat("The observatory dome grinds open.");
+    await chats.appendMessage(userA, c4.id, { role: "user", content: "Point it at the comet." });
+    fakeExtraction({ status: "ok", entities: [] }, "stop");
+    check("DUP-CLICK: first click queues", (await startBackfill(userA, c4.id)).ok);
+    // Simulate the live run's mid-flight progress, then click again.
+    await pgPool.query("UPDATE chat SET extracted_through = 1 WHERE id = $1", [c4.id]);
+    check("DUP-CLICK: second click while live still answers ok", (await startBackfill(userA, c4.id)).ok);
+    const mid = await pgPool.query("SELECT extracted_through FROM chat WHERE id = $1", [c4.id]);
+    check("DUP-CLICK: live run's pointer NOT rewound by the duplicate", mid.rows[0]?.extracted_through === 1);
+    const jobRows = await pgPool.query(
+      "SELECT count(*)::int AS n FROM chat_memory_job WHERE chat_id = $1 AND kind = 'memory_backfill'",
+      [c4.id]
+    );
+    check("DUP-CLICK: still exactly one job row (no second epoch minted)", (jobRows.rows[0]?.n ?? 0) === 1);
+
+    // Part 5 — RESUME after a parked failure: continues from the pointer (no
+    // rollback, no rewind, no re-billing of committed chunks), unlike a fresh
+    // Build-memory click which is deliberate full-rebuild semantics.
+    const { resumeBackfill } = await import("../src/lib/memory/memory-backfill.ts");
+    const c5 = await freshEvalChat("The mine shaft splits at the third level.");
+    for (let i = 0; i < 3; i++) {
+      await chats.appendMessage(userA, c5.id, {
+        role: i % 2 === 0 ? "user" : "character",
+        content: `Level ${i}: the seam narrows but the ore grade doubles past the flooded gallery.`,
+      });
+    }
+    fakeExtraction({ status: "ok", entities: [{ type: "location", name: "Flooded gallery", description: "level 3" }] }, "stop");
+    check("RESUME: build queues", (await startBackfill(userA, c5.id)).ok);
+    // Simulate a mid-run park: 2 of 4 messages committed, then the job failed.
+    await pgPool.query("UPDATE chat SET extracted_through = 2 WHERE id = $1", [c5.id]);
+    await pgPool.query(
+      "UPDATE chat_memory_job SET status = 'failed', attempts = 5 WHERE chat_id = $1 AND kind = 'memory_backfill'",
+      [c5.id]
+    );
+    const resumed = await resumeBackfill(userA, c5.id);
+    check("RESUME: resume queues a fresh job", resumed.ok);
+    const midPtr = await pgPool.query("SELECT extracted_through FROM chat WHERE id = $1", [c5.id]);
+    check("RESUME: pointer NOT rewound (continues, not restarts)", midPtr.rows[0]?.extracted_through === 2);
+    await drain(c5.id);
+    const doneChat = (await chats.readChatById(userA, c5.id))!;
+    check("RESUME: drains the REMAINDER to the end", doneChat.extractedThrough === doneChat.messages.length);
+    check(
+      "RESUME: resume-at-end is nothing_to_do, not a silent rebuild",
+      !(await resumeBackfill(userA, c5.id)).ok
+    );
+
+    // Part 6 — a CLASSIFIED quota failure parks IMMEDIATELY (terminal): retrying
+    // a provider-billing problem five times with backoff is 7 minutes of calls
+    // against a state only the user can fix.
+    const c6 = await freshEvalChat("The courier waits at the toll bridge.");
+    await chats.appendMessage(userA, c6.id, { role: "user", content: "Pay the toll and cross." });
+    fakeExtraction({ status: "ok", entities: [] }, "stop");
+    process.env.CHAR_FAKE_EXTRACTION_THROW =
+      "Extraction request failed (402): insufficient credits — payment required";
+    check("TERMINAL: build queues", (await startBackfill(userA, c6.id)).ok);
+    {
+      const job = await readJob(c6.id);
+      if (job) await runMemoryJob(job);
+    }
+    delete process.env.CHAR_FAKE_EXTRACTION_THROW;
+    const parked = await readJob(c6.id);
+    check("TERMINAL: quota parks on the FIRST attempt (no backoff burn)", parked?.status === "failed" && parked.attempts === 1);
+    check("TERMINAL: last_error is the quota message", parked?.lastError === messageForCode("quota"));
+  }
+
   // Wallet + observability tables aren't covered by wipeUsers (shared helper) —
   // clear them for the test users so repeated local runs don't accumulate ledger/
   // reserve/usage/event rows. Ledger/reserve before wallet (FK order); best-effort.
