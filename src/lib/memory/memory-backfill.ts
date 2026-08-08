@@ -15,7 +15,7 @@
 import { readChatById, resetMeteredMemory } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
-import { enqueueMemoryJob, readJobsForChat } from "@/lib/memory/memory-jobs";
+import { enqueueMemoryJob, hasLiveMemoryJob, readJobsForChat } from "@/lib/memory/memory-jobs";
 import { resolveExtractionModel } from "@/lib/billing/char-catalog";
 import { estimateMessagesTokens } from "@/lib/prompts/tokens";
 import { MICRO_PER_USD, quoteFromTokensPriceMicro } from "@/lib/billing/usage-pricing";
@@ -130,6 +130,14 @@ export async function startBackfill(userId: string, chatId: string): Promise<Sta
 
   const settings = await readEffectiveSettings(userId);
   if (!settings.memoryEnabled) return { ok: false, reason: "disabled" };
+
+  // A backfill is already queued/running — this click is a duplicate (a second
+  // tab, a refresh race, a raw API call). The ENQUEUE below would no-op anyway
+  // (the partial unique index), but the pre-steps would NOT: the rollback+rewind
+  // would erase the live run's progress and make it re-extract from scratch —
+  // duplicate provider calls the epoch'd refIds correctly refuse to re-bill, so
+  // the platform eats them. Answer "queued" (true) without touching anything.
+  if (await hasLiveMemoryJob(userId, chatId, "memory_backfill")) return { ok: true };
 
   // Drop the entities a previous pass extracted, so a re-run rebuilds rather than
   // duplicating. Same contract the edit/truncate rewind paths honour: pinned and
