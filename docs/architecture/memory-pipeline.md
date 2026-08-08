@@ -583,6 +583,19 @@ implementation, because this fix had already been written three times in three f
   (`clampMessagesToBudget`, message count preserved). Unclamped it was a 15,004-token call
   against a 2,328-token budget → a hard error → three of those trip the chat's extraction
   circuit breaker and memory quietly pauses.
+
+  **The slice budget is clamped to the window of the model actually CALLED, not just the
+  turn model's.** The `budget` handed to `maybeExtractEntities` is derived from the turn
+  model, but the chunks go to the *dedicated cheap extractor* (Concern 3), whose window is
+  usually much smaller — char-extract is 32k under a 131k turn model. Planning off the turn
+  budget alone sent an imported 43k-token history to the 32k extractor as **one** chunk: a
+  deterministic over-context 400, retried identically until the backfill job parked
+  `failed` (2026-08-08). The fix takes `min(turn-side slice budget, extractorWindow −
+  safety margin − fixed prompt − output cap)` — the min also keeps a refusal-escalated
+  chunk valid for the (≥ window) turn model, and the cheap extractor is **never silently
+  swapped out** to dodge the limit. Managed windows come off the catalog; a BYOK
+  `memoryModel` override uses `getModelCapabilities`; unknown → no extra clamp. Regression:
+  `WINDOW-CLAMP` in `scripts/memory-tests.ts`.
 - **The summariser.** Only its OUTPUT was ever budgeted; the transcript it folds in was
   rendered whole. Harmless turn-to-turn — but `invalidateDerivedFrom` **resets
   `summarisedThrough` to 0** whenever a message inside the summarised range is edited or

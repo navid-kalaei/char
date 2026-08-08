@@ -18,6 +18,7 @@ import {
   loadCharConfig,
   getCredentialFrom,
   resolveExtractionModel,
+  catalogTokenizerId,
   type CharModel,
 } from "@/lib/billing/char-catalog";
 import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "@/lib/billing/fake-inference";
@@ -38,27 +39,40 @@ import { renderTranscript, previousSummaryBlock, TASK_HEADER } from "@/lib/memor
 import { clampMessagesToBudget } from "@/lib/prompts/token-clamp";
 import { buildGenerateBody, resolveBackendConnection, type WireMessage } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate, structuredGenerate } from "@/lib/inference";
-import { structuredExtractionCapability } from "@/lib/connection/model-capabilities";
+import { getModelCapabilities, structuredExtractionCapability } from "@/lib/connection/model-capabilities";
 import {
   combinedOwnsSummary,
   extractionPaused,
   isMemoryMaintenanceTurn,
 } from "@/lib/memory/memory-maintenance";
+import { countMemoryJobs } from "@/lib/memory/memory-jobs";
 import { readSecretValue } from "@/lib/connection/secrets";
 import { getProvider, MANAGED_SOURCE } from "@/lib/connection/providers";
 import type { AppSettings, ConnectionSettings } from "@/lib/settings/settings";
-import { type ContextBudget, splitElastic, SUMMARY_MAX_TOKENS } from "@/lib/prompts/context-budget";
+import {
+  type ContextBudget,
+  splitElastic,
+  SUMMARY_MAX_TOKENS,
+  SAFETY_MARGIN_EXACT,
+  SAFETY_MARGIN_HEURISTIC,
+} from "@/lib/prompts/context-budget";
 import { debit as debitWallet } from "@/lib/billing/wallet";
 import { recordUsage } from "@/lib/billing/usage-log";
 import { recordEvent } from "@/lib/analytics/analytics-events";
-import { logUpstreamError } from "@/lib/inference/upstream-error";
+import {
+  classifyUpstreamError,
+  isTimeoutError,
+  logUpstreamError,
+  messageForCode,
+  type UpstreamErrorCode,
+} from "@/lib/inference/upstream-error";
 import { reportError } from "@/lib/report-error";
 import {
   estimateCost,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
 } from "@/lib/billing/usage-pricing";
-import { preloadTokenizer } from "@/lib/prompts/tokenizer";
+import { isExactTokenizer, preloadTokenizer } from "@/lib/prompts/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 import { truthyEnv } from "@/lib/env-flags";
 // ── the split-out halves of this module (schema/classification/parsing/budgeting/
@@ -191,6 +205,10 @@ export interface ExtractResult {
   /** Roadmap P2 — the scene update the model emitted alongside the upserts; null
    *  when omitted (unchanged) or when the outcome is `failed` (never trusted). */
   scene: SceneState | null;
+  /** Wall time of this extraction call (both attempts on a structured→free-text
+   *  fallback). Metered into usage_event.generation_duration_ms and the
+   *  `memory_extraction` behavioral row so extraction latency is admin-visible. */
+  durationMs: number;
 }
 
 /** gap-5 — true when a BYOK connection points at a custom endpoint (a reverse
@@ -229,6 +247,9 @@ function reportStructuredFallback(err: unknown, args: ExtractArgs, combined: boo
  *  allowlist — else the permissive free-text parser (the mandatory fallback). */
 export async function extractEntities(args: ExtractArgs): Promise<ExtractResult> {
   const { characterName, userName, roster, messages } = args;
+  // Wall clock for the whole attempt (incl. a structured→free-text fallback):
+  // surfaces on usage_event + the memory_extraction row (admin latency signal).
+  const startedAt = Date.now();
   const transcript = renderTranscript(messages, characterName, userName);
   const exModel = args.charModel
     ? args.charModel.backends[0]?.model || args.connection.model
@@ -303,7 +324,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   // (which is deliberately never billed/recorded in usage_event, §7). Best-effort
   // (recordEvent swallows errors); awaited because extraction is already off the
   // reply critical path and a deterministic row keeps the eval harness assertable.
-  const emitAttempt = (outcome: ExtractionOutcome, reason: ExtractionFailure) =>
+  const emitAttempt = (outcome: ExtractionOutcome, reason: ExtractionFailure, durationMs: number) =>
     recordEvent({
       userId: args.userId,
       name: "memory_extraction",
@@ -314,6 +335,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
         source: args.connection.source,
         escalated: args.isEscalation === true,
         combined,
+        durationMs,
       },
     });
 
@@ -332,7 +354,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     /** Present only on the combined pass — the refreshed running summary. */
     summary?: string;
   }): Promise<ExtractResult> => {
-    await emitAttempt(r.outcome, r.reason);
+    const durationMs = Date.now() - startedAt;
+    await emitAttempt(r.outcome, r.reason, durationMs);
     // A combined pass always carries a summary field (possibly ""); a plain pass
     // leaves it undefined so callers can tell the two apart.
     const summary = combined ? (r.summary ?? "") : undefined;
@@ -348,6 +371,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
         path,
         summary,
         scene: r.scene,
+        durationMs,
       };
     }
     await preloadTokenizer(exModel).catch(() => null);
@@ -362,6 +386,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       path,
       summary,
       scene: r.scene,
+      durationMs,
     };
   };
 
@@ -434,7 +459,12 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     // a real backend. Distinct from the stop-reason seam (which drives soft `failed`
     // outcomes) — this throws before any result exists, exercising the outer catch.
     if (truthyEnv(process.env.CHAR_FAKE_EXTRACTION_THROW)) {
-      throw new Error("fake extraction hard error (CHAR_FAKE_EXTRACTION_THROW)");
+      // Any value beyond a bare "1"/"true" IS the thrown message, so a test can
+      // drive the upstream-error CLASSIFIER (e.g. a provider quota text → the
+      // terminal no-retry park) — not just "some hard error".
+      const flag = process.env.CHAR_FAKE_EXTRACTION_THROW ?? "";
+      const custom = flag !== "1" && flag.trim().toLowerCase() !== "true";
+      throw new Error(custom ? flag : "fake extraction hard error (CHAR_FAKE_EXTRACTION_THROW)");
     }
     // Deterministic STRUCTURED-throw seam (gap-3 runtime): simulate the structured
     // call THROWING a hard error (transport/4xx-5xx/schema-400 — NOT a
@@ -676,15 +706,37 @@ export interface MaybeExtractArgs {
 }
 
 /**
+ * What one extraction pass actually did — surfaced so the backfill job runner can
+ * put the REAL cause on `chat_memory_job.last_error` (a maintainer used to get a
+ * generic "couldn't finish" while the classified cause died in the dev console).
+ * The chat route ignores it (fire-and-forget there), so returning it changes no
+ * live-turn behavior.
+ */
+export interface ExtractionPassOutcome {
+  /** Chunks whose write + pointer advance committed this pass. */
+  committedChunks: number;
+  /** Why the pass stopped early; null = clean pass (or nothing to do). */
+  failure: {
+    reason: Exclude<ExtractionFailure, null>;
+    /** Present on a hard (thrown) error — the upstream-error classification. */
+    code?: UpstreamErrorCode;
+    /** User-safe, specific message (job drawer / last_error). */
+    message: string;
+  } | null;
+}
+
+const CLEAN_PASS: ExtractionPassOutcome = { committedChunks: 0, failure: null };
+
+/**
  * Run the per-turn (cadence-gated) extraction over the messages added since
  * `chat.extractedThrough`, write the upserts into the entity store, advance the
  * pointer, and bill. Best-effort: never throws. Called post-reply, off the
  * critical path (api/chat/route.ts meterTurn).
  */
-export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void> {
+export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<ExtractionPassOutcome> {
   const { userId, chat, history, settings, characterName, characterId, charModel, budget, dryRun } = args;
   const manual = args.manual === true;
-  if (dryRun || !settings.memoryEnabled) return;
+  if (dryRun || !settings.memoryEnabled) return CLEAN_PASS;
 
   // Concern 6 — the SHARED PASS. When on, each extraction call ALSO returns the
   // refreshed rolling summary, and this pass owns the summary write, so the
@@ -784,7 +836,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   // fire on the same turns. A manual "Update memory now" pass runs regardless.
   // No fail-safe here on purpose: off-boundary the route didn't summarise either
   // (that IS the co-gate), so there is nothing to make good.
-  if (!manual && !isMemoryMaintenanceTurn(fromSeq, total, everyN)) return;
+  if (!manual && !isMemoryMaintenanceTurn(fromSeq, total, everyN)) return CLEAN_PASS;
 
   // Circuit-breaker (Concern 7): a chat whose extractor has failed N consecutive
   // times (refusal/truncation/drift/hard error) stops running the AUTO pass — no
@@ -796,7 +848,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
   // a resulting success resets the streak (commitExtraction) to un-pause auto runs.
   // No fail-safe here either: a paused chat fails `combinedOwnsSummary`, so the
   // route did NOT skip the summariser — it already ran pre-compose.
-  if (!manual && extractionPaused(chat.extractionFailures, settings)) return;
+  if (!manual && extractionPaused(chat.extractionFailures, settings)) return CLEAN_PASS;
 
   const windowMsgs = history.slice(fromSeq, total);
   // Even an all-hidden window advances the pointer so it isn't reprocessed.
@@ -805,8 +857,22 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     // …but the summary slice is a DIFFERENT range than the extraction window: an
     // all-hidden window can still owe a summary refresh, and the route skipped it.
     await ensureSummary();
-    return;
+    return CLEAN_PASS;
   }
+
+  // Pass bookkeeping for the returned outcome: how far we got, and why we
+  // stopped if we stopped early (soft = classified `failed` result held the
+  // pointer; hard = the catch below).
+  let committedChunks = 0;
+  let softFailure: ExtractionPassOutcome["failure"] = null;
+
+  // Billing epoch (see countMemoryJobs): 0 for a chat that never ran a Build-
+  // memory backfill → the legacy `<chatId>:<to>` refId format, byte-identical to
+  // every existing ledger row. With backfills, refIds carry `b<epoch>` so a
+  // user-confirmed REBUILD bills again while retries within one run still dedup.
+  // Error → 0: extraction must never die on this read; worst case is the old
+  // (dedup'd) behavior for one pass.
+  const billingEpoch = await countMemoryJobs(userId, chat.id, "memory_backfill").catch(() => 0);
 
   try {
     const initialRoster = await listEntities(userId, chat.id);
@@ -886,6 +952,19 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         primaryId !== settings.connection.model ? { charModel: null, modelId: settings.connection.model } : null;
     }
 
+    // The context window of the model the chunks are actually SENT to. `budget`
+    // was derived from the TURN model, but `primary` is usually the dedicated
+    // cheap extractor with a (much) smaller window — planning chunks off the turn
+    // budget alone made an imported backfill emit one 43k-token chunk for a 32k
+    // model: a deterministic over-context 400 on every retry. Managed → catalog;
+    // BYOK override → capability lookup; unknown → null (no extra clamp, prior
+    // behavior). The clamp below takes min(turn, extractor), which also keeps a
+    // refusal-escalated chunk valid for the (≥window) turn model.
+    const extractWindow = primary.charModel
+      ? primary.charModel.contextWindow ?? null
+      : (await getModelCapabilities(settings.connection.source, primary.modelId).catch(() => null))
+          ?.contextWindow ?? null;
+
     // Record one call's usage + (managed) wallet debit under `refId`. Distinct
     // refIds keep the escalation's failed primary (":x") from colliding with the
     // committed call, AND keep each CHUNK's metering distinct (refId keys on the
@@ -911,6 +990,9 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
           tokenSource: res.tokenSource,
           costUsd: cost.costUsd,
           priceKnown: cost.priceKnown,
+          // Extraction latency, admin-visible next to its cost (same column the
+          // chat turn uses).
+          generationDurationMs: res.durationMs,
           // Concern 6 — same idempotency key the wallet debit uses, so a
           // re-processed window can't double-count in usage_event/analytics.
           dedupKey: `extraction:${refId}`,
@@ -993,6 +1075,21 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         MIN_EXTRACTION_SLICE_TOKENS,
         budget.inputBudget - fixedTokens - outputCeiling - combinedSummaryOutput
       );
+      // …and the EXTRACTOR-side ceiling (see `extractWindow`): the same
+      // fixed+slice+output arithmetic against the window of the model actually
+      // called, with the composer's tokenizer safety margin. min() with the
+      // turn-side budget so whichever model is smaller bounds the chunk.
+      if (extractWindow != null) {
+        const margin = isExactTokenizer(
+          primary.modelId,
+          primary.charModel ? catalogTokenizerId(primary.charModel) : null
+        )
+          ? SAFETY_MARGIN_EXACT
+          : SAFETY_MARGIN_HEURISTIC;
+        const extractSliceBudget =
+          extractWindow - margin - fixedTokens - outputCeiling - combinedSummaryOutput;
+        sliceBudget = Math.max(MIN_EXTRACTION_SLICE_TOKENS, Math.min(sliceBudget, extractSliceBudget));
+      }
       ranges = planChunkRanges(history, fromSeq, total, sliceBudget, primary.modelId);
     } else {
       ranges = [{ from: fromSeq, to: total }];
@@ -1034,7 +1131,10 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       if (chunkMsgs.length === 0) {
         // Defensive: an all-hidden sub-range — advance over it (no call, no bill).
         const ok = await commitExtraction(userId, chat.id, from, to, async () => {});
-        if (ok) chat.extractedThrough = to;
+        if (ok) {
+          chat.extractedThrough = to;
+          committedChunks++;
+        }
         return ok;
       }
 
@@ -1103,6 +1203,13 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         } else {
           console.warn(`[memory] extraction failed (${result.reason}) — holding pointer chat=${chat.id}`);
         }
+        // Surface the classified reason to the caller (the backfill job's
+        // last_error) instead of letting it die in the console. User-safe text.
+        const held = result.reason ?? "drift";
+        softFailure = {
+          reason: held,
+          message: `Memory extraction stopped (${held}); the remaining history will be retried automatically.`,
+        };
         // Circuit-breaker (Concern 7/9): count this failure toward the per-chat
         // streak so a persistently-failing (or non-converging truncation) chat trips
         // the breaker and stops the bleed. A terminal `failed` returns before billing
@@ -1146,6 +1253,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
         return false;
       }
       chat.extractedThrough = to;
+      committedChunks++;
       // The NEXT chunk's call evolves the scene this one just wrote.
       if (result.scene) currentScene = result.scene;
 
@@ -1187,7 +1295,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
       // refId). A non-refusal escalation primary (should not occur today) is still
       // metered on its distinct `:x` refId.
       const escalationRefunded = !!escalation && escalation.result.reason === "refusal";
-      const refId = `${chat.id}:${to}`;
+      const refId = billingEpoch > 0 ? `${chat.id}:b${billingEpoch}:${to}` : `${chat.id}:${to}`;
       allSideEffects.push(
         ...meterCall(committedTarget, result, refId),
         ...(escalation && !escalationRefunded ? meterCall(escalation.target, escalation.result, `${refId}:x`) : [])
@@ -1215,15 +1323,46 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<void
     const settled = Promise.allSettled(allSideEffects);
     if (args.onSideEffects) args.onSideEffects(settled);
     else void settled; // prod: fire-and-forget, unobserved
+    return { committedChunks, failure: softFailure };
   } catch (err) {
     console.warn("Entity extraction failed; carrying on without a memory update", err);
     // A hard error (network / provider 5xx / over-context request) also counts
     // toward the circuit-breaker (Concern 7/9): the pointer is HELD so the slice
     // grows and would re-fail deterministically every turn — the breaker caps that
     // bleed. Best-effort; never rethrow (extraction is off the reply path).
+    //
+    // Observability (this used to be console-only, which is how a deterministic
+    // over-context loop went invisible): classify with the shared upstream-error
+    // sniffer, report to GlitchTip (tagged + centrally scrubbed), and write the
+    // behavioral memory_extraction row that classified failures already get.
+    const raw = err instanceof Error ? err.message : String(err);
+    const classified = isTimeoutError(err)
+      ? { code: "timeout" as UpstreamErrorCode, message: messageForCode("timeout") }
+      : classifyUpstreamError(null, raw);
+    reportError("memory/extraction-hard", err, {
+      chatId: chat.id,
+      characterId,
+      code: classified.code,
+      manual,
+    });
+    await recordEvent({
+      userId,
+      name: "memory_extraction",
+      props: {
+        outcome: "failed",
+        reason: "hard_error",
+        code: classified.code,
+        source: settings.connection.source,
+        combined,
+      },
+    }).catch(() => {});
     await recordExtractionFailure(userId, chat.id).catch(() => {});
     // Same fail-safe on the hard-error path: a dead extractor must not also mean a
     // dead summariser just because the flag is on.
     await ensureSummary().catch(() => {});
+    return {
+      committedChunks,
+      failure: { reason: "hard_error", code: classified.code, message: classified.message },
+    };
   }
 }

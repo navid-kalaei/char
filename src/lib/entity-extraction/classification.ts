@@ -35,7 +35,7 @@ export type GenerateResponse = CompletionResponse;
  */
 export type ExtractionOutcome = "extracted" | "empty" | "failed";
 /** Why a "failed" outcome failed (null for extracted/empty). */
-export type ExtractionFailure = "refusal" | "truncation" | "drift" | null;
+export type ExtractionFailure = "refusal" | "truncation" | "drift" | "hard_error" | null;
 
 /** The classification result both extraction paths return — the tri-state outcome,
  *  the failure reason (null unless failed), the upserts to write, and the scene

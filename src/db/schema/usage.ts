@@ -46,7 +46,7 @@ export const usageEvent = pgTable(
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull(),
     priceKnown: boolean("price_known").default(true).notNull(),
     // Idempotency key for windowed inferences that can be RE-processed (the
-    // entity extractor, keyed `extraction:<chatId>:<total>`). NULL for ordinary
+    // entity extractor, keyed `extraction:<chatId>[:b<epoch>]:<total>`). NULL for ordinary
     // chat generations — each is a distinct billable event, never deduped. The
     // unique index below dedups only the non-NULL keys (Postgres treats NULLs as
     // distinct), so a re-run over the same window can't double-count in

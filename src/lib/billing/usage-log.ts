@@ -68,7 +68,7 @@ export interface UsageEvent {
   /** False when the model wasn't in the price table (UNKNOWN fallback). */
   priceKnown: boolean;
   /** Idempotency key for RE-processable windowed inferences (the extractor passes
-   * `extraction:<chatId>:<total>` — the same key its wallet debit dedups on). When
+   * `extraction:<chatId>[:b<epoch>]:<total>` — the same key its wallet debit dedups on). When
    * set, a second insert with the same key is a no-op, so a re-run over the same
    * window can't double-count in usage_event / /admin/analytics. Omit/null for
    * ordinary chat generations (every one is a distinct billable event). */

@@ -94,11 +94,27 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
   // tri-state; `path` = which extractor path ran; `combined` = the shared pass.
   memory_extraction: z.looseObject({
     outcome: z.enum(["extracted", "empty", "failed"]),
-    reason: z.enum(["refusal", "truncation", "drift"]).nullish(),
-    path: z.enum(["structured", "free_text"]),
+    // "hard_error" = the call THREW (network / provider 4xx-5xx / over-context)
+    // rather than returning a classifiable response — previously invisible here.
+    reason: z.enum(["refusal", "truncation", "drift", "hard_error"]).nullish(),
+    // The upstream-error classification for a hard_error (context_overflow, …).
+    code: z.string().optional(),
+    // Absent on hard errors (no call path produced a result).
+    path: z.enum(["structured", "free_text"]).optional(),
     source: z.string().optional(),
     escalated: z.boolean().optional(),
     combined: z.boolean().optional(),
+    // Wall time of the extraction call — extraction latency observability.
+    durationMs: z.number().optional(),
+  }),
+  // One row per COMPLETED memory backfill ("Build memory") with whole-job wall
+  // time (enqueue → done, spanning leases + backoff) — how long a user actually
+  // waited. Emitted server-side by the job runner.
+  memory_backfill_done: z.looseObject({
+    chat_id: z.string(),
+    wall_ms: z.number(),
+    messages: z.number().optional(),
+    attempts: z.number().optional(),
   }),
   // Community slice 2b — one row per image generation that produced a screen
   // verdict, emitted server-side from lib/images/generate.ts (never client-

@@ -382,9 +382,17 @@ sequenceDiagram
   slice can't spin forever. A truncation with nothing complete before the cut = a plain
   held failure.
 - **Billing:** `recordUsage({kind:"extraction"})`; managed turns debit the wallet
-  idempotently on `(source:"extraction", refId:"${chatId}:${chunkEnd}")` (one per
-  committed chunk; a recovered escalation's confirmed refusal is suppressed, not
-  billed). When subscription tiers (P6) land this moves to the subscription rail.
+  idempotently on `(source:"extraction", refId:"${chatId}[:b${epoch}]:${chunkEnd}")`
+  (one per committed chunk; a recovered escalation's confirmed refusal is
+  suppressed, not billed). `epoch` = the count of Build-memory backfill jobs ever
+  created for the chat (`countMemoryJobs`; `0` → the legacy no-epoch format): each
+  user-CONFIRMED rebuild starts a fresh idempotency namespace, so it bills again
+  as quoted — without it, a rebuild's identical chunk boundaries no-op'd against
+  the first run's ledger rows and N rebuild clicks cost the platform N provider
+  runs billed once. Within one epoch the dedup still prevents double-billing
+  (job retries, cross-replica races, edit-rewind re-extraction). Regression:
+  `REBUILD` in `scripts/memory-tests.ts`. When subscription tiers (P6) land this
+  moves to the subscription rail.
 
 ---
 
