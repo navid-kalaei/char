@@ -194,6 +194,12 @@ export function GalleryFilmstrip({
  * Mobile (< lg) art header: ~210px of card art with a top scrim (back + the
  * header controls) and a bottom scrim (name → character sheet; chat-title line
  * hosts the history dropdown). Art is display-only.
+ *
+ * `collapsed` (`headerCollapsed` from useChatScroll — hides on scroll-down,
+ * reveals on scroll-up, always shown at the latest message) shrinks the band
+ * to a 52px bar so the transcript gets the space: the art crops to a sliver
+ * under a solid wash, the bottom scrim and gallery pill fade out, and the name
+ * slides into the top row (still → character sheet).
  */
 export function MobileArtHeader({
   name,
@@ -202,6 +208,7 @@ export function MobileArtHeader({
   controls,
   titleSlot,
   galleryPill,
+  collapsed = false,
 }: {
   name: string;
   avatarPath: string;
@@ -214,10 +221,17 @@ export function MobileArtHeader({
    *  here rather than in `controls` because the frame anchors it to the ART, and
    *  its live thumb needs the room the top control row does not have. */
   galleryPill?: React.ReactNode;
+  /** Collapse to a compact bar while the reader scrolls up through history. */
+  collapsed?: boolean;
 }) {
   const router = useRouter();
   return (
-    <div className="relative h-[210px] shrink-0 lg:hidden">
+    <div
+      className={cn(
+        "relative shrink-0 overflow-hidden transition-[height] duration-300 motion-reduce:transition-none lg:hidden",
+        collapsed ? "h-[calc(env(safe-area-inset-top,0px)+52px)]" : "h-[210px]",
+      )}
+    >
       <FadeInImage
         src={avatarPath}
         alt=""
@@ -226,7 +240,20 @@ export function MobileArtHeader({
         // art (center → torso, hard top → hair/headroom).
         className="absolute inset-0 h-full w-full object-cover object-[center_20%]"
       />
-      <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-background/70 to-transparent px-3 pb-6 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      {/* Collapsed wash: the 52px art sliver alone is too busy behind text. */}
+      <div
+        aria-hidden
+        className={cn(
+          "absolute inset-0 bg-background/80 backdrop-blur-sm transition-opacity duration-300 motion-reduce:transition-none",
+          collapsed ? "opacity-100" : "opacity-0",
+        )}
+      />
+      <div
+        className={cn(
+          "absolute inset-x-0 top-0 flex items-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))]",
+          collapsed ? "pb-2" : "bg-gradient-to-b from-background/70 to-transparent pb-6",
+        )}
+      >
         <button
           type="button"
           onClick={() => {
@@ -236,14 +263,33 @@ export function MobileArtHeader({
             else router.push("/");
           }}
           aria-label="Back"
-          className="flex h-9 w-9 items-center justify-center rounded-full text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <div className="flex-1" />
+        {/* Collapsed bar keeps the name (→ sheet) where the art's scrim held it. */}
+        <button
+          type="button"
+          onClick={onOpenSheet}
+          inert={!collapsed || undefined}
+          aria-label={`${name} — view character sheet`}
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-1 text-[15px] font-semibold text-foreground transition-opacity duration-300 motion-reduce:transition-none",
+            collapsed ? "opacity-100" : "opacity-0",
+          )}
+        >
+          <span className="truncate">{name}</span>
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        </button>
         {controls}
       </div>
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/60 to-transparent px-4 pb-2 pt-11">
+      <div
+        className={cn(
+          "absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/60 to-transparent px-4 pb-2 pt-11 transition-opacity duration-300 motion-reduce:transition-none",
+          collapsed && "opacity-0",
+        )}
+        inert={collapsed || undefined}
+      >
         <button
           type="button"
           onClick={onOpenSheet}
@@ -255,7 +301,17 @@ export function MobileArtHeader({
         </button>
         {titleSlot}
       </div>
-      {galleryPill}
+      {/* Plain wrapper: the pill inside stays absolutely positioned against the
+          header, and the wrapper's opacity still fades the whole subtree. */}
+      <div
+        className={cn(
+          "transition-opacity duration-300 motion-reduce:transition-none",
+          collapsed && "opacity-0",
+        )}
+        inert={collapsed || undefined}
+      >
+        {galleryPill}
+      </div>
     </div>
   );
 }

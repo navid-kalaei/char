@@ -273,7 +273,7 @@ export function ChatPanel({
     composerFocusedFor.current = chatId;
     recordEvent("composer_focused", { character_id: characterId, chat_id: chatId });
   }, [chatId, characterId]);
-  const { scrollRef, atBottom, onScroll, jumpToLatest, pinToBottom } = useChatScroll({
+  const { scrollRef, atBottom, headerCollapsed, onScroll, jumpToLatest, pinToBottom } = useChatScroll({
     messages,
     pending,
     chatId,
@@ -591,6 +591,7 @@ export function ChatPanel({
         <MobileArtHeader
           name={characterName}
           avatarPath={portraitSrc}
+          collapsed={headerCollapsed}
           onOpenSheet={() => setSheetOpen(true)}
           controls={
             <div className="flex items-center gap-1.5">
@@ -631,36 +632,50 @@ export function ChatPanel({
           }
         />
 
-        {/* Desktop header: title chip (history), persona chip, memory, ⋯. */}
-        <header className="hidden items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5 lg:flex">
-          <HistoryDropdown characterId={characterId} characterRef={characterRef} chats={siblingChats} variant="chip" />
-          <div className="flex-1" />
-          <PersonaPicker
-            personas={personas}
-            activeId={activePersonaId}
-            onSwitched={onPersonaSwitched}
-          />
-          <ContextInfoButton
-            characterId={characterId}
-            chatId={chatId}
-            draft={draft}
-            messageCount={messages.length}
-            paused={pending}
-          />
-          <GalleryDoor
-            count={galleryCount}
-            unseen={unseenIds.size}
-            open={openPanel === "gallery"}
-            onClick={() => openGallery(null)}
-          />
-          <MemoryButton
-            loreError={loreError}
-            loreCount={loreCount}
-            open={memoryOpen}
-            onClick={() => togglePanel("memory")}
-          />
-          {menu(false)}
-        </header>
+        {/* Desktop header: title chip (history), persona chip, memory, ⋯.
+            Like the mobile art header, it hides on scroll-down, reveals on
+            scroll-up, and always shows at the latest message (headerCollapsed)
+            — the 0fr/1fr grid row animates the height without hardcoding it,
+            and `inert` keeps the hidden controls out of the tab order. */}
+        <div
+          className={cn(
+            "hidden transition-[grid-template-rows] duration-300 motion-reduce:transition-none lg:grid",
+            headerCollapsed ? "grid-rows-[0fr]" : "grid-rows-[1fr]",
+          )}
+          inert={headerCollapsed || undefined}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <header className="flex items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5">
+              <HistoryDropdown characterId={characterId} characterRef={characterRef} chats={siblingChats} variant="chip" />
+              <div className="flex-1" />
+              <PersonaPicker
+                personas={personas}
+                activeId={activePersonaId}
+                onSwitched={onPersonaSwitched}
+              />
+              <ContextInfoButton
+                characterId={characterId}
+                chatId={chatId}
+                draft={draft}
+                messageCount={messages.length}
+                paused={pending}
+              />
+              <GalleryDoor
+                count={galleryCount}
+                unseen={unseenIds.size}
+                open={openPanel === "gallery"}
+                onClick={() => openGallery(null)}
+              />
+              <MemoryButton
+                loreError={loreError}
+                loreCount={loreCount}
+                open={memoryOpen}
+                onClick={() => togglePanel("memory")}
+              />
+              {menu(false)}
+            </header>
+          </div>
+        </div>
 
         {/* Positioning context for the right-hand panels (memory / gallery):
             on desktop they start BELOW the header (Nav Hi-Fi 4e/10a — the
