@@ -12,6 +12,7 @@ import { prepareChatTurn } from "@/lib/chat/prepare-chat-turn";
 import { recallMemories } from "@/lib/memory/chat-memory";
 import { maybeSummarise } from "@/lib/memory/chat-summarisation";
 import { maybeExtractEntities } from "@/lib/entity-extraction";
+import { hasLiveMemoryJob } from "@/lib/memory/memory-jobs";
 import { combinedOwnsSummary, isMemoryMaintenanceTurn } from "@/lib/memory/memory-maintenance";
 import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 import { compose } from "@/lib/prompts/prompt-composer";
@@ -511,6 +512,13 @@ export const POST = withUser(async (req, _ctx, userId) => {
         if (swipe || continueTurn) {
           await rollbackEntities(userId, chatIdForPersist, swipe ? swipeIndex : continueIndex);
         }
+        // While a "Build memory" backfill is draining this chat, PAUSE the
+        // per-turn auto-pass: the job re-reads the chat each lease and extracts
+        // messages sent mid-backfill itself, so running both only races the
+        // commitExtraction CAS — correctness holds either way, but the CAS loser
+        // is a real provider call we paid for and can't bill. Cadence resumes
+        // on the first turn after the job completes.
+        if (await hasLiveMemoryJob(userId, chatIdForPersist, "memory_backfill")) return;
         const fresh = await readChatById(userId, chatIdForPersist);
         if (fresh) {
           await maybeExtractEntities({
