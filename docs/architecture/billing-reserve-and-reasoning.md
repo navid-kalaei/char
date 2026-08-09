@@ -258,9 +258,14 @@ settle` on every run, charge always exact.
   `userId·refId` pairs, stuck/velocity/cap findings carry `userId` + USD
   amounts, clawback-rate names its top offenders — and every user-bearing
   alert includes an `adminUrl` deep link (`/admin/billing?userId=<id>`
-  preselects the account). The Discord message leads with a compact facts line
-  (user · $amount · provider · IPs) + the clickable admin link, then the full
-  JSON payload as the lossless record.
+  preselects the account). The Discord message title is stamped with the
+  environment (`[production]`/`[staging]`/`[dev]` via `CHAR_ENV`, forwarded by
+  compose — dev and prod share one Discord server, so every message
+  self-identifies even in a notification preview), then leads with a compact
+  facts line (user · $amount · provider · IPs) + the clickable admin link,
+  then the full JSON payload as the lossless record. Billing alerts and ops
+  alerts (`DISCORD_OPS_WEBHOOK_URL`) are separate channels by design — money
+  anomalies and infra failures have different readers and urgency.
 
 ---
 

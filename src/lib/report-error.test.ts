@@ -11,7 +11,11 @@ import { alertPaymentAnomaly, discordAnomalyMessage } from "@/lib/report-error";
 const HOOK = "https://discord.com/api/webhooks/123/abc";
 
 describe("discordAnomalyMessage rendering", () => {
-  it("leads with user/$amount facts + admin link, keeps the JSON blob", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("leads with env-stamped title, user/$amount facts + admin link, keeps the JSON blob", () => {
     const msg = discordAnomalyMessage("topup-velocity", {
       userId: "u-42",
       count: 6,
@@ -20,12 +24,24 @@ describe("discordAnomalyMessage rendering", () => {
       adminUrl: "https://app.example/admin/billing?userId=u-42",
     });
     const [title, facts, link] = msg.split("\n");
-    expect(title).toBe("🚨 **payment-anomaly: topup-velocity**");
+    // No CHAR_ENV in the test process → a local dev server.
+    expect(title).toBe("🚨 **[dev] payment-anomaly: topup-velocity**");
     expect(facts).toBe("user `u-42` · $50");
     expect(link).toBe("https://app.example/admin/billing?userId=u-42");
     // The lossless record stays.
     expect(msg).toContain('```json');
     expect(msg).toContain('"count":6');
+  });
+
+  it("stamps the deploy environment from CHAR_ENV", () => {
+    vi.stubEnv("CHAR_ENV", "production");
+    expect(discordAnomalyMessage("x", {}).split("\n")[0]).toBe(
+      "🚨 **[production] payment-anomaly: x**"
+    );
+    vi.stubEnv("CHAR_ENV", "staging");
+    expect(discordAnomalyMessage("x", {}).split("\n")[0]).toBe(
+      "🚨 **[staging] payment-anomaly: x**"
+    );
   });
 
   it("surfaces provider + attacking IPs on burst alerts", () => {

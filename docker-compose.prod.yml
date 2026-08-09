@@ -263,6 +263,9 @@ services:
       # Discord channel for payment-anomaly alerts (report-error.ts). A SECRET
       # (anyone holding the URL can post) — lives in the SOPS env file.
       DISCORD_BILLING_WEBHOOK_URL: ${DISCORD_BILLING_WEBHOOK_URL:-}
+      # Environment stamp on every Discord alert title ([production]/[staging])
+      # — dev and prod share one Discord server, so messages self-identify.
+      CHAR_ENV: ${CHAR_ENV:-production}
       # Per-user chat rate limit (turns per window; 0 disables a window). The
       # numeric vars below carry explicit defaults mirroring the code defaults:
       # an empty-but-set var parses as 0 (= "disabled"), not "use the default".
