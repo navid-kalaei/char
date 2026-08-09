@@ -25,6 +25,16 @@ export function publicPaymentMessage(code: PaymentErrorCode): string {
   return PUBLIC_MESSAGE[code] ?? PUBLIC_MESSAGE.unknown;
 }
 
+/** Thrown by a provider's createTopupCheckout when the server-side amount check
+ * fails. Provider-neutral (every rail's belt-and-braces validation throws it),
+ * so it lives here rather than in any provider module. */
+export class InvalidAmountError extends Error {
+  constructor() {
+    super("invalid_amount");
+    this.name = "InvalidAmountError";
+  }
+}
+
 /** Log a payment error in full server-side (scoped, like logUpstreamError) and
  * return the safe code. Never pass the raw error to the client — call
  * publicPaymentMessage(code) for that. */

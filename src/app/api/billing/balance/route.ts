@@ -3,7 +3,7 @@ import { withUser } from "@/lib/auth/current-user";
 import { getBalance } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { isCharCatalogEnabled } from "@/lib/billing/char-catalog";
-import { isStripeConfigured } from "@/lib/billing/stripe";
+import { anyProviderConfigured } from "@/lib/billing/payment-providers-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +23,6 @@ export const GET = withUser(async (_req, _ctx, userId) => {
     balanceUsd: b.balanceMicro / MICRO_PER_USD,
     availableUsd: b.availableMicro / MICRO_PER_USD,
     managedEnabled: await isCharCatalogEnabled(),
-    topupEnabled: isStripeConfigured(),
+    topupEnabled: anyProviderConfigured(),
   });
 });

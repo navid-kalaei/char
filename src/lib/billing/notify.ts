@@ -1,14 +1,56 @@
-// Low-balance notice. Best-effort and out-of-band: called fire-and-forget from
-// the settle path so it never delays a turn. Debounced per process so a user
-// isn't mailed on every cheap turn once they dip below the threshold.
+// Billing notification emails — low-balance notice + top-up receipt. All
+// best-effort and out-of-band (fire-and-forget from the settle/webhook paths,
+// never delaying a turn), and provider-neutral: every payment rail's webhook
+// handler sends its receipts through here.
 
+import { eq } from "drizzle-orm";
+// Relative + explicit /index (not "@/db"): also loaded by the strip-only script
+// loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
+import { db } from "@/db/index";
+// `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
+// typed handle here for the query builder.
+import { user } from "@/db/schema/auth";
 import { getBalance } from "@/lib/billing/wallet";
-import { emailForUser } from "@/lib/billing/stripe";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { sendEmail } from "@/lib/email/send";
-import { lowBalanceNoticeEmail } from "@/lib/email/templates";
+import { lowBalanceNoticeEmail, topupReceiptEmail } from "@/lib/email/templates";
 import { sweepMap } from "@/lib/utils";
+
+/** The verified user's email, for receipts/notices. Read from the Better Auth
+ * user table (webhook and settle paths have no session). Null if unknown. */
+export async function emailForUser(userId: string): Promise<string | null> {
+  try {
+    const rows = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
+    return rows[0]?.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Top-up receipt, best-effort (failure is logged and swallowed — the credit
+ * itself already landed). `ref` is the provider's checkout/session reference. */
+export async function sendReceipt(
+  userId: string,
+  amountMicro: number,
+  balanceMicro: number,
+  ref: string
+): Promise<void> {
+  try {
+    const email = await emailForUser(userId);
+    if (!email) return;
+    await sendEmail(
+      topupReceiptEmail(
+        email,
+        amountMicro / MICRO_PER_USD,
+        balanceMicro / MICRO_PER_USD,
+        ref
+      )
+    );
+  } catch (err) {
+    console.warn("[billing] receipt email failed (swallowed):", err);
+  }
+}
 
 /** Notify when available balance drops below this (µUSD). $1.00. */
 const LOW_BALANCE_MICRO = 1 * MICRO_PER_USD;
