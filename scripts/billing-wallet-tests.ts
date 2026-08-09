@@ -32,6 +32,7 @@ const USER2 = "audit-wallet-conc-user"; // isolated user for the concurrency sec
 const USER3 = "audit-wallet-summary-user"; // isolated user for the reserve-less debit section
 const USER4 = "audit-wallet-negalert-user"; // isolated user for the negative-balance alert section
 const USER5 = "audit-wallet-basecost-user"; // isolated user for the COGS-base persistence section (Item 11)
+const USER6 = "audit-wallet-xsource-user"; // isolated user for the cross-source clawback section
 const CHARGE = "ch_audit_test";
 
 let pass = 0;
@@ -71,7 +72,7 @@ async function main() {
   // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {
-    for (const u of [USER, USER2, USER3, USER4, USER5]) {
+    for (const u of [USER, USER2, USER3, USER4, USER5, USER6]) {
       await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet_reserve WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet WHERE user_id=$1", [u]);
@@ -131,6 +132,20 @@ async function main() {
     const replay = await clawbackForCharge({ userId: USER, chargeId: CHARGE, cumulativeClawMicro: 300_000, kind: "refund", source: "stripe", refId: "evt_1" });
     check("replaying event_1 adds nothing (idempotent)", replay.clawedMicro === 0);
     check("final balance still $0.42", (await bal()) === 420_000, `${await bal()}µ`);
+
+    // ── Clawback budgets are per (source, chargeId) ────────────────────────────
+    // Charge-id namespaces are per-provider: the same id string on two rails must
+    // NOT share one cumulative budget (the second rail's claw would read the first
+    // rail's rows as "already clawed" and silently under-claw).
+    console.log("\nClawback budgets are per-source (same chargeId on two rails)");
+    await adjust({ userId: USER6, amountMicro: 1_000_000, kind: "adjustment", source: "test", refId: "xsrc-seed" });
+    const x1 = await clawbackForCharge({ userId: USER6, chargeId: "ch_xsrc", cumulativeClawMicro: 100_000, kind: "refund", source: "stripe", refId: "xevt_stripe_1" });
+    check("first source claws its full $0.10", x1.clawedMicro === 100_000, `${x1.clawedMicro}µ`);
+    const x2 = await clawbackForCharge({ userId: USER6, chargeId: "ch_xsrc", cumulativeClawMicro: 100_000, kind: "refund", source: "crypto", refId: "xevt_crypto_1" });
+    check("same chargeId on a SECOND source claws its full $0.10 (independent budget)", x2.clawedMicro === 100_000, `${x2.clawedMicro}µ`);
+    check("balance reflects both claws ($1.00 − $0.20)", (await bal2(USER6)) === 800_000, `${await bal2(USER6)}µ`);
+    const x3 = await clawbackForCharge({ userId: USER6, chargeId: "ch_xsrc", cumulativeClawMicro: 100_000, kind: "refund", source: "crypto", refId: "xevt_crypto_1" });
+    check("replay on the second source is a no-op", x3.clawedMicro === 0 && x3.applied === false);
 
     // ── Risk helpers: negative wallets, clawback queue, mark-reviewed ──────────
     console.log("\nRisk view helpers");
