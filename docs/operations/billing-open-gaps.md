@@ -39,7 +39,10 @@ remains is operator config, none of it blocking the deploy itself:
   each env file carries, and every message title is additionally stamped
   `[production]`/`[staging]`/`[dev]` (`CHAR_ENV`) so a message can never
   masquerade across environments. Staging: leave unset, or point at a muted
-  `#billing-alerts-staging`.
+  `#billing-alerts-staging`. *(Both webhooks encrypted into
+  `.env.production.enc` 2026-08-09 — tick after verifying live with the
+  deployment §7 alert-chain burst, which is also the only place the real-IP
+  facts line can be proven: dev always shows `::1`.)*
 - [ ] **GlitchTip email rule on `kind:payment_anomaly`** — now OPTIONAL
   redundancy (Discord posts code-side, §O1), but two channels beat one.
 - [ ] **Verify `REQUIRE_EMAIL_VERIFICATION=true` in prod** — card-testing
