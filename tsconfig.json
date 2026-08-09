@@ -92,7 +92,9 @@
     ".next-buildtest/types/**/*.ts",
     ".next-buildtest/dev/types/**/*.ts",
     ".next-cogate/types/**/*.ts",
-    ".next-cogate/dev/types/**/*.ts"
+    ".next-cogate/dev/types/**/*.ts",
+    ".next-paywatch/types/**/*.ts",
+    ".next-paywatch/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
