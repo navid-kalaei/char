@@ -170,6 +170,13 @@ if (set("STRIPE_SECRET_KEY")) {
 }
 if (set("OPENROUTER_MANAGED_KEY") && !set("STRIPE_SECRET_KEY"))
   W(`OPENROUTER_MANAGED_KEY set without Stripe — metered turns debit wallets that can't be topped up`);
+// NOWPayments (crypto rail): BOTH halves are needed before any credit can land —
+// without the IPN secret no event verifies; without the API key no credit passes
+// the mandatory GET /v1/payment cross-check. One without the other = a rail that
+// takes invoices it can never settle (or verifies events it can never prove).
+if (set("NOWPAYMENTS_API_KEY") !== set("NOWPAYMENTS_IPN_SECRET"))
+  E(`NOWPAYMENTS_API_KEY and NOWPAYMENTS_IPN_SECRET must be set together — with only one, crypto top-ups can never credit`);
+else if (set("NOWPAYMENTS_API_KEY")) OK(`NOWPayments keys set`);
 if (set("DISCORD_BILLING_WEBHOOK_URL")) {
   if (!/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(env.DISCORD_BILLING_WEBHOOK_URL))
     W(`DISCORD_BILLING_WEBHOOK_URL doesn't look like a Discord webhook URL — payment-anomaly Discord alerts will silently no-op`);
@@ -394,6 +401,12 @@ else OK(`CHAR_FAKE_INFERENCE not set (correct for prod)`);
 if (set("CHAR_FAKE_IMAGE"))
   E(`CHAR_FAKE_IMAGE is set — dev/test-only image-provider seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_IMAGE not set (correct for prod)`);
+// Same seam, crypto rail (billing/nowpayments.ts): fakes only the NOWPayments
+// invoice/payment HTTP; IPN verification, crediting, idempotency and the ledger
+// still run real. Self-disabled under NODE_ENV=production, denied here too.
+if (set("CHAR_FAKE_NOWPAYMENTS"))
+  E(`CHAR_FAKE_NOWPAYMENTS is set — dev/test-only payment-provider seam, must NEVER be set in production`);
+else OK(`CHAR_FAKE_NOWPAYMENTS not set (correct for prod)`);
 // Diverts ALL outbound mail to a local JSON-lines file (recipient + subject
 // only). In prod that would silently swallow password resets, 2FA codes and the
 // §10.4 priority-report alert — deny it here as well as at runtime.
