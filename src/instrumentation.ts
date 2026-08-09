@@ -133,6 +133,7 @@ export async function register() {
       startRetentionPruneLoop,
       startMarginWatchLoop,
       startPaymentWatchLoop,
+      startNowpaymentsReconcileLoop,
     } = await import("./instrumentation-node");
 
     // Guard against `next dev` HMR re-invoking register(): module-level state
@@ -172,6 +173,12 @@ export async function register() {
     // ratio) — provider-agnostic over the payment registry. ON by default;
     // CHAR_PAYMENT_WATCH_INTERVAL_MS=0 opts out.
     startPaymentWatchLoop();
+
+    // 5-min NOWPayments reconcile: polls pending crypto top-ups and settles
+    // lost-IPN payments through the same idempotent credit path as the
+    // webhook. Idles unless the rail is configured. ON by default;
+    // CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS=0 opts out.
+    startNowpaymentsReconcileLoop();
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("../sentry.edge.config");

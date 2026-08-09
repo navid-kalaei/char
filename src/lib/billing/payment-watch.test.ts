@@ -110,6 +110,6 @@ describe("topup-cap-blocked alert", () => {
 
 describe("provider source tuple", () => {
   it("derives from the registry", () => {
-    expect(providerSourcesSql()).toBe("('stripe')");
+    expect(providerSourcesSql()).toBe("('stripe','nowpayments')");
   });
 });

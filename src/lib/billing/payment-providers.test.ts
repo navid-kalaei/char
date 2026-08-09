@@ -44,4 +44,12 @@ describe("payment-provider registry", () => {
     expect(PAYMENT_PROVIDERS.stripe.minTopupMicro).toBe(10 * MICRO_PER_USD);
     expect(PAYMENT_PROVIDERS.stripe.maxTopupMicro).toBe(500 * MICRO_PER_USD);
   });
+
+  it("pins NOWPayments' limits ($15 fee floor, $500 consistency cap)", () => {
+    // Min covers crypto's fixed network/processor fees; max is cross-rail
+    // consistency, NOT fraud exposure (crypto has no chargebacks). Change
+    // deliberately, with the registry comment.
+    expect(PAYMENT_PROVIDERS.nowpayments.minTopupMicro).toBe(15 * MICRO_PER_USD);
+    expect(PAYMENT_PROVIDERS.nowpayments.maxTopupMicro).toBe(500 * MICRO_PER_USD);
+  });
 });

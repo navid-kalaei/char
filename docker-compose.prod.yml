@@ -161,6 +161,12 @@ services:
       # flipping "Metered billing" ON in /admin). All blank = BYOK-only, no wallet.
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      # NOWPAYMENTS_* fund crypto top-ups (blank hides the crypto button): the
+      # IPN secret verifies webhooks, the API key cross-checks every credit.
+      # The reconcile poll settles lost-IPN payments (ms cadence; 0 disables).
+      NOWPAYMENTS_API_KEY: ${NOWPAYMENTS_API_KEY:-}
+      NOWPAYMENTS_IPN_SECRET: ${NOWPAYMENTS_IPN_SECRET:-}
+      CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS: ${CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS:-}
       OPENROUTER_MANAGED_KEY: ${OPENROUTER_MANAGED_KEY:-}
       # Base URL for Stripe Checkout return links. Falls back to BETTER_AUTH_URL
       # when blank, so usually leave unset in prod.

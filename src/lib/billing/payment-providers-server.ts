@@ -11,6 +11,10 @@
 import type { PaymentProviderId } from "@/lib/billing/payment-providers";
 import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
 import { createTopupCheckout, isStripeConfigured } from "@/lib/billing/stripe";
+import {
+  createNowpaymentsTopupCheckout,
+  isNowpaymentsConfigured,
+} from "@/lib/billing/nowpayments";
 
 export interface PaymentProviderBackend {
   /** Are this rail's server-side secrets present? Gates the topup route (503). */
@@ -31,9 +35,20 @@ export interface PaymentProviderBackend {
  * entry (or vice versa) is a compile error, not a runtime 500. */
 export const PAYMENT_PROVIDER_BACKENDS: Record<PaymentProviderId, PaymentProviderBackend> = {
   stripe: { configured: isStripeConfigured, createTopupCheckout },
+  nowpayments: {
+    configured: isNowpaymentsConfigured,
+    createTopupCheckout: createNowpaymentsTopupCheckout,
+  },
 };
 
 /** True if at least one rail can take money — feeds `topupEnabled` on /api/billing/balance. */
 export function anyProviderConfigured(): boolean {
   return PAYMENT_PROVIDER_IDS.some((id) => PAYMENT_PROVIDER_BACKENDS[id].configured());
+}
+
+/** The rails that can take money right now, registry-ordered — feeds
+ * `configuredProviders` on /api/billing/balance so the billing form only shows
+ * buttons for rails this instance actually has keys for. */
+export function configuredProviderIds(): PaymentProviderId[] {
+  return PAYMENT_PROVIDER_IDS.filter((id) => PAYMENT_PROVIDER_BACKENDS[id].configured());
 }

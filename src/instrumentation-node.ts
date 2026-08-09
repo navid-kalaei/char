@@ -344,6 +344,73 @@ export function startPaymentWatchLoop() {
   );
 }
 
+// NOWPayments reconcile (billing/nowpayments.ts): their IPN retries are finite
+// and store-configured, so a lost `finished` would strand a paid crypto top-up
+// — the sweep polls pending rows and settles through the same idempotent
+// credit path as the webhook. 5-min cadence: crypto confirms in minutes, and
+// the hourly pattern watch is too slow for "user paid, IPN lost".
+export const NOWPAYMENTS_RECONCILE_LOCK_KEY = 4915_2032;
+const DEFAULT_NOWPAYMENTS_RECONCILE_INTERVAL_MS = 300_000; // 5 min
+const NOWPAYMENTS_RECONCILE_WARMUP_MS = 90_000; // first poll ~90 s after boot
+
+/**
+ * In-process NOWPayments reconcile loop. ON by default; set
+ * CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS=0 to disable. Each tick no-ops
+ * unless the rail is configured (checked lazily so this module stays free of
+ * app imports), and a sweep with zero pending rows makes zero provider calls,
+ * so an unconfigured instance idles. Fleet advisory-locked like the others; a
+ * failure only skips the tick, never touches billing.
+ */
+export function startNowpaymentsReconcileLoop() {
+  const intervalMs = numEnv(
+    process.env.CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS,
+    DEFAULT_NOWPAYMENTS_RECONCILE_INTERVAL_MS
+  );
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { isNowpaymentsConfigured, runNowpaymentsReconcileSweep } = await import(
+        "./lib/billing/nowpayments"
+      );
+      if (!isNowpaymentsConfigured()) return;
+      const { pgPool } = await import("./lib/auth/db");
+      const client = await pgPool.connect();
+      try {
+        const { rows } = await client.query<{ got: boolean }>(
+          "SELECT pg_try_advisory_lock($1) AS got",
+          [NOWPAYMENTS_RECONCILE_LOCK_KEY]
+        );
+        if (!rows[0]?.got) return;
+        try {
+          await runNowpaymentsReconcileSweep();
+        } finally {
+          await client
+            .query("SELECT pg_advisory_unlock($1)", [NOWPAYMENTS_RECONCILE_LOCK_KEY])
+            .catch(() => {});
+        }
+      } finally {
+        client.release();
+      }
+    } catch (err) {
+      console.error("[nowpayments-reconcile] tick failed (will retry next tick):", err);
+    } finally {
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), NOWPAYMENTS_RECONCILE_WARMUP_MS);
+  warmup.unref?.();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(
+    `[nowpayments-reconcile] enabled — every ${Math.round(intervalMs / 1000)}s (idles unless NOWPayments is configured)`
+  );
+}
+
 // Tiered-retention prune for llm_task_run raw bodies (D10c). Distinct advisory-lock
 // key from the reconcile/integrity sweeps so the fleet coordinates independently.
 export const RETENTION_LOCK_KEY = 4915_2029;

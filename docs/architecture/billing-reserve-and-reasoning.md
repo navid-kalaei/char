@@ -271,6 +271,26 @@ settle` on every run, charge always exact.
   the attacker is unauthenticated, the IP list IS the identity. Billing alerts
   and ops alerts (`DISCORD_OPS_WEBHOOK_URL`) are separate channels by design —
   money anomalies and infra failures have different readers and urgency.
+- **NOWPayments reconcile poll** (`nowpayments.ts`
+  `runNowpaymentsReconcileSweep`, 2026-08-09) — the crypto rail's IPN retries
+  are FINITE and store-configured, so a lost `finished` would strand a paid
+  top-up. A 5-min fleet-advisory-locked loop
+  (`CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS`, ON by default, idles when the rail
+  is unconfigured, zero pending rows → zero provider calls) polls pending
+  `payment_topup` rows via their `pay:<payment_id>` refs and settles through
+  the SAME idempotent credit path as the webhook (same
+  `${payment_id}:finished` refId → an IPN/sweep race credits once).
+  Cooperation with the topup-stuck detector, not duplication: the sweep alerts
+  only old rows in statuses that detector can't see
+  (`confirming`/`confirmed`/`sending` → `nowpayments-reconcile-stuck`, plus
+  `nowpayments-reconcile-lookup-failed` on a permanent poll 404); rows that
+  never received any IPN keep their `inv:` ref (unpollable — the list endpoint
+  needs account-JWT auth we don't custody), stay `created`, and remain the
+  stuck detector's to flag. The rail's per-event guards alert from the module
+  like Stripe's: non-USD price, unattributable settled money, `partially_paid`
+  underpayment (NEVER credits — manual reconciliation), GET-cross-check
+  mismatch (a leaked IPN secret alone cannot forge a credit), and `refunded`
+  (persist + alert; crypto has NO clawback path).
 
 ---
 
@@ -289,6 +309,8 @@ settle` on every run, charge always exact.
 | `CHAR_PAYWATCH_CLAWBACKS_7D` | env | `3` | Refund+chargeback count over 7 days that alerts `clawback-rate`. |
 | `CHAR_TOPUP_MAX_PER_HOUR` | env | `10` | Hard cap on checkout creations per user/hour (429 past it; `0` disables). |
 | `DISCORD_BILLING_WEBHOOK_URL` | env (SECRET) | unset | Discord channel for every `payment-anomaly` alert; unset = channel off. |
+| `NOWPAYMENTS_API_KEY` / `NOWPAYMENTS_IPN_SECRET` | env (SECRET) | unset | Crypto-rail credentials — both-or-neither (`check:env` enforces); unset hides the rail entirely. |
+| `CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS` | env | `300000` (5 min) | Crypto reconcile poll cadence; `0` disables the loop (the stuck detector still covers `created`/`waiting`). |
 
 The committed `data/char-models.example.yaml` documents `reasoningReserveMultiplier`
 on the example reasoning model; `data/char-models.yaml` (gitignored, real keys) is
@@ -318,12 +340,13 @@ providers; exits 0 when there's no catalog (BYOK-only). Run it after any catalog
 | `npm run test:billing:reserve` | reserve ≥ settle on dense prompts, completion overage, cross-tokenizer drift, the reasoning multiplier (pure pricing + real tokenizers). |
 | `npm run test:billing:invariants` | property-based: balance == Σledger, reserve ≥ settle within pad incl. completion drift, clawback never over-claws, idempotency. |
 | `npm run test:billing:routing` / `:catalog` | catalog parse (incl. the new field) + failover billing. |
-| `node scripts/billing-tests.mjs` | HTTP webhook path: credit/refund/chargeback idempotency, dispute classification, currency guard, EFW auto-refund (Stripe test mode). Also the topup route's provider-registry dispatch (explicit/unknown `provider`). |
+| `node scripts/billing-tests.mjs` | HTTP webhook path: credit/refund/chargeback idempotency, dispute classification, currency guard, EFW auto-refund (Stripe test mode). Also the topup route's provider-registry dispatch (explicit/unknown `provider`), and **TEST 9 — the NOWPayments rail**: per-rail limits, HMAC-gated credit, replay idempotency, forged/missing signature, partial-payment + unattributable + currency alerts, and the GET-cross-check refusal (hermetic: dummy keys + `CHAR_FAKE_NOWPAYMENTS` fake only the provider HTTP on the self-booted server). |
 | `node scripts/billing-realchat-verify.mjs` | **REAL** managed turns (no fake seam): charge = branded × real tokens, reserve ≥ settle (incl. reasoning models), balance/invariant. Spends a few cents of real OpenRouter credit. |
 | `npm test` → `payment-providers.test.ts` | registry shape: unique lowercase ids (safe as ledger `source` + `sql.raw` splice), sane per-provider limits, the pinned Stripe $10/$500 (F5). |
 | `npm test` → `margin-sql.test.ts` | fragment text incl. `topupsMicroSql` + the drift guard that fails if a hand-written `source IN (…)` list returns to wallet-analytics.ts. |
-| `npm run test:billing:wallet` | (among others) clawback budgets are per-`(source, chargeId)` — same charge-id string on two rails never shares a cumulative budget — and the payment-watch sweeps executed against real Postgres (stuck topup found + alerted once, velocity, clawback-rate, per-process dedupe). |
+| `npm run test:billing:wallet` | (among others) clawback budgets are per-`(source, chargeId)` — same charge-id string on two rails never shares a cumulative budget — the payment-watch sweeps executed against real Postgres (stuck topup found + alerted once, velocity, clawback-rate, per-process dedupe), and the NOWPayments reconcile sweep (poll → settle → idempotent re-run; `inv:` rows left to the stuck detector). |
 | `npm test` → `payment-watch.test.ts` | burst-counter logic: 5-in-10-min threshold, window expiry, 1h alert cooldown, per-(kind, provider) isolation. |
+| `npm test` → `nowpayments-ipn.test.ts` | the IPN wire contract: deep-key-sort HMAC-SHA512 vs an independent reference implementation, key-order independence, tamper/malformed-header rejection (no throws), schema coercions (string/number ids, uppercase currency), status-partition drift guard. |
 
 **Live-fire webhook verification** (beyond the synthetic suite): boot an isolated dev
 server with `STRIPE_WEBHOOK_SECRET=$(stripe listen --print-secret)`, run
@@ -430,9 +453,20 @@ registry entries + its own webhook route** — zero edits to shared route logic.
    semantics (crypto rails have none — the refund path simply doesn't exist);
    the refId recipe (item 4); settlement finality (confirmations threshold).
 
-### Deliberately deferred until rail #2 exists
+### Rail #2 shipped (NOWPayments, 2026-08-09)
 
-A user-facing provider picker (the billing form is a Stripe surface today;
-`topupEnabled` already reflects "any rail configured"), an
-`availableProviders(user)` steering policy (e.g. which card rail a given
-user/content tier sees), and per-rail fee accounting.
+The crypto rail executed this runbook end-to-end — registry entries + one
+provider module (`nowpayments.ts` + pure `nowpayments-ipn.ts`) + its webhook
+route + the three allowlist edits + env custody + tests, with zero shared-route
+edits — and unlocked the minimal provider picker: `/api/billing/balance` now
+returns `configuredProviders` and the billing form renders "Pay with crypto"
+when that rail has keys. Its live-fire recipe: their sandbox is broken (dead
+signup captcha), so the end-to-end is one real ~$15+ LTC invoice; IPNs can't
+reach localhost, so either tunnel (`cloudflared tunnel --url
+http://localhost:<port>` + `APP_URL=<tunnel url>` for the session) for real
+IPN + signature verification, or let at least one IPN/manual repoint give the
+row its `pay:<payment_id>` ref and the reconcile poll settles it. Unpaid
+invoices expire harmlessly; structural probes with the real key are safe.
+
+Still deferred: an `availableProviders(user)` steering policy (e.g. which rail
+a given user/content tier sees) and per-rail fee accounting.

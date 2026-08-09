@@ -144,7 +144,11 @@ check(
 // ── 4. Geo-block exclusions must stay reachable ─────────────────────────────
 // These are the paths cloudflare.md task 2 requires excluding. We can only confirm
 // they aren't blocked FROM HERE — an allowed geo. A 403 here means over-blocking.
-for (const path of ["/api/health", "/api/billing/webhook/stripe"]) {
+for (const path of [
+  "/api/health",
+  "/api/billing/webhook/stripe",
+  "/api/billing/webhook/nowpayments",
+]) {
   try {
     const res = await fetch(`${base}${path}`, { method: "GET", redirect: "manual" });
     // Any non-403 is fine: the webhook legitimately rejects a GET, it just must not
