@@ -291,6 +291,59 @@ export function startMarginWatchLoop() {
   );
 }
 
+// Payment-pattern watch (billing/payment-watch.ts): stuck top-ups, top-up
+// velocity, clawback rate — the smells no single event carries. Distinct
+// advisory-lock key; same fleet coordination as the other sweeps.
+export const PAYMENT_WATCH_LOCK_KEY = 4915_2031;
+const DEFAULT_PAYMENT_WATCH_INTERVAL_MS = 3_600_000; // 1h
+const PAYMENT_WATCH_WARMUP_MS = 240_000; // first sweep ~4 min after boot
+
+/**
+ * In-process payment-pattern watch. ON by default; set
+ * CHAR_PAYMENT_WATCH_INTERVAL_MS=0 to disable. Hourly by default with a first
+ * sweep ~4 min after boot; a try-advisory-lock makes exactly one instance in a
+ * fleet run each tick. The sweep (runPaymentWatchSweep) is read-only and
+ * alert-deduped — a failure only skips the tick, never touches billing.
+ */
+export function startPaymentWatchLoop() {
+  const intervalMs = numEnv(process.env.CHAR_PAYMENT_WATCH_INTERVAL_MS, DEFAULT_PAYMENT_WATCH_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    const { pgPool } = await import("./lib/auth/db");
+    const client = await pgPool.connect();
+    try {
+      const { rows } = await client.query<{ got: boolean }>(
+        "SELECT pg_try_advisory_lock($1) AS got",
+        [PAYMENT_WATCH_LOCK_KEY]
+      );
+      if (!rows[0]?.got) return;
+      try {
+        const { runPaymentWatchSweep } = await import("./lib/billing/payment-watch");
+        await runPaymentWatchSweep();
+      } finally {
+        await client.query("SELECT pg_advisory_unlock($1)", [PAYMENT_WATCH_LOCK_KEY]).catch(() => {});
+      }
+    } catch (err) {
+      console.error("[payment-watch] tick failed (will retry next tick):", err);
+    } finally {
+      client.release();
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), PAYMENT_WATCH_WARMUP_MS);
+  warmup.unref?.();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(
+    `[payment-watch] enabled — every ${Math.round(intervalMs / 1000)}s (first sweep in ${PAYMENT_WATCH_WARMUP_MS / 1000}s)`
+  );
+}
+
 // Tiered-retention prune for llm_task_run raw bodies (D10c). Distinct advisory-lock
 // key from the reconcile/integrity sweeps so the fleet coordinates independently.
 export const RETENTION_LOCK_KEY = 4915_2029;

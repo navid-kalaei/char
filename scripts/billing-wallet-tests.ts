@@ -33,6 +33,7 @@ const USER3 = "audit-wallet-summary-user"; // isolated user for the reserve-less
 const USER4 = "audit-wallet-negalert-user"; // isolated user for the negative-balance alert section
 const USER5 = "audit-wallet-basecost-user"; // isolated user for the COGS-base persistence section (Item 11)
 const USER6 = "audit-wallet-xsource-user"; // isolated user for the cross-source clawback section
+const USER7 = "audit-wallet-paywatch-user"; // isolated user for the payment-watch sweep section
 const CHARGE = "ch_audit_test";
 
 let pass = 0;
@@ -72,10 +73,11 @@ async function main() {
   // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {
-    for (const u of [USER, USER2, USER3, USER4, USER5, USER6]) {
+    for (const u of [USER, USER2, USER3, USER4, USER5, USER6, USER7]) {
       await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet_reserve WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet WHERE user_id=$1", [u]);
+      await pool.query("DELETE FROM payment_topup WHERE user_id=$1", [u]);
     }
     await pool.query("DELETE FROM clawback_review WHERE source='stripe' AND (ref_id LIKE 'evt_%' OR ref_id LIKE 'cevt_%')");
   };
@@ -146,6 +148,84 @@ async function main() {
     check("balance reflects both claws ($1.00 − $0.20)", (await bal2(USER6)) === 800_000, `${await bal2(USER6)}µ`);
     const x3 = await clawbackForCharge({ userId: USER6, chargeId: "ch_xsrc", cumulativeClawMicro: 100_000, kind: "refund", source: "crypto", refId: "xevt_crypto_1" });
     check("replay on the second source is a no-op", x3.clawedMicro === 0 && x3.applied === false);
+
+    // ── Payment-watch sweeps against the real schema (fragility rule 15) ───────
+    // The three SQL detectors (stuck topups / velocity / clawback rate) are only
+    // verified by execution; the burst counters have their own vitest unit.
+    console.log("\nPayment-watch sweeps (stuck topup, velocity, clawback rate)");
+    {
+      const { runPaymentWatchSweep, recentTopupCreations } = await import("../src/lib/billing/payment-watch.ts");
+      // Seed: one 26h-old 'created' checkout (webhook never arrived) + five
+      // checkouts inside the last hour (card-testing velocity) — all on USER7.
+      const stuckRef = `pw_stuck_${Date.now()}`;
+      await pool.query(
+        `INSERT INTO payment_topup (id, user_id, provider, provider_ref, amount_micro, status, created_at)
+         VALUES (gen_random_uuid(), $1, 'stripe', $2, 10000000, 'created', now() - interval '26 hours')`,
+        [USER7, stuckRef]
+      );
+      for (let i = 0; i < 5; i++) {
+        await pool.query(
+          `INSERT INTO payment_topup (id, user_id, provider, provider_ref, amount_micro, status)
+           VALUES (gen_random_uuid(), $1, 'stripe', $2, 10000000, 'created')`,
+          [USER7, `pw_vel_${Date.now()}_${i}`]
+        );
+      }
+      const stuckId =
+        (await pool.query<{ id: string }>("SELECT id FROM payment_topup WHERE provider_ref=$1", [stuckRef]))
+          .rows[0]?.id ?? "";
+
+      // The topup route's hourly cap counts through the same helper: last-hour
+      // rows only (the 26h-old stuck row must NOT count against the cap).
+      const recent = await recentTopupCreations(USER7);
+      check("recentTopupCreations counts last-hour rows only (5, not 6)", recent === 5, String(recent));
+
+      const first = await runPaymentWatchSweep();
+      const stuckF = first.findings.find((f) => f.scope === "topup-stuck" && f.topupId === stuckId);
+      check(
+        "26h-old 'created' topup is found as topup-stuck, carrying user + amount",
+        !!stuckF && stuckF.scope === "topup-stuck" && stuckF.provider === "stripe" &&
+          stuckF.ageHours >= 25 && stuckF.userId === USER7 && stuckF.amountUsd === 10,
+        JSON.stringify(first.findings)
+      );
+      const velF = first.findings.find((f) => f.scope === "topup-velocity" && f.userId === USER7);
+      check(
+        "5 checkouts in an hour flag topup-velocity with the window total ($50)",
+        !!velF && velF.scope === "topup-velocity" && velF.count >= 5 && velF.amountUsd === 50,
+        JSON.stringify(first.findings)
+      );
+      // This suite itself wrote ≥4 refund/chargeback ledger rows above — over
+      // the platform-wide 7d window that clears the default threshold of 3.
+      const clawF = first.findings.find((f) => f.scope === "clawback-rate");
+      check(
+        "clawback-rate fires at ≥3 clawbacks in 7d and names top offenders",
+        !!clawF && clawF.scope === "clawback-rate" && clawF.clawbacks >= 3 &&
+          clawF.topUsers.length >= 1 && clawF.topUsers.every((u) => u.userId.length > 0),
+        JSON.stringify(first.findings)
+      );
+      check(
+        "first sweep ALERTS all three (per-process dedupe starts clean)",
+        first.alerted.some((f) => f.scope === "topup-stuck" && f.topupId === stuckId) &&
+          first.alerted.some((f) => f.scope === "topup-velocity" && f.userId === USER7) &&
+          first.alerted.some((f) => f.scope === "clawback-rate"),
+        JSON.stringify(first.alerted)
+      );
+
+      const second = await runPaymentWatchSweep();
+      check(
+        "second sweep still FINDS the stuck row",
+        second.findings.some((f) => f.scope === "topup-stuck" && f.topupId === stuckId)
+      );
+      check(
+        "second sweep does NOT re-alert (stuck id, velocity hour-bucket, clawback day all deduped)",
+        !second.alerted.some(
+          (f) =>
+            (f.scope === "topup-stuck" && f.topupId === stuckId) ||
+            (f.scope === "topup-velocity" && f.userId === USER7) ||
+            f.scope === "clawback-rate"
+        ),
+        JSON.stringify(second.alerted)
+      );
+    }
 
     // ── Risk helpers: negative wallets, clawback queue, mark-reviewed ──────────
     console.log("\nRisk view helpers");

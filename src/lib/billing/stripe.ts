@@ -17,6 +17,7 @@ import { credit, clawbackForCharge } from "@/lib/billing/wallet";
 import { PAYMENT_PROVIDERS, type PaymentProviderId } from "@/lib/billing/payment-providers";
 import { InvalidAmountError } from "@/lib/billing/payment-error";
 import { recordWebhookEvent } from "@/lib/billing/webhook-audit";
+import { noteBlockedReplay } from "@/lib/billing/payment-watch";
 import { sendReceipt } from "@/lib/billing/notify";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { alertPaymentAnomaly } from "@/lib/report-error";
@@ -218,6 +219,10 @@ async function creditCheckoutSession(
     refId: event.id, // idempotent: one credit per event
     meta: { sessionId: session.id, kind: "topup" },
   });
+  // applied:false = the (source, ref_id) key rejected a duplicate settled
+  // credit — routine for a Stripe redelivery, a replay attack in bursts
+  // (payment-watch thresholds it; the targeted user + event ride along).
+  if (!res.applied) noteBlockedReplay(PROVIDER, { userId, refId: event.id });
   await db
     .update(paymentTopup)
     .set({ status: "succeeded", updatedAt: sql`now()` })

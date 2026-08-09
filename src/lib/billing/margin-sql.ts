@@ -66,15 +66,21 @@ export function marginMicroSql(alias: LedgerAlias = ""): string {
   return `${revenueMicroSql(alias)} - ${costMicroSql(alias)}`;
 }
 
+/** The provider-source tuple, e.g. `('stripe')` — derived from the ONE registry.
+ * Registry ids are compile-time literals shape-guarded by
+ * payment-providers.test.ts (/^[a-z][a-z0-9_]*$/), so splicing via sql.raw
+ * stays injection-safe. Consumed by topupsMicroSql below and by
+ * payment-watch's clawback-rate sweep. */
+export function providerSourcesSql(): string {
+  return `(${PAYMENT_PROVIDER_IDS.map((id) => `'${id}'`).join(",")})`;
+}
+
 /**
  * Real-money top-ups: positive ledger rows whose source is a payment provider
  * (µUSD). The IN-list derives from the ONE provider registry — adding a rail
  * updates every top-up aggregate at once (this used to be a hand-maintained
- * `IN ('stripe','paypal')` literal at four call sites). Registry ids are
- * compile-time literals shape-guarded by payment-providers.test.ts
- * (/^[a-z][a-z0-9_]*$/), so splicing via sql.raw stays injection-safe.
+ * `IN ('stripe','paypal')` literal at four call sites).
  */
 export function topupsMicroSql(alias: LedgerAlias = ""): string {
-  const list = PAYMENT_PROVIDER_IDS.map((id) => `'${id}'`).join(",");
-  return `COALESCE( SUM(${alias}amount_micro) FILTER (WHERE ${alias}amount_micro > 0 AND ${alias}source IN (${list})), 0)`;
+  return `COALESCE( SUM(${alias}amount_micro) FILTER (WHERE ${alias}amount_micro > 0 AND ${alias}source IN ${providerSourcesSql()}), 0)`;
 }
