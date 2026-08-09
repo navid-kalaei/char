@@ -26,7 +26,7 @@
 
 import { isNull, sql } from "drizzle-orm";
 import { db, publishedImage } from "@/db/index";
-import { truthyEnv } from "@/lib/env-flags";
+import { numEnv, truthyEnv } from "@/lib/env-flags";
 import { liveOnly as imageLive } from "@/lib/community/published-images";
 import { imagePath } from "@/lib/images/urls";
 import type { GallerySort } from "@/lib/community/types";
@@ -47,8 +47,13 @@ export const GALLERY_FEED_CAP = 240;
  * Live published images before the sidebar entry appears (owner call
  * 2026-07-28). 24 = one full desktop masonry screen (4 columns × 6 rows), which
  * is the point at which the page reads as a place rather than as a stub.
+ * Env-tunable (floor 1) so a dev/staging instance with a handful of images can
+ * still surface the nav entry.
  */
-export const GALLERY_NAV_MIN_IMAGES = 24;
+export const GALLERY_NAV_MIN_IMAGES = Math.max(
+  1,
+  numEnv(process.env.CHAR_GALLERY_NAV_MIN, 24),
+);
 
 /** The launch flag. Default OFF — this is a gate you turn ON at launch, so an
  *  unset var must not mean "live". */
