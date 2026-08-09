@@ -83,4 +83,47 @@ export function alertPaymentAnomaly(
   } catch {
     /* never let alerting break the money path */
   }
+  // AND push to a Discord channel when DISCORD_BILLING_WEBHOOK_URL is set — a
+  // money alert must reach a human even if the error backend is down/unset.
+  // Fire-and-forget; the payload is the same ids/amounts-only detail as the
+  // console path (never secrets). The webhook URL itself is a secret (anyone
+  // holding it can post to the channel) — SOPS custody like the other keys.
+  try {
+    const hook = process.env.DISCORD_BILLING_WEBHOOK_URL;
+    if (hook) {
+      void fetch(hook, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: discordAnomalyMessage(scope, detail) }),
+      }).catch(() => {});
+    }
+  } catch {
+    /* never let alerting break the money path */
+  }
+}
+
+/** Render an anomaly for Discord: a headline, ONE compact facts line answering
+ * "which user, what amount, which provider, from which IPs" without opening
+ * the JSON, the admin deep link (clickable), and then the full JSON payload —
+ * kept because it is the lossless record. Exported for tests. */
+export function discordAnomalyMessage(
+  scope: string,
+  detail: Record<string, unknown>
+): string {
+  const lines = [`🚨 **payment-anomaly: ${scope}**`];
+  const facts: string[] = [];
+  if (typeof detail.userId === "string") facts.push(`user \`${detail.userId}\``);
+  if (typeof detail.amountUsd === "number") facts.push(`$${detail.amountUsd}`);
+  if (typeof detail.provider === "string") facts.push(detail.provider);
+  if (Array.isArray(detail.ips) && detail.ips.length > 0) {
+    facts.push(`ip ${detail.ips.map((x) => String(x)).join(", ")}`);
+  }
+  if (facts.length > 0) lines.push(facts.join(" · "));
+  if (typeof detail.adminUrl === "string") lines.push(detail.adminUrl);
+  const head = lines.join("\n");
+  // Discord caps content at 2000 chars — give the blob whatever room is left;
+  // the full payload is always in the container log + GlitchTip regardless.
+  const room = 1880 - head.length;
+  if (room <= 20) return head.slice(0, 1900);
+  return `${head}\n\`\`\`json\n${JSON.stringify(detail).slice(0, room)}\n\`\`\``;
 }
