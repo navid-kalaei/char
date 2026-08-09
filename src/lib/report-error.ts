@@ -7,6 +7,7 @@
 // is the single choke point that cleans message/exception/request/extra fields
 // before anything leaves the process.
 import * as Sentry from "@sentry/nextjs";
+import { resolveAppUrl } from "@/lib/billing/app-url";
 
 // An error reporter is called from catch blocks and best-effort paths, so it must
 // itself NEVER throw — otherwise it converts a handled failure into an unhandled
@@ -102,13 +103,15 @@ export function alertPaymentAnomaly(
   }
 }
 
-/** Render an anomaly for Discord: an environment-stamped headline, ONE compact
- * facts line answering "which user, what amount, which provider, from which
- * IPs" without opening the JSON, the admin deep link (clickable), and then the
- * full JSON payload — kept because it is the lossless record. The env tag
- * ([production]/[staging]/[dev]) leads the title so even a notification
- * preview or a screenshot names its environment — dev and prod may share one
- * Discord server. Exported for tests. */
+/** Render an anomaly for Discord so the message alone is enough to act — no
+ * GlitchTip or site visit needed: an environment-stamped headline, ONE compact
+ * facts line (user · $amount · provider/source · transaction ref · IPs — each
+ * included whenever the payload carries it, µUSD rendered as dollars), an
+ * admin deep link (taken from the payload, or DERIVED from userId so every
+ * user-bearing alert links without per-call-site wiring), then the full JSON
+ * payload as the lossless record. The env tag ([production]/[staging]/[dev])
+ * leads the title so even a notification preview names its environment — dev
+ * and prod may share one Discord server. Exported for tests. */
 export function discordAnomalyMessage(
   scope: string,
   detail: Record<string, unknown>
@@ -118,14 +121,28 @@ export function discordAnomalyMessage(
   const envName = process.env.CHAR_ENV || "dev";
   const lines = [`🚨 **[${envName}] payment-anomaly: ${scope}**`];
   const facts: string[] = [];
-  if (typeof detail.userId === "string") facts.push(`user \`${detail.userId}\``);
+  const userId = typeof detail.userId === "string" ? detail.userId : null;
+  if (userId) facts.push(`user \`${userId}\``);
   if (typeof detail.amountUsd === "number") facts.push(`$${detail.amountUsd}`);
-  if (typeof detail.provider === "string") facts.push(detail.provider);
+  else if (typeof detail.amountMicro === "number") {
+    facts.push(`$${(detail.amountMicro / 1_000_000).toFixed(2)}`);
+  }
+  const provider = detail.provider ?? detail.source;
+  if (typeof provider === "string") facts.push(provider);
+  const ref = [detail.refId, detail.eventId, detail.chargeId, detail.sessionId].find(
+    (r): r is string => typeof r === "string"
+  );
+  if (ref) facts.push(`ref \`${ref}\``);
   if (Array.isArray(detail.ips) && detail.ips.length > 0) {
     facts.push(`ip ${detail.ips.map((x) => String(x)).join(", ")}`);
   }
   if (facts.length > 0) lines.push(facts.join(" · "));
   if (typeof detail.adminUrl === "string") lines.push(detail.adminUrl);
+  else if (userId) {
+    // Central fallback: any alert naming a user links to its admin page even
+    // when the call site never built a URL.
+    lines.push(`${resolveAppUrl()}/admin/billing?userId=${encodeURIComponent(userId)}`);
+  }
   const head = lines.join("\n");
   // Discord caps content at 2000 chars — give the blob whatever room is left;
   // the full payload is always in the container log + GlitchTip regardless.

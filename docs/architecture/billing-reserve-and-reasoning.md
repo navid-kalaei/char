@@ -262,10 +262,15 @@ settle` on every run, charge always exact.
   environment (`[production]`/`[staging]`/`[dev]` via `CHAR_ENV`, forwarded by
   compose — dev and prod share one Discord server, so every message
   self-identifies even in a notification preview), then leads with a compact
-  facts line (user · $amount · provider · IPs) + the clickable admin link,
-  then the full JSON payload as the lossless record. Billing alerts and ops
-  alerts (`DISCORD_OPS_WEBHOOK_URL`) are separate channels by design — money
-  anomalies and infra failures have different readers and urgency.
+  facts line (user · $amount · provider/source · transaction ref · IPs — each
+  present whenever the payload carries it; `amountMicro` is rendered as
+  dollars), then the admin deep link — taken from the payload or DERIVED
+  centrally from `userId`, so legacy wallet scopes (`wallet-went-negative`,
+  `negative-margin`, …) link without call-site edits — then the full JSON
+  payload as the lossless record. A signature burst deliberately has no user:
+  the attacker is unauthenticated, the IP list IS the identity. Billing alerts
+  and ops alerts (`DISCORD_OPS_WEBHOOK_URL`) are separate channels by design —
+  money anomalies and infra failures have different readers and urgency.
 
 ---
 
