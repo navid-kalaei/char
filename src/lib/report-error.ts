@@ -8,6 +8,7 @@
 // before anything leaves the process.
 import * as Sentry from "@sentry/nextjs";
 import { resolveAppUrl } from "@/lib/billing/app-url";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
 // An error reporter is called from catch blocks and best-effort paths, so it must
 // itself NEVER throw — otherwise it converts a handled failure into an unhandled
@@ -125,7 +126,7 @@ export function discordAnomalyMessage(
   if (userId) facts.push(`user \`${userId}\``);
   if (typeof detail.amountUsd === "number") facts.push(`$${detail.amountUsd}`);
   else if (typeof detail.amountMicro === "number") {
-    facts.push(`$${(detail.amountMicro / 1_000_000).toFixed(2)}`);
+    facts.push(`$${(detail.amountMicro / MICRO_PER_USD).toFixed(2)}`);
   }
   const provider = detail.provider ?? detail.source;
   if (typeof provider === "string") facts.push(provider);
