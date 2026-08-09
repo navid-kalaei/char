@@ -12,16 +12,13 @@ import { randomUUID } from "crypto";
 import { and, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
-import { db, paymentCustomer, paymentTopup, webhookEvent } from "@/db/index";
-// `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
-// typed handle here for the query builder.
-import { user } from "@/db/schema/auth";
+import { db, paymentCustomer, paymentTopup } from "@/db/index";
 import { credit, clawbackForCharge } from "@/lib/billing/wallet";
-import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
-import { MIN_TOPUP_MICRO, MAX_TOPUP_MICRO } from "@/lib/billing/topup-limits";
+import { PAYMENT_PROVIDERS, type PaymentProviderId } from "@/lib/billing/payment-providers";
+import { InvalidAmountError } from "@/lib/billing/payment-error";
+import { recordWebhookEvent } from "@/lib/billing/webhook-audit";
+import { sendReceipt } from "@/lib/billing/notify";
 import { resolveAppUrl } from "@/lib/billing/app-url";
-import { sendEmail } from "@/lib/email/send";
-import { topupReceiptEmail } from "@/lib/email/templates";
 import { alertPaymentAnomaly } from "@/lib/report-error";
 
 const MICRO_PER_CENT = 10_000;
@@ -42,10 +39,9 @@ function stripeErrCode(err: unknown): string {
   const e = err as { code?: string; type?: string; statusCode?: number };
   return e?.code ?? e?.type ?? String(e?.statusCode ?? "unknown");
 }
-// Limits live in the pure, client-safe module (the billing form imports them
-// too); re-exported here so existing server importers keep working.
-export { MIN_TOPUP_MICRO, MAX_TOPUP_MICRO };
-const PROVIDER = "stripe";
+// Typed against the registry union: every ledger `source` this module writes is
+// provably a registered rail id (analytics + clawback scoping depend on that).
+const PROVIDER: PaymentProviderId = "stripe";
 
 let stripeSingleton: Stripe | null = null;
 
@@ -64,17 +60,6 @@ function getStripe(): Stripe {
 
 function appBaseUrl(origin?: string): string {
   return origin ? origin.replace(/\/$/, "") : resolveAppUrl();
-}
-
-/** The verified user's email, for receipts. Read from the Better Auth user table
- * (the webhook has no session). Returns null if unknown. */
-export async function emailForUser(userId: string): Promise<string | null> {
-  try {
-    const rows = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
-    return rows[0]?.email ?? null;
-  } catch {
-    return null;
-  }
 }
 
 // --- customer mapping -------------------------------------------------------
@@ -129,7 +114,8 @@ export async function createTopupCheckout(args: {
 }): Promise<{ url: string }> {
   const cents = Math.round(args.amountMicro / MICRO_PER_CENT);
   const creditMicro = cents * MICRO_PER_CENT;
-  if (!Number.isFinite(cents) || creditMicro < MIN_TOPUP_MICRO || creditMicro > MAX_TOPUP_MICRO) {
+  const { minTopupMicro, maxTopupMicro } = PAYMENT_PROVIDERS.stripe;
+  if (!Number.isFinite(cents) || creditMicro < minTopupMicro || creditMicro > maxTopupMicro) {
     throw new InvalidAmountError();
   }
   const stripe = getStripe();
@@ -169,13 +155,6 @@ export async function createTopupCheckout(args: {
   return { url: session.url };
 }
 
-export class InvalidAmountError extends Error {
-  constructor() {
-    super("invalid_amount");
-    this.name = "InvalidAmountError";
-  }
-}
-
 // --- webhook ----------------------------------------------------------------
 
 /** Verify a webhook payload's signature and parse it. Throws on bad signature. */
@@ -183,18 +162,6 @@ export function verifyStripeEvent(rawBody: string, signature: string): Stripe.Ev
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!secret) throw new Error("STRIPE_WEBHOOK_SECRET is not set");
   return getStripe().webhooks.constructEvent(rawBody, signature, secret);
-}
-
-/** Record the event for audit (cheap dedup of no-op deliveries). NOT the
- * idempotency guard — that's the ledger's (source, ref_id) uniqueness keyed on
- * event.id. Recorded AFTER processing so a mid-failure + Stripe retry still
- * re-runs the (idempotent) credit rather than being blocked as "already seen". */
-async function recordEventForAudit(event: Stripe.Event): Promise<void> {
-  await db
-    .insert(webhookEvent)
-    .values({ provider: PROVIDER, eventId: event.id, type: event.type })
-    .onConflictDoNothing()
-    .catch(() => {});
 }
 
 /**
@@ -207,7 +174,7 @@ export async function handleStripeEvent(
   event: Stripe.Event
 ): Promise<{ handled: boolean; applied: boolean }> {
   const result = await dispatchStripeEvent(event);
-  await recordEventForAudit(event);
+  await recordWebhookEvent(PROVIDER, { id: event.id, type: event.type });
   return result;
 }
 
@@ -436,27 +403,5 @@ async function dispatchStripeEvent(
 
     default:
       return { handled: false, applied: false };
-  }
-}
-
-async function sendReceipt(
-  userId: string,
-  amountMicro: number,
-  balanceMicro: number,
-  ref: string
-): Promise<void> {
-  try {
-    const email = await emailForUser(userId);
-    if (!email) return;
-    await sendEmail(
-      topupReceiptEmail(
-        email,
-        amountMicro / MICRO_PER_USD,
-        balanceMicro / MICRO_PER_USD,
-        ref
-      )
-    );
-  } catch (err) {
-    console.warn("[billing] receipt email failed (swallowed):", err);
   }
 }

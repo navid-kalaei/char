@@ -366,6 +366,17 @@ async function runTests() {
     } else {
       check("$10 with Stripe unconfigured → 503 (config)", ten.status === 503);
     }
+    // Provider registry dispatch: an explicit known provider behaves like the
+    // default (wire-compat), an unknown one fails zod validation.
+    await new Promise((r) => setTimeout(r, 2100));
+    const explicit = await f("/api/billing/topup/create", json({ amountUsd: 10, provider: "stripe" }));
+    check(
+      "explicit provider:'stripe' → same branch as default",
+      STRIPE_SECRET ? explicit.status === 200 : explicit.status === 503
+    );
+    await new Promise((r) => setTimeout(r, 2100));
+    const bogus = await f("/api/billing/topup/create", json({ amountUsd: 25, provider: "bogus" }));
+    check("unknown provider → 400 (invalid_amount body parse)", bogus.status === 400);
   }
 
   // TEST 3+ — webhook crediting. Requires Stripe test env shared with the server.

@@ -90,7 +90,9 @@
     ".next-onboard/types/**/*.ts",
     ".next-onboard/dev/types/**/*.ts",
     ".next-buildtest/types/**/*.ts",
-    ".next-buildtest/dev/types/**/*.ts"
+    ".next-buildtest/dev/types/**/*.ts",
+    ".next-cogate/types/**/*.ts",
+    ".next-cogate/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

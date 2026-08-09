@@ -271,8 +271,11 @@ providers; exits 0 when there's no catalog (BYOK-only). Run it after any catalog
 | `npm run test:billing:reserve` | reserve ≥ settle on dense prompts, completion overage, cross-tokenizer drift, the reasoning multiplier (pure pricing + real tokenizers). |
 | `npm run test:billing:invariants` | property-based: balance == Σledger, reserve ≥ settle within pad incl. completion drift, clawback never over-claws, idempotency. |
 | `npm run test:billing:routing` / `:catalog` | catalog parse (incl. the new field) + failover billing. |
-| `node scripts/billing-tests.mjs` | HTTP webhook path: credit/refund/chargeback idempotency, dispute classification, currency guard, EFW auto-refund (Stripe test mode). |
+| `node scripts/billing-tests.mjs` | HTTP webhook path: credit/refund/chargeback idempotency, dispute classification, currency guard, EFW auto-refund (Stripe test mode). Also the topup route's provider-registry dispatch (explicit/unknown `provider`). |
 | `node scripts/billing-realchat-verify.mjs` | **REAL** managed turns (no fake seam): charge = branded × real tokens, reserve ≥ settle (incl. reasoning models), balance/invariant. Spends a few cents of real OpenRouter credit. |
+| `npm test` → `payment-providers.test.ts` | registry shape: unique lowercase ids (safe as ledger `source` + `sql.raw` splice), sane per-provider limits, the pinned Stripe $10/$500 (F5). |
+| `npm test` → `margin-sql.test.ts` | fragment text incl. `topupsMicroSql` + the drift guard that fails if a hand-written `source IN (…)` list returns to wallet-analytics.ts. |
+| `npm run test:billing:wallet` | (among others) clawback budgets are per-`(source, chargeId)` — same charge-id string on two rails never shares a cumulative budget. |
 
 **Live-fire webhook verification** (beyond the synthetic suite): boot an isolated dev
 server with `STRIPE_WEBHOOK_SECRET=$(stripe listen --print-secret)`, run
@@ -297,3 +300,86 @@ numbers to the API**, even test ones (blocked + triggers an account advisory ema
   a fast, offline, deterministic check). Set both when adding/changing a reasoning
   backend; `npm run check:catalog` is the authoritative detector that catches a missed
   flag before deploy.
+
+---
+
+## 9. Adding a payment provider (runbook)
+
+The wallet is provider-agnostic by construction: provider-keyed tables
+(`payment_customer` PK `(provider, userId)`, `payment_topup` unique
+`(provider, provider_ref)`, `webhook_event` PK `(eventId, provider)` — **no
+migration needed** for a new rail), ledger idempotency on `(source, ref_id)`,
+and per-`(source, chargeId)` clawback budgets. Stripe is the template rail; a
+new one (crypto processor, adult-friendly gateway, …) is a **new module + two
+registry entries + its own webhook route** — zero edits to shared route logic.
+
+### Checklist
+
+1. **Pure registry entry** — `src/lib/billing/payment-providers.ts`: add the id
+   to `PAYMENT_PROVIDER_IDS` and a `PAYMENT_PROVIDERS` entry (label + limits).
+   Choose `minTopupMicro`/`maxTopupMicro` **deliberately per rail**: the max is
+   fraud/chargeback exposure (card rails), the min covers fixed processor fees
+   (crypto rails often need a higher floor). Keep the module pure/client-safe.
+2. **Provider module** — `src/lib/billing/<provider>.ts`, copied from the
+   `stripe.ts` shape: `is<P>Configured()` reading its env secrets, a
+   `createTopupCheckout()` returning the hosted-checkout URL (amount is
+   server-authoritative; re-validate against the registry limits and throw
+   `InvalidAmountError` from `payment-error.ts`), customer mapping through
+   `payment_customer`, topup rows through `payment_topup` (free-text `status` —
+   add provider-specific states like `partially_paid` as needed).
+3. **Server registry entry** — `src/lib/billing/payment-providers-server.ts`:
+   one `PAYMENT_PROVIDER_BACKENDS` entry. The topup/create + balance routes now
+   dispatch to the rail; **do not edit them**. Import direction is one-way:
+   `payment-providers-server → <provider module> → payment-providers (pure)` —
+   a provider module must never import the server registry (shared helpers live
+   in `webhook-audit.ts`, `notify.ts`, `payment-error.ts`).
+4. **Webhook route** — `src/app/api/billing/webhook/<provider>/route.ts`, copied
+   from the Stripe one. Every item is a MUST:
+   - Read the **raw body** (`req.text()`) BEFORE any parsing; verify the
+     provider's signature/HMAC over it before ANY wallet mutation; unsigned or
+     forged → 400 and nothing else happens.
+   - Credit **only provider-verified settled events** — never on checkout
+     creation, client redirect, or "pending"/"confirming" states.
+   - Credit the **provider-reported settled amount**, never a client- or
+     metadata-supplied value. The wallet is µUSD-as-USD: a non-USD amount →
+     `alertPaymentAnomaly` + no credit (see the Stripe currency guard).
+   - Settled money you can't attribute to a user → `alertPaymentAnomaly`, never
+     silent (the user paid; support must reconcile by hand).
+   - Every wallet mutation carries `source = <provider id>` and a `refId`
+     unique per event — that pair IS the idempotency guard. If the processor
+     has no globally-unique event id (several adult processors send bare
+     postbacks), **construct** one — e.g. `` `${transactionId}:${eventType}` ``
+     — stable across redeliveries, distinct across events, and document the
+     recipe in the module header.
+   - Refunds/chargebacks go through `clawbackForCharge` (cumulative-delta,
+     budgeted per `(source, chargeId)`). Check whether the processor reports
+     refunds **cumulatively per charge** (Stripe) or **per event** — pass the
+     cumulative figure either way.
+   - `recordWebhookEvent(provider, …)` AFTER processing (audit, not the guard).
+   - Failure discipline: transient (network/5xx/429) → rethrow so the route
+     500s and the provider retries; permanent → `alertPaymentAnomaly` + 200
+     no-op (see `isPermanentStripeError`). If the processor does NOT retry
+     failed webhooks, a 500 loses money events — add a reconciliation poll.
+5. **Three allowlist edits** (the route is unauthenticated-by-signature —
+   security rule 5, each edit gets a comment): `src/proxy.ts` `isPublic`
+   (exact-match path), `scripts/route-guard-tests.mjs` `PUBLIC_ALLOWLIST`,
+   `scripts/verify-edge.ts` webhook path list. `npm run test:route-guard`
+   fails until the middle one is right.
+6. **Env custody** — `.env.production.example` (+ staging), the SOPS-encrypted
+   real files (`npm run env:edit -- <file>`), a `scripts/check-env.mjs` block
+   (secret ⇒ webhook-secret pairing, live-key-prefix guard on staging — mirror
+   the Stripe checks), then `npm run check:env`.
+7. **Tests** — extend `scripts/billing-tests.mjs` with signed-fake-event cases
+   (credit, replay idempotency, clawback, currency guard) for the new rail, add
+   a §7 table row, and run the suites in §7 plus `npm run test:guards`.
+8. **Per-rail decisions to write in the module header**: credited amount gross
+   vs net (quasi-merchant-of-record processors report net-of-VAT); chargeback
+   semantics (crypto rails have none — the refund path simply doesn't exist);
+   the refId recipe (item 4); settlement finality (confirmations threshold).
+
+### Deliberately deferred until rail #2 exists
+
+A user-facing provider picker (the billing form is a Stripe surface today;
+`topupEnabled` already reflects "any rail configured"), an
+`availableProviders(user)` steering policy (e.g. which card rail a given
+user/content tier sees), and per-rail fee accounting.

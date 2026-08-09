@@ -638,7 +638,7 @@ export async function releaseReserve(userId: string, reserveId: string): Promise
 export async function credit(args: {
   userId: string;
   amountMicro: number;
-  source: string; // 'stripe' | 'admin' | 'paypal'
+  source: string; // a PaymentProviderId (billing/payment-providers.ts) or 'admin'
   refId: string; // event id / topup id / admin action id — required for idempotency
   kind?: Extract<LedgerKind, "credit" | "adjustment">;
   meta?: Record<string, unknown> | null;
@@ -694,6 +694,8 @@ export async function adjust(args: {
  * charge (refund + chargeback ledger rows tagged with the same `meta.chargeId`)
  * and debit only the delta. Idempotent on (source, refId): replaying one event is
  * a no-op via the ledger's unique key, and the delta never exceeds the cumulative.
+ * The already-clawed sum is scoped per (source, chargeId): charge-id namespaces
+ * are per-provider, so two rails using the same id string never share a budget.
  */
 export async function clawbackForCharge(args: {
   userId: string;
@@ -714,6 +716,7 @@ export async function clawbackForCharge(args: {
       .where(
         and(
           eq(walletLedger.userId, userId),
+          eq(walletLedger.source, source),
           inArray(walletLedger.kind, [LEDGER_KIND.REFUND, LEDGER_KIND.CHARGEBACK]),
           sql`meta->>'chargeId' = ${chargeId}`
         )

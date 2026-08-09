@@ -9,7 +9,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { track } from "@/lib/analytics/analytics-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
-import { MIN_TOPUP_MICRO, MAX_TOPUP_MICRO } from "@/lib/billing/topup-limits";
+import { PAYMENT_PROVIDERS } from "@/lib/billing/payment-providers";
 
 /**
  * Funding surface. Balance + ledger are read from /api/billing/*; top-ups go
@@ -37,10 +37,11 @@ interface LedgerEntry {
 }
 
 const PRESETS = [10, 25, 50, 100];
-// Limits derive from the ONE server-side declaration (topup-limits.ts, pure and
-// client-safe) — the server re-validates; these only shape the UX.
-const MIN_TOPUP = MIN_TOPUP_MICRO / MICRO_PER_USD;
-const MAX_TOPUP = MAX_TOPUP_MICRO / MICRO_PER_USD;
+// Limits derive from the ONE declaration (the payment-provider registry, pure
+// and client-safe) — the server re-validates; these only shape the UX. This
+// form is a Stripe-checkout surface; a provider picker is deliberately rail #2.
+const MIN_TOPUP = PAYMENT_PROVIDERS.stripe.minTopupMicro / MICRO_PER_USD;
+const MAX_TOPUP = PAYMENT_PROVIDERS.stripe.maxTopupMicro / MICRO_PER_USD;
 
 function Section({
   title,
