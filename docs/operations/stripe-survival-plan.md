@@ -83,23 +83,29 @@ An EFW is Stripe saying "this charge is likely to become a dispute"; refunding
 
 ## 4. Crypto rail for wallet top-ups
 
-**Status:** ☐ &nbsp; **Effort:** a few days &nbsp; **Type:** Feature
+**Status:** ☑ built (2026-08-09) — prod keys + live-fire remain (open-gaps
+operator list) &nbsp; **Effort:** a few days &nbsp; **Type:** Feature
 
 Not to hide from Stripe — to convert a termination email from extinction into
 a bad month. Civitai did this in emergency mode with zero leverage (May 2025);
 do it calmly now. The prepaid µUSD wallet is rail-portable by design: one new
 top-up path, same ledger, product untouched.
 
-- [ ] Pick provider: NowPayments (hosted, what Civitai chose, $1 flat) or
-      BTCPay Server (self-hosted, no counterparty, more ops). Decision, then:
-- [ ] New top-up path alongside Stripe checkout: create payment → webhook
-      confirm → `applyLedger` credit with provider ref id (idempotent, same
-      pattern as `checkout.session.completed`).
-- [ ] **Direct crypto only. Never a card-fronted on-ramp** (MoonPay-style
+- [x] Pick provider: **NowPayments** (hosted, what Civitai chose) — implemented
+      2026-08-09 as `src/lib/billing/nowpayments.ts` per the billing doc §9
+      runbook.
+- [x] New top-up path alongside Stripe checkout: hosted invoice → HMAC-verified
+      IPN + server-side GET cross-check → idempotent credit on
+      `(nowpayments, <payment_id>:finished)` — same pattern as
+      `checkout.session.completed`, plus a 5-min reconcile poll (their IPN
+      retries are finite).
+- [x] **Direct crypto only. Never a card-fronted on-ramp** (MoonPay-style
       widget in checkout = transaction-laundering configuration — worse than
-      either rail alone; see legal doc §2).
-- [ ] Follow the feature playbook: zod on the webhook boundary, signature
-      verification, failure-path tests, env docs + `check:env`.
+      either rail alone; see legal doc §2). The hosted invoice is coin-direct.
+- [x] Follow the feature playbook: zod on the webhook boundary, signature
+      verification, failure-path tests (`billing-tests.mjs` TEST 9 +
+      `nowpayments-ipn.test.ts` + the wallet-suite sweep case), env docs +
+      `check:env` pairing.
 
 ## 5. Draft the adult-processor application
 

@@ -61,6 +61,32 @@ remains is operator config, none of it blocking the deploy itself:
   `.env.production.example`, all forwarded in compose with explicit defaults
   (the `numEnv("") === 0` trap is guarded by the env-contract vitest).
 
+## Operator actions — NOWPayments crypto rail (2026-08-09)
+
+Rail #2 (hosted-invoice crypto top-ups; billing doc §9 executed end-to-end)
+ships behind existing plumbing — **no migrations, no CI changes** (the payment
+tables were provider-keyed from day one; vitest + `test:billing:wallet` +
+`billing-tests.mjs` TEST 9 cover it; compose forwards the new vars with safe
+defaults). Remaining operator config, none blocking the deploy:
+
+- [ ] **`NOWPAYMENTS_API_KEY` + `NOWPAYMENTS_IPN_SECRET` into the prod AND
+  staging envs** — `npm run env:edit -- .env.production.enc` and
+  `npm run env:edit -- .env.staging.enc` (§9 item 6 names staging custody too).
+  Both-or-neither: `npm run check:env` errors on a lone half. Until set, the
+  rail self-hides (no "Pay with crypto" button; create → 503; reconcile loop
+  idles). Dev keys already live in `.env.local`.
+- [ ] **NOWPayments dashboard IPN settings** — Settings → Instant Payment
+  Notifications: set the IPN URL to
+  `https://char.chat/api/billing/webhook/nowpayments` (account default; the app
+  also passes `ipn_callback_url` per invoice), and raise "Number of recurrent
+  notifications" + timeout — their retries are FINITE and store-configured. The
+  5-min reconcile poll backstops lost IPNs regardless
+  (`CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS`, default on).
+- [ ] **Manual live-fire before announcing the rail** — one real ~$16 LTC
+  top-up through the hosted invoice (recipe: billing doc §9 "Rail #2 shipped");
+  expect balance +$16.00, ledger `source=nowpayments`
+  `refId=<payment_id>:finished`, topup row `finished`, zero anomaly alerts.
+
 ---
 
 ## Pricing / cost

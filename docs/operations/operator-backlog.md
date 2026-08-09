@@ -28,8 +28,10 @@ new owner-actions here as they come up.
       ask → instant Dashboard refund, no questions.
 - [ ] **Record the RTA posture decision** in the survival plan (§6) — recommended:
       keep the label; then never justify surface cosmetics with Stripe reasoning.
-- [ ] **Pick the crypto-rail provider** (survival plan §4) — NowPayments vs
-      BTCPay; the build is code, the pick is yours.
+- [x] **Pick the crypto-rail provider** (survival plan §4) — picked NowPayments;
+      rail built 2026-08-09 (billing doc §9). Remaining operator halves —
+      prod/staging keys + dashboard IPN URL + live-fire — are in
+      `billing-open-gaps.md`'s NOWPayments operator list.
 - [ ] **Draft the adult-processor application** (survival plan §5) — one
       afternoon of writing, banks weeks of underwriting lead time.
 - [ ] **Swap the server's `sk_` secret key for a restricted key (`rk_`)** —
