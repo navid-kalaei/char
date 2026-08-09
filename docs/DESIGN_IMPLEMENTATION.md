@@ -3041,3 +3041,288 @@ mobile coach mark at 390px, and the nudge actually firing mid-roleplay.
 3. The Discover gallery feed is capped at 600 tiles per render. A catalog past a
    few hundred characters will start showing empty carousels on the tail of the
    grid — is a per-character `DISTINCT ON` query worth it at that point?
+
+---
+
+## Lightbox step 1 — Desktop stage + footer (2026-08-08)
+
+Design doc: `docs/design_handoff_lightbox/Image Lightbox Hi-Fi.dc.html` frame 1b.
+Scope: the full-viewport split layout, chrome off the art, the 46px stage
+footer, and the ⋯ menu consolidation. Rail content redesign is step 2; mobile
+(2a/2b) is step 3; the full states pass is step 4.
+
+### Done
+
+**Layout** (`ImageLightbox` in `(public)/c/[id]/[[...slug]]/page.tsx`) — the
+boxed `max-w-5xl` card inside `PublicShell` became a viewport-filling split:
+`min-h-dvh` column on mobile, `h-dvh` stage+rail row from `lg`. The live branch
+drops `PublicShell` entirely (the mock's "no page shell"); the tombstone branch
+keeps it — a dead image is a page, not a viewer. Gates verified intact: the
+root layout owns `ConsentGate` (the 18+ modal fired on the lightbox in the
+browser pass) and the `(public)` layout owns the minor/onboarding redirects.
+
+**Zero chrome on the art** — counter/views pills and the ☆ ↗ ⋯ ✕ cluster left
+the art area. Only ✕ (now top-LEFT, per mock) and ‹ › float on the backdrop,
+recolored to the card plane (`bg-card/85-90`). Stage stays `bg-sidebar` (mock's
+4% has no token; 6% reads the same — pre-existing note kept).
+
+**Stage footer (46px)** — counter · views · 18+ chip (moved out of the rail
+byline) left; ☆ ↗ ⋯ right. Two shared components grew a prop so their popups
+work from the viewport's bottom edge, both mount-restyles not forks:
+`ShareSheet placement="up"` (popover opens `bottom-full`) and `FavoriteStar
+floatPrompt` (the sign-in/error prompt floats above the button in a card
+instead of being clipped by the 46px bar).
+
+**⋯ menu** (`src/components/community/lightbox-menu.tsx`, new) — Download ·
+Report image (hidden for the publisher; muted red, reuses the exported
+`ReportModal`) · Hide from this page (creator; `ImageHideToggle` gained a
+`variant="menu"`) · Delete this image… (publisher; NEUTRAL row — red only on
+the confirm step). The rail's inline manage row is gone; the hidden-image note
+moved into the menu. `DeletePublishedImage` was split: the confirm modal is now
+`DeleteImageConfirm`, mounted OUTSIDE the popover conditional (Modal portals to
+body, so a click inside it reads as an outside click and would unmount a
+modal living inside the menu). The gallery-tile pill triggers are unchanged.
+
+### Deviations
+
+- Dropping `PublicShell` also drops `AppThemeShell`'s gender theme tint for
+  signed-in users on this one surface — Start chat renders the default blue.
+  The mock draws exactly that (one blue primary); flagging in case the tint
+  was expected to follow.
+- Escape with the ⋯ / share popover open both closes the popover AND dismisses
+  the lightbox (`LightboxKeys` and `usePopoverDismiss` both listen).
+  Pre-existing behavior (ReportMenu had it too), unchanged in this step.
+
+### Verified
+
+`npx tsc --noEmit` clean · `npm run lint` clean (handoff folder added to the
+eslint ignore block like its three siblings) · `npm run test:guards` all pass ·
+`npm run test:community-images` **77/77** (covers `?img=` resolution, publish
+canonical URLs, hide/delete/tombstone, SSR strings: byline, handle, Comments,
+Start chat funnel). Browser pass at 1440×900 signed-out: consent gate fires,
+layout matches 1b, ⋯ opens upward with Download/Report, share panel opens
+upward with the OG preview + blurred-card note, ☆ floats its sign-in prompt,
+Esc lands on `…#gallery`. No hard-coded hex/hsl added.
+
+**Not yet verified:** publisher/creator/signed-in menu states in a browser
+(code-level only until the step-4 states pass); ‹ › arrows (dev DB has a 1/1
+gallery); mobile is deliberately still the stacked step-1 layout.
+
+---
+
+## Lightbox step 2 — Desktop rail (2026-08-08)
+
+Design doc: frame 1b's rail. Scope: the three-zone rail — pinned funnel
+header, byline + reactions, comments filling all remaining height with the
+composer pinned.
+
+### Done
+
+**Funnel header** — tags demoted from a standalone chip row into the subtitle
+line under the character name: the shared `TagChip` in quiet clothes
+(`border-0 bg-transparent p-0 text-[10px]` via its className seam — cn is
+twMerge, so the overrides are real), single line, `overflow-hidden`. Thumb +
+name + the surface's one blue **Start chat** unchanged.
+
+**Byline row** — gained the mock's age: `published by <AttributionChip> · 2d`
+via `formatRelativeTime(image.publishedAt, { suffix: false })`. The chip
+(28px avatar + name @handle) stands in for the mock's 20px circle — reuse
+over a bespoke mini-avatar. ReactionBar moved into this block as its own row.
+
+**Comments fill** — `Comments` grew `layout?: "page" | "fill"` (default
+`page` renders byte-identical to before; the three other mounts untouched —
+`test:chat-fork` 71/71 green). In `fill`: the section flexes into all
+remaining rail height, the header (count + Top/New) pins top, the list
+scrolls in an internal `overflow-y-auto`, and the composer renders LAST in a
+hairline-topped strip — pinned. The rail itself stopped scrolling
+(`lg:overflow-y-auto` removed from the aside).
+
+### Deviations
+
+- The mock draws a one-line input + Post as the pinned composer; the shared
+  `CommentComposer` card (textarea + count + Post) is mounted as-is inside
+  the pinned strip instead of being forked into a slim variant.
+- The mock's byline avatar is a bare 20px circle + handle; `AttributionChip
+  size="compact"` (28px + name + handle) is reused unchanged.
+
+### Verified
+
+`tsc` + `lint` clean · `test:guards` all green · `test:community-images`
+77/77 · `test:community-social` 77/77 · `test:chat-fork` 71/71 (Comments'
+home mount, default layout unchanged). Browser passes at 1440×900: signed-out
+(empty state + disabled composer with Sign in pinned bottom) and signed-in as
+the QA account with 8 seeded comments — list scrolled internally
+(scrollTop 510 / scrollHeight 1042 / clientHeight 532) while the composer
+stayed pinned; comment rows render with Delete on own rows. QA comments
+hard-deleted and the account's emailVerified flip reverted afterwards.
+
+**Not yet verified:** a long comment list on the character-page mount was not
+re-checked in a browser (layout="page" classes are unchanged, tests green).
+
+---
+
+## Lightbox step 3 — Mobile viewer + bottom sheet (2026-08-08)
+
+Design doc: frames 2a/2b. Scope: full-bleed art, top scrim, touch paging,
+and the two-state bottom sheet. Desktop (`lg:`) untouched — verified pixel-same
+after the restructure.
+
+### Done
+
+**Full-bleed viewer** — mobile stops being the stacked step-1 column: `main`
+is `h-dvh` at every width now, the art renders `object-cover object-top`
+full-bleed below `lg`, the 46px stage footer and the ✕/‹ › backdrop chrome are
+`lg`-only.
+
+**Top scrim (2a)** — gradient from the stage plane (`bg-linear-to-b
+from-sidebar/80`), carrying ✕ (round) · one `4 / 23 · 18+` pill · ☆ ↗ ⋯.
+Second mounts of `FavoriteStar`/`ShareSheet`/`LightboxMenu` (the footer trio is
+hidden here); `LightboxMenu` grew the same `placement` prop `ShareSheet` got in
+step 1, and `FavoriteStar.floatPrompt` widened from boolean to
+`"above" | "below"` so the scrim's prompt drops downward.
+
+**Touch layer** (`lightbox-touch.tsx`, new) — transparent `lg:hidden` layer on
+the art: horizontal swipe pages via the SAME hrefs the ‹ › links carry
+(`router.push`, server-rendered contract intact), swipe-down dismisses to
+`#gallery`, a plain tap dispatches `char:lightbox-art-tap`.
+
+**Bottom sheet** (`lightbox-rail.tsx`, new) — the aside became `LightboxRail`,
+a client shell wearing both layouts: static 300px rail from `lg`, fixed
+`bg-card` sheet below. Content stays server-rendered (passed as `pinned` /
+`comments` slots). Peek = handle + funnel + byline/reactions with comments
+hidden; up = `72dvh` with comments filling and the composer pinned — the same
+zones verbatim, per the README ("the sheet peek is 1b's rail header + reaction
+row verbatim"). Expand: tap anywhere non-interactive on the peek sheet, the
+handle, or drag up (threshold gesture on handle + pinned zones only — never
+the comments list, whose scroll would fight it). Collapse: art tap, handle,
+drag down. Position persists across paging via `sessionStorage`
+(closed-set read; SSR renders peek and the stored state applies
+post-hydration — the one `set-state-in-effect` lint hit is a scoped disable
+with rationale). Peek hint `💬 n ↑` is a passive server-rendered span fed by
+the existing `countComments` — the whole sheet is the tap target.
+
+### Deviations
+
+- The sheet SNAPS between the mock's two states; drag is a threshold gesture,
+  not a finger-following animation. Both drawn states exist; upgrade path is a
+  transform-follow if it feels dead on device.
+- The scrim carries ↗ and the pill omits views: the caption ("same contents as
+  the desktop stage footer") beats the mock on the share button; views stayed
+  desktop-only since the mock's pill is `4 / 23 · 18+` exactly.
+- The peek's funnel row keeps the tags subtitle (desktop verbatim) instead of
+  the mock's `by @mika · 1.2k views` merge — README's "verbatim" line wins.
+
+### Verified
+
+`tsc` + `lint` clean · `test:guards` 5/5 suites green (incl. client-cleanup on
+the two new client components) · `test:community-images` 77/77. Browser pass
+at 390×844: scrim + pill + trio render, peek matches 2a, tap-expand →
+2b (art visible above, comments + pinned composer), reload restores the
+stored "up" state, `char:lightbox-art-tap` collapses to peek and persists.
+Desktop at 1440×900 re-checked — unchanged.
+
+**Not yet verified:** real swipe gestures (headless can't synthesize touch
+runs; paging also needs a >1-image gallery — dev DB has 1/1). The keyboard
+fallbacks and links cover the same URLs, but the swipe thresholds deserve one
+pass on a physical phone.
+
+---
+
+## Lightbox step 4 — States pass (2026-08-08) · program complete
+
+Scope: verify every state the README lists survives the redesign, runtime
+where a role could be reached, plus one behavioral fix the redesign made
+prominent.
+
+### Verified at runtime
+
+- **Tombstone** — exercised end-to-end: seeded a `published_image` row for the
+  QA account (synthetic `source_image_id`; the one-publication-per-source
+  unique index forbids copying the real one), deleted it through the new ⋯ →
+  Delete → confirm flow, and the direct `?img=` URL rendered the kept
+  PublicShell tombstone ("removed by the person who published it"). The
+  seeded row was hard-deleted afterwards; the blob hash stayed referenced by
+  the real publication throughout, so no bytes were at risk.
+- **Role menus** — visitor signed-out (step 1) and signed-in: Download ·
+  Report; publisher (the seeded row): Download · Delete, no Report, and the
+  confirm modal is the only red. Creator (+ Hide row) and the hidden-image
+  note are **code-level only**: the dev character's creator is the real
+  owner account, which a QA pass can't sign into. Both are plain conditional
+  mounts in `lightbox-menu.tsx`.
+- **Signed-out returnTo** — the SSR sign-in link (composer) carries
+  `?next=<canonical image path>`; ☆ and Report receive the same `returnTo`
+  prop (☆ verified visually in step 1).
+- **Escape layering (the fix)** — `LightboxKeys` now ignores Escape while a
+  `[role=menu]`/`[role=dialog]` is open, and listens in the CAPTURE phase:
+  in the bubble phase the popover's own document-level handler has already
+  unmounted the menu by the time the window handler checks, so the guard
+  read "no menu" and dismissed the lightbox too (verified both before and
+  after in the browser: first Escape now closes only the menu, the second
+  dismisses to `#gallery`).
+
+### Rode along
+
+- Pre-existing red on `main`, unrelated to the lightbox: `env-contract`
+  failed because commit af4dcd8 added `CHAR_GALLERY_NAV_MIN` without
+  forwarding it in `docker-compose.prod.yml`. Added to the compose
+  `environment:` block with its documented default (24).
+
+### Final program verification
+
+`tsc` clean · `lint` clean · `test:guards` 5/5 suites · `test:community-images`
+77/77 · `test:community-social` 77/77 · `test:chat-fork` 71/71 · vitest
+426/426 (after the env-contract fix). Still owed to a future pass: real
+swipe gestures + ‹ › paging on a >1-image gallery (dev DB has 1/1), and a
+creator-role browser pass.
+
+---
+
+## Lightbox — owner feedback round (2026-08-09)
+
+Five complaints, four root causes, all fixed:
+
+1. **"Unnecessary scroll" + "Start chat removed"** — ONE bug. The root
+   layout's `AppFooter` renders in flow below every page; an in-flow `h-dvh`
+   lightbox + that footer = 64px (desktop) / ~176px (mobile) of page scroll,
+   and scrolling dragged the whole viewer up — Start chat (top of the rail)
+   was the first thing to leave the screen. Fix: the lightbox main is now
+   `fixed inset-0 z-40` — a true overlay, footer behind it, zero page scroll
+   (z-40 under Modal's z-50 and consent's z-100). Start chat was present at
+   every width all along; it now stays pinned.
+2. **"Comment input is a disaster"** — the shared card composer (textarea +
+   counter + Post in a bordered box) inside the pinned strip was a box-in-a-
+   box. `CommentComposer` grew `compact`: one row, field + Post beside it, no
+   card, no counter (`maxLength` still caps input) — the mock's form. Only the
+   fill mount passes it; page/reply mounts unchanged (`test:chat-fork` 71/71).
+3. **"So many duplicates of publisher name"** — the byline rendered the
+   chip's name + @handle form, which for a user whose display name equals
+   their handle reads "navid @navid". `AttributionChip` grew `handleOnly`
+   (avatar + @handle, `user` variant only — legacy/deleted/anonymous have no
+   handle) and the byline uses it: `published by @navid · 1h`, the mock's
+   exact form.
+4. **"Awful borders"** — the rail's funnel/byline hairlines dropped to
+   `border-border/60` (the mock's rail hairline is dimmer than --border), and
+   the composer card's border went with the compact form.
+
+Verified: `tsc` + `lint` clean, `test:guards` 5/5, `test:community-images`
+77/77, `test:chat-fork` 71/71; browser at 1280×700 and 390×844 — no page
+scroll at either, Start chat pinned, slim composer, `@handle`-only byline.
+
+### Feedback round 2 — the byline/reactions block (2026-08-09)
+
+The block read as broken: a 28px initials avatar shouting over 10px mono text,
+mixed type sizes, and — worst — `ReactionBar`'s empty state (the lone dashed
+"+", correct per the wireframe's "zero-count pills live behind +") floating in
+a row of its own. Fixes, all shared-component restyles:
+
+- `AttributionChip handleOnly` now renders a 20px avatar dot and 10px handle,
+  so the byline is one quiet line: `published by ⓝ @navid · 2h`.
+- `ReactionBar` grew `emptyHint` — muted micro-copy beside the "+" while no
+  reaction has a count ("be the first to react"), state-aware so it vanishes
+  the moment a pill exists. Only the lightbox passes it; other mounts
+  unchanged.
+- Header tags softened to `text-primary/70`; block tightened
+  (`gap-2 py-2.5`).
+
+`tsc`/`lint` clean; `test:community-images` 77/77, `test:community-social`
+77/77, guards 5/5.
