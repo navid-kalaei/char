@@ -3,7 +3,10 @@ import { withUser } from "@/lib/auth/current-user";
 import { getBalance } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { isCharCatalogEnabled } from "@/lib/billing/char-catalog";
-import { anyProviderConfigured } from "@/lib/billing/payment-providers-server";
+import {
+  anyProviderConfigured,
+  configuredProviderIds,
+} from "@/lib/billing/payment-providers-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,5 +27,8 @@ export const GET = withUser(async (_req, _ctx, userId) => {
     availableUsd: b.availableMicro / MICRO_PER_USD,
     managedEnabled: await isCharCatalogEnabled(),
     topupEnabled: anyProviderConfigured(),
+    // Which rails have keys on this instance — the billing form only renders
+    // buttons for these (server still re-gates checkout creation with a 503).
+    configuredProviders: configuredProviderIds(),
   });
 });

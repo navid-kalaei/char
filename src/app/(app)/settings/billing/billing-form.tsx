@@ -9,7 +9,10 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { track } from "@/lib/analytics/analytics-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
-import { PAYMENT_PROVIDERS } from "@/lib/billing/payment-providers";
+import {
+  PAYMENT_PROVIDERS,
+  type PaymentProviderId,
+} from "@/lib/billing/payment-providers";
 
 /**
  * Funding surface. Balance + ledger are read from /api/billing/*; top-ups go
@@ -25,6 +28,7 @@ interface Balance {
   heldMicro: number;
   managedEnabled: boolean;
   topupEnabled: boolean;
+  configuredProviders?: PaymentProviderId[];
 }
 
 interface LedgerEntry {
@@ -38,10 +42,12 @@ interface LedgerEntry {
 
 const PRESETS = [10, 25, 50, 100];
 // Limits derive from the ONE declaration (the payment-provider registry, pure
-// and client-safe) — the server re-validates; these only shape the UX. This
-// form is a Stripe-checkout surface; a provider picker is deliberately rail #2.
+// and client-safe) — the server re-validates; these only shape the UX. Card
+// (Stripe) is the default rail; "Pay with crypto" (NOWPayments) appears when
+// the balance endpoint says that rail is configured.
 const MIN_TOPUP = PAYMENT_PROVIDERS.stripe.minTopupMicro / MICRO_PER_USD;
 const MAX_TOPUP = PAYMENT_PROVIDERS.stripe.maxTopupMicro / MICRO_PER_USD;
+const CRYPTO_MIN = PAYMENT_PROVIDERS.nowpayments.minTopupMicro / MICRO_PER_USD;
 
 function Section({
   title,
@@ -129,24 +135,30 @@ export function BillingForm() {
     };
   }, [params]);
 
-  async function startTopup() {
+  async function startTopup(provider: PaymentProviderId) {
     setError(null);
     const value = Number(amount);
-    if (!Number.isFinite(value) || value < MIN_TOPUP) {
-      setError(`Minimum top-up is ${usd(MIN_TOPUP)}.`);
+    const min = PAYMENT_PROVIDERS[provider].minTopupMicro / MICRO_PER_USD;
+    const max = PAYMENT_PROVIDERS[provider].maxTopupMicro / MICRO_PER_USD;
+    if (!Number.isFinite(value) || value < min) {
+      setError(
+        provider === "nowpayments"
+          ? `Minimum crypto top-up is ${usd(min)}.`
+          : `Minimum top-up is ${usd(min)}.`,
+      );
       return;
     }
-    if (value > MAX_TOPUP) {
-      setError(`Maximum top-up is ${usd(MAX_TOPUP)} — split larger amounts across multiple top-ups.`);
+    if (value > max) {
+      setError(`Maximum top-up is ${usd(max)} — split larger amounts across multiple top-ups.`);
       return;
     }
     setBusy(true);
-    track("topup_started", { amountUsd: value });
+    track("topup_started", { amountUsd: value, provider });
     try {
       const data = await apiSend<{ url?: string; error?: string }>(
         "POST",
         "/api/billing/topup/create",
-        { amountUsd: value },
+        { amountUsd: value, provider },
       );
       if (!data.url) {
         setError(data.error ?? "Couldn't start the payment.");
@@ -161,6 +173,7 @@ export function BillingForm() {
   }
 
   const held = balance ? balance.heldMicro / MICRO_PER_USD : 0;
+  const cryptoEnabled = balance?.configuredProviders?.includes("nowpayments") ?? false;
 
   return (
     <div className="space-y-6">
@@ -192,11 +205,11 @@ export function BillingForm() {
 
       <Section
         title="Add funds"
-        description={`Minimum ${usd(MIN_TOPUP)}, maximum ${usd(MAX_TOPUP)} per top-up. Card entry is handled securely by Stripe.`}
+        description={`Minimum ${usd(MIN_TOPUP)}${cryptoEnabled ? ` (${usd(CRYPTO_MIN)} for crypto)` : ""}, maximum ${usd(MAX_TOPUP)} per top-up. Card entry is handled securely by Stripe.${cryptoEnabled ? " Crypto checkout is hosted by NOWPayments." : ""}`}
       >
         {balance && !balance.topupEnabled ? (
           <p className="text-sm text-muted-foreground">
-            Card top-ups aren't configured on this instance yet.
+            Top-ups aren't configured on this instance yet.
           </p>
         ) : (
           <>
@@ -226,14 +239,21 @@ export function BillingForm() {
                   className="w-32"
                 />
               </div>
-              <Button type="button" onClick={startTopup} disabled={busy}>
+              <Button type="button" onClick={() => startTopup("stripe")} disabled={busy}>
                 {busy ? "Starting…" : "Add funds"}
               </Button>
+              {cryptoEnabled ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => startTopup("nowpayments")}
+                  disabled={busy}
+                >
+                  Pay with crypto
+                </Button>
+              ) : null}
             </div>
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
-            <p className="text-xs text-muted-foreground">
-              PayPal coming soon.
-            </p>
           </>
         )}
       </Section>
