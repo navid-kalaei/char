@@ -249,6 +249,20 @@ services:
       # trap as above, so same explicit default (DEFAULT_MARGIN_WATCH_INTERVAL_MS).
       # =0 turns it off. Read-only; a pricing-fetch failure only skips the live half.
       CHAR_MARGIN_WATCH_INTERVAL_MS: ${CHAR_MARGIN_WATCH_INTERVAL_MS:-86400000}
+      # Payment-pattern watch — hourly sweep (stuck top-ups / velocity /
+      # clawback rate) + burst-counter thresholds. Same empty-string trap: the
+      # explicit defaults mirror payment-watch.ts (an empty threshold would
+      # parse as 0 and flag EVERYTHING as stuck). =0 interval turns the sweep off.
+      CHAR_PAYMENT_WATCH_INTERVAL_MS: ${CHAR_PAYMENT_WATCH_INTERVAL_MS:-3600000}
+      CHAR_PAYWATCH_STUCK_HOURS: ${CHAR_PAYWATCH_STUCK_HOURS:-25}
+      CHAR_PAYWATCH_TOPUPS_PER_HOUR: ${CHAR_PAYWATCH_TOPUPS_PER_HOUR:-5}
+      CHAR_PAYWATCH_CLAWBACKS_7D: ${CHAR_PAYWATCH_CLAWBACKS_7D:-3}
+      # Hard cap on checkout creations per user/hour (429 past it; =0 disables).
+      # Same empty-string trap → explicit default (TOPUP_CAP_PER_HOUR_DEFAULT).
+      CHAR_TOPUP_MAX_PER_HOUR: ${CHAR_TOPUP_MAX_PER_HOUR:-10}
+      # Discord channel for payment-anomaly alerts (report-error.ts). A SECRET
+      # (anyone holding the URL can post) — lives in the SOPS env file.
+      DISCORD_BILLING_WEBHOOK_URL: ${DISCORD_BILLING_WEBHOOK_URL:-}
       # Per-user chat rate limit (turns per window; 0 disables a window). The
       # numeric vars below carry explicit defaults mirroring the code defaults:
       # an empty-but-set var parses as 0 (= "disabled"), not "use the default".

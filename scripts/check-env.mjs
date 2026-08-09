@@ -170,6 +170,11 @@ if (set("STRIPE_SECRET_KEY")) {
 }
 if (set("OPENROUTER_MANAGED_KEY") && !set("STRIPE_SECRET_KEY"))
   W(`OPENROUTER_MANAGED_KEY set without Stripe — metered turns debit wallets that can't be topped up`);
+if (set("DISCORD_BILLING_WEBHOOK_URL")) {
+  if (!/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(env.DISCORD_BILLING_WEBHOOK_URL))
+    W(`DISCORD_BILLING_WEBHOOK_URL doesn't look like a Discord webhook URL — payment-anomaly Discord alerts will silently no-op`);
+  else OK(`Discord billing-alerts channel set`);
+} else W(`DISCORD_BILLING_WEBHOOK_URL blank — payment anomalies go to log + GlitchTip only (no Discord)`);
 
 // ── Per-user inference rate limit (optional; defaults 30/min, 2000/day) ───────
 for (const k of ["CHAT_RATE_PER_MIN", "CHAT_RATE_PER_DAY"]) {
