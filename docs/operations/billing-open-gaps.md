@@ -45,9 +45,13 @@ remains is operator config, none of it blocking the deploy itself:
   facts line can be proven: dev always shows `::1`.)*
 - [ ] **GlitchTip email rule on `kind:payment_anomaly`** — now OPTIONAL
   redundancy (Discord posts code-side, §O1), but two channels beat one.
-- [ ] **Verify `REQUIRE_EMAIL_VERIFICATION=true` in prod** — card-testing
-  friction: without it a throwaway account costs one CAPTCHA solve instead of
-  CAPTCHA + a working inbox.
+- [x] **`REQUIRE_EMAIL_VERIFICATION=1` in prod** — done 2026-08-09 (was `0`;
+  server + `NEXT_PUBLIC_` flags both flipped). Doing so exposed that prod had
+  NO email sending at all (`RESEND_API_KEY`/`EMAIL_FROM` missing — receipts and
+  password resets were silently no-oping); staging's values were copied in.
+  - [ ] Follow-up: mint a DEDICATED prod Resend API key (2-min dashboard task —
+    the key is currently shared with staging; separate keys shrink the
+    revocation blast radius) and swap it via `npm run env:edit`.
 - [ ] **Stripe Radar rules** (Dashboard → Radar): enable "block if CVC
   verification fails"; review the risk-score block threshold. Same Dashboard
   visit as §B1's webhook-subscription task.
