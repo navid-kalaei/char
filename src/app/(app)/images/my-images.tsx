@@ -18,8 +18,6 @@ import { markImagesSeen } from "@/lib/images/unseen";
 import { useImagesInFlight } from "@/lib/images/generation-activity";
 import { ImageListResponseSchema } from "@/lib/validators";
 
-const EMPTY_SELECTION: ReadonlySet<string> = new Set();
-
 export function MyImages() {
   const { data, error, mutate } = useApiQuery(
     imageListKey({ kind: "all" }),
@@ -78,14 +76,13 @@ export function MyImages() {
 
   return (
     <>
+      {/* Selection is the STUDIO's batch-action mode (publish, set avatar,
+          delete against one subject). This page is a library view — no batch
+          bar here, so no `selected`/`onToggleSelect`: the thumbs render
+          without their checkbox and a tap just opens the image. */}
       <ImageGridView
         images={images}
         pending={inflight}
-        selected={EMPTY_SELECTION}
-        // Selection is the STUDIO's batch-action mode (publish, set avatar,
-        // delete against one subject). This page is a library view, so a tap
-        // opens the image and nothing else — no batch bar to render here.
-        onToggleSelect={() => {}}
         onOpen={(img) => setViewIdx(images.findIndex((i) => i.id === img.id))}
       />
       {shown ? (

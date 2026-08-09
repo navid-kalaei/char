@@ -444,7 +444,9 @@ function SelectableThumb({
   /** Once a selection exists, every tap toggles instead of opening. */
   anySelected: boolean;
   onOpen: () => void;
-  onToggleSelect: () => void;
+  /** Absent = this mount has no selection mode (My images): no checkbox, no
+   *  long-press — a control that can't do anything must not be offered. */
+  onToggleSelect?: () => void;
 }) {
   // Long-press → select (touch has no hover to reveal the checkbox). The timer
   // lives in a ref and is cleared on unmount (rule 12) and on any scroll-ish
@@ -469,10 +471,11 @@ function SelectableThumb({
             longPressedRef.current = false;
             return; // the long-press already toggled — don't also open
           }
-          if (anySelected) onToggleSelect();
+          if (anySelected && onToggleSelect) onToggleSelect();
           else onOpen();
         }}
         onTouchStart={() => {
+          if (!onToggleSelect) return;
           longPressedRef.current = false;
           pressRef.current = setTimeout(() => {
             longPressedRef.current = true;
@@ -507,23 +510,25 @@ function SelectableThumb({
       {/* The implicit-select checkbox: hidden until hover/focus, always visible
           once checked. A sibling of the tile button, not a child — nested
           interactive elements are invalid and unreachable to assistive tech. */}
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={selected}
-        aria-label={selected ? "Deselect image" : "Select image"}
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleSelect();
-        }}
-        className={cn(
-          "absolute left-1 top-1 z-10 flex h-4 w-4 items-center justify-center rounded border-2 border-white/50 bg-black/40 text-[10px] leading-none text-white opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100",
-          selected && "border-0 bg-primary opacity-100",
-          anySelected && "opacity-100",
-        )}
-      >
-        {selected ? "✓" : null}
-      </button>
+      {onToggleSelect ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={selected}
+          aria-label={selected ? "Deselect image" : "Select image"}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSelect();
+          }}
+          className={cn(
+            "absolute left-1 top-1 z-10 flex h-4 w-4 items-center justify-center rounded border-2 border-white/50 bg-black/40 text-[10px] leading-none text-white opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100",
+            selected && "border-0 bg-primary opacity-100",
+            anySelected && "opacity-100",
+          )}
+        >
+          {selected ? "✓" : null}
+        </button>
+      ) : null}
     </span>
   );
 }
@@ -672,8 +677,10 @@ export function ImageGridView({
 }: {
   images: GeneratedImageView[];
   pending?: number;
-  selected: ReadonlySet<string>;
-  onToggleSelect: (id: string) => void;
+  /** Absent together on a standalone library page (My images): no batch bar
+   *  there, so the thumbs offer no checkbox at all. */
+  selected?: ReadonlySet<string>;
+  onToggleSelect?: (id: string) => void;
   onOpen: (image: GeneratedImageView) => void;
   /** Absent on a standalone library page (My images) — there is no viewer band
    *  behind it to go back to, and a dead "← Viewer" button is worse than none. */
@@ -700,10 +707,10 @@ export function ImageGridView({
           <SelectableThumb
             key={img.id}
             image={img}
-            selected={selected.has(img.id)}
-            anySelected={selected.size > 0}
+            selected={selected?.has(img.id) ?? false}
+            anySelected={(selected?.size ?? 0) > 0}
             onOpen={() => onOpen(img)}
-            onToggleSelect={() => onToggleSelect(img.id)}
+            onToggleSelect={onToggleSelect ? () => onToggleSelect(img.id) : undefined}
           />
         ))}
       </div>
