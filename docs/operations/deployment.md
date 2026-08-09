@@ -796,6 +796,15 @@ curl -sI https://char.chat | head -1
 # matching that topology, clientIp() resolving the visitor (not the CDN edge),
 # and the geo-block exclusions not over-blocking. See operations/cloudflare.md.
 npm run verify:edge -- --url https://char.chat --origin <origin-ip>
+
+# Alert chain end-to-end (run after any deploy touching alerts/payment-watch):
+# five forged posts at the money webhook → exactly ONE
+# "🚨 [production] payment-anomaly: webhook-signature-burst" message in
+# #billing-alerts within seconds, whose facts line shows YOUR real IP — proving
+# app → Discord delivery AND that clientIp resolves the visitor through the
+# edge (dev can only ever show ::1). Safe: forged signatures never touch the
+# wallet, and the once-per-hour cooldown means re-runs stay quiet.
+for i in 1 2 3 4 5; do curl -s -o /dev/null -X POST https://char.chat/api/billing/webhook/stripe -d x; done
 ```
 
 Then in a browser: sign up (first account = admin), open `/admin`, create a
