@@ -13,8 +13,15 @@ import { reqNum } from "@/db/coerce";
 // The revenue/cost/margin expression is defined ONCE (./margin-sql) and spliced in
 // with sql.raw — the four aggregates below must agree on the priced-debit subset
 // (`kind='debit' AND meta ? 'baseCostMicro'`) or margin subtracts across mismatched
-// row sets. The fragments are internal literal text; every value stays a bound param.
-import { costMicroSql, marginMicroSql, revenueMicroSql } from "@/lib/billing/margin-sql";
+// row sets. Same for the top-up source list (topupsMicroSql, derived from the
+// payment-provider registry). The fragments are internal literal text; every value
+// stays a bound param.
+import {
+  costMicroSql,
+  marginMicroSql,
+  revenueMicroSql,
+  topupsMicroSql,
+} from "@/lib/billing/margin-sql";
 import { CHARGEBACK_WINDOW_DAYS } from "@/lib/billing/timing";
 
 // ── Risk / chargeback review ────────────────────────────────────────────────
@@ -191,7 +198,7 @@ export interface Breakdown {
 export interface PlatformStats {
   /** Window applied (days); 0 = all time. */
   sinceDays: number;
-  /** Real money users paid in (Stripe/PayPal credits), µUSD. Windowed. */
+  /** Real money users paid in (payment-provider credits), µUSD. Windowed. */
   topupsMicro: number;
   /** Credit comped by admins (not real revenue), µUSD. Windowed. */
   compedMicro: number;
@@ -217,7 +224,7 @@ export interface PlatformStats {
 
 export interface UserSpendRow {
   userId: string;
-  /** Real money paid in (Stripe/PayPal) within the window, µUSD. */
+  /** Real money paid in (payment providers) within the window, µUSD. */
   topupsMicro: number;
   /** Credit comped by admins within the window, µUSD. */
   compedMicro: number;
@@ -248,7 +255,7 @@ export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> 
     balance: string;
   }>(
     sql`SELECT l.user_id,
-          COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe','paypal')), 0) AS topups,
+          ${sql.raw(topupsMicroSql("l."))} AS topups,
           COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source = 'admin'), 0) AS comped,
           COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit'), 0) AS spent,
           ${sql.raw(marginMicroSql("l."))} AS margin,
@@ -259,7 +266,7 @@ export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> 
         WHERE TRUE${win}
         GROUP BY l.user_id
         ORDER BY (
-          COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe','paypal')), 0)
+          ${sql.raw(topupsMicroSql("l."))}
           - SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit')
         ) DESC NULLS LAST
         LIMIT 100`
@@ -294,7 +301,7 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
     refunded: string;
   }>(
     sql`SELECT
-          COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe','paypal')), 0) AS topups,
+          ${sql.raw(topupsMicroSql())} AS topups,
           COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source = 'admin'), 0) AS comped,
           COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
           ${sql.raw(costMicroSql())} AS provider_cost,
@@ -312,7 +319,7 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
 
   const dailyQ = db.execute<{ day: Date; added: string; spent: string; margin: string }>(
     sql`SELECT date_trunc('day', created_at) AS day,
-          COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe','paypal')), 0) AS added,
+          ${sql.raw(topupsMicroSql())} AS added,
           COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
           ${sql.raw(marginMicroSql())} AS margin
         FROM wallet_ledger${winOnly}

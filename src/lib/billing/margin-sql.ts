@@ -24,10 +24,15 @@
 // silently invisible to margin analytics. Making it structurally required at the
 // debit seam is a separate, open item.
 //
+// Also home to the real-money top-up source list (topupsMicroSql), derived from
+// the payment-provider registry — same one-definition discipline.
+//
 // Pure module by design: NO db import (mirrors ./timing). The fragments are 100%
 // internal literal text — no user input ever reaches them — so wallet-analytics
 // splices them into its sql`` templates with sql.raw(). Bound params (the meta
 // key of a breakdown) stay bound params.
+
+import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
 
 /** Table alias prefix for the wallet_ledger columns: "" (unaliased FROM) or "l." (joined). */
 export type LedgerAlias = "" | "l.";
@@ -59,4 +64,17 @@ export function costMicroSql(alias: LedgerAlias = ""): string {
 /** Gross margin = revenue − cost, over the SAME priced-debit subset (µUSD). */
 export function marginMicroSql(alias: LedgerAlias = ""): string {
   return `${revenueMicroSql(alias)} - ${costMicroSql(alias)}`;
+}
+
+/**
+ * Real-money top-ups: positive ledger rows whose source is a payment provider
+ * (µUSD). The IN-list derives from the ONE provider registry — adding a rail
+ * updates every top-up aggregate at once (this used to be a hand-maintained
+ * `IN ('stripe','paypal')` literal at four call sites). Registry ids are
+ * compile-time literals shape-guarded by payment-providers.test.ts
+ * (/^[a-z][a-z0-9_]*$/), so splicing via sql.raw stays injection-safe.
+ */
+export function topupsMicroSql(alias: LedgerAlias = ""): string {
+  const list = PAYMENT_PROVIDER_IDS.map((id) => `'${id}'`).join(",");
+  return `COALESCE( SUM(${alias}amount_micro) FILTER (WHERE ${alias}amount_micro > 0 AND ${alias}source IN (${list})), 0)`;
 }

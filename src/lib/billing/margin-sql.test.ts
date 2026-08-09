@@ -6,6 +6,7 @@ import {
   marginMicroSql,
   pricedDebitPredicateSql,
   revenueMicroSql,
+  topupsMicroSql,
 } from "@/lib/billing/margin-sql";
 
 // These tests pin the fragility-guard-3 property, not just today's text: the
@@ -48,6 +49,15 @@ describe("fragment text (unaliased and joined forms)", () => {
   it("emits margin as revenue − cost, composed from the same two fragments", () => {
     expect(marginMicroSql()).toBe(`${revenueMicroSql()} - ${costMicroSql()}`);
     expect(marginMicroSql("l.")).toBe(`${revenueMicroSql("l.")} - ${costMicroSql("l.")}`);
+  });
+
+  it("emits top-ups as the positive sum over the registry's provider sources", () => {
+    expect(topupsMicroSql()).toBe(
+      "COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe')), 0)"
+    );
+    expect(topupsMicroSql("l.")).toBe(
+      "COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe')), 0)"
+    );
   });
 });
 
@@ -96,13 +106,24 @@ describe("single-source drift guard", () => {
     expect(analyticsSrc).not.toContain("meta->>'baseCostMicro')::bigint");
   });
 
+  it("leaves no hand-written top-up source list in wallet-analytics.ts", () => {
+    // The provider IN-list derives from the payment-provider registry via
+    // topupsMicroSql. A re-typed `source IN ('stripe', …)` literal is exactly the
+    // parallel list fragility guard 5 bans — it silently misses the next rail
+    // (and 'paypal', which was never integrated, sat in it for months).
+    expect(analyticsSrc).not.toMatch(/source IN \(/);
+    expect(analyticsSrc).not.toContain("'paypal'");
+  });
+
   it("sources every money aggregate from margin-sql.ts", () => {
     expect(analyticsSrc).toContain('from "@/lib/billing/margin-sql"');
-    // 1 × marginMicroSql (per-user leaderboard) + 1 × marginMicroSql (daily series)
-    // + costMicroSql/revenueMicroSql (platform totals) + both again (breakdowns).
+    // 2 × marginMicroSql (per-user leaderboard, daily series)
+    // + costMicroSql/revenueMicroSql (platform totals) + both again (breakdowns)
+    // + 4 × topupsMicroSql (leaderboard select + its ORDER BY, platform totals,
+    //   daily series).
     const spliced = analyticsSrc.match(
-      /sql\.raw\((?:marginMicroSql|revenueMicroSql|costMicroSql)\(/g
+      /sql\.raw\((?:marginMicroSql|revenueMicroSql|costMicroSql|topupsMicroSql)\(/g
     );
-    expect(spliced?.length).toBe(6);
+    expect(spliced?.length).toBe(10);
   });
 });
