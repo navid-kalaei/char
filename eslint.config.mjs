@@ -36,6 +36,7 @@ export default defineConfig([
     "docs/design_handoff_hifi/**/*",
     "docs/design_handoff_image_studio/**/*",
     "docs/design_handoff_image_entry_points/**/*",
+    "docs/design_handoff_lightbox/**/*",
   ]),
   {
     extends: [...nextCoreWebVitals],
