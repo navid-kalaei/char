@@ -33,8 +33,13 @@ remains is operator config, none of it blocking the deploy itself:
 - [ ] **`DISCORD_BILLING_WEBHOOK_URL` into the prod env** — `npm run env:edit --
   .env.production.enc`, paste the channel's webhook URL (a SECRET: anyone
   holding it can post). Until set, the Discord channel is silently off
-  (console + GlitchTip still fire). Staging: recommend leaving it unset (or a
-  separate `#billing-alerts-staging`) so test noise never reads as prod money.
+  (console + GlitchTip still fire). Channel scheme: billing and ops
+  (`DISCORD_OPS_WEBHOOK_URL`) stay SEPARATE channels (different urgency +
+  notification settings); dev/staging/prod separation comes from which webhook
+  each env file carries, and every message title is additionally stamped
+  `[production]`/`[staging]`/`[dev]` (`CHAR_ENV`) so a message can never
+  masquerade across environments. Staging: leave unset, or point at a muted
+  `#billing-alerts-staging`.
 - [ ] **GlitchTip email rule on `kind:payment_anomaly`** — now OPTIONAL
   redundancy (Discord posts code-side, §O1), but two channels beat one.
 - [ ] **Verify `REQUIRE_EMAIL_VERIFICATION=true` in prod** — card-testing

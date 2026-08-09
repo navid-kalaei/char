@@ -102,15 +102,21 @@ export function alertPaymentAnomaly(
   }
 }
 
-/** Render an anomaly for Discord: a headline, ONE compact facts line answering
- * "which user, what amount, which provider, from which IPs" without opening
- * the JSON, the admin deep link (clickable), and then the full JSON payload —
- * kept because it is the lossless record. Exported for tests. */
+/** Render an anomaly for Discord: an environment-stamped headline, ONE compact
+ * facts line answering "which user, what amount, which provider, from which
+ * IPs" without opening the JSON, the admin deep link (clickable), and then the
+ * full JSON payload — kept because it is the lossless record. The env tag
+ * ([production]/[staging]/[dev]) leads the title so even a notification
+ * preview or a screenshot names its environment — dev and prod may share one
+ * Discord server. Exported for tests. */
 export function discordAnomalyMessage(
   scope: string,
   detail: Record<string, unknown>
 ): string {
-  const lines = [`🚨 **payment-anomaly: ${scope}**`];
+  // CHAR_ENV is the deploy pipeline's environment marker (forwarded by compose);
+  // absent = a local dev server.
+  const envName = process.env.CHAR_ENV || "dev";
+  const lines = [`🚨 **[${envName}] payment-anomaly: ${scope}**`];
   const facts: string[] = [];
   if (typeof detail.userId === "string") facts.push(`user \`${detail.userId}\``);
   if (typeof detail.amountUsd === "number") facts.push(`$${detail.amountUsd}`);
