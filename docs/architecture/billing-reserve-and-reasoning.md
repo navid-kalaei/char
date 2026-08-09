@@ -181,8 +181,11 @@ settle` on every run, charge always exact.
   (ids + amounts, no secrets) to the container — traceable via
   `docker compose … logs char | grep payment-anomaly` even with no error backend —
   **and** push to Sentry/GlitchTip (tag `kind:payment_anomaly`) when `SENTRY_DSN` is
-  set. Fire-and-forget; never block billing. (Push verified end-to-end against a
-  self-hosted GlitchTip; covered by a regression test in `billing-wallet-tests.ts`.)
+  set, **and** post to a Discord channel when `DISCORD_BILLING_WEBHOOK_URL` is set
+  (content truncated under Discord's 2000-char cap; the URL is a SECRET — SOPS
+  custody). Fire-and-forget; never block billing. (GlitchTip push verified
+  end-to-end against a self-hosted instance; console + Discord channels covered
+  by `billing-wallet-tests.ts` and `report-error.test.ts`.)
 - **`wallet-went-negative`** — emitted from `applyLedger` whenever a balance-reducing
   event leaves the wallet in the red (`crossedZero` flags the first crossing). The
   payload (`userId/kind/source/refId/amountMicro/previous→newBalanceMicro/crossedZero`)
@@ -230,6 +233,34 @@ settle` on every run, charge always exact.
   refund's own `charge.refunded` webhook — the EFW case never touches the wallet.
   Refund failure is classified like dispute lookups: transient re-throws (Stripe
   retries), permanent alerts (`stripe-efw-refund-failed`) + no-ops.
+- **Payment-pattern watch** (`payment-watch.ts`, 2026-08-09) — the PATTERN half of
+  anomaly detection, provider-agnostic over the payment registry; the per-event
+  smells above stay at their call sites. Five detectors: **`webhook-signature-burst`**
+  and **`webhook-replay-burst`** (in-process counters fed by the webhook route's
+  rejection branches and by settled credits the `(source, ref_id)` key rejected —
+  5 in 10 min alerts, ≤1 alert/hour per provider), plus an hourly sweep
+  (`startPaymentWatchLoop`, fleet advisory-locked, ON by default,
+  `CHAR_PAYMENT_WATCH_INTERVAL_MS=0` opts out) firing **`topup-stuck`** (a
+  `payment_topup` row still `created`/`waiting` past 25h — the webhook never
+  arrived; the "user paid, credit never landed" silent failure), **`topup-velocity`**
+  (≥5 checkout creations per user per hour — card-testing; the per-checkout max
+  bounds size, this bounds frequency), and **`clawback-rate`** (≥3
+  refunds+chargebacks across providers in 7d, with the credits ratio in the
+  payload — the account-termination metric, pushed instead of waiting on the
+  admin risk page). Read-only; alert-deduped per process (a redeploy re-alerting
+  a STILL-stuck topup is intentional). The velocity detector's **enforcement
+  half** lives in the topup route: a hard per-user cap on checkout creations
+  (`CHAR_TOPUP_MAX_PER_HOUR`, default 10 → 429 `rate_limited`, alert
+  `topup-cap-blocked` once per user-hour) — alarm at 5, wall at 10, both
+  counting the same `payment_topup` rows via `recentTopupCreations()`.
+  **Payloads are actionable, not just counts**: signature bursts list the
+  distinct source IPs (block at the proxy), replay bursts list the targeted
+  `userId·refId` pairs, stuck/velocity/cap findings carry `userId` + USD
+  amounts, clawback-rate names its top offenders — and every user-bearing
+  alert includes an `adminUrl` deep link (`/admin/billing?userId=<id>`
+  preselects the account). The Discord message leads with a compact facts line
+  (user · $amount · provider · IPs) + the clickable admin link, then the full
+  JSON payload as the lossless record.
 
 ---
 
@@ -242,6 +273,12 @@ settle` on every run, charge always exact.
 | `tokenizer` | per-model in `data/char-models.yaml` | *(sniffed)* | Explicit tokenizer id for managed budget math (Item 13); one of `o200k_base`/`cl100k_base`/`llama3`/`llama`/`mistral`, else falls back to sniffing the primary backend. |
 | `RESERVE_PAD` | `src/lib/chat-billing.ts` | `1.3` | Flat margin on the whole reserve for tokenizer/count drift. |
 | catalog `price` | per-model | — | Branded all-in price (USD per 1M in/out tokens) — the charge basis. |
+| `CHAR_PAYMENT_WATCH_INTERVAL_MS` | env | `3600000` (1h) | Payment-pattern sweep cadence; `0` disables the loop (burst counters stay live). |
+| `CHAR_PAYWATCH_STUCK_HOURS` | env | `25` | Age at which a non-terminal `payment_topup` row alerts `topup-stuck` (default clears Stripe's 24h session expiry). |
+| `CHAR_PAYWATCH_TOPUPS_PER_HOUR` | env | `5` | Checkout creations per user per hour that alert `topup-velocity`. |
+| `CHAR_PAYWATCH_CLAWBACKS_7D` | env | `3` | Refund+chargeback count over 7 days that alerts `clawback-rate`. |
+| `CHAR_TOPUP_MAX_PER_HOUR` | env | `10` | Hard cap on checkout creations per user/hour (429 past it; `0` disables). |
+| `DISCORD_BILLING_WEBHOOK_URL` | env (SECRET) | unset | Discord channel for every `payment-anomaly` alert; unset = channel off. |
 
 The committed `data/char-models.example.yaml` documents `reasoningReserveMultiplier`
 on the example reasoning model; `data/char-models.yaml` (gitignored, real keys) is
@@ -275,7 +312,8 @@ providers; exits 0 when there's no catalog (BYOK-only). Run it after any catalog
 | `node scripts/billing-realchat-verify.mjs` | **REAL** managed turns (no fake seam): charge = branded × real tokens, reserve ≥ settle (incl. reasoning models), balance/invariant. Spends a few cents of real OpenRouter credit. |
 | `npm test` → `payment-providers.test.ts` | registry shape: unique lowercase ids (safe as ledger `source` + `sql.raw` splice), sane per-provider limits, the pinned Stripe $10/$500 (F5). |
 | `npm test` → `margin-sql.test.ts` | fragment text incl. `topupsMicroSql` + the drift guard that fails if a hand-written `source IN (…)` list returns to wallet-analytics.ts. |
-| `npm run test:billing:wallet` | (among others) clawback budgets are per-`(source, chargeId)` — same charge-id string on two rails never shares a cumulative budget. |
+| `npm run test:billing:wallet` | (among others) clawback budgets are per-`(source, chargeId)` — same charge-id string on two rails never shares a cumulative budget — and the payment-watch sweeps executed against real Postgres (stuck topup found + alerted once, velocity, clawback-rate, per-process dedupe). |
+| `npm test` → `payment-watch.test.ts` | burst-counter logic: 5-in-10-min threshold, window expiry, 1h alert cooldown, per-(kind, provider) isolation. |
 
 **Live-fire webhook verification** (beyond the synthetic suite): boot an isolated dev
 server with `STRIPE_WEBHOOK_SECRET=$(stripe listen --print-secret)`, run
@@ -360,6 +398,11 @@ registry entries + its own webhook route** — zero edits to shared route logic.
      500s and the provider retries; permanent → `alertPaymentAnomaly` + 200
      no-op (see `isPermanentStripeError`). If the processor does NOT retry
      failed webhooks, a 500 loses money events — add a reconciliation poll.
+   - Wire the payment-watch burst counters (§5): `noteWebhookSignatureFailure("<provider>")`
+     in every signature-rejection branch, `noteBlockedReplay("<provider>")`
+     when a settled credit returns `applied:false`. The sweeps
+     (stuck/velocity/clawback-rate) cover the new rail automatically via the
+     registry — zero edits in `payment-watch.ts`.
 5. **Three allowlist edits** (the route is unauthenticated-by-signature —
    security rule 5, each edit gets a comment): `src/proxy.ts` `isPublic`
    (exact-match path), `scripts/route-guard-tests.mjs` `PUBLIC_ALLOWLIST`,
