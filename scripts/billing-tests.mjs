@@ -282,6 +282,9 @@ function bootServer() {
       // Don't rate-limit auth (sign-up) — the chat rate-limit test (TEST 8) is a
       // SEPARATE limiter (CHAT_RATE_PER_MIN) and is unaffected by this.
       AUTH_DISABLE_RATELIMIT: "1",
+      // Low top-up cap so TEST 2 can exercise the 429 wall with 3 real
+      // Checkout creates instead of the production default of 10.
+      CHAR_TOPUP_MAX_PER_HOUR: "3",
     },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -377,6 +380,20 @@ async function runTests() {
     await new Promise((r) => setTimeout(r, 2100));
     const bogus = await f("/api/billing/topup/create", json({ amountUsd: 25, provider: "bogus" }));
     check("unknown provider → 400 (invalid_amount body parse)", bogus.status === 400);
+    // Hourly hard cap (card-testing wall). Only meaningful on the self-booted
+    // server (CHAR_TOPUP_MAX_PER_HOUR=3) with Stripe keys (each 200 create
+    // writes the payment_topup row the cap counts). Rows so far: 2 (ten + explicit).
+    if (STRIPE_SECRET && !EXTERNAL) {
+      await new Promise((r) => setTimeout(r, 2100));
+      const third = await f("/api/billing/topup/create", json({ amountUsd: 10 }));
+      check("3rd create in the hour still passes (count 2 < cap 3)", third.status === 200);
+      await new Promise((r) => setTimeout(r, 2100));
+      const fourth = await f("/api/billing/topup/create", json({ amountUsd: 10 }));
+      const fb = await fourth.json().catch(() => ({}));
+      check("4th create → 429 rate_limited (hourly cap)", fourth.status === 429 && fb?.code === "rate_limited", `${fourth.status} ${JSON.stringify(fb)}`);
+    } else {
+      skip("hourly top-up cap 429", EXTERNAL ? "external server (cap env unknown)" : "STRIPE_SECRET_KEY not set (no rows to count)");
+    }
   }
 
   // TEST 3+ — webhook crediting. Requires Stripe test env shared with the server.
