@@ -105,6 +105,15 @@ A PREPAID CREDIT WALLET, metered per token:
   They are NOT charged per inference. Metering happens internally against the wallet.
 
 ## Providers
+
+> **Superseded by the shipped code.** The recommendations below were the
+> planning brief; the implementation rejected both (@better-auth/stripe is
+> subscription-shaped — we use the raw `stripe` SDK; PayPal was never built).
+> The live design is the payment-provider registry
+> (`src/lib/billing/payment-providers.ts` + `payment-providers-server.ts`) and
+> the "Adding a payment provider" runbook in
+> `billing-reserve-and-reasoning.md` §9.
+
 - Use Better Auth's official Stripe integration (@better-auth/stripe) for the Stripe side
   (card storage + top-up payments) — we are already on Better Auth ^1.6.13. Justify exactly
   which Better Auth primitives you use vs. what you hand-roll.
