@@ -46,6 +46,11 @@ export interface CommentsProps {
    *  lightbox mounts this inside its rail (hi-fi §04) where that would double
    *  the chrome. */
   className?: string;
+  /** `page` (default) = the in-flow page section, composer under the header.
+   *  `fill` = the lightbox-rail mount (lightbox hi-fi 1b): the section flexes
+   *  into ALL remaining height, the list scrolls inside it, and the composer is
+   *  pinned to the bottom. The parent must be a flex column. */
+  layout?: "page" | "fill";
 }
 
 const SORT_LABELS: Record<CommentSort, string> = { top: "Top", new: "New" };
@@ -57,12 +62,36 @@ export async function Comments({
   viewerId,
   basePath,
   className,
+  layout = "page",
 }: CommentsProps) {
   const { threads, total, truncated } = await listComments(targetKind, targetId, sort, viewerId);
+  const fill = layout === "fill";
+
+  const composer = (
+    <CommentComposer
+      targetKind={targetKind}
+      targetId={targetId}
+      signedIn={!!viewerId}
+      returnTo={basePath}
+      compact={fill}
+      className={fill ? undefined : "mt-4"}
+    />
+  );
 
   return (
-    <section id="comments" aria-label="Comments" className={className ?? "mt-10 border-t pt-6"}>
-      <div className="flex flex-wrap items-center gap-3 border-b pb-3">
+    <section
+      id="comments"
+      aria-label="Comments"
+      className={
+        fill ? cn("flex min-h-0 flex-1 flex-col", className) : (className ?? "mt-10 border-t pt-6")
+      }
+    >
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-3",
+          fill ? "flex-none px-3.5 pb-2 pt-2.5" : "border-b pb-3",
+        )}
+      >
         <h2 className="text-sm font-semibold">
           Comments{" "}
           <span className="ml-0.5 font-mono text-xs font-normal tabular-nums text-muted-foreground">
@@ -100,14 +129,9 @@ export async function Comments({
         </div>
       </div>
 
-      <CommentComposer
-        targetKind={targetKind}
-        targetId={targetId}
-        signedIn={!!viewerId}
-        returnTo={basePath}
-        className="mt-4"
-      />
+      {fill ? null : composer}
 
+      <div className={fill ? "min-h-0 flex-1 overflow-y-auto px-3.5" : undefined}>
       {threads.length === 0 ? (
         // One teaching card with the glyph, never a skeleton run: the composer
         // above IS the single action, so this only has to say the list is empty.
@@ -167,6 +191,11 @@ export async function Comments({
           Showing the first {COMMENT_ROOT_LIMIT} comment threads.
         </p>
       ) : null}
+      </div>
+
+      {/* Fill mount: the composer is pinned under the scrolling list, in its
+          own hairline strip (lightbox 1b "composer pinned"). */}
+      {fill ? <div className="flex-none border-t border-border/60 p-3 pt-2.5">{composer}</div> : null}
     </section>
   );
 }
