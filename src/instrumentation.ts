@@ -132,6 +132,7 @@ export async function register() {
       startBalanceIntegrityLoop,
       startRetentionPruneLoop,
       startMarginWatchLoop,
+      startPaymentWatchLoop,
     } = await import("./instrumentation-node");
 
     // Guard against `next dev` HMR re-invoking register(): module-level state
@@ -165,6 +166,12 @@ export async function register() {
     // a catalog-margin-risk anomaly instead of waiting for the next
     // check:catalog. ON by default; CHAR_MARGIN_WATCH_INTERVAL_MS=0 opts out.
     startMarginWatchLoop();
+
+    // Hourly payment-pattern watch: stuck top-ups (webhook never arrived),
+    // top-up velocity (card-testing), clawback rate (the account-termination
+    // ratio) — provider-agnostic over the payment registry. ON by default;
+    // CHAR_PAYMENT_WATCH_INTERVAL_MS=0 opts out.
+    startPaymentWatchLoop();
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("../sentry.edge.config");

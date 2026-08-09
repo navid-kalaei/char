@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { verifyStripeEvent, handleStripeEvent } from "@/lib/billing/stripe";
 import { logPaymentError, publicPaymentMessage } from "@/lib/billing/payment-error";
+import { noteWebhookSignatureFailure } from "@/lib/billing/payment-watch";
+import { clientIp } from "@/lib/client-ip";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +19,10 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const signature = req.headers.get("stripe-signature");
   if (!signature) {
+    // Burst detection: one unsigned POST is internet noise, a stream of them
+    // is someone probing the money endpoint (payment-watch thresholds it; the
+    // IP rides along so the alert names who to block).
+    noteWebhookSignatureFailure("stripe", clientIp(req));
     return NextResponse.json(
       { error: publicPaymentMessage("signature") },
       { status: 400 }
@@ -29,6 +35,7 @@ export async function POST(req: Request) {
   try {
     event = verifyStripeEvent(rawBody, signature);
   } catch (err) {
+    noteWebhookSignatureFailure("stripe", clientIp(req));
     const code = logPaymentError("stripe-webhook-verify", "signature", err);
     return NextResponse.json({ error: publicPaymentMessage(code) }, { status: 400 });
   }

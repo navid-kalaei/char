@@ -20,6 +20,37 @@
 
 ---
 
+## Operator actions — payment-watch rollout (2026-08-09)
+
+The pattern-detection layer (billing-reserve-and-reasoning.md §5 "Payment-pattern
+watch": burst counters, stuck/velocity/clawback sweeps, the hourly top-up cap,
+Discord alert channel) ships entirely behind existing plumbing — **no
+migrations, no CI/pipeline changes** (vitest + `test:billing:wallet` already run
+in CI; `docker-compose.prod.yml` forwards every new var with safe defaults; no
+`NEXT_PUBLIC_*`/build-arg involved; SOPS files/`.sops.yaml` unchanged). What
+remains is operator config, none of it blocking the deploy itself:
+
+- [ ] **`DISCORD_BILLING_WEBHOOK_URL` into the prod env** — `npm run env:edit --
+  .env.production.enc`, paste the channel's webhook URL (a SECRET: anyone
+  holding it can post). Until set, the Discord channel is silently off
+  (console + GlitchTip still fire). Staging: recommend leaving it unset (or a
+  separate `#billing-alerts-staging`) so test noise never reads as prod money.
+- [ ] **GlitchTip email rule on `kind:payment_anomaly`** — now OPTIONAL
+  redundancy (Discord posts code-side, §O1), but two channels beat one.
+- [ ] **Verify `REQUIRE_EMAIL_VERIFICATION=true` in prod** — card-testing
+  friction: without it a throwaway account costs one CAPTCHA solve instead of
+  CAPTCHA + a working inbox.
+- [ ] **Stripe Radar rules** (Dashboard → Radar): enable "block if CVC
+  verification fails"; review the risk-score block threshold. Same Dashboard
+  visit as §B1's webhook-subscription task.
+- [ ] Tuning knobs if the defaults ever pinch: `CHAR_TOPUP_MAX_PER_HOUR` (10),
+  `CHAR_PAYWATCH_STUCK_HOURS` (25), `CHAR_PAYWATCH_TOPUPS_PER_HOUR` (5),
+  `CHAR_PAYWATCH_CLAWBACKS_7D` (3) — all documented in
+  `.env.production.example`, all forwarded in compose with explicit defaults
+  (the `numEnv("") === 0` trap is guarded by the env-contract vitest).
+
+---
+
 ## Pricing / cost
 
 - **P1 — Image COGS is a frozen measurement.** The daily margin watch verifies
@@ -54,12 +85,12 @@
 
 ## Observability
 
-- **O1 — Confirm anomalies reach a human.** Every money anomaly
-  (`negative-margin`, `catalog-margin-risk`, `wallet-went-negative`,
-  `settle-exceeds-reserve`, `stripe-*`) logs `[payment-anomaly]` + pushes to
-  GlitchTip — but GlitchTip's email/alert rules are instance config and
-  unverified. Fire a test anomaly and confirm it lands in an inbox; otherwise
-  the alerting layer is a log nobody tails.
+- **O1 — Confirm anomalies reach a human.** *Largely closed 2026-08-09:*
+  `alertPaymentAnomaly` now posts every anomaly to Discord code-side
+  (`DISCORD_BILLING_WEBHOOK_URL`, facts line + admin deep link + JSON payload;
+  live-verified end-to-end in dev). Remaining: set the env in prod (see the
+  operator-actions section above) and optionally add the GlitchTip email rule
+  as a second channel.
 - **O2 — No aggregate spend alarm.** All guards are per-event; nothing says
   "the platform spent 3× its normal daily COGS today." Per-user rate limits and
   the extraction circuit-breaker bound most runaways, but a daily-COGS
