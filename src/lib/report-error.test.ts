@@ -33,6 +33,24 @@ describe("discordAnomalyMessage rendering", () => {
     expect(msg).toContain('"count":6');
   });
 
+  it("self-serves legacy wallet payloads: µUSD → dollars, source, ref, derived admin link", () => {
+    // wallet-went-negative / negative-margin etc. predate payment-watch: they
+    // carry userId/amountMicro/source/refId but never built an adminUrl. The
+    // renderer must promote all of it centrally.
+    const msg = discordAnomalyMessage("wallet-went-negative", {
+      userId: "u-9",
+      kind: "chargeback",
+      source: "stripe",
+      refId: "evt_cb1",
+      amountMicro: -500_000,
+      newBalanceMicro: -300_000,
+    });
+    const [, facts, link] = msg.split("\n");
+    expect(facts).toBe("user `u-9` · $-0.50 · stripe · ref `evt_cb1`");
+    expect(link).toMatch(/\/admin\/billing\?userId=u-9$/);
+    expect(msg).toContain('"newBalanceMicro":-300000');
+  });
+
   it("stamps the deploy environment from CHAR_ENV", () => {
     vi.stubEnv("CHAR_ENV", "production");
     expect(discordAnomalyMessage("x", {}).split("\n")[0]).toBe(
