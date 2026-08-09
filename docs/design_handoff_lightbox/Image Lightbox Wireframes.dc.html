@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="design_doc_mode" content="canvas"><style>
+  body{margin:0;background:#e9e8e6;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#333}
+  a{color:#3a3a3a}a:hover{color:#111}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .dv-turn{padding:34px 40px 40px;border-bottom:1px solid #d6d5d2;scroll-margin-top:16px}
+  .dv-thd{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:0 0 8px}
+  .dv-tid{font:600 12px ui-monospace,Menlo,monospace;padding:4px 8px;background:#1e1e1e;color:#fff;border-radius:5px;text-decoration:none}
+  .dv-tname{font-weight:600;font-size:19px;color:#1f1f1f}
+  .dv-opts{display:flex;flex-wrap:wrap;gap:30px;align-items:flex-start;margin-top:18px}
+  .dv-opt{flex:none;display:flex;flex-direction:column;gap:9px;scroll-margin-top:16px;max-width:100%}
+  .dv-oid{font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 7px;background:rgba(0,0,0,.1);color:#1a1a1a;border-radius:5px;text-decoration:none}
+  .dv-opt:target .dv-oid{background:#2a78d6;color:#fff}
+  .dv-olabel{display:flex;align-items:baseline;gap:8px;font:600 12.5px/1.3 system-ui,sans-serif;color:#3a3a3a}
+  .note{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;color:#9a9a97;line-height:1.5}
+  .dv-next{margin:26px 0 0;font-size:12px;color:rgba(0,0,0,.5)}
+  .ghost{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:#ffffff14;border:1px solid #ffffff2b;color:#ddd;font-size:13px;flex:none}
+</style></helmet>
+
+<section class="dv-turn" id="t2">
+<div class="dv-thd"><a class="dv-tid" href="#t2">2</a><span class="dv-tname">Mobile — <a class="dv-oid" href="#1b">1b</a> translated</span><span class="mono" style="font-size:12px;color:#8a8a8a">same zones: stage · chrome bar · funnel · reactions · comments</span></div>
+<div class="dv-opts">
+
+<!-- ══ 2a · mobile viewer, sheet peeking ══ -->
+<div class="dv-opt" id="2a">
+<div class="dv-olabel"><a class="dv-oid" href="#2a">2a</a>Viewer — full-bleed art, sheet peeks with the funnel</div>
+<div style="width:250px;height:540px;background:#141414;border:1px solid #333;border-radius:22px;overflow:hidden;position:relative">
+  <div style="position:absolute;inset:0;background:#262626;background-image:linear-gradient(45deg,transparent calc(50% - 1px),#3c3c3c 50%,transparent calc(50% + 1px)),linear-gradient(-45deg,transparent calc(50% - 1px),#3c3c3c 50%,transparent calc(50% + 1px))"></div>
+  <div style="position:absolute;left:0;right:0;top:0;height:70px;background:linear-gradient(#000000b0,transparent);display:flex;align-items:flex-start;justify-content:space-between;padding:12px 12px 0">
+    <span class="ghost" style="width:30px;height:30px;border-radius:50%">✕</span>
+    <span class="mono" style="font-size:10px;color:#ddd;background:#00000066;border-radius:999px;padding:4px 10px;margin-top:5px">4 / 23 · 18+</span>
+    <span style="display:flex;gap:6px"><span class="ghost" style="width:30px;height:30px;border-radius:50%">☆</span><span class="ghost" style="width:30px;height:30px;border-radius:50%;letter-spacing:1.5px">⋯</span></span>
+  </div>
+  <span class="mono" style="position:absolute;left:50%;transform:translateX(-50%);top:40%;font-size:9px;color:#8a8a8a;background:#00000055;border-radius:999px;padding:3px 9px">← swipe →</span>
+  <!-- bottom sheet peek: rail header + reactions row, verbatim from 1b -->
+  <div style="position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:16px 16px 0 0;padding:8px 13px 13px;display:flex;flex-direction:column;gap:9px">
+    <span style="height:4px;width:36px;border-radius:2px;background:#d6d6d3;margin:0 auto"></span>
+    <div style="display:flex;align-items:center;gap:8px">
+      <span style="width:30px;height:38px;border-radius:7px;background:#f2f2f2;background-image:linear-gradient(45deg,transparent calc(50% - 1px),#c9c9c9 50%,transparent calc(50% + 1px)),linear-gradient(-45deg,transparent calc(50% - 1px),#c9c9c9 50%,transparent calc(50% + 1px));border:1px solid #c3c3c3;flex:none"></span>
+      <div style="flex:1;min-width:0"><span style="font-weight:600;font-size:11.5px;color:#2a2a2a;display:block">Amara Sterling</span><span class="mono" style="font-size:9px;color:#9a9a97;white-space:nowrap">by @mika · 1.2k views</span></div>
+      <span style="border-radius:7px;padding:8px 11px;font-size:10px;font-weight:700;color:#fff;background:#2f2f2f;flex:none">Start chat</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:5px">
+      <span style="display:inline-flex;align-items:center;gap:4px;border:1.5px solid #444;border-radius:999px;padding:5px 10px;font-size:11px;color:#1f1f1f;font-weight:600;background:#e9e9e7">♥ <span class="mono" style="font-size:9.5px">88</span></span>
+      <span style="display:inline-flex;align-items:center;gap:4px;border:1px solid #c0c0c0;border-radius:999px;padding:5px 10px;font-size:11px;color:#555;background:#fafafa">✧ <span class="mono" style="font-size:9.5px">12</span></span>
+      <span style="width:28px;height:26px;border:1px dashed #b6b6b6;border-radius:999px;display:flex;align-items:center;justify-content:center;color:#8a8a8a;font-size:13px">+</span>
+      <span class="mono" style="margin-left:auto;font-size:9.5px;color:#9a9a97;white-space:nowrap">💬 9 ↑</span>
+    </div>
+  </div>
+</div>
+<span class="note" style="max-width:250px">1b's stage footer becomes the top scrim (counter + 18+ center, ☆ ⋯ right); ‹ › become swipes, swipe-down or ✕ dismisses. The sheet peek IS 1b's rail header + reaction row — same order, same components, 44px targets.</span>
+</div>
+
+<!-- ══ 2b · sheet dragged up: comments ══ -->
+<div class="dv-opt" id="2b">
+<div class="dv-olabel"><a class="dv-oid" href="#2b">2b</a>Sheet dragged up — comments over the art</div>
+<div style="width:250px;height:540px;background:#141414;border:1px solid #333;border-radius:22px;overflow:hidden;position:relative">
+  <div style="position:absolute;inset:0 0 380px;background:#262626;background-image:linear-gradient(45deg,transparent calc(50% - 1px),#3c3c3c 50%,transparent calc(50% + 1px)),linear-gradient(-45deg,transparent calc(50% - 1px),#3c3c3c 50%,transparent calc(50% + 1px))"></div>
+  <div style="position:absolute;left:0;right:0;bottom:0;height:392px;background:#fff;border-radius:16px 16px 0 0;display:flex;flex-direction:column">
+    <span style="height:4px;width:36px;border-radius:2px;background:#d6d6d3;margin:8px auto 0;flex:none"></span>
+    <!-- pinned funnel, unchanged -->
+    <div style="padding:9px 13px;border-bottom:1px solid #ececea;display:flex;align-items:center;gap:8px;flex:none">
+      <span style="width:28px;height:35px;border-radius:6px;background:#f2f2f2;background-image:linear-gradient(45deg,transparent calc(50% - 1px),#c9c9c9 50%,transparent calc(50% + 1px)),linear-gradient(-45deg,transparent calc(50% - 1px),#c9c9c9 50%,transparent calc(50% + 1px));border:1px solid #c3c3c3;flex:none"></span>
+      <div style="flex:1;min-width:0"><span style="font-weight:600;font-size:11px;color:#2a2a2a;display:block">Amara Sterling</span><span class="mono" style="font-size:8.5px;color:#9a9a97">by @mika · 2d</span></div>
+      <span style="border-radius:7px;padding:7px 10px;font-size:9.5px;font-weight:700;color:#fff;background:#2f2f2f;flex:none">Start chat</span>
+    </div>
+    <div style="padding:8px 13px;border-bottom:1px solid #ececea;display:flex;align-items:center;gap:5px;flex:none">
+      <span style="display:inline-flex;align-items:center;gap:4px;border:1.5px solid #444;border-radius:999px;padding:4px 9px;font-size:10.5px;color:#1f1f1f;font-weight:600;background:#e9e9e7">♥ <span class="mono" style="font-size:9px">88</span></span>
+      <span style="display:inline-flex;align-items:center;gap:4px;border:1px solid #c0c0c0;border-radius:999px;padding:4px 9px;font-size:10.5px;color:#555;background:#fafafa">✧ <span class="mono" style="font-size:9px">12</span></span>
+      <span style="width:26px;height:24px;border:1px dashed #b6b6b6;border-radius:999px;display:flex;align-items:center;justify-content:center;color:#8a8a8a;font-size:12px">+</span>
+    </div>
+    <!-- comments own the rest -->
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0">
+      <div style="padding:8px 13px 4px;display:flex;align-items:center;gap:7px;flex:none"><span style="font-weight:600;font-size:11px;color:#2a2a2a">Comments</span><span class="mono" style="font-size:9px;color:#9a9a97">9</span><span style="margin-left:auto;display:flex;border:1px solid #cececb;border-radius:6px;overflow:hidden"><span style="padding:2px 7px;font-size:8.5px;font-weight:600;color:#222;background:#ececeb">Top</span><span style="padding:2px 7px;font-size:8.5px;color:#8a8a8a;border-left:1px solid #cececb">New</span></span></div>
+      <div style="flex:1;overflow:hidden;display:flex;flex-direction:column">
+        <div style="padding:6px 13px;display:flex;gap:7px"><span style="width:22px;height:22px;border-radius:50%;background:repeating-linear-gradient(45deg,#dedede 0 4px,#d0d0d0 4px 8px);border:1px solid #b4b4b4;flex:none"></span><div style="flex:1;display:flex;flex-direction:column;gap:4px"><span class="mono" style="font-size:8.5px;color:#9a9a97">@rin_writes · 1h</span><span style="height:5px;width:88%;border-radius:3px;background:#e2e2e2"></span><span style="height:5px;width:60%;border-radius:3px;background:#e9e9e7"></span></div></div>
+        <div style="padding:6px 13px;display:flex;gap:7px"><span style="width:22px;height:22px;border-radius:50%;background:repeating-linear-gradient(45deg,#dedede 0 4px,#d0d0d0 4px 8px);border:1px solid #b4b4b4;flex:none"></span><div style="flex:1;display:flex;flex-direction:column;gap:4px"><span class="mono" style="font-size:8.5px;color:#9a9a97">@vael · 3h</span><span style="height:5px;width:72%;border-radius:3px;background:#e2e2e2"></span></div></div>
+      </div>
+      <div style="padding:8px 13px 12px;display:flex;gap:7px;align-items:center;border-top:1px solid #f0f0ee;flex:none"><div style="flex:1;border:1px solid #cececb;border-radius:8px;padding:8px 9px;background:#fafafa"><span class="mono" style="font-size:8.5px;color:#b0b0ad">Add a comment…</span></div><span style="border:1px solid #444;border-radius:6px;padding:7px 10px;font-size:9px;font-weight:600;color:#fff;background:#3a3a3a">Post</span></div>
+    </div>
+  </div>
+</div>
+<span class="note" style="max-width:250px">Drag up → the sheet becomes 1b's rail: funnel pinned, reactions one row, comments fill with the composer pinned. The art stays visible above (tap it → sheet drops back to peek). Sheet position is remembered while paging.</span>
+</div>
+
+</div>
+<p class="dv-next">Try next: "hi-fi <a class="dv-oid" href="#1b">1b</a> + <a class="dv-oid" href="#2a">2a</a> with real tokens" · "then the handoff package"</p>
+</section>
+
+<section class="dv-turn" id="t1">
+<div class="dv-thd"><a class="dv-tid" href="#t1">1</a><span class="dv-tname">Image lightbox redesign — <span class="mono" style="font-size:14px">/c/[id]?img=…</span></span><span class="mono" style="font-size:12px;color:#8a8a8a">replaces the boxed §04 lightbox on the character page</span></div>
+
+<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;background:#f3f2f0;border:1px solid #d6d5d2;border-radius:8px;padding:12px 16px;max-width:1040px">
+  <span class="mono" style="font-size:10px;letter-spacing:.06em;color:#9a9a97;text-transform:uppercase;flex:none;padding-top:2px">What's broken today</span>
+  <div class="note" style="flex:1;min-width:340px;color:#7f7e7b">
+    ① the "lightbox" is a bordered card floating <b style="color:#555">inside the page shell</b> — the image gets less than half the viewport &nbsp;·&nbsp; ② <b style="color:#555">six overlays crowd the art</b>: counter + views pills top-left, ☆ / share / report / ✕ top-right, arrows mid-edge &nbsp;·&nbsp; ③ the 320px rail stacks <b style="color:#555">eight jobs</b> (chip, CTA, byline, 18+, tags, reactions, manage, comments) with equal weight &nbsp;·&nbsp; ④ no sense of the gallery — you page blind &nbsp;·&nbsp; ⑤ hide/delete exposed inline instead of behind ⋯
+  </div>
+</div>
+
+<div class="dv-opts">
+
+<!-- ══ 1b · split stage + rail ══ -->
+<div class="dv-opt" id="1b">
+<div class="dv-olabel"><a class="dv-oid" href="#1b">1b</a>Split stage + rail — comments visible, one job per zone</div>
+<div style="width:940px;height:600px;background:#141414;border:1px solid #333;border-radius:14px;overflow:hidden;display:flex">
+  <!-- stage -->
+  <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+    <div style="flex:1;position:relative;display:flex;align-items:center;justify-content:center;min-height:0">
+      <div style="width:310px;height:415px;border-radius:8px;background:#262626;background-image:linear-gradient(45deg,transparent calc(50% - 1px),#3c3c3c 50%,transparent calc(50% + 1px)),linear-gradient(-45deg,transparent calc(50% - 1px),#3c3c3c 50%,transparent calc(50% + 1px));border:1px solid #3a3a3a"></div>
+      <span style="position:absolute;left:18px;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:#ffffff14;border:1px solid #ffffff2b;display:flex;align-items:center;justify-content:center;color:#ddd;font-size:16px">‹</span>
+      <span style="position:absolute;right:18px;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:#ffffff14;border:1px solid #ffffff2b;display:flex;align-items:center;justify-content:center;color:#ddd;font-size:16px">›</span>
+      <span style="position:absolute;left:16px;top:14px" class="ghost">✕</span>
+    </div>
+    <!-- stage footer: meta lives on chrome, not art -->
+    <div style="height:44px;flex:none;display:flex;align-items:center;gap:14px;padding:0 18px;border-top:1px solid #ffffff12">
+      <span class="mono" style="font-size:10.5px;color:#bbb">4 / 23</span>
+      <span class="mono" style="font-size:10px;color:#777">1.2k views</span>
+      <span style="display:inline-flex;align-items:center;border:1px solid #ffffff30;border-radius:999px;padding:2px 7px;font-size:9px;font-weight:700;color:#ccc">18+</span>
+      <span style="margin-left:auto;display:flex;gap:7px"><span class="ghost">☆</span><span class="ghost">↗</span><span class="ghost" style="letter-spacing:1.5px">⋯</span></span>
+    </div>
+  </div>
+  <!-- rail -->
+  <div style="width:300px;flex:none;background:#fff;display:flex;flex-direction:column">
+    <!-- pinned funnel -->
+    <div style="padding:13px 15px;border-bottom:1px solid #ececea;display:flex;align-items:center;gap:9px;flex:none">
+      <span style="width:34px;height:42px;border-radius:8px;background:#f2f2f2;background-image:linear-gradient(45deg,transparent calc(50% - 1px),#c9c9c9 50%,transparent calc(50% + 1px)),linear-gradient(-45deg,transparent calc(50% - 1px),#c9c9c9 50%,transparent calc(50% + 1px));border:1px solid #c3c3c3;flex:none"></span>
+      <div style="flex:1;min-width:0"><span style="font-weight:600;font-size:12.5px;color:#2a2a2a;display:block">Amara Sterling</span><span class="mono" style="font-size:9.5px;color:#9a9a97">＃fantasy ＃royalty</span></div>
+      <span style="border-radius:7px;padding:7px 12px;font-size:10.5px;font-weight:700;color:#fff;background:#2f2f2f;flex:none">Start chat</span>
+    </div>
+    <!-- byline + reactions: one row each -->
+    <div style="padding:11px 15px;border-bottom:1px solid #ececea;display:flex;flex-direction:column;gap:9px;flex:none">
+      <div style="display:flex;align-items:center;gap:8px"><span style="width:20px;height:20px;border-radius:50%;background:repeating-linear-gradient(45deg,#dedede 0 4px,#d0d0d0 4px 8px);border:1px solid #b4b4b4;flex:none"></span><span class="mono" style="font-size:10px;color:#6a6a6a">published by <span style="font-weight:600;color:#3a3a3a;text-decoration:underline;text-decoration-color:#c9c9c9">@mika</span> · 2d</span></div>
+      <div style="display:flex;align-items:center;gap:5px"><span style="display:inline-flex;align-items:center;gap:4px;border:1.5px solid #444;border-radius:999px;padding:4px 9px;font-size:11.5px;color:#1f1f1f;font-weight:600;background:#e9e9e7">♥ <span class="mono" style="font-size:10px">88</span></span><span style="display:inline-flex;align-items:center;gap:4px;border:1px solid #c0c0c0;border-radius:999px;padding:4px 9px;font-size:11.5px;color:#555;background:#fafafa">✧ <span class="mono" style="font-size:10px">12</span></span><span style="width:28px;height:26px;border:1px dashed #b6b6b6;border-radius:999px;display:flex;align-items:center;justify-content:center;color:#8a8a8a;font-size:15px">+</span></div>
+    </div>
+    <!-- comments own the rest -->
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0">
+      <div style="padding:10px 15px 6px;display:flex;align-items:center;gap:8px;flex:none"><span style="font-weight:600;font-size:12px;color:#2a2a2a">Comments</span><span class="mono" style="font-size:10px;color:#9a9a97">9</span><span style="margin-left:auto;display:flex;border:1px solid #cececb;border-radius:6px;overflow:hidden"><span style="padding:3px 8px;font-size:9.5px;font-weight:600;color:#222;background:#ececeb">Top</span><span style="padding:3px 8px;font-size:9.5px;color:#8a8a8a;border-left:1px solid #cececb">New</span></span></div>
+      <div style="flex:1;overflow:hidden;display:flex;flex-direction:column">
+        <div style="padding:7px 15px;display:flex;gap:8px"><span style="width:24px;height:24px;border-radius:50%;background:repeating-linear-gradient(45deg,#dedede 0 4px,#d0d0d0 4px 8px);border:1px solid #b4b4b4;flex:none"></span><div style="flex:1;display:flex;flex-direction:column;gap:4px"><span class="mono" style="font-size:9.5px;color:#9a9a97">@rin_writes · 1h</span><span style="height:6px;width:88%;border-radius:3px;background:#e2e2e2"></span><span style="height:6px;width:64%;border-radius:3px;background:#e9e9e7"></span></div></div>
+        <div style="padding:7px 15px;display:flex;gap:8px"><span style="width:24px;height:24px;border-radius:50%;background:repeating-linear-gradient(45deg,#dedede 0 4px,#d0d0d0 4px 8px);border:1px solid #b4b4b4;flex:none"></span><div style="flex:1;display:flex;flex-direction:column;gap:4px"><span class="mono" style="font-size:9.5px;color:#9a9a97">@vael · 3h</span><span style="height:6px;width:74%;border-radius:3px;background:#e2e2e2"></span></div></div>
+      </div>
+      <div style="padding:9px 15px 12px;display:flex;gap:8px;align-items:center;border-top:1px solid #f0f0ee;flex:none"><div style="flex:1;border:1px solid #cececb;border-radius:8px;padding:8px 10px;background:#fafafa"><span class="mono" style="font-size:9.5px;color:#b0b0ad">Add a comment…</span></div><span style="border:1px solid #444;border-radius:6px;padding:6px 11px;font-size:10px;font-weight:600;color:#fff;background:#3a3a3a">Post</span></div>
+    </div>
+  </div>
+</div>
+<span class="note" style="max-width:920px">Same anatomy as today, fixed: fills the viewport (no page shell), and each zone has ONE job — stage footer owns counter · views · 18+ · ☆ ↗ ⋯ (the art itself carries zero chrome); rail header pins the funnel (chip + Start chat, tags demoted to the subtitle line); byline + reactions get one row each; <b>comments get all remaining height</b> with the composer pinned. Manage (hide/delete) and Report fold into ⋯ — no inline red buttons.</span>
+</div>
+
+</div>
+<p class="dv-next">Try next: "hi-fi <a class="dv-oid" href="#1b">1b</a> with real tokens" · "add a filmstrip under the stage" · "show the mobile treatment + management states"</p>
+</section>
+</x-dc>
+</body>
+</html>

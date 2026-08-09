@@ -33,6 +33,10 @@ export interface ComposerProps {
   /** A reply composer collapses itself after posting. */
   onPosted?: () => void;
   autoFocus?: boolean;
+  /** The lightbox rail's pinned one-row form (lightbox hi-fi 1b): field +
+   *  Post beside it, no card, no counter (`maxLength` still caps input). The
+   *  default card stays the page-section form. */
+  compact?: boolean;
   className?: string;
 }
 
@@ -45,6 +49,7 @@ export function CommentComposer({
   placeholder = "Add a comment…",
   onPosted,
   autoFocus,
+  compact = false,
   className,
 }: ComposerProps) {
   const router = useRouter();
@@ -125,6 +130,40 @@ export function CommentComposer({
     } finally {
       if (!ctrl.signal.aborted) setBusy(false);
     }
+  }
+
+  if (compact) {
+    return (
+      <div className={cn("flex flex-col gap-1.5", className)}>
+        <div className="flex items-center gap-2">
+          <Textarea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            maxLength={COMMENT_BODY_MAX}
+            rows={1}
+            disabled={busy}
+            autoFocus={autoFocus}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            className="min-h-11 flex-1 resize-none bg-card py-3 text-[13px]"
+          />
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || !body.trim()}
+            onClick={() => void post()}
+            className="min-h-11 shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+          >
+            {busy ? "Posting…" : "Post"}
+          </Button>
+        </div>
+        {error ? (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
   }
 
   return (

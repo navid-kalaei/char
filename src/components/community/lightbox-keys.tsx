@@ -29,14 +29,20 @@ export function LightboxKeys({
       ) {
         return;
       }
+      // Escape belongs to an open menu/dialog first (they close on it) — a
+      // single press must not ALSO dismiss the whole lightbox underneath it.
       if (e.key === "ArrowLeft" && prevHref) router.push(prevHref);
       else if (e.key === "ArrowRight" && nextHref) router.push(nextHref);
-      else if (e.key === "Escape") router.push(closeHref);
+      else if (e.key === "Escape" && !document.querySelector("[role='menu'],[role='dialog']"))
+        router.push(closeHref);
       else return;
       e.preventDefault();
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // CAPTURE phase: the open-menu/dialog check must run before the popover's
+    // own document-level Escape handler unmounts the menu — in the bubble
+    // phase the menu is already gone and Escape would dismiss the lightbox too.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [router, prevHref, nextHref, closeHref]);
 
   return null;

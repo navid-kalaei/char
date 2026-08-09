@@ -58,7 +58,10 @@ import {
 } from "@/lib/community/types";
 import { parseCommentSort, parsePublishedChatSort } from "@/lib/community/validators";
 import { BranchFromHere } from "@/components/community/fork-chat";
-import { DeletePublishedImage, ImageHideToggle } from "@/components/community/image-controls";
+import { ImageHideToggle } from "@/components/community/image-controls";
+import { LightboxMenu } from "@/components/community/lightbox-menu";
+import { LightboxRail } from "@/components/community/lightbox-rail";
+import { LightboxTouch } from "@/components/community/lightbox-touch";
 import { assertNever } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
@@ -71,6 +74,7 @@ import { CharacterHeroCtas } from "@/components/community/character-hero-ctas";
 import { LightboxKeys } from "@/components/community/lightbox-keys";
 import { ReportMenu } from "@/components/community/report-modal";
 import { Comments } from "@/components/community/comments";
+import { countComments } from "@/lib/community/comments";
 import { TagChip } from "@/components/community/tag-chip";
 import { SortSwitch } from "@/components/community/sort-switch";
 import { MessageContent } from "@/components/message-content";
@@ -1394,11 +1398,14 @@ async function ImageLightbox({
 
   // Siblings for ‹ ›. The creator's own hidden images page too — they are the
   // only one who can see them, and skipping them would make the arrows lie.
-  const [siblings, reactions, publishers, saved] = await Promise.all([
+  const [siblings, reactions, publishers, saved, commentCount] = await Promise.all([
     listGalleryImages(character.publicId, isCharacterCreator),
     readReactions({ kind: "image", id: image.publicId }, viewerId),
     attributionUsers([image.publisherUserId]),
     isFavorited(viewerId, { kind: "image", id: image.publicId }),
+    // The mobile sheet's peek hint (2a: `💬 9 ↑`) — the thread itself renders
+    // inside <Comments>, this is just the number.
+    countComments("image", image.publicId),
     // Slice 6a: the lightbox IS the image's page, so this is where its view is
     // counted — the publisher's own don't (§4).
     recordView("image", image.publicId, image.publisherUserId, await viewContext(viewerId)),
@@ -1433,40 +1440,101 @@ async function ImageLightbox({
     : null;
 
   return (
-    <PublicShell>
+    <>
       <TrackEntityView entity={entity} />
       {/* §04: ‹ › / arrow keys page the gallery, Esc dismisses. */}
       <LightboxKeys prevHref={prevHref} nextHref={nextHref} closeHref={closeHref} />
-      <main className="mx-auto w-full max-w-5xl px-4 pb-12 pt-6 lg:px-8">
-        <div className="flex flex-col overflow-hidden rounded-xl border border-border lg:flex-row">
-          {/* Near-black chrome so the image reads (§04). --sidebar is the
-              sunken plane; the mock's 4% has no token and 6% reads the same. */}
-          <div className="relative flex min-h-[420px] flex-1 items-center justify-center bg-sidebar p-8 lg:min-h-[520px]">
+      {/* Lightbox hi-fi 1b: fills the viewport — no page shell, no bordered
+          card (the tombstone branch above keeps PublicShell: a dead image is a
+          page, not a viewer). `fixed inset-0` makes it a true overlay: the
+          root layout's AppFooter still renders in flow below, and an in-flow
+          h-dvh main + that footer = 64px of page scroll that drags Start chat
+          off the top. z-40 sits under every modal (Modal z-50, consent z-100).
+          Stage sits on the darkest plane; the mock's 4% has no token and
+          --sidebar's 6% reads the same. */}
+      <main className="fixed inset-0 z-40 flex flex-col bg-sidebar lg:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* The art carries ZERO chrome — ✕ and ‹ › float on the backdrop
+              (desktop). On mobile the art is full-bleed under the 2a scrim and
+              the touch layer owns swipe-page / swipe-down / tap-to-peek. */}
+          <div className="relative flex min-h-0 flex-1 items-center justify-center lg:px-16 lg:py-6">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={image.url}
               alt={`Published image of ${character.name}`}
               width={768}
               height={768}
-              className="max-h-[70vh] w-auto max-w-full rounded-md object-contain shadow-2xl shadow-black/60"
+              className="h-full w-full object-cover object-top lg:h-auto lg:max-h-full lg:w-auto lg:max-w-full lg:rounded-md lg:object-contain lg:shadow-2xl lg:shadow-black/60"
             />
-            <div className="absolute left-3 top-3 flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
-              {index >= 0 ? (
-                <span className="rounded-md bg-background/80 px-2 py-1 tabular-nums backdrop-blur">
-                  {`${index + 1} / ${siblings.length}`}
+            <LightboxTouch
+              prevHref={prevHref}
+              nextHref={nextHref}
+              closeHref={closeHref}
+              className="absolute inset-0 lg:hidden"
+            />
+            {/* 2a top scrim: ✕ · counter+18+ pill · ☆ ↗ ⋯. The ↗ rides along —
+                the caption's "same contents as the desktop stage footer" wins
+                over the mock drawing only ☆ ⋯. */}
+            <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 bg-linear-to-b from-sidebar/80 to-transparent p-3 pb-8 lg:hidden">
+              <Link
+                href={closeHref}
+                aria-label="Close — back to the gallery"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card/85 text-sm text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11"
+              >
+                ✕
+              </Link>
+              {index >= 0 || image.explicit ? (
+                <span className="mt-1.5 rounded-full bg-background/70 px-2.5 py-1 font-mono text-[10px] tabular-nums text-foreground/90 backdrop-blur">
+                  {[
+                    index >= 0 ? `${index + 1} / ${siblings.length}` : null,
+                    image.explicit ? "18+" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
               ) : null}
-              {image.viewCount > 0 ? (
-                <span className="rounded-md bg-background/80 px-2 py-1 tabular-nums backdrop-blur">
-                  {`${NUMBER_FORMAT.format(image.viewCount)} ${image.viewCount === 1 ? "view" : "views"}`}
-                </span>
-              ) : null}
+              <div className="flex items-center gap-1.5">
+                <FavoriteStar
+                  targetKind="image"
+                  targetId={image.publicId}
+                  favorited={saved}
+                  signedIn={!!viewerId}
+                  returnTo={imagePath}
+                  floatPrompt="below"
+                />
+                <ShareSheet
+                  path={imagePath}
+                  ogPath={ogImageUrl("i", image.publicId)}
+                  title={`Image of ${character.name}`}
+                  label="image"
+                  explicit={image.explicit}
+                  entity={entity}
+                  variant="icon"
+                />
+                <LightboxMenu
+                  imageUrl={image.url}
+                  publicId={image.publicId}
+                  hidden={image.hidden}
+                  isPublisher={isPublisher}
+                  isCharacterCreator={isCharacterCreator}
+                  signedIn={!!viewerId}
+                  returnTo={imagePath}
+                  placement="down"
+                />
+              </div>
             </div>
+            <Link
+              href={closeHref}
+              aria-label="Close — back to the gallery"
+              className="absolute left-4 top-3.5 hidden h-8 w-8 items-center justify-center rounded-lg border border-border bg-card/90 text-sm text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
+            >
+              ✕
+            </Link>
             {prevHref ? (
               <Link
                 href={prevHref}
                 aria-label="Previous image"
-                className="absolute left-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/85 text-foreground backdrop-blur transition-colors hover:bg-secondary pointer-coarse:h-11 pointer-coarse:w-11"
+                className="absolute left-4 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card/85 text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
               >
                 ‹
               </Link>
@@ -1475,22 +1543,42 @@ async function ImageLightbox({
               <Link
                 href={nextHref}
                 aria-label="Next image"
-                className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/85 text-foreground backdrop-blur transition-colors hover:bg-secondary pointer-coarse:h-11 pointer-coarse:w-11"
+                className="absolute right-4 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card/85 text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
               >
                 ›
               </Link>
             ) : null}
-            <div className="absolute right-3 top-3 flex items-center gap-1.5">
-              {/* The private ☆ rides the chrome; the public ♥ lives in the rail
-                  (retention §2a: never adjacent). The lightbox IS the image's
-                  share target (§3.3: one URL per image, no route of its own). */}
+          </div>
+
+          {/* The 46px stage footer owns the meta: counter · views · 18+ chip
+              left, ☆ ↗ ⋯ right. The private ☆ lives HERE and the public ♥ in
+              the rail (retention §2a: never adjacent). The lightbox IS the
+              image's share target (§3.3: one URL per image, no route of its
+              own); ⋯ owns Download/Report/Hide/Delete. */}
+          <div className="hidden h-[46px] shrink-0 items-center gap-3.5 border-t border-border/60 px-4 lg:flex">
+            {index >= 0 ? (
+              <span className="font-mono text-[10.5px] tabular-nums text-foreground/80">
+                {`${index + 1} / ${siblings.length}`}
+              </span>
+            ) : null}
+            {image.viewCount > 0 ? (
+              <span className="font-mono text-[10px] tabular-nums text-muted-foreground/70">
+                {`${NUMBER_FORMAT.format(image.viewCount)} ${image.viewCount === 1 ? "view" : "views"}`}
+              </span>
+            ) : null}
+            {image.explicit ? (
+              <span className="rounded-full border border-border px-1.5 py-0.5 text-[9px] font-bold text-foreground/80">
+                18+
+              </span>
+            ) : null}
+            <div className="ml-auto flex items-center gap-2">
               <FavoriteStar
                 targetKind="image"
                 targetId={image.publicId}
                 favorited={saved}
                 signedIn={!!viewerId}
                 returnTo={imagePath}
-                variant="overlay"
+                floatPrompt="above"
               />
               <ShareSheet
                 path={imagePath}
@@ -1499,79 +1587,80 @@ async function ImageLightbox({
                 label="image"
                 explicit={image.explicit}
                 entity={entity}
-                // Lightbox chrome: icon-only, so the art keeps the frame.
                 variant="icon"
-                className="rounded-lg bg-background/80 backdrop-blur-sm"
+                placement="up"
               />
-              {!isPublisher ? (
-                <ReportMenu
-                  targetKind="image"
-                  targetId={image.publicId}
-                  targetLabel="image"
-                  signedIn={!!viewerId}
-                  returnTo={imagePath}
-                  className="rounded-lg bg-background/80 backdrop-blur-sm"
-                />
-              ) : null}
-              <Link
-                href={closeHref}
-                aria-label="Close — back to the gallery"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/85 text-sm text-foreground backdrop-blur transition-colors hover:bg-secondary pointer-coarse:h-11 pointer-coarse:w-11"
-              >
-                ✕
-              </Link>
+              <LightboxMenu
+                imageUrl={image.url}
+                publicId={image.publicId}
+                hidden={image.hidden}
+                isPublisher={isPublisher}
+                isCharacterCreator={isCharacterCreator}
+                signedIn={!!viewerId}
+                returnTo={imagePath}
+              />
             </div>
           </div>
+        </div>
 
-          {/* The info rail (§04): every image is a funnel back into the
-              character — chip + Start chat pinned, publisher credit, reactions,
-              and the shared comments component's fourth mount. Below the image
-              on mobile, beside it from lg. */}
-          <aside className="flex w-full shrink-0 flex-col border-t border-border lg:w-80 lg:border-l lg:border-t-0">
-            <div className="flex flex-col gap-3 border-b border-border p-3.5">
-              <div className="flex items-center gap-2.5">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={`/api/public-avatar/${encodeURIComponent(character.cardId)}`}
-                  alt=""
-                  width={36}
-                  height={44}
-                  className="h-11 w-9 shrink-0 rounded-lg border border-border object-cover object-top"
-                />
-                <Link
-                  href={canonicalPath}
-                  className="min-w-0 flex-1 truncate text-sm font-semibold hover:underline"
-                >
-                  {character.name}
-                </Link>
-                <Link
-                  href={startChatUrl(character.publicId)}
-                  className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-                >
-                  Start chat
-                </Link>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[10px] text-muted-foreground/70">published by</span>
-                <AttributionChip attribution={publisherAttribution} size="compact" />
-                {image.explicit ? (
-                  <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] font-semibold">
-                    18+
-                  </span>
-                ) : null}
-              </div>
-
+        {/* The info rail (1b) / mobile bottom sheet (2a/2b): every image is a
+            funnel back into the character. Pinned zones — funnel header,
+            byline + reactions — then comments own ALL remaining height with
+            the composer pinned. LightboxRail wears both layouts; the content
+            stays server-rendered. */}
+        <LightboxRail
+          pinned={
+            <>
+          <div className="flex flex-none items-center gap-2.5 border-b border-border/60 p-3.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/api/public-avatar/${encodeURIComponent(character.cardId)}`}
+              alt=""
+              width={36}
+              height={44}
+              className="h-11 w-9 shrink-0 rounded-lg border border-border object-cover object-top"
+            />
+            <div className="min-w-0 flex-1">
+              <Link
+                href={canonicalPath}
+                className="block truncate text-sm font-semibold hover:underline"
+              >
+                {character.name}
+              </Link>
+              {/* Tags demoted to the subtitle line (1b): the shared chip in
+                  quiet clothes — bare mono text, no pill. */}
               {character.tags.length ? (
-                <ul className="flex flex-wrap gap-1.5">
+                <ul className="flex gap-1.5 overflow-hidden whitespace-nowrap">
                   {character.tags.slice(0, 3).map((t) => (
-                    <li key={t}>
-                      <TagChip tag={t} />
+                    <li key={t} className="shrink-0">
+                      <TagChip
+                        tag={t}
+                        className="border-0 bg-transparent p-0 text-[10px] leading-4 text-primary/70 hover:bg-transparent hover:text-primary"
+                      />
                     </li>
                   ))}
                 </ul>
               ) : null}
+            </div>
+            <Link
+              href={startChatUrl(character.publicId)}
+              className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              Start chat
+            </Link>
+          </div>
 
+          <div className="flex flex-none flex-col gap-2 border-b border-border/60 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10px] text-muted-foreground/70">published by</span>
+              {/* handleOnly: the mock's byline is `@mika` — name + handle here
+                  read as a duplicate (worst when name === handle). */}
+              <AttributionChip attribution={publisherAttribution} size="compact" handleOnly />
+              <span className="font-mono text-[10px] text-muted-foreground/70">
+                {`· ${formatRelativeTime(image.publishedAt, { suffix: false })}`}
+              </span>
+            </div>
+            <div className="flex items-end justify-between gap-2">
               <ReactionBar
                 targetKind="image"
                 targetId={image.publicId}
@@ -1579,40 +1668,32 @@ async function ImageLightbox({
                 mine={reactions.mine}
                 signedIn={!!viewerId}
                 returnTo={imagePath}
+                emptyHint="be the first to react"
               />
-
-              {/* Management, each to whoever owns that decision (§04). */}
-              {isPublisher || isCharacterCreator ? (
-                <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-                  {isCharacterCreator ? (
-                    <ImageHideToggle publicId={image.publicId} hidden={image.hidden} />
-                  ) : null}
-                  {isPublisher ? <DeletePublishedImage publicId={image.publicId} /> : null}
-                  {image.hidden ? (
-                    <span className="text-[11px] text-muted-foreground/70">
-                      Hidden from this character&rsquo;s page — still on the publisher&rsquo;s
-                      profile.
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
+              {/* 2a's peek hint — passive on purpose: the whole peek sheet
+                  expands on tap (LightboxRail), this just says what's below. */}
+              <span aria-hidden className="whitespace-nowrap font-mono text-[10px] text-muted-foreground/70 lg:hidden">
+                {`💬 ${NUMBER_FORMAT.format(commentCount)} ↑`}
+              </span>
             </div>
-
-            {/* The shared component's fourth mount (§4: comments accept image). */}
-            <div className="p-3.5">
-              <Comments
-                targetKind="image"
-                targetId={image.publicId}
-                sort={commentSort}
-                viewerId={viewerId}
-                basePath={imagePath}
-                className=""
-              />
-            </div>
-          </aside>
-        </div>
+          </div>
+            </>
+          }
+          comments={
+            /* The shared component's fourth mount (§4: comments accept image),
+               in the fill layout: list scrolls, composer pinned bottom. */
+            <Comments
+              targetKind="image"
+              targetId={image.publicId}
+              sort={commentSort}
+              viewerId={viewerId}
+              basePath={imagePath}
+              layout="fill"
+            />
+          }
+        />
       </main>
-    </PublicShell>
+    </>
   );
 }
 

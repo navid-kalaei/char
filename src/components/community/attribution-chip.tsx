@@ -60,10 +60,16 @@ const AVATAR_SIZE: Record<Size, string> = {
 export function AttributionChip({
   attribution,
   size = "full",
+  handleOnly = false,
   className,
 }: {
   attribution: Attribution;
   size?: Size;
+  /** Byline form (lightbox hi-fi 1b: "published by @mika · 2d"): avatar +
+   *  @handle, no display name — for one-line credits where name + handle
+   *  reads as a duplicate. Only changes the `user` variant; legacy/deleted/
+   *  anonymous have no handle to prefer. */
+  handleOnly?: boolean;
   className?: string;
 }) {
   const base = cn("flex min-w-0 items-center", size === "full" ? "gap-3" : "gap-2", className);
@@ -79,7 +85,14 @@ export function AttributionChip({
             "group/attr rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           )}
         >
-          <Avatar className={cn("shrink-0 border border-border", AVATAR_SIZE[size])}>
+          <Avatar
+            className={cn(
+              "shrink-0 border border-border",
+              // Byline form: a 20px dot so the line reads as one quiet unit —
+              // the 28px compact avatar shouts over 10px mono text.
+              handleOnly ? "size-5 text-[8px]" : AVATAR_SIZE[size],
+            )}
+          >
             {/* The fallback stays MOUNTED under the image: /img/[hash] can 404
                 (the object was purged between render and paint) and an <img> with
                 a broken src leaves a hole, whereas an underlying initials layer
@@ -97,6 +110,11 @@ export function AttributionChip({
               />
             ) : null}
           </Avatar>
+          {handleOnly ? (
+            <span className="truncate font-mono text-[10px] font-semibold text-primary/90 group-hover/attr:underline">
+              {`@${attribution.handle}`}
+            </span>
+          ) : (
           <span
             className={cn(
               "min-w-0",
@@ -126,6 +144,7 @@ export function AttributionChip({
               {`@${attribution.handle}`}
             </span>
           </span>
+          )}
         </Link>
       );
     }

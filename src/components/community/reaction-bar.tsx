@@ -60,6 +60,10 @@ export interface ReactionBarProps {
   signedIn: boolean;
   /** Where the sign-in prompt returns to — the current public URL. */
   returnTo?: string;
+  /** Muted micro-copy shown beside the "+" while NO reaction has a count —
+   *  for mounts where the bare dashed circle would float in space (the
+   *  lightbox rail). Disappears live once any pill exists. */
+  emptyHint?: string;
   className?: string;
 }
 
@@ -72,6 +76,7 @@ export function ReactionBar({
   mine: initialMine,
   signedIn,
   returnTo,
+  emptyHint,
   className,
 }: ReactionBarProps) {
   const [counts, setCounts] = React.useState(initialCounts);
@@ -200,7 +205,7 @@ export function ReactionBar({
           {picking && !coarse ? (
             <div
               role="menu"
-              className="absolute bottom-full left-0 z-20 mb-2 flex gap-1.5 rounded-xl border border-accent bg-card p-2 text-card-foreground shadow-lg"
+              className="absolute bottom-full left-0 z-30 mb-2 flex gap-1.5 rounded-xl border border-accent bg-card p-2 text-card-foreground shadow-lg"
             >
               {REACTION_EMOJI.map((emoji) => (
                 <PickerGlyph
@@ -215,6 +220,12 @@ export function ReactionBar({
             </div>
           ) : null}
         </div>
+
+        {emptyHint && shown.length === 0 ? (
+          <span className="min-w-0 truncate text-[10px] text-muted-foreground/60">
+            {emptyHint}
+          </span>
+        ) : null}
       </div>
 
       {picking && coarse ? (
