@@ -62,6 +62,10 @@ export interface ShareSheetProps {
    * chrome exists to show.
    */
   variant?: "button" | "icon";
+  /** Which way the desktop popover opens. `up` is for triggers pinned to the
+   *  bottom of the viewport (the lightbox stage footer), where a downward
+   *  panel would render off-screen. The narrow-viewport sheet is unaffected. */
+  placement?: "down" | "up";
   className?: string;
 }
 
@@ -314,6 +318,7 @@ export function ShareSheet({
   explicit = false,
   entity,
   variant = "button",
+  placement = "down",
   className,
 }: ShareSheetProps) {
   const [open, setOpen] = React.useState(false);
@@ -403,7 +408,10 @@ export function ShareSheet({
         <div
           role="dialog"
           aria-label={`Share this ${label}`}
-          className="absolute right-0 z-30 mt-2 w-[290px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-[0_20px_50px_rgba(0,0,0,.55)]"
+          className={cn(
+            "absolute right-0 z-30 w-[290px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-[0_20px_50px_rgba(0,0,0,.55)]",
+            placement === "up" ? "bottom-full mb-2" : "mt-2",
+          )}
         >
           {body}
         </div>

@@ -40,6 +40,11 @@ export interface FavoriteStarProps {
   returnTo?: string;
   /** `overlay` = the translucent chip that sits on top of an image tile. */
   variant?: "default" | "overlay";
+  /** Float the sign-in/error prompt out of flow — for mounts inside a
+   *  fixed-height bar where an in-flow prompt would be clipped. `above` for the
+   *  desktop stage footer (viewport bottom edge), `below` for the mobile top
+   *  scrim. Omit for the normal in-flow prompt. */
+  floatPrompt?: "above" | "below";
   /** Told about every committed state change (including a rollback), so a card
    *  can render §2b's "un-starred, undo in place" dimming. Purely visual — the
    *  toggle itself is unchanged. */
@@ -54,6 +59,7 @@ export function FavoriteStar({
   signedIn,
   returnTo,
   variant = "default",
+  floatPrompt,
   onChange,
   className,
 }: FavoriteStarProps) {
@@ -109,7 +115,7 @@ export function FavoriteStar({
   }
 
   return (
-    <div className={cn("flex flex-col items-end gap-1", className)}>
+    <div className={cn("flex flex-col items-end gap-1", floatPrompt && "relative", className)}>
       <button
         type="button"
         onClick={() => void toggle()}
@@ -141,7 +147,16 @@ export function FavoriteStar({
       </button>
 
       {prompt ? (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p
+          role="status"
+          className={cn(
+            "text-xs text-muted-foreground",
+            floatPrompt &&
+              "absolute right-0 z-30 w-max max-w-60 rounded-lg border border-border bg-card px-2.5 py-1.5 shadow-lg",
+            floatPrompt === "above" && "bottom-full mb-1.5",
+            floatPrompt === "below" && "top-full mt-1.5",
+          )}
+        >
           {prompt.signin && !signedIn ? (
             <>
               <Link
