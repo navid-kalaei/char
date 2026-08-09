@@ -11,7 +11,7 @@
 import { z } from "zod";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
-export const PAYMENT_PROVIDER_IDS = ["stripe"] as const;
+export const PAYMENT_PROVIDER_IDS = ["stripe", "nowpayments"] as const;
 export type PaymentProviderId = (typeof PAYMENT_PROVIDER_IDS)[number];
 export const PaymentProviderIdSchema = z.enum(PAYMENT_PROVIDER_IDS);
 
@@ -34,6 +34,17 @@ export const PAYMENT_PROVIDERS = {
      * stolen-card run can push through before the chargeback lands —
      * card-testing/fraud exposure, not a business limit; raise deliberately if
      * a real user needs more (multiple top-ups still work). */
+    maxTopupMicro: 500 * MICRO_PER_USD,
+  },
+  nowpayments: {
+    label: "Crypto",
+    /** Minimum top-up: $15.00. Crypto rails carry fixed network/processor fees
+     * per payment; a higher floor than the card rail keeps tiny top-ups from
+     * being mostly fee. */
+    minTopupMicro: 15 * MICRO_PER_USD,
+    /** Maximum top-up: $500.00 per invoice. Crypto has NO chargebacks, so this
+     * is cross-rail consistency (one ceiling everywhere), not fraud exposure —
+     * raise deliberately if a real user needs more. */
     maxTopupMicro: 500 * MICRO_PER_USD,
   },
 } as const satisfies Record<PaymentProviderId, PaymentProviderInfo>;
