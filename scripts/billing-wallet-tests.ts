@@ -34,6 +34,7 @@ const USER4 = "audit-wallet-negalert-user"; // isolated user for the negative-ba
 const USER5 = "audit-wallet-basecost-user"; // isolated user for the COGS-base persistence section (Item 11)
 const USER6 = "audit-wallet-xsource-user"; // isolated user for the cross-source clawback section
 const USER7 = "audit-wallet-paywatch-user"; // isolated user for the payment-watch sweep section
+const USER8 = "audit-wallet-npsweep-user"; // isolated user for the NOWPayments reconcile-sweep section
 const CHARGE = "ch_audit_test";
 
 let pass = 0;
@@ -73,7 +74,7 @@ async function main() {
   // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {
-    for (const u of [USER, USER2, USER3, USER4, USER5, USER6, USER7]) {
+    for (const u of [USER, USER2, USER3, USER4, USER5, USER6, USER7, USER8]) {
       await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet_reserve WHERE user_id=$1", [u]);
       await pool.query("DELETE FROM wallet WHERE user_id=$1", [u]);
@@ -225,6 +226,51 @@ async function main() {
         ),
         JSON.stringify(second.alerted)
       );
+    }
+
+    // ── NOWPayments reconcile sweep against the real schema (rule 15) ──────────
+    // The sweep's SQL + shared settle core are only verified by execution. The
+    // provider HTTP is faked (CHAR_FAKE_NOWPAYMENTS), so the "API truth" is
+    // encoded in each row's pay:<fake:…> ref; crediting/idempotency run REAL.
+    console.log("\nNOWPayments reconcile sweep (poll → settle, idempotent)");
+    {
+      process.env.NOWPAYMENTS_API_KEY = "test-api-key";
+      process.env.NOWPAYMENTS_IPN_SECRET = "test-ipn-secret";
+      process.env.CHAR_FAKE_NOWPAYMENTS = "1";
+      const { runNowpaymentsReconcileSweep } = await import("../src/lib/billing/nowpayments.ts");
+      // Seed on USER8, all 30 min old (past the sweep's 10-min IPN grace):
+      //  A: waiting, pay: ref whose fake API says finished   → must credit $16.
+      //  B: waiting, pay: ref whose fake API says confirming → poll + persist only.
+      //  C: created, inv: ref (no IPN ever arrived)          → unpollable; the
+      //     stuck detector owns it (cooperation, not duplication).
+      await pool.query(
+        `INSERT INTO payment_topup (id, user_id, provider, provider_ref, amount_micro, status, created_at) VALUES
+         (gen_random_uuid(), $1, 'nowpayments', 'pay:fake:finished:16',   16000000, 'waiting', now() - interval '30 minutes'),
+         (gen_random_uuid(), $1, 'nowpayments', 'pay:fake:confirming:16', 16000000, 'waiting', now() - interval '30 minutes'),
+         (gen_random_uuid(), $1, 'nowpayments', 'inv:9999999',            16000000, 'created', now() - interval '30 minutes')`,
+        [USER8]
+      );
+      const npBefore = await bal2(USER8);
+      const first = await runNowpaymentsReconcileSweep();
+      check("sweep polls the two pay: rows, skips the inv: row", first.checked === 2, JSON.stringify(first));
+      check("sweep settles exactly the finished payment", first.settled === 1, JSON.stringify(first));
+      check(
+        "sweep credited $16.00 through the normal credit path",
+        (await bal2(USER8)) - npBefore === 16_000_000,
+        `${(await bal2(USER8)) - npBefore}µ`
+      );
+      const npRows = await pool.query<{ provider_ref: string; status: string }>(
+        "SELECT provider_ref, status FROM payment_topup WHERE user_id=$1", [USER8]
+      );
+      const npRow = (ref: string) => npRows.rows.find((r) => r.provider_ref === ref);
+      check("settled row marked finished", npRow("pay:fake:finished:16")?.status === "finished", JSON.stringify(npRows.rows));
+      check("pending row's polled status persisted", npRow("pay:fake:confirming:16")?.status === "confirming", JSON.stringify(npRows.rows));
+      check("inv: row left for the stuck detector", npRow("inv:9999999")?.status === "created", JSON.stringify(npRows.rows));
+
+      const second = await runNowpaymentsReconcileSweep();
+      check("re-run polls only the still-pending row", second.checked === 1, JSON.stringify(second));
+      check("re-run settles nothing (finished row is terminal)", second.settled === 0, JSON.stringify(second));
+      check("balance unchanged after re-run (idempotent)", (await bal2(USER8)) - npBefore === 16_000_000);
     }
 
     // ── Risk helpers: negative wallets, clawback queue, mark-reviewed ──────────

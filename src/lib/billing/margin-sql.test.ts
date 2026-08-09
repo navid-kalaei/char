@@ -53,10 +53,10 @@ describe("fragment text (unaliased and joined forms)", () => {
 
   it("emits top-ups as the positive sum over the registry's provider sources", () => {
     expect(topupsMicroSql()).toBe(
-      "COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe')), 0)"
+      "COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source IN ('stripe','nowpayments')), 0)"
     );
     expect(topupsMicroSql("l.")).toBe(
-      "COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe')), 0)"
+      "COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe','nowpayments')), 0)"
     );
   });
 });

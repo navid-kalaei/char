@@ -22,6 +22,7 @@
 import Stripe from "stripe";
 import pg from "pg";
 import { spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { totp } from "./totp.mjs";
 
@@ -57,6 +58,14 @@ const EMAIL = process.env.BILLING_TEST_EMAIL ?? `billing-test-${RUN}@local.dev`;
 const PASSWORD = process.env.BILLING_TEST_PASSWORD ?? "password12345";
 const STRIPE_SECRET = process.env.STRIPE_SECRET_KEY ?? "";
 const WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "";
+// NOWPayments (crypto rail, TEST 9). The self-booted server gets DUMMY keys +
+// the CHAR_FAKE_NOWPAYMENTS provider-HTTP seam (see bootServer), so the section
+// is hermetic and always runs. Against CHAR_BASE we can't inject env: it runs
+// only when that server was booted with the seam and shares this .env.local's
+// IPN secret — otherwise it skips loudly.
+const NP_EMAIL = `billing-test-np-${RUN}@local.dev`;
+const NP_IPN_SECRET = EXTERNAL ? (process.env.NOWPAYMENTS_IPN_SECRET ?? "") : "test-ipn-secret";
+const NP_READY = !EXTERNAL || (!!process.env.CHAR_FAKE_NOWPAYMENTS && !!NP_IPN_SECRET);
 
 let pass = 0;
 let fail = 0;
@@ -255,6 +264,46 @@ function efwEvent(id, chargeId) {
 }
 
 // ── Server lifecycle (mirrors e2e-smoke.mjs) ─────────────────────────────────
+// Build + sign a synthetic NOWPayments IPN and POST it to the webhook. Signing
+// mirrors their documented algorithm exactly (deep key sort → JSON.stringify →
+// HMAC-SHA512 hex in x-nowpayments-sig) — the analog of postWebhook above.
+function npSortDeep(v) {
+  if (Array.isArray(v)) return v.map(npSortDeep);
+  if (v && typeof v === "object") {
+    return Object.keys(v)
+      .sort()
+      .reduce((acc, k) => ((acc[k] = npSortDeep(v[k])), acc), {});
+  }
+  return v;
+}
+async function postNowpaymentsIpn(payload, { badSig = false } = {}) {
+  const sig = badSig
+    ? "deadbeef".repeat(16) // right length, wrong value
+    : createHmac("sha512", NP_IPN_SECRET)
+        .update(JSON.stringify(npSortDeep(payload)))
+        .digest("hex");
+  return fetch(`${CHAR}/api/billing/webhook/nowpayments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-nowpayments-sig": sig },
+    body: JSON.stringify(payload),
+  });
+}
+// A realistic IPN body. paymentId doubles as the fake-API control channel:
+// "fake:<status>:<usd>[:<ccy>]" is what the server's fake GET /payment returns.
+function npIpn(paymentId, status, orderId, { priceUsd = 16, currency = "usd" } = {}) {
+  return {
+    payment_id: paymentId,
+    payment_status: status,
+    price_amount: priceUsd,
+    price_currency: currency,
+    pay_currency: "ltc",
+    actually_paid: status === "partially_paid" ? priceUsd * 0.6 : priceUsd,
+    order_id: orderId,
+    invoice_id: 111222333,
+    purchase_id: "555",
+  };
+}
+
 async function waitForServer(timeoutMs = 180_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -285,6 +334,12 @@ function bootServer() {
       // Low top-up cap so TEST 2 can exercise the 429 wall with 3 real
       // Checkout creates instead of the production default of 10.
       CHAR_TOPUP_MAX_PER_HOUR: "3",
+      // Crypto rail (TEST 9): dummy keys + the fake provider-HTTP seam make the
+      // section hermetic — IPN verification, crediting, idempotency and alerts
+      // all run REAL; only NOWPayments' invoice/payment HTTP is faked.
+      NOWPAYMENTS_API_KEY: "test-api-key",
+      NOWPAYMENTS_IPN_SECRET: NP_IPN_SECRET,
+      CHAR_FAKE_NOWPAYMENTS: "1",
     },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -301,20 +356,25 @@ async function cleanupUser() {
   if (!process.env.DATABASE_URL || process.env.BILLING_TEST_EMAIL) return; // don't nuke a pinned user
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    const { rows } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [EMAIL]);
-    const id = rows[0]?.id;
-    if (!id) return;
-    // Billing/usage rows first (wallet_ledger + reserve reference wallet), then
-    // per-user app rows, then the user (account/session cascade off it). Doc-store
-    // tables (user_settings) are keyed by `id`; the rest by `user_id`.
-    for (const t of ["wallet_ledger", "wallet_reserve", "usage_event", "wallet"]) {
-      await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
+    // Both per-run users: the main one and TEST 9's crypto-rail user.
+    for (const email of [EMAIL, NP_EMAIL]) {
+      const { rows } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [email]);
+      const id = rows[0]?.id;
+      if (!id) continue;
+      // Billing/usage rows first (wallet_ledger + reserve reference wallet), then
+      // per-user app rows, then the user (account/session cascade off it). Doc-store
+      // tables (user_settings) are keyed by `id`; the rest by `user_id`.
+      // payment_topup included: leftover created/waiting rows would feed the
+      // payment-watch stuck detector [dev] alerts forever.
+      for (const t of ["wallet_ledger", "wallet_reserve", "usage_event", "payment_topup", "wallet"]) {
+        await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
+      }
+      await pool.query(`DELETE FROM user_settings WHERE id = $1`, [id]).catch(() => {});
+      for (const t of ["user_secret", "character_pointer", "chat"]) {
+        await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
+      }
+      await pool.query(`DELETE FROM "user" WHERE id = $1`, [id]).catch(() => {});
     }
-    await pool.query(`DELETE FROM user_settings WHERE id = $1`, [id]).catch(() => {});
-    for (const t of ["user_secret", "character_pointer", "chat"]) {
-      await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
-    }
-    await pool.query(`DELETE FROM "user" WHERE id = $1`, [id]).catch(() => {});
   } finally {
     await pool.end().catch(() => {});
   }
@@ -779,6 +839,163 @@ async function runTests() {
     );
     // The first request must NOT be rate-limited (limit > 0).
     check("first request was not rate-limited", results[0]?.status !== 429, `first=${results[0]?.status}`);
+  }
+
+  // TEST 9 — NOWPayments crypto rail: per-rail limits, HMAC-gated IPN
+  // crediting, replay idempotency, forged/missing signatures, partial payments,
+  // the unattributable-money alert, the currency guard, and the GET cross-check
+  // that stops a leaked IPN secret alone from forging a credit. Hermetic on the
+  // self-booted server (dummy keys + CHAR_FAKE_NOWPAYMENTS fake the provider
+  // HTTP; everything behind the boundary — verify/credit/ledger — is REAL).
+  console.log("\nTEST 9 — NOWPayments crypto rail (fake provider HTTP, real billing)");
+  if (!NP_READY) {
+    skip("NOWPayments rail", "external server without CHAR_FAKE_NOWPAYMENTS + NOWPAYMENTS_IPN_SECRET");
+  } else {
+    // Second user: the hourly top-up cap counts payment_topup rows PER USER
+    // across providers — on the shared user these creates would 429 (TEST 2
+    // already spent cap=3) and shift that test's exact 3rd/4th-row choreography.
+    const f2 = await signIn(NP_EMAIL, PASSWORD, "billing-test-np");
+    const npUserId = await getUserId(f2);
+    check("crypto-rail user has a session", typeof npUserId === "string" && npUserId.length > 0);
+
+    const npBal = await getBalance(f2);
+    check(
+      "balance lists nowpayments in configuredProviders",
+      Array.isArray(npBal?.configuredProviders) && npBal.configuredProviders.includes("nowpayments")
+    );
+
+    // Per-rail limits: $10 is valid on the card rail (TEST 2) but below crypto's floor.
+    const small = await f2("/api/billing/topup/create", json({ amountUsd: 10, provider: "nowpayments" }));
+    check("$10 on the crypto rail → 400 (min is $15)", small.status === 400);
+    await new Promise((r) => setTimeout(r, 2100));
+    const createA = await f2("/api/billing/topup/create", json({ amountUsd: 16, provider: "nowpayments" }));
+    const createABody = await createA.json().catch(() => ({}));
+    check(
+      "$16 crypto create → 200 + hosted invoice url",
+      createA.status === 200 && typeof createABody.url === "string",
+      `${createA.status} ${JSON.stringify(createABody)}`
+    );
+    await new Promise((r) => setTimeout(r, 2100));
+    const createB = await f2("/api/billing/topup/create", json({ amountUsd: 16, provider: "nowpayments" }));
+    check("second crypto create (mismatch/partial fixture) → 200", createB.status === 200);
+
+    // order_id = the payment_topup row id; the DB is the only place the
+    // harness can learn the two per-run ids.
+    let rowA = null;
+    let rowB = null;
+    if (process.env.DATABASE_URL) {
+      const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+      try {
+        const { rows } = await pool.query(
+          `SELECT id FROM payment_topup WHERE user_id = $1 AND provider = 'nowpayments' ORDER BY created_at ASC`,
+          [npUserId]
+        );
+        rowA = rows[0]?.id ?? null;
+        rowB = rows[1]?.id ?? null;
+      } finally {
+        await pool.end().catch(() => {});
+      }
+    }
+    check("both crypto topup rows exist", !!rowA && !!rowB);
+
+    if (rowA && rowB) {
+      const payA = "fake:finished:16"; // fake GET /payment agrees: finished, $16, usd
+      const before = (await getBalance(f2)).balanceUsd;
+
+      // Signature gate first: nothing may move on a forged or unsigned post.
+      const bad = await postNowpaymentsIpn(npIpn(payA, "finished", rowA), { badSig: true });
+      check("forged IPN signature → 400", bad.status === 400);
+      const noSig = await fetch(`${CHAR}/api/billing/webhook/nowpayments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(npIpn(payA, "finished", rowA)),
+      });
+      check("missing signature header → 400", noSig.status === 400);
+      let bal = (await getBalance(f2)).balanceUsd;
+      check("rejected IPNs credited nothing", Math.round((bal - before) * 100) === 0, `Δ=${bal - before}`);
+
+      // Intermediate status persists, credits nothing.
+      const waiting = await postNowpaymentsIpn(npIpn(payA, "waiting", rowA));
+      check("waiting IPN → 200", waiting.status === 200);
+
+      // finished + fake API agreement → credits the invoice price, exactly once.
+      const fin = await postNowpaymentsIpn(npIpn(payA, "finished", rowA));
+      const finBody = await fin.json().catch(() => ({}));
+      check("finished IPN → 200 applied:true", fin.status === 200 && finBody.applied === true, JSON.stringify(finBody));
+      await new Promise((r) => setTimeout(r, 300));
+      bal = (await getBalance(f2)).balanceUsd;
+      check("finished credited exactly +$16.00", Math.round((bal - before) * 100) === 1600, `Δ=${(bal - before).toFixed(2)}`);
+
+      // Same-event replay: the ledger's (source, ref_id) key rejects it.
+      const replay = await postNowpaymentsIpn(npIpn(payA, "finished", rowA));
+      const replayBody = await replay.json().catch(() => ({}));
+      check(
+        "replayed finished IPN → 200 applied:false",
+        replay.status === 200 && replayBody.applied === false,
+        JSON.stringify(replayBody)
+      );
+      await new Promise((r) => setTimeout(r, 300));
+      const balAfterReplay = (await getBalance(f2)).balanceUsd;
+      check("replay credited nothing (no double credit)", Math.round((balAfterReplay - bal) * 100) === 0);
+
+      // GET cross-check: IPN CLAIMS finished but the API says waiting — a
+      // leaked IPN secret alone must not be able to forge a credit.
+      const payMismatch = "fake:waiting:16";
+      const forged = await postNowpaymentsIpn(npIpn(payMismatch, "finished", rowB));
+      const forgedBody = await forged.json().catch(() => ({}));
+      check(
+        "finished claim the API disputes → 200 applied:false (alert, no credit)",
+        forged.status === 200 && forgedBody.applied === false,
+        JSON.stringify(forgedBody)
+      );
+
+      // Currency guard: a non-USD price must never credit the µUSD wallet.
+      const eur = await postNowpaymentsIpn(npIpn("fake:finished:16:eur", "finished", rowB, { currency: "eur" }));
+      check("non-USD finished IPN → 200, no credit", eur.status === 200);
+
+      // Underpayment: partially_paid NEVER credits — alert + row marked. (This
+      // fires a REAL [dev] payment-anomaly alert: console + Discord if
+      // DISCORD_BILLING_WEBHOOK_URL is set in .env.local.)
+      const partial = await postNowpaymentsIpn(npIpn("fake:partially_paid:16", "partially_paid", rowB));
+      check("partially_paid IPN → 200, no credit", partial.status === 200);
+
+      // Unattributable settled money: unknown order_id + refs → alert, not silence.
+      const orphan = await postNowpaymentsIpn(
+        npIpn("fake:finished:12", "finished", "00000000-0000-4000-8000-000000000000", { priceUsd: 12 })
+      );
+      const orphanBody = await orphan.json().catch(() => ({}));
+      check(
+        "unattributable finished IPN → 200 handled:false (alerted, no credit)",
+        orphan.status === 200 && orphanBody.handled === false,
+        JSON.stringify(orphanBody)
+      );
+
+      await new Promise((r) => setTimeout(r, 300));
+      const balEnd = (await getBalance(f2)).balanceUsd;
+      check(
+        "mismatch/currency/partial/orphan credited nothing in total",
+        Math.round((balEnd - balAfterReplay) * 100) === 0,
+        `Δ=${(balEnd - balAfterReplay).toFixed(2)}`
+      );
+      check("ledger equals balance after the crypto section", (await ledgerSum(f2)) === balEnd);
+
+      // Row bookkeeping: A finished (credited), B partially_paid (marked, uncredited).
+      if (process.env.DATABASE_URL) {
+        const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+        try {
+          const { rows } = await pool.query(
+            `SELECT id, status, provider_ref FROM payment_topup WHERE id = ANY($1::uuid[])`,
+            [[rowA, rowB]]
+          );
+          const a = rows.find((r) => r.id === rowA);
+          const b = rows.find((r) => r.id === rowB);
+          check("row A is finished with a pay: ref", a?.status === "finished" && a?.provider_ref === `pay:${payA}`, JSON.stringify(a));
+          check("row B is marked partially_paid", b?.status === "partially_paid", JSON.stringify(b));
+        } finally {
+          await pool.end().catch(() => {});
+        }
+      }
+    }
   }
 
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
