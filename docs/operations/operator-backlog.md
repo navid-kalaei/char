@@ -32,6 +32,24 @@ new owner-actions here as they come up.
       rail built 2026-08-09 (billing doc §9). Remaining operator halves —
       prod/staging keys + dashboard IPN URL + live-fire — are in
       `billing-open-gaps.md`'s NOWPayments operator list.
+- [ ] **Switch the NOWPayments main/payout coin to USDC** (on a cheap non-TRON
+      network) — USDT is delisted from CSA-registered Canadian exchanges, so
+      cashing out means an extra swap, and the live-fire run showed TRC-20
+      payout fees eating ~$5 of a $15 payment. **Blocked until the first real
+      USDC payment lands** (proves the USDC pipeline end to end); until then
+      leave the current config alone.
+- [ ] **Payout custody: stop using consumer hot wallets for revenue.** Decision
+      (2026-08-10): point the NOWPayments payout address directly at the
+      Canadian exchange's USDC (Solana) deposit address (Kraken/Coinbase
+      Canada) — funds land where they're sold for CAD anyway; no wallet app, no
+      gas, no derivation-path surprises, and the exchange CSV doubles as the
+      tax ledger. Verify the deposit address is static, match the network
+      exactly, and run one small test payout first. Add a hardware wallet
+      (Ledger + Phantom/Solflare) only if balances start accumulating between
+      cash-outs. The seed phrase currently imported into both Trust Wallet and
+      Exodus is RETIRED for business use — same seed in multiple apps also
+      derives DIFFERENT Solana addresses per app (derivation paths), which
+      already caused a "missing" transfer confusion.
 - [ ] **Draft the adult-processor application** (survival plan §5) — one
       afternoon of writing, banks weeks of underwriting lead time.
 - [ ] **Swap the server's `sk_` secret key for a restricted key (`rk_`)** —
