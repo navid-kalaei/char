@@ -127,7 +127,7 @@ function libraryImage(id: string, over: Record<string, unknown> = {}) {
     characterLineageId: "lin-1",
     personaId: null,
     createdAt: 1_700_000_000,
-    publishedId: null,
+    published: null,
     ...over,
   };
 }
@@ -493,7 +493,11 @@ describe("ImageStudio — the library viewer (first visit + navigation)", () => 
   });
 
   it("an already-published library image shows its state, not a second Publish", () => {
-    libraryImages = [libraryImage("img-pub", { publishedId: "pub-1" })];
+    libraryImages = [
+      libraryImage("img-pub", {
+        published: { id: "pub-1", url: "/c/abc?img=pub-1", reactions: 0, comments: 0 },
+      }),
+    ];
     setup({ publish: { characterPublic: true, characterUrl: "/c/abc" } });
     expect(screen.getByRole("link", { name: /published ✓/i })).toHaveAttribute(
       "href",
@@ -592,7 +596,12 @@ describe("ImageStudio — filmstrip, grid and implicit multi-select", () => {
   });
 
   it("already-published images are SKIPPED by batch publish, not blocked", () => {
-    libraryImages = [libraryImage("img-pub", { publishedId: "pub-1" }), libraryImage("img-2")];
+    libraryImages = [
+      libraryImage("img-pub", {
+        published: { id: "pub-1", url: "/c/abc?img=pub-1", reactions: 0, comments: 0 },
+      }),
+      libraryImage("img-2"),
+    ];
     setup({ publish: { characterPublic: true, characterUrl: "/c/abc" } });
     for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
     expect(screen.getByText(/2 selected/i)).toBeInTheDocument();

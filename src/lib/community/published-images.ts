@@ -295,15 +295,26 @@ export async function isPublishedImageHash(hash: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** One live publication of the caller's own image — enough to name it and to
+ *  build its public lightbox URL (`characterImageUrl`). */
+export interface OwnPublication {
+  publicId: string;
+  characterPublicId: string;
+}
+
 /** Which of the caller's own generated images are already published — the
  *  studio's per-image state (Publish vs. "Published ✓"), one batched query. */
 export async function publishedImageIdsFor(
   userId: string,
   imageIds: string[],
-): Promise<Map<string, string>> {
+): Promise<Map<string, OwnPublication>> {
   if (imageIds.length === 0) return new Map();
   const rows = await db
-    .select({ sourceImageId: publishedImage.sourceImageId, publicId: publishedImage.publicId })
+    .select({
+      sourceImageId: publishedImage.sourceImageId,
+      publicId: publishedImage.publicId,
+      characterPublicId: publishedImage.characterPublicId,
+    })
     .from(publishedImage)
     .where(
       and(
@@ -312,7 +323,12 @@ export async function publishedImageIdsFor(
         liveOnly(),
       ),
     );
-  return new Map(rows.map((r) => [r.sourceImageId, r.publicId]));
+  return new Map(
+    rows.map((r) => [
+      r.sourceImageId,
+      { publicId: r.publicId, characterPublicId: r.characterPublicId },
+    ]),
+  );
 }
 
 /** The profile's images tab — live publications, hidden ones INCLUDED: a hide is

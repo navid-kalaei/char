@@ -381,14 +381,17 @@ export function ImageViewer({
             </Button>
           ) : null}
           {publish && characterName ? (
-            image.publishedId ? (
+            image.published ? (
               // Published is FOREVER (§10.3), so the state replaces the action
               // rather than sitting beside it as a second, misleading button.
+              // The link goes where the social thread lives — this viewer never
+              // mounts reactions/comments itself, it only reports the tallies.
               <Link
-                href={`${publish.characterUrl ?? ""}?img=${encodeURIComponent(image.publishedId)}`}
+                href={image.published.url}
                 className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-secondary"
               >
-                Published ✓ — view it
+                Published ✓ · {image.published.reactions} ♥ · {image.published.comments} 💬
+                {" — view it"}
               </Link>
             ) : (
               <PublishImageButton
@@ -498,12 +501,18 @@ function SelectableThumb({
         {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is
             an authorizing route, not an optimizable static asset. */}
         <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
-        {image.publishedId ? (
+        {image.published ? (
+          // The badge carries the publication's live tallies so the private
+          // library answers "how is it doing?" at a glance — the thread itself
+          // stays on the public page (never a second mount of the social UI).
           <span
-            title="Published"
-            className="absolute bottom-0.5 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-black/55 px-1 font-mono text-[9px] leading-relaxed text-white backdrop-blur-xs"
+            title={`Published · ${image.published.reactions} reactions · ${image.published.comments} comments`}
+            className="absolute bottom-0.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/55 px-1 font-mono text-[9px] leading-relaxed text-white backdrop-blur-xs"
           >
             ✓
+            {image.published.reactions + image.published.comments > 0
+              ? ` ${image.published.reactions + image.published.comments}`
+              : ""}
           </span>
         ) : null}
       </button>

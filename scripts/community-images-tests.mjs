@@ -583,6 +583,53 @@ async function run(pool) {
     check("🔒 reacting to an unpublished image id is refused", res.status === 404, `got ${res.status}`);
   }
 
+  console.log("\n— the private library reports publication state + social tallies —");
+  {
+    // My images / the studio never mount the social components; GET /api/images
+    // annotates each row with its live publication (public URL + reaction and
+    // comment counts) so the private surface can LINK to where the thread lives.
+    const res = await creator.fetch("/api/images?scope=all");
+    check("creator's own listing is 200", res.status === 200, `got ${res.status}`);
+    const list = await res.json().catch(() => ({ images: [] }));
+    const rowA = list.images.find((i) => i.id === imgA.id);
+    check(
+      "a published image carries its publication",
+      rowA?.published?.id === imageAPublicId,
+      JSON.stringify(rowA?.published ?? null),
+    );
+    check(
+      "…with the public lightbox URL",
+      rowA?.published?.url === `/c/${heroPublicId}?img=${encodeURIComponent(imageAPublicId)}`,
+      rowA?.published?.url,
+    );
+    check(
+      "…and the LIVE social tallies (the ♥ and the comment above)",
+      rowA?.published?.reactions === 1 && rowA?.published?.comments === 1,
+      JSON.stringify(rowA?.published ?? null),
+    );
+    check(
+      "an unpublished image reports published: null",
+      list.images.some((i) => i.published === null),
+    );
+    check(
+      "🔒 the listing never contains another user's image",
+      !list.images.some((i) => i.id === holderImg.id),
+    );
+  }
+  {
+    // The HOLDER's copy published to the creator's page: the URL must point at
+    // the ORIGINAL character's public page, same as the publish response did.
+    const res = await holder.fetch("/api/images?scope=all");
+    const list = await res.json().catch(() => ({ images: [] }));
+    const row = list.images.find((i) => i.id === holderImg.id);
+    check(
+      "a holder's listing links their publication to the original's page",
+      row?.published?.id === holderImagePublicId &&
+        row?.published?.url === `/c/${heroPublicId}?img=${encodeURIComponent(holderImagePublicId)}`,
+      JSON.stringify(row?.published ?? null),
+    );
+  }
+
   console.log("\n— message highlights —");
   {
     // Two frozen stories on this character, seeded at row level; reactions decide
