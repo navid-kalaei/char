@@ -24,6 +24,7 @@ import pg from "pg";
 import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { totp } from "./totp.mjs";
 
 // Pull .env.local into process.env (DATABASE_URL etc. for the child server, and
@@ -349,32 +350,17 @@ function bootServer() {
   return child;
 }
 
-// Best-effort teardown of the throwaway per-run user + its billing rows (mirrors
-// e2e-smoke.mjs). Each delete is guarded, so an uncovered FK just leaves the row
-// rather than throwing — no worse than not cleaning. Skipped without DATABASE_URL.
+// Teardown of the throwaway per-run users via the ONE shared sweep
+// (scripts/lib/test-cleanup.mjs) — covers the side-effect tables the old
+// hand-rolled list missed (chat_rate_hit, character_card/lineage, chat_active,
+// analytics_event). Skipped without DATABASE_URL.
 async function cleanupUser() {
   if (!process.env.DATABASE_URL || process.env.BILLING_TEST_EMAIL) return; // don't nuke a pinned user
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    // Both per-run users: the main one and TEST 9's crypto-rail user.
-    for (const email of [EMAIL, NP_EMAIL]) {
-      const { rows } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [email]);
-      const id = rows[0]?.id;
-      if (!id) continue;
-      // Billing/usage rows first (wallet_ledger + reserve reference wallet), then
-      // per-user app rows, then the user (account/session cascade off it). Doc-store
-      // tables (user_settings) are keyed by `id`; the rest by `user_id`.
-      // payment_topup included: leftover created/waiting rows would feed the
-      // payment-watch stuck detector [dev] alerts forever.
-      for (const t of ["wallet_ledger", "wallet_reserve", "usage_event", "payment_topup", "wallet"]) {
-        await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
-      }
-      await pool.query(`DELETE FROM user_settings WHERE id = $1`, [id]).catch(() => {});
-      for (const t of ["user_secret", "character_pointer", "chat"]) {
-        await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
-      }
-      await pool.query(`DELETE FROM "user" WHERE id = $1`, [id]).catch(() => {});
-    }
+    // Matches both per-run users — `billing-test-${RUN}@…` and TEST 9's
+    // `billing-test-np-${RUN}@…` — and nothing else (RUN is a unique timestamp).
+    await wipeTestFootprint(pool, { emailLike: `billing-test-%${RUN}@local.dev` });
   } finally {
     await pool.end().catch(() => {});
   }

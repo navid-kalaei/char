@@ -37,6 +37,7 @@ import { readFileSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 // 3194: the first port NOT claimed by another suite (3195 chat-import, 3196
 // onboarding, 3197 profile/billing, 3198 images/2FA, 3199 e2e + the manual
@@ -258,26 +259,8 @@ async function cleanup() {
   if (!process.env.DATABASE_URL) return;
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    const users = await pool.query(`SELECT id FROM "user" WHERE email LIKE $1`, [
-      `persona-${RUN}%@local.dev`,
-    ]);
-    const ids = users.rows.map((r) => r.id);
-    if (ids.length) {
-      await pool
-        .query(
-          `DELETE FROM published_persona_version WHERE public_id IN
-             (SELECT public_id FROM published_persona WHERE source_user_id = ANY($1::text[]))`,
-          [ids],
-        )
-        .catch(() => {});
-      await pool
-        .query(`DELETE FROM published_persona WHERE source_user_id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-      for (const t of ["generated_image", "usage_event", "analytics_event", "chat_rate_hit", "persona_pref", "persona"]) {
-        await pool.query(`DELETE FROM ${t} WHERE user_id = ANY($1::text[])`, [ids]).catch(() => {});
-      }
-    }
-    await pool.query(`DELETE FROM "user" WHERE email LIKE $1`, [`persona-${RUN}%@local.dev`]).catch(() => {});
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs).
+    await wipeTestFootprint(pool, { emailLike: `persona-${RUN}%@local.dev` });
   } finally {
     await pool.end().catch(() => {});
   }

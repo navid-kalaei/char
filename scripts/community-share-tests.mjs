@@ -32,6 +32,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 // 3182: below moderation-queue's 3183 (3184 removal, 3185 browse, 3186
 // notifications, 3187 favorites, 3188 images, 3189 remix, 3190
@@ -260,51 +261,18 @@ async function cleanup() {
   if (!process.env.DATABASE_URL) return;
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    const users = await pool.query(`SELECT id FROM "user" WHERE email LIKE $1`, [
-      `charshare-${RUN}%@local.dev`,
-    ]);
-    const ids = users.rows.map((r) => r.id);
-    const del = (sql, params) => pool.query(sql, params).catch(() => {});
-    if (ids.length) {
-      await del(`DELETE FROM published_image WHERE publisher_user_id = ANY($1::text[])`, [ids]);
-      await del(`DELETE FROM published_chat_message WHERE published_chat_id IN
-          (SELECT public_id FROM published_chat WHERE publisher_user_id = ANY($1::text[]))`, [ids]);
-      await del(`DELETE FROM published_chat WHERE publisher_user_id = ANY($1::text[])`, [ids]);
-      await del(`DELETE FROM published_persona_version WHERE public_id IN
-          (SELECT public_id FROM published_persona WHERE source_user_id = ANY($1::text[]))`, [ids]);
-      await del(`DELETE FROM published_persona WHERE source_user_id = ANY($1::text[])`, [ids]);
-      await del(
-        `DELETE FROM published_character_version WHERE public_id IN
-           (SELECT public_id FROM published_character WHERE source_user_id = ANY($1::text[]))`,
-        [ids],
-      );
-      await del(`DELETE FROM published_character WHERE source_user_id = ANY($1::text[])`, [ids]);
-      await del(
-        `DELETE FROM character_lineage_history WHERE lineage_id IN
-           (SELECT id FROM character_lineage WHERE user_id = ANY($1::text[]))`,
-        [ids],
-      );
-      for (const t of [
-        "generated_image",
-        "favorite",
-        "reaction",
-        "content_report",
-        "comment",
-        "notification",
-        "analytics_event",
-        "chat",
-        "character_lineage",
-        "character_pointer",
-        "persona_pref",
-        "persona",
-      ]) {
-        await del(`DELETE FROM ${t} WHERE user_id = ANY($1::text[])`, [ids]);
-      }
-    }
-    await del(`DELETE FROM entity_view WHERE target_id = ANY($1::text[])`, [SEEDED_PUBLIC_IDS]);
-    await del(`DELETE FROM character_card WHERE card_id LIKE $1`, [`charshare${RUN}%`]);
-    await del(`DELETE FROM character_avatar WHERE hash = ANY($1::text[])`, [ART_HASHES]);
-    await del(`DELETE FROM "user" WHERE email LIKE $1`, [`charshare-${RUN}%@local.dev`]);
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs) — replaces the old
+    // hand-rolled DELETE list; publicIds cover the per-target entity_view sweep.
+    await wipeTestFootprint(pool, {
+      emailLike: `charshare-${RUN}%@local.dev`,
+      publicIds: SEEDED_PUBLIC_IDS,
+      cardIdLike: `charshare${RUN}%`,
+    });
+    // Avatars here are content-addressed EXACT hashes, not a run prefix — the
+    // helper only supports a LIKE prefix, so sweep them explicitly.
+    await pool
+      .query(`DELETE FROM character_avatar WHERE hash = ANY($1::text[])`, [ART_HASHES])
+      .catch((err) => console.error("[cleanup] character_avatar failed:", err?.message ?? err));
     if (existsSync(BLOB_DIR)) {
       for (const h of WRITTEN_BLOBS) rmSync(path.join(BLOB_DIR, h), { force: true });
     }

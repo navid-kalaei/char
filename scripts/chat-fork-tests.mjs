@@ -36,6 +36,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 // 3191: below chat-publish's 3192 (3193 social, 3194 persona, 3195 chat-import,
 // 3196 onboarding, 3197 profile/billing, 3198 images/2FA, 3199 e2e). A foreign
@@ -170,75 +171,13 @@ async function cleanup() {
   if (!process.env.DATABASE_URL) return;
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    const users = await pool.query(`SELECT id FROM "user" WHERE email LIKE $1`, [
-      `chatfork-${RUN}%@local.dev`,
-    ]);
-    const ids = users.rows.map((r) => r.id);
-    if (ids.length) {
-      await pool
-        .query(
-          `DELETE FROM published_chat_message WHERE published_chat_id IN
-             (SELECT public_id FROM published_chat WHERE publisher_user_id = ANY($1::text[]))`,
-          [ids],
-        )
-        .catch(() => {});
-      await pool
-        .query(
-          `DELETE FROM comment WHERE target_id IN
-             (SELECT public_id FROM published_chat WHERE publisher_user_id = ANY($1::text[]))`,
-          [ids],
-        )
-        .catch(() => {});
-      await pool.query(`DELETE FROM comment WHERE user_id = ANY($1::text[])`, [ids]).catch(() => {});
-      await pool
-        .query(`DELETE FROM published_chat WHERE publisher_user_id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-      await pool
-        .query(
-          `DELETE FROM published_persona_version WHERE public_id IN
-             (SELECT public_id FROM published_persona WHERE source_user_id = ANY($1::text[]))`,
-          [ids],
-        )
-        .catch(() => {});
-      await pool
-        .query(`DELETE FROM published_persona WHERE source_user_id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-      // Forks create real lineages/pointers/chats for the forker.
-      await pool.query(`DELETE FROM chat WHERE user_id = ANY($1::text[])`, [ids]).catch(() => {});
-      await pool
-        .query(
-          `DELETE FROM character_lineage_history WHERE lineage_id IN
-             (SELECT id FROM character_lineage WHERE user_id = ANY($1::text[]))`,
-          [ids],
-        )
-        .catch(() => {});
-      for (const t of [
-        "content_report",
-        "analytics_event",
-        "chat_rate_hit",
-        "chat_active",
-        "character_lineage",
-        "character_pointer",
-        "persona_pref",
-        "persona",
-        "chat_deleted",
-      ]) {
-        const col = t === "content_report" ? "reporter_user_id" : "user_id";
-        await pool.query(`DELETE FROM ${t} WHERE ${col} = ANY($1::text[])`, [ids]).catch(() => {});
-      }
-    }
-    await pool
-      .query(
-        `DELETE FROM published_character_version WHERE public_id IN
-           (SELECT public_id FROM published_character WHERE source_lineage_id LIKE $1)`,
-        [`chatfork-${RUN}%`],
-      )
-      .catch(() => {});
-    await pool
-      .query(`DELETE FROM published_character WHERE source_lineage_id LIKE $1`, [`chatfork-${RUN}%`])
-      .catch(() => {});
-    await pool.query(`DELETE FROM character_card WHERE card_id LIKE $1`, [`chatfork${RUN}%`]).catch(() => {});
-    await pool.query(`DELETE FROM "user" WHERE email LIKE $1`, [`chatfork-${RUN}%@local.dev`]).catch(() => {});
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs); lineageIdLike reaches
+    // the catalog fixtures owned by the fake 'chatfork-admin' user.
+    await wipeTestFootprint(pool, {
+      emailLike: `chatfork-${RUN}%@local.dev`,
+      cardIdLike: `chatfork${RUN}%`,
+      lineageIdLike: `chatfork-${RUN}%`,
+    });
   } finally {
     await pool.end().catch(() => {});
   }

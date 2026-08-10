@@ -13,6 +13,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 3199);
 const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
@@ -68,11 +69,8 @@ async function waitForServer(ms = 180000) {
 async function cleanup() {
   const p = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    const { rows } = await p.query(`SELECT id FROM "user" WHERE email = $1`, [EMAIL]);
-    const id = rows[0]?.id; if (!id) return;
-    for (const t of ["user_settings", "persona_pref", "persona", "lorebook"]) await p.query(`DELETE FROM ${t} WHERE id=$1`, [id]).catch(() => {});
-    for (const t of ["user_secret", "character_pointer", "chat", "chat_active", "character_imported", "analytics_event"]) await p.query(`DELETE FROM ${t} WHERE user_id=$1`, [id]).catch(() => {});
-    await p.query(`DELETE FROM "user" WHERE id=$1`, [id]).catch(() => {});
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs).
+    await wipeTestFootprint(p, { emailLike: `qa-realchat-${RUN}%@local.dev` });
   } finally { await p.end().catch(() => {}); }
 }
 

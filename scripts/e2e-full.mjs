@@ -13,6 +13,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 3199);
 const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
@@ -104,19 +105,37 @@ async function promoteToAdmin(email) {
   try { await p.query(`UPDATE "user" SET role = 'admin' WHERE email = $1`, [email]); }
   finally { await p.end().catch(() => {}); }
 }
-async function cleanup(email) {
+async function cleanup() {
   const p = pool();
   try {
-    const { rows } = await p.query(`SELECT id FROM "user" WHERE email = $1`, [email]);
-    const id = rows[0]?.id;
-    if (!id) return;
-    for (const t of ["user_settings", "persona_pref", "persona", "lorebook"])
-      await p.query(`DELETE FROM ${t} WHERE id = $1`, [id]).catch(() => {});
-    for (const t of ["user_secret", "character_pointer", "chat", "chat_active", "character_archive",
-      "chat_archive", "chat_deleted", "character_imported", "wallet_ledger", "wallet_reserve", "wallet",
-      "payment_customer", "payment_topup", "analytics_event"])
-      await p.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
-    await p.query(`DELETE FROM "user" WHERE id = $1`, [id]).catch(() => {});
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs).
+    await wipeTestFootprint(p, { emailLike: `e2e-full-${RUN}%@local.dev` });
+  } finally { await p.end().catch(() => {}); }
+}
+
+// ── The instance-wide admin doc (app_settings:"global") ──────────────────────
+// The suite (as admin) PUTs managedInferenceEnabled, which writes this SHARED
+// singleton. Snapshot it before the PUT, restore the PRIOR value in the finally
+// (idiom copied from scripts/memory-cogate-e2e.mjs). `undefined` = never
+// snapshotted → never touched; `null` = no row existed (restore by deleting).
+let PRIOR_ADMIN;
+async function snapshotAdmin() {
+  const p = pool();
+  try {
+    const { rows } = await p.query(`SELECT data FROM app_settings WHERE id='global'`);
+    PRIOR_ADMIN = rows[0] ? rows[0].data : null;
+  } finally { await p.end().catch(() => {}); }
+}
+async function restoreAdmin() {
+  if (PRIOR_ADMIN === undefined) return;
+  const p = pool();
+  try {
+    if (PRIOR_ADMIN === null) { await p.query(`DELETE FROM app_settings WHERE id='global'`); return; }
+    await p.query(
+      `INSERT INTO app_settings (id, data, updated_at) VALUES ('global', $1, $2)
+       ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data, updated_at=EXCLUDED.updated_at`,
+      [JSON.stringify(PRIOR_ADMIN), Date.now()],
+    );
   } finally { await p.end().catch(() => {}); }
 }
 
@@ -171,6 +190,9 @@ async function run() {
   const chatId = (await chatOpen.json().catch(() => ({})))?.chat?.id;
   check("chat session created", typeof chatId === "string");
   // Fund the wallet + enable managed inference so the turn meters the wallet.
+  // This PUT (as admin) writes the instance-wide app_settings doc — snapshot it
+  // first so the finally can restore the prior value.
+  await snapshotAdmin();
   await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ managedInferenceEnabled: true }) });
   await f("/api/admin/billing", json({ userId, amountUsd: 5, note: "e2e float" }));
   await new Promise((r) => setTimeout(r, 300));
@@ -225,7 +247,8 @@ async function main() {
     console.error("harness error:", e);
     process.exitCode = 2;
   } finally {
-    await cleanup(EMAIL).catch((e) => console.error("cleanup failed:", e));
+    await restoreAdmin().catch((e) => console.error("app_settings restore failed:", e));
+    await cleanup().catch((e) => console.error("cleanup failed:", e));
     if (server?.pid) { try { process.kill(-server.pid, "SIGTERM"); } catch { server.kill("SIGTERM"); } }
   }
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";

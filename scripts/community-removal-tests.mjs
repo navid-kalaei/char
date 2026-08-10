@@ -35,6 +35,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from "node
 import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 // 3184: below community-browse's 3185 (3186 notifications, 3187 favorites,
 // 3188 images, 3189 remix, 3190 character-publish, 3191 chat-fork, 3192
@@ -203,73 +204,22 @@ function writeBlob(hash) {
   writeFileSync(path.join(BLOB_DIR, hash), Buffer.from(`fake-png-${hash.slice(0, 8)}`));
 }
 
+/** User ids captured AT CREATION — the doomed user deletes its own account
+ *  mid-test, so an email lookup at cleanup time can no longer find it. */
+const CREATED_USER_IDS = [];
+
 async function cleanup() {
   if (!process.env.DATABASE_URL) return;
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    const users = await pool.query(`SELECT id FROM "user" WHERE email LIKE $1`, [
-      `charrm-${RUN}%@local.dev`,
-    ]);
-    const ids = users.rows.map((r) => r.id);
-    const del = (sql, params) => pool.query(sql, params).catch(() => {});
-    if (ids.length) {
-      await del(`DELETE FROM moderation_action WHERE admin_user_id = ANY($1::text[])`, [ids]);
-      await del(`DELETE FROM notification WHERE user_id = ANY($1::text[])`, [ids]);
-      await del(`DELETE FROM content_report WHERE reporter_user_id = ANY($1::text[])`, [ids]);
-      await del(`DELETE FROM published_image WHERE publisher_user_id = ANY($1::text[])`, [ids]);
-      await del(
-        `DELETE FROM published_chat_message WHERE published_chat_id IN
-           (SELECT public_id FROM published_chat WHERE publisher_user_id = ANY($1::text[]))`,
-        [ids],
-      );
-      await del(`DELETE FROM published_chat WHERE publisher_user_id = ANY($1::text[])`, [ids]);
-      await del(
-        `DELETE FROM published_persona_version WHERE public_id IN
-           (SELECT public_id FROM published_persona WHERE source_user_id = ANY($1::text[]))`,
-        [ids],
-      );
-      await del(`DELETE FROM published_persona WHERE source_user_id = ANY($1::text[])`, [ids]);
-      await del(
-        `DELETE FROM published_character_version WHERE public_id IN
-           (SELECT public_id FROM published_character WHERE source_user_id = ANY($1::text[]))`,
-        [ids],
-      );
-      await del(`DELETE FROM character_remix WHERE lineage_id IN
-           (SELECT id FROM character_lineage WHERE user_id = ANY($1::text[]))`, [ids]);
-      await del(`DELETE FROM published_character WHERE source_user_id = ANY($1::text[])`, [ids]);
-      await del(
-        `DELETE FROM character_lineage_history WHERE lineage_id IN
-           (SELECT id FROM character_lineage WHERE user_id = ANY($1::text[]))`,
-        [ids],
-      );
-      await del(`DELETE FROM comment WHERE user_id = ANY($1::text[])`, [ids]);
-      for (const t of [
-        "generated_image",
-        "reaction",
-        "content_report",
-        "analytics_event",
-        "chat_message",
-        "chat",
-        "character_lineage",
-        "character_pointer",
-        "persona_pref",
-        "persona",
-      ]) {
-        const col =
-          t === "content_report" ? "reporter_user_id" : t === "chat_message" ? null : "user_id";
-        if (col === null) {
-          await del(
-            `DELETE FROM chat_message WHERE chat_id IN (SELECT id FROM chat WHERE user_id = ANY($1::text[]))`,
-            [ids],
-          );
-        } else {
-          await del(`DELETE FROM ${t} WHERE ${col} = ANY($1::text[])`, [ids]);
-        }
-      }
-      await del(`DELETE FROM deleted_account_audit WHERE id = ANY($1::text[])`, [ids]);
-    }
-    await del(`DELETE FROM character_card WHERE card_id LIKE $1`, [`charrm${RUN}%`]);
-    await del(`DELETE FROM character_avatar WHERE hash LIKE $1`, [`${HASH_PREFIX}%`]);
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs) — replaces the old
+    // hand-rolled DELETE list, and (unlike it) also deletes the "user" rows.
+    await wipeTestFootprint(pool, {
+      emailLike: `charrm-${RUN}%@local.dev`,
+      ids: CREATED_USER_IDS,
+      cardIdLike: `charrm${RUN}%`,
+      avatarHashLike: `${HASH_PREFIX}%`,
+    });
     if (existsSync(BLOB_DIR)) {
       for (const tag of BLOB_TAGS) rmSync(path.join(BLOB_DIR, hashFor(tag)), { force: true });
     }
@@ -291,6 +241,9 @@ async function makeUser(pool, email, name, { handle = null, verified = true } = 
   if (verified) {
     await pool.query(`UPDATE "user" SET "emailVerified" = true WHERE email = $1`, [email]);
   }
+  const r = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [email]);
+  const uid = r.rows[0]?.id;
+  if (uid) CREATED_USER_IDS.push(uid);
   return c;
 }
 

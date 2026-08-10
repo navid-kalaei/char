@@ -35,6 +35,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 // 3193: the first port below the persona-publish suite's 3194 (3195 chat-import,
 // 3196 onboarding, 3197 profile/billing, 3198 images/2FA, 3199 e2e). Sharing a
@@ -183,39 +184,20 @@ function bootServer() {
   return child;
 }
 
+/** User ids captured AT CREATION — the doomed user deletes its own account
+ *  mid-test, so an email lookup at cleanup time can no longer find it. */
+const CREATED_USER_IDS = [];
+
 async function cleanup() {
   if (!process.env.DATABASE_URL) return;
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    const users = await pool.query(`SELECT id FROM "user" WHERE email LIKE $1`, [
-      `social-${RUN}%@local.dev`,
-    ]);
-    const ids = users.rows.map((r) => r.id);
-    if (ids.length) {
-      await pool
-        .query(`DELETE FROM reaction WHERE user_id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-      await pool
-        .query(`DELETE FROM content_report WHERE reporter_user_id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-      await pool
-        .query(
-          `DELETE FROM published_persona_version WHERE public_id IN
-             (SELECT public_id FROM published_persona WHERE source_user_id = ANY($1::text[]))`,
-          [ids],
-        )
-        .catch(() => {});
-      await pool
-        .query(`DELETE FROM published_persona WHERE source_user_id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-      for (const t of ["analytics_event", "chat_rate_hit", "persona_pref", "persona"]) {
-        await pool.query(`DELETE FROM ${t} WHERE user_id = ANY($1::text[])`, [ids]).catch(() => {});
-      }
-      await pool
-        .query(`DELETE FROM deleted_account_audit WHERE id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-    }
-    await pool.query(`DELETE FROM "user" WHERE email LIKE $1`, [`social-${RUN}%@local.dev`]).catch(() => {});
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs) — replaces the old
+    // hand-rolled DELETE list.
+    await wipeTestFootprint(pool, {
+      emailLike: `social-${RUN}%@local.dev`,
+      ids: CREATED_USER_IDS,
+    });
   } finally {
     await pool.end().catch(() => {});
   }
@@ -241,6 +223,9 @@ async function makeUser(pool, email, name, { handle = null, verified = true } = 
     if (cl.status !== 200) throw new Error(`handle claim failed for ${email}: ${cl.status}`);
   }
   if (verified) await pool.query(`UPDATE "user" SET "emailVerified" = true WHERE email = $1`, [email]);
+  const r = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [email]);
+  const uid = r.rows[0]?.id;
+  if (uid) CREATED_USER_IDS.push(uid);
   return c;
 }
 
