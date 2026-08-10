@@ -94,7 +94,9 @@
     ".next-cogate/types/**/*.ts",
     ".next-cogate/dev/types/**/*.ts",
     ".next-paywatch/types/**/*.ts",
-    ".next-paywatch/dev/types/**/*.ts"
+    ".next-paywatch/dev/types/**/*.ts",
+    ".next-mypub/types/**/*.ts",
+    ".next-mypub/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
