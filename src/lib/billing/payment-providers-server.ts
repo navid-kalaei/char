@@ -10,9 +10,14 @@
 
 import type { PaymentProviderId } from "@/lib/billing/payment-providers";
 import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
-import { createTopupCheckout, isStripeConfigured } from "@/lib/billing/stripe";
+import {
+  createTopupCheckout,
+  exportStripeSnapshots,
+  isStripeConfigured,
+} from "@/lib/billing/stripe";
 import {
   createNowpaymentsTopupCheckout,
+  exportNowpaymentsSnapshots,
   isNowpaymentsConfigured,
 } from "@/lib/billing/nowpayments";
 
@@ -29,15 +34,24 @@ export interface PaymentProviderBackend {
     amountMicro: number;
     origin?: string;
   }): Promise<{ url: string }>;
+  /** Windowed re-pull of the provider's own records into provider_snapshot —
+   * the daily data-survival export (provider-snapshots.ts drives it). Optional:
+   * a rail without one simply isn't mirrored. */
+  exportSnapshots?(opts: { windowDays: number }): Promise<{ kind: string; upserted: number }[]>;
 }
 
 /** Keyed by the exact PaymentProviderId union: a registry id without a backend
  * entry (or vice versa) is a compile error, not a runtime 500. */
 export const PAYMENT_PROVIDER_BACKENDS: Record<PaymentProviderId, PaymentProviderBackend> = {
-  stripe: { configured: isStripeConfigured, createTopupCheckout },
+  stripe: {
+    configured: isStripeConfigured,
+    createTopupCheckout,
+    exportSnapshots: exportStripeSnapshots,
+  },
   nowpayments: {
     configured: isNowpaymentsConfigured,
     createTopupCheckout: createNowpaymentsTopupCheckout,
+    exportSnapshots: exportNowpaymentsSnapshots,
   },
 };
 

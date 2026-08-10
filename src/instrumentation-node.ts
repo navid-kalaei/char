@@ -70,6 +70,17 @@ export function startReconcileLoop() {
             `[reconcile-loop] reconciled=${r.reconciled} abandoned=${r.abandoned} debited=${r.debitedMicro}µUSD`
           );
         }
+        // Promo backstop rides the SAME money-backstop tick + lock (not
+        // payment-watch, which is contractually observability-only): lands
+        // redemption credits lost in the tx→credit gap, heals missed top-up
+        // bonuses, expires lapsed grants. All idempotent.
+        const { sweepPromoGrants } = await import("./lib/billing/promo/promo");
+        const p = await sweepPromoGrants();
+        if (p.recredited || p.expired) {
+          console.warn(
+            `[reconcile-loop] promo recredited=${p.recredited} expired=${p.expired} bonusChecked=${p.bonusChecked}`
+          );
+        }
       } finally {
         await client.query("SELECT pg_advisory_unlock($1)", [RECONCILE_LOCK_KEY]).catch(() => {});
       }
@@ -291,6 +302,65 @@ export function startMarginWatchLoop() {
   );
 }
 
+// Provider snapshots (billing/provider-snapshots.ts): the daily data-survival
+// export — pull each rail's own records into provider_snapshot and diff them
+// against our topup mirror (provider-drift alerts). Distinct advisory-lock key;
+// same fleet coordination as the other sweeps.
+export const SNAPSHOT_LOCK_KEY = 4915_2033;
+const DEFAULT_SNAPSHOT_INTERVAL_MS = 86_400_000; // 24h
+const SNAPSHOT_WARMUP_MS = 300_000; // first export ~5 min after boot
+
+/**
+ * In-process provider-snapshot export + drift reconcile. ON by default; set
+ * CHAR_SNAPSHOT_INTERVAL_MS=0 to disable. Daily by default with a first run
+ * ~5 min after boot; a try-advisory-lock makes exactly one instance in a fleet
+ * run each tick. Unconfigured rails are skipped (the sweep idles cheaply).
+ */
+export function startProviderSnapshotLoop() {
+  const intervalMs = numEnv(process.env.CHAR_SNAPSHOT_INTERVAL_MS, DEFAULT_SNAPSHOT_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    const { pgPool } = await import("./lib/auth/db");
+    const client = await pgPool.connect();
+    try {
+      const { rows } = await client.query<{ got: boolean }>(
+        "SELECT pg_try_advisory_lock($1) AS got",
+        [SNAPSHOT_LOCK_KEY]
+      );
+      if (!rows[0]?.got) return;
+      try {
+        const { runProviderSnapshotSweep } = await import("./lib/billing/provider-snapshots");
+        const r = await runProviderSnapshotSweep();
+        const total = r.exported.reduce((n, e) => n + e.upserted, 0);
+        if (total > 0 || r.drifts.length > 0) {
+          console.warn(
+            `[provider-snapshots] upserted=${total} drifts=${r.drifts.length} skipped=[${r.skipped.join(",")}]`
+          );
+        }
+      } finally {
+        await client.query("SELECT pg_advisory_unlock($1)", [SNAPSHOT_LOCK_KEY]).catch(() => {});
+      }
+    } catch (err) {
+      console.error("[provider-snapshots] tick failed (will retry next tick):", err);
+    } finally {
+      client.release();
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), SNAPSHOT_WARMUP_MS);
+  warmup.unref?.();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(
+    `[provider-snapshots] enabled — every ${Math.round(intervalMs / 1000)}s (first export in ${SNAPSHOT_WARMUP_MS / 1000}s)`
+  );
+}
+
 // Payment-pattern watch (billing/payment-watch.ts): stuck top-ups, top-up
 // velocity, clawback rate — the smells no single event carries. Distinct
 // advisory-lock key; same fleet coordination as the other sweeps.
@@ -461,6 +531,33 @@ export async function runRetentionPrune(): Promise<
         console.warn(
           `[retention] trace erasures — cleared ${cleared}, still pending ${pending}, stuck ${stuck}, orphaned ${orphaned}`
         );
+      }
+      // Webhook-archive PII scrub: NULL raw payloads past the window, keep the
+      // structured row (event id/type/outcome) forever — the accounting facts
+      // survive provider loss, the customer PII doesn't outlive its purpose.
+      // <= 0 = keep raw bodies forever (deliberate resilience-over-privacy call).
+      const archiveDays = numEnv(process.env.CHAR_WEBHOOK_ARCHIVE_RETENTION_DAYS, 180);
+      if (archiveDays > 0) {
+        const res = await client.query(
+          `UPDATE webhook_event SET raw_body = NULL, payload = NULL
+            WHERE received_at < now() - make_interval(days => $1)
+              AND (raw_body IS NOT NULL OR payload IS NOT NULL)`,
+          [archiveDays]
+        );
+        if ((res.rowCount ?? 0) > 0) {
+          console.warn(`[retention] scrubbed raw payloads from ${res.rowCount} webhook_event row(s)`);
+        }
+      }
+      // Re-scrub provider snapshots of erased accounts: the daily export can
+      // re-fill a scrubbed row while the provider object is inside the snapshot
+      // window (account-erasure runs once; this keeps its guarantee daily).
+      const snapRescrub = await client.query(
+        `UPDATE provider_snapshot ps SET payload = '{}'::jsonb
+          WHERE ps.user_id IN (SELECT id FROM deleted_account_audit)
+            AND ps.payload <> '{}'::jsonb`
+      );
+      if ((snapRescrub.rowCount ?? 0) > 0) {
+        console.warn(`[retention] re-scrubbed ${snapRescrub.rowCount} provider_snapshot row(s) for erased accounts`);
       }
       return { scrubbed };
     } finally {
