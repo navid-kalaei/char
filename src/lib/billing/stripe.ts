@@ -12,11 +12,11 @@ import { randomUUID } from "crypto";
 import { and, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
-import { db, paymentCustomer, paymentTopup } from "@/db/index";
-import { credit, clawbackForCharge } from "@/lib/billing/wallet";
+import { db, paymentCustomer, paymentTopup, providerSnapshot } from "@/db/index";
+import { credit, clawbackForCharge, clawbackPromoGrant } from "@/lib/billing/wallet";
+import { applyTopupBonus, bonusRedemptionForProviderTx } from "@/lib/billing/promo/promo";
 import { PAYMENT_PROVIDERS, type PaymentProviderId } from "@/lib/billing/payment-providers";
 import { InvalidAmountError } from "@/lib/billing/payment-error";
-import { recordWebhookEvent } from "@/lib/billing/webhook-audit";
 import { noteBlockedReplay } from "@/lib/billing/payment-watch";
 import { sendReceipt } from "@/lib/billing/notify";
 import { resolveAppUrl } from "@/lib/billing/app-url";
@@ -174,9 +174,9 @@ export function verifyStripeEvent(rawBody: string, signature: string): Stripe.Ev
 export async function handleStripeEvent(
   event: Stripe.Event
 ): Promise<{ handled: boolean; applied: boolean }> {
-  const result = await dispatchStripeEvent(event);
-  await recordWebhookEvent(PROVIDER, { id: event.id, type: event.type });
-  return result;
+  // The webhook ROUTE owns the webhook_event archive row (it holds the raw
+  // body); this handler only dispatches.
+  return dispatchStripeEvent(event);
 }
 
 /**
@@ -232,7 +232,44 @@ async function creditCheckoutSession(
   if (res.applied) {
     void sendReceipt(userId, amountMicro, res.balanceMicro, session.id);
   }
+  // Top-up bonus campaigns: runs on EVERY settled delivery (replays included) —
+  // idempotent per session via its dedupe key, and never throws, so a promo bug
+  // can't 500 this money webhook and a redelivery heals a lost bonus. The
+  // payment_intent rides along so a refund/dispute can find the bonus to claw.
+  const paymentIntent =
+    typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
+  await applyTopupBonus({
+    userId,
+    provider: PROVIDER,
+    topupKey: session.id,
+    topupMicro: amountMicro,
+    providerTxRef: paymentIntent ?? null,
+  });
   return { handled: true, applied: res.applied };
+}
+
+/**
+ * Withdraw the top-up bonus funded by a refunded/disputed charge (design
+ * red-team CRITICAL: without this, "top up with bonus, spend, dispute" walks
+ * away with the bonus as free credit). Full reversal by policy — the bonus was
+ * conditional on the purchase standing — idempotent on `clawback:<redemption>`,
+ * so refund + dispute on one charge claws once. Best-effort by design: a bonus
+ * that can't be found (pre-promo charge, missing payment_intent) is a no-op.
+ */
+async function clawBonusForProviderTx(
+  paymentIntent: string | null | undefined,
+  reason: "refund" | "dispute",
+  detail: { eventId: string; chargeId: string }
+): Promise<void> {
+  if (!paymentIntent) return;
+  const bonus = await bonusRedemptionForProviderTx(PROVIDER, paymentIntent);
+  if (!bonus) return;
+  await clawbackPromoGrant({
+    userId: bonus.userId,
+    redemptionId: bonus.redemptionId,
+    reason,
+    meta: { chargeId: detail.chargeId, eventId: detail.eventId },
+  });
 }
 
 /** Set a topup row's status from a session lifecycle event (failed/expired).
@@ -311,6 +348,11 @@ async function dispatchStripeEvent(
         refId: event.id,
         meta: { kind: "refund" },
       });
+      await clawBonusForProviderTx(
+        typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id,
+        "refund",
+        { eventId: event.id, chargeId: charge.id }
+      );
       return { handled: true, applied: res.applied };
     }
 
@@ -362,6 +404,11 @@ async function dispatchStripeEvent(
         refId: event.id,
         meta: { disputeId: dispute.id, kind: "chargeback", needsReview: true },
       });
+      await clawBonusForProviderTx(
+        typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id,
+        "dispute",
+        { eventId: event.id, chargeId }
+      );
       return { handled: true, applied: res.applied };
     }
 
@@ -409,4 +456,75 @@ async function dispatchStripeEvent(
     default:
       return { handled: false, applied: false };
   }
+}
+
+// --- provider snapshots (provider-loss resilience) ---------------------------
+
+/** One upsert into provider_snapshot. userId is best-effort (metadata.userId
+ * where our checkout stamped it) so account erasure can scrub the payload. */
+async function upsertSnapshot(
+  kind: string,
+  externalId: string,
+  payload: Record<string, unknown>,
+  userId: string | null
+): Promise<void> {
+  await db
+    .insert(providerSnapshot)
+    .values({ provider: PROVIDER, kind, externalId, payload, userId })
+    .onConflictDoUpdate({
+      target: [providerSnapshot.provider, providerSnapshot.kind, providerSnapshot.externalId],
+      set: { payload, userId, fetchedAt: sql`now()` },
+    });
+}
+
+function metadataUserId(obj: { metadata?: Record<string, string> | null }): string | null {
+  const id = obj.metadata?.userId;
+  return typeof id === "string" && id.length > 0 ? id : null;
+}
+
+/**
+ * Windowed re-pull of Stripe's own records into provider_snapshot — the daily
+ * data-survival export (stripe-survival-plan.md): if the account is terminated
+ * (dashboard + API gone), these rows are our copy of every charge, session,
+ * refund, dispute, and payout. No cursor state: each run re-lists everything
+ * created inside the window and upserts, so a wedged run self-heals next tick.
+ * Deliberately NO customer objects — payment_customer already maps user ↔
+ * customer id, and customer records are pure PII.
+ */
+export async function exportStripeSnapshots(opts: {
+  windowDays: number;
+}): Promise<{ kind: string; upserted: number }[]> {
+  const stripe = getStripe();
+  const created = { gte: Math.floor(Date.now() / 1000) - opts.windowDays * 86_400 };
+  const results: { kind: string; upserted: number }[] = [];
+
+  const runs: Array<{
+    kind: string;
+    iterate: () => AsyncIterable<{ id: string }>;
+  }> = [
+    { kind: "charge", iterate: () => stripe.charges.list({ created, limit: 100 }) },
+    {
+      kind: "checkout_session",
+      iterate: () => stripe.checkout.sessions.list({ created, limit: 100 }),
+    },
+    { kind: "refund", iterate: () => stripe.refunds.list({ created, limit: 100 }) },
+    { kind: "dispute", iterate: () => stripe.disputes.list({ created, limit: 100 }) },
+    { kind: "payout", iterate: () => stripe.payouts.list({ created, limit: 100 }) },
+  ];
+  for (const run of runs) {
+    let upserted = 0;
+    // The SDK's async iterator auto-paginates.
+    for await (const obj of run.iterate()) {
+      const payload = JSON.parse(JSON.stringify(obj)) as Record<string, unknown>;
+      await upsertSnapshot(
+        run.kind,
+        obj.id,
+        payload,
+        metadataUserId(obj as { metadata?: Record<string, string> | null })
+      );
+      upserted += 1;
+    }
+    results.push({ kind: run.kind, upserted });
+  }
+  return results;
 }

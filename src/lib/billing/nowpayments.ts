@@ -58,12 +58,12 @@ import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
-import { db, paymentTopup } from "@/db/index";
+import { db, paymentTopup, providerSnapshot } from "@/db/index";
 import { credit } from "@/lib/billing/wallet";
+import { applyTopupBonus } from "@/lib/billing/promo/promo";
 import { PAYMENT_PROVIDERS, type PaymentProviderId } from "@/lib/billing/payment-providers";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { InvalidAmountError } from "@/lib/billing/payment-error";
-import { recordWebhookEvent } from "@/lib/billing/webhook-audit";
 import {
   noteBlockedReplay,
   STUCK_TOPUP_HOURS_DEFAULT,
@@ -331,12 +331,14 @@ async function persistPaymentStatus(
 export async function handleNowpaymentsIpn(
   ipn: NowpaymentsIpn
 ): Promise<{ handled: boolean; applied: boolean }> {
-  const result = await dispatchIpn(ipn);
-  await recordWebhookEvent(PROVIDER, {
-    id: `${ipn.payment_id}:${ipn.payment_status}`,
-    type: ipn.payment_status,
-  });
-  return result;
+  // The webhook ROUTE owns the webhook_event archive row (it holds the raw
+  // body); this handler only dispatches. The reconcile sweep never wrote one.
+  return dispatchIpn(ipn);
+}
+
+/** The archive id for an IPN — payment+status, matching the credit refId shape. */
+export function nowpaymentsEventId(ipn: NowpaymentsIpn): string {
+  return `${ipn.payment_id}:${ipn.payment_status}`;
 }
 
 async function dispatchIpn(ipn: NowpaymentsIpn): Promise<{ handled: boolean; applied: boolean }> {
@@ -497,6 +499,16 @@ async function settleFinishedPayment(
   if (res.applied) {
     void sendReceipt(row.userId, row.amountMicro, res.balanceMicro, api.payment_id);
   }
+  // Top-up bonus campaigns: runs on EVERY settle pass (IPN + sweep, replays
+  // included) — idempotent per payment via its dedupe key, and never throws, so
+  // it can heal a bonus a crashed earlier delivery lost. Crypto has no
+  // chargebacks, so nowpayments bonuses need no clawback ref.
+  await applyTopupBonus({
+    userId: row.userId,
+    provider: PROVIDER,
+    topupKey: api.payment_id,
+    topupMicro: row.amountMicro,
+  });
   return { handled: true, applied: res.applied };
 }
 
@@ -607,4 +619,58 @@ export async function runNowpaymentsReconcileSweep(): Promise<{
     }
   }
   return { checked, settled };
+}
+
+// --- provider snapshots (provider-loss resilience) ---------------------------
+
+/**
+ * Mirror NOWPayments' record of each payment we know about into
+ * provider_snapshot — the crypto rail's half of the daily data-survival export.
+ *
+ * Per-payment GET, NOT the payments-LIST endpoint: the list requires account-JWT
+ * auth we deliberately don't custody (see the module header's provider_ref
+ * notes) — the API key only serves GET /payment/{id}. That's sufficient here:
+ * every crypto payment exists through OUR invoice (order_id = our topup row),
+ * so payment_topup's `pay:` refs within the window ARE the discovery set.
+ * A payment the GET 404s (permanent) is skipped; transient errors propagate so
+ * the sweep retries next tick. No userId attribution: payment objects carry no
+ * cardholder PII, and order→user already lives in payment_topup.
+ * Under CHAR_FAKE_NOWPAYMENTS this is a no-op (no provider HTTP to mirror).
+ */
+export async function exportNowpaymentsSnapshots(opts: {
+  windowDays: number;
+}): Promise<{ kind: string; upserted: number }[]> {
+  if (isFakeNowpaymentsEnabled()) return [{ kind: "payment", upserted: 0 }];
+  const { rows } = await db.execute<{ provider_ref: string }>(
+    sql`SELECT provider_ref FROM payment_topup
+         WHERE provider = ${PROVIDER}
+           AND provider_ref LIKE 'pay:%'
+           AND created_at > now() - make_interval(days => ${opts.windowDays})`
+  );
+  let upserted = 0;
+  for (const row of rows) {
+    const paymentId = row.provider_ref.slice("pay:".length);
+    let payment: NowpaymentsIpn;
+    try {
+      payment = await fetchPayment(paymentId);
+    } catch (err) {
+      if (isPermanentNowpaymentsError(err)) continue; // gone at the provider — nothing to mirror
+      throw err;
+    }
+    await db
+      .insert(providerSnapshot)
+      .values({
+        provider: PROVIDER,
+        kind: "payment",
+        externalId: payment.payment_id,
+        payload: { ...payment },
+        userId: null,
+      })
+      .onConflictDoUpdate({
+        target: [providerSnapshot.provider, providerSnapshot.kind, providerSnapshot.externalId],
+        set: { payload: { ...payment }, fetchedAt: sql`now()` },
+      });
+    upserted += 1;
+  }
+  return [{ kind: "payment", upserted }];
 }

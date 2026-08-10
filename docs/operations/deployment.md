@@ -590,8 +590,25 @@ webhook URLs use your real domain in place of `char.chat`.
 > exactly one instance in a fleet sweep per tick. `CHAR_RECONCILE_GRACE_MIN`
 > (default `15`), `CHAR_RECONCILE_ABANDON_MIN` (default `60`), and
 > `CHAR_RECONCILE_LIMIT` (default `500`) tune both the in-process loop and the
-> cron script identically. See
+> cron script identically. The **promo backstop** (missed grant credits, missed
+> top-up bonuses, expiring-grant clawbacks — `sweepPromoGrants`) rides this same
+> loop and lock; `=0` turns it off together with the settle sweep. See
 > `docs/roadmap/engineering/wallet-reconciliation-and-zod.md` for the reconciliation design.
+
+> **Provider snapshots (data survival):** a **DAILY** in-process loop
+> (`startProviderSnapshotLoop`, fleet advisory-locked, first run ~5 min after
+> boot) pulls each configured rail's own records (Stripe charges/checkout
+> sessions/refunds/disputes/payouts; NOWPayments payments) into
+> `provider_snapshot` and diffs them against `payment_topup` — drift fires a
+> `provider-drift` payment anomaly. Together with the `webhook_event` payload
+> archive (written by the webhook routes; raw bodies scrubbed after
+> `CHAR_WEBHOOK_ARCHIVE_RETENTION_DAYS`, default 180) this is the
+> provider-account-loss survival copy of the money history — see
+> `docs/operations/stripe-survival-plan.md` §9. Blank/unset
+> `CHAR_SNAPSHOT_INTERVAL_MS` = every 24h; `=0` off.
+> `CHAR_SNAPSHOT_WINDOW_DAYS` (default 30) bounds the re-pull window — raise it
+> once for a deeper backfill. Per-rail health + live drift:
+> `GET /api/admin/billing/providers`.
 
 > **Wallet ledger integrity** (`verifyAllBalanceInvariants`): a **DAILY** check —
 > not part of the 5-minute reconcile sweep above — that asserts the wallet's core

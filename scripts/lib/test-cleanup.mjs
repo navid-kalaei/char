@@ -41,6 +41,9 @@ const USER_ID_TABLES = [
   "usage_event",
   "analytics_event",
   "chat_rate_hit",
+  "promo_redemption", // before wallet_* — promo grants reference the ledger by ref_id
+  "webhook_event", // archived payloads carry best-effort user attribution
+  "provider_snapshot", // ditto (daily provider export)
   "wallet_ledger",
   "wallet_reserve",
   "wallet",

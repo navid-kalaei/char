@@ -2,9 +2,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  PROMO_SOURCE,
   costMicroSql,
   marginMicroSql,
   pricedDebitPredicateSql,
+  promoGrantedMicroSql,
+  promoReversedMicroSql,
   revenueMicroSql,
   topupsMicroSql,
 } from "@/lib/billing/margin-sql";
@@ -58,6 +61,22 @@ describe("fragment text (unaliased and joined forms)", () => {
     expect(topupsMicroSql("l.")).toBe(
       "COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source IN ('stripe','nowpayments')), 0)"
     );
+  });
+
+  it("emits promo granted/reversed as sign-split sums over the promo source", () => {
+    expect(promoGrantedMicroSql()).toBe(
+      "COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source = 'promo'), 0)"
+    );
+    expect(promoReversedMicroSql("l.")).toBe(
+      "COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.amount_micro < 0 AND l.source = 'promo'), 0)"
+    );
+  });
+
+  it("keeps the promo source out of the provider registry (giveaways ≠ real money in)", () => {
+    // If PROMO_SOURCE ever lands in PAYMENT_PROVIDER_IDS, promo grants inflate
+    // topupsMicroSql "real money in" AND share a provider's (source, ref_id)
+    // idempotency namespace — either alone is a money bug.
+    expect(topupsMicroSql()).not.toContain(`'${PROMO_SOURCE}'`);
   });
 });
 
@@ -120,10 +139,17 @@ describe("single-source drift guard", () => {
     // 2 × marginMicroSql (per-user leaderboard, daily series)
     // + costMicroSql/revenueMicroSql (platform totals) + both again (breakdowns)
     // + 4 × topupsMicroSql (leaderboard select + its ORDER BY, platform totals,
-    //   daily series).
+    //   daily series)
+    // + 3 × promo fragments (leaderboard promo, platform granted + reversed).
     const spliced = analyticsSrc.match(
-      /sql\.raw\((?:marginMicroSql|revenueMicroSql|costMicroSql|topupsMicroSql)\(/g
+      /sql\.raw\((?:marginMicroSql|revenueMicroSql|costMicroSql|topupsMicroSql|promoGrantedMicroSql|promoReversedMicroSql)\(/g
     );
-    expect(spliced?.length).toBe(10);
+    expect(spliced?.length).toBe(13);
+  });
+
+  it("leaves no hand-written promo source literal in wallet-analytics.ts", () => {
+    // The one allowed 'promo'-adjacent text is the promo_redemption outstanding
+    // query (its own table, no ledger source literal).
+    expect(analyticsSrc).not.toMatch(/source\s*=\s*'promo'/);
   });
 });

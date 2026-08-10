@@ -28,6 +28,13 @@ describe("payment-provider registry", () => {
     }
     expect(PaymentProviderIdSchema.safeParse("bogus").success).toBe(false);
     expect(PaymentProviderIdSchema.safeParse("admin").success).toBe(false); // ledger source, not a rail
+    expect(PaymentProviderIdSchema.safeParse("promo").success).toBe(false); // ledger source, not a rail
+  });
+
+  it("never contains the promo ledger source", () => {
+    // Promo grants are giveaways: a 'promo' rail would count them as real money
+    // in (topupsMicroSql) and collide the ledger idempotency namespace.
+    expect(PAYMENT_PROVIDER_IDS).not.toContain("promo");
   });
 
   it("every provider has sane top-up limits", () => {

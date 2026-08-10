@@ -134,6 +134,7 @@ export async function register() {
       startMarginWatchLoop,
       startPaymentWatchLoop,
       startNowpaymentsReconcileLoop,
+      startProviderSnapshotLoop,
     } = await import("./instrumentation-node");
 
     // Guard against `next dev` HMR re-invoking register(): module-level state
@@ -179,6 +180,12 @@ export async function register() {
     // webhook. Idles unless the rail is configured. ON by default;
     // CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS=0 opts out.
     startNowpaymentsReconcileLoop();
+
+    // Daily provider snapshots: pull each configured rail's own records
+    // (charges/sessions/refunds/disputes/payouts, crypto payments) into
+    // provider_snapshot and diff against the topup mirror — provider-loss data
+    // survival + drift alerts. ON by default; CHAR_SNAPSHOT_INTERVAL_MS=0 opts out.
+    startProviderSnapshotLoop();
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("../sentry.edge.config");

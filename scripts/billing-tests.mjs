@@ -67,6 +67,15 @@ const WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "";
 const NP_EMAIL = `billing-test-np-${RUN}@local.dev`;
 const NP_IPN_SECRET = EXTERNAL ? (process.env.NOWPAYMENTS_IPN_SECRET ?? "") : "test-ipn-secret";
 const NP_READY = !EXTERNAL || (!!process.env.CHAR_FAKE_NOWPAYMENTS && !!NP_IPN_SECRET);
+// Promo + webhook-archive section (TEST 10). Hermetic on the self-booted
+// server: when .env.local has no Stripe secrets, bootServer injects DUMMIES and
+// the section signs with the same dummy (generateTestHeaderString is offline —
+// no Stripe API involved). Needs the DB to seed campaigns; against CHAR_BASE it
+// runs only when the real webhook secret is shared.
+const PROMO_EMAIL = `billing-test-promo-${RUN}@local.dev`;
+const DUMMY_WEBHOOK_SECRET = "whsec_billing_test_dummy";
+const PROMO_HOOK_SECRET = EXTERNAL ? WEBHOOK_SECRET : WEBHOOK_SECRET || DUMMY_WEBHOOK_SECRET;
+const PROMO_READY = !!process.env.DATABASE_URL && !!PROMO_HOOK_SECRET;
 
 let pass = 0;
 let fail = 0;
@@ -162,11 +171,11 @@ const put = (body) => ({
 function makeStripe() {
   return new Stripe(STRIPE_SECRET || "sk_test_dummy", { apiVersion: "2026-05-27.dahlia" });
 }
-async function postWebhook(stripe, event, { badSig = false } = {}) {
+async function postWebhook(stripe, event, { badSig = false, secret = WEBHOOK_SECRET } = {}) {
   const payload = JSON.stringify(event);
   const header = badSig
     ? "t=1,v1=deadbeef"
-    : stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET });
+    : stripe.webhooks.generateTestHeaderString({ payload, secret });
   return fetch(`${CHAR}/api/billing/webhook/stripe`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "stripe-signature": header },
@@ -341,6 +350,13 @@ function bootServer() {
       NOWPAYMENTS_API_KEY: "test-api-key",
       NOWPAYMENTS_IPN_SECRET: NP_IPN_SECRET,
       CHAR_FAKE_NOWPAYMENTS: "1",
+      // Promo section (TEST 10): dummy Stripe secrets when .env.local has none
+      // — signature verification + the archive run hermetically (constructEvent
+      // is offline); TEST 3+'s gating on the REAL keys is unchanged. A low
+      // redeem rate cap lets the 429 wall be exercised with 3 requests.
+      STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || "sk_test_dummy",
+      STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || DUMMY_WEBHOOK_SECRET,
+      CHAR_PROMO_RATE_PER_MIN: "4",
     },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -981,6 +997,159 @@ async function runTests() {
           await pool.end().catch(() => {});
         }
       }
+    }
+  }
+
+  // TEST 10 — promo codes over HTTP (auth gate, verified-email gate, uniform
+  // errors, rate-limit 429) + the webhook payload ARCHIVE + the top-up bonus
+  // riding a real signed webhook delivery. Campaigns are seeded by direct DB
+  // insert — the admin API needs a 2FA-enrolled admin, and promo-admin's own
+  // logic is covered by scripts/billing-promo-tests.ts.
+  console.log("\nTEST 10 — promo redemption + webhook archive (hermetic Stripe signing)");
+  if (!PROMO_READY) {
+    skip("promo + archive", EXTERNAL ? "external server without a shared STRIPE_WEBHOOK_SECRET" : "DATABASE_URL not set");
+  } else {
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+    const campCode = `ptestcode${RUN}`;
+    const campBonus = `ptestbonus${RUN}`;
+    const evtId = `evt_promo_${RUN}`;
+    try {
+      const anon = await fetch(`${CHAR}/api/promo/redeem`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: CHAR },
+        body: JSON.stringify({ code: "ANYCODE99" }),
+      });
+      check("unauthenticated redeem → 401", anon.status === 401);
+
+      const f3 = await signIn(PROMO_EMAIL, PASSWORD, "billing-test-promo");
+      const promoUserId = await getUserId(f3);
+      check("promo user has a session", typeof promoUserId === "string" && promoUserId.length > 0);
+
+      // Seed a $2 code campaign + a 20% first-topup-only bonus campaign.
+      await pool.query(
+        `INSERT INTO promo_campaign (id, name, kind, status, config, created_by)
+         VALUES ($1, 'http code test', 'redemption_code', 'active', '{"amountMicro":2000000}'::jsonb, $2),
+                ($3, 'http bonus test', 'topup_bonus', 'active', '{"minTopupMicro":0,"bonusPercent":20,"everyTopup":false}'::jsonb, $2)`,
+        [campCode, promoUserId, campBonus]
+      );
+      const codeValue = `PTEST${RUN}X`;
+      await pool.query(
+        `INSERT INTO promo_code (id, campaign_id, code) VALUES ($1, $2, $3)`,
+        [`ptc${RUN}`, campCode, codeValue]
+      );
+
+      // The redeem route demands a verified email (free-credit farming gate).
+      const unverified = await f3("/api/promo/redeem", json({ code: codeValue }));
+      check("unverified email → 403 email_unverified", unverified.status === 403);
+      // Better Auth CACHES user claims on the session cookie — flip the flag in
+      // the DB, then sign in AGAIN for a session that carries it (the same trap
+      // the handle-claim flow documents).
+      await pool.query(`UPDATE "user" SET "emailVerified" = true WHERE id = $1`, [promoUserId]);
+      const f3v = await signIn(PROMO_EMAIL, PASSWORD, "billing-test-promo");
+
+      const r1 = await f3v("/api/promo/redeem", json({ code: ` ${codeValue.toLowerCase()} ` }));
+      const r1Body = await r1.json().catch(() => ({}));
+      check("redeem → 200 with the grant amount", r1.status === 200 && r1Body.amountUsd === 2, JSON.stringify(r1Body));
+      check("balance credited +$2.00", (await getBalance(f3v)).balanceUsd === 2);
+
+      const r2 = await f3v("/api/promo/redeem", json({ code: codeValue }));
+      check("second redeem → 409 already_redeemed", r2.status === 409);
+
+      const r3 = await f3v("/api/promo/redeem", json({ code: "NOSUCHCODE99" }));
+      const r3Body = await r3.json().catch(() => ({}));
+      check(
+        "unknown code → uniform 400 invalid_code",
+        r3.status === 400 && r3Body.code === "invalid_code",
+        JSON.stringify(r3Body)
+      );
+
+      if (EXTERNAL) {
+        skip("redeem rate-limit 429", "external server (promo rate env unknown)");
+      } else {
+        // 4th attempt this minute (unverified + redeem + 409 + invalid all
+        // recorded) exceeds CHAR_PROMO_RATE_PER_MIN=3.
+        const r4 = await f3v("/api/promo/redeem", json({ code: "NOSUCHCODE98" }));
+        check("4th attempt in the minute → 429", r4.status === 429);
+        check("429 carries Retry-After", !!r4.headers.get("retry-after"));
+      }
+
+      // Webhook archive + bonus through the REAL route with a signed event.
+      // payment_intent is the charge-linking ref the bonus records so a later
+      // refund/dispute can find it to claw back.
+      const stripe = makeStripe();
+      const evt = checkoutEvent(evtId, promoUserId, 1000); // $10 top-up
+      evt.data.object.payment_intent = `pi_promo_${RUN}`;
+      const hookRes = await postWebhook(stripe, evt, { secret: PROMO_HOOK_SECRET });
+      check("signed synthetic checkout event → 200", hookRes.status === 200);
+      await new Promise((r) => setTimeout(r, 300));
+      const balAfterHook = (await getBalance(f3v)).balanceUsd;
+      check(
+        "credit + 20% bonus landed (+$10 + $2)",
+        Math.round((balAfterHook - 2) * 100) === 1200,
+        `Δ=${(balAfterHook - 2).toFixed(2)}`
+      );
+
+      const archived = await pool.query(
+        `SELECT raw_body, payload->>'id' AS payload_id, user_id, outcome, processed_at
+           FROM webhook_event WHERE provider = 'stripe' AND event_id = $1`,
+        [evtId]
+      );
+      const row = archived.rows[0];
+      check("archive row exists for the event", !!row);
+      check("raw body archived byte-equal", row?.raw_body === JSON.stringify(evt));
+      check("payload parsed + user attributed", row?.payload_id === evtId && row?.user_id === promoUserId);
+      check("outcome stamped ok after dispatch", row?.outcome === "ok" && row?.processed_at !== null);
+
+      // Replay: same signed delivery → archive unchanged, no double credit,
+      // exactly one bonus redemption row for the session.
+      await postWebhook(stripe, evt, { secret: PROMO_HOOK_SECRET });
+      await new Promise((r) => setTimeout(r, 300));
+      check("replay credited nothing", (await getBalance(f3v)).balanceUsd === balAfterHook);
+      const archCount = await pool.query(
+        `SELECT COUNT(*) AS n FROM webhook_event WHERE provider='stripe' AND event_id = $1`,
+        [evtId]
+      );
+      check("one archive row after replay", archCount.rows[0]?.n === "1");
+      const bonusRows = await pool.query(
+        `SELECT COUNT(*) AS n FROM promo_redemption WHERE campaign_id = $1`,
+        [campBonus]
+      );
+      check("one bonus redemption after replay", bonusRows.rows[0]?.n === "1");
+      check("ledger equals balance after the promo section", (await ledgerSum(f3v)) === balAfterHook);
+
+      // The funding charge is refunded → the base credit is clawed back AND the
+      // FULL bonus is withdrawn with it, through the real dispatcher (red-team
+      // critical: "top up with bonus, spend, dispute" must not keep the bonus).
+      const refundEvt = refundEvent(`evt_promo_rf_${RUN}`, promoUserId, 1000);
+      refundEvt.data.object.payment_intent = `pi_promo_${RUN}`;
+      const rfRes = await postWebhook(stripe, refundEvt, { secret: PROMO_HOOK_SECRET });
+      check("signed refund event → 200", rfRes.status === 200);
+      await new Promise((r) => setTimeout(r, 300));
+      const balAfterRefund = (await getBalance(f3v)).balanceUsd;
+      check(
+        "refund claws base credit AND the full bonus (−$10 − $2)",
+        Math.round((balAfterHook - balAfterRefund) * 100) === 1200,
+        `Δ=${(balAfterHook - balAfterRefund).toFixed(2)}`
+      );
+      const bonusRemaining = await pool.query(
+        `SELECT remaining_micro FROM promo_redemption WHERE campaign_id = $1`,
+        [campBonus]
+      );
+      check("bonus grant remaining zeroed by the clawback", bonusRemaining.rows[0]?.remaining_micro === "0");
+      // Replay of the refund event: both clawbacks are idempotent.
+      await postWebhook(stripe, refundEvt, { secret: PROMO_HOOK_SECRET });
+      await new Promise((r) => setTimeout(r, 300));
+      check("refund replay claws nothing more", (await getBalance(f3v)).balanceUsd === balAfterRefund);
+      check("ledger equals balance after the clawbacks", (await ledgerSum(f3v)) === balAfterRefund);
+    } finally {
+      // Campaign/code/audit rows aren't user-keyed — clean them here; the
+      // user-keyed rows (promo_redemption, wallet_*) ride cleanupUser's sweep.
+      await pool.query(`DELETE FROM promo_redemption WHERE campaign_id = ANY($1)`, [[campCode, campBonus]]).catch(() => {});
+      await pool.query(`DELETE FROM promo_code WHERE campaign_id = ANY($1)`, [[campCode, campBonus]]).catch(() => {});
+      await pool.query(`DELETE FROM promo_audit WHERE campaign_id = ANY($1)`, [[campCode, campBonus]]).catch(() => {});
+      await pool.query(`DELETE FROM promo_campaign WHERE id = ANY($1)`, [[campCode, campBonus]]).catch(() => {});
+      await pool.query(`DELETE FROM webhook_event WHERE provider='stripe' AND event_id = $1`, [evtId]).catch(() => {});
+      await pool.end().catch(() => {});
     }
   }
 

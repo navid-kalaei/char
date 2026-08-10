@@ -266,6 +266,15 @@ services:
       # Hard cap on checkout creations per user/hour (429 past it; =0 disables).
       # Same empty-string trap → explicit default (TOPUP_CAP_PER_HOUR_DEFAULT).
       CHAR_TOPUP_MAX_PER_HOUR: ${CHAR_TOPUP_MAX_PER_HOUR:-10}
+      # Promo redemption rate limits (per user; per-IP is a fixed 3×). Same
+      # empty-string trap → explicit defaults mirroring the redeem route.
+      CHAR_PROMO_RATE_PER_MIN: ${CHAR_PROMO_RATE_PER_MIN:-5}
+      CHAR_PROMO_RATE_PER_DAY: ${CHAR_PROMO_RATE_PER_DAY:-20}
+      # Provider snapshots (daily data-survival export + drift diff; =0 off) and
+      # the webhook payload archive's raw-body retention (days; =0 forever).
+      CHAR_SNAPSHOT_INTERVAL_MS: ${CHAR_SNAPSHOT_INTERVAL_MS:-86400000}
+      CHAR_SNAPSHOT_WINDOW_DAYS: ${CHAR_SNAPSHOT_WINDOW_DAYS:-30}
+      CHAR_WEBHOOK_ARCHIVE_RETENTION_DAYS: ${CHAR_WEBHOOK_ARCHIVE_RETENTION_DAYS:-180}
       # Discord channel for payment-anomaly alerts (report-error.ts). A SECRET
       # (anyone holding the URL can post) — lives in the SOPS env file.
       DISCORD_BILLING_WEBHOOK_URL: ${DISCORD_BILLING_WEBHOOK_URL:-}

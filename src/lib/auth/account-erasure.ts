@@ -109,6 +109,17 @@ export async function eraseAccountContent(userId: string): Promise<{ chats: numb
   // last_error is extractor text.
   await db.execute(sql`DELETE FROM chat_memory_job WHERE user_id = ${userId}`);
 
+  // Payment archives KEEP their structured rows (billing records — see the scope
+  // note above) but their raw provider payloads carry the person's email/name/
+  // card-last4 — scrub those now instead of waiting out the retention window.
+  // provider_snapshot may re-fill from the daily export while the object is
+  // still inside the snapshot window; the retention sweep re-scrubs erased
+  // users daily until it ages out.
+  await db.execute(
+    sql`UPDATE webhook_event SET raw_body = NULL, payload = NULL, user_id = NULL WHERE user_id = ${userId}`
+  );
+  await db.execute(sql`UPDATE provider_snapshot SET payload = '{}'::jsonb WHERE user_id = ${userId}`);
+
   return { chats };
 }
 

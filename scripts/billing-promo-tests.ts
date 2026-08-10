@@ -1,0 +1,432 @@
+// DB-level tests for the promo engine: code redemption (races, caps, uniform
+// failures), expiring-grant accounting (FIFO spend, expiry clawback), top-up
+// bonuses (idempotency, caps, budget, refund clawback), the backstop sweep,
+// and the admin ops' security policy. Runs against the dev Postgres with
+// throwaway ids and cleans up after itself.
+//
+//   node scripts/billing-promo-tests.ts        (needs DATABASE_URL / .env.local + DB up)
+//
+// Skips LOUDLY (exit 0) if the DB isn't reachable, so `npm run test:billing`
+// stays green on a machine without the local Postgres running.
+
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+
+// pgPool in lib/auth/db reads process.env.DATABASE_URL AT IMPORT — set it from
+// .env.local BEFORE importing the wallet/promo modules (hence dynamic imports).
+if (!process.env.DATABASE_URL) {
+  try {
+    const raw = readFileSync(".env.local", "utf8");
+    const m = raw.match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
+    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+  } catch {
+    /* ignore */
+  }
+}
+
+const ADMIN = "promo-test-admin";
+const RED1 = "promo-test-redeem-1";
+const RED2 = "promo-test-redeem-2";
+const RACERS = ["promo-test-race-1", "promo-test-race-2", "promo-test-race-3", "promo-test-race-4", "promo-test-race-5"];
+const FIFO_USER = "promo-test-fifo";
+const EXP_USER = "promo-test-expiry";
+const NEG_USER = "promo-test-negexpiry";
+const BONUS_USER = "promo-test-bonus";
+const BONUS_USER2 = "promo-test-bonus-2";
+const SWEEP_USER = "promo-test-sweep";
+const ALL_USERS = [ADMIN, RED1, RED2, ...RACERS, FIFO_USER, EXP_USER, NEG_USER, BONUS_USER, BONUS_USER2, SWEEP_USER];
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+async function main() {
+  console.log("\nPromo DB tests");
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    process.exit(0);
+  }
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  try {
+    await pool.query("SELECT 1");
+  } catch {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m Postgres not reachable (start the dev DB to run these)");
+    await pool.end().catch(() => {});
+    process.exit(0);
+  }
+
+  const { credit, debit, adjust, getBalance, clawbackPromoGrant, verifyBalanceInvariant } =
+    await import("../src/lib/billing/wallet.ts");
+  const { redeemCode, applyTopupBonus, bonusRedemptionForProviderTx, sweepPromoGrants } =
+    await import("../src/lib/billing/promo/promo.ts");
+  const { createCampaign, updateCampaign, generateCodes, setCodeDisabled, campaignStats, listCodes } =
+    await import("../src/lib/billing/promo/promo-admin.ts");
+
+  const cleanup = async () => {
+    await pool.query(
+      "DELETE FROM promo_redemption WHERE campaign_id IN (SELECT id FROM promo_campaign WHERE created_by=$1)",
+      [ADMIN]
+    );
+    await pool.query(
+      "DELETE FROM promo_code WHERE campaign_id IN (SELECT id FROM promo_campaign WHERE created_by=$1)",
+      [ADMIN]
+    );
+    await pool.query(
+      "DELETE FROM promo_audit WHERE campaign_id IN (SELECT id FROM promo_campaign WHERE created_by=$1)",
+      [ADMIN]
+    );
+    await pool.query("DELETE FROM promo_campaign WHERE created_by=$1", [ADMIN]);
+    for (const u of ALL_USERS) {
+      await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [u]);
+      await pool.query("DELETE FROM wallet_reserve WHERE user_id=$1", [u]);
+      await pool.query("DELETE FROM wallet WHERE user_id=$1", [u]);
+    }
+  };
+  const bal = async (u: string) => (await getBalance(u)).balanceMicro;
+  const remaining = async (redemptionId: string) =>
+    Number(
+      (await pool.query<{ r: string }>("SELECT remaining_micro AS r FROM promo_redemption WHERE id=$1", [redemptionId]))
+        .rows[0]?.r ?? -1
+    );
+  const ledgerCount = async (refId: string) =>
+    Number(
+      (await pool.query<{ n: string }>("SELECT COUNT(*) AS n FROM wallet_ledger WHERE source='promo' AND ref_id=$1", [refId]))
+        .rows[0]?.n ?? 0
+    );
+
+  // Campaign factory: created draft → activated (exercises the status machine).
+  const makeCampaign = async (
+    kind: "redemption_code" | "topup_bonus",
+    config: Record<string, unknown>,
+    opts: { budgetMicro?: number; name?: string } = {}
+  ): Promise<string> => {
+    const created = await createCampaign(ADMIN, {
+      name: opts.name ?? `test ${kind}`,
+      kind,
+      config,
+      budgetMicro: opts.budgetMicro ?? null,
+    });
+    if (!created.ok) throw new Error(`createCampaign failed: ${created.error}`);
+    const activated = await updateCampaign(ADMIN, created.id, { status: "active" });
+    if (!activated.ok) throw new Error(`activate failed: ${activated.error}`);
+    return created.id;
+  };
+  const makeCode = async (
+    campaignId: string,
+    opts: { maxRedemptions?: number | null; expiresAt?: string | null } = {}
+  ): Promise<string> => {
+    const res = await generateCodes(ADMIN, campaignId, {
+      count: 1,
+      maxRedemptions: opts.maxRedemptions ?? null,
+      expiresAt: opts.expiresAt ?? null,
+    });
+    if (!res.ok || !res.codes[0]) throw new Error("generateCodes failed");
+    return res.codes[0];
+  };
+
+  try {
+    await cleanup();
+
+    // ── Redemption: happy path ───────────────────────────────────────────────
+    console.log("\nCode redemption");
+    const campA = await makeCampaign("redemption_code", { amountMicro: 2_000_000 });
+    const codeA = await makeCode(campA);
+    const r1 = await redeemCode(RED1, ` ${codeA.toLowerCase()} `); // normalizer round-trip
+    check("redeem succeeds through the normalizer", r1.ok === true);
+    check("balance credited exactly", (await bal(RED1)) === 2_000_000, `${await bal(RED1)}µ`);
+    const redRow = await pool.query<{ id: string; amount_micro: string; remaining_micro: string }>(
+      "SELECT id, amount_micro, remaining_micro FROM promo_redemption WHERE campaign_id=$1 AND user_id=$2",
+      [campA, RED1]
+    );
+    check("redemption row snapshots amount + remaining", redRow.rows[0]?.amount_micro === "2000000" && redRow.rows[0]?.remaining_micro === "2000000");
+    const redemptionId = redRow.rows[0]?.id ?? "";
+    check("ledger row keyed (promo, redemptionId)", (await ledgerCount(redemptionId)) === 1);
+    const counters = await pool.query<{ redeemed_count: number; granted_micro: string }>(
+      "SELECT c.redeemed_count, camp.granted_micro FROM promo_code c JOIN promo_campaign camp ON camp.id=c.campaign_id WHERE camp.id=$1",
+      [campA]
+    );
+    check("counters bumped once", counters.rows[0]?.redeemed_count === 1 && counters.rows[0]?.granted_micro === "2000000");
+
+    // ── Double redeem ────────────────────────────────────────────────────────
+    const r2 = await redeemCode(RED1, codeA);
+    check("second redeem → already_redeemed", !r2.ok && r2.reason === "already_redeemed");
+    check("no second ledger row", (await ledgerCount(redemptionId)) === 1);
+    check("balance unchanged", (await bal(RED1)) === 2_000_000);
+    const counters2 = await pool.query<{ redeemed_count: number }>(
+      "SELECT redeemed_count FROM promo_code WHERE campaign_id=$1", [campA]
+    );
+    check("counter NOT bumped by the rolled-back attempt", counters2.rows[0]?.redeemed_count === 1);
+
+    // Anti-enumeration: guessing a DIFFERENT valid code of a campaign the user
+    // already redeemed must NOT answer "already redeemed" — that would be an
+    // existence oracle for sibling codes. Uniform invalid_code, counters clean.
+    const codeA2 = await makeCode(campA);
+    const rSibling = await redeemCode(RED1, codeA2);
+    check(
+      "sibling-code guess → uniform invalid_code (no existence oracle)",
+      !rSibling.ok && rSibling.reason === "invalid_code"
+    );
+    const siblingRow = await pool.query<{ redeemed_count: number }>(
+      "SELECT redeemed_count FROM promo_code WHERE code=$1", [codeA2]
+    );
+    const campAfterSibling = await pool.query<{ granted_micro: string }>(
+      "SELECT granted_micro FROM promo_campaign WHERE id=$1", [campA]
+    );
+    check(
+      "sibling guess rolled back cleanly (code count 0, granted unchanged)",
+      siblingRow.rows[0]?.redeemed_count === 0 && campAfterSibling.rows[0]?.granted_micro === "2000000"
+    );
+
+    // ── Concurrent exhaustion ────────────────────────────────────────────────
+    console.log("\nConcurrency");
+    const campRace = await makeCampaign("redemption_code", { amountMicro: 1_000_000 });
+    const codeRace = await makeCode(campRace, { maxRedemptions: 2 });
+    const raceResults = await Promise.all(RACERS.map((u) => redeemCode(u, codeRace)));
+    const okCount = raceResults.filter((r) => r.ok).length;
+    check("exactly 2 of 5 racers win the last slots", okCount === 2, `ok=${okCount}`);
+    const raceCounters = await pool.query<{ redeemed_count: number; granted_micro: string }>(
+      "SELECT c.redeemed_count, camp.granted_micro FROM promo_code c JOIN promo_campaign camp ON camp.id=c.campaign_id WHERE camp.id=$1",
+      [campRace]
+    );
+    check("redeemed_count exactly 2", raceCounters.rows[0]?.redeemed_count === 2);
+    check("granted_micro exactly 2 grants", raceCounters.rows[0]?.granted_micro === "2000000");
+
+    // ── Uniform invalid_code for every unredeemable cause ────────────────────
+    console.log("\nUniform failures (anti-enumeration)");
+    const rUnknown = await redeemCode(RED2, "NOSUCHCODE99");
+    check("unknown code → invalid_code", !rUnknown.ok && rUnknown.reason === "invalid_code");
+
+    const campPaused = await makeCampaign("redemption_code", { amountMicro: 1_000_000 });
+    const codePaused = await makeCode(campPaused);
+    await updateCampaign(ADMIN, campPaused, { status: "paused" });
+    const rPaused = await redeemCode(RED2, codePaused);
+    check("paused campaign → invalid_code", !rPaused.ok && rPaused.reason === "invalid_code");
+
+    const campEnded = await makeCampaign("redemption_code", { amountMicro: 1_000_000 });
+    const codeEnded = await makeCode(campEnded);
+    await updateCampaign(ADMIN, campEnded, { status: "ended" });
+    const rEnded = await redeemCode(RED2, codeEnded);
+    check("ended campaign → invalid_code", !rEnded.ok && rEnded.reason === "invalid_code");
+
+    const campFuture = await makeCampaign("redemption_code", { amountMicro: 1_000_000 });
+    await updateCampaign(ADMIN, campFuture, { startsAt: new Date(Date.now() + 86_400_000).toISOString() });
+    const codeFuture = await makeCode(campFuture);
+    const rFuture = await redeemCode(RED2, codeFuture);
+    check("not-yet-started window → invalid_code", !rFuture.ok && rFuture.reason === "invalid_code");
+
+    const campDis = await makeCampaign("redemption_code", { amountMicro: 1_000_000 });
+    const codeDis = await makeCode(campDis);
+    const disCodes = await listCodes(campDis);
+    await setCodeDisabled(ADMIN, campDis, disCodes[0]?.id ?? "", true);
+    const rDis = await redeemCode(RED2, codeDis);
+    check("disabled code → invalid_code", !rDis.ok && rDis.reason === "invalid_code");
+
+    const campExpCode = await makeCampaign("redemption_code", { amountMicro: 1_000_000 });
+    const codeExp = await makeCode(campExpCode, { expiresAt: new Date(Date.now() - 60_000).toISOString() });
+    const rExp = await redeemCode(RED2, codeExp);
+    check("expired code → invalid_code", !rExp.ok && rExp.reason === "invalid_code");
+    check("no failure credited anything", (await bal(RED2)) === 0);
+
+    // ── Budget cap ───────────────────────────────────────────────────────────
+    console.log("\nBudget cap");
+    const campBudget = await makeCampaign("redemption_code", { amountMicro: 1_000_000 }, { budgetMicro: 2_000_000 });
+    const codeBudget = await makeCode(campBudget);
+    const b1 = await redeemCode(RACERS[0] ?? "", codeBudget);
+    const b2 = await redeemCode(RACERS[1] ?? "", codeBudget);
+    const b3 = await redeemCode(RACERS[2] ?? "", codeBudget);
+    check("two grants fit the budget", b1.ok && b2.ok);
+    check("third is refused as invalid_code", !b3.ok && b3.reason === "invalid_code");
+    const budgetRow = await pool.query<{ granted_micro: string }>(
+      "SELECT granted_micro FROM promo_campaign WHERE id=$1", [campBudget]
+    );
+    check("granted_micro == budget exactly", budgetRow.rows[0]?.granted_micro === "2000000");
+
+    // ── FIFO promo-first spend + chargeback isolation ────────────────────────
+    console.log("\nExpiring-grant accounting (FIFO)");
+    const campSoon = await makeCampaign("redemption_code", { amountMicro: 500_000, expiresDays: 1 });
+    const campLater = await makeCampaign("redemption_code", { amountMicro: 500_000, expiresDays: 30 });
+    await redeemCode(FIFO_USER, await makeCode(campSoon));
+    await redeemCode(FIFO_USER, await makeCode(campLater));
+    const grantRows = await pool.query<{ id: string; campaign_id: string }>(
+      "SELECT id, campaign_id FROM promo_redemption WHERE user_id=$1", [FIFO_USER]
+    );
+    const soonGrant = grantRows.rows.find((r) => r.campaign_id === campSoon)?.id ?? "";
+    const laterGrant = grantRows.rows.find((r) => r.campaign_id === campLater)?.id ?? "";
+    await debit({ userId: FIFO_USER, amountMicro: 300_000, source: "test", refId: "fifo-spend-1" });
+    check("debit eats the SOONEST-expiring grant first", (await remaining(soonGrant)) === 200_000, `${await remaining(soonGrant)}µ`);
+    check("later grant untouched", (await remaining(laterGrant)) === 500_000);
+    await debit({ userId: FIFO_USER, amountMicro: 400_000, source: "test", refId: "fifo-spend-2" });
+    check("overflow rolls into the next grant", (await remaining(soonGrant)) === 0 && (await remaining(laterGrant)) === 300_000);
+    // Debits alone preserve remaining ≤ balance (promo-first spend order)…
+    const fifoBal = await bal(FIFO_USER);
+    check("after debits: unexpired remaining ≤ balance", 300_000 <= Math.max(0, fifoBal), `bal=${fifoBal}`);
+    // …but a chargeback reverses PURCHASED money without touching remaining, so
+    // remaining MAY exceed balance afterwards — the expiry claw's min(remaining,
+    // balance) cap (tested below) is what absorbs that, by design.
+    await adjust({ userId: FIFO_USER, amountMicro: -100_000, kind: "chargeback", source: "test", refId: "fifo-cb" });
+    check("chargeback does NOT decrement remaining", (await remaining(laterGrant)) === 300_000);
+
+    // ── Expiry clawback ──────────────────────────────────────────────────────
+    console.log("\nExpiry clawback");
+    const campExpiry = await makeCampaign("redemption_code", { amountMicro: 500_000, expiresDays: 1 });
+    await redeemCode(EXP_USER, await makeCode(campExpiry));
+    const expGrant = (
+      await pool.query<{ id: string }>("SELECT id FROM promo_redemption WHERE user_id=$1", [EXP_USER])
+    ).rows[0]?.id ?? "";
+    await pool.query("UPDATE promo_redemption SET expires_at = now() - interval '1 hour' WHERE id=$1", [expGrant]);
+    const sweep1 = await sweepPromoGrants();
+    check("sweep expires the lapsed grant", sweep1.expired >= 1);
+    check("unspent remainder clawed back", (await bal(EXP_USER)) === 0, `${await bal(EXP_USER)}µ`);
+    check("remaining zeroed", (await remaining(expGrant)) === 0);
+    check("expiry ledger row exists once", (await ledgerCount(`expire:${expGrant}`)) === 1);
+    const sweep2 = await sweepPromoGrants();
+    check("second sweep is a no-op", (await ledgerCount(`expire:${expGrant}`)) === 1 && sweep2.expired === 0);
+
+    // Capped at balance: a chargeback already emptied the wallet → expiry claws
+    // nothing (never CREATES negative), but still zeroes remaining.
+    const campNeg = await makeCampaign("redemption_code", { amountMicro: 500_000, expiresDays: 1 });
+    await redeemCode(NEG_USER, await makeCode(campNeg));
+    const negGrant = (
+      await pool.query<{ id: string }>("SELECT id FROM promo_redemption WHERE user_id=$1", [NEG_USER])
+    ).rows[0]?.id ?? "";
+    await adjust({ userId: NEG_USER, amountMicro: -800_000, kind: "chargeback", source: "test", refId: "neg-cb" });
+    check("chargeback took the wallet negative", (await bal(NEG_USER)) === -300_000);
+    await pool.query("UPDATE promo_redemption SET expires_at = now() - interval '1 hour' WHERE id=$1", [negGrant]);
+    await sweepPromoGrants();
+    check("expiry claw is capped — balance unchanged", (await bal(NEG_USER)) === -300_000);
+    check("remaining still zeroed", (await remaining(negGrant)) === 0);
+    check("no expiry ledger row (nothing to claw)", (await ledgerCount(`expire:${negGrant}`)) === 0);
+
+    // ── Top-up bonuses ───────────────────────────────────────────────────────
+    console.log("\nTop-up bonuses");
+    const campBonus = await makeCampaign("topup_bonus", {
+      minTopupMicro: 10_000_000,
+      bonusPercent: 20,
+      maxBonusMicro: 3_000_000,
+      everyTopup: false,
+    });
+    const below = await applyTopupBonus({ userId: BONUS_USER, provider: "stripe", topupKey: "cs_below", topupMicro: 5_000_000 });
+    check("below minTopup grants nothing", below.grantedMicro === 0);
+    const first = await applyTopupBonus({
+      userId: BONUS_USER, provider: "stripe", topupKey: "cs_first", topupMicro: 10_000_000, providerTxRef: "pi_promo_1",
+    });
+    check("20% bonus on a $10 top-up", first.grantedMicro === 2_000_000);
+    const replay = await applyTopupBonus({
+      userId: BONUS_USER, provider: "stripe", topupKey: "cs_first", topupMicro: 10_000_000, providerTxRef: "pi_promo_1",
+    });
+    check("same topupKey replays grant nothing", replay.grantedMicro === 0);
+    const second = await applyTopupBonus({ userId: BONUS_USER, provider: "stripe", topupKey: "cs_second", topupMicro: 10_000_000 });
+    check("first-topup-only refuses a second top-up", second.grantedMicro === 0);
+    // End it BEFORE the next campaigns: active bonus campaigns STACK (each
+    // evaluates independently), so leaving it live would add its 20% to every
+    // later assertion's expected number.
+    await updateCampaign(ADMIN, campBonus, { status: "ended" });
+    const clampCamp = await makeCampaign("topup_bonus", { bonusPercent: 50, maxBonusMicro: 1_000_000, everyTopup: true });
+    const clamped = await applyTopupBonus({ userId: BONUS_USER2, provider: "nowpayments", topupKey: "np_clamp", topupMicro: 10_000_000 });
+    check("maxBonusMicro clamps the percent bonus", clamped.grantedMicro === 1_000_000, `${clamped.grantedMicro}µ`);
+    await updateCampaign(ADMIN, clampCamp, { status: "ended" });
+
+    // Per-user cap: every-topup campaign, cap = 3M, bonus 2M → second refused whole.
+    const capCamp = await makeCampaign("topup_bonus", { bonusMicro: 2_000_000, everyTopup: true, perUserCapMicro: 3_000_000 });
+    const cap1 = await applyTopupBonus({ userId: SWEEP_USER, provider: "stripe", topupKey: "cs_cap1", topupMicro: 10_000_000 });
+    const cap2 = await applyTopupBonus({ userId: SWEEP_USER, provider: "stripe", topupKey: "cs_cap2", topupMicro: 10_000_000 });
+    check("per-user cap admits the first bonus", cap1.grantedMicro === 2_000_000);
+    check("over-cap refuses the WHOLE second bonus (no partial)", cap2.grantedMicro === 0);
+    await updateCampaign(ADMIN, capCamp, { status: "ended" });
+
+    // Budget refusal: remaining budget 1M < bonus 2M → refused whole.
+    const bonusBudget = await makeCampaign("topup_bonus", { bonusMicro: 2_000_000, everyTopup: true }, { budgetMicro: 3_000_000 });
+    const bb1 = await applyTopupBonus({ userId: BONUS_USER2, provider: "stripe", topupKey: "cs_bb1", topupMicro: 10_000_000 });
+    const bb2 = await applyTopupBonus({ userId: BONUS_USER2, provider: "stripe", topupKey: "cs_bb2", topupMicro: 10_000_000 });
+    check("bonus budget admits first", bb1.grantedMicro === 2_000_000);
+    check("insufficient remaining budget refuses whole bonus", bb2.grantedMicro === 0);
+    await updateCampaign(ADMIN, bonusBudget, { status: "ended" });
+
+    // ── Bonus clawback on refund/dispute ─────────────────────────────────────
+    console.log("\nBonus clawback (refund/dispute)");
+    const balBefore = await bal(BONUS_USER);
+    const found = await bonusRedemptionForProviderTx("stripe", "pi_promo_1");
+    check("bonus found by provider tx ref", found !== null && found.userId === BONUS_USER);
+    if (found) {
+      const claw1 = await clawbackPromoGrant({
+        userId: found.userId, redemptionId: found.redemptionId, reason: "refund", meta: { chargeId: "ch_promo_1" },
+      });
+      check("full bonus clawed back", claw1.applied && claw1.clawedMicro === 2_000_000);
+      check("balance reduced by the full bonus", (await bal(BONUS_USER)) === balBefore - 2_000_000);
+      const claw2 = await clawbackPromoGrant({
+        userId: found.userId, redemptionId: found.redemptionId, reason: "dispute",
+      });
+      check("second clawback (dispute after refund) is a no-op", !claw2.applied);
+      check("remaining zeroed by clawback", (await remaining(found.redemptionId)) === 0);
+    }
+
+    // ── Backstop sweep: missing ledger credit ────────────────────────────────
+    console.log("\nBackstop sweep (crash in the tx→credit gap)");
+    const campSweep = await makeCampaign("redemption_code", { amountMicro: 1_500_000 });
+    // Simulate the crash state: redemption row committed, credit() never ran.
+    const orphanId = randomUUID();
+    await pool.query(
+      `INSERT INTO promo_redemption (id, campaign_id, code_id, user_id, amount_micro, remaining_micro, expires_at, dedupe_key)
+       VALUES ($1::uuid, $2, NULL, $3, 1500000, 1500000, NULL, $3)`,
+      [orphanId, campSweep, SWEEP_USER]
+    );
+    await pool.query("UPDATE promo_redemption SET created_at = now() - interval '10 minutes' WHERE id=$1::uuid", [orphanId]);
+    const sweepBalBefore = await bal(SWEEP_USER);
+    const s1 = await sweepPromoGrants();
+    check("sweep lands the missing credit", s1.recredited === 1);
+    check("credited the SNAPSHOTTED amount", (await bal(SWEEP_USER)) === sweepBalBefore + 1_500_000);
+    const s2 = await sweepPromoGrants();
+    check("re-sweep applies nothing", s2.recredited === 0 && (await ledgerCount(orphanId)) === 1);
+    await updateCampaign(ADMIN, campSweep, { status: "ended" });
+
+    // ── Admin security policy ────────────────────────────────────────────────
+    console.log("\nAdmin code policy");
+    const richCamp = await makeCampaign("redemption_code", { amountMicro: 10_000_000 });
+    const custom = await generateCodes(ADMIN, richCamp, { code: "SUMMERDEAL" });
+    check("custom code on a >$5 grant is refused", !custom.ok && custom.error === "custom_code_too_valuable");
+    const cheapCamp = await makeCampaign("redemption_code", { amountMicro: 1_000_000 });
+    const short = await generateCodes(ADMIN, cheapCamp, { code: "abcd" });
+    check("short custom code refused", !short.ok && short.error === "code_invalid");
+    const okCustom = await generateCodes(ADMIN, cheapCamp, { code: "sum-mer 25x" });
+    check("custom code stored normalized", okCustom.ok && okCustom.codes[0] === "SUMMER25X");
+    const dup = await generateCodes(ADMIN, cheapCamp, { code: "SUMMER25X" });
+    check("duplicate custom code → code_taken", !dup.ok && dup.error === "code_taken");
+    const badPatch = await updateCampaign(ADMIN, cheapCamp, { config: { amountMicro: -5 } });
+    check("invalid config patch refused", !badPatch.ok && badPatch.error === "invalid_config");
+    const badTransition = await updateCampaign(ADMIN, campSweep, { status: "active" });
+    check("ended → active transition refused", !badTransition.ok && badTransition.error === "invalid_transition");
+
+    // ── Stats ────────────────────────────────────────────────────────────────
+    console.log("\nStats");
+    const stats = await campaignStats(campA);
+    check("stats: one redemption, correct µUSD, one user", stats.redemptions === 1 && stats.grantedMicro === 2_000_000 && stats.uniqueUsers === 1);
+    const audit = await pool.query<{ n: string }>(
+      "SELECT COUNT(*) AS n FROM promo_audit WHERE campaign_id=$1", [campA]
+    );
+    check("audit trail written (create + activate + codes)", Number(audit.rows[0]?.n) >= 3);
+
+    // ── Balance invariant for every touched user ─────────────────────────────
+    console.log("\nLedger invariant");
+    for (const u of ALL_USERS) {
+      const v = await verifyBalanceInvariant(u);
+      check(`balance == SUM(ledger) for ${u}`, v.ok, `cached=${v.cached} summed=${v.summed}`);
+    }
+  } finally {
+    await cleanup();
+    await pool.end().catch(() => {});
+  }
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exitCode = fail === 0 ? 0 : 1;
+}
+
+void main();

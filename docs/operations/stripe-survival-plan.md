@@ -191,6 +191,44 @@ doc §2 ("auth-gating" + "publish-time screening") + the content-graph notes:
 - Periodic logged-out self-crawl of production, grepped like a monitoring
   vendor would.
 
+## 9. Data survival — assume the account is already terminated (shipped 2026-08-10)
+
+**Status:** ☑ code done &nbsp; **Type:** Code (runs automatically)
+
+When a processor terminates an account, dashboard AND API access go with it —
+anything not already copied into our infrastructure is gone. Three layers now
+guarantee nothing we depend on lives only at the provider:
+
+- **Webhook payload archive** — every signature-verified delivery's raw body is
+  stored in `webhook_event` BEFORE dispatch (both rails). This is the complete,
+  replayable history of every money event a provider ever sent us. Raw bodies
+  (customer PII) are scrubbed after `CHAR_WEBHOOK_ARCHIVE_RETENTION_DAYS`
+  (default 180 — covers the chargeback window); the structured row is forever.
+- **Daily provider snapshots** — `provider_snapshot` mirrors each configured
+  rail's own records (Stripe charges/checkout sessions/refunds/disputes/
+  payouts; NOWPayments payments) via a windowed re-pull
+  (`CHAR_SNAPSHOT_INTERVAL_MS`, window `CHAR_SNAPSHOT_WINDOW_DAYS` — raise once
+  to backfill deeper). Deliberately NO customer objects (`payment_customer`
+  already maps user ↔ customer id; customer records are pure PII).
+- **Drift reconcile** — the same sweep diffs snapshots against `payment_topup`
+  and alerts (`provider-drift`) on settled-uncredited / amount-mismatch /
+  unknown-at-provider, so divergence surfaces while we still have API access.
+  Admin view: `GET /api/admin/billing/providers`.
+
+What deliberately stays unexportable: **card tokens** (a hostile termination
+forfeits the vault migration). The prepaid wallet makes that survivable — the
+user re-enters a card on the replacement rail at next top-up; no revenue
+depends on stored payment methods.
+
+Related decision: **promotions use NO Stripe Coupons** — codes and top-up
+bonuses live entirely in our ledger (`src/lib/billing/promo/`, billing doc §9
+"promo ledger contract"), so campaigns keep working mid-migration and apply
+identically on the crypto rail.
+
+Operational habit that still matters: keep the Stripe payout schedule at its
+fastest — the 90–180 day termination hold applies to whatever balance is
+sitting at the provider.
+
 ---
 
 ## Explicitly NOT doing
