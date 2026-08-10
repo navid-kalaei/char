@@ -158,10 +158,21 @@ export const GeneratedImageViewSchema = z.object({
   characterLineageShortId: z.string().nullable(),
   personaId: z.string().nullable(),
   createdAt: z.number(),
-  /** The image's GALLERY publication id, or null (slice 5c). Non-null means the
-   *  library shows "Published ✓" and a link instead of the Publish action —
-   *  publishing is once and forever, so the state has to be visible per image. */
-  publishedId: z.string().nullable(),
+  /** The image's live GALLERY publication, or null (slice 5c). Non-null means
+   *  the library shows "Published ✓" and a link instead of the Publish action —
+   *  publishing is once and forever, so the state has to be visible per image.
+   *  `url` is the public lightbox page (built server-side via
+   *  `characterImageUrl`); the counts are the page's live social tallies, so
+   *  the private library can say how a publication is doing without mounting
+   *  the social components a second time. */
+  published: z
+    .object({
+      id: z.string(),
+      url: z.string(),
+      reactions: z.number(),
+      comments: z.number(),
+    })
+    .nullable(),
 });
 export type GeneratedImageView = z.infer<typeof GeneratedImageViewSchema>;
 

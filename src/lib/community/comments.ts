@@ -221,6 +221,34 @@ export async function countComments(
   return rows[0]?.n ?? 0;
 }
 
+/**
+ * LIVE comment counts for MANY targets of one kind in one query — the private
+ * library annotates each published image with its thread size, and per-target
+ * `countComments` calls would be N round trips. Targets with no live comments
+ * are absent from the map — read with `?? 0`.
+ */
+export async function countCommentsForTargets(
+  targetKind: CommentTargetKind,
+  ids: string[],
+): Promise<Map<string, number>> {
+  const unique = [...new Set(ids)].filter(Boolean);
+  if (unique.length === 0) return new Map();
+  const rows = await db
+    .select({ targetId: comment.targetId, n: sql<number>`COUNT(*)::int` })
+    .from(comment)
+    .where(
+      and(
+        eq(comment.targetKind, targetKind),
+        // ONE array param via sql.param — a bare `${arr}` compiles to the
+        // invalid `ANY(($1,$2)::text[])` (rule 15, see reactions.ts).
+        sql`${comment.targetId} = ANY(${sql.param(unique)}::text[])`,
+        isNull(comment.removedAt),
+      ),
+    )
+    .groupBy(comment.targetId);
+  return new Map(rows.map((r) => [r.targetId, r.n]));
+}
+
 // ── Writes ───────────────────────────────────────────────────────────────────
 
 export interface CreateCommentInput {

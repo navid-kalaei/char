@@ -20,6 +20,9 @@ import {
   publishedImageIdsFor,
   tombstoneOwnPublishedImage,
 } from "@/lib/community/published-images";
+import { readReactionsForTargets } from "@/lib/community/reactions";
+import { countCommentsForTargets } from "@/lib/community/comments";
+import { characterImageUrl } from "@/lib/community/urls";
 import { imagePath } from "@/lib/images/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { getCharacter, characterToCardInput, updateCharacterCard } from "@/lib/characters/characters";
@@ -74,8 +77,16 @@ export async function listUserImages(
   // into silent data loss in the UI.
   const catalog = await getPublicImageCatalog().catch(() => []);
   const byId = new Map(catalog.map((m) => [m.id, m]));
-  // Slice 5c: which of these are already published, in ONE query for the page.
+  // Slice 5c: which of these are already published, in ONE query for the page —
+  // then the publications' live social tallies, batched the same way. The
+  // library never mounts the social components; it only reports the numbers and
+  // links to the public page where the thread actually lives.
   const published = await publishedImageIdsFor(userId, rows.map((r) => r.id));
+  const publicIds = [...published.values()].map((p) => p.publicId);
+  const [reactionsByTarget, commentsByTarget] = await Promise.all([
+    readReactionsForTargets("image", publicIds, null),
+    countCommentsForTargets("image", publicIds),
+  ]);
   // Humane URL refs for the subject lineages — one batched lookup.
   const lineageIds = [
     ...new Set(rows.map((r) => r.characterLineageId).filter((v): v is string => v !== null)),
@@ -90,6 +101,10 @@ export async function listUserImages(
 
   return rows.map((r) => {
     const model = byId.get(r.modelId);
+    const publication = published.get(r.id);
+    const reactionState = publication
+      ? reactionsByTarget.get(publication.publicId)
+      : undefined;
     return {
       id: r.id,
       hash: r.hash,
@@ -106,7 +121,14 @@ export async function listUserImages(
         : null,
       personaId: r.personaId,
       createdAt: r.createdAt,
-      publishedId: published.get(r.id) ?? null,
+      published: publication
+        ? {
+            id: publication.publicId,
+            url: characterImageUrl(publication.characterPublicId, publication.publicId),
+            reactions: Object.values(reactionState?.counts ?? {}).reduce((a, b) => a + b, 0),
+            comments: commentsByTarget.get(publication.publicId) ?? 0,
+          }
+        : null,
     };
   });
 }
@@ -163,7 +185,7 @@ export async function deleteUserImage(userId: string, id: string): Promise<boole
   // renders a stub. It also purges the edge and drops the object if nothing else
   // references it, which is why the unconditional purge below is not enough.
   const publication = (await publishedImageIdsFor(userId, [id])).get(id);
-  if (publication) await tombstoneOwnPublishedImage(userId, publication);
+  if (publication) await tombstoneOwnPublishedImage(userId, publication.publicId);
   // After the row is gone: any remaining non-refused row on this hash (a twin
   // in another subject, or another user's identical bytes) keeps the object.
   await deleteBlobIfUnreferenced(image.hash);

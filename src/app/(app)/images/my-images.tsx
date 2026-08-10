@@ -91,6 +91,23 @@ export function MyImages() {
           alt="Your generated image"
           open
           onClose={() => setViewIdx(null)}
+          // A published image links OUT to its public page — reactions, comments
+          // and the publisher's replies all live there (the social components
+          // are never mounted a second time on a private surface); this pill
+          // only reports the tallies and takes you to them.
+          {...(shown.published
+            ? {
+                action: (
+                  <Link
+                    href={shown.published.url}
+                    className="inline-flex min-h-11 items-center rounded-full border border-white/15 bg-black/55 px-4 text-sm font-medium text-white backdrop-blur-xs transition-colors hover:bg-black/75"
+                  >
+                    Published ✓ · {shown.published.reactions} ♥ · {shown.published.comments} 💬
+                    {" — view on page"}
+                  </Link>
+                ),
+              }
+            : {})}
           {...(images.length > 1 && viewIdx !== null
             ? {
                 nav: {

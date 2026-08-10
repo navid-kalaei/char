@@ -651,7 +651,7 @@ export function ImageStudio({
   // stack, nothing beside anything.
   // ════════════════════════════════════════════════════════════════════════
 
-  const shownPublishedId = shown && "publishedId" in shown ? shown.publishedId : null;
+  const shownPublished = shown && "published" in shown ? shown.published : null;
 
   const goTo = (i: number) => {
     const target = images[i];
@@ -765,12 +765,12 @@ export function ImageStudio({
                 </button>
               ) : null}
               {publish && subject.kind === "character" ? (
-                shownPublishedId ? (
-                  <Link
-                    href={`${publish.characterUrl ?? ""}?img=${encodeURIComponent(shownPublishedId)}`}
-                    className={GLASS_PILL}
-                  >
+                shownPublished ? (
+                  <Link href={shownPublished.url} className={GLASS_PILL}>
                     Published ✓
+                    {shownPublished.reactions + shownPublished.comments > 0
+                      ? ` · ${shownPublished.reactions + shownPublished.comments}`
+                      : ""}
                   </Link>
                 ) : (
                   <PublishImageButton
@@ -835,7 +835,7 @@ export function ImageStudio({
     </div>
   );
 
-  const publishableSelection = selectedImages.filter((i) => !i.publishedId);
+  const publishableSelection = selectedImages.filter((i) => !i.published);
 
   const batchBar =
     selected.size > 0 ? (
