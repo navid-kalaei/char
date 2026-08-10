@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import {
   noteBlockedReplay,
+  notePromoRedeemFailure,
   noteTopupCapBlocked,
   noteWebhookSignatureFailure,
 } from "@/lib/billing/payment-watch";
@@ -105,6 +106,22 @@ describe("topup-cap-blocked alert", () => {
     // Next hour bucket re-alerts; other users are independent.
     expect(noteTopupCapBlocked("u-cap", 10, 14, t0 + 3_600_000)).toBe(true);
     expect(noteTopupCapBlocked("u-cap-2", 10, 11, t0 + 1000)).toBe(true);
+  });
+});
+
+describe("promo redeem burst counter", () => {
+  it("alerts on the 5th failed attempt within the window, naming the IPs", () => {
+    // The DB rate limiter fails OPEN — this in-memory counter is the alerting
+    // backstop that must fire regardless, so it shares the burst machinery.
+    const t0 = 4_000_000_000;
+    for (let i = 0; i < 4; i++) {
+      expect(notePromoRedeemFailure(`ip-${i % 2}`, t0 + i * MIN)).toBe(false);
+    }
+    expect(notePromoRedeemFailure("ip-9", t0 + 4 * MIN)).toBe(true);
+    const line = lastAlertLine();
+    expect(line).toContain("[payment-anomaly] promo-redeem-burst");
+    expect(line).toContain("ip-0");
+    expect(line).toContain("ip-9");
   });
 });
 

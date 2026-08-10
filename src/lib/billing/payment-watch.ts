@@ -56,7 +56,7 @@ const BURST_WINDOW_MS = 10 * 60_000; // 10 min
  * tripping the threshold; one alert per hour is signal, fifty are noise. */
 const BURST_COOLDOWN_MS = 60 * 60_000;
 
-type BurstKind = "webhook-signature-burst" | "webhook-replay-burst";
+type BurstKind = "webhook-signature-burst" | "webhook-replay-burst" | "promo-redeem-burst";
 
 /** Each burst event carries WHO it came from (an IP for signature failures, a
  * `userId·refId` pair for blocked replays) so the alert names the actor, not
@@ -118,6 +118,16 @@ export function noteBlockedReplay(
 ): boolean {
   const who = info?.userId || info?.refId ? `${info?.userId ?? "?"}·${info?.refId ?? "?"}` : null;
   return noteBurst("webhook-replay-burst", provider, who, "credits", at);
+}
+
+/** Call from /api/promo/redeem on every FAILED redemption attempt (invalid/
+ * expired/exhausted code) with the requester's hashed IP. A burst means someone
+ * is guessing codes — and because the DB rate limiter fails OPEN, this
+ * in-memory counter is the alerting backstop that still fires under DB
+ * pressure. Detection only; the entropy policy in promo-config.ts is what makes
+ * guessing infeasible. Returns whether this call tripped a burst alert. */
+export function notePromoRedeemFailure(ip?: string | null, at = nowMs()): boolean {
+  return noteBurst("promo-redeem-burst", "promo", ip ?? null, "ips", at);
 }
 
 // --- sweeps (detectors 3–5) --------------------------------------------------

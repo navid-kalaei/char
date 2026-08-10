@@ -69,7 +69,11 @@ export type RateBucket =
   // ranking currency and notifies nobody), so this bucket is the ONLY brake on
   // it — generous, and its own, so bookmarking can't eat the reaction budget.
   | "favorite"
-  | "comment";
+  | "comment"
+  // Promo code redemption: a money-granting endpoint, so the tightest budget
+  // here. NOT the guessing defence (code entropy is — see promo-config.ts);
+  // this bounds DB/alert load and multi-account farming throughput.
+  | "promo_redeem";
 
 export type RateScope = "minute" | "day";
 
