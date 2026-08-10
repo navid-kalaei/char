@@ -351,6 +351,13 @@ route is auth-guarded or allowlisted), `npm run test:e2e:smoke` (storage
 round-trip), `npm run test:billing`, and the many `test:*` scripts in
 `package.json`. Verify type safety with `npx tsc --noEmit` and `npm run lint`.
 
+**A DB-backed suite never hand-rolls its cleanup.** Teardown calls
+`wipeTestFootprint()` from `scripts/lib/test-cleanup.mjs` (the ONE delete list —
+a new user-keyed table gets added there, nowhere else), and
+`npm run test:db-residue` — wired as the last step of both CI suite lists —
+fails when any suite leaves rows referencing a user that is neither alive nor
+product-tombstoned. See `docs/operations/test-db-hygiene.md`.
+
 **Stripe testing:** use only named test tokens (`tok_…`/`pm_card_…` from
 docs.stripe.com/testing) — never post a raw card number to the API, even a test
 one (blocked + emails the account owner an advisory). Live-fire webhook recipe
