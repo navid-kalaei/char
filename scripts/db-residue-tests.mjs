@@ -44,7 +44,12 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 })
 
 // Auth-plugin tables cascade off `user` and cannot orphan; `verification` is
 // token-keyed (no user column) and expiry-managed by Better Auth.
-const SKIP_TABLES = new Set(["account", "session", "twoFactor", "rateLimit"]);
+// provider_snapshot mirrors PROVIDER-side records: its user_id comes from
+// charge metadata stamped years-to-days ago, so it legitimately references
+// users that predate the residue discipline (old test-mode history re-pulled by
+// the daily export). Real deletions are tombstoned (scrubbed by erasure + the
+// retention re-scrub); suite-created rows still ride wipeTestFootprint.
+const SKIP_TABLES = new Set(["account", "session", "twoFactor", "rateLimit", "provider_snapshot"]);
 
 const findings = [];
 
