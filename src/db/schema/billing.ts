@@ -8,6 +8,8 @@ import {
   uuid,
   text,
   bigint,
+  integer,
+  boolean,
   jsonb,
   timestamp,
 } from "drizzle-orm/pg-core";
@@ -155,6 +157,16 @@ export const webhookEvent = pgTable(
     eventId: text("event_id").notNull(),
     type: text().notNull(),
     receivedAt: timestamp("received_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+    // Payload archive (provider-loss resilience): the signature-verified raw body
+    // + best-effort parse, written BEFORE dispatch. All nullable — pre-archive
+    // rows have none, and the retention prune NULLs bodies past
+    // CHAR_WEBHOOK_ARCHIVE_RETENTION_DAYS while keeping the structured row.
+    rawBody: text("raw_body"),
+    payload: jsonb().$type<Record<string, unknown>>(),
+    // Best-effort user attribution so account erasure can scrub PII-bearing rows.
+    userId: text("user_id"),
+    processedAt: timestamp("processed_at", { withTimezone: true, mode: "string" }),
+    outcome: text(),
   },
   (table) => [
     primaryKey({ columns: [table.eventId, table.provider], name: "webhook_event_pkey" }),
@@ -172,6 +184,139 @@ export const clawbackReview = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.refId, table.source], name: "clawback_review_pkey" }),
+  ],
+);
+
+// ── Promotions (docs/roadmap/monetization/tier-subscription-planning.md §10/§13) ──
+// Campaign = the rule (budget, window, config); code = the typeable key;
+// redemption = the applied grant. All money moves through the wallet ledger with
+// source='promo' (PROMO_SOURCE in lib/billing/margin-sql.ts) and
+// ref_id = promo_redemption.id (grant) / 'expire:<id>' / 'clawback:<id>'.
+
+const PROMO_CAMPAIGN_KINDS = ["redemption_code", "topup_bonus"] as const;
+const PROMO_CAMPAIGN_STATUSES = ["draft", "active", "paused", "ended"] as const;
+
+export const promoCampaign = pgTable(
+  "promo_campaign",
+  {
+    id: text().primaryKey().notNull(), // newPublicId()
+    name: text().notNull(),
+    kind: text({ enum: PROMO_CAMPAIGN_KINDS }).notNull(),
+    status: text({ enum: PROMO_CAMPAIGN_STATUSES }).default("draft").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true, mode: "string" }),
+    endsAt: timestamp("ends_at", { withTimezone: true, mode: "string" }),
+    // Per-kind shape, zod-validated by lib/billing/promo/promo-config.ts on every
+    // write AND read — never `as`-cast out of this column.
+    config: jsonb().$type<Record<string, unknown>>().notNull(),
+    // Hard total-liability cap. granted_micro is bumped in the SAME guarded
+    // UPDATE that admits a grant (WHERE granted + amt <= budget), so the CHECK
+    // below is a backstop, not the guard.
+    budgetMicro: bigint("budget_micro", { mode: "number" }),
+    grantedMicro: bigint("granted_micro", { mode: "number" }).default(0).notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    check("promo_campaign_kind_chk", inList("kind", PROMO_CAMPAIGN_KINDS)),
+    check("promo_campaign_status_chk", inList("status", PROMO_CAMPAIGN_STATUSES)),
+    check("promo_campaign_config_obj", sql`jsonb_typeof(config) = 'object'::text`),
+    check("promo_campaign_granted_nonneg", sql`granted_micro >= 0`),
+    check(
+      "promo_campaign_budget_chk",
+      sql`(budget_micro IS NULL) OR (granted_micro <= budget_micro)`,
+    ),
+  ],
+);
+
+export const promoCode = pgTable(
+  "promo_code",
+  {
+    id: text().primaryKey().notNull(), // newPublicId()
+    campaignId: text("campaign_id").notNull(),
+    // Stored NORMALIZED (promo-config normalizeCode) — the unique index is the
+    // collision guard for generated codes (short-id convention: retry once).
+    code: text().notNull(),
+    maxRedemptions: integer("max_redemptions"),
+    redeemedCount: integer("redeemed_count").default(0).notNull(),
+    disabled: boolean().default(false).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("promo_code_code_key").on(table.code),
+    index("promo_code_campaign_idx").using("btree", table.campaignId.asc().nullsLast()),
+    check(
+      "promo_code_redeemed_chk",
+      sql`(max_redemptions IS NULL) OR (redeemed_count <= max_redemptions)`,
+    ),
+  ],
+);
+
+export const promoRedemption = pgTable(
+  "promo_redemption",
+  {
+    id: uuid().primaryKey().notNull(),
+    campaignId: text("campaign_id").notNull(),
+    codeId: text("code_id"), // null for topup bonuses
+    userId: text("user_id").notNull(),
+    // SNAPSHOT of the grant at redemption time — the ledger credit and every
+    // sweep read this, never the (mutable) campaign config.
+    amountMicro: bigint("amount_micro", { mode: "number" }).notNull(),
+    // Expiring-grant accounting: debits decrement this FIFO (soonest expiry
+    // first) inside applyLedger; the expiry sweep claws back what remains.
+    remainingMicro: bigint("remaining_micro", { mode: "number" }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }),
+    // userId for code redemptions (once per user per campaign);
+    // 'topup:<provider>:<topupKey>' for bonuses (supports every-topup mode).
+    dedupeKey: text("dedupe_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("promo_redemption_campaign_dedupe_key").on(table.campaignId, table.dedupeKey),
+    // FIFO decrement + expiry sweep both scan by user/expiry.
+    index("promo_redemption_user_expiry_idx").using(
+      "btree",
+      table.userId.asc().nullsLast(),
+      table.expiresAt.asc().nullsLast(),
+    ),
+    index("promo_redemption_created_idx").using("btree", table.createdAt.asc().nullsLast()),
+    check("promo_redemption_remaining_chk", sql`(remaining_micro >= 0) AND (remaining_micro <= amount_micro)`),
+  ],
+);
+
+// Append-only change log for money-granting admin mutations (create/update/
+// status/codes/disable). Written by lib/billing/promo/promo-admin.ts only.
+export const promoAudit = pgTable("promo_audit", {
+  id: uuid().primaryKey().notNull(),
+  campaignId: text("campaign_id").notNull(),
+  actor: text().notNull(),
+  action: text().notNull(),
+  detail: jsonb().$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+});
+
+// Daily provider-side object mirror (provider-loss resilience): a windowed
+// re-pull of charges/sessions/refunds/disputes/payouts (Stripe) and payments
+// (NOWPayments), upserted by external id. Deliberately NO customer objects —
+// payment_customer already holds the mapping and customers are pure PII.
+export const providerSnapshot = pgTable(
+  "provider_snapshot",
+  {
+    provider: text().notNull(),
+    kind: text().notNull(),
+    externalId: text("external_id").notNull(),
+    payload: jsonb().$type<Record<string, unknown>>().notNull(),
+    // Best-effort attribution (e.g. Stripe metadata.userId) so account erasure
+    // can scrub a user's rows.
+    userId: text("user_id"),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.provider, table.kind, table.externalId],
+      name: "provider_snapshot_pkey",
+    }),
   ],
 );
 
