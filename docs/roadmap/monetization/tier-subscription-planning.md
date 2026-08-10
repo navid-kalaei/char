@@ -1231,8 +1231,14 @@ processor for the adult side.**
 7. **Grace-window length** and **downgrade timing** (§1.2).
 8. **Free-tier numbers** (§8) — daily quota size (1000 tok/day is tiny) + reset TZ;
    signup credit amount + expiry (14–30d); verification gate before premium unlock.
-9. **Top-up promo mechanism** (§10.3) — price discount vs bonus credit.
-   *(Leaning: bonus credit.)*
+9. **Top-up promo mechanism** (§10.3) — ✅ DECIDED + SHIPPED 2026-08-10: bonus
+   credit, provider-agnostic, NO Stripe Coupons (`src/lib/billing/promo/` — the
+   promo ledger contract in billing-reserve-and-reasoning.md §9). Redemption
+   codes (§13's credit half) shipped in the same slice with **expiring grants**
+   (per-grant `remaining_micro`, promo-spends-first FIFO, expiry clawback) —
+   the subscription session can reuse that machinery for expiring allowance
+   buckets. Signup credit (§8.2) deliberately DEFERRED to that session; it
+   slots in as a new campaign kind.
 10. **Discount stacking policy** (§10.4) — allow stacking or one coupon only
     *(leaning: one only)*.
 11. **Refund basis** (§12.1) — consumption-deduction vs time-proration vs both.

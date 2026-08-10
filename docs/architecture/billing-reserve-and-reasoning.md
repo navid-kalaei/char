@@ -345,8 +345,21 @@ providers; exits 0 when there's no catalog (BYOK-only). Run it after any catalog
 | `npm test` → `payment-providers.test.ts` | registry shape: unique lowercase ids (safe as ledger `source` + `sql.raw` splice), sane per-provider limits, the pinned Stripe $10/$500 (F5). |
 | `npm test` → `margin-sql.test.ts` | fragment text incl. `topupsMicroSql` + the drift guard that fails if a hand-written `source IN (…)` list returns to wallet-analytics.ts. |
 | `npm run test:billing:wallet` | (among others) clawback budgets are per-`(source, chargeId)` — same charge-id string on two rails never shares a cumulative budget — the payment-watch sweeps executed against real Postgres (stuck topup found + alerted once, velocity, clawback-rate, per-process dedupe), and the NOWPayments reconcile sweep (poll → settle → idempotent re-run; `inv:` rows left to the stuck detector). |
-| `npm test` → `payment-watch.test.ts` | burst-counter logic: 5-in-10-min threshold, window expiry, 1h alert cooldown, per-(kind, provider) isolation. |
+| `npm test` → `payment-watch.test.ts` | burst-counter logic: 5-in-10-min threshold, window expiry, 1h alert cooldown, per-(kind, provider) isolation — incl. the promo-redeem failure burst (the alerting backstop for the fail-open DB limiter). |
+| `npm run test:billing:promo` | the promo engine against real Postgres: redeem happy/double/concurrent-exhaustion/uniform-invalid/budget-cap, FIFO promo-first spend + expiry clawback (capped at balance; chargebacks don't decrement), top-up bonuses (percent/min/clamp, first-topup-only, per-user cap, budget refusal, per-topup idempotency, full clawback on refund/dispute), the backstop sweep (missing-credit re-credit), admin code policy (custom-code $5 ceiling, normalization, status machine), and the balance invariant for every touched user. |
+| `billing-tests.mjs` **TEST 10** | promo + archive over HTTP: 401/403-unverified/uniform-400/409/429 on `/api/promo/redeem`, then a **signed synthetic checkout event** (hermetic — dummy webhook secret injected on the self-booted server) asserting the `webhook_event` payload archive (raw body byte-equal, outcome stamped, user attributed), the top-up bonus riding the real rail hook, and replay safety. |
+| `npm test` → `provider-reconcile.test.ts` / `promo-config.test.ts` | the pure halves: snapshot-vs-mirror drift kinds (settled-uncredited / amount-mismatch / unknown-at-provider), and the config schemas, code normalizer/generator, status machine, custom-code policy constants. |
 | `npm test` → `nowpayments-ipn.test.ts` | the IPN wire contract: deep-key-sort HMAC-SHA512 vs an independent reference implementation, key-order independence, tamper/malformed-header rejection (no throws), schema coercions (string/number ids, uppercase currency), status-partition drift guard. |
+
+**Scripted live-fire (promo + clawback):** `npm run test:billing:livefire`
+(`scripts/billing-livefire-promo.mjs`) automates the closest-to-production run:
+real `stripe trigger` fixture session (metadata overrides matching what
+`createTopupCheckout` stamps) → REAL Stripe-signed delivery via `stripe listen`
+→ credit + top-up bonus + payload archive, then a real API refund →
+`charge.refunded` delivery → cumulative clawback + full bonus withdrawal →
+ledger invariant. Needs the Stripe CLI + a test-mode key in `.env.local`; skips
+loudly otherwise, and REFUSES to run on a live key. Not in CI (external
+dependency) — run it before prod deploys that touch billing.
 
 **Live-fire webhook verification** (beyond the synthetic suite): boot an isolated dev
 server with `STRIPE_WEBHOOK_SECRET=$(stripe listen --print-secret)`, run
@@ -426,7 +439,24 @@ registry entries + its own webhook route** — zero edits to shared route logic.
      budgeted per `(source, chargeId)`). Check whether the processor reports
      refunds **cumulatively per charge** (Stripe) or **per event** — pass the
      cumulative figure either way.
-   - `recordWebhookEvent(provider, …)` AFTER processing (audit, not the guard).
+   - `archiveWebhookEvent(provider, {id, type, rawBody, userId?})` right AFTER
+     signature verification, BEFORE dispatch, and `markWebhookOutcome` after —
+     the payload archive is the provider-loss survival copy of every money
+     event. **NEVER an idempotency gate**: nothing may skip dispatch because an
+     archive row exists (the ledger `(source, ref_id)` key is the money guard),
+     or a mid-failure + provider retry would be blocked as "already seen".
+   - Call `applyTopupBonus({userId, provider, topupKey, topupMicro,
+     providerTxRef?})` on EVERY settled delivery (replays included — the
+     per-topup dedupe key makes it idempotent, and redelivery is what heals a
+     bonus lost to a crash). The hook **never throws** — a promo bug must not
+     500 a money webhook. On card rails, pass the charge-linking ref
+     (`providerTxRef`) so refund/dispute handlers can claw the bonus back via
+     `bonusRedemptionForProviderTx` + `clawbackPromoGrant` (crypto rails skip
+     this — no chargebacks, no clawback).
+   - Implement `exportSnapshots({windowDays})` on the backend entry (item 3) —
+     a windowed re-pull of the provider's own records into `provider_snapshot`
+     for the daily data-survival loop; the drift diff against `payment_topup`
+     is provider-agnostic (`provider-reconcile.ts`).
    - Failure discipline: transient (network/5xx/429) → rethrow so the route
      500s and the provider retries; permanent → `alertPaymentAnomaly` + 200
      no-op (see `isPermanentStripeError`). If the processor does NOT retry
@@ -452,6 +482,31 @@ registry entries + its own webhook route** — zero edits to shared route logic.
    vs net (quasi-merchant-of-record processors report net-of-VAT); chargeback
    semantics (crypto rails have none — the refund path simply doesn't exist);
    the refId recipe (item 4); settlement finality (confirmations threshold).
+
+### The promo ledger contract (2026-08-10)
+
+Promotions (redemption codes + top-up bonuses — `src/lib/billing/promo/`) are
+**provider-agnostic by design**: no Stripe Coupons, every campaign mechanic in
+our ledger, so promos survive losing any rail and behave identically on all of
+them. The money contract:
+
+- ONE ledger source, `PROMO_SOURCE = "promo"` (`margin-sql.ts`), asserted
+  **not** a rail id by `payment-providers.test.ts` — promo grants must never
+  inflate `topupsMicroSql` "real money in" or share a rail's idempotency
+  namespace. `ref_id` is always the `promo_redemption.id` (grants),
+  `expire:<id>` (expiry sweeps), or `clawback:<id>` (bonus clawbacks).
+- The grant amount is **snapshotted** onto `promo_redemption.amount_micro`;
+  credits and sweeps read that column, never the mutable campaign config.
+- Caps are guarded UPDATEs (status+window+kind+budget folded into the WHERE,
+  0-rowcount aborts the tx); lock order is campaign → code everywhere.
+- Expiring grants: spend consumes promo credit FIRST (soonest expiry first) via
+  `promo_redemption.remaining_micro`, decremented inside `applyLedger`'s
+  existing wallet-row-locked tx; the expiry sweep claws back the remainder,
+  **capped at the current balance** (expiry never creates a negative wallet).
+- The backstop sweep (`sweepPromoGrants`, riding the 5-min reconcile loop — NOT
+  payment-watch, which is contractually no-money-writes) re-credits redemption
+  rows whose ledger credit never landed, re-evaluates recent provider credits
+  for missed bonuses, and expires lapsed grants. All idempotent.
 
 ### Rail #2 shipped (NOWPayments, 2026-08-09)
 
