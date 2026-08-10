@@ -260,7 +260,7 @@ function ForkModal({
             <span className="flex min-w-0 flex-col">
               <span className="truncate text-xs font-semibold">{characterName}</span>
               <span className="text-[10px] text-muted-foreground">
-                character · the version this story was written with
+                the version this story was written with
               </span>
             </span>
           </div>

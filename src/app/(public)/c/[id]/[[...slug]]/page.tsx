@@ -654,9 +654,6 @@ export default async function CharacterPage(props: PageProps) {
           <section className="mt-10 border-t pt-6">
             <div className="mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <h2 className="text-sm font-semibold">About</h2>
-              <span className="text-[11px] text-muted-foreground/60">
-                curated view — not the raw prompt card
-              </span>
             </div>
             {firstAbout ? (
               <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
@@ -668,7 +665,7 @@ export default async function CharacterPage(props: PageProps) {
             {openingLine ? (
               <div className="mt-4 flex flex-col gap-1.5 rounded-xl border border-border bg-card/60 px-4 py-3">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-                  Opening line · preview
+                  Opening line
                 </span>
                 {/* The chat page's own typography (amber dialogue, italic
                     narration) — the preview must read like the product. */}
@@ -1103,9 +1100,6 @@ export default async function CharacterPage(props: PageProps) {
           <section className="mt-10 border-t pt-6">
             <div className="mb-4 flex flex-wrap items-baseline gap-2.5">
               <h2 className="text-sm font-semibold">Lineage &amp; remixes</h2>
-              <span className="text-[11px] text-muted-foreground/60">
-                the cross-user tree — distinct from the version history above
-              </span>
             </div>
 
             {remixOf ? (

@@ -272,10 +272,7 @@ function ShareBody({
             <span aria-hidden className={TILE}>
               ⋯
             </span>
-            <span className="flex min-w-0 flex-1 flex-col gap-px">
-              <span className="text-[13px] text-foreground/90">More…</span>
-              <span className="text-[9.5px] text-muted-foreground">native share sheet</span>
-            </span>
+            <span className="text-[13px] text-foreground/90">More…</span>
             <span aria-hidden className={HINT}>
               ↗
             </span>

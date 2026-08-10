@@ -706,7 +706,7 @@ export function ImageGridView({
         <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
           Library · {images.length}
         </span>
-        <span className="ml-auto font-mono text-xs text-muted-foreground">newest first · scrolls</span>
+        <span className="ml-auto font-mono text-xs text-muted-foreground">newest first</span>
       </div>
       <div className="grid flex-1 grid-cols-3 content-start gap-2.5 overflow-y-auto p-3.5 sm:grid-cols-4">
         {Array.from({ length: pending }, (_, i) => (
