@@ -223,4 +223,10 @@ for img in char-app char-migrate; do
     | sed "s/^/${img}:/" | xargs docker rmi >/dev/null 2>&1 || true
 done
 
+# Build cache gets the same bounded-history treatment: without this it grows
+# ~unbounded across deploys (hit 17GB once). A plain prune drops only cache no
+# longer referenced by a build result — the active set that keeps rebuilds fast
+# survives. (--reserved-space empirically frees nothing on this daemon.)
+docker builder prune -f >/dev/null 2>&1 || true
+
 echo "==> Deploy complete + healthy. env=${ENV_NAME} sha=${GIT_SHA}  (log: $BACKUP_DIR/deploys.log)  Tail: $DC logs -f char"
