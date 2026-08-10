@@ -205,7 +205,7 @@ export function BillingForm() {
 
       <Section
         title="Add funds"
-        description={`Minimum ${usd(MIN_TOPUP)}${cryptoEnabled ? ` (${usd(CRYPTO_MIN)} for crypto)` : ""}, maximum ${usd(MAX_TOPUP)} per top-up. Card entry is handled securely by Stripe.${cryptoEnabled ? " Crypto checkout is hosted by NOWPayments." : ""}`}
+        description={`Minimum ${usd(MIN_TOPUP)}${cryptoEnabled ? ` (${usd(CRYPTO_MIN)} for crypto)` : ""}, maximum ${usd(MAX_TOPUP)} per top-up.`}
       >
         {balance && !balance.topupEnabled ? (
           <p className="text-sm text-muted-foreground">
