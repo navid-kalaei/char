@@ -187,4 +187,16 @@ for (const [name, why, needs] of suites) {
   }
   console.log(`✓ ${name} (${Math.round((Date.now() - t0) / 1000)}s)`);
 }
+// Residue guard, after every suite in this chunk has cleaned up: no rows may
+// reference a user that is neither alive nor product-tombstoned. Skips itself
+// when DATABASE_URL is unset (docs/operations/test-db-hygiene.md).
+{
+  console.log(`\n══ test:db-residue — no suite above left rows behind ══`);
+  const r = spawnSync("npm", ["run", "test:db-residue"], { stdio: "inherit", env: process.env });
+  if (r.status !== 0) {
+    console.error("✗ test:db-residue failed — a suite's cleanup missed a table");
+    process.exit(r.status ?? 1);
+  }
+}
+
 console.log(`\n✓ all ${suites.length}${chunk ? ` (chunk ${chunk})` : ""} HTTP security suites passed`);

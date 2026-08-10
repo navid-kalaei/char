@@ -149,6 +149,8 @@
     "db:studio": "drizzle-kit studio",
     "test:rollback": "node scripts/db-rollback-roundtrip.mjs",
     "test:schema-drift": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/schema-drift-tests.ts",
+    "test:db-residue": "node scripts/db-residue-tests.mjs",
+    "smoke:release": "node scripts/smoke-release.mjs",
     "test:chat-import": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/chat-import-tests.ts",
     "test:chat-import:e2e": "node scripts/chat-import-e2e.mjs",
     "test:chat-import:live": "node scripts/chat-import-live.mjs"
