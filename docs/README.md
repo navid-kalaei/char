@@ -48,6 +48,8 @@ auto-triggered by the `/feature` Claude Code skill.
 ## product/ — plain-language tours *(narrative, all-audiences)*
 - [platform-overview.md](product/platform-overview.md) — a complete plain-language tour of everything char does (user + admin + infra), for onboarding a contributor or partner. Current-truth narrative; for engineering detail see `architecture/`.
 - [standout-features.md](product/standout-features.md) — the pitch: what we've built and why it wins, for founders/operators telling the story. **Marketing narrative, not engineering truth.**
+- [venice-ai-pricing-margins.md](product/venice-ai-pricing-margins.md) + [.csv](product/venice-ai-pricing-margins.csv) — competitor **image/video** pricing and margin research (Venice AI, Novita, OpenRouter, the consumer NSFW platforms), plus open-weight substitutes for each closed model. Snapshot 2026-08-04.
+- [clod-llm-pricing.md](product/clod-llm-pricing.md) + [.csv](product/clod-llm-pricing.csv) — CLōD (app.clod.io) **text LLM** catalogue: 28 self-hosted models on an energy-based dynamic output price (43–48% off their own list) and 21 lab pass-throughs at a flat 1.05×. Snapshot 2026-08-10.
 
 ## architecture/ — how the system works today *(current truth)*
 - [data-storage.md](architecture/data-storage.md) — what lives in Postgres vs. on disk, and why
