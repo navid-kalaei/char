@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Gated deploy for char. Validates the env file AND the managed model catalog,
-# takes an UNCONDITIONAL pre-migration backup, and only on success builds +
-# starts the containers. Any failed check aborts BEFORE anything is deployed
-# (set -e). This is the one deploy path — run by hand on the host or by the
-# deploy-staging/deploy-prod workflows on the self-hosted runner; both are the
-# same script, so testing it locally IS testing the pipeline (R12).
+# takes an UNCONDITIONAL pre-migration backup, REHEARSES the migrations against
+# a restored copy of that backup (a migration that would fail on live data
+# fails there, with the live DB untouched and the old app still serving), and
+# only on success builds + starts the containers, then smoke-probes the result.
+# Any failed check aborts BEFORE anything is deployed (set -e). This is the one
+# deploy path — run by hand on the host or by the deploy-staging/deploy-prod
+# workflows on the self-hosted runner; both are the same script, so testing it
+# locally IS testing the pipeline (R12).
 #
 #   ./scripts/deploy.sh                      # .env.production (or its .enc) + docker-compose.prod.yml
 #   ./scripts/deploy.sh .env.staging.enc     # SOPS-encrypted env file (decrypted transiently)
@@ -20,7 +23,7 @@ ENV_FILE="${1:-.env.production}"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
 BACKUP_DIR="${BACKUP_DIR:-backups}"
 
-# ── 1/6 Resolve + (if SOPS-encrypted) transiently decrypt the env file ───────
+# ── 1/8 Resolve + (if SOPS-encrypted) transiently decrypt the env file ───────
 # A plaintext name whose sibling .enc exists falls through to the .enc, so
 # `./scripts/deploy.sh .env.production` keeps working after the SOPS migration.
 if [ ! -f "$ENV_FILE" ] && [ -f "$ENV_FILE.enc" ]; then ENV_FILE="$ENV_FILE.enc"; fi
@@ -44,14 +47,14 @@ case "$ENV_FILE" in
       echo "✗ $ENV_FILE is SOPS-encrypted but sops is not installed (brew/apt install sops + the age key)" >&2
       exit 1
     fi
-    echo "==> 1/6 Decrypting $ENV_FILE (sops → transient tmp, removed on exit)"
+    echo "==> 1/8 Decrypting $ENV_FILE (sops → transient tmp, removed on exit)"
     PLAIN="$(mktemp)"
     chmod 600 "$PLAIN"
     sops -d --input-type dotenv --output-type dotenv "$ENV_FILE" > "$PLAIN"
     ENV_FILE="$PLAIN"
     ;;
   *)
-    echo "==> 1/6 Using plaintext env file $ENV_FILE"
+    echo "==> 1/8 Using plaintext env file $ENV_FILE"
     ;;
 esac
 
@@ -68,10 +71,10 @@ PROJECT="$(envval COMPOSE_PROJECT_NAME)"
 GIT_SHA="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 export GIT_SHA   # compose interpolates it into the image tags + build arg
 
-echo "==> 2/6 Validating env file (check:env)"
+echo "==> 2/8 Validating env file (check:env)"
 node scripts/check-env.mjs "$ENV_FILE"
 
-echo "==> 3/6 Validating managed model catalog — reasoning reserves (check:catalog)"
+echo "==> 3/8 Validating managed model catalog — reasoning reserves (check:catalog)"
 # Hand the catalog check the managed key for AUTHORITATIVE OpenRouter detection.
 # (It also falls back to the catalog's own key / a static name list, so this is
 # best-effort — a blank key just means the static fallback + a warning.)
@@ -111,13 +114,13 @@ CHAR_ENV="$CHAR_ENV" \
 
 DC="docker compose --env-file $ENV_FILE -f $COMPOSE_FILE${PROJECT:+ -p $PROJECT}"
 
-# ── 4/6 Pre-migration backup — unconditional (R4) ────────────────────────────
+# ── 4/8 Pre-migration backup — unconditional (R4) ────────────────────────────
 # It is structurally impossible to run a migration without a fresh backup:
 # there is deliberately NO --no-backup escape hatch, and a backup failure
 # aborts the deploy (set -e) — the correct behavior when the safety net is
 # broken. Skipped ONLY when the database container doesn't exist yet (first
 # deploy: nothing to back up).
-echo "==> 4/6 Pre-migration backup (tag: pre-deploy-${ENV_NAME}-${GIT_SHA})"
+echo "==> 4/8 Pre-migration backup (tag: pre-deploy-${ENV_NAME}-${GIT_SHA})"
 if [ "$(docker inspect --format '{{.State.Running}}' "${PREFIX}-postgres" 2>/dev/null || echo false)" = "true" ]; then
   PG_CONTAINER="${PREFIX}-postgres" BACKUP_DIR="$BACKUP_DIR" \
     bash scripts/backup.sh --tag "pre-deploy-${ENV_NAME}-${GIT_SHA}"
@@ -138,7 +141,29 @@ if [ -n "$prev_id" ]; then
   docker tag "$prev_id" "char-app:${ENV_NAME}-previous"
 fi
 
-echo "==> 5/6 Build images (char-app:${ENV_NAME}-${GIT_SHA}) + bootstrap DB + start"
+# ── 5/8 Migration rehearsal — the backup just taken + the new migrator, on a
+# scratch DB. A migration that would fail against live data fails HERE, before
+# anything live is touched: the live DB is unmodified, the old app container is
+# still serving, and there is nothing to roll back. Also proves, every deploy,
+# that the backup we just wrote is actually restorable. Skipped only on first
+# deploy (no backup to rehearse against — the live migrate runs on an empty DB).
+echo "==> 5/8 Migration rehearsal against a restored copy of the backup"
+ARCHIVE="$(ls -1t "$BACKUP_DIR"/char-backup-*-pre-deploy-"${ENV_NAME}"-"${GIT_SHA}".tar.gz 2>/dev/null | head -1)"
+if [ -n "$ARCHIVE" ]; then
+  echo "    building migrator image (char-migrate:${ENV_NAME}-${GIT_SHA})"
+  $DC build migrate
+  BACKUP_ARCHIVE="$ARCHIVE" \
+  MIGRATE_IMAGE="char-migrate:${ENV_NAME}-${GIT_SHA}" \
+  PG_CONTAINER="${PREFIX}-postgres" \
+  NETWORK="${PROJECT:-char}_internal" \
+  POSTGRES_PASSWORD="$(envval POSTGRES_PASSWORD)" \
+  BETTER_AUTH_SECRET="$(envval BETTER_AUTH_SECRET)" \
+    bash scripts/rehearse-migration.sh
+else
+  echo "    no pre-deploy backup (first deploy) — nothing to rehearse against"
+fi
+
+echo "==> 6/8 Build images (char-app:${ENV_NAME}-${GIT_SHA}) + bootstrap DB + start"
 # Ordering is enforced by compose: postgres (wait healthy) → migrate (must exit 0)
 # → char. If the migration fails, `up` exits non-zero and the app NEVER starts —
 # set -e stops the deploy right here. Restore path: scripts/restore.sh with the
@@ -167,7 +192,7 @@ sync_into_volume() {              # $1 = decrypted tmpfile, $2 = filename inside
 if [ -n "$CATALOG_PLAIN" ]; then sync_into_volume "$CATALOG_PLAIN" char-models.yaml; fi
 if [ -n "$IMAGE_CATALOG_PLAIN" ]; then sync_into_volume "$IMAGE_CATALOG_PLAIN" image-models.yaml; fi
 
-echo "==> 6/6 Waiting for the app to report healthy"
+echo "==> 7/8 Waiting for the app to report healthy"
 for i in $(seq 1 60); do
   status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${PREFIX}-app" 2>/dev/null || echo missing)"
   if [ "$status" = "healthy" ]; then echo "    app healthy ✓"; break; fi
@@ -175,6 +200,14 @@ for i in $(seq 1 60); do
   if [ "$i" -eq 60 ]; then echo "✗ app did not become healthy within ~2m — logs:" >&2; $DC logs --tail=60 char >&2; exit 1; fi
   sleep 2
 done
+
+# ── 8/8 Release smoke — read-only functional probes against the origin: the
+# deployed SHA answers /api/health, the public pages render, the static assets
+# the HTML references actually serve, unauth API → clean 401. Failure fails the
+# deploy (rollback: GIT_SHA=previous $DC up -d --no-build char).
+echo "==> 8/8 Release smoke (scripts/smoke-release.mjs)"
+HTTP_PORT="$(envval CHAR_HTTP_PORT)"; HTTP_PORT="${HTTP_PORT:-3000}"
+node scripts/smoke-release.mjs --base "http://127.0.0.1:${HTTP_PORT}" --sha "$GIT_SHA"
 
 # Traceability postscript (R2): local append-only deploy log + bounded image
 # history (keep the newest 5 SHA tags per image; `docker rmi` refuses in-use
