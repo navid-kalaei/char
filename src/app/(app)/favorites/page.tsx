@@ -48,7 +48,7 @@ export default async function FavoritesPage(props: PageProps) {
       <header className="space-y-1">
         <h1 className="text-2xl font-bold tracking-tight">Favorites</h1>
         <p className="font-mono text-[10px] text-muted-foreground/70">
-          Private to you · sorted by recently saved
+          Private to you
         </p>
       </header>
 

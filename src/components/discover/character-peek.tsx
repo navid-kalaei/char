@@ -174,8 +174,7 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                   !peek.personality.trim() &&
                   !peek.scenario.trim() ? (
                     <p className="text-sm text-muted-foreground">
-                      This character keeps an air of mystery — no description
-                      provided.
+                      No description provided.
                     </p>
                   ) : null}
                 </div>

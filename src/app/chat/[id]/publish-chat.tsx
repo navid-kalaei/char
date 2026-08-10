@@ -540,7 +540,7 @@ function Flows({
       <div className="space-y-4">
         <div className="space-y-1.5">
           <label htmlFor="manage-title" className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
-            Title · editable
+            Title
           </label>
           <Input
             id="manage-title"
@@ -552,7 +552,7 @@ function Flows({
         </div>
         <div className="space-y-1.5">
           <label htmlFor="manage-description" className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
-            Description · editable
+            Description
           </label>
           <Textarea
             id="manage-description"

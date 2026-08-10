@@ -620,7 +620,7 @@ describe("ImageStudio — filmstrip, grid and implicit multi-select", () => {
     expect(card.querySelector("img")).toBeNull();
     fireEvent.click(card);
     expect(screen.getByRole("button", { name: /← viewer/i })).toBeInTheDocument();
-    expect(screen.getByText(/newest first · scrolls/i)).toBeInTheDocument();
+    expect(screen.getByText(/newest first/i)).toBeInTheDocument();
     // The composer stays docked and live below the grid.
     expect(screen.getByRole("button", { name: /^generate$/i })).toBeInTheDocument();
     // Clicking a tile returns to the viewer on that image.
@@ -629,7 +629,7 @@ describe("ImageStudio — filmstrip, grid and implicit multi-select", () => {
       "src",
       "/img/img-3",
     );
-    expect(screen.queryByText(/newest first · scrolls/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/newest first/i)).not.toBeInTheDocument();
   });
 });
 
