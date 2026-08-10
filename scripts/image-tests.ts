@@ -29,6 +29,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 ensureDatabaseUrl();
 
@@ -297,17 +298,8 @@ async function restoreImageCatalog(): Promise<void> {
 }
 
 async function cleanup(): Promise<void> {
-  const ids = (
-    await pgPool
-      .query<{ id: string }>(`SELECT id FROM "user" WHERE email LIKE $1`, [`img-${RUN}%@local.dev`])
-      .catch(() => ({ rows: [] as { id: string }[] }))
-  ).rows.map((r) => r.id);
-  if (ids.length) {
-    // Slice-2b residue: money rows, task runs, analytics, personas, images.
-    for (const t of ["wallet_ledger", "wallet_reserve", "wallet", "llm_task_run", "usage_event", "analytics_event", "chat_rate_hit", "generated_image", "persona"]) {
-      await pgPool.query(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [ids]).catch(() => {});
-    }
-  }
+  // Suite-specific stores the shared sweep can't know about: blobs on disk,
+  // exact-hash avatar rows, fixture-lineage images, the catalog doc.
   for (const h of [...deliveredHashes, ...seededHashes]) await deleteBlob(h).catch(() => {});
   if (seededHashes.length) {
     await pgPool
@@ -317,9 +309,15 @@ async function cleanup(): Promise<void> {
   await pgPool
     .query(`DELETE FROM generated_image WHERE character_lineage_id = $1`, [LINEAGE])
     .catch(() => {});
-  await pgPool.query(`DELETE FROM character_lineage WHERE id LIKE $1`, [`imglin%${RUN}`]).catch(() => {});
   await restoreImageCatalog();
-  await pgPool.query(`DELETE FROM "user" WHERE email LIKE $1`, [`img-${RUN}%@local.dev`]).catch(() => {});
+  // Everything user-keyed goes through the ONE delete list (test-db-hygiene):
+  // the hand-rolled loop this replaces was missing character_pointer (the §10.3
+  // avatar test mints new card snapshots) and persona_pref, which the residue
+  // guard flagged as orphans after the user delete.
+  await wipeTestFootprint(pgPool, {
+    emailLike: `img-${RUN}%@local.dev`,
+    lineageIdLike: `imglin%${RUN}`,
+  });
 }
 
 // ── A. Blob store ────────────────────────────────────────────────────────────
