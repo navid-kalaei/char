@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyStripeEvent, handleStripeEvent } from "@/lib/billing/stripe";
 import { logPaymentError, publicPaymentMessage } from "@/lib/billing/payment-error";
 import { noteWebhookSignatureFailure } from "@/lib/billing/payment-watch";
+import { archiveWebhookEvent, markWebhookOutcome } from "@/lib/billing/webhook-audit";
 import { clientIp } from "@/lib/client-ip";
 
 export const runtime = "nodejs";
@@ -40,8 +41,25 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: publicPaymentMessage(code) }, { status: 400 });
   }
 
+  // Archive the verified delivery BEFORE dispatch (provider-loss resilience:
+  // raw payloads survive account termination). NOT an idempotency gate — a
+  // replay archives nothing new and still dispatches into the idempotent
+  // credit. userId is best-effort attribution for the erasure scrub.
+  const object: unknown = event.data.object;
+  const metaUserId =
+    object !== null && typeof object === "object" && "metadata" in object
+      ? (object as { metadata?: { userId?: unknown } }).metadata?.userId
+      : undefined;
+  await archiveWebhookEvent("stripe", {
+    id: event.id,
+    type: event.type,
+    rawBody,
+    userId: typeof metaUserId === "string" ? metaUserId : null,
+  });
+
   try {
     const result = await handleStripeEvent(event);
+    await markWebhookOutcome("stripe", event.id, "ok");
     // Always 200 on a verified event so Stripe stops retrying — even for events
     // we don't act on (handled:false) or duplicates (applied:false).
     return NextResponse.json({ received: true, ...result });
@@ -49,6 +67,7 @@ export async function POST(req: Request) {
     // A processing failure (DB down mid-credit): log, return 500 so Stripe
     // RETRIES later. The event id wasn't durably claimed if the tx rolled back,
     // and crediting is idempotent, so a retry is safe.
+    await markWebhookOutcome("stripe", event.id, "error");
     const code = logPaymentError("stripe-webhook-handle", "unknown", err);
     return NextResponse.json({ error: publicPaymentMessage(code) }, { status: 500 });
   }
