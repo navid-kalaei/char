@@ -42,7 +42,9 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
   async function wipe(): Promise<void> {
-    await pgPool.query("DELETE FROM llm_task_run");
+    // Scoped to this suite's tasks — an unscoped DELETE here once wiped the
+    // whole dev table (docs/operations/test-db-hygiene.md).
+    await pgPool.query(`DELETE FROM llm_task_run WHERE task IN ($1, $2)`, [TASK, GHOST]);
     await pgPool.query(`DELETE FROM llm_prompt WHERE task IN ($1, $2)`, [TASK, GHOST]);
     store.reloadPrompts();
   }

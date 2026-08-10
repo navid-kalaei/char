@@ -28,6 +28,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 3197);
 const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
@@ -97,13 +98,9 @@ function kill(server) {
 }
 async function cleanup() {
   const p = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
-  try {
-    const { rows } = await p.query(`SELECT id FROM "user" WHERE email = $1`, [EMAIL]);
-    const id = rows[0]?.id; if (!id) return;
-    for (const t of ["user_settings", "persona_pref", "persona", "lorebook"]) await p.query(`DELETE FROM ${t} WHERE id=$1`, [id]).catch(() => {});
-    for (const t of ["user_secret", "character_pointer", "chat", "chat_active", "character_imported", "analytics_event", "usage_event"]) await p.query(`DELETE FROM ${t} WHERE user_id=$1`, [id]).catch(() => {});
-    await p.query(`DELETE FROM "user" WHERE id=$1`, [id]).catch(() => {});
-  } finally { await p.end().catch(() => {}); }
+  // The ONE shared sweep (scripts/lib/test-cleanup.mjs).
+  try { await wipeTestFootprint(p, { emailLike: EMAIL }); }
+  finally { await p.end().catch(() => {}); }
 }
 
 async function createChar(f, name, description, firstMessage) {
@@ -229,24 +226,29 @@ async function main() {
   loadEnvLocal();
   if (!process.env.DATABASE_URL) { console.log("⊘ no DATABASE_URL"); process.exitCode = 2; return; }
 
-  let server = null;
+  // Cleanup lives in a finally so an early return (server never ready) or a
+  // throw can't skip it. Each phase still kills its own server in its inner
+  // finally, so cleanup always runs after the kills, independent of them.
   try {
-    console.log(`Booting :${PORT} (real) …`);
-    server = boot({});
-    if (!(await waitForServer())) { console.log("✗ server not ready (real)"); process.exitCode = 2; return; }
-    await phaseReal();
-  } catch (e) { console.error("phase A error:", e); fail++; }
-  finally { kill(server); await new Promise((r) => setTimeout(r, 1500)); }
+    let server = null;
+    try {
+      console.log(`Booting :${PORT} (real) …`);
+      server = boot({});
+      if (!(await waitForServer())) { console.log("✗ server not ready (real)"); process.exitCode = 2; return; }
+      await phaseReal();
+    } catch (e) { console.error("phase A error:", e); fail++; }
+    finally { kill(server); await new Promise((r) => setTimeout(r, 1500)); }
 
-  try {
-    console.log(`\nBooting :${PORT} (fake seam) …`);
-    server = boot({ CHAR_FAKE_INFERENCE: "1", NODE_ENV: "development" });
-    if (!(await waitForServer())) { console.log("✗ server not ready (fake)"); process.exitCode = 2; }
-    else await phaseFake();
-  } catch (e) { console.error("phase B error:", e); fail++; }
-  finally { kill(server); }
-
-  await cleanup().catch(() => {});
+    try {
+      console.log(`\nBooting :${PORT} (fake seam) …`);
+      server = boot({ CHAR_FAKE_INFERENCE: "1", NODE_ENV: "development" });
+      if (!(await waitForServer())) { console.log("✗ server not ready (fake)"); process.exitCode = 2; }
+      else await phaseFake();
+    } catch (e) { console.error("phase B error:", e); fail++; }
+    finally { kill(server); }
+  } finally {
+    await cleanup().catch((e) => console.error("cleanup failed:", e?.message ?? e));
+  }
 
   console.log(`\n${"=".repeat(60)}\n${pass} passed, ${fail} failed${warns.length ? `, ${warns.length} warning(s)` : ""}`);
   if (fail > 0) process.exitCode = 1;

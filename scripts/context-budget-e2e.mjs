@@ -11,6 +11,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 3197);
 const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
@@ -52,11 +53,10 @@ function boot() {
 async function waitForServer(ms = 180000) { const end = Date.now() + ms; while (Date.now() < end) { try { const r = await fetch(`${BASE}/api/auth/get-session`); if (r.status < 500) return true; } catch {} await new Promise((r) => setTimeout(r, 1000)); } return false; }
 async function cleanup() {
   const p = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
-  try { const { rows } = await p.query(`SELECT id FROM "user" WHERE email=$1`, [EMAIL]); const id = rows[0]?.id; if (!id) return;
-    for (const t of ["user_settings", "persona_pref", "persona", "lorebook"]) await p.query(`DELETE FROM ${t} WHERE id=$1`, [id]).catch(() => {});
-    for (const t of ["user_secret", "character_pointer", "chat", "chat_active", "character_imported", "analytics_event"]) await p.query(`DELETE FROM ${t} WHERE user_id=$1`, [id]).catch(() => {});
-    await p.query(`DELETE FROM "user" WHERE id=$1`, [id]).catch(() => {});
-  } finally { await p.end().catch(() => {}); }
+  // The ONE shared sweep (scripts/lib/test-cleanup.mjs) — the hand-rolled list
+  // leaked vector_memory (real conversation text) and usage_event every run.
+  try { await wipeTestFootprint(p, { emailLike: EMAIL }); }
+  finally { await p.end().catch(() => {}); }
 }
 const FILLER = "Tell me a little more — describe the place, the weather, and what we do next in vivid detail. ";
 

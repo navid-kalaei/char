@@ -19,6 +19,7 @@ import { createRequire } from "module";
 const require = createRequire(import.meta.url);
 import { readFileSync } from "fs";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.LIVE_PORT ?? 3192);
 const BASE = `http://localhost:${PORT}`;
@@ -141,11 +142,32 @@ async function withPool(fn) {
   }
 }
 
+// Snapshot of app_settings:'global' taken BEFORE this run's own write, restored
+// verbatim in cleanup (the PRIOR_ADMIN idiom from scripts/memory-cogate-e2e.mjs —
+// a blanket `data - 'managedInferenceEnabled'` would STRIP a value the instance
+// had before the run, not restore it). `undefined` = never snapshotted (never
+// touched); `null` = no row existed (restore by deleting).
+let PRIOR_ADMIN;
+async function restoreAdmin(pool) {
+  if (PRIOR_ADMIN === undefined) return;
+  if (PRIOR_ADMIN === null) {
+    await pool.query(`DELETE FROM app_settings WHERE id = 'global'`);
+    return;
+  }
+  await pool.query(
+    `INSERT INTO app_settings (id, data, updated_at) VALUES ('global', $1, $2)
+     ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+    [JSON.stringify(PRIOR_ADMIN), Date.now()]
+  );
+}
+
 /** Turn ON managed inference instance-wide, and comp-credit the test user's wallet.
  *  Done in the DB rather than through /admin because withAdmin requires a 2FA-enrolled
  *  admin — irrelevant to what this script is validating. */
 async function enableManagedAndFund(userId) {
   await withPool(async (pool) => {
+    const { rows } = await pool.query(`SELECT data FROM app_settings WHERE id = 'global'`);
+    PRIOR_ADMIN = rows[0] ? rows[0].data : null;
     await pool.query(
       `INSERT INTO app_settings (id, data, updated_at)
        VALUES ('global', jsonb_build_object('managedInferenceEnabled', true), $1)
@@ -416,41 +438,13 @@ async function run() {
 
 async function cleanup() {
   if (!process.env.DATABASE_URL) return;
-  const id = await userIdFor(EMAIL);
-  if (!id) return;
   await withPool(async (pool) => {
-    await pool.query(`DELETE FROM chat_memory_job WHERE user_id = $1`, [id]).catch(() => {});
-    await pool
-      .query(
-        `DELETE FROM character_lineage_history WHERE lineage_id IN (SELECT id FROM character_lineage WHERE user_id = $1)`,
-        [id]
-      )
-      .catch(() => {});
-    for (const t of [
-      "chat",
-      "chat_active",
-      "chat_archive",
-      "chat_deleted",
-      "chat_rate_hit",
-      "character_pointer",
-      "character_lineage",
-      "character_imported",
-      "user_secret",
-      "persona_pref",
-      "persona",
-      "usage_event",
-      "wallet_ledger",
-      "wallet_reserve",
-      "wallet",
-    ]) {
-      await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
-    }
-    await pool.query(`DELETE FROM user_settings WHERE id = $1`, [id]).catch(() => {});
-    await pool.query(`DELETE FROM "user" WHERE id = $1`, [id]).catch(() => {});
-    // Leave app_settings as we found it: managed inference back OFF.
-    await pool
-      .query(`UPDATE app_settings SET data = data - 'managedInferenceEnabled' WHERE id = 'global'`)
-      .catch(() => {});
+    // Leave app_settings as we found it (the snapshot taken before our write).
+    await restoreAdmin(pool).catch((e) =>
+      console.error("restore app_settings failed:", e?.message ?? e)
+    );
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs).
+    await wipeTestFootprint(pool, { emailLike: EMAIL });
   });
 }
 

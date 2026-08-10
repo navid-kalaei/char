@@ -11,6 +11,7 @@
 import { spawn } from "child_process";
 import { readFileSync } from "fs";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.CHATIMPORT_PORT ?? 3195);
 const EXTERNAL = process.env.CHAR_BASE ?? null;
@@ -174,35 +175,9 @@ async function cleanupUsers() {
   if (!process.env.DATABASE_URL) return;
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    for (const email of [EMAIL_A, EMAIL_B, EMAIL_C]) {
-      const { rows } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [email]);
-      const id = rows[0]?.id;
-      if (!id) continue;
-      await pool.query(`DELETE FROM chat_memory_job WHERE user_id = $1`, [id]).catch(() => {});
-      await pool
-        .query(
-          `DELETE FROM character_lineage_history WHERE lineage_id IN (SELECT id FROM character_lineage WHERE user_id = $1)`,
-          [id]
-        )
-        .catch(() => {});
-      for (const t of [
-        "chat",
-        "chat_active",
-        "chat_archive",
-        "chat_deleted",
-        "chat_rate_hit",
-        "character_pointer",
-        "character_lineage",
-        "character_imported",
-        "user_secret",
-        "persona_pref",
-        "persona",
-      ]) {
-        await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
-      }
-      await pool.query(`DELETE FROM user_settings WHERE id = $1`, [id]).catch(() => {});
-      await pool.query(`DELETE FROM "user" WHERE id = $1`, [id]).catch(() => {});
-    }
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs). The LIKE pattern
+    // covers all three run users (import-a|b|c-${RUN}@local.dev).
+    await wipeTestFootprint(pool, { emailLike: `import-%-${RUN}@local.dev` });
   } finally {
     await pool.end().catch(() => {});
   }

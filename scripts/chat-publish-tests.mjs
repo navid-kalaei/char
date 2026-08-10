@@ -40,6 +40,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 // 3192: the first port NOT claimed by another suite (3193 social, 3194 persona,
 // 3195 chat-import, 3196 onboarding, 3197 profile/billing, 3198 images/2FA,
@@ -232,72 +233,26 @@ function bootServer() {
   return child;
 }
 
+// Ids collected DURING the run: the doomed user self-deletes mid-suite, so an
+// email sweep at cleanup time can no longer resolve its id (rule 1 of
+// scripts/lib/test-cleanup.mjs); publicIds reach the chat_message-target
+// reactions (`publicId:seq`).
+const createdUserIds = [];
+const createdPublicIds = [];
+
 async function cleanup() {
   if (!process.env.DATABASE_URL) return;
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    const users = await pool.query(`SELECT id FROM "user" WHERE email LIKE $1`, [
-      `chatpub-${RUN}%@local.dev`,
-    ]);
-    const ids = users.rows.map((r) => r.id);
-    if (ids.length) {
-      await pool
-        .query(
-          `DELETE FROM published_chat_message WHERE published_chat_id IN
-             (SELECT public_id FROM published_chat WHERE publisher_user_id = ANY($1::text[]))`,
-          [ids],
-        )
-        .catch(() => {});
-      await pool
-        .query(
-          `DELETE FROM reaction WHERE target_kind = 'chat_message' AND target_id IN
-             (SELECT public_id || ':' || seq FROM published_chat_message pcm
-                JOIN published_chat pc ON pc.public_id = pcm.published_chat_id
-              WHERE pc.publisher_user_id = ANY($1::text[]))`,
-          [ids],
-        )
-        .catch(() => {});
-      await pool
-        .query(`DELETE FROM published_chat WHERE publisher_user_id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-      await pool
-        .query(
-          `DELETE FROM published_persona_version WHERE public_id IN
-             (SELECT public_id FROM published_persona WHERE source_user_id = ANY($1::text[]))`,
-          [ids],
-        )
-        .catch(() => {});
-      await pool
-        .query(`DELETE FROM published_persona WHERE source_user_id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-      await pool
-        .query(`DELETE FROM chat WHERE user_id = ANY($1::text[])`, [ids])
-        .catch(() => {});
-      for (const t of [
-        "content_report",
-        "analytics_event",
-        "chat_rate_hit",
-        "persona_pref",
-        "persona",
-        "chat_deleted",
-      ]) {
-        const col = t === "content_report" ? "reporter_user_id" : "user_id";
-        await pool.query(`DELETE FROM ${t} WHERE ${col} = ANY($1::text[])`, [ids]).catch(() => {});
-      }
-    }
-    // Seeded catalog rows + cards are suite-namespaced by the RUN stamp.
-    await pool
-      .query(
-        `DELETE FROM published_character_version WHERE public_id IN
-           (SELECT public_id FROM published_character WHERE source_lineage_id LIKE $1)`,
-        [`chatpub-${RUN}%`],
-      )
-      .catch(() => {});
-    await pool
-      .query(`DELETE FROM published_character WHERE source_lineage_id LIKE $1`, [`chatpub-${RUN}%`])
-      .catch(() => {});
-    await pool.query(`DELETE FROM character_card WHERE card_id LIKE $1`, [`chatpub${RUN}%`]).catch(() => {});
-    await pool.query(`DELETE FROM "user" WHERE email LIKE $1`, [`chatpub-${RUN}%@local.dev`]).catch(() => {});
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs); lineageIdLike reaches
+    // the catalog fixtures owned by the fake 'chatpub-admin' user.
+    await wipeTestFootprint(pool, {
+      emailLike: `chatpub-${RUN}%@local.dev`,
+      ids: createdUserIds,
+      publicIds: createdPublicIds,
+      cardIdLike: `chatpub${RUN}%`,
+      lineageIdLike: `chatpub-${RUN}%`,
+    });
   } finally {
     await pool.end().catch(() => {});
   }
@@ -311,6 +266,8 @@ async function makeUser(pool, email, name, { handle = null, verified = true } = 
   const c = client();
   const su = await c.fetch("/api/auth/sign-up/email", json({ email, password: PASSWORD, name }));
   if (su.status !== 200) throw new Error(`sign-up failed for ${email}: ${su.status}`);
+  const uidRow = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [email]);
+  if (uidRow.rows[0]?.id) createdUserIds.push(uidRow.rows[0].id);
   const ob = await c.fetch("/api/onboarding", json({ birthdate: "1995-06-15", gender: "female" }));
   if (ob.status >= 300) throw new Error(`onboarding failed for ${email}: ${ob.status}`);
   if (handle) {
@@ -332,6 +289,7 @@ async function publishPersona(c, personaId) {
   const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json({}));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200) throw new Error(`persona publish failed: ${res.status}`);
+  if (body?.publicId) createdPublicIds.push(body.publicId);
   return body; // { publicId, seq, url }
 }
 
@@ -402,7 +360,9 @@ async function seedChat(pool, userId, cardId, messages, { title = "" } = {}) {
 
 async function publishChat(c, body) {
   const res = await c.fetch("/api/community/chats", json(body));
-  return { status: res.status, body: await res.json().catch(() => ({})) };
+  const out = { status: res.status, body: await res.json().catch(() => ({})) };
+  if (out.body?.publicId) createdPublicIds.push(out.body.publicId);
+  return out;
 }
 
 async function run(pool) {

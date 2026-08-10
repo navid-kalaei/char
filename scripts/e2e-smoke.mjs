@@ -19,6 +19,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 3199);
 const EXTERNAL = process.env.CHAR_BASE ?? null;
@@ -144,22 +145,9 @@ async function cleanupUser() {
   if (!process.env.DATABASE_URL) return;
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
   try {
-    const { rows } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [EMAIL]);
-    const id = rows[0]?.id;
-    if (id) {
-      for (const t of [
-        "user_settings", "user_personas", "user_lorebooks",
-        "user_archived_characters", "user_archived_chats", "user_deleted_chats",
-        "user_imported_characters",
-      ]) {
-        await pool.query(`DELETE FROM ${t} WHERE id = $1`, [id]).catch(() => {});
-      }
-      for (const t of ["user_secret", "character_pointer", "chat"]) {
-        await pool.query(`DELETE FROM ${t} WHERE user_id = $1`, [id]).catch(() => {});
-      }
-      // account/session cascade off "user"; delete the user last.
-      await pool.query(`DELETE FROM "user" WHERE id = $1`, [id]).catch(() => {});
-    }
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs) — the old hand-rolled
+    // list here contained six table names that don't exist and silently no-oped.
+    await wipeTestFootprint(pool, { emailLike: `e2e-${RUN}%@local.dev` });
   } finally {
     await pool.end().catch(() => {});
   }

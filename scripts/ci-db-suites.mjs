@@ -48,6 +48,11 @@ const SUITES = [
   ["test:billing:invariants", {}],
   // Heaviest (downloads the embedding model) — deliberately last.
   ["test:vectors", {}],
+  // LAST on purpose: after every suite above has cleaned up, the database must
+  // hold zero rows referencing a user that is neither alive nor
+  // product-tombstoned. A suite whose cleanup misses a table fails HERE
+  // instead of silently seeding residue (docs/operations/test-db-hygiene.md).
+  ["test:db-residue", {}],
 ];
 
 for (const [name, extraEnv] of SUITES) {

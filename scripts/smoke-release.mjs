@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+// Release smoke: read-only functional probes against a deployed instance
+// (deployment.md §0). Goes beyond "the process is up": proves the deployed SHA
+// is the one intended, the public pages actually render, the static assets the
+// HTML references really serve (the baked-empty NEXT_PUBLIC_* / broken-chunk
+// class), and an unauthenticated API request gets a clean 401 — the whole
+// auth + DB session path answering without a 500.
+//
+//   node scripts/smoke-release.mjs                                  # origin default
+//   node scripts/smoke-release.mjs --base http://127.0.0.1:3001
+//   node scripts/smoke-release.mjs --base https://char.chat --sha <git-sha>
+//
+// Read-only by construction — no signup, no writes, safe against production.
+// deploy.sh runs it as its final step against the origin port.
+
+const args = process.argv.slice(2);
+const val = (flag) => {
+  const i = args.indexOf(flag);
+  return i >= 0 ? args[i + 1] : undefined;
+};
+const BASE = (val("--base") ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+const SHA = val("--sha");
+
+let failed = 0;
+const ok = (name, detail = "") => console.log(`  ✓ ${name}${detail ? ` — ${detail}` : ""}`);
+const bad = (name, detail) => {
+  failed++;
+  console.error(`  ✗ ${name} — ${detail}`);
+};
+
+const get = async (path) => {
+  const res = await fetch(`${BASE}${path}`, { redirect: "manual" });
+  const body = await res.text();
+  return { res, body };
+};
+
+console.log(`smoke-release against ${BASE}`);
+
+try {
+  // 1. Health: 200, db reachable, and the SHA we think we deployed.
+  const { res: h, body: hb } = await get("/api/health");
+  let health;
+  try {
+    health = JSON.parse(hb);
+  } catch {
+    health = null;
+  }
+  if (h.status !== 200 || health?.status !== "ok" || health?.db !== true) {
+    bad("health", `status ${h.status}, body ${hb.slice(0, 120)}`);
+  } else if (SHA && !(String(health.version).startsWith(SHA) || SHA.startsWith(String(health.version)))) {
+    bad("health SHA", `deployed ${health.version}, expected ${SHA} — is the old image still serving?`);
+  } else {
+    ok("health", `db ok, version ${health.version}`);
+  }
+
+  // 2. Discover (logged out): renders HTML and references real assets.
+  const { res: home, body: homeBody } = await get("/");
+  if (home.status !== 200 || !/text\/html/.test(home.headers.get("content-type") ?? "")) {
+    bad("GET /", `status ${home.status}`);
+  } else {
+    ok("GET /", `${homeBody.length} bytes of HTML`);
+    // Every stylesheet + one script the page references must actually serve —
+    // catches broken static serving and a build that half-copied its assets.
+    const css = homeBody.match(/href="(\/_next\/[^"]+\.css)"/)?.[1];
+    const js = homeBody.match(/src="(\/_next\/static\/[^"]+\.js)"/)?.[1];
+    for (const [label, asset, minBytes] of [
+      ["stylesheet", css, 1000],
+      ["script chunk", js, 1000],
+    ]) {
+      if (!asset) {
+        bad(label, "not referenced in the HTML at all");
+        continue;
+      }
+      const { res: a, body: ab } = await get(asset);
+      if (a.status !== 200 || ab.length < minBytes) {
+        bad(label, `${asset} → status ${a.status}, ${ab.length} bytes`);
+      } else {
+        ok(label, `${asset.split("/").pop()} (${ab.length} bytes)`);
+      }
+    }
+  }
+
+  // 3. Login page renders.
+  const { res: login } = await get("/login");
+  if (login.status !== 200) bad("GET /login", `status ${login.status}`);
+  else ok("GET /login");
+
+  // 4. Unauthenticated API → clean 401 (auth wrapper + session path alive, not 500).
+  const { res: api } = await get("/api/settings");
+  if (api.status !== 401) bad("unauth GET /api/settings", `expected 401, got ${api.status}`);
+  else ok("unauth GET /api/settings", "401 as expected");
+
+  // 5. robots.txt (public route through the proxy allowlist).
+  const { res: robots } = await get("/robots.txt");
+  if (robots.status !== 200) bad("GET /robots.txt", `status ${robots.status}`);
+  else ok("GET /robots.txt");
+} catch (err) {
+  bad("smoke run", err instanceof Error ? err.message : String(err));
+}
+
+if (failed > 0) {
+  console.error(`\n✗ smoke-release: ${failed} check(s) failed`);
+  process.exit(1);
+}
+console.log("\n✓ smoke-release: all checks passed");

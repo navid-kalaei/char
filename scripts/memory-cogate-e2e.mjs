@@ -33,6 +33,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 3196);
 const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
@@ -123,10 +124,10 @@ async function restoreAdmin(p) {
 async function cleanup() {
   const p = pool();
   try { await restoreAdmin(p).catch(() => {});
-    const uid = await userId(p); if (!uid) return;
-    for (const t of ["user_settings", "persona_pref", "persona", "lorebook"]) await p.query(`DELETE FROM ${t} WHERE id=$1`, [uid]).catch(() => {});
-    for (const t of ["wallet_ledger", "wallet_reserve", "usage_event", "wallet", "user_secret", "character_pointer", "character_lineage", "chat", "chat_active", "character_imported", "analytics_event"]) await p.query(`DELETE FROM ${t} WHERE user_id=$1`, [uid]).catch(() => {});
-    await p.query(`DELETE FROM "user" WHERE id=$1`, [uid]).catch(() => {});
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs) — orders
+    // character_lineage_history before character_lineage, which the old
+    // hand-rolled list didn't (the FK failure was swallowed).
+    await wipeTestFootprint(p, { emailLike: EMAIL });
   } finally { await p.end().catch(() => {}); }
 }
 

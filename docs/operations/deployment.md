@@ -52,17 +52,76 @@ repo checkout on the server, with `.env.production` already filled in.
 ```bash
 git pull
 # One gated command — deploy.sh runs the whole ordered sequence:
-#   1/6 decrypt env (.enc via sops, transient)   2/6 check:env   3/6 check:catalog
-#   4/6 PRE-MIGRATION BACKUP (unconditional — no skip flag; a backup failure aborts)
-#   5/6 build (image tagged char-app:<env>-<git-sha>) + migrate (one-shot service; failure
-#       stops the app from ever starting) + start   6/6 health gate
+#   1/8 decrypt env (.enc via sops, transient)   2/8 check:env   3/8 check:catalog
+#   4/8 PRE-MIGRATION BACKUP (unconditional — no skip flag; a backup failure aborts)
+#   5/8 MIGRATION REHEARSAL — restores the backup just taken into a scratch DB and
+#       runs the new migrator image against it; a migration that would fail on
+#       live data fails HERE, with the live DB untouched and the old app serving
+#   6/8 build (image tagged char-app:<env>-<git-sha>) + migrate (one-shot service; failure
+#       stops the app from ever starting — the OLD container keeps serving, see
+#       "Migration safety" below) + start   7/8 health gate
+#   8/8 RELEASE SMOKE (scripts/smoke-release.mjs against the origin: deployed SHA
+#       on /api/health, pages render, referenced static assets serve, unauth API → 401)
 ./scripts/deploy.sh .env.production.enc   # plaintext .env.production also still works
-# Smoke. NOTE: the health curl hits the ORIGIN, so it bypasses Cloudflare entirely
-# and says nothing about the edge. verify:edge covers that half.
+# Edge half. NOTE: everything deploy.sh probes is the ORIGIN — it bypasses
+# Cloudflare entirely and says nothing about the edge. verify:edge covers that.
 docker compose -f docker-compose.prod.yml ps
-curl -fsS http://127.0.0.1:3000/api/health && echo OK   # response includes the deployed SHA
 npm run verify:edge -- --url https://<your-domain>   # topology + trusted-proxy hops
+# The smoke also runs standalone, against any base:
+#   npm run smoke:release -- --base https://<your-domain> --sha $(git rev-parse --short=12 HEAD)
 ```
+
+### Migration safety — why a failed migration cannot take the site down
+
+Three layers, in the order they fire:
+
+1. **Rehearsal (step 5/8).** The pre-deploy backup — real production data,
+   seconds old — is restored into a scratch DB (`char_rehearsal`, inside the
+   env's own postgres container, dropped afterwards either way) and the SAME
+   migrator image the deploy is about to use runs against it
+   (`scripts/rehearse-migration.sh`). The failure mode staging can't catch — a
+   constraint violated by one legacy row, a backfill wrong at real scale —
+   fails here, before anything live is touched. Side effect: every deploy
+   proves its backup actually restores.
+2. **Compose ordering (step 6/8).** The app depends on
+   `migrate: service_completed_successfully`, and compose only recreates a
+   dependent after its dependencies complete — so if the live migrate fails
+   anyway, the OLD app container was never stopped and keeps serving on the old
+   schema. `up` exits non-zero; deploy.sh prints the migrate log and aborts.
+3. **The unconditional backup + `:previous` image tag** for the residual case
+   (a migration that *succeeds* but is wrong): `scripts/restore.sh` +
+   `GIT_SHA=previous $DC up -d --no-build char`.
+
+What these layers can NOT absorb: a **destructive** migration (dropping or
+renaming a column the running code still reads) breaks the old app the moment
+it commits — and breaks `:previous` as a rollback target too. Ship those
+expand-contract: deploy N adds the new shape and code that handles both;
+deploy N+1 (after N is verified live) drops the old shape. Plain additive
+migrations need no ceremony.
+
+### Release verification — before a prod deploy
+
+Prod deploys are a deliberate act; this checklist is what earns one.
+
+1. **CI green** on the commit (typecheck, lint, guards, DB suites + the
+   `test:db-residue` guard).
+2. **Staging runs the same SHA** (push to `staging` auto-deploys; staging's
+   deploy.sh runs the identical 8 steps, so rehearsal + smoke already passed
+   against staging data).
+3. **Golden path, by hand, on staging** (~10 min — catches the class no probe
+   can, like 0024's "a broken handle claim locks out every user"):
+   - sign in with a real account; if the release gates existing users through
+     anything new (onboarding step, handle claim, consent), complete it
+   - open an existing chat, send one message on the cheapest managed model
+     (reserve → inference → settle), check the wallet moved sensibly
+   - exercise whichever surface the release touched (create/publish/generate)
+   - open Discover logged out + one public page (`/c/…`)
+   - sign in as admin (2FA) and load /admin + the moderation queue
+   - check GlitchTip for anything the pass just threw
+4. **Deploy prod** — steps 1–8 gate it; a failure at any step leaves the old
+   version serving.
+5. **Watch the first minutes**: `docker compose logs -f char` + GlitchTip for
+   10–15 min. The fast exit is `GIT_SHA=previous … up -d --no-build char`.
 
 Do **not** run migrations by hand before `deploy.sh` — the pre-migration backup
 lives inside the script (step 4/6), so a manual migrate would run against an

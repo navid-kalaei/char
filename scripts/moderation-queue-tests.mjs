@@ -30,6 +30,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 // 3183: below community-removal's 3184 (see its port note — a foreign server on
 // the port would "pass" waitForServer with the wrong env).
@@ -256,26 +257,9 @@ async function ageReport(pool, targetId, ms) {
 }
 
 async function cleanup(pool) {
-  const users = await pool.query(`SELECT id FROM "user" WHERE email LIKE $1`, [
-    `charmq-${RUN}%@local.dev`,
-  ]);
-  const ids = users.rows.map((r) => r.id);
-  const del = (sql, params) => pool.query(sql, params).catch(() => {});
-  if (ids.length) {
-    await del(`DELETE FROM moderation_action WHERE admin_user_id = ANY($1::text[])`, [ids]);
-    await del(`DELETE FROM notification WHERE user_id = ANY($1::text[])`, [ids]);
-    await del(`DELETE FROM content_report WHERE reporter_user_id = ANY($1::text[])`, [ids]);
-    await del(
-      `DELETE FROM published_persona_version WHERE public_id IN
-         (SELECT public_id FROM published_persona WHERE source_user_id = ANY($1::text[]))`,
-      [ids],
-    );
-    await del(`DELETE FROM published_persona WHERE source_user_id = ANY($1::text[])`, [ids]);
-    await del(`DELETE FROM comment WHERE user_id = ANY($1::text[])`, [ids]);
-    for (const t of ["persona_pref", "persona", "analytics_event"]) {
-      await del(`DELETE FROM ${t} WHERE user_id = ANY($1::text[])`, [ids]);
-    }
-  }
+  // The ONE shared sweep (scripts/lib/test-cleanup.mjs) — also deletes the
+  // "user" rows the old hand-rolled list leaked (7 accounts per run).
+  await wipeTestFootprint(pool, { emailLike: `charmq-${RUN}%@local.dev` });
 }
 
 // ── The suite ────────────────────────────────────────────────────────────────

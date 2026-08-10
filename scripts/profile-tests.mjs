@@ -32,6 +32,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.PROFILE_PORT ?? 3197);
 const EXTERNAL = process.env.CHAR_BASE ?? null;
@@ -214,7 +215,9 @@ async function cleanup() {
     await pool.query(`DELETE FROM character_lineage WHERE id IN ($1, $2)`, [`proflin-${RUN}`, `profpublin-${RUN}`]).catch(() => {});
     await pool.query(`DELETE FROM published_character WHERE public_id = $1`, [`profpub-${RUN}`]).catch(() => {});
     await pool.query(`DELETE FROM character_card WHERE card_id IN ($1, $2)`, [`profcard-${RUN}`, `profpubcard-${RUN}`]).catch(() => {});
-    await pool.query(`DELETE FROM "user" WHERE email LIKE $1`, [`profile-${RUN}%@local.dev`]).catch(() => {});
+    // The ONE shared sweep (scripts/lib/test-cleanup.mjs) — run-user rows
+    // incl. the "user" delete itself.
+    await wipeTestFootprint(pool, { emailLike: `profile-${RUN}%@local.dev` });
   } finally {
     await pool.end().catch(() => {});
   }
