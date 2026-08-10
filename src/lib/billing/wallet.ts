@@ -31,7 +31,10 @@ import { parseOrThrow } from "@/lib/validation";
 import { RESERVE_TTL_INTERVAL, resolveReconcileWindow } from "@/lib/billing/timing";
 // The ONE meta key margin analytics filter on (margin-sql.ts) — the negative-
 // margin guard below must read the same key or it guards a different figure.
-import { BASE_COST_KEY } from "@/lib/billing/margin-sql";
+// PROMO_SOURCE: the ledger source for all promo money movement; promo grants
+// carry per-grant expiry accounting (promo_redemption.remaining_micro) that
+// applyLedger maintains on every spend — see consumePromoRemaining below.
+import { BASE_COST_KEY, PROMO_SOURCE } from "@/lib/billing/margin-sql";
 
 // Drizzle transaction handle — the query-builder surface scoped to the open
 // transaction. Derived from db.transaction's callback so we don't depend on
@@ -118,6 +121,34 @@ async function withWalletLock<T>(
   });
 }
 
+/** Expiring-grant accounting: spend consumes promo credit FIRST, soonest-expiry
+ * first (NULL expiry = never = last), by decrementing promo_redemption.
+ * remaining_micro inside the SAME locked transaction as the debit — the wallet
+ * row lock already serializes all of a user's money writes, so no extra locking.
+ * The expiry sweep then claws back only what remains. Runs on plain debits only:
+ * promo-source rows (expiry/clawback) carry their own grant accounting, and
+ * refunds/chargebacks reverse PURCHASED money, never promo.
+ * Cost: one indexed SELECT per debit over a user's handful of grant rows. */
+async function consumePromoRemaining(tx: Tx, userId: string, spentMicro: number): Promise<void> {
+  if (spentMicro <= 0) return;
+  const { rows } = await tx.execute<{ id: string; remaining_micro: string }>(
+    sql`SELECT id, remaining_micro FROM promo_redemption
+         WHERE user_id = ${userId} AND remaining_micro > 0
+           AND (expires_at IS NULL OR expires_at > now())
+         ORDER BY expires_at ASC NULLS LAST, created_at ASC
+         FOR UPDATE`
+  );
+  let left = spentMicro;
+  for (const row of rows) {
+    if (left <= 0) break;
+    const take = Math.min(Number(row.remaining_micro), left);
+    await tx.execute(
+      sql`UPDATE promo_redemption SET remaining_micro = remaining_micro - ${take} WHERE id = ${row.id}`
+    );
+    left -= take;
+  }
+}
+
 /** Insert one ledger entry and bump the balance cache, INSIDE an existing locked
  * transaction. Idempotent on (source, refId): if that pair already produced a
  * row, this is a no-op and returns applied:false (the caller already credited/
@@ -158,6 +189,10 @@ async function applyLedger(
     .update(walletTable)
     .set({ balanceMicro: newBalance, updatedAt: sql`now()` })
     .where(eq(walletTable.userId, userId));
+  // Promo-first spend accounting (same tx — atomic with the debit).
+  if (kind === LEDGER_KIND.DEBIT && opts.source !== PROMO_SOURCE) {
+    await consumePromoRemaining(tx, userId, -amountMicro);
+  }
   // Money-anomaly alert: a balance-reducing event that left the wallet in the RED
   // (crossed into negative, or pushed an already-negative wallet deeper). The
   // payload carries the CAUSE (kind/source/refId/amount) so the alert IS the
@@ -638,8 +673,8 @@ export async function releaseReserve(userId: string, reserveId: string): Promise
 export async function credit(args: {
   userId: string;
   amountMicro: number;
-  source: string; // a PaymentProviderId (billing/payment-providers.ts) or 'admin'
-  refId: string; // event id / topup id / admin action id — required for idempotency
+  source: string; // a PaymentProviderId (billing/payment-providers.ts), 'admin', or PROMO_SOURCE
+  refId: string; // event id / topup id / admin action id / promo_redemption id — required for idempotency
   kind?: Extract<LedgerKind, "credit" | "adjustment">;
   meta?: Record<string, unknown> | null;
 }): Promise<{ applied: boolean; balanceMicro: number }> {
@@ -733,6 +768,90 @@ export async function clawbackForCharge(args: {
       { source, refId, meta: { ...(meta ?? {}), chargeId } }
     );
     return { applied, clawedMicro: applied ? deltaMicro : 0, balanceMicro: newBalance };
+  });
+}
+
+/**
+ * Expire one promo grant: zero its remaining_micro and claw back that remainder,
+ * capped at the CURRENT balance so expiry never *creates* a negative wallet
+ * (a chargeback may already have eaten the credit — then the remainder is
+ * zeroed with a smaller/no debit). Zeroing + ledger write share one locked
+ * transaction, so a concurrent spend can't consume what expiry is clawing.
+ * Idempotent twice over: the `remaining_micro > 0 AND expired` guard makes a
+ * replay a no-op, and the ledger refId `expire:<redemptionId>` backstops it.
+ */
+export async function expirePromoGrant(args: {
+  userId: string;
+  redemptionId: string;
+}): Promise<{ applied: boolean; clawedMicro: number }> {
+  const { userId, redemptionId } = args;
+  return withWalletLock(userId, async (tx, balanceMicro) => {
+    const { rows } = await tx.execute<{ remaining_micro: string }>(
+      sql`SELECT remaining_micro FROM promo_redemption
+           WHERE id = ${redemptionId}::uuid AND user_id = ${userId}
+             AND remaining_micro > 0
+             AND expires_at IS NOT NULL AND expires_at <= now()
+           FOR UPDATE`
+    );
+    const first = rows[0];
+    if (!first) return { applied: false, clawedMicro: 0 };
+    const remaining = Number(first.remaining_micro);
+    await tx.execute(
+      sql`UPDATE promo_redemption SET remaining_micro = 0 WHERE id = ${redemptionId}::uuid`
+    );
+    const clawMicro = Math.min(remaining, Math.max(0, balanceMicro));
+    if (clawMicro > 0) {
+      await applyLedger(tx, userId, balanceMicro, LEDGER_KIND.ADJUSTMENT, -clawMicro, {
+        source: PROMO_SOURCE,
+        refId: `expire:${redemptionId}`,
+        meta: { kind: "promo_expiry", redemptionId, remainingMicro: remaining },
+      });
+    }
+    return { applied: true, clawedMicro: clawMicro };
+  });
+}
+
+/**
+ * Reverse a promo grant in FULL — the funding top-up was refunded/disputed, so
+ * its bonus is withdrawn (policy: the bonus was conditional on the purchase
+ * standing; a partial refund still voids the whole bonus). May take the wallet
+ * negative — same accepted posture as clawbackForCharge; wallet-went-negative
+ * fires. Idempotent on the ledger refId `clawback:<redemptionId>`.
+ */
+export async function clawbackPromoGrant(args: {
+  userId: string;
+  redemptionId: string;
+  reason: "refund" | "dispute";
+  meta?: Record<string, unknown> | null;
+}): Promise<{ applied: boolean; clawedMicro: number; balanceMicro: number }> {
+  const { userId, redemptionId, reason, meta = null } = args;
+  return withWalletLock(userId, async (tx, balanceMicro) => {
+    const { rows } = await tx.execute<{ amount_micro: string }>(
+      sql`SELECT amount_micro FROM promo_redemption
+           WHERE id = ${redemptionId}::uuid AND user_id = ${userId}
+           FOR UPDATE`
+    );
+    const first = rows[0];
+    if (!first) return { applied: false, clawedMicro: 0, balanceMicro };
+    const amountMicro = Number(first.amount_micro);
+    const { applied, newBalance } = await applyLedger(
+      tx,
+      userId,
+      balanceMicro,
+      LEDGER_KIND.ADJUSTMENT,
+      -amountMicro,
+      {
+        source: PROMO_SOURCE,
+        refId: `clawback:${redemptionId}`,
+        meta: { ...(meta ?? {}), kind: "promo_clawback", redemptionId, reason },
+      }
+    );
+    if (applied) {
+      await tx.execute(
+        sql`UPDATE promo_redemption SET remaining_micro = 0 WHERE id = ${redemptionId}::uuid`
+      );
+    }
+    return { applied, clawedMicro: applied ? amountMicro : 0, balanceMicro: newBalance };
   });
 }
 

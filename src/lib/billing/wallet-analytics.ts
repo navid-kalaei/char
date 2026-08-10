@@ -19,6 +19,8 @@ import { reqNum } from "@/db/coerce";
 import {
   costMicroSql,
   marginMicroSql,
+  promoGrantedMicroSql,
+  promoReversedMicroSql,
   revenueMicroSql,
   topupsMicroSql,
 } from "@/lib/billing/margin-sql";
@@ -202,6 +204,12 @@ export interface PlatformStats {
   topupsMicro: number;
   /** Credit comped by admins (not real revenue), µUSD. Windowed. */
   compedMicro: number;
+  /** Promo credit granted (codes + top-up bonuses — giveaways, not revenue), µUSD. Windowed. */
+  promoGrantedMicro: number;
+  /** Promo credit reversed (expiry sweeps + bonus clawbacks), µUSD. Windowed. */
+  promoReversedMicro: number;
+  /** Unspent, unexpired promo credit still outstanding (liability), µUSD. POINT-IN-TIME. */
+  promoOutstandingMicro: number;
   /** Total spent on inference across all users (revenue), µUSD. Windowed. */
   spentMicro: number;
   /** What char paid providers for that inference (COGS), µUSD. Windowed. */
@@ -228,6 +236,8 @@ export interface UserSpendRow {
   topupsMicro: number;
   /** Credit comped by admins within the window, µUSD. */
   compedMicro: number;
+  /** Promo credit granted (codes + bonuses) within the window, µUSD. */
+  promoMicro: number;
   /** Spent on inference within the window, µUSD. */
   spentMicro: number;
   /** Margin earned on that spend within the window, µUSD. */
@@ -249,6 +259,7 @@ export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> 
     user_id: string;
     topups: string;
     comped: string;
+    promo: string;
     spent: string;
     margin: string;
     turns: string;
@@ -257,6 +268,7 @@ export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> 
     sql`SELECT l.user_id,
           ${sql.raw(topupsMicroSql("l."))} AS topups,
           COALESCE( SUM(l.amount_micro) FILTER (WHERE l.amount_micro > 0 AND l.source = 'admin'), 0) AS comped,
+          ${sql.raw(promoGrantedMicroSql("l."))} AS promo,
           COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind = 'debit'), 0) AS spent,
           ${sql.raw(marginMicroSql("l."))} AS margin,
           COUNT(*) FILTER (WHERE l.kind = 'debit') AS turns,
@@ -275,6 +287,7 @@ export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> 
     userId: r.user_id,
     topupsMicro: Number(r.topups),
     compedMicro: Number(r.comped),
+    promoMicro: Number(r.promo),
     spentMicro: Number(r.spent),
     marginMicro: Number(r.margin),
     turns: Number(r.turns),
@@ -295,6 +308,8 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
   const totalsQ = db.execute<{
     topups: string;
     comped: string;
+    promo_granted: string;
+    promo_reversed: string;
     spent: string;
     provider_cost: string;
     revenue_with_base: string;
@@ -303,6 +318,8 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
     sql`SELECT
           ${sql.raw(topupsMicroSql())} AS topups,
           COALESCE( SUM(amount_micro) FILTER (WHERE amount_micro > 0 AND source = 'admin'), 0) AS comped,
+          ${sql.raw(promoGrantedMicroSql())} AS promo_granted,
+          ${sql.raw(promoReversedMicroSql())} AS promo_reversed,
           COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
           ${sql.raw(costMicroSql())} AS provider_cost,
           ${sql.raw(revenueMicroSql())} AS revenue_with_base,
@@ -310,11 +327,17 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
         FROM wallet_ledger WHERE TRUE${win}`
   );
 
-  // Liability is a current snapshot — never windowed.
+  // Liability is a current snapshot — never windowed. Promo-outstanding is the
+  // unspent, unexpired remainder across grants (the giveaway share of liability).
   const liabilityQ = db.execute<{ liability: string; funded: string }>(
     sql`SELECT COALESCE(SUM(balance_micro), 0) AS liability,
                COUNT(*) FILTER (WHERE balance_micro > 0) AS funded
         FROM wallet`
+  );
+  const promoOutstandingQ = db.execute<{ outstanding: string }>(
+    sql`SELECT COALESCE(SUM(remaining_micro), 0) AS outstanding
+          FROM promo_redemption
+         WHERE remaining_micro > 0 AND (expires_at IS NULL OR expires_at > now())`
   );
 
   const dailyQ = db.execute<{ day: Date; added: string; spent: string; margin: string }>(
@@ -343,9 +366,10 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
           GROUP BY 1 ORDER BY revenue DESC LIMIT 20`
     );
 
-  const [totals, liability, daily, models, characters] = await Promise.all([
+  const [totals, liability, promoOutstanding, daily, models, characters] = await Promise.all([
     totalsQ,
     liabilityQ,
+    promoOutstandingQ,
     dailyQ,
     breakdown("model"),
     breakdown("characterId"),
@@ -371,6 +395,9 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
     sinceDays,
     topupsMicro: reqNum(t?.topups, "topups"),
     compedMicro: reqNum(t?.comped, "comped"),
+    promoGrantedMicro: reqNum(t?.promo_granted, "promo_granted"),
+    promoReversedMicro: reqNum(t?.promo_reversed, "promo_reversed"),
+    promoOutstandingMicro: reqNum(promoOutstanding.rows[0]?.outstanding, "outstanding"),
     spentMicro: reqNum(t?.spent, "spent"),
     providerCostMicro,
     marginMicro: revenueWithBase - providerCostMicro,

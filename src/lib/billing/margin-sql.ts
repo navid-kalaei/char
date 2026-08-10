@@ -84,3 +84,22 @@ export function providerSourcesSql(): string {
 export function topupsMicroSql(alias: LedgerAlias = ""): string {
   return `COALESCE( SUM(${alias}amount_micro) FILTER (WHERE ${alias}amount_micro > 0 AND ${alias}source IN ${providerSourcesSql()}), 0)`;
 }
+
+/** The ledger source for ALL promo money movement (grants, expiry reversals,
+ * bonus clawbacks — distinguished by sign + meta.kind). MUST never be a payment
+ * provider id: promo credits are giveaways, not real money in, and sharing a
+ * provider's (source, ref_id) idempotency namespace could suppress a real
+ * credit. Pinned by payment-providers.test.ts. */
+export const PROMO_SOURCE = "promo";
+
+/** Promo µUSD granted: positive promo-source rows (code grants + top-up bonuses). */
+export function promoGrantedMicroSql(alias: LedgerAlias = ""): string {
+  return `COALESCE( SUM(${alias}amount_micro) FILTER (WHERE ${alias}amount_micro > 0 AND ${alias}source = '${PROMO_SOURCE}'), 0)`;
+}
+
+/** Promo µUSD reversed: negative promo-source rows (expiry sweeps + bonus
+ * clawbacks, µUSD positive). Granted − reversed = net promo liability issued —
+ * kept separate from margin because promo-funded spend is a giveaway, not cash. */
+export function promoReversedMicroSql(alias: LedgerAlias = ""): string {
+  return `COALESCE(-SUM(${alias}amount_micro) FILTER (WHERE ${alias}amount_micro < 0 AND ${alias}source = '${PROMO_SOURCE}'), 0)`;
+}
