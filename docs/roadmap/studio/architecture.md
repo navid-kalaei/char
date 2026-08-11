@@ -49,8 +49,53 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
      and polls the shared balance SWR key until the credit lands.
    - Live-fire: `npm run test:studio:livefire` now also drives the PI rail
      (intent route → real test-mode confirm → real signed delivery → credit).
-3. **Referencing (↪ Ref)** — Novita img2img + catalog/params extension + the
-   single-ref chip flow (studio-internal images only — never uploads).
+3. **Referencing (↪ Ref) (SHIPPED 2026-08-11)** — Novita img2img
+   (`/v3/async/img2img`, base64 init + fixed `IMG2IMG_STRENGTH = 0.65` — a
+   constant in `novita.ts`, deliberately NOT a per-model catalog knob) + the
+   single-ref chip flow (studio-internal images only — never uploads; hard
+   product line). Key mechanics:
+   - **`referenceImageId` is the ONLY new client-sent field** (turn POST body,
+     uuid). Ownership resolves through `findUserImage` (id-keyed, refuse-
+     excluded) at turn create (foreign/refused/absent → the same
+     `reference_not_found` 404) AND again inside `generateImage` (no FK by
+     design — a reference deleted in between fails as `generation_failed`
+     BEFORE rate-limit/reserve, so nothing is ever charged; the blob loads
+     late inside the try so a missing object refunds normally).
+   - **The reference must be an image OF THE SESSION'S CHARACTER** (product
+     rule: the studio generates around ONE character). A same-user image of
+     another character — or a persona-rooted image (null lineage) — is the
+     SAME 404/`generation_failed` as a deleted one, enforced by lineage
+     equality at both resolution points. The zero-balance queue runner
+     pre-checks reference liveness before its image loop, so a reference
+     deleted while a turn sat queued records ONE failure instead of burning
+     the per-slot retries. `image_generated`/`image_generation_failed`
+     analytics events carry `reference: boolean` (adoption signal without
+     jsonb SQL); the dead-reference early return deliberately records NO
+     failure event — it's user-caused, and must not feed the failure-spike
+     alert that watches for provider/screen outages.
+   - **Orientation is moot under img2img**: Novita requires explicit dims and
+     resizes the init image to them, so render dims come from the reference
+     row's recorded `params.width/height` (fallback: model dims +
+     orientation). The template tells the assistant to emit `orientation:
+     null` with a reference; the server ignores it regardless.
+   - Provenance: the generated row's `params` gains optional
+     `referenceImageId` + `strength`; the turn row gains server-only
+     `reference_image_id` (migration 0045). The wire carries ONLY a derived
+     `reference: {id,url} | null` (both already client-known; a deleted
+     reference silently drops, like `images`).
+   - The `studio_turn` task gained a fenced UNTRUSTED `reference` variable
+     (the reference image's stored prompt, `"(none)"` sentinel + zod default
+     for pre-slice rows) — instructions stay static in the template ("write
+     imagePrompt as a CHANGE to it"). ⚠ Prompt seeds are absent-only:
+     **deployed envs need the template re-applied via `/admin/prompts`**
+     (until then the assistant just doesn't acknowledge references —
+     generation itself works off the DB row).
+   - UI: single nullable `refImage` slot in the room (swap-never-stack by
+     construction) → ONE composer chip (thumb + ✕, placeholder → "What
+     should change?"); ↪ pill always-visible on the canvas (remix violet on
+     glass), hover-revealed on thread/filmstrip/grid thumbs, and the
+     `ImageLightbox` `action` slot is the mobile/no-hover path. Resend of a
+     failed turn re-sends `turn.reference?.id`.
 4. **Community characters** — `allowImageGeneration` opt-in flag on published
    characters + the picker's community section/browse modal; picking one
    SILENTLY CLONES into the user's library (the Discover pattern) so
@@ -67,7 +112,8 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
 - `studio_turn` — one user message + everything derived from it:
   `status ∈ queued|ready|declined|failed` (DB CHECK), `assistant` JSONB
   (reply/chips/decline/lowBalanceAside), **`image_prompt` + `model_id` +
-  `orientation` (SERVER-ONLY — never serialized to a client)**, `image_ids`
+  `orientation` + `reference_image_id` (SERVER-ONLY — never serialized to a
+  client; the reference column is migration 0045)**, `image_ids`
   JSONB with **deliberately no FK** to `generated_image`, `failures` JSONB,
   and the queue fields (`attempts`, `next_attempt_at` + a partial lease index
   on `status='queued'`).
@@ -152,6 +198,13 @@ catalog sync / a `--force` reseed). The schema defaults every model to
 `tier_unavailable` until the catalog carries the field. Local dev is already
 reseeded; staging/prod enc files are not (2026-08-10).
 
+⚠ **Slice 3 deploy note:** migration 0045 applies at boot and needs nothing,
+but the `studio_turn` PROMPT template changed (REFERENCE section) and prompt
+seeds are absent-only — **apply the new template via `/admin/prompts` after
+deploy** (diff against `src/lib/prompts/tasks.ts`), then re-run
+`npm run probe:studio-turn`. Until then references generate correctly but the
+assistant won't acknowledge them in words. No new env vars or catalog fields.
+
 Everything else deploys clean: migration 0044 applies at boot, `studio_turn`
 seeds absent-only at boot, and every new env knob
 (`CHAR_STUDIO_QUEUE_INTERVAL_MS`, `CHAR_IMAGE_FAILURE_ALERT_THRESHOLD`,
@@ -164,9 +217,13 @@ seeds absent-only at boot, and every new env knob
 prompt-never-serialized seam, turn + per-image flow + 409 over-count,
 decline/strike derivation, the full zero-balance → webhook-credit → runner →
 delivered path with replay idempotency, thread-only delete, the reaper, the
-settings round-trip, and never-charge on provider failure. DOM: colocated
-vitest under `src/components/studio/` (composer morph, two-strike chip swap,
-queued ghosts, top-up sheet math, picker sections).
+settings round-trip, never-charge on provider failure, and the ↪ Reference
+block (foreign/refused/unknown reference → same 404, wire carries only
+`reference:{id,url}`, params provenance + reference-dims, deleted-reference →
+clean `generation_failed` with zero charge). DOM: colocated vitest under
+`src/components/studio/` (composer morph + reference chip, two-strike chip
+swap, queued ghosts, top-up sheet math, picker sections, thread reference
+badge).
 
 ## Known gaps / watchpoints
 
@@ -188,7 +245,11 @@ queued ghosts, top-up sheet math, picker sections).
   image_screen on the real bytes → settle — asking for LANDSCAPE, so the
   orientation dim-swap is proven against the live API (recorded 1216×832).
   First pass 7/7, $0.0054 total, PNG left at /tmp/studio-e2e-probe.png.
-  Slice 3 (img2img) should extend this probe. Spends a few cents.
+  Slice 3 extended it with a REFERENCE turn — one real img2img render
+  (base64 init + strength on the wire), asserting params provenance and that
+  output dims follow the reference (first pass 15/15, ~$0.009 total,
+  /tmp/studio-e2e-probe-ref.png visually confirmed same composition with the
+  asked-for change). Spends a few cents.
 - **Failure-spike alert (closed 2026-08-10):**
   `src/lib/images/failure-watch.ts` — ≥ `CHAR_IMAGE_FAILURE_ALERT_THRESHOLD`
   (default 5) `image_generation_failed` events per 15 min alerts GlitchTip
