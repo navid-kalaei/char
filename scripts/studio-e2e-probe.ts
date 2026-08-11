@@ -16,10 +16,16 @@
 // are actually wider than tall and leaves the PNG at
 // /tmp/studio-e2e-probe.png for a human look.
 //
-// SPENDS REAL MONEY (one LLM turn + one image COGS + one screen call — a few
+// Slice 3 added a SECOND turn: the first delivered image as the ↪ Reference —
+// one REAL img2img render (`/v3/async/img2img`, base64 init + strength), the
+// payload shape no fake can prove. Asserts params.referenceImageId + strength
+// and that the output dims FOLLOW the reference; PNG at
+// /tmp/studio-e2e-probe-ref.png.
+//
+// SPENDS REAL MONEY (two LLM turns + two image COGS + two screen calls — a few
 // cents, metered to a temp admin-credited user). NOT part of `npm test`; needs
 // the dev DB + the real image/char catalogs with credentials. Skips loudly
-// when the roster is unconfigured. Cleans up its rows AND the image blob.
+// when the roster is unconfigured. Cleans up its rows AND the image blobs.
 
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -44,6 +50,7 @@ const RUN = Date.now();
 const EMAIL = `studio-e2e-${RUN}@local.dev`;
 const USER_ID = `studio-e2e-${RUN}`;
 const OUT_PNG = "/tmp/studio-e2e-probe.png";
+const OUT_REF_PNG = "/tmp/studio-e2e-probe-ref.png";
 
 let pass = 0;
 let fail = 0;
@@ -71,7 +78,7 @@ function bail(why: string): never {
   process.exit(0);
 }
 
-let imageHash: string | null = null;
+const imageHashes: string[] = [];
 
 async function main(): Promise<void> {
   console.log("\n=== studio end-to-end live probe (real LLM + real render + real screen) ===\n");
@@ -145,12 +152,12 @@ async function main(): Promise<void> {
   check("image delivered through the REAL pipeline", img.ok, img.ok ? "" : `${img.code}: ${img.message}`);
   if (!img.ok) return;
 
-  const rec = await pgPool.query<{ hash: string; params: { width?: number; height?: number }; screen_verdict: string }>(
-    `SELECT hash, params, screen_verdict FROM generated_image WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
+  const rec = await pgPool.query<{ id: string; hash: string; params: { width?: number; height?: number }; screen_verdict: string }>(
+    `SELECT id, hash, params, screen_verdict FROM generated_image WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
     [USER_ID],
   );
   const image = rec.rows[0];
-  imageHash = image?.hash ?? null;
+  if (image?.hash) imageHashes.push(image.hash);
   check("screen verdict recorded on the real bytes", image?.screen_verdict === "allow" || image?.screen_verdict === "flag", `verdict=${image?.screen_verdict}`);
   if (derived?.orientation === "landscape") {
     check(
@@ -159,7 +166,7 @@ async function main(): Promise<void> {
       JSON.stringify({ w: image?.params?.width, h: image?.params?.height }),
     );
   }
-  const bytes = imageHash ? await getBlob(imageHash) : null;
+  const bytes = image?.hash ? await getBlob(image.hash) : null;
   check("real bytes stored (not the fake 1×1)", !!bytes && bytes.length > 10_000, `bytes=${bytes?.length ?? 0}`);
   if (bytes) {
     writeFileSync(OUT_PNG, bytes);
@@ -170,6 +177,68 @@ async function main(): Promise<void> {
   const spent = before - after;
   console.log(`\n    spent this turn: ${spent}µ ($${(spent / 1_000_000).toFixed(4)})`);
   check("the turn settled real charges (task + image)", spent > 0 && spent < 100_000, `${spent}µ`);
+
+  // ── Slice 3: ↪ Reference turn — one REAL img2img render ────────────────────
+  if (!image?.id) return;
+  console.log("\n3. Real REFERENCE turn (img2img against image 1)");
+  const refTurn = await createStudioTurn(
+    USER_ID,
+    session,
+    "Keep this exact scene, but make it night — moonlight instead of golden hour",
+    image.id,
+  );
+  check("reference turn derives on the real model", refTurn.ok && refTurn.turn.status === "ready", refTurn.ok ? "" : `${refTurn.code}: ${refTurn.message}`);
+  if (!refTurn.ok || refTurn.turn.status !== "ready") return;
+  console.log(`    reply: ${refTurn.turn.assistant?.reply?.slice(0, 140)}`);
+  check("…the wire echoes the reference {id,url}", refTurn.turn.reference?.id === image.id);
+  const refDerived = (
+    await pgPool.query<{ image_prompt: string; reference_image_id: string | null }>(
+      `SELECT image_prompt, reference_image_id FROM studio_turn WHERE id = $1`,
+      [refTurn.turn.id],
+    )
+  ).rows[0];
+  console.log(`    prompt: ${refDerived?.image_prompt?.slice(0, 140)}`);
+  check("…the reference persisted on the turn row", refDerived?.reference_image_id === image.id);
+
+  console.log("\n4. Real img2img render + screen (60–90s)");
+  const refImg = await generateStudioTurnImage(USER_ID, refTurn.turn.id);
+  check("img2img image delivered through the REAL pipeline", refImg.ok, refImg.ok ? "" : `${refImg.code}: ${refImg.message}`);
+  if (!refImg.ok) return;
+  const refRec = (
+    await pgPool.query<{
+      hash: string;
+      params: { width?: number; height?: number; referenceImageId?: string; strength?: number };
+      screen_verdict: string;
+    }>(
+      `SELECT hash, params, screen_verdict FROM generated_image WHERE id = $1`,
+      [refImg.image.id],
+    )
+  ).rows[0];
+  if (refRec?.hash) imageHashes.push(refRec.hash);
+  check(
+    "params record referenceImageId + strength (provenance)",
+    refRec?.params?.referenceImageId === image.id && typeof refRec?.params?.strength === "number",
+    JSON.stringify(refRec?.params),
+  );
+  check(
+    "output dims FOLLOW the reference (orientation moot under img2img)",
+    refRec?.params?.width === image.params?.width && refRec?.params?.height === image.params?.height,
+    `ref ${String(image.params?.width)}×${String(image.params?.height)} vs out ${String(refRec?.params?.width)}×${String(refRec?.params?.height)}`,
+  );
+  const refBytes = refRec?.hash ? await getBlob(refRec.hash) : null;
+  check(
+    "distinct real bytes stored for the img2img output",
+    !!refBytes && refBytes.length > 10_000 && refRec?.hash !== image.hash,
+    `bytes=${refBytes?.length ?? 0}`,
+  );
+  if (refBytes) {
+    writeFileSync(OUT_REF_PNG, refBytes);
+    console.log(`    saved: ${OUT_REF_PNG} (${Math.round(refBytes.length / 1024)} KiB)`);
+  }
+  const afterRef = (await getBalance(USER_ID)).balanceMicro;
+  const spentRef = after - afterRef;
+  console.log(`\n    spent on the reference turn: ${spentRef}µ ($${(spentRef / 1_000_000).toFixed(4)})`);
+  check("the reference turn settled real charges", spentRef > 0 && spentRef < 100_000, `${spentRef}µ`);
 }
 
 try {
@@ -184,7 +253,7 @@ try {
     cardIdLike: `studioe2e${RUN}%`,
   }).catch((e) => console.error("cleanup failed:", e));
   await pool.end().catch(() => {});
-  if (imageHash) await deleteBlob(imageHash).catch(() => {});
+  for (const h of imageHashes) await deleteBlob(h).catch(() => {});
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${warn} warned, ${fail} failed ===`);
   process.exit(fail > 0 ? 1 : 0);

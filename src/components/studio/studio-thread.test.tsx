@@ -12,6 +12,7 @@ const onRetryImages = vi.fn();
 const onResend = vi.fn();
 const onChip = vi.fn();
 const onTopUp = vi.fn();
+const onReference = vi.fn();
 
 function turn(over: Partial<StudioTurnWire> = {}): StudioTurnWire {
   return {
@@ -23,6 +24,7 @@ function turn(over: Partial<StudioTurnWire> = {}): StudioTurnWire {
     imagesRequested: 2,
     images: [],
     failures: [],
+    reference: null,
     ...over,
   };
 }
@@ -40,6 +42,7 @@ function thread(turns: StudioTurnWire[], pendingByTurn: Record<string, number> =
       onResend={onResend}
       onChip={onChip}
       onTopUp={onTopUp}
+      onReference={onReference}
     />,
   );
 }
@@ -113,7 +116,7 @@ describe("StudioThread", () => {
     const t = turn({ status: "failed", assistant: null, failures: [{ code: "assistant_failed", at: 1 }] });
     thread([t]);
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
-    expect(onResend).toHaveBeenCalledWith("make one");
+    expect(onResend).toHaveBeenCalledWith("make one", null);
   });
 
   it("a payment_timeout failure says the top-up never arrived", () => {
@@ -131,5 +134,32 @@ describe("StudioThread", () => {
     thread([t]);
     const asides = screen.getAllByText(/about 2 more images on this balance/i);
     expect(asides).toHaveLength(1);
+  });
+
+  it("a turn's reference renders inline in the user bubble", () => {
+    const t = turn({ reference: { id: "ref-1", url: "/img/ref" } });
+    thread([t]);
+    const badge = screen.getByAltText(/reference image/i);
+    expect(badge).toHaveAttribute("src", "/img/ref");
+  });
+
+  it("↪ on a delivered thumb picks it as the reference (id + url)", () => {
+    const t = turn({ images: [{ id: "img-1", url: "/img/x" }] });
+    thread([t]);
+    fireEvent.click(screen.getByRole("button", { name: /use as reference/i }));
+    expect(onReference).toHaveBeenCalledWith({ id: "img-1", url: "/img/x" });
+    expect(onSelectImage).not.toHaveBeenCalled();
+  });
+
+  it("Retry on a failed reference turn re-sends WITH the reference", () => {
+    const t = turn({
+      status: "failed",
+      assistant: null,
+      failures: [{ code: "assistant_failed", at: 1 }],
+      reference: { id: "ref-1", url: "/img/ref" },
+    });
+    thread([t]);
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    expect(onResend).toHaveBeenCalledWith("make one", { id: "ref-1", url: "/img/ref" });
   });
 });
