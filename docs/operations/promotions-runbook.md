@@ -1,9 +1,10 @@
 # Promotions runbook — running campaigns day to day
 
-Status: **current** (backend shipped 2026-08-10; until the admin UI session
-lands, campaigns are driven through the admin API — every call below works with
-`curl` + an admin session, or straight from the browser devtools console while
-signed in as an admin). How the engine works:
+Status: **current** (backend + admin UI shipped 2026-08-10). Day-to-day, use
+**`/admin/promo`** — every workflow below is point-and-click there. The `curl`
+recipes remain the API contract for automation/scripting (each call works with
+an admin session cookie, or from the browser devtools console while signed in
+as an admin). How the engine works:
 [`../architecture/promotions.md`](../architecture/promotions.md).
 
 Prereq for every admin call: an **admin account with 2FA enrolled**
@@ -13,6 +14,10 @@ and, for mutations, an `Origin` header matching the site (CSRF check).
 ---
 
 ## 1. Launch a code campaign ("$2 welcome credit")
+
+**UI:** `/admin/promo` → New campaign (kind "Codes", amounts in USD) → it lands
+on the campaign page as a draft → generate codes there → Activate. The form
+warns loudly when you skip the budget cap.
 
 ```bash
 # 1) Create (always starts as draft — nothing can redeem yet)
@@ -56,6 +61,10 @@ over $5, and the budget cap is their real protection.
 
 ## 2. Launch a top-up bonus ("pay $10, get $12 — first top-up only")
 
+**UI:** `/admin/promo` → New campaign (kind "Top-up bonus") → Activate on the
+campaign page. Both the create form and the Activate confirm list the OTHER
+live bonus campaigns (the stacking check below) — read that list.
+
 ```bash
 curl -sX POST .../api/admin/promo/campaigns -d '{
   "name": "August top-up bonus",
@@ -73,6 +82,9 @@ curl -sX POST .../api/admin/promo/campaigns -d '{
 # then PATCH status → active. No codes — it applies automatically on settle.
 ```
 
+Activating does **not** retroactively bonus past top-ups — the backstop
+sweep only heals top-ups made after the campaign existed.
+
 `bonusPercent` XOR `bonusMicro` (flat). `everyTopup: false` = first qualifying
 top-up per user; `true` + `perUserCapMicro` = repeatable up to a per-user
 total. Configs are **strict-validated**: unknown keys are rejected, and
@@ -86,6 +98,10 @@ or per-user cap is refused whole.
 > promos); accidental overlap is the operator's to prevent.
 
 ## 3. Monitor
+
+**UI:** `/admin/promo` (list stats + per-campaign detail incl. the redemptions
+list — who/when/how much/remaining/expiry) and `/admin/billing` (the three
+promo platform cards, the per-user Promo column, and the Payment-rails panel).
 
 - **Per-campaign**: `GET /api/admin/promo/campaigns` — every campaign with
   redemptions, unique users, `grantedMicro` vs `budgetMicro`, outstanding
@@ -112,6 +128,10 @@ or per-user cap is refused whole.
     admin list.
 
 ## 4. Change / pause / end
+
+**UI:** the campaign page — status buttons (End asks for confirmation; it's
+terminal), the config/schedule editor, and the one-click Disable toggle in the
+codes table.
 
 - `PATCH …/campaigns/<id>` — `status` moves along `draft → active ⇄ paused`,
   anything `→ ended` (terminal; `ended → active` is refused — relaunch = new
@@ -149,9 +169,10 @@ credits every ~5 min while a bonus campaign is active — most "missing"
 bonuses land within a tick. A redemption row with no matching ledger row is
 the crash-gap state the sweep's part (a) closes the same way.
 
-**Everything promo, at once, in an emergency**: PATCH every active campaign to
-`paused`. There is deliberately no global kill switch — pausing is per-rule
-and auditable.
+**Everything promo, at once, in an emergency**: the **"Pause all active"**
+button on `/admin/promo` (it PATCHes every active campaign to `paused`,
+sequentially, and reports any failure per campaign). There is deliberately no
+server-side global kill switch — pausing stays per-rule and auditable.
 
 ## 6. Knobs
 
@@ -165,8 +186,8 @@ and auditable.
 ## 7. Verify after touching promo code
 
 ```bash
-npm run test:billing:promo        # 75-check DB suite (flows, races, expiry, clawback)
-node scripts/billing-tests.mjs    # TEST 10: HTTP gates + archive + bonus, hermetic
+npm run test:billing:promo        # 98-check DB suite (flows, races, expiry, clawback, UI reads)
+node scripts/billing-tests.mjs    # TEST 10+11: HTTP gates + archive + bonus + read endpoints, hermetic
 npm run test:billing:livefire     # real Stripe test-mode round trip (needs the CLI)
 npm test && npm run test:guards   # units, drift guards, route guards
 ```

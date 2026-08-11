@@ -150,7 +150,7 @@ function BreakdownTable({
   );
 }
 
-type SortKey = "topupsUsd" | "spentUsd" | "marginUsd" | "balanceUsd" | "turns";
+type SortKey = "topupsUsd" | "promoUsd" | "spentUsd" | "marginUsd" | "balanceUsd" | "turns";
 
 function UsersTable({
   rows,
@@ -181,6 +181,7 @@ function UsersTable({
 
   const cols: Array<{ key: SortKey; label: string }> = [
     { key: "topupsUsd", label: "Topped up" },
+    { key: "promoUsd", label: "Promo" },
     { key: "spentUsd", label: "Spent" },
     { key: "marginUsd", label: "Margin" },
     { key: "balanceUsd", label: "Balance" },
@@ -221,6 +222,9 @@ function UsersTable({
               </td>
               <td className="py-2 pl-3 text-right tabular-nums text-success">
                 {u.topupsUsd > 0 ? usd(u.topupsUsd) : "—"}
+              </td>
+              <td className="py-2 pl-3 text-right tabular-nums text-muted-foreground">
+                {u.promoUsd > 0 ? usd(u.promoUsd) : "—"}
               </td>
               <td className="py-2 pl-3 text-right tabular-nums">{usd(u.spentUsd)}</td>
               <td
@@ -317,6 +321,22 @@ export function PlatformOverview({ users }: { users: AdminUserOption[] }) {
               hint={`${stats.fundedWallets} funded · all-time`}
             />
             <StatCard label="Refunded" value={usd(stats.refundedUsd)} hint="refunds + chargebacks" />
+            <StatCard
+              label="Promo granted"
+              value={usd(stats.promoGrantedUsd)}
+              hint="codes + top-up bonuses"
+            />
+            <StatCard
+              label="Promo reversed"
+              value={usd(stats.promoReversedUsd)}
+              hint="expiries + clawbacks"
+              tone="muted"
+            />
+            <StatCard
+              label="Promo outstanding"
+              value={usd(stats.promoOutstandingUsd)}
+              hint="unspent, unexpired · all-time"
+            />
           </div>
 
           <div className="border-t pt-4">

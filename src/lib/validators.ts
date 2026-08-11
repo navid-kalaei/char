@@ -11,6 +11,7 @@
 // self-contained (no server-only imports) so they're safe in the client bundle.
 
 import { z } from "zod";
+import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
 // A pure leaf (imports nothing) — safe in the client bundle, and the shared
 // source for the entity vocabulary the memory store validates server-side.
 import { ENTITY_TYPES } from "@/lib/memory/entity-types";
@@ -99,11 +100,31 @@ export const CharModelsResponseSchema = z.object({
 /** GET /api/billing/balance — the viewer's spendable balance. Both units come off
  *  the same route; µUSD is the authoritative one (the image studio compares it to
  *  a µUSD catalog price, so rounding through dollars would be a real off-by-one
- *  at the "can I afford this?" gate). */
+ *  at the "can I afford this?" gate).
+ *
+ *  This schema carries the route's FULL payload, even though most consumers read
+ *  one field, because every consumer shares the ONE SWR cache key
+ *  "/api/billing/balance" — zod .parse STRIPS unknown keys, so a narrower schema
+ *  here let whichever component fetched first poison the cache for the billing
+ *  form (its topupEnabled/managedEnabled vanished and the page rendered
+ *  "Top-ups aren't configured" with Stripe live). Same key ⇒ same schema; the
+ *  drift guard in balance-schema.test.ts pins both halves. */
 export const BalanceResponseSchema = z.object({
+  currency: z.string().optional(),
+  balanceMicro: z.number().optional(),
   availableUsd: z.number().optional(),
   availableMicro: z.number().optional(),
+  heldMicro: z.number().optional(),
+  balanceUsd: z.number().optional(),
+  managedEnabled: z.boolean().optional(),
+  topupEnabled: z.boolean().optional(),
+  configuredProviders: z.array(z.enum(PAYMENT_PROVIDER_IDS)).optional(),
 });
+
+/** 429 bodies that carry a machine-readable retry window (image generate,
+ *  promo redeem). One schema for every reader — the wire contract has exactly
+ *  one declaration (fragility rule 11). */
+export const RateLimitedBodySchema = z.object({ retryAfterSec: z.number().positive() });
 
 // ── generated images (community slice 2) ────────────────────────────────────
 

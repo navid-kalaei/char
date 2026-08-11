@@ -8,10 +8,18 @@ import { withAdmin } from "@/lib/auth/current-user";
 import {
   computeProviderDrifts,
   providerStatuses,
+  type ProviderStatus,
 } from "@/lib/billing/provider-snapshots";
+import type { ProviderDrift } from "@/lib/billing/provider-reconcile";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** The GET response — named so the admin UI imports it (`import type`)
+ * instead of hand-mirroring. `drifts` is capped at 20; `driftCount` is live. */
+export interface ProvidersResponse {
+  providers: (ProviderStatus & { driftCount: number; drifts: ProviderDrift[] })[];
+}
 
 export const GET = withAdmin(async () => {
   const statuses = await providerStatuses();
@@ -21,5 +29,6 @@ export const GET = withAdmin(async () => {
       return { ...status, driftCount: drifts.length, drifts: drifts.slice(0, 20) };
     })
   );
-  return NextResponse.json({ providers });
+  const payload: ProvidersResponse = { providers };
+  return NextResponse.json(payload);
 });

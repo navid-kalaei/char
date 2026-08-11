@@ -10,6 +10,7 @@ import {
   adminPromoErrorStatus,
   createCampaign,
   listCampaigns,
+  type CampaignRow,
 } from "@/lib/billing/promo/promo-admin";
 import { PROMO_CAMPAIGN_KINDS } from "@/lib/billing/promo/promo-config";
 
@@ -29,8 +30,14 @@ const CreateSchema = z.object({
   endsAt: IsoDate.nullable().optional(),
 });
 
+/** The GET response — named so the admin UI imports it (`import type`). */
+export interface CampaignsResponse {
+  campaigns: CampaignRow[];
+}
+
 export const GET = withAdmin(async () => {
-  return NextResponse.json({ campaigns: await listCampaigns() });
+  const payload: CampaignsResponse = { campaigns: await listCampaigns() };
+  return NextResponse.json(payload);
 });
 
 export const POST = withAdmin(async (req, _ctx, adminUserId) => {

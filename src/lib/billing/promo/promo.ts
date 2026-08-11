@@ -28,6 +28,7 @@ import { PAYMENT_PROVIDER_IDS, type PaymentProviderId } from "@/lib/billing/paym
 import {
   normalizeCode,
   parseCampaignConfig,
+  TopupBonusConfigSchema,
   type TopupBonusConfig,
 } from "@/lib/billing/promo/promo-config";
 
@@ -180,11 +181,100 @@ export async function redeemCode(userId: string, rawCode: string): Promise<Redee
   return { ok: true, amountMicro, balanceMicro: res.balanceMicro };
 }
 
+// ── User-facing reads (billing page) ────────────────────────────────────────
+
+export interface UserPromoGrant {
+  id: string;
+  kind: "promo_code" | "topup_bonus";
+  amountMicro: number;
+  remainingMicro: number;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+/** The signed-in user's LIVE promo grants (unspent remainder, unexpired),
+ * soonest expiry first, for the billing page's promo-credit display. Scoped by
+ * userId; served by the (user_id, expires_at) index. */
+export async function activePromoGrants(userId: string): Promise<UserPromoGrant[]> {
+  const { rows } = await db.execute<{
+    id: string;
+    code_id: string | null;
+    amount_micro: string;
+    remaining_micro: string;
+    expires_at: string | null;
+    created_at: string;
+  }>(
+    sql`SELECT id, code_id, amount_micro, remaining_micro, expires_at, created_at
+          FROM promo_redemption
+         WHERE user_id = ${userId}
+           AND remaining_micro > 0
+           AND (expires_at IS NULL OR expires_at > now())
+         ORDER BY expires_at ASC NULLS LAST, created_at DESC`
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.code_id === null ? "topup_bonus" : "promo_code",
+    amountMicro: Number(r.amount_micro),
+    remainingMicro: Number(r.remaining_micro),
+    expiresAt: r.expires_at,
+    createdAt: r.created_at,
+  }));
+}
+
+export interface BonusOffer {
+  name: string;
+  minTopupMicro: number;
+  bonusPercent?: number;
+  bonusMicro?: number;
+  maxBonusMicro?: number;
+  everyTopup: boolean;
+  expiresDays?: number;
+  endsAt: string | null;
+}
+
+/** Display-safe projection of the LIVE topup_bonus campaigns for the funding
+ * page ("Top up $10+ → +20% bonus"). Same liveness WHERE as applyTopupBonus.
+ * A config that no longer parses is SKIPPED — the display fails closed; the
+ * money path raises promo-config-invalid separately. Only the fields a user
+ * may see leave this function: id, budget, granted, and per-user caps are
+ * internals and never cross this boundary. */
+export async function activeBonusOffers(): Promise<BonusOffer[]> {
+  const { rows } = await db.execute<{
+    name: string;
+    config: Record<string, unknown>;
+    ends_at: string | null;
+  }>(
+    sql`SELECT name, config, ends_at FROM promo_campaign
+         WHERE kind = 'topup_bonus' AND status = 'active'
+           AND (starts_at IS NULL OR starts_at <= now())
+           AND (ends_at IS NULL OR ends_at > now())
+         ORDER BY created_at ASC`
+  );
+  const offers: BonusOffer[] = [];
+  for (const row of rows) {
+    const parsed = TopupBonusConfigSchema.safeParse(row.config);
+    if (!parsed.success) continue;
+    const c = parsed.data;
+    offers.push({
+      name: row.name,
+      minTopupMicro: c.minTopupMicro,
+      ...(c.bonusPercent !== undefined ? { bonusPercent: c.bonusPercent } : {}),
+      ...(c.bonusMicro !== undefined ? { bonusMicro: c.bonusMicro } : {}),
+      ...(c.maxBonusMicro !== undefined ? { maxBonusMicro: c.maxBonusMicro } : {}),
+      everyTopup: c.everyTopup,
+      ...(c.expiresDays !== undefined ? { expiresDays: c.expiresDays } : {}),
+      endsAt: row.ends_at,
+    });
+  }
+  return offers;
+}
+
 // ── Top-up bonuses ──────────────────────────────────────────────────────────
 
 type BonusCampaignRow = {
   id: string;
   config: Record<string, unknown>;
+  created_at: string;
 };
 
 function computeBonusMicro(config: TopupBonusConfig, topupMicro: number): number {
@@ -213,10 +303,14 @@ export async function applyTopupBonus(args: {
   topupKey: string;
   topupMicro: number;
   providerTxRef?: string | null;
+  /** When the top-up actually settled (ISO). The settle-time webhook path
+   * omits it (= now); the backstop sweep passes the ledger row's created_at so
+   * a re-evaluated OLD top-up can't earn from a campaign younger than itself. */
+  topupAt?: string | null;
 }): Promise<{ grantedMicro: number }> {
   try {
     const { rows: campaigns } = await db.execute<BonusCampaignRow>(
-      sql`SELECT id, config FROM promo_campaign
+      sql`SELECT id, config, created_at FROM promo_campaign
            WHERE kind = 'topup_bonus' AND status = 'active'
              AND (starts_at IS NULL OR starts_at <= now())
              AND (ends_at IS NULL OR ends_at > now())`
@@ -239,8 +333,19 @@ export async function applyTopupBonus(args: {
 
 async function applyOneBonus(
   campaign: BonusCampaignRow,
-  args: { userId: string; provider: PaymentProviderId; topupKey: string; topupMicro: number; providerTxRef?: string | null }
+  args: { userId: string; provider: PaymentProviderId; topupKey: string; topupMicro: number; providerTxRef?: string | null; topupAt?: string | null }
 ): Promise<number> {
+  // A campaign cannot have "missed" a top-up that predates the campaign
+  // itself. Without this, ACTIVATING a bonus campaign made the backstop sweep
+  // retroactively grant bonuses for up to BONUS_RECHECK_HOURS of PAST top-ups
+  // (observed live) — silent marketing spend nobody asked for, unbounded when
+  // the campaign has no budget cap.
+  if (args.topupAt) {
+    const topupMs = new Date(args.topupAt).getTime();
+    if (Number.isFinite(topupMs) && topupMs < new Date(campaign.created_at).getTime()) {
+      return 0;
+    }
+  }
   let config: TopupBonusConfig;
   try {
     const parsed = parseCampaignConfig("topup_bonus", campaign.config);
@@ -325,25 +430,25 @@ async function applyOneBonus(
   return bonusMicro;
 }
 
-/** Find the bonus redemption funded by a provider transaction (Stripe: the
+/** Find ALL bonus redemptions funded by one provider transaction (Stripe: the
  * payment_intent on the disputed/refunded charge) so refund/dispute handlers
- * can claw it back. Reads the bonus ledger row's meta — the ONE place the
- * provider tx ref was recorded at grant time. */
-export async function bonusRedemptionForProviderTx(
+ * can claw back every one. Plural because campaigns STACK — one top-up can
+ * fund a bonus per active campaign, and a LIMIT 1 here let a refunded user
+ * keep every stacked bonus but the first. Reads the bonus ledger rows' meta —
+ * the ONE place the provider tx ref was recorded at grant time. */
+export async function bonusRedemptionsForProviderTx(
   provider: PaymentProviderId,
   providerTxRef: string
-): Promise<{ redemptionId: string; userId: string } | null> {
+): Promise<{ redemptionId: string; userId: string }[]> {
   const { rows } = await db.execute<{ ref_id: string; user_id: string }>(
     sql`SELECT ref_id, user_id FROM wallet_ledger
          WHERE source = ${PROMO_SOURCE}
            AND amount_micro > 0
            AND meta->>'kind' = 'topup_bonus'
            AND meta->>'provider' = ${provider}
-           AND meta->>'providerTxRef' = ${providerTxRef}
-         LIMIT 1`
+           AND meta->>'providerTxRef' = ${providerTxRef}`
   );
-  const row = rows[0];
-  return row ? { redemptionId: row.ref_id, userId: row.user_id } : null;
+  return rows.map((row) => ({ redemptionId: row.ref_id, userId: row.user_id }));
 }
 
 // ── Backstop sweep (rides the 5-min reconcile loop) ─────────────────────────
@@ -421,8 +526,9 @@ export async function sweepPromoGrants(
       source: string;
       amount_micro: string;
       meta: Record<string, unknown> | null;
+      created_at: string;
     }>(
-      sql`SELECT user_id, source, amount_micro, meta FROM wallet_ledger
+      sql`SELECT user_id, source, amount_micro, meta, created_at FROM wallet_ledger
            WHERE kind = 'credit'
              AND source IN (${sql.raw(providerList)})
              AND created_at > now() - make_interval(hours => ${BONUS_RECHECK_HOURS})
@@ -446,6 +552,7 @@ export async function sweepPromoGrants(
         provider: row.source as PaymentProviderId,
         topupKey,
         topupMicro: Number(row.amount_micro),
+        topupAt: row.created_at,
       });
     }
   }

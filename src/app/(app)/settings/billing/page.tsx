@@ -14,7 +14,10 @@ export default async function BillingSettingsPage() {
         Your prepaid balance funds metered inference. Top up with a card; you're
         charged per token as you chat.
       </p>
-      <BillingForm />
+      <BillingForm
+        email={session.user.email}
+        emailVerified={Boolean(session.user.emailVerified)}
+      />
     </>
   );
 }

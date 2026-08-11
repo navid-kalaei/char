@@ -302,9 +302,18 @@ export async function campaignStats(campaignId: string): Promise<CampaignStats> 
           FROM promo_redemption WHERE campaign_id = ${campaignId}`
   );
   const r = rows[0];
+  // Reversal rows (expiry/clawback) stamp meta.redemptionId but NOT campaignId,
+  // so recover the campaign through promo_redemption — a meta->>'campaignId'
+  // filter silently counted 0 forever (and a meta fix wouldn't heal old rows).
+  // `ref_id IS NOT NULL` is a no-op for promo rows (always expire:/clawback:<id>)
+  // but makes the PARTIAL (source, ref_id) index eligible — without it this is a
+  // full ledger scan (db:explain verified both shapes at 200k rows).
   const reversed = await db.execute<{ reversed: string }>(
-    sql`SELECT COALESCE(-SUM(amount_micro), 0) AS reversed FROM wallet_ledger
-         WHERE source = 'promo' AND amount_micro < 0 AND meta->>'campaignId' = ${campaignId}`
+    sql`SELECT COALESCE(-SUM(l.amount_micro), 0) AS reversed
+          FROM wallet_ledger l
+          JOIN promo_redemption r ON r.id::text = l.meta->>'redemptionId'
+         WHERE l.source = 'promo' AND l.amount_micro < 0 AND l.ref_id IS NOT NULL
+           AND r.campaign_id = ${campaignId}`
   );
   return {
     redemptions: Number(r?.redemptions ?? 0),
@@ -430,4 +439,64 @@ export async function listAudit(campaignId: string, limit = 50): Promise<AuditRo
     detail: r.detail,
     createdAt: r.created_at,
   }));
+}
+
+export interface RedemptionRow {
+  id: string;
+  userId: string;
+  /** Resolved at read time; null when the account no longer exists. */
+  email: string | null;
+  /** The redeemed code; null = top-up bonus (code_id IS NULL discriminant). */
+  code: string | null;
+  amountMicro: number;
+  remainingMicro: number;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+/** One campaign's redemptions, newest first, for the admin detail page.
+ * Emails come from a LEFT JOIN (redeemers are unbounded — the admin pages'
+ * 500-user client-side map doesn't cover them; a deleted user yields null). */
+export async function listRedemptions(
+  campaignId: string,
+  opts: { limit: number; offset: number }
+): Promise<{ redemptions: RedemptionRow[]; total: number }> {
+  // Non-finite input (NaN slipping past a caller) must clamp, not reach SQL.
+  const limit = Math.min(200, Math.max(1, Math.floor(Number.isFinite(opts.limit) ? opts.limit : 50)));
+  const offset = Math.max(0, Math.floor(Number.isFinite(opts.offset) ? opts.offset : 0));
+  const totalRes = await db.execute<{ n: string }>(
+    sql`SELECT COUNT(*) AS n FROM promo_redemption WHERE campaign_id = ${campaignId}`
+  );
+  const { rows } = await db.execute<{
+    id: string;
+    user_id: string;
+    email: string | null;
+    code: string | null;
+    amount_micro: string;
+    remaining_micro: string;
+    expires_at: string | null;
+    created_at: string;
+  }>(
+    sql`SELECT r.id, r.user_id, u.email, c.code,
+               r.amount_micro, r.remaining_micro, r.expires_at, r.created_at
+          FROM promo_redemption r
+          LEFT JOIN "user" u ON u.id = r.user_id
+          LEFT JOIN promo_code c ON c.id = r.code_id
+         WHERE r.campaign_id = ${campaignId}
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT ${limit} OFFSET ${offset}`
+  );
+  return {
+    redemptions: rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      email: r.email,
+      code: r.code,
+      amountMicro: Number(r.amount_micro),
+      remainingMicro: Number(r.remaining_micro),
+      expiresAt: r.expires_at,
+      createdAt: r.created_at,
+    })),
+    total: Number(totalRes.rows[0]?.n ?? 0),
+  };
 }
