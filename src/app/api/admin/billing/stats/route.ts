@@ -25,6 +25,12 @@ export interface StatsResponse {
   sinceDays: number;
   topupsUsd: number;
   compedUsd: number;
+  /** Promo credit granted in the window (codes + top-up bonuses). */
+  promoGrantedUsd: number;
+  /** Promo credit reversed in the window (expiry sweeps + clawbacks). */
+  promoReversedUsd: number;
+  /** Unspent, unexpired promo credit outstanding (point-in-time liability). */
+  promoOutstandingUsd: number;
   spentUsd: number;
   providerCostUsd: number;
   marginUsd: number;
@@ -38,6 +44,7 @@ export interface StatsResponse {
     userId: string;
     topupsUsd: number;
     compedUsd: number;
+    promoUsd: number;
     spentUsd: number;
     marginUsd: number;
     turns: number;
@@ -67,6 +74,9 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
     sinceDays: s.sinceDays,
     topupsUsd: usd(s.topupsMicro),
     compedUsd: usd(s.compedMicro),
+    promoGrantedUsd: usd(s.promoGrantedMicro),
+    promoReversedUsd: usd(s.promoReversedMicro),
+    promoOutstandingUsd: usd(s.promoOutstandingMicro),
     spentUsd: usd(s.spentMicro),
     providerCostUsd: usd(s.providerCostMicro),
     marginUsd: usd(s.marginMicro),
@@ -85,6 +95,7 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
       userId: u.userId,
       topupsUsd: usd(u.topupsMicro),
       compedUsd: usd(u.compedMicro),
+      promoUsd: usd(u.promoMicro),
       spentUsd: usd(u.spentMicro),
       marginUsd: usd(u.marginMicro),
       turns: u.turns,
