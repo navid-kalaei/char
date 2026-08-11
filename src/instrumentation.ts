@@ -55,21 +55,28 @@ export async function register() {
     } catch (err) {
       console.warn("[instrumentation] image catalog seed skipped (YAML fallback stays active):", err);
     }
-    // Managed prompt store — seed each registered task's code default as version 1,
-    // active, IF the task has no rows yet (docs/roadmap/engineering/prompt-store.md).
-    // Absent-only + advisory-locked → one replica seeds, admin edits survive. Also
-    // the boot validation boundary: logs registry drift (unknown-task rows / a known
-    // task with no active row). Best-effort — the resolver is the loud gate on use.
+    // Managed prompt store — SYNC each registered task to its code seed
+    // (docs/architecture/prompts.md §sync): fresh tasks seed v1 active; a changed
+    // code template propagates as an appended, audited version; a task whose
+    // ACTIVE version is admin-authored is HELD (draft saved, warned, never
+    // clobbered). Idempotent + advisory-locked → safe under concurrent replicas.
+    // Best-effort — the resolver is the loud gate on use.
     try {
-      const { seedPromptsIfAbsent } = await import("./lib/prompts/prompt-store");
-      const r = await seedPromptsIfAbsent();
+      const { syncPrompts } = await import("./lib/prompts/prompt-store");
+      const r = await syncPrompts();
       if (r.seeded.length) console.log(`[instrumentation] prompt store seeded: ${r.seeded.join(", ")}.`);
+      if (r.synced.length)
+        console.log(`[instrumentation] prompt store synced to code seeds: ${r.synced.join(", ")}.`);
+      for (const h of r.held)
+        console.warn(
+          `[instrumentation] prompt "${h.task}" drifted from the code seed but its active version is admin-authored — draft v${h.draftVersion} already saved; activate or ignore it in /admin/prompts.`,
+        );
       if (r.unknownTasks.length)
         console.warn(`[instrumentation] prompt store has rows for unknown tasks: ${r.unknownTasks.join(", ")}.`);
       if (r.missingActive.length)
         console.warn(`[instrumentation] prompt store tasks with NO active version: ${r.missingActive.join(", ")}.`);
     } catch (err) {
-      console.warn("[instrumentation] prompt store seed skipped:", err);
+      console.warn("[instrumentation] prompt store sync skipped:", err);
     }
     // Catalog reasoning-reserve gate (FAIL FAST). A managed catalog model flagged
     // `reasoning: true` but lacking `reasoningReserveMultiplier > 1` under-reserves
