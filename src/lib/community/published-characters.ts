@@ -40,6 +40,7 @@ import {
   livePublishedByLineage,
   publishedCharacterForCard,
   publishedStateForLineage,
+  setAllowImageGeneration,
   tombstonePublishedCharacter,
   upsertPublished,
 } from "@/lib/characters/published-catalog";
@@ -119,6 +120,14 @@ export interface PublishCharacterOptions {
    * bytes generated here", never "is this content allowed".
    */
   avatarGate: boolean;
+  /**
+   * Studio slice 4: the creator's "anyone may generate images of this
+   * character" opt-in. STICKY — `undefined` means "keep the current value", so
+   * the admin door (which passes nothing) never resets a creator's choice.
+   * Flag-only flips on an unchanged publication are handled by the same-bytes
+   * short-circuit: catalog metadata, so no version row and no §10.1 re-screen.
+   */
+  allowImageGeneration?: boolean;
 }
 
 /** Everything about the card that becomes public, as one screenable document.
@@ -171,13 +180,23 @@ export async function publishCharacter(
     // Already public at exactly these bytes. Short-circuit BEFORE the screen:
     // re-screening content that is already public buys nothing and costs a
     // vision call every time an idempotent sync runs.
+    // A requested FLAG FLIP is the one thing that still writes here (slice 4):
+    // it's catalog metadata on unchanged content, so it flips in place — no
+    // version row, no re-screen — and reports `changed: true` so the route
+    // doesn't turn a real flip into a 409 `no_changes`.
+    const flip =
+      opts.allowImageGeneration !== undefined &&
+      opts.allowImageGeneration !== state.allowImageGeneration;
+    if (flip) {
+      await setAllowImageGeneration(userId, lineageId, opts.allowImageGeneration === true);
+    }
     return {
       ok: true,
       publicId: state.publicId,
       seq: state.currentSeq,
       name: character.name,
       url: characterUrl(state.publicId, character.name),
-      changed: false,
+      changed: flip,
     };
   }
 
@@ -303,6 +322,7 @@ export async function publishCharacter(
         // see (card tags or a lineage override); editCharacterTags syncs later.
         tagsOverride: character.tags,
         screenVerdict: screen.verdict,
+        allowImageGeneration: opts.allowImageGeneration,
         // New publications get the §7.1 humane id (~12 unambiguous chars). The
         // pre-5a catalog's UUIDs stay valid — `/c/[id]` resolves by id, never by
         // shape — so nothing has to be rewritten.
