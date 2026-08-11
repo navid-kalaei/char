@@ -1,6 +1,6 @@
-// Novita async txt2img client (image-generator.md §5 step 7) — the server-side
-// port of the proven scripts/novita-image.mjs contract: submit → poll → download,
-// one hard wall-clock deadline across all three. The API key comes from the
+// Novita async txt2img / img2img client (image-generator.md §5 step 7) — the
+// server-side port of the proven scripts/novita-image.mjs contract: submit →
+// poll → download, one hard wall-clock deadline across all three. The API key comes from the
 // image catalog's encrypted credentials (NEVER scripts/.env — that file is
 // script-tier). Errors carry upstream detail for logUpstreamError but are always
 // classified before anything reaches a client (upstream-error.ts discipline).
@@ -41,6 +41,12 @@ const PNG_1X1 = Buffer.from(
   "base64",
 );
 
+/** Fixed img2img denoising strength (0–1; 1 ≈ ignore the init image). One
+ *  constant, not a per-model catalog knob — recorded in the generated_image
+ *  params for provenance. 0.65 keeps composition/subject while allowing the
+ *  asked-for change. */
+export const IMG2IMG_STRENGTH = 0.65;
+
 export interface NovitaRender {
   checkpoint: string;
   prompt: string;
@@ -52,11 +58,15 @@ export interface NovitaRender {
   sampler: string;
   /** -1 = provider-random. */
   seed: number;
+  /** Present → img2img: the reference image rides as base64 with
+   *  IMG2IMG_STRENGTH denoising. Absent → txt2img. */
+  init?: { imageBase64: string };
 }
 
-/** Generate one image; resolves to the PNG bytes or throws (provider failure /
- *  timeout / missing key). The caller owns refund + error classification. */
-export async function novitaTxt2Img(apiKey: string, r: NovitaRender): Promise<Uint8Array> {
+/** Generate one image (txt2img, or img2img when `r.init` is set); resolves to
+ *  the PNG bytes or throws (provider failure / timeout / missing key). The
+ *  caller owns refund + error classification. */
+export async function novitaRender(apiKey: string, r: NovitaRender): Promise<Uint8Array> {
   if (isFakeImageEnabled()) {
     console.warn("⚠ FAKE IMAGE PROVIDER ACTIVE — no real Novita call, unique synthetic PNG bytes.");
     if (r.prompt.includes(FAKE_IMAGE_FAIL_MARKER)) {
@@ -79,7 +89,9 @@ export async function novitaTxt2Img(apiKey: string, r: NovitaRender): Promise<Ui
   const headers = { "content-type": "application/json", authorization: `Bearer ${apiKey}` };
 
   // Submit (the exact novita-image.mjs body shape: top-level extra + request).
-  const submitRes = await fetch(`${NOVITA_BASE}/v3/async/txt2img`, {
+  // img2img is the same contract + image_base64 + strength; width/height are
+  // REQUIRED there too (the provider resizes the init image to them).
+  const submitRes = await fetch(`${NOVITA_BASE}/v3/async/${r.init ? "img2img" : "txt2img"}`, {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -95,6 +107,7 @@ export async function novitaTxt2Img(apiKey: string, r: NovitaRender): Promise<Ui
         guidance_scale: r.guidance,
         sampler_name: r.sampler,
         seed: r.seed,
+        ...(r.init ? { image_base64: r.init.imageBase64, strength: IMG2IMG_STRENGTH } : {}),
       },
     }),
     signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
