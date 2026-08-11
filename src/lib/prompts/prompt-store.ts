@@ -14,9 +14,9 @@
 // iteration-6 swap to a real platform touches only that adapter; the probe stays a
 // Postgres concern (the authoritative spine is built regardless of platform).
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/index";
-import { llmPrompt } from "@/db/schema";
+import { llmPrompt, llmPromptAudit } from "@/db/schema";
 import { numEnv } from "@/lib/env-flags";
 import { getPromptPlatform, type ActivePrompt } from "@/lib/prompts/platform";
 import { LLM_TASKS, TASK_SEEDS, type LlmTask } from "@/lib/prompts/tasks";
@@ -159,4 +159,181 @@ export async function seedPromptsIfAbsent(): Promise<SeedResult> {
 
   if (seeded.length) reloadPrompts();
   return { seeded, unknownTasks, missingActive };
+}
+
+// ── code-seed sync (the prompt "migration" mechanism) ────────────────────────
+
+/** Audit actor for machine-driven activations — renders as-is in /admin/prompts. */
+const SYNC_ACTOR = "system:prompt-sync";
+
+export interface SyncResult {
+  /** Tasks that had no rows and were seeded as version 1, active. */
+  seeded: LlmTask[];
+  /** Tasks whose active prompt was moved forward to the code seed. */
+  synced: LlmTask[];
+  /** Tasks where the code seed differs but the ACTIVE version is admin-authored —
+   *  never auto-clobbered. The code seed is saved as an inactive draft; the
+   *  operator activates (or ignores) it in /admin/prompts. */
+  held: { task: LlmTask; draftVersion: number }[];
+  unknownTasks: string[];
+  missingActive: LlmTask[];
+}
+
+/** The equality key for "is this row the code seed?". `description` and `notes`
+ *  are deliberately excluded (admin drafts leave description '', seeds don't),
+ *  and templates compare trimmed because saveDraftVersion trims. */
+function seedContentKey(template: string, model: string, fallbackModels: string[]): string {
+  return JSON.stringify([template.trim(), model, fallbackModels]);
+}
+
+/**
+ * Idempotent code→DB prompt sync — `seedPromptsIfAbsent` plus PROPAGATION of
+ * template/model changes to already-seeded databases (the documented trap in
+ * docs/architecture/prompts.md: absent-only seeding ships a template fix only
+ * to fresh DBs). Runs at boot on every environment and via `npm run
+ * prompts:sync`; per task, ONE advisory-locked transaction (the same
+ * `llm_prompt:<task>` key the admin editor locks):
+ *
+ *   no rows                         → seed v1 active (unchanged behavior)
+ *   active content == code seed    → no-op (idempotence; also covers an admin
+ *                                     having applied the code template by hand)
+ *   else                            → find-or-append a code-authored version
+ *                                     (createdBy NULL) matching the seed, then
+ *     active is code-authored/none  → activate it (audited, actor "system:…")
+ *     active is admin-authored      → HOLD: keep it as an inactive draft and
+ *                                     report — admin edits are never clobbered.
+ *
+ * Every branch is a pure function of (DB state, code seeds): re-runs are no-ops
+ * with zero version churn. Cross-replica: activation flips the active row id,
+ * so every replica converges within the resolver TTL (≤5 s).
+ */
+export async function syncPrompts(
+  seeds: Partial<Record<LlmTask, { template: string; model: string; fallbackModels: string[]; description: string }>> = TASK_SEEDS,
+  opts: { dryRun?: boolean } = {},
+): Promise<SyncResult> {
+  const seeded: LlmTask[] = [];
+  const synced: LlmTask[] = [];
+  const held: { task: LlmTask; draftVersion: number }[] = [];
+
+  for (const task of LLM_TASKS) {
+    const seed = seeds[task];
+    if (!seed) continue;
+    const seedKey = seedContentKey(seed.template, seed.model, seed.fallbackModels);
+
+    const outcome = await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`llm_prompt:${task}`}, 0))`,
+      );
+
+      const rows = await tx
+        .select({
+          id: llmPrompt.id,
+          version: llmPrompt.version,
+          template: llmPrompt.template,
+          model: llmPrompt.model,
+          fallbackModels: llmPrompt.fallbackModels,
+          active: llmPrompt.active,
+          createdBy: llmPrompt.createdBy,
+        })
+        .from(llmPrompt)
+        .where(and(eq(llmPrompt.task, task), eq(llmPrompt.variant, DEFAULT_VARIANT)))
+        .orderBy(desc(llmPrompt.version));
+
+      // 1. Fresh task → seed v1 active, exactly like seedPromptsIfAbsent.
+      if (rows.length === 0) {
+        if (!opts.dryRun) {
+          await tx.insert(llmPrompt).values({
+            task,
+            variant: DEFAULT_VARIANT,
+            version: 1,
+            template: seed.template,
+            model: seed.model,
+            fallbackModels: seed.fallbackModels,
+            description: seed.description,
+            active: true,
+            createdBy: null,
+          });
+        }
+        return { kind: "seeded" as const };
+      }
+
+      const active = rows.find((r) => r.active) ?? null;
+      const rowKey = (r: { template: string; model: string; fallbackModels: string[] }) =>
+        seedContentKey(r.template, r.model, r.fallbackModels);
+
+      // 2. Active already IS the code seed (whoever authored it) → done.
+      if (active && rowKey(active) === seedKey) return { kind: "noop" as const };
+
+      // 3. Find-or-append the code-authored candidate matching the seed.
+      let candidate = rows.find((r) => r.createdBy === null && rowKey(r) === seedKey) ?? null;
+      const nextVersion = (rows[0]?.version ?? 0) + 1;
+      if (!candidate) {
+        if (opts.dryRun) {
+          // Report as if appended; activation decision still computed below.
+          candidate = { id: "", version: nextVersion, template: seed.template, model: seed.model, fallbackModels: seed.fallbackModels, active: false, createdBy: null };
+        } else {
+          const inserted = await tx
+            .insert(llmPrompt)
+            .values({
+              task,
+              variant: DEFAULT_VARIANT,
+              version: nextVersion,
+              template: seed.template,
+              model: seed.model,
+              fallbackModels: seed.fallbackModels,
+              description: seed.description,
+              notes: "code-seed sync",
+              active: false,
+              createdBy: null,
+            })
+            .returning({ id: llmPrompt.id, version: llmPrompt.version });
+          const row = inserted[0];
+          if (!row) throw new Error(`prompt sync: insert returned no row for ${task}`);
+          candidate = { ...row, template: seed.template, model: seed.model, fallbackModels: seed.fallbackModels, active: false, createdBy: null };
+        }
+      }
+
+      // 5. Admin-authored active with different content → HOLD (draft stays).
+      if (active && active.createdBy !== null) {
+        return { kind: "held" as const, draftVersion: candidate.version };
+      }
+
+      // 4. Code-authored active (or none) → activate the candidate, audited.
+      if (!opts.dryRun) {
+        await tx
+          .update(llmPrompt)
+          .set({ active: false })
+          .where(
+            and(eq(llmPrompt.task, task), eq(llmPrompt.variant, DEFAULT_VARIANT), eq(llmPrompt.active, true)),
+          );
+        await tx.update(llmPrompt).set({ active: true }).where(eq(llmPrompt.id, candidate.id));
+        await tx.insert(llmPromptAudit).values({
+          actorUserId: SYNC_ACTOR,
+          action: "activate",
+          task,
+          promptId: candidate.id,
+          detail: { sync: true, version: candidate.version, previousVersion: active?.version ?? null },
+        });
+      }
+      return { kind: "synced" as const };
+    });
+
+    if (outcome.kind === "seeded") seeded.push(task);
+    else if (outcome.kind === "synced") synced.push(task);
+    else if (outcome.kind === "held") held.push({ task, draftVersion: outcome.draftVersion });
+  }
+
+  // Same drift reporting boundary as the seed.
+  const distinct = await db.selectDistinct({ task: llmPrompt.task }).from(llmPrompt);
+  const known = new Set<string>(LLM_TASKS);
+  const unknownTasks = distinct.map((r) => r.task).filter((t) => !known.has(t));
+  const activeRows = await db
+    .select({ task: llmPrompt.task })
+    .from(llmPrompt)
+    .where(and(inArray(llmPrompt.task, [...LLM_TASKS]), eq(llmPrompt.active, true)));
+  const haveActive = new Set(activeRows.map((r) => r.task));
+  const missingActive = LLM_TASKS.filter((t) => !haveActive.has(t));
+
+  if (seeded.length || synced.length) reloadPrompts();
+  return { seeded, synced, held, unknownTasks, missingActive };
 }

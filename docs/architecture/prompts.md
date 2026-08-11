@@ -110,27 +110,37 @@ at runtime from Postgres (`llm_prompt`, seeded from `TASK_DEFS` in
 entry + one `TASK_DEFS` def; route, executor, seeding, admin UI, billing, and
 rate limiting all derive from the registry (no migration).
 
-> ### ⚠ Editing `TASK_DEFS` does NOT change a live prompt
-> Seeding is **absent-only** (`seedPromptsIfAbsent`): it inserts a task's code
-> default as version 1 *only when that task has no rows at all*, so an admin's
-> edits are never clobbered by a deploy. The flip side is the trap — once an
-> environment has seeded a task, **its `llm_prompt` row is the prompt** and a
-> code change to the template ships nothing there. It reaches fresh databases
-> only.
+> ### Editing `TASK_DEFS` propagates at boot — via `syncPrompts` (2026-08-11)
+> Every boot runs **`syncPrompts()`** (`prompt-store.ts`; also `npm run
+> prompts:sync`, `--dry-run` to inspect): per task, one advisory-locked
+> transaction that
+> - **seeds** version 1 active when the task has no rows (the old
+>   `seedPromptsIfAbsent` behavior — that function still exists, absent-only,
+>   for the test harnesses);
+> - **no-ops** when the ACTIVE version's content (template/model/fallbacks,
+>   template compared trimmed; `description`/`notes` excluded) already equals
+>   the code seed — regardless of who authored it;
+> - otherwise **appends** a code-authored version (`created_by NULL`, notes
+>   `"code-seed sync"`) and **activates it iff the current active version is
+>   also code-authored** (audited as actor `system:prompt-sync`);
+> - **HOLDS** when the active version is admin-authored: the code seed stays
+>   as an inactive draft, the task is warned at boot ("draft vN already saved —
+>   activate or ignore in /admin/prompts"), and the admin's version keeps
+>   serving. **Admin edits are never auto-clobbered.**
 >
-> So a prompt fix is TWO steps, and the second is per-environment:
-> 1. edit `TASK_DEFS` (correct for new installs, and keeps code the source of
->    truth for the seed), then
-> 2. apply the same template in **`/admin/prompts`** on every already-seeded
->    environment — save a version, activate it. That is exactly what the admin
->    surface exists for (repin without a deploy), not a workaround.
+> Every branch is idempotent (re-runs cause zero version churn), so the same
+> code deploy converges local, staging, and prod without manual steps — the
+> pre-2026-08-11 trap ("I fixed the prompt and nothing changed", which bit prod
+> on 2026-07-27 via `IMAGE_PROMPT_FORMAT_RULES`) is closed. Two behavior notes:
+> a task with rows but NO active version is *healed* (sync activates the code
+> seed — a deliberately-deactivated task does not stay down across a boot), and
+> an aborted test run's `created_by NULL` residue rows self-heal back to the
+> code seed on the next dev boot.
 >
-> This bit for real on 2026-07-27: `IMAGE_PROMPT_FORMAT_RULES` listed the booru
-> and prose formats as two bullets, the model read them as a *menu* and returned
-> both under markdown headings — straight into the user's studio prompt field and
-> on to the image provider. Fixing the code alone would have left every existing
-> environment broken. Symptom to watch for: "I fixed the prompt and nothing
-> changed."
+> Prompts are **not** managed by Langfuse (deliberate — see
+> `docs/roadmap/engineering/langfuse-integration-plan.md` §0): Postgres is the
+> system of record, Langfuse only mirrors run traces, and this sync would work
+> identically with Langfuse deleted.
 
 Two task classes:
 

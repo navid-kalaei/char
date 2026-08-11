@@ -198,12 +198,13 @@ catalog sync / a `--force` reseed). The schema defaults every model to
 `tier_unavailable` until the catalog carries the field. Local dev is already
 reseeded; staging/prod enc files are not (2026-08-10).
 
-⚠ **Slice 3 deploy note:** migration 0045 applies at boot and needs nothing,
-but the `studio_turn` PROMPT template changed (REFERENCE section) and prompt
-seeds are absent-only — **apply the new template via `/admin/prompts` after
-deploy** (diff against `src/lib/prompts/tasks.ts`), then re-run
-`npm run probe:studio-turn`. Until then references generate correctly but the
-assistant won't acknowledge them in words. No new env vars or catalog fields.
+**Slice 3 deploy note:** migration 0045 applies at boot; the changed
+`studio_turn` template now ships itself too — `syncPrompts()` (2026-08-11,
+`docs/architecture/prompts.md` §sync) propagates code-seed changes at boot on
+every environment (staging/prod are un-edited → auto-synced; an admin-edited
+env would warn `held` and keep the admin version). After the template lands,
+re-run `npm run probe:studio-turn` once (13✓ 1⚠ on 2026-08-11 — the known
+chips-drift warning, clamped server-side). No new env vars or catalog fields.
 
 Everything else deploys clean: migration 0044 applies at boot, `studio_turn`
 seeds absent-only at boot, and every new env knob
