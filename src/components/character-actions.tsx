@@ -55,6 +55,8 @@ interface CharacterActionsProps {
     /** Non-null once published: the public page to link to. */
     url: string | null;
     nextSeq: number;
+    /** Current studio opt-in (slice 4) — the flow's checkbox default. */
+    allowImageGeneration: boolean;
     publisher: { name: string; handle: string | null };
     target: Omit<CharacterPublishTarget, "id">;
   };
@@ -448,6 +450,7 @@ export function CharacterActions({
           character={{ id: characterId, ...communityPublish.target }}
           publisher={communityPublish.publisher}
           nextSeq={communityPublish.nextSeq}
+          allowImageGeneration={communityPublish.allowImageGeneration}
           // The §10.2 waiver rides the one door now; `publish` is only ever
           // passed for an active-admin session (server-gated at the mount site).
           adminBypass={!!publish}

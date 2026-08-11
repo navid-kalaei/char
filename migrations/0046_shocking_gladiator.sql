@@ -1,0 +1,1 @@
+ALTER TABLE "published_character" ADD COLUMN "allow_image_generation" boolean DEFAULT false NOT NULL;

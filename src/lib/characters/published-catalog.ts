@@ -73,6 +73,10 @@ export interface CatalogEntry {
   /** Denormalized "N chats" counter — the "Most chats" Discover sort. Lives on
    *  the catalog row (not usage_event), so it is version-stable for free. */
   chatStartedCount: number;
+  /** Studio slice 4: creator opt-in — anyone may generate images of this
+   *  character (via their own silent clone). Catalog metadata, survives
+   *  republish; gates DISCOVERY in the studio browse surfaces, not cloning. */
+  allowImageGeneration: boolean;
 }
 
 function toEntry(row: {
@@ -84,6 +88,7 @@ function toEntry(row: {
   publishedAt: number;
   featuredAt: number | null;
   chatStartedCount: number;
+  allowImageGeneration: boolean;
 }): CatalogEntry {
   return {
     publicId: row.publicId,
@@ -94,6 +99,7 @@ function toEntry(row: {
     publishedAt: row.publishedAt,
     featuredAt: row.featuredAt,
     chatStartedCount: row.chatStartedCount,
+    allowImageGeneration: row.allowImageGeneration,
   };
 }
 
@@ -101,6 +107,19 @@ function toEntry(row: {
  *  catalog scan — account-independent, identical for every visitor. */
 export async function listCatalog(): Promise<CatalogEntry[]> {
   const rows = await db.select().from(publishedCharacter).where(liveOnly());
+  return rows.map(toEntry);
+}
+
+/** The LIVE generable entries — the studio's community browse read (slice 4).
+ *  Uncached on purpose: flag flips and liveness must be a fresh predicate,
+ *  never a stale post-filter over a cached blob.
+ *  <!-- ponytail: live-rows scan like listCatalog(); add a partial index
+ *  (WHERE live AND allow_image_generation) if the catalog reaches ~100k --> */
+export async function listGenerableCatalog(): Promise<CatalogEntry[]> {
+  const rows = await db
+    .select()
+    .from(publishedCharacter)
+    .where(and(liveOnly(), eq(publishedCharacter.allowImageGeneration, true)));
   return rows.map(toEntry);
 }
 
@@ -209,6 +228,10 @@ export async function upsertPublished(args: {
   publishedAt?: number; // caller-supplied timestamp (backfill preserves the original)
   /** §10.1 trail. Omitted only by callers that legitimately never screened. */
   screenVerdict?: StoredScreenVerdict | null;
+  /** Sticky (slice 4): `undefined` = keep the row's current value — so the
+   *  admin door and backfills, which pass nothing, never reset a creator's
+   *  opt-in. Only an explicit boolean writes the column. */
+  allowImageGeneration?: boolean;
 }): Promise<UpsertPublishedResult> {
   const { sourceUserId, sourceLineageId, cardId } = args;
   assertIds(sourceUserId, sourceLineageId, cardId);
@@ -217,6 +240,11 @@ export async function upsertPublished(args: {
   const now = args.publishedAt ?? nowMs();
   const verdict = args.screenVerdict ?? null;
   const tagsOverride = args.tagsOverride ?? null;
+  // Spread into every branch's .set()/values(): {} when undefined = untouched.
+  const allowGen =
+    args.allowImageGeneration === undefined
+      ? {}
+      : { allowImageGeneration: args.allowImageGeneration };
 
   return db.transaction(async (tx) => {
     const existing = await tx
@@ -247,6 +275,7 @@ export async function upsertPublished(args: {
         currentSeq: 1,
         archivedAt: null,
         publishedAt: now,
+        ...allowGen,
       });
       await tx.insert(publishedCharacterVersion).values({
         publicId: newId,
@@ -270,7 +299,7 @@ export async function upsertPublished(args: {
     if (row.cardId === cardId) {
       await tx
         .update(publishedCharacter)
-        .set({ tagsOverride, archivedAt: null })
+        .set({ tagsOverride, archivedAt: null, ...allowGen })
         .where(eq(publishedCharacter.publicId, row.publicId));
       return { publicId: row.publicId, seq: row.currentSeq, appended: false };
     }
@@ -283,6 +312,7 @@ export async function upsertPublished(args: {
         archivedAt: null,
         publishedAt: now,
         currentSeq: sql`${publishedCharacter.currentSeq} + 1`,
+        ...allowGen,
       })
       .where(and(eq(publishedCharacter.publicId, row.publicId), isNull(publishedCharacter.removedAt)))
       .returning({ seq: publishedCharacter.currentSeq });
@@ -419,6 +449,9 @@ export async function publishedStateForLineage(
    *  that treats "same card_id" as "nothing to do" must check this, or a
    *  republish-to-restore silently no-ops. */
   archived: boolean;
+  /** Current opt-in state — what the publish core compares a requested flip
+   *  against (the flag is sticky: an absent request never changes it). */
+  allowImageGeneration: boolean;
 } | null> {
   if (!isSafeId(sourceUserId) || !isSafeId(sourceLineageId)) return null;
   const rows = await db
@@ -428,6 +461,7 @@ export async function publishedStateForLineage(
       cardId: publishedCharacter.cardId,
       removedAt: publishedCharacter.removedAt,
       archivedAt: publishedCharacter.archivedAt,
+      allowImageGeneration: publishedCharacter.allowImageGeneration,
     })
     .from(publishedCharacter)
     .where(
@@ -445,8 +479,31 @@ export async function publishedStateForLineage(
         cardId: r.cardId,
         removed: r.removedAt !== null,
         archived: r.archivedAt !== null,
+        allowImageGeneration: r.allowImageGeneration,
       }
     : null;
+}
+
+/** The flag-only flip (slice 4): flipping the opt-in on an unchanged
+ *  publication must not mint a version or re-screen — it's catalog metadata.
+ *  Scoped by owner; a tombstoned publication stays frozen (archived is fine —
+ *  restoring it later restores the choice made here). */
+export async function setAllowImageGeneration(
+  sourceUserId: string,
+  sourceLineageId: string,
+  value: boolean,
+): Promise<void> {
+  assertIds(sourceUserId, sourceLineageId);
+  await db
+    .update(publishedCharacter)
+    .set({ allowImageGeneration: value })
+    .where(
+      and(
+        eq(publishedCharacter.sourceUserId, sourceUserId),
+        eq(publishedCharacter.sourceLineageId, sourceLineageId),
+        isNull(publishedCharacter.removedAt),
+      ),
+    );
 }
 
 /**
@@ -472,7 +529,16 @@ export async function liveCardIdsFor(publicIds: string[]): Promise<Map<string, s
 export async function livePublishedByLineage(
   sourceUserId: string,
 ): Promise<
-  Map<string, { publicId: string; currentSeq: number; url: string; featured: boolean }>
+  Map<
+    string,
+    {
+      publicId: string;
+      currentSeq: number;
+      url: string;
+      featured: boolean;
+      allowImageGeneration: boolean;
+    }
+  >
 > {
   if (!isSafeId(sourceUserId)) return new Map();
   const rows = await db
@@ -481,6 +547,7 @@ export async function livePublishedByLineage(
       publicId: publishedCharacter.publicId,
       currentSeq: publishedCharacter.currentSeq,
       featuredAt: publishedCharacter.featuredAt,
+      allowImageGeneration: publishedCharacter.allowImageGeneration,
     })
     .from(publishedCharacter)
     .where(and(eq(publishedCharacter.sourceUserId, sourceUserId), liveOnly()));
@@ -496,6 +563,7 @@ export async function livePublishedByLineage(
         currentSeq: r.currentSeq,
         url: characterUrl(r.publicId),
         featured: r.featuredAt !== null,
+        allowImageGeneration: r.allowImageGeneration,
       },
     ]),
   );

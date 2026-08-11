@@ -175,6 +175,9 @@ export default async function LibraryPage() {
                     published: !!live,
                     url: live?.url ?? null,
                     nextSeq: (live?.currentSeq ?? 0) + 1,
+                    // Sticky default: the checkbox opens showing the CURRENT
+                    // opt-in, so a republish never silently flips it.
+                    allowImageGeneration: live?.allowImageGeneration ?? false,
                     publisher,
                     target: {
                       name: c.name,

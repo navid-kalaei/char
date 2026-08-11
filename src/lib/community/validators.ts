@@ -328,13 +328,15 @@ export type ChatForked = z.infer<typeof ChatForkedSchema>;
 // ── character publishing (slice 5a — §3.1) ───────────────────────────────────
 
 /**
- * POST /api/community/characters/[id]/publish. The body is EMPTY on purpose:
- * everything that becomes public — the card, its tags, the avatar — is
- * re-derived server-side from the lineage named in the path, so there is nothing
- * a client could send that the server should believe. (Contrast the chat
- * publish, which carries a title and description the user actually authors.)
+ * POST /api/community/characters/[id]/publish. Everything CONTENT-shaped — the
+ * card, its tags, the avatar — is re-derived server-side from the lineage named
+ * in the path; the client can't be believed about any of it. The one field the
+ * creator legitimately authors is the studio opt-in (slice 4): STICKY — absent
+ * means "keep the current value", so an update publish never silently flips it.
  */
-export const CharacterPublishSchema = z.object({});
+export const CharacterPublishSchema = z.object({
+  allowImageGeneration: z.boolean().optional(),
+});
 
 /** The publish response: where the character's public page lives. */
 export const CharacterPublishedSchema = z.object({

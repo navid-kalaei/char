@@ -1,14 +1,18 @@
 // /studio — the entry point. A returning user lands straight on their last
 // character + session (never a home screen as a blocker); only a first-time
 // visitor sees the studio home: "Who are we creating today?" + their
-// characters. (The community shelf ships with the community slice.)
+// characters + the generable community shelf (slice 4; hides when empty).
 
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { studioUrl } from "@/lib/app-urls";
 import { getLastStudioPointer } from "@/lib/studio/sessions";
-import { loadPickerCharacters } from "@/app/studio/[characterRef]/load-studio";
+import {
+  loadCommunityCharacters,
+  loadPickerCharacters,
+} from "@/app/studio/[characterRef]/load-studio";
+import { StudioCommunityShelf } from "@/components/studio/studio-community-browse";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +22,10 @@ export default async function StudioHomePage() {
   const last = await getLastStudioPointer(userId);
   if (last) redirect(studioUrl(last.characterShortId, last.sessionShortId));
 
-  const characters = await loadPickerCharacters(userId);
+  const [characters, community] = await Promise.all([
+    loadPickerCharacters(userId),
+    loadCommunityCharacters(userId),
+  ]);
 
   return (
     <main className="mx-auto w-full max-w-3xl px-5 py-10">
@@ -51,6 +58,7 @@ export default async function StudioHomePage() {
       >
         + New character
       </Link>
+      <StudioCommunityShelf community={community} />
     </main>
   );
 }

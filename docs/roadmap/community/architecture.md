@@ -138,6 +138,18 @@ becomes the user-facing publish target too:
   SQL) must write its version row too, or the gate above cannot see it.
   Version bytes are the existing immutable `character_card` rows — publishing a
   version copies nothing, it pins a `card_id`.
+- **`allow_image_generation` (studio slice 4, migration 0046)** — creator
+  opt-in "anyone may generate images of this character in the Studio", a
+  boolean on the CATALOG row (default false; survives republish; gates the
+  studio's browse surfaces, never cloneability). Contract change to the
+  publish body: `CharacterPublishSchema` carries the one client-authored
+  field, optional `allowImageGeneration` — **sticky** (absent = keep the
+  current value, so the admin door and idempotent syncs never reset it), and
+  a same-bytes republish with a DIFFERING flag is a successful flag-only
+  flip inside `publishCharacter`'s short-circuit (no version row, no §10.1
+  re-screen), not a 409 `no_changes`. See
+  [`../studio/architecture.md`](../studio/architecture.md) for the browse
+  surfaces + silent-clone mechanic.
 - **Migration story for existing rows** (brief engineering note): each existing
   catalog row gets `published_character_version` seq 1 = its current `card_id`;
   creator attribution = `source_user_id` (already recorded). Rows whose source

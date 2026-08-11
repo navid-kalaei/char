@@ -20,9 +20,12 @@ import {
   getVersionCardId,
   isCardPublished,
   listCatalog,
+  listGenerableCatalog,
   listPublishedSourceLineageIds,
   setCatalogTags,
 } from "@/lib/characters/published-catalog";
+import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
+import type { StudioCommunityCharacter } from "@/lib/studio/studio-schema";
 import { publishCharacter as publishCharacterVersion } from "@/lib/community/published-characters";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
@@ -77,6 +80,55 @@ export const listPublicCharacters = unstable_cache(
   ["public-characters"],
   { revalidate: DISCOVER_REVALIDATE_SEC, tags: [PUBLIC_LIBRARY_TAG] },
 );
+
+/**
+ * The studio's community browse set (slice 4): live catalog entries whose
+ * creator opted in to image generation, resolved to display cards.
+ *
+ * Deliberately NOT behind `unstable_cache` (contrast `listPublicCharacters`):
+ * a creator's flag flip and a moderation tombstone must disappear from the
+ * browse surfaces on the next request, not a revalidate window later — the
+ * liveness+flag predicate lives in the query (`listGenerableCatalog`), never
+ * as a post-filter over a cached blob. Day-one this set is tiny (opt-in,
+ * default off), so the read is cheap where it's mounted (studio room + home).
+ *
+ * Pre-ranked here (popularity desc → chats desc → name) so every surface
+ * agrees without re-sorting; popularity's own short cache is fine — staleness
+ * there reorders, never reveals.
+ */
+export async function listGenerableCharacters(
+  userId: string,
+): Promise<StudioCommunityCharacter[]> {
+  const [entries, popularity] = await Promise.all([
+    listGenerableCatalog(),
+    getCharacterPopularityMap(),
+  ]);
+  const cards = await Promise.all(
+    entries.map(async (e): Promise<StudioCommunityCharacter | null> => {
+      const rec = await getCard(e.cardId);
+      if (!rec) return null;
+      const ch = publicCardToCharacter(rec, e);
+      if (!ch) return null;
+      return {
+        publicId: e.publicId,
+        name: ch.name,
+        avatarPath: `/api/public-avatar/${encodeURIComponent(e.cardId)}`,
+        tags: ch.tags,
+        popularity: popularity[e.publicId] ?? 0,
+        chatStarted: e.chatStartedCount,
+        isMine: e.sourceUserId === userId,
+      };
+    }),
+  );
+  return cards
+    .filter((c): c is StudioCommunityCharacter => c !== null)
+    .sort(
+      (a, b) =>
+        b.popularity - a.popularity ||
+        b.chatStarted - a.chatStarted ||
+        a.name.localeCompare(b.name),
+    );
+}
 
 /**
  * Stream a public character's avatar PNG. Gated on the card being LIVE in the

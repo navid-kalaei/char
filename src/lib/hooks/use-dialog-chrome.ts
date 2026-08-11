@@ -60,8 +60,12 @@ export function useDialogChrome<T extends HTMLElement = HTMLElement>(
 
     // Move focus IN. `aria-modal` tells a screen reader the rest of the page is
     // inert; it does not move the caret, so without this the first Tab walks
-    // the page behind the overlay.
-    const initial = focusablesIn(node)[0];
+    // the page behind the overlay. `[data-autofocus]` lets a dialog elect its
+    // own landing control (a search box) instead of the first focusable (the
+    // header ✕) — a mount-effect rAF in the CONTENT loses this race whenever
+    // the portal is `useIsClient`-gated, because the input doesn't exist yet.
+    const initial =
+      node?.querySelector<HTMLElement>("[data-autofocus]") ?? focusablesIn(node)[0];
     if (initial) initial.focus();
     else node?.focus();
 

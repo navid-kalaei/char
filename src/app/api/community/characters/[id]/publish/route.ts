@@ -31,8 +31,9 @@ export const POST = withUser(
     const unverified = await emailVerifiedGate();
     if (unverified) return unverified;
 
-    // The body is empty, but it is still PARSED: an unexpected payload is a 400,
-    // never something a future field could silently start honouring.
+    // Strictly parsed: the studio opt-in is the ONE client-authored field; an
+    // unexpected payload is a 400, never something a future field could
+    // silently start honouring.
     const parsed = await readJsonBody(req, CharacterPublishSchema);
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
@@ -57,7 +58,10 @@ export const POST = withUser(
     try {
       // avatarGate: TRUE — this is the user-facing door (§10.2). The admin
       // curation door is the only one that waives it.
-      result = await publishCharacter(userId, lineageId, { avatarGate: true });
+      result = await publishCharacter(userId, lineageId, {
+        avatarGate: true,
+        allowImageGeneration: parsed.data.allowImageGeneration,
+      });
     } catch (err) {
       reportError("community.character.publish", err, { userId });
       return NextResponse.json({ error: "Publishing failed. Please try again." }, { status: 500 });

@@ -1,4 +1,4 @@
-import { pgTable, index, uniqueIndex, primaryKey, foreignKey, check, text, jsonb, bigint, integer } from "drizzle-orm/pg-core";
+import { pgTable, index, uniqueIndex, primaryKey, foreignKey, check, text, jsonb, bigint, integer, boolean } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { REMOVAL_KIND_LIST, STORED_VERDICT_LIST } from "./check-lists";
 
@@ -253,6 +253,10 @@ export const publishedCharacter = pgTable(
     viewCount: integer("view_count").notNull().default(0),
     removedAt: bigint("removed_at", { mode: "number" }),
     removedKind: text("removed_kind"),
+    // Studio slice 4: creator opt-in — "anyone may generate images of this
+    // character" (via their own silent clone). Catalog-row metadata, not
+    // content: it survives republish and is never part of a version row.
+    allowImageGeneration: boolean("allow_image_generation").notNull().default(false),
   },
   (table) => [
     // One catalog entry per source lineage — republish UPDATES it, never duplicates.

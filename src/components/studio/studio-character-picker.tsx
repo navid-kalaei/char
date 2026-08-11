@@ -1,30 +1,45 @@
 "use client";
 
 // The header identity chip (avatar + name ▾) and its picker dropdown/sheet.
-// Search auto-focuses on open; sections come from the pure builder. Picking a
-// character routes to their studio — sessions/library/canvas swap in place.
-// (The community "browse all" foot ships with the community slice.)
+// Search auto-focuses on open; sections come from the pure builder. Picking an
+// OWN character routes to their studio — sessions/library/canvas swap in
+// place. Community rows (slice 4) are buttons, not links: picking one clones
+// it into the library first, then lands in the clone's studio.
 
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
-import { buildStudioSections } from "@/components/studio/studio-picker-sections";
+import {
+  buildCommunitySection,
+  buildStudioSections,
+} from "@/components/studio/studio-picker-sections";
+import {
+  StudioCommunityBrowseModal,
+  useCloneAndGo,
+} from "@/components/studio/studio-community-browse";
 import { cn } from "@/lib/utils";
-import type { StudioPickerCharacter } from "@/lib/studio/studio-schema";
+import type {
+  StudioCommunityCharacter,
+  StudioPickerCharacter,
+} from "@/lib/studio/studio-schema";
 
 export function StudioCharacterPicker({
   current,
   characters,
+  community,
 }: {
   current: { name: string; avatarPath: string };
   characters: StudioPickerCharacter[];
+  community: StudioCommunityCharacter[] | null;
 }) {
   const [open, setOpen] = useState(false);
+  const [browse, setBrowse] = useState(false);
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const { pick, busyId, error } = useCloneAndGo();
   useEscapeToClose(open, () => setOpen(false));
 
   function toggle() {
@@ -39,6 +54,9 @@ export function StudioCharacterPicker({
   }
 
   const sections = buildStudioSections({ query, characters, expanded });
+  // Community section only outside a search: the picker's search is the OWN
+  // library; the browse modal has its own community-wide search.
+  const communitySection = query.trim() === "" ? buildCommunitySection(community) : null;
 
   return (
     <div className="relative min-w-0">
@@ -105,17 +123,63 @@ export function StudioCharacterPicker({
                   ) : null}
                 </div>
               ))}
+              {communitySection ? (
+                <div className="py-1">
+                  <div className="px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    {communitySection.label}
+                  </div>
+                  {error ? (
+                    <p role="alert" className="px-2.5 py-1 text-xs text-destructive">
+                      {error}
+                    </p>
+                  ) : null}
+                  {communitySection.rows.map((c) => (
+                    <button
+                      key={`community-${c.publicId}`}
+                      type="button"
+                      onClick={() => void pick(c.publicId)}
+                      disabled={busyId !== null}
+                      aria-busy={busyId === c.publicId}
+                      className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-muted-foreground hover:bg-accent/50 hover:text-foreground disabled:opacity-60"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- public-avatar route */}
+                      <img src={c.avatarPath} alt="" className="h-7 w-7 flex-none rounded-full border object-cover" />
+                      <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                      {busyId === c.publicId ? (
+                        <span className="shrink-0 text-[11px]">Opening…</span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                // The modal is portaled; close the dropdown under it so the
+                // mobile sheet doesn't stack on the picker sheet.
+                setOpen(false);
+                setBrowse(true);
+              }}
+              className="flex min-h-11 w-full items-center rounded-lg border-t px-2.5 py-2 text-left text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+            >
+              Browse all community characters →
+            </button>
             <Link
               href="/characters/new"
               onClick={() => setOpen(false)}
-              className="flex min-h-11 items-center rounded-lg border-t px-2.5 py-2 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+              className="flex min-h-11 items-center rounded-lg px-2.5 py-2 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground"
             >
               + New character
             </Link>
           </div>
         </>
       ) : null}
+      <StudioCommunityBrowseModal
+        open={browse}
+        onClose={() => setBrowse(false)}
+        community={community}
+      />
     </div>
   );
 }

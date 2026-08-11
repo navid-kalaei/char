@@ -3,7 +3,10 @@
 // Sections: MY CHARACTERS (capped, last-used first) / RECENT / FAVORITES;
 // a search query collapses everything to one ranked Results section.
 
-import type { StudioPickerCharacter } from "@/lib/studio/studio-schema";
+import type {
+  StudioCommunityCharacter,
+  StudioPickerCharacter,
+} from "@/lib/studio/studio-schema";
 
 /** Rows shown per section before "view all" expands it. */
 export const SECTION_CAP = 5;
@@ -61,4 +64,26 @@ export function buildStudioSections(args: {
   const favorites = all.filter((c) => c.favorite);
   if (favorites.length > 0) sections.push(cap("favorites", favorites));
   return sections;
+}
+
+export interface CommunityPickerSection {
+  label: string;
+  rows: StudioCommunityCharacter[];
+  /** Rows beyond the cap — the "browse all" affordance's count. */
+  more: number;
+}
+
+/**
+ * The picker's FROM THE COMMUNITY section (slice 4). Hidden (`null`) for both
+ * a failed load (`community === null`) and launch-empty (`[]`): an inline
+ * section that can't sell anything shouldn't render, and the browse modal is
+ * where empty-vs-failed explains itself (rule 13). Input is pre-ranked
+ * server-side — rows keep its order, no sorting here.
+ */
+export function buildCommunitySection(
+  community: StudioCommunityCharacter[] | null,
+): CommunityPickerSection | null {
+  if (!community || community.length === 0) return null;
+  const rows = community.slice(0, SECTION_CAP);
+  return { label: "From the community", rows, more: community.length - rows.length };
 }

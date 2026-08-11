@@ -303,10 +303,10 @@ async function seedGeneratedImage(pool, uid, lineageId, hash, { verdict = "allow
   );
 }
 
-async function publish(c, lineageId) {
+async function publish(c, lineageId, body = {}) {
   const res = await c.fetch(
     `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-    json({}),
+    json(body),
   );
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
@@ -533,6 +533,66 @@ async function run(pool) {
       JSON.stringify(afterRestore),
     );
 
+    // ── Studio opt-in flag (slice 4): sticky + flag-only flips ──────────────
+    // Default is FALSE (opt-in).
+    const flagOf = async () =>
+      (
+        await pool.query(
+          `SELECT allow_image_generation AS f,
+                  current_seq,
+                  (SELECT COUNT(*)::int FROM published_character_version WHERE public_id = $1) AS versions
+             FROM published_character WHERE public_id = $1`,
+          [row.public_id],
+        )
+      ).rows[0];
+    check("the studio opt-in defaults to false", (await flagOf()).f === false);
+
+    // A flag-only flip on unchanged bytes is a SUCCESS, not `no_changes` —
+    // and it must not mint a version or bump seq (catalog metadata only).
+    const flipOn = await publish(owner, lineageId, { allowImageGeneration: true });
+    check(
+      "200 — same-bytes publish with a flag FLIP succeeds (not 409)",
+      flipOn.status === 200,
+      `got ${flipOn.status} ${flipOn.body.code ?? ""}`,
+    );
+    let after = await flagOf();
+    check("…the flag is now true", after.f === true);
+    check(
+      "…with no phantom version and no seq bump",
+      after.versions === 1 && after.current_seq === 1,
+      JSON.stringify(after),
+    );
+
+    // Sticky: an absent field keeps the current value — and stays a no-op 409.
+    const absent = await publish(owner, lineageId, {});
+    check(
+      "409 no_changes when the body omits the flag (sticky)",
+      absent.status === 409 && absent.body.code === "no_changes",
+      `got ${absent.status} ${absent.body.code}`,
+    );
+    check("…and the flag kept its value", (await flagOf()).f === true);
+
+    // Same value re-sent = nothing changed = still the honest 409.
+    const sameValue = await publish(owner, lineageId, { allowImageGeneration: true });
+    check(
+      "409 no_changes when the flag is re-sent unchanged",
+      sameValue.status === 409 && sameValue.body.code === "no_changes",
+      `got ${sameValue.status} ${sameValue.body.code}`,
+    );
+
+    // Flip back off works the same way.
+    const flipOff = await publish(owner, lineageId, { allowImageGeneration: false });
+    check("200 — flipping the flag back off succeeds", flipOff.status === 200, `got ${flipOff.status}`);
+    check("…the flag is false again", (await flagOf()).f === false);
+
+    // Rule 4: the field is validated, not coerced.
+    const badFlag = await publish(owner, lineageId, { allowImageGeneration: "yes" });
+    check("400 for a non-boolean flag", badFlag.status === 400, `got ${badFlag.status}`);
+
+    // Leave the hero opted IN so the v2 republish below proves the flag
+    // survives a real version bump (the sticky path through upsertPublished).
+    await publish(owner, lineageId, { allowImageGeneration: true });
+
     globalThis.__hero = { lineageId, publicId: row.public_id, cardId: row.card_id, generated };
   }
 
@@ -620,6 +680,16 @@ async function run(pool) {
     ).rows[0];
     check("the catalog's card_id moved to the new snapshot", row.card_id === v2Card);
     check("current_seq is 2", row.current_seq === 2);
+    // Slice 4: the update was published with NO flag in the body, and the hero
+    // opted in earlier — a real version bump must keep the opt-in (sticky
+    // through upsertPublished's bump branch, not just the short-circuit).
+    const v2Flag = (
+      await pool.query(
+        `SELECT allow_image_generation AS f FROM published_character WHERE public_id = $1`,
+        [hero.publicId],
+      )
+    ).rows[0];
+    check("the studio opt-in survived the version bump (sticky)", v2Flag.f === true);
     const versions = (
       await pool.query(
         `SELECT seq, card_id FROM published_character_version WHERE public_id = $1 ORDER BY seq`,
