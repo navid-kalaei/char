@@ -189,14 +189,16 @@ configured dims (832×1216 → 1216×832 / 1024²).
 
 ## Deploy notes (slice 1)
 
-⚠ **Before the first deploy to any environment: add `tier: standard` to the
-`quick` model in that environment's ENCRYPTED image catalog**
-(`npm run catalog:edit -- data/image-models.<env>.enc.yaml`, then the deploy's
-catalog sync / a `--force` reseed). The schema defaults every model to
-`ultra`, so an untouched catalog leaves the STANDARD tier EMPTY — and since
-`studioQuality` defaults to `standard`, every studio turn would 503
-`tier_unavailable` until the catalog carries the field. Local dev is already
-reseeded; staging/prod enc files are not (2026-08-10).
+**`tier: standard` on the `quick` model — RESOLVED for every existing
+catalog** (2026-08-11 audit): local dev is reseeded and
+`data/image-models.staging.enc.yaml` has carried the field since `cfc859e0b`
+(the slice-1 tier commit); the deploy's catalog sync applies it. No production
+catalog file exists yet — prod bringup (environment-replay-book.md) creates it
+from the current sources, which carry the field. The original risk, for the
+record: the schema defaults every model to `ultra`, so a catalog WITHOUT the
+field leaves the STANDARD tier empty and (since `studioQuality` defaults to
+`standard`) every studio turn 503s `tier_unavailable` — if a future env's
+catalog is authored from scratch, keep the field.
 
 **Slice 3 deploy note:** migration 0045 applies at boot; the changed
 `studio_turn` template now ships itself too — `syncPrompts()` (2026-08-11,
