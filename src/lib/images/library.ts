@@ -133,22 +133,28 @@ export async function listUserImages(
   });
 }
 
-interface OwnedImageRow {
+export interface OwnedImageRow {
   id: string;
   hash: string;
   characterLineageId: string | null;
   personaId: string | null;
+  /** Raw params jsonb — safeParse with generatedImageParamsSchema at use sites. */
+  params: unknown;
+  prompt: string;
 }
 
 /** One of the viewer's own, non-refused images — or null (foreign id and absent
- *  id are the same answer). */
-async function findUserImage(userId: string, id: string): Promise<OwnedImageRow | null> {
+ *  id are the same answer). Exported for the studio's ↪ Reference flow: this is
+ *  the ONE id-keyed "is this image mine and usable?" gate (refused excluded). */
+export async function findUserImage(userId: string, id: string): Promise<OwnedImageRow | null> {
   const rows = await db
     .select({
       id: generatedImage.id,
       hash: generatedImage.hash,
       characterLineageId: generatedImage.characterLineageId,
       personaId: generatedImage.personaId,
+      params: generatedImage.params,
+      prompt: generatedImage.prompt,
     })
     .from(generatedImage)
     .where(

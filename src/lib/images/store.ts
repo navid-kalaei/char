@@ -22,6 +22,10 @@ export const generatedImageParamsSchema = z.object({
   sampler: z.string(),
   /** -1 = provider-chose-random (we don't read the realized seed back). */
   seed: z.number().int(),
+  /** img2img only (studio ↪ Reference): the owned image used as init, and the
+   *  fixed denoising strength sent. Optional — pre-slice-3 rows lack both. */
+  referenceImageId: z.string().optional(),
+  strength: z.number().optional(),
 });
 export type GeneratedImageParams = z.infer<typeof generatedImageParamsSchema>;
 
