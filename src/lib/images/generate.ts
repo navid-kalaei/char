@@ -40,6 +40,7 @@ import {
   settleTurn,
 } from "@/lib/billing/wallet";
 import { novitaTxt2Img } from "@/lib/images/novita";
+import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
 import { screenGeneratedImage } from "@/lib/images/screen";
 import { putBlob } from "@/lib/images/blobs";
 import { insertGeneratedImage, deleteBlobIfUnreferenced } from "@/lib/images/store";
@@ -47,6 +48,9 @@ import { imagePath } from "@/lib/images/urls";
 import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { nowMs } from "@/lib/now";
+import { assertNever } from "@/lib/utils";
+// Type-only (erased): the ONE orientation union lives in the pure studio schema.
+import type { StudioOrientation } from "@/lib/studio/studio-schema";
 
 // Per-user brake on the generate button (spec §5: seed 5/min — a knob, not a
 // constant). Same bucket machinery as every other limited action.
@@ -58,6 +62,9 @@ export type GenerateImageErrorCode =
   | "subject_not_found"
   | "model_unavailable"
   | "rate_limited"
+  // Global concurrency cap hit (concurrency.ts §3.1) — a clean 503 +
+  // Retry-After instead of unbounded memory growth. Nothing was reserved.
+  | "busy"
   | "insufficient_balance"
   | "generation_failed"
   | "screen_refused";
@@ -88,6 +95,30 @@ export interface GenerateImageInput {
   prompt: string;
   negative?: string;
   seed?: number;
+  /** Studio framing: swaps/averages the model's configured dims. Absent =
+   *  the catalog's native (portrait) dims — every pre-studio caller. */
+  orientation?: StudioOrientation;
+}
+
+/** The catalog dims are authored portrait-first; orientation reframes them.
+ *  Square uses the mean side snapped to /8 (832×1216 → 1024×1024). */
+function renderDims(
+  params: { width: number; height: number },
+  orientation: StudioOrientation | undefined,
+): { width: number; height: number } {
+  if (!orientation) return { width: params.width, height: params.height };
+  switch (orientation) {
+    case "portrait":
+      return { width: params.width, height: params.height };
+    case "landscape":
+      return { width: params.height, height: params.width };
+    case "square": {
+      const side = Math.round((params.width + params.height) / 2 / 8) * 8;
+      return { width: side, height: side };
+    }
+    default:
+      return assertNever(orientation);
+  }
 }
 
 export async function generateImage(
@@ -132,6 +163,21 @@ export async function generateImage(
     };
   }
 
+  // 3.5. Global concurrency slot (§3.1) — after the cheaper per-user rate
+  // check, BEFORE the wallet reserve (a rejected request must not take a hold).
+  const releaseSlot = acquireImageSlot();
+  if (!releaseSlot) {
+    return {
+      ok: false,
+      code: "busy",
+      message: "The image queue is full right now — try again in a moment.",
+      retryAfterSec: BUSY_RETRY_AFTER_SEC,
+    };
+  }
+
+  // Everything from here on holds the slot; the finally at the bottom of this
+  // function is the ONE release point (success, refusal, throw — all paths).
+  try {
   // 4. Reserve the FULL per-image price (known exactly — no pad needed).
   const reservation = await reserveForTurn({
     userId,
@@ -163,13 +209,14 @@ export async function generateImage(
     const positive = [model.qualityPrefix, input.prompt].filter(Boolean).join(", ");
     const negative = [model.negativeDefault, input.negative].filter(Boolean).join(", ");
     const seed = input.seed ?? -1;
+    const dims = renderDims(model.backend.params, input.orientation);
     const apiKey = await imageCredentialKey(model);
     const bytes = await novitaTxt2Img(apiKey, {
       checkpoint: model.backend.checkpoint,
       prompt: positive,
       negative,
-      width: model.backend.params.width,
-      height: model.backend.params.height,
+      width: dims.width,
+      height: dims.height,
       steps: model.backend.params.steps,
       guidance: model.backend.params.guidance,
       sampler: model.backend.params.sampler,
@@ -204,7 +251,7 @@ export async function generateImage(
       modelId: model.id,
       prompt: input.prompt,
       negative: input.negative?.trim() ? input.negative : null,
-      params: { checkpoint: model.backend.checkpoint, ...model.backend.params, seed },
+      params: { checkpoint: model.backend.checkpoint, ...model.backend.params, ...dims, seed },
       explicit: screen.explicit,
       screenVerdict: screen.verdict,
       screenReason: screen.reason,
@@ -301,5 +348,8 @@ export async function generateImage(
         ? "The image model took too long to answer. Try again in a moment."
         : "Something went wrong on our side.",
     };
+  }
+  } finally {
+    releaseSlot();
   }
 }

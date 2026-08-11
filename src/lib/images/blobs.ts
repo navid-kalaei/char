@@ -1,4 +1,6 @@
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import path from "node:path";
 import {
   DeleteObjectCommand,
@@ -122,6 +124,45 @@ export async function getBlob(hash: string): Promise<Uint8Array | null> {
   } catch {
     // NoSuchKey and every other read failure surface the same way: the caller
     // (the serving route) 404s and reports the inconsistency itself.
+    return null;
+  }
+}
+
+/** A streamed read: the serving route's memory stays O(1) instead of
+ *  O(concurrent views × blob size) — image-pipeline-concurrency-and-memory.md
+ *  §3.2, the upgrade path getBlob's own note names. `size` rides along when
+ *  the store knows it (Content-Length). Null = object gone, same as getBlob. */
+export interface BlobStream {
+  stream: ReadableStream<Uint8Array>;
+  size: number | null;
+}
+
+export async function getBlobStream(hash: string): Promise<BlobStream | null> {
+  assertHash(hash);
+  const cfg = r2Config();
+  if (!cfg) {
+    requireLocalAllowed();
+    try {
+      const p = localPath(hash);
+      const { size } = await stat(p);
+      // Readable.toWeb's generic yields ReadableStream<any>; the file stream's
+      // chunks are Buffers (Uint8Array) by construction.
+      const stream = Readable.toWeb(createReadStream(p)) as ReadableStream<Uint8Array>;
+      return { stream, size };
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const out = await clientFor(cfg).send(new GetObjectCommand({ Bucket: cfg.bucket, Key: hash }));
+    if (!out.Body) return null;
+    return {
+      stream: out.Body.transformToWebStream() as ReadableStream<Uint8Array>,
+      size: out.ContentLength ?? null,
+    };
+  } catch {
+    // NoSuchKey and every other read failure surface the same way: the caller
+    // 404s and reports the inconsistency itself (getBlob's contract).
     return null;
   }
 }

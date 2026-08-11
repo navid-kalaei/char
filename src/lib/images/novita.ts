@@ -17,7 +17,7 @@
 // outage, so one booted test server can exercise the refund path per-request.
 
 import { randomUUID } from "crypto";
-import { truthyEnv } from "@/lib/env-flags";
+import { numEnv, truthyEnv } from "@/lib/env-flags";
 
 const NOVITA_BASE = "https://api.novita.ai";
 const POLL_INTERVAL_MS = 2_000;
@@ -62,7 +62,16 @@ export async function novitaTxt2Img(apiKey: string, r: NovitaRender): Promise<Ui
     if (r.prompt.includes(FAKE_IMAGE_FAIL_MARKER)) {
       throw new Error("fake image provider failure (FAKE_IMAGE_FAIL)");
     }
-    return Buffer.concat([PNG_1X1, Buffer.from(`char-fake-${randomUUID()}`)]);
+    // Load-test knobs (concurrency-and-memory.md §5): the default 1×1 fake is
+    // exactly why the memory profile never showed in test:images. BYTES pads
+    // the payload to a realistic size; DELAY holds the request (and its §3.1
+    // slot) open like a real render does. Both 0/absent = classic tiny+instant.
+    const delayMs = numEnv(process.env.CHAR_FAKE_IMAGE_DELAY_MS, 0);
+    if (delayMs > 0) await new Promise((res) => setTimeout(res, delayMs));
+    const targetBytes = numEnv(process.env.CHAR_FAKE_IMAGE_BYTES, 0);
+    const unique = Buffer.concat([PNG_1X1, Buffer.from(`char-fake-${randomUUID()}`)]);
+    if (targetBytes <= unique.length) return unique;
+    return Buffer.concat([unique, Buffer.alloc(targetBytes - unique.length, 0x42)]);
   }
 
   if (!apiKey) throw new Error("image provider credential is not configured");
