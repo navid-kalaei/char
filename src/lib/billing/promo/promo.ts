@@ -28,6 +28,7 @@ import { PAYMENT_PROVIDER_IDS, type PaymentProviderId } from "@/lib/billing/paym
 import {
   normalizeCode,
   parseCampaignConfig,
+  TopupBonusConfigSchema,
   type TopupBonusConfig,
 } from "@/lib/billing/promo/promo-config";
 
@@ -178,6 +179,94 @@ export async function redeemCode(userId: string, rawCode: string): Promise<Redee
     meta: { campaignId: found.campaign_id, codeId: found.code_id, kind: "promo_code" },
   });
   return { ok: true, amountMicro, balanceMicro: res.balanceMicro };
+}
+
+// ── User-facing reads (billing page) ────────────────────────────────────────
+
+export interface UserPromoGrant {
+  id: string;
+  kind: "promo_code" | "topup_bonus";
+  amountMicro: number;
+  remainingMicro: number;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+/** The signed-in user's LIVE promo grants (unspent remainder, unexpired),
+ * soonest expiry first, for the billing page's promo-credit display. Scoped by
+ * userId; served by the (user_id, expires_at) index. */
+export async function activePromoGrants(userId: string): Promise<UserPromoGrant[]> {
+  const { rows } = await db.execute<{
+    id: string;
+    code_id: string | null;
+    amount_micro: string;
+    remaining_micro: string;
+    expires_at: string | null;
+    created_at: string;
+  }>(
+    sql`SELECT id, code_id, amount_micro, remaining_micro, expires_at, created_at
+          FROM promo_redemption
+         WHERE user_id = ${userId}
+           AND remaining_micro > 0
+           AND (expires_at IS NULL OR expires_at > now())
+         ORDER BY expires_at ASC NULLS LAST, created_at DESC`
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.code_id === null ? "topup_bonus" : "promo_code",
+    amountMicro: Number(r.amount_micro),
+    remainingMicro: Number(r.remaining_micro),
+    expiresAt: r.expires_at,
+    createdAt: r.created_at,
+  }));
+}
+
+export interface BonusOffer {
+  name: string;
+  minTopupMicro: number;
+  bonusPercent?: number;
+  bonusMicro?: number;
+  maxBonusMicro?: number;
+  everyTopup: boolean;
+  expiresDays?: number;
+  endsAt: string | null;
+}
+
+/** Display-safe projection of the LIVE topup_bonus campaigns for the funding
+ * page ("Top up $10+ → +20% bonus"). Same liveness WHERE as applyTopupBonus.
+ * A config that no longer parses is SKIPPED — the display fails closed; the
+ * money path raises promo-config-invalid separately. Only the fields a user
+ * may see leave this function: id, budget, granted, and per-user caps are
+ * internals and never cross this boundary. */
+export async function activeBonusOffers(): Promise<BonusOffer[]> {
+  const { rows } = await db.execute<{
+    name: string;
+    config: Record<string, unknown>;
+    ends_at: string | null;
+  }>(
+    sql`SELECT name, config, ends_at FROM promo_campaign
+         WHERE kind = 'topup_bonus' AND status = 'active'
+           AND (starts_at IS NULL OR starts_at <= now())
+           AND (ends_at IS NULL OR ends_at > now())
+         ORDER BY created_at ASC`
+  );
+  const offers: BonusOffer[] = [];
+  for (const row of rows) {
+    const parsed = TopupBonusConfigSchema.safeParse(row.config);
+    if (!parsed.success) continue;
+    const c = parsed.data;
+    offers.push({
+      name: row.name,
+      minTopupMicro: c.minTopupMicro,
+      ...(c.bonusPercent !== undefined ? { bonusPercent: c.bonusPercent } : {}),
+      ...(c.bonusMicro !== undefined ? { bonusMicro: c.bonusMicro } : {}),
+      ...(c.maxBonusMicro !== undefined ? { maxBonusMicro: c.maxBonusMicro } : {}),
+      everyTopup: c.everyTopup,
+      ...(c.expiresDays !== undefined ? { expiresDays: c.expiresDays } : {}),
+      endsAt: row.ends_at,
+    });
+  }
+  return offers;
 }
 
 // ── Top-up bonuses ──────────────────────────────────────────────────────────
