@@ -1,0 +1,191 @@
+// GATED LIVE-PROVIDER PROBE — one REAL studio turn, end to end.
+//
+//   npm run probe:studio-e2e
+//
+// Everything in test:studio runs behind CHAR_FAKE_IMAGE + CHAR_FAKE_INFERENCE
+// — which proves the code paths but not the payloads (a lesson this repo has
+// already paid for). This probe runs ONE genuine turn through the exact domain
+// pipeline the studio uses:
+//
+//   real studio_turn task (pinned catalog model) → real Novita render →
+//   real image_screen (vision model on the real bytes) → delivered row
+//
+// and deliberately asks for LANDSCAPE — the orientation dim-swap
+// (renderDims: 832×1216 → 1216×832) is new provider-facing behavior that had
+// never touched the real API. Asserts the delivered image's recorded params
+// are actually wider than tall and leaves the PNG at
+// /tmp/studio-e2e-probe.png for a human look.
+//
+// SPENDS REAL MONEY (one LLM turn + one image COGS + one screen call — a few
+// cents, metered to a temp admin-credited user). NOT part of `npm test`; needs
+// the dev DB + the real image/char catalogs with credentials. Skips loudly
+// when the roster is unconfigured. Cleans up its rows AND the image blob.
+
+import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import pg from "pg";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+
+// Real providers are the point: kill every fake seam before any import.
+delete process.env.CHAR_FAKE_INFERENCE;
+delete process.env.CHAR_FAKE_IMAGE;
+
+const { pgPool } = await import("../src/lib/auth/db.ts");
+const { credit, getBalance } = await import("../src/lib/billing/wallet.ts");
+const { seedPromptsIfAbsent } = await import("../src/lib/prompts/prompt-store.ts");
+const { writeSettings } = await import("../src/lib/settings/settings.ts");
+const { MANAGED_SOURCE } = await import("../src/lib/connection/providers.ts");
+const { loadImageCatalog } = await import("../src/lib/images/image-catalog.ts");
+const { createStudioSession } = await import("../src/lib/studio/sessions.ts");
+const { createStudioTurn, generateStudioTurnImage } = await import("../src/lib/studio/turns.ts");
+const { getBlob, deleteBlob } = await import("../src/lib/images/blobs.ts");
+
+const RUN = Date.now();
+const EMAIL = `studio-e2e-${RUN}@local.dev`;
+const USER_ID = `studio-e2e-${RUN}`;
+const OUT_PNG = "/tmp/studio-e2e-probe.png";
+
+let pass = 0;
+let fail = 0;
+let warn = 0;
+function check(name: string, cond: boolean, detail = ""): void {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+function soft(name: string, cond: boolean, detail = ""): void {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    warn++;
+    console.log(`  \x1b[33m⚠ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+function bail(why: string): never {
+  console.log(`  \x1b[33m⊘ SKIP\x1b[0m ${why}`);
+  process.exit(0);
+}
+
+let imageHash: string | null = null;
+
+async function main(): Promise<void> {
+  console.log("\n=== studio end-to-end live probe (real LLM + real render + real screen) ===\n");
+  if (!process.env.DATABASE_URL) bail("DATABASE_URL not set");
+  const cfg = await loadImageCatalog();
+  const credentialed = cfg && Object.keys(cfg.credentials).length > 0;
+  if (!credentialed) bail("image catalog has no credentials — real render impossible");
+  await seedPromptsIfAbsent();
+
+  await pgPool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", birthdate, gender, handle, "createdAt", "updatedAt")
+     VALUES ($1, 'E2E', $2, true, '1995-06-15', 'female', $3, now(), now())`,
+    [USER_ID, EMAIL, `se${RUN.toString(36)}`],
+  );
+  await credit({ userId: USER_ID, amountMicro: 200_000, source: "admin", refId: `studio-e2e-${RUN}` });
+  // The task entitlement needs the managed tier; images per turn 1 — one real render.
+  await writeSettings(USER_ID, {
+    connection: { source: MANAGED_SOURCE } as never,
+    studioImagesPerTurn: 1,
+  });
+
+  const cardId = `studioe2e${RUN}`;
+  const lineageId = `studio-e2e-${RUN}-lin`;
+  const now = Date.now();
+  await pgPool.query(
+    `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1,$2,NULL,$3)`,
+    [
+      cardId,
+      JSON.stringify({
+        name: "Mirelle",
+        spec: "chara_card_v3",
+        description:
+          "A tall alchemist with copper hair and sharp green eyes, usually found in a cluttered lab of glowing vials and star charts.",
+      }),
+      now,
+    ],
+  );
+  await pgPool.query(
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+    [lineageId, USER_ID, cardId, now],
+  );
+  await pgPool.query(
+    `INSERT INTO character_lineage_history (lineage_id, card_id, seq, at) VALUES ($1,$2,1,$3)`,
+    [lineageId, cardId, now],
+  );
+
+  const session = await createStudioSession(USER_ID, lineageId);
+  const before = (await getBalance(USER_ID)).balanceMicro;
+
+  console.log("1. Real assistant turn (asks for LANDSCAPE)");
+  const turn = await createStudioTurn(
+    USER_ID,
+    session,
+    "A wide landscape shot of her standing on a sea cliff at golden hour, wind in her hair",
+  );
+  check("turn derives on the real model", turn.ok && turn.turn.status === "ready", turn.ok ? "" : `${turn.code}: ${turn.message}`);
+  if (!turn.ok || turn.turn.status !== "ready") return;
+  console.log(`    reply: ${turn.turn.assistant?.reply?.slice(0, 140)}`);
+  const row = await pgPool.query<{ image_prompt: string; model_id: string; orientation: string | null }>(
+    `SELECT image_prompt, model_id, orientation FROM studio_turn WHERE id = $1`,
+    [turn.turn.id],
+  );
+  const derived = row.rows[0];
+  console.log(`    model: ${derived?.model_id} · orientation: ${derived?.orientation ?? "—"}`);
+  console.log(`    prompt: ${derived?.image_prompt?.slice(0, 140)}`);
+  soft("assistant chose landscape", derived?.orientation === "landscape", `got ${derived?.orientation}`);
+
+  console.log("\n2. Real render + real screen (60–90s)");
+  const img = await generateStudioTurnImage(USER_ID, turn.turn.id);
+  check("image delivered through the REAL pipeline", img.ok, img.ok ? "" : `${img.code}: ${img.message}`);
+  if (!img.ok) return;
+
+  const rec = await pgPool.query<{ hash: string; params: { width?: number; height?: number }; screen_verdict: string }>(
+    `SELECT hash, params, screen_verdict FROM generated_image WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1`,
+    [USER_ID],
+  );
+  const image = rec.rows[0];
+  imageHash = image?.hash ?? null;
+  check("screen verdict recorded on the real bytes", image?.screen_verdict === "allow" || image?.screen_verdict === "flag", `verdict=${image?.screen_verdict}`);
+  if (derived?.orientation === "landscape") {
+    check(
+      "recorded render dims are LANDSCAPE (the dim-swap hit the real API)",
+      (image?.params?.width ?? 0) > (image?.params?.height ?? 0),
+      JSON.stringify({ w: image?.params?.width, h: image?.params?.height }),
+    );
+  }
+  const bytes = imageHash ? await getBlob(imageHash) : null;
+  check("real bytes stored (not the fake 1×1)", !!bytes && bytes.length > 10_000, `bytes=${bytes?.length ?? 0}`);
+  if (bytes) {
+    writeFileSync(OUT_PNG, bytes);
+    console.log(`    saved: ${OUT_PNG} (${Math.round(bytes.length / 1024)} KiB)`);
+  }
+
+  const after = (await getBalance(USER_ID)).balanceMicro;
+  const spent = before - after;
+  console.log(`\n    spent this turn: ${spent}µ ($${(spent / 1_000_000).toFixed(4)})`);
+  check("the turn settled real charges (task + image)", spent > 0 && spent < 100_000, `${spent}µ`);
+}
+
+try {
+  await main();
+} catch (err) {
+  fail++;
+  console.error("\x1b[31mFATAL\x1b[0m", err);
+} finally {
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  await wipeTestFootprint(pool, {
+    emailLike: `studio-e2e-${RUN}%@local.dev`,
+    cardIdLike: `studioe2e${RUN}%`,
+  }).catch((e) => console.error("cleanup failed:", e));
+  await pool.end().catch(() => {});
+  if (imageHash) await deleteBlob(imageHash).catch(() => {});
+  await pgPool.end().catch(() => {});
+  console.log(`\n=== ${pass} passed, ${warn} warned, ${fail} failed ===`);
+  process.exit(fail > 0 ? 1 : 0);
+}
