@@ -96,10 +96,23 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
      glass), hover-revealed on thread/filmstrip/grid thumbs, and the
      `ImageLightbox` `action` slot is the mobile/no-hover path. Resend of a
      failed turn re-sends `turn.reference?.id`.
-4. **Community characters** — `allowImageGeneration` opt-in flag on published
-   characters + the picker's community section/browse modal; picking one
-   SILENTLY CLONES into the user's library (the Discover pattern) so
-   generation stays ownership-rooted — no DB CHECK changes.
+4. **Community characters** — ✅ SHIPPED (2026-08-11).
+   `allow_image_generation` opt-in on the `published_character` CATALOG row
+   (migration 0046; survives republish by construction). Creator toggle =
+   a checkbox on the publish flow's confirm step, STICKY over the wire: the
+   publish body's optional `allowImageGeneration` means "keep current" when
+   absent, and a same-bytes republish with a differing flag is a successful
+   flag-only flip (handled in `publishCharacter`'s short-circuit — no version
+   row, no §10.1 re-screen, NOT a 409 `no_changes`).
+   Browse surfaces: `listGenerableCharacters()` (`characters/public-library.ts`,
+   deliberately UNCACHED — liveness+flag live in the query, never a cached
+   post-filter) → `StudioCommunityCharacter` props → the picker's FROM THE
+   COMMUNITY section + browse modal (`studio-community-browse.tsx`) + the
+   studio-home shelf (hides when empty — launch-empty reality). Picking one
+   SILENTLY CLONES via the existing `POST /api/characters/[id]/clone`
+   (idempotent; the flag gates DISCOVERY, not cloneability) and lands on
+   `studioUrl(clone.shortId)` — generation stays ownership-rooted, no DB
+   CHECK changes, no new routes.
 5. **Polish** — free-first-generation promo (promo engine), LLM lore-hook
    opener (slice 1 ships a deterministic client-composed opener), session
    best-image curation.
