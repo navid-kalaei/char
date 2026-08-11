@@ -126,7 +126,7 @@ function startListener() {
       "--forward-to",
       `${CHAR}/api/billing/webhook/stripe`,
       "--events",
-      "checkout.session.completed",
+      "checkout.session.completed,payment_intent.succeeded,payment_intent.payment_failed",
     ],
     { detached: true, stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -288,6 +288,52 @@ async function main() {
     fired.images.length > 0,
   );
   check("assistant reply persisted on the fired turn", fired.assistant?.reply === "Making it now.");
+
+  // ── The in-sheet PaymentIntent rail (slice 2), same live delivery bar ──────
+  // Our intent route creates the PI (+ its payment_topup row); a REAL Stripe
+  // confirm with a named test pm then makes Stripe emit payment_intent.succeeded,
+  // and the credit must land via the forwarded signed delivery ONLY.
+  console.log("\nIn-sheet PaymentIntent rail (real confirm + delivery)\n");
+  const balBefore = await (await f("/api/billing/balance")).json();
+  const intentRes = await f("/api/billing/topup/intent", json({ amountUsd: 5 }));
+  const intentBody = await intentRes.json();
+  const clientSecret = intentBody.clientSecret ?? "";
+  check("intent route returns a client secret", intentRes.status === 200 && /^pi_/.test(clientSecret), JSON.stringify(intentBody));
+  const piId = clientSecret.split("_secret")[0];
+
+  const confirmRes = await fetch(`https://api.stripe.com/v1/payment_intents/${piId}/confirm`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${KEY}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    // return_url: dynamic payment methods demand one at confirm (the real
+    // Payment Element supplies it); a card never actually redirects.
+    body: `payment_method=pm_card_visa&return_url=${encodeURIComponent(`${CHAR}/studio?topup=success`)}`,
+  });
+  const confirmed = await confirmRes.json();
+  check("real test-mode confirm succeeded", confirmRes.ok && confirmed.status === "succeeded", JSON.stringify(confirmed).slice(0, 200));
+
+  const piCredit = await waitFor("PI credit ledger row (real delivery)", async () => {
+    const { rows } = await pool.query(
+      `SELECT amount_micro FROM wallet_ledger
+       WHERE user_id = $1 AND source = 'stripe' AND kind = 'credit' AND meta->>'paymentIntentId' = $2`,
+      [userId, piId],
+    );
+    return rows[0] ?? null;
+  });
+  check("webhook credited the in-sheet PI (real delivery)", Number(piCredit.amount_micro) === 5_000_000);
+  const piRow = await pool.query(
+    `SELECT status FROM payment_topup WHERE provider = 'stripe' AND provider_ref = $1`,
+    [piId],
+  );
+  check("payment_topup row settled to succeeded", piRow.rows[0]?.status === "succeeded");
+  const balAfter = await (await f("/api/billing/balance")).json();
+  check(
+    "balance rose by exactly the $5.00 Stripe settled",
+    Math.round((balAfter.availableUsd - balBefore.availableUsd) * 100) === 500,
+    `Δ=${(balAfter.availableUsd - balBefore.availableUsd).toFixed(2)}`,
+  );
 }
 
 async function cleanup() {

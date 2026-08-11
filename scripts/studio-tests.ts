@@ -496,6 +496,83 @@ async function run(): Promise<void> {
   check("replaying the SAME event credits nothing (ledger idempotency)", replay.applied === false);
   check("…balance unchanged after the replay", (await getBalance(poorId)).balanceMicro >= 5_000_000 - 2 * STD_PRICE - 10_000);
 
+  // ── Zero-balance queue → in-sheet PaymentIntent credit (slice 2) ───────────
+  console.log("\nZero-balance queue → payment_intent.succeeded → kick\n");
+  const poor2 = await makeUser(`studio-${RUN}-poor2@local.dev`, "Poor2");
+  const poor2Id = await userId(`studio-${RUN}-poor2@local.dev`);
+  const poor2Char = await seedCharacter(poor2Id, "q", "Wren");
+  const p2Create = await asJson(
+    await poor2.fetch("/api/studio/sessions", json({ characterId: poor2Char.shortId })),
+  );
+  const p2Session = p2Create.session as { id: string; shortId: string };
+  const p2Res = await poor2.fetch(
+    `/api/studio/sessions/${p2Session.shortId}/turns`,
+    json({ text: "Queue me until my card clears" }),
+  );
+  const p2Turn = (await asJson(p2Res)).turn as Turn;
+  check("a broke send queues (PI variant)", p2Res.status === 200 && p2Turn?.status === "queued");
+  await pgPool.query(`UPDATE studio_turn SET next_attempt_at = $1 WHERE id = $2`, [
+    Date.now() + 60_000,
+    p2Turn.id,
+  ]);
+
+  // The intent route keys its payment_topup row by the PI id — that row is how
+  // the webhook recognises an in-sheet PI as OURS to credit.
+  const piId = `pi_studio_${RUN}`;
+  await pgPool.query(
+    `INSERT INTO payment_topup (id, user_id, provider, provider_ref, amount_micro, status)
+     VALUES ($1, $2, 'stripe', $3, $4, 'created')`,
+    [randomUUID(), poor2Id, piId, 5_000_000],
+  );
+  const piEvent = {
+    id: `evt_studio_pi_${RUN}`,
+    type: "payment_intent.succeeded",
+    data: {
+      object: {
+        id: piId,
+        object: "payment_intent",
+        status: "succeeded",
+        currency: "usd",
+        amount_received: 500, // $5.00 — Stripe's settled figure, what we credit
+        metadata: { userId: poor2Id },
+      },
+    },
+  } as unknown as Parameters<typeof handleStripeEvent>[0];
+  const piCredited = await handleStripeEvent(piEvent);
+  check("payment_intent.succeeded credits the wallet", piCredited.applied === true);
+  check("…balance = $5", (await getBalance(poor2Id)).balanceMicro === 5_000_000);
+  const piKicked = await pgPool.query<{ next_attempt_at: string }>(
+    `SELECT next_attempt_at FROM studio_turn WHERE id = $1`,
+    [p2Turn.id],
+  );
+  check(
+    "…and KICKS the queued turn's wake time to now",
+    Number(piKicked.rows[0]?.next_attempt_at) <= Date.now(),
+  );
+  const piReplay = await handleStripeEvent(piEvent);
+  check("PI event replay credits nothing (ledger idempotency)", piReplay.applied === false);
+  check("…balance unchanged after the PI replay", (await getBalance(poor2Id)).balanceMicro === 5_000_000);
+
+  // A Checkout-originated PI has NO payment_topup row keyed by its id — the
+  // webhook must IGNORE it (its credit belongs to checkout.session.completed;
+  // handling both would double-credit under two different event ids).
+  const strayPi = await handleStripeEvent({
+    id: `evt_stray_pi_${RUN}`,
+    type: "payment_intent.succeeded",
+    data: {
+      object: {
+        id: `pi_stray_${RUN}`,
+        object: "payment_intent",
+        status: "succeeded",
+        currency: "usd",
+        amount_received: 700,
+        metadata: { userId: poor2Id },
+      },
+    },
+  } as unknown as Parameters<typeof handleStripeEvent>[0]);
+  check("a PI with NO topup row credits NOTHING (Checkout double-credit guard)", strayPi.applied === false);
+  check("…balance unchanged after the stray PI", (await getBalance(poor2Id)).balanceMicro === 5_000_000);
+
   // ── Session delete keeps images ────────────────────────────────────────────
   console.log("\nThread-only delete\n");
   const imagesBefore = await pgPool.query<{ n: string }>(

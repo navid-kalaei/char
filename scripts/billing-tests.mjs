@@ -394,6 +394,10 @@ async function runTests() {
     check("GET /api/billing/ledger without session → 401", l.status === 401);
     const t = await fetch(`${CHAR}/api/billing/topup/create`, json({ amountUsd: 25 }));
     check("POST /api/billing/topup/create without session → 401", t.status === 401);
+    const i = await fetch(`${CHAR}/api/billing/topup/intent`, json({ amountUsd: 25 }));
+    check("POST /api/billing/topup/intent without session → 401", i.status === 401);
+    const pm = await fetch(`${CHAR}/api/billing/payment-methods`);
+    check("GET /api/billing/payment-methods without session → 401", pm.status === 401);
     const a = await fetch(`${CHAR}/api/admin/billing?userId=x`);
     check("GET /api/admin/billing without session → 401", a.status === 401);
   }
@@ -703,6 +707,174 @@ async function runTests() {
       check("missing-charge EFW → 200 applied:false (permanent: alerted, not retried)", res.status === 200 && body.applied === false, `status ${res.status} ${JSON.stringify(body)}`);
       const after = (await getBalance(f)).balanceUsd;
       check("missing-charge EFW did not move the balance", Math.round((before - after) * 100) === 0, `Δ=${(before - after).toFixed(2)}`);
+    }
+
+    // TEST 5g — the in-sheet PaymentIntent rail (slice 2): intent route +
+    // saved-cards list + cross-user isolation + webhook credit idempotency.
+    // Fresh users on purpose: the main user is AT the hourly cap from TEST 2,
+    // and intent creates count toward the same payment_topup-row cap.
+    console.log("\nTEST 5g — in-sheet PaymentIntent rail (intent route + saved cards)");
+    if (!process.env.DATABASE_URL) {
+      skip("PaymentIntent rail", "DATABASE_URL not set (needs payment_topup/payment_customer reads)");
+    } else {
+      const piF = await signIn(`billing-test-pi-${RUN}@local.dev`, PASSWORD, "billing-pi");
+      const piUserId = await getUserId(piF);
+      const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+      try {
+        // A fresh user's saved-cards list is EMPTY (the day-one normal), not an error.
+        const fresh = await piF("/api/billing/payment-methods");
+        const freshBody = await fresh.json().catch(() => ({}));
+        check("fresh user → 200 { cards: [] }", fresh.status === 200 && Array.isArray(freshBody.cards) && freshBody.cards.length === 0, JSON.stringify(freshBody));
+
+        // Amount validation is the same registry gate as topup/create.
+        const tooSmall = await piF("/api/billing/topup/intent", json({ amountUsd: 1 }));
+        check("intent below $2 minimum → 400", tooSmall.status === 400);
+        await new Promise((r) => setTimeout(r, 2100));
+
+        // Happy path: create returns a client secret and writes the
+        // payment_topup row (the hourly card-testing cap COUNTS these rows).
+        const ok = await piF("/api/billing/topup/intent", json({ amountUsd: 5 }));
+        const okBody = await ok.json().catch(() => ({}));
+        const clientSecret = typeof okBody.clientSecret === "string" ? okBody.clientSecret : "";
+        check("intent $5 → 200 + client secret", ok.status === 200 && /^pi_.+_secret_/.test(clientSecret), `${ok.status} ${JSON.stringify(okBody)}`);
+        const piId = clientSecret.split("_secret")[0];
+        const row = await pool.query(
+          `SELECT user_id, amount_micro, status FROM payment_topup WHERE provider = 'stripe' AND provider_ref = $1`,
+          [piId]
+        );
+        check(
+          "intent create wrote the payment_topup row (cap visibility)",
+          row.rows.length === 1 && row.rows[0].user_id === piUserId && Number(row.rows[0].amount_micro) === 5_000_000 && row.rows[0].status === "created",
+          JSON.stringify(row.rows)
+        );
+
+        // Double-click cooldown is shared with topup/create.
+        const rapid = await piF("/api/billing/topup/intent", json({ amountUsd: 5 }));
+        check("immediate second intent → 429 (shared cooldown)", rapid.status === 429);
+
+        // Webhook credit: trust Stripe's settled figures, once per event id.
+        const before = (await getBalance(piF)).balanceUsd;
+        const piEvt = (id, over = {}) => ({
+          id,
+          type: "payment_intent.succeeded",
+          data: {
+            object: {
+              id: piId,
+              object: "payment_intent",
+              status: "succeeded",
+              currency: "usd",
+              amount_received: 500,
+              metadata: { userId: piUserId },
+              ...over,
+            },
+          },
+        });
+        const evtId = `evt_pi_${RUN}`;
+        const credited = await postWebhook(stripe, piEvt(evtId));
+        check("payment_intent.succeeded → 200", credited.status === 200);
+        await new Promise((r) => setTimeout(r, 300));
+        const after = (await getBalance(piF)).balanceUsd;
+        check("balance credited by $5.00", Math.round((after - before) * 100) === 500, `Δ=${(after - before).toFixed(2)}`);
+        const rowAfter = await pool.query(
+          `SELECT status FROM payment_topup WHERE provider = 'stripe' AND provider_ref = $1`,
+          [piId]
+        );
+        check("topup row marked succeeded", rowAfter.rows[0]?.status === "succeeded");
+
+        const replay = await postWebhook(stripe, piEvt(evtId));
+        check("PI event replay → 200", replay.status === 200);
+        await new Promise((r) => setTimeout(r, 300));
+        const afterReplay = (await getBalance(piF)).balanceUsd;
+        check("PI replay does NOT double-credit", Math.round((afterReplay - after) * 100) === 0, `Δ=${(afterReplay - after).toFixed(2)}`);
+
+        // A PI with no payment_topup row (i.e. Checkout-originated) is IGNORED —
+        // the double-credit guard between the two settled events.
+        const stray = await postWebhook(stripe, {
+          ...piEvt(`evt_pi_stray_${RUN}`),
+          data: { object: { id: `pi_stray_${RUN}`, object: "payment_intent", status: "succeeded", currency: "usd", amount_received: 700, metadata: { userId: piUserId } } },
+        });
+        const strayBody = await stray.json().catch(() => ({}));
+        check("PI with NO topup row → 200 applied:false (Checkout guard)", stray.status === 200 && strayBody.applied === false, JSON.stringify(strayBody));
+        await new Promise((r) => setTimeout(r, 300));
+        const afterStray = (await getBalance(piF)).balanceUsd;
+        check("stray PI did not move the balance", Math.round((afterStray - afterReplay) * 100) === 0, `Δ=${(afterStray - afterReplay).toFixed(2)}`);
+
+        // payment_intent.payment_failed: credits nothing, marks OUR row failed.
+        await new Promise((r) => setTimeout(r, 2100));
+        const second = await piF("/api/billing/topup/intent", json({ amountUsd: 5 }));
+        const secondBody = await second.json().catch(() => ({}));
+        const secondPi = typeof secondBody.clientSecret === "string" ? secondBody.clientSecret.split("_secret")[0] : "";
+        const failed = await postWebhook(stripe, {
+          id: `evt_pi_failed_${RUN}`,
+          type: "payment_intent.payment_failed",
+          data: { object: { id: secondPi, object: "payment_intent", status: "requires_payment_method", currency: "usd", amount: 500, metadata: { userId: piUserId } } },
+        });
+        check("payment_intent.payment_failed → 200", failed.status === 200);
+        await new Promise((r) => setTimeout(r, 300));
+        const afterFailed = (await getBalance(piF)).balanceUsd;
+        check("failed payment credits NOTHING", Math.round((afterFailed - afterStray) * 100) === 0, `Δ=${(afterFailed - afterStray).toFixed(2)}`);
+        const failedRow = await pool.query(
+          `SELECT status FROM payment_topup WHERE provider = 'stripe' AND provider_ref = $1`,
+          [secondPi]
+        );
+        check("failed intent's topup row marked failed", failedRow.rows[0]?.status === "failed");
+
+        // ── saved-card isolation ──────────────────────────────────────────────
+        // Attach a real test card (named token, never a PAN) to the pi-user's
+        // customer, then prove another user can neither LIST nor CHARGE it.
+        const custRow = await pool.query(
+          `SELECT customer_ref FROM payment_customer WHERE provider = 'stripe' AND user_id = $1`,
+          [piUserId]
+        );
+        const customerRef = custRow.rows[0]?.customer_ref ?? "";
+        check("intent create provisioned the Stripe customer", customerRef.startsWith("cus_"));
+        const pm = await stripe.paymentMethods.create({ type: "card", card: { token: "tok_visa" } });
+        await stripe.paymentMethods.attach(pm.id, { customer: customerRef });
+
+        const mine = await piF("/api/billing/payment-methods");
+        const mineBody = await mine.json().catch(() => ({}));
+        const mineCard = (mineBody.cards ?? []).find((c) => c.id === pm.id);
+        check("owner lists the saved card", !!mineCard, JSON.stringify(mineBody));
+        check(
+          "…as brand/last4/exp ONLY (no full payment-method object)",
+          !!mineCard && Object.keys(mineCard).sort().join(",") === "brand,expMonth,expYear,id,last4",
+          mineCard ? Object.keys(mineCard).join(",") : "no card"
+        );
+
+        const isoF = await signIn(`billing-test-iso-${RUN}@local.dev`, PASSWORD, "billing-iso");
+        const theirs = await isoF("/api/billing/payment-methods");
+        const theirsBody = await theirs.json().catch(() => ({}));
+        check(
+          "🔒 another user's list NEVER contains the card",
+          theirs.status === 200 && Array.isArray(theirsBody.cards) && !theirsBody.cards.some((c) => c.id === pm.id),
+          JSON.stringify(theirsBody)
+        );
+        const foreign = await isoF("/api/billing/topup/intent", json({ amountUsd: 5, paymentMethodId: pm.id }));
+        const foreignBody = await foreign.json().catch(() => ({}));
+        check("🔒 one-tap with ANOTHER user's pm id → 402 card_declined", foreign.status === 402 && foreignBody.code === "card_declined", `${foreign.status} ${JSON.stringify(foreignBody)}`);
+        await new Promise((r) => setTimeout(r, 2100));
+        const unknown = await isoF("/api/billing/topup/intent", json({ amountUsd: 5, paymentMethodId: "pm_does_not_exist_123" }));
+        const unknownBody = await unknown.json().catch(() => ({}));
+        check("one-tap with an UNKNOWN pm id → 402 card_declined", unknown.status === 402 && unknownBody.code === "card_declined", `${unknown.status} ${JSON.stringify(unknownBody)}`);
+        const isoBal = (await getBalance(isoF)).balanceUsd;
+        check("neither foreign attempt credited anything", Math.round(isoBal * 100) === 0, `bal=${isoBal}`);
+
+        // The one-tap happy path (server-side confirm with the owner's card).
+        await new Promise((r) => setTimeout(r, 2100));
+        const oneTapBefore = (await getBalance(piF)).balanceUsd;
+        const oneTap = await piF("/api/billing/topup/intent", json({ amountUsd: 5, paymentMethodId: pm.id }));
+        const oneTapBody = await oneTap.json().catch(() => ({}));
+        check("one-tap with the OWNER's saved card → 200 succeeded", oneTap.status === 200 && oneTapBody.status === "succeeded", `${oneTap.status} ${JSON.stringify(oneTapBody)}`);
+        await new Promise((r) => setTimeout(r, 300));
+        const oneTapAfter = (await getBalance(piF)).balanceUsd;
+        check(
+          "one-tap credit arrives ONLY via the webhook (no client/server-confirm credit)",
+          Math.round((oneTapAfter - oneTapBefore) * 100) === 0,
+          `Δ=${(oneTapAfter - oneTapBefore).toFixed(2)} (a real deploy credits when Stripe delivers payment_intent.succeeded)`
+        );
+      } finally {
+        await pool.end().catch(() => {});
+      }
     }
   }
 
