@@ -239,6 +239,8 @@ barrels are the pre-existing `inference/` and `entity-extraction/` ones. The dom
 `memory` (summarisation, vector store, entity/memory jobs) · `entity-extraction` ·
 `characters` (cards, store, trust, moderation, public library, card import) ·
 `lorebooks` · `personas` · `settings` · `analytics` · `discover` · `discord` ·
+`studio` (the chat-driven image studio — sessions/turns, the server-only prompt
+seam, the zero-balance queue; `docs/roadmap/studio/architecture.md`) ·
 `email` · `crypto` · `db` · `hooks` · `images` (generated-image bytes in R2,
 the `/img/[hash]` serving contract, the provenance gate, and the §10.3 crossover
 that COPIES a picked image's bytes into the avatar store — never a pointer) · `community` (the public/social layer —

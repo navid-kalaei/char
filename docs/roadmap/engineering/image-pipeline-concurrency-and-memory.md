@@ -1,9 +1,29 @@
 # Image pipeline: concurrency & memory — open work
 
-**Status: OPEN, not yet urgent.** Raised 2026-07-27 while verifying community
-slice 2c against the real provider. Nothing here is broken today at current
-volume; all of it becomes a live incident at a few hundred concurrent
-generations. Shipped behaviour: `docs/features/image-studio.md`.
+**Status: §3.1–§3.3 SHIPPED 2026-08-10; §3.4 remains future work.** Raised
+2026-07-27 while verifying community slice 2c against the real provider.
+Shipped ahead of an expected traffic surge:
+
+- **§3.1** — `src/lib/images/concurrency.ts`: global per-process semaphore
+  around `generateImage` (`CHAR_IMAGE_MAX_CONCURRENT`, default 16 — sized
+  against the live prod host: 8 GB RAM total, ~300 MiB app baseline, so cap 16
+  worst-cases ~290 MiB; headroom to ~32 via env, `=0` disables). Over the cap
+  → typed `busy` → **503 + Retry-After (15 s)**, taken AFTER the per-user rate
+  check and BEFORE the wallet reserve. Both client engines
+  (`use-image-generation`, `use-studio-thread`) and the studio queue runner
+  treat busy like the rate brake: wait, keep the tile, go again — never a
+  charge, never a failure state.
+- **§3.2** — `getBlobStream` (R2 `transformToWebStream` / dev-disk
+  `createReadStream`) and `/img/[hash]` now STREAMS with `Content-Length`;
+  the 404 family and headers are unchanged (`test:images` 166 + 
+  `test:community-images` 84 stayed green byte-for-byte).
+- **§3.3** — `maxDuration = 120` on both generating routes.
+- **§5's missing test** — `npm run test:image-concurrency`
+  (`scripts/image-concurrency-tests.ts`): the fake provider gained
+  `CHAR_FAKE_IMAGE_BYTES` / `CHAR_FAKE_IMAGE_DELAY_MS` knobs; 8 parallel
+  generations at 1.9 MB/3 s against cap 4 → exactly 4 succeed, 4 get busy
+  503s, only 4 are charged, slots release. Standalone (the slow knobs would
+  drag a shared CI server); run it when touching the pipeline.
 
 **One-line summary:** there are no memory *leaks* in the image pipeline, but
 there is no bound on concurrent generations either, and each in-flight

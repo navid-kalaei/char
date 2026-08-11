@@ -165,7 +165,7 @@ A PREPAID CREDIT WALLET, metered per token:
    - Money stored in integer minor units (cents / micro-dollars) — pick one and justify;
      never floats. Specify rounding rules for sub-cent per-token costs.
 3. **Top-up flow** (Stripe + PayPal): server-created sessions/orders with server-side amounts
-   (never client amounts), $10 minimum enforced server-side, UX states end to end, both
+   (never client amounts), $2 minimum enforced server-side (lowered from $10 for the Studio's dollar packs, 2026-08-10), UX states end to end, both
    providers on one friendly funding surface, mobile-first.
 4. **Metering / debit flow** with a PRE-FLIGHT RESERVE GATE (decided design):
    - PRE-FLIGHT: before starting a turn, estimate its MAXIMUM possible cost =

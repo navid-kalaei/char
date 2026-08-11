@@ -136,6 +136,10 @@ Claude Design project `c180029b-17a7-4723-8a29-1c993d599cef`.
 - [image-storage-and-moderation.md](roadmap/image-storage-and-moderation.md) — avatar storage shipped (Postgres `bytea`); the **moderation** half is the remaining design
 - [character-editing-and-revisions.md](roadmap/character-editing-and-revisions.md) — v1 shipped (see `features/character-editing.md`); this doc now tracks only **Phase 2** named revisions
 
+### roadmap/studio/ — the chat-driven image Studio
+- [studio/architecture.md](roadmap/studio/architecture.md) — the `/studio` program: slice ledger (slice 1 SHIPPED 2026-08-10), data model + invariants (prompt never serialized, images outlive sessions, the turn-row zero-balance queue), quality tiers, code map, tests
+- [studio/feature-prompts.md](roadmap/studio/feature-prompts.md) — copy-pastable `/feature` prompts for slices 2–5, each self-contained for a fresh session
+
 ### roadmap/monetization/ — pricing & monetization strategy
 - [pricing.md](roadmap/monetization/pricing.md) — proposed pricing tiers & monetization model
 - [tier-subscription-planning.md](roadmap/monetization/tier-subscription-planning.md) — full planning reference for tiered-access + subscription billing (design; no subscription code exists yet)

@@ -32,16 +32,17 @@ desktop (≥ lg)                          mobile (< lg)
 
 ## The one thing to know first
 
-> **`AppNav` is the shell, not a bar — and it is rendered in THREE places.**
+> **`AppNav` is the shell, not a bar — and it is rendered in FOUR places.**
 
 `src/components/app-nav.tsx` takes `children` and renders a flex row: the
 sidebar, then the content column. It is mounted by:
 
 | File | Covers | Variant |
 | --- | --- | --- |
-| `src/app/(app)/layout.tsx` | every authenticated page except `/`, `/u/*` and `/chat/*` | `full` |
+| `src/app/(app)/layout.tsx` | every authenticated page except `/`, `/u/*`, `/chat/*` and `/studio/*` | `full` |
 | `src/components/public-shell.tsx` (`PublicShell`) | every public page's signed-in branch — `/` (Discover) and `/u/[handle]` today, later community pages as they ship | `full` |
 | `src/app/chat/layout.tsx` | `/chat/[id]` (+ `/[chatId]`) | `rail` (forced) |
+| `src/app/studio/layout.tsx` | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/roadmap/studio/architecture.md); a copy of the chat layout, same gate order, same prop list | `rail` (forced) |
 
 **Public pages mount the shell through ONE component** (community slice 1b):
 `PublicShell` owns the dual-state wrap — signed-in → `AppThemeShell` + `AppNav`,
