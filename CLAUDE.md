@@ -39,6 +39,13 @@ be careful. In short:
    update `.env.production.example` + `docs/operations/deployment.md` (keep its §0
    agent runbook accurate) + `npm run check:env`; new failure paths → report via
    `src/lib/report-error.ts` (sanitized), traceability intact.
+   **A new secret/credential/provider config ships WITH its pre-deploy
+   validation**: a static check in `scripts/check-env.mjs` (pairing, env-mode
+   guards, full-string format — strict enough to catch paste artifacts), plus a
+   read-only LIVE preflight against the provider's API where one exists
+   (pattern: `scripts/stripe-preflight.mjs`, run by `deploy.sh`; block on
+   proven misconfig, warn on unreachable). What a preflight can't reach gets a
+   documented post-deploy check (`docs/operations/stripe-webhooks.md` §verify).
 7. **Update docs** — `docs/` and this file if an invariant changed.
 8. **Report honestly** — what's tested vs. not; never claim "perfect."
 

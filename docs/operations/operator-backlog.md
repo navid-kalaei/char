@@ -8,6 +8,20 @@ new owner-actions here as they come up.
 
 ## Stripe / payments — detail: [`stripe-survival-plan.md`](stripe-survival-plan.md)
 
+> **The complete webhook-event list lives in
+> [`stripe-webhooks.md`](stripe-webhooks.md)** (all 9 events, per-env
+> endpoints, the copy-paste list, verify steps). The three webhook items below
+> are the per-batch history; when in doubt, reconcile the Dashboard against
+> that doc.
+
+- [ ] **Subscribe the webhook to the slice-2 PaymentIntent events**
+      (`payment_intent.succeeded`, `payment_intent.payment_failed` — handlers
+      shipped 2026-08-11, dead code until clicked): without the first, every
+      IN-SHEET top-up (Payment Element / saved card) is paid but never
+      credited, and queued studio turns never fire. Same endpoint, same
+      signing secret; staging too. While there, add
+      `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to both encrypted env files
+      (build-time — takes a rebuild; `check:env` verifies the mode pairing).
 - [ ] **Subscribe the live webhook to `radar.early_fraud_warning.created`** —
       Dashboard → Developers → Webhooks → the existing
       `https://char.chat/api/billing/webhook/stripe` endpoint → add the event

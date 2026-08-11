@@ -10,6 +10,13 @@ approve the approach before code. Slices 2 and 3 are the big ones: expect (and
 insist on) a plan-mode proposal first. Slices 4 and 5 are medium; a stated
 plan in the first reply is enough.
 
+**Shared definition-of-done rider (applies to every slice, paste-included by
+reference):** when the slice ships, update `docs/roadmap/studio/architecture.md`
+(mark the slice SHIPPED in the ledger, note new invariants) and strike the
+slice's prompt below; a schema change also updates `scripts/lib/test-cleanup.mjs`
+for any new user-keyed table, writes the `migrations/down/` inverse, and re-runs
+`npm run test:migration-checksums -- --update`.
+
 Shared design language for all slices (on-disk, no Figma): the mock packs in
 `docs/design_handoff_image_studio/` (`Image Generation Studio Hi-Fi v2.dc.html`
 is the layout of record; its `README.md` is the token/behavior spec) and the
@@ -20,99 +27,12 @@ the prompts below carry the v3 behavioral spec inline.
 
 ---
 
-## Slice 2 — In-page payments (Payment Element + Apple/Google Pay + saved cards)
+## Slice 2 — In-page payments (SHIPPED 2026-08-11)
 
-```
-## Context
+Shipped — prompt struck per the DoD rider. What landed, its invariants,
+and the operator halves live in [`architecture.md`](architecture.md)
+(program slice 2) and `docs/operations/stripe-webhooks.md`.
 
-Char's chat-driven image Studio (/studio) shipped slice 1 — read
-docs/roadmap/studio/architecture.md first; it is the program's source of truth.
-Today the studio's top-up sheet (src/components/studio/top-up-sheet.tsx) shows
-dollar packs ($5 / $12 preselected / $30 + custom, min $2, image-yield
-estimates) but the PAY step is a full-page redirect: it POSTs
-/api/billing/topup/create { amountUsd, provider: "stripe", returnPath } and
-sends the browser to hosted Stripe Checkout. This slice makes payment happen
-IN the sheet — card, Apple Pay, Google Pay, saved cards — with no redirect.
-
-## Current state (verified facts, don't rediscover)
-
-- Server-side Stripe only: `stripe` npm pkg, apiVersion "2026-05-27.dahlia",
-  in src/lib/billing/stripe.ts. NO @stripe/stripe-js anywhere yet.
-- A Stripe Customer already exists per user: payment_customer table +
-  getOrCreateStripeCustomer(userId, email) in stripe.ts.
-- POLICY (comment at top of stripe.ts): the wallet is credited ONLY by the
-  webhook, never from client-side "succeeded" state. The webhook route is
-  src/app/api/billing/webhook/stripe/route.ts → dispatchStripeEvent; after a
-  credit it runs applyTopupBonus (promo) and kickQueuedStudioTurns (fires the
-  studio's zero-balance queued turns). Any new payment path MUST land its
-  credit through this webhook with the same (source, ref_id) ledger
-  idempotency and MUST keep those two follow-ups firing.
-- Amount limits live in src/lib/billing/payment-providers.ts
-  (stripe min $2 / max $500, drift-guarded by payment-providers.test.ts).
-  The topup route has a double-click cooldown + hourly card-testing cap
-  (CHAR_TOPUP_MAX_PER_HOUR, payment-watch.ts).
-- returnPath on createTopupCheckout is sanitized with safeNextPath at the
-  route boundary — keep that discipline for any new route input.
-- After payment the studio polls (SWR mutate of balance + session detail);
-  the queued turn fires server-side via the webhook kick + the
-  startStudioQueueLoop runner. That machinery is DONE — do not rebuild it.
-
-## Scope
-
-1. Add @stripe/stripe-js (and @stripe/react-stripe-js if it earns its keep).
-   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY must be wired as a Dockerfile ARG +
-   docker-compose build arg or it is silently empty in prod — update
-   .env.production.example + docs/operations/deployment.md and run
-   npm run check:env (this repo has an env-contract test that fails on
-   undocumented env reads).
-2. A PaymentIntent-creating route (withUser, readJsonBody+zod): server-
-   authoritative amount validated against payment-providers limits, the same
-   cooldown + hourly cap as topup/create, metadata.userId from the session,
-   setup_future_usage for saving the card, customer attached. Do NOT pass
-   payment_method_types (Stripe best practice — dynamic payment methods).
-3. In the sheet: Payment Element + Express Checkout Element (Apple Pay /
-   Google Pay) over the dimmed thread — never a checkout page. Saved cards:
-   list the customer's payment methods at sheet-open for one-tap reuse.
-   CTA stays "Pay $N — generate now" when a queued turn is waiting.
-   On client-side success: show a quiet confirming state and POLL (the
-   billing-form.tsx pattern) until the webhook credit lands — never credit
-   client-side. Keep the hosted-Checkout redirect as the fallback path when
-   the publishable key is absent.
-4. Webhook: add payment_intent.succeeded / payment_intent.payment_failed
-   handling in dispatchStripeEvent — credit exactly once per event id (the
-   ledger's (source, ref_id) unique key), call applyTopupBonus AND
-   kickQueuedStudioTurns on the credit, keep charge.refunded / dispute /
-   radar EFW clawbacks working for PaymentIntent-originated charges.
-5. Apple Pay needs domain verification on the Stripe account — document the
-   operator step in docs/operations/deployment.md §8.
-6. Out of scope: subscriptions ("go monthly" stays absent — none exist),
-   crypto rail changes, any studio UI beyond the sheet.
-
-## Design
-
-Bottom sheet over the dimmed thread (src/components/ui/modal.tsx is already a
-mobile bottom sheet). Money-good copy in GREEN ("Failed generations are never
-charged."). Pack bonus copy ("+$1 free") may ONLY come from live promo offers
-(GET /api/promo/offers, see settings/billing/topup-offers.tsx) — never
-hardcode a bonus that promo config doesn't back. Mock pack for tone:
-docs/design_handoff_image_studio/ + color semantics in
-docs/design_handoff_hifi/README.md.
-
-## Definition of done, specific to this slice
-
-- Read the stripe-best-practices skill BEFORE writing any Stripe code.
-- Live-fire webhook pass with the Stripe CLI (listen + trigger) per
-  docs/architecture/billing-reserve-and-reasoning.md §7; named test tokens
-  only, never raw card numbers.
-- Extend the billing/webhook tests: PaymentIntent credit idempotency (event
-  replay is a no-op), failed payment credits nothing, queued studio turn
-  fires on a PaymentIntent credit (test:studio has the constructed-event
-  pattern to copy). payment-providers.test.ts must stay green.
-- tsc, lint, test:guards, test:billing, test:studio all green; /browse pass
-  of the sheet including one failed-payment path.
-```
-
----
 
 ## Slice 3 — Referencing (↪ Ref, img2img)
 
@@ -185,7 +105,15 @@ line).
      stack; there is no multi-reference.
    - The sent user message renders the reference inline in the thread; the
      assistant's reply acknowledges it in words.
-5. Out of scope: uploads as references (never), multi-reference, and the
+5. Two interactions to DECIDE IN THE PLAN, not discover mid-build:
+   (a) orientation × reference — img2img output geometry generally follows
+   the init image, so when a reference is set the assistant's orientation is
+   probably moot (derive dims from the reference? ignore orientation? pick
+   one and record it in the params); (b) a DELETED reference — image_ids
+   carry no FK by design, so the referenced image can be deleted between
+   queueing/sending and generating: generateImage must fail that cleanly
+   (generation_failed, refund-by-construction), never 500.
+6. Out of scope: uploads as references (never), multi-reference, and the
    pinned canonical reference set for character consistency (that is
    roadmap item GEN-1, a character-edit-page feature — do not block on it).
 
@@ -199,7 +127,9 @@ line).
   for the chip (swap-never-stack, ✕ clears, placeholder change); /browse
   pass incl. mobile long-press path.
 - One REAL provider pass before calling it shipped (fake seams hide payload
-  shape — the repo has been burned by this; budget one live img2img render).
+  shape — the repo has been burned by this): EXTEND `npm run probe:studio-e2e`
+  (scripts/studio-e2e-probe.ts — built to be extended for exactly this) with
+  a reference turn, and budget one live img2img render.
 ```
 
 ---
@@ -268,7 +198,14 @@ studio. No DB CHECK changes, no cross-user generation path.
    clones; resolve to the existing clone) and router-pushes to
    studioUrl(<clone's shortId>). Everything downstream (sessions, library,
    generation) already works because the clone is owned.
-4. Out of scope: cross-user generation, attribution UI on generated images,
+4. LAUNCH-EMPTY reality: the flag is opt-in default FALSE, so on day one ZERO
+   published characters are generable. The community shelf and the browse
+   modal's grid must handle empty gracefully (the shelf HIDES when empty —
+   an empty shelf sells nothing; the modal says why it's empty), and this
+   empty state stays distinct from a failed load (rule 13). Consider a
+   creator-side nudge (the publish flow mentioning the flag) so the set
+   actually grows.
+5. Out of scope: cross-user generation, attribution UI on generated images,
    revenue share, and any change to chat-side cloning.
 
 ## Definition of done, specific to this slice
@@ -331,6 +268,9 @@ polish items; propose the order, ship all three.
    entitlement actually exists — the UI must never promise free when the
    grant is spent/absent (derive server-side, pass as a prop). Sending it
    runs a normal turn; the grant funds it through the existing ledger FIFO.
+   Copy nit that will bite: the design says "Make {his/her} portrait" but
+   character cards carry NO pronoun/gender field — use the character's name
+   or "their", never guess a pronoun from the name.
 2. LLM lore-hook opener: replace the deterministic opener with an assistant-
    written one ("I can put {name} anywhere — his cluttered lab? …").
    Decide in the plan: a variant of studio_turn vs a small new task; it runs

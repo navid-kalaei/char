@@ -551,7 +551,7 @@ webhook URLs use your real domain in place of `char.chat`.
 | **Discord login** ("Continue with Discord") | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (runtime) **+** `NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1` (build) | both | [discord.com/developers](https://discord.com/developers/applications) → your app → OAuth2. Add redirect URI **exactly** `https://char.chat/api/auth/callback/discord`. Both server vars **and** the build flag must be set or the button won't render. |
 | **Discord community funnel** (Join buttons everywhere) | `NEXT_PUBLIC_DISCORD_INVITE_URL` (build) | build | Discord → server → **Invite People → Edit invite link → Expire: Never, Max uses: No limit → Copy**. Confirm it's live (not expired): `curl -s https://discord.com/api/v10/invites/<code>` returns the guild, not `Unknown Invite`. Blank = all Discord community surfaces self-hide. |
 | **Discord live online count** | `DISCORD_GUILD_ID` (runtime) | runtime | Discord → **Server Settings → Widget → Enable Server Widget**. Guild id is the first number in a `discord.com/channels/<guild>/<channel>` URL. Strip hides itself under 20 online. |
-| **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime) | runtime | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…`). Add a webhook → endpoint `https://char.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/architecture/payments-billing.md`. |
+| **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime), `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (build-time) | mixed | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…` + its `pk_live_…` sibling — the publishable key is BUILD-TIME: Dockerfile ARG + compose build arg; blank = the studio top-up sheet falls back to hosted Checkout). Add a webhook → endpoint `https://char.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/architecture/payments-billing.md`. |
 | **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key char uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps char's total bill. Branded models + their prices live in `data/char-models.yaml`; **reasoning models cost more than their visible output** — see [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs). |
 | **Inference rate limit** | `CHAT_RATE_PER_MIN` (def 30), `CHAT_RATE_PER_DAY` (def 2000) (runtime) | runtime | None — per-user cap on `/api/chat`; admins exempt; window `0` disables. Defaults apply if blank. The only request-rate brake for BYOK users. |
 | **Chat import/export rate limit** | `CHAR_IMPORT_RATE_PER_MIN` (def 6), `CHAR_IMPORT_RATE_PER_DAY` (def 100), `CHAR_EXPORT_RATE_PER_MIN` (def 20), `CHAR_EXPORT_RATE_PER_DAY` (def 300) (runtime) | runtime | None — defaults apply if blank; `0` disables a window. Own bucket, so an import can't eat a user's message allowance. **Also enforced per-IP at 4×** these numbers, so a compromised session can't vacuum an account's history in a loop. |
@@ -964,11 +964,14 @@ character, send a chat message (requires connecting a provider key in settings).
     output), price it for the real token use and set its `reasoningReserveMultiplier`
     — see [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs).
   - **Live Stripe + fraud** — confirm `sk_live_…` + the live `whsec_…`, and enable
-    **Stripe Radar**. The webhook endpoint must subscribe to
+    **Stripe Radar**. The complete, always-current webhook-event checklist is
+    [`stripe-webhooks.md`](stripe-webhooks.md). The webhook endpoint must subscribe to
     `radar.early_fraud_warning.created` (alongside `checkout.session.completed`,
     `checkout.session.async_payment_succeeded` / `.async_payment_failed` /
     `checkout.session.expired` — the async trio, audit F1: without the first, a
     delayed-method payer is never credited —
+    `payment_intent.succeeded` / `payment_intent.payment_failed` — the in-sheet
+    Payment Element rail: without the first, an in-sheet payer is never credited —
     `charge.refunded`, `charge.dispute.created`) — the handler auto-refunds the
     flagged charge *before* it becomes a dispute so it never counts against the
     chargeback ratio (see `docs/operations/stripe-survival-plan.md` item 3).
