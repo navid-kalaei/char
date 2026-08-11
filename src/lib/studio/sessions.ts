@@ -1,0 +1,401 @@
+// Studio session store — per-character conversations with the studio assistant
+// (docs/roadmap/studio/architecture.md). Mirrors the chat store's discipline:
+// every mutation runs under a per-user advisory lock (withChatTx), reads are
+// userId-scoped everywhere (a foreign ref is the SAME miss as an absent one),
+// and wire shapes come exclusively from studio-schema.ts.
+//
+// Deleting a session deletes the THREAD only: turns cascade off the session,
+// but generated images are referenced by id (no FK) and always survive.
+
+import { randomUUID } from "crypto";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { db } from "@/db/index";
+import { studioActive, studioSession, studioTurn } from "@/db/schema/studio";
+import { characterLineage } from "@/db/schema/character";
+import { generatedImage } from "@/db/schema/images";
+import { withChatTx, lockKey, type Tx } from "@/lib/chat/chat-locks";
+import { newPublicId } from "@/lib/short-id";
+import { nowMs } from "@/lib/now";
+import { imagePath } from "@/lib/images/urls";
+import {
+  studioAssistantBlobSchema,
+  imageIdListSchema,
+  failureListSchema,
+  orientationColumnSchema,
+  type StudioTurnFailure,
+  type StudioAssistantBlob,
+  type StudioOrientation,
+  type StudioSessionListItem,
+  type StudioSessionWire,
+  type StudioTurnStatus,
+  type StudioTurnWire,
+} from "@/lib/studio/studio-schema";
+import { z } from "zod";
+
+/** Reserved per-user lock key for pointer/create races (chat's POINTERS_KEY twin). */
+const STUDIO_POINTERS_KEY = "\x01studio-pointers";
+
+/** Per-session lock key — serializes turn appends, image attaches, renames. */
+export function studioLockKey(userId: string, sessionId: string): string {
+  return lockKey(userId, `studio:${sessionId}`);
+}
+
+export interface StudioSessionRow {
+  id: string;
+  shortId: string;
+  userId: string;
+  characterLineageId: string;
+  title: string;
+  titleLocked: boolean;
+  lowBalanceWarnedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StudioTurnRow {
+  id: string;
+  sessionId: string;
+  userId: string;
+  seq: number;
+  userText: string;
+  status: StudioTurnStatus;
+  assistant: StudioAssistantBlob | null;
+  imagePrompt: string | null;
+  modelId: string | null;
+  orientation: StudioOrientation | null;
+  imagesRequested: number;
+  imageIds: string[];
+  failures: StudioTurnFailure[];
+  attempts: number;
+  nextAttemptAt: number | null;
+  createdAt: number;
+}
+
+const statusSchema = z.enum(["queued", "ready", "declined", "failed"]);
+
+type RawTurn = typeof studioTurn.$inferSelect;
+type RawSession = typeof studioSession.$inferSelect;
+
+function toSessionRow(r: RawSession): StudioSessionRow {
+  return { ...r, titleLocked: r.titleLocked };
+}
+
+export function toTurnRow(r: RawTurn): StudioTurnRow {
+  return {
+    id: r.id,
+    sessionId: r.sessionId,
+    userId: r.userId,
+    seq: r.seq,
+    userText: r.userText,
+    status: statusSchema.catch("failed").parse(r.status),
+    assistant:
+      r.assistant == null ? null : (studioAssistantBlobSchema.catch({
+        reply: "",
+        chips: [],
+        decline: null,
+        lowBalanceAside: false,
+      }).parse(r.assistant) satisfies StudioAssistantBlob),
+    imagePrompt: r.imagePrompt,
+    modelId: r.modelId,
+    orientation: orientationColumnSchema.parse(r.orientation),
+    imagesRequested: r.imagesRequested,
+    imageIds: imageIdListSchema.parse(r.imageIds),
+    failures: failureListSchema.parse(r.failures),
+    attempts: r.attempts,
+    nextAttemptAt: r.nextAttemptAt,
+    createdAt: r.createdAt,
+  };
+}
+
+export function sessionToWire(s: StudioSessionRow): StudioSessionWire {
+  return {
+    id: s.id,
+    shortId: s.shortId,
+    title: s.title,
+    titleLocked: s.titleLocked,
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt,
+  };
+}
+
+/** Wire projection of a turn. `imagePrompt`/`modelId`/`orientation` NEVER cross
+ *  here — the product hides prompt engineering entirely. Image ids resolve to
+ *  URLs through the caller-supplied hash map (deleted images silently drop). */
+export function turnToWire(t: StudioTurnRow, hashById: Map<string, string>): StudioTurnWire {
+  const images: { id: string; url: string }[] = [];
+  for (const id of t.imageIds) {
+    const hash = hashById.get(id);
+    if (hash) images.push({ id, url: imagePath(hash) });
+  }
+  return {
+    id: t.id,
+    seq: t.seq,
+    userText: t.userText,
+    status: t.status,
+    assistant: t.assistant,
+    imagesRequested: t.imagesRequested,
+    images,
+    failures: t.failures,
+  };
+}
+
+/** id → hash for the OWNER's non-refused images (provenance discipline). */
+export async function imageHashMap(userId: string, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ id: generatedImage.id, hash: generatedImage.hash })
+    .from(generatedImage)
+    .where(
+      and(
+        eq(generatedImage.userId, userId),
+        inArray(generatedImage.id, ids),
+        sql`${generatedImage.screenVerdict} <> 'refuse'`,
+      ),
+    );
+  return new Map(rows.map((r) => [r.id, r.hash]));
+}
+
+// ── resolution ───────────────────────────────────────────────────────────────
+
+/** Resolve a session URL ref (short id; internal UUID tolerated for API use)
+ *  UNDER this user. Foreign or unknown → null, indistinguishable. */
+export async function resolveStudioSession(
+  userId: string,
+  ref: string,
+): Promise<StudioSessionRow | null> {
+  const rows = await db
+    .select()
+    .from(studioSession)
+    .where(
+      and(
+        eq(studioSession.userId, userId),
+        sql`(${studioSession.shortId} = ${ref} OR ${studioSession.id} = ${ref})`,
+      ),
+    )
+    .limit(1);
+  const row = rows[0];
+  return row ? toSessionRow(row) : null;
+}
+
+// ── CRUD ─────────────────────────────────────────────────────────────────────
+
+export async function createStudioSession(
+  userId: string,
+  characterLineageId: string,
+): Promise<StudioSessionRow> {
+  const now = nowMs();
+  const row: RawSession = {
+    id: randomUUID(),
+    shortId: newPublicId(),
+    userId,
+    characterLineageId,
+    title: "",
+    titleLocked: false,
+    lowBalanceWarnedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await withChatTx(lockKey(userId, STUDIO_POINTERS_KEY), async (tx) => {
+    await tx.insert(studioSession).values(row);
+    await setStudioActiveTx(tx, userId, characterLineageId, row.id);
+  });
+  return toSessionRow(row);
+}
+
+async function setStudioActiveTx(
+  tx: Tx,
+  userId: string,
+  characterLineageId: string,
+  sessionId: string,
+): Promise<void> {
+  await tx
+    .insert(studioActive)
+    .values({ userId, characterLineageId, sessionId })
+    .onConflictDoUpdate({
+      target: [studioActive.userId, studioActive.characterLineageId],
+      set: { sessionId },
+    });
+}
+
+export async function setStudioActive(
+  userId: string,
+  characterLineageId: string,
+  sessionId: string,
+): Promise<void> {
+  await withChatTx(lockKey(userId, STUDIO_POINTERS_KEY), (tx) =>
+    setStudioActiveTx(tx, userId, characterLineageId, sessionId),
+  );
+}
+
+/** The session a visit to this character resumes: the active pointer when it
+ *  still resolves, else the most recently updated session, else null. */
+export async function getActiveStudioSession(
+  userId: string,
+  characterLineageId: string,
+): Promise<StudioSessionRow | null> {
+  const ptr = await db
+    .select({ sessionId: studioActive.sessionId })
+    .from(studioActive)
+    .where(
+      and(
+        eq(studioActive.userId, userId),
+        eq(studioActive.characterLineageId, characterLineageId),
+      ),
+    )
+    .limit(1);
+  const pointed = ptr[0]?.sessionId;
+  if (pointed) {
+    const rows = await db
+      .select()
+      .from(studioSession)
+      .where(and(eq(studioSession.userId, userId), eq(studioSession.id, pointed)))
+      .limit(1);
+    const row = rows[0];
+    if (row) return toSessionRow(row);
+  }
+  const newest = await db
+    .select()
+    .from(studioSession)
+    .where(
+      and(
+        eq(studioSession.userId, userId),
+        eq(studioSession.characterLineageId, characterLineageId),
+      ),
+    )
+    .orderBy(desc(studioSession.updatedAt))
+    .limit(1);
+  const row = newest[0];
+  return row ? toSessionRow(row) : null;
+}
+
+/** "Land on the last thing you worked on": the user's newest session anywhere,
+ *  as URL refs. Null = never used the studio (show the studio home). */
+export async function getLastStudioPointer(
+  userId: string,
+): Promise<{ characterShortId: string; sessionShortId: string } | null> {
+  const rows = await db
+    .select({
+      characterShortId: characterLineage.shortId,
+      sessionShortId: studioSession.shortId,
+    })
+    .from(studioSession)
+    .innerJoin(characterLineage, eq(characterLineage.id, studioSession.characterLineageId))
+    .where(eq(studioSession.userId, userId))
+    .orderBy(desc(studioSession.updatedAt))
+    .limit(1);
+  const row = rows[0];
+  if (!row?.characterShortId) return null;
+  return { characterShortId: row.characterShortId, sessionShortId: row.sessionShortId };
+}
+
+/** Session list for the pill dropdown: newest first, with turn counts and a
+ *  best-image thumb (the latest delivered image still in the library). */
+export async function listStudioSessions(
+  userId: string,
+  characterLineageId: string,
+): Promise<{ sessions: StudioSessionListItem[]; activeSessionId: string | null }> {
+  const rows = await db
+    .select()
+    .from(studioSession)
+    .where(
+      and(
+        eq(studioSession.userId, userId),
+        eq(studioSession.characterLineageId, characterLineageId),
+      ),
+    )
+    .orderBy(desc(studioSession.updatedAt));
+  if (rows.length === 0) return { sessions: [], activeSessionId: null };
+
+  const ids = rows.map((r) => r.id);
+  const counts = await db
+    .select({ sessionId: studioTurn.sessionId, n: sql<number>`count(*)::int` })
+    .from(studioTurn)
+    .where(inArray(studioTurn.sessionId, ids))
+    .groupBy(studioTurn.sessionId);
+  const countBy = new Map(counts.map((c) => [c.sessionId, c.n]));
+
+  // Latest imaged turn per session (DISTINCT ON walks the (session_id, seq) key).
+  const imaged = await db.execute<{ session_id: string; image_ids: unknown }>(sql`
+    SELECT DISTINCT ON (session_id) session_id, image_ids
+    FROM ${studioTurn}
+    WHERE ${inArray(studioTurn.sessionId, ids)} AND jsonb_array_length(image_ids) > 0
+    ORDER BY session_id, seq DESC
+  `);
+  const lastImageId = new Map<string, string>();
+  for (const r of imaged.rows) {
+    const list = imageIdListSchema.parse(r.image_ids);
+    const last = list.at(-1);
+    if (last) lastImageId.set(r.session_id, last);
+  }
+  const hashes = await imageHashMap(userId, [...lastImageId.values()]);
+
+  const active = await db
+    .select({ sessionId: studioActive.sessionId })
+    .from(studioActive)
+    .where(
+      and(
+        eq(studioActive.userId, userId),
+        eq(studioActive.characterLineageId, characterLineageId),
+      ),
+    )
+    .limit(1);
+
+  return {
+    sessions: rows.map((r) => {
+      const imgId = lastImageId.get(r.id);
+      return {
+        ...sessionToWire(toSessionRow(r)),
+        turnCount: countBy.get(r.id) ?? 0,
+        thumbHash: (imgId && hashes.get(imgId)) || null,
+      };
+    }),
+    activeSessionId: active[0]?.sessionId ?? null,
+  };
+}
+
+/** Full thread read for the studio page / polling. */
+export async function getStudioSessionTurns(
+  userId: string,
+  session: StudioSessionRow,
+): Promise<StudioTurnWire[]> {
+  const raw = await db
+    .select()
+    .from(studioTurn)
+    .where(eq(studioTurn.sessionId, session.id))
+    .orderBy(studioTurn.seq);
+  const turns = raw.map(toTurnRow);
+  const hashById = await imageHashMap(
+    userId,
+    turns.flatMap((t) => t.imageIds),
+  );
+  return turns.map((t) => turnToWire(t, hashById));
+}
+
+export async function renameStudioSession(
+  userId: string,
+  session: StudioSessionRow,
+  title: string,
+): Promise<void> {
+  await withChatTx(studioLockKey(userId, session.id), async (tx) => {
+    await tx
+      .update(studioSession)
+      .set({ title, titleLocked: true, updatedAt: nowMs() })
+      .where(and(eq(studioSession.userId, userId), eq(studioSession.id, session.id)));
+  });
+}
+
+/** Deletes the THREAD only — turns cascade; images/library are untouched by
+ *  construction (no FK from turns to images). Clears a pointing active row. */
+export async function deleteStudioSession(
+  userId: string,
+  session: StudioSessionRow,
+): Promise<void> {
+  await withChatTx(lockKey(userId, STUDIO_POINTERS_KEY), async (tx) => {
+    await tx
+      .delete(studioSession)
+      .where(and(eq(studioSession.userId, userId), eq(studioSession.id, session.id)));
+    await tx
+      .delete(studioActive)
+      .where(and(eq(studioActive.userId, userId), eq(studioActive.sessionId, session.id)));
+  });
+}

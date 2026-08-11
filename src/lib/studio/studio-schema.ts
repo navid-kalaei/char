@@ -1,0 +1,130 @@
+// Studio wire + storage shapes — the ONE declaration for everything that
+// crosses the client/server boundary or lives in studio JSONB columns
+// (fragility rules 4 + 11). Pure zod: client-safe, no server imports.
+//
+// NOTE what is deliberately ABSENT from every client-facing schema here:
+// `imagePrompt` and `modelId`. The product never shows raw prompts or model
+// names; those columns are read server-side only (turns.ts).
+
+import { z } from "zod";
+
+/** Closed status set for studio_turn.status — also the DB CHECK source. */
+export const STUDIO_TURN_STATUSES = [
+  "queued",
+  "ready",
+  "declined",
+  "failed",
+] as const;
+export type StudioTurnStatus = (typeof STUDIO_TURN_STATUSES)[number];
+
+/** Assistant-chosen framing — the only "aspect ratio control" that exists; it
+ *  swaps/averages the model's configured render dimensions server-side. */
+export const STUDIO_ORIENTATIONS = ["portrait", "landscape", "square"] as const;
+export type StudioOrientation = (typeof STUDIO_ORIENTATIONS)[number];
+
+/** Why a turn's generation produced fewer images than requested (per attempt). */
+export const STUDIO_FAILURE_CODES = [
+  "generation_failed",
+  "screen_refused",
+  "assistant_failed",
+  "payment_timeout",
+] as const;
+export type StudioFailureCode = (typeof STUDIO_FAILURE_CODES)[number];
+
+export const studioTurnFailureSchema = z.object({
+  code: z.enum(STUDIO_FAILURE_CODES),
+  at: z.number(),
+});
+export type StudioTurnFailure = z.infer<typeof studioTurnFailureSchema>;
+
+// JSONB readback boundaries (fragility rule 4) — shared by every reader of the
+// studio_turn columns, never re-derived with a cast.
+export const imageIdListSchema = z.array(z.string()).catch([]);
+export const failureListSchema = z.array(studioTurnFailureSchema).catch([]);
+export const orientationColumnSchema = z.enum(STUDIO_ORIENTATIONS).nullable().catch(null);
+
+/** The persisted assistant half of a turn (studio_turn.assistant JSONB). */
+export const studioAssistantBlobSchema = z.object({
+  reply: z.string(),
+  chips: z.array(z.string()).catch([]),
+  /** Present when the assistant declined to write a prompt (moderation-style). */
+  decline: z.enum(["content", "unclear"]).nullable().catch(null),
+  /** Server-stamped (never LLM-written): render the one-time dashed aside. */
+  lowBalanceAside: z.boolean().catch(false),
+});
+export type StudioAssistantBlob = z.infer<typeof studioAssistantBlobSchema>;
+
+/** One turn as the client sees it. */
+export const studioTurnWireSchema = z.object({
+  id: z.string(),
+  seq: z.number(),
+  userText: z.string(),
+  status: z.enum(STUDIO_TURN_STATUSES),
+  assistant: studioAssistantBlobSchema.nullable(),
+  imagesRequested: z.number(),
+  images: z.array(z.object({ id: z.string(), url: z.string() })),
+  failures: z.array(studioTurnFailureSchema),
+});
+export type StudioTurnWire = z.infer<typeof studioTurnWireSchema>;
+
+export const studioSessionWireSchema = z.object({
+  id: z.string(),
+  shortId: z.string(),
+  title: z.string(),
+  titleLocked: z.boolean(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+export type StudioSessionWire = z.infer<typeof studioSessionWireSchema>;
+
+/** Session-list row for the session pill dropdown. */
+export const studioSessionListItemSchema = studioSessionWireSchema.extend({
+  turnCount: z.number(),
+  /** Hash of the session's most recent image, for the row thumbnail. */
+  thumbHash: z.string().nullable(),
+});
+export type StudioSessionListItem = z.infer<typeof studioSessionListItemSchema>;
+
+export const StudioSessionListResponseSchema = z.object({
+  sessions: z.array(studioSessionListItemSchema),
+  activeSessionId: z.string().nullable(),
+});
+
+export const StudioSessionDetailResponseSchema = z.object({
+  session: studioSessionWireSchema,
+  turns: z.array(studioTurnWireSchema),
+});
+
+/** POST /api/studio/sessions/[ref]/turns response. */
+export const StudioTurnResponseSchema = z.object({
+  turn: studioTurnWireSchema,
+  queued: z.boolean(),
+});
+
+/** POST /api/studio/turns/[id]/images response. */
+export const StudioTurnImageResponseSchema = z.object({
+  image: z.object({ id: z.string(), url: z.string() }),
+  imageCount: z.number(),
+});
+
+// ── Server→client prop shapes (RSC assembler → StudioRoom) ───────────────────
+
+/** One character row in the studio picker (MY / RECENT / FAVORITES sections). */
+export interface StudioPickerCharacter {
+  /** Humane short id — the URL ref. */
+  ref: string;
+  name: string;
+  avatarPath: string;
+  favorite: boolean;
+  /** ms — max of last studio activity and last chat activity; 0 = never. */
+  lastUsedAt: number;
+}
+
+export interface StudioCharacterSummary {
+  ref: string;
+  lineageId: string;
+  name: string;
+  avatarPath: string;
+  /** Short description excerpt for the first-run lore hook. */
+  descriptionSnippet: string;
+}

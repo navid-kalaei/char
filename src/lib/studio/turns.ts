@@ -1,0 +1,520 @@
+// The studio turn pipeline — ONE derivation step (`deriveAssistant`) with two
+// entry points: the HTTP route (`createStudioTurn`) and the zero-balance queue
+// runner (queue.ts). Everything the LLM task sees is server-assembled here
+// (history, strikes, style roster) — nothing client-forgeable — and everything
+// it returns is persisted on the turn row; the client only ever gets the wire
+// projection (no prompt, no model).
+
+import { randomUUID } from "crypto";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { db } from "@/db/index";
+import { studioSession, studioTurn } from "@/db/schema/studio";
+import { withChatTx } from "@/lib/chat/chat-locks";
+import { getCharacter } from "@/lib/characters/characters";
+import { getBalance } from "@/lib/billing/wallet";
+import { readSettings } from "@/lib/settings/settings";
+import { runTask } from "@/lib/prompts/task-executor";
+import { studioTurnResultSchema, type StudioTurnResult } from "@/lib/prompts/tasks";
+import { generateImage, type GenerateImageResult } from "@/lib/images/generate";
+import { pickStudioModel, tierPriceMicro, tierStyleLines, type StudioTier } from "@/lib/studio/models";
+import {
+  studioLockKey,
+  toTurnRow,
+  turnToWire,
+  imageHashMap,
+  type StudioSessionRow,
+  type StudioTurnRow,
+} from "@/lib/studio/sessions";
+import {
+  imageIdListSchema,
+  failureListSchema,
+  type StudioAssistantBlob,
+  type StudioFailureCode,
+  type StudioTurnWire,
+} from "@/lib/studio/studio-schema";
+import { nowMs } from "@/lib/now";
+import { reportError } from "@/lib/report-error";
+
+/** How many recent turns the assistant sees (formatted, then token-clamped by
+ *  the executor anyway — this bounds the DB read, not the model input). */
+const HISTORY_TURNS = 12;
+/** Failure entries kept per turn — an abuse/noise cap, not a product limit. */
+const MAX_FAILURES = 10;
+/** First queue wake for a zero-balance turn; the runner re-checks balance and
+ *  pushes out again, so ANY credit path (Stripe, crypto, admin) fires it within
+ *  ~a poll interval even if no webhook kick ever lands. */
+const QUEUE_FIRST_WAKE_MS = 60_000;
+/** Auto-title cap — chat's deriveTitle rule (first message, ellipsized). */
+const TITLE_MAX = 60;
+
+/** Low-balance aside threshold, in images left at the current tier price. */
+export const LOW_BALANCE_IMAGES_LEFT = 2;
+
+function deriveTitle(text: string): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  return collapsed.length > TITLE_MAX ? `${collapsed.slice(0, TITLE_MAX - 1)}…` : collapsed;
+}
+
+/** Consecutive TRAILING content-declines — drives the two-strike rule. Derived
+ *  from persisted turns, so a client cannot forge its way past it. */
+export async function deriveStrikes(sessionId: string): Promise<number> {
+  const recent = await db
+    .select()
+    .from(studioTurn)
+    .where(eq(studioTurn.sessionId, sessionId))
+    .orderBy(desc(studioTurn.seq))
+    .limit(6);
+  let strikes = 0;
+  for (const raw of recent) {
+    const t = toTurnRow(raw);
+    if (t.status === "declined" && t.assistant?.decline === "content") strikes += 1;
+    else break;
+  }
+  return strikes;
+}
+
+interface AssistantContext {
+  session: StudioSessionRow;
+  tier: StudioTier;
+  imagesPerTurn: number;
+}
+
+/** Everything `deriveAssistant` computed for one turn — persisted verbatim. */
+export interface DerivedTurn {
+  status: "ready" | "declined" | "failed";
+  assistant: StudioAssistantBlob;
+  imagePrompt: string | null;
+  modelId: string | null;
+  orientation: string | null;
+  imagesRequested: number;
+  failure: StudioFailureCode | null;
+}
+
+export type DeriveOutcome =
+  | { ok: true; derived: DerivedTurn }
+  | { ok: false; code: "rate_limited"; message: string; retryAfterSec?: number }
+  | { ok: false; code: "tier_restricted"; message: string }
+  | { ok: false; code: "insufficient_balance"; message: string };
+
+/** Run the studio_turn task for `text` and shape the result. Does NOT persist —
+ *  the two entry points insert/update differently. */
+export async function deriveAssistant(
+  userId: string,
+  ctx: AssistantContext,
+  text: string,
+  turnId: string,
+): Promise<DeriveOutcome> {
+  const character = await getCharacter(userId, ctx.session.characterLineageId);
+  const sheet = character
+    ? `Name: ${character.name}\n\nDescription:\n${character.description}`.slice(0, 50_000)
+    : "Name: (unknown)";
+  const history = await formatHistory(ctx.session.id);
+  const [strikes, styles] = await Promise.all([
+    deriveStrikes(ctx.session.id),
+    tierStyleLines(ctx.tier),
+  ]);
+
+  const run = await runTask({
+    userId,
+    task: "studio_turn",
+    variables: {
+      message: text,
+      history,
+      character_sheet: sheet,
+      strikes: String(strikes),
+      styles: styles || "default — prose",
+    },
+    groupId: turnId,
+    attempt: 1,
+  });
+
+  if (!run.ok) {
+    if (run.code === "rate_limited")
+      return { ok: false, code: "rate_limited", message: run.message, retryAfterSec: run.retryAfterSec };
+    if (run.code === "tier_restricted")
+      return { ok: false, code: "tier_restricted", message: run.message };
+    if (run.code === "insufficient_balance")
+      return { ok: false, code: "insufficient_balance", message: run.message };
+    // Task-level hard failure: the turn persists as failed ("nothing charged").
+    return {
+      ok: true,
+      derived: {
+        status: "failed",
+        assistant: { reply: "", chips: [], decline: null, lowBalanceAside: false },
+        imagePrompt: null,
+        modelId: null,
+        orientation: null,
+        imagesRequested: 0,
+        failure: "assistant_failed",
+      },
+    };
+  }
+
+  let parsed: StudioTurnResult;
+  try {
+    parsed = studioTurnResultSchema.parse(JSON.parse(run.output));
+  } catch (err) {
+    // The output contract already validated this in the executor; a mismatch
+    // here is a real bug worth an alert, not a silent failed turn.
+    reportError("studio.turn/parse", err);
+    return {
+      ok: true,
+      derived: {
+        status: "failed",
+        assistant: { reply: "", chips: [], decline: null, lowBalanceAside: false },
+        imagePrompt: null,
+        modelId: null,
+        orientation: null,
+        imagesRequested: 0,
+        failure: "assistant_failed",
+      },
+    };
+  }
+
+  const assistant: StudioAssistantBlob = {
+    reply: parsed.reply,
+    // Two-strike rule, enforced deterministically: at strike ≥ 2 the decline's
+    // chips ARE the two safe directions — the template asks for exactly 2, but
+    // the live probe showed models drift to 3, so the server clamps.
+    chips:
+      parsed.decline === "content" && strikes >= 2 ? parsed.chips.slice(0, 2) : parsed.chips,
+    decline: parsed.decline,
+    lowBalanceAside: false,
+  };
+
+  if (parsed.decline === "content") {
+    return {
+      ok: true,
+      derived: {
+        status: "declined",
+        assistant,
+        imagePrompt: null,
+        modelId: null,
+        orientation: null,
+        imagesRequested: 0,
+        failure: null,
+      },
+    };
+  }
+
+  if (!parsed.imagePrompt) {
+    // Conversational turn (question back, "unclear", small talk): no generation.
+    return {
+      ok: true,
+      derived: {
+        status: "ready",
+        assistant,
+        imagePrompt: null,
+        modelId: null,
+        orientation: null,
+        imagesRequested: 0,
+        failure: null,
+      },
+    };
+  }
+
+  const model = await pickStudioModel(ctx.tier, parsed.style);
+  if (!model) {
+    // Tier has no enabled models — an operator/config problem, not the user's.
+    reportError("studio.turn/no-tier-model", new Error(`no enabled models for tier ${ctx.tier}`));
+    return {
+      ok: true,
+      derived: {
+        status: "failed",
+        assistant,
+        imagePrompt: null,
+        modelId: null,
+        orientation: null,
+        imagesRequested: 0,
+        failure: "assistant_failed",
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    derived: {
+      status: "ready",
+      assistant,
+      imagePrompt: parsed.imagePrompt,
+      modelId: model.id,
+      orientation: parsed.orientation,
+      imagesRequested: ctx.imagesPerTurn,
+      failure: null,
+    },
+  };
+}
+
+async function formatHistory(sessionId: string): Promise<string> {
+  const recent = await db
+    .select()
+    .from(studioTurn)
+    .where(eq(studioTurn.sessionId, sessionId))
+    .orderBy(desc(studioTurn.seq))
+    .limit(HISTORY_TURNS);
+  const lines: string[] = [];
+  for (const raw of recent.reverse()) {
+    const t = toTurnRow(raw);
+    lines.push(`User: ${t.userText}`);
+    if (t.assistant?.reply) lines.push(`Assistant: ${t.assistant.reply}`);
+  }
+  return lines.join("\n");
+}
+
+// ── the HTTP entry point ─────────────────────────────────────────────────────
+
+export type CreateTurnResult =
+  | { ok: true; turn: StudioTurnWire; queued: boolean }
+  | {
+      ok: false;
+      code: "tier_unavailable" | "rate_limited" | "tier_restricted" | "assistant_failed";
+      message: string;
+      retryAfterSec?: number;
+    };
+
+export async function createStudioTurn(
+  userId: string,
+  session: StudioSessionRow,
+  text: string,
+): Promise<CreateTurnResult> {
+  const settings = await readSettings(userId);
+  const tier = settings.studioQuality;
+  const imagesPerTurn = settings.studioImagesPerTurn;
+
+  const priceMicro = await tierPriceMicro(tier);
+  if (priceMicro == null) {
+    return { ok: false, code: "tier_unavailable", message: "Image generation is not available right now." };
+  }
+
+  const turnId = randomUUID();
+  const { availableMicro } = await getBalance(userId);
+
+  // Zero-balance path: persist the prompt as a QUEUED turn — the task runs
+  // post-credit (it cannot be metered on an empty wallet). Typing stays free.
+  if (availableMicro < priceMicro) {
+    const row = await insertTurn(userId, session, turnId, text, {
+      status: "queued",
+      assistant: null,
+      imagePrompt: null,
+      modelId: null,
+      orientation: null,
+      imagesRequested: imagesPerTurn,
+      failure: null,
+      nextAttemptAt: nowMs() + QUEUE_FIRST_WAKE_MS,
+    });
+    return { ok: true, turn: turnToWire(row, new Map()), queued: true };
+  }
+
+  const outcome = await deriveAssistant(userId, { session, tier, imagesPerTurn }, text, turnId);
+  if (!outcome.ok) {
+    // A mid-flight balance race still queues rather than erroring the send.
+    if (outcome.code === "insufficient_balance") {
+      const row = await insertTurn(userId, session, turnId, text, {
+        status: "queued",
+        assistant: null,
+        imagePrompt: null,
+        modelId: null,
+        orientation: null,
+        imagesRequested: imagesPerTurn,
+        failure: null,
+        nextAttemptAt: nowMs() + QUEUE_FIRST_WAKE_MS,
+      });
+      return { ok: true, turn: turnToWire(row, new Map()), queued: true };
+    }
+    // rate_limited / tier_restricted: nothing persisted — the client keeps the
+    // draft in the composer and surfaces the message.
+    return outcome;
+  }
+
+  // One-time low-balance aside: stamped server-side (fixed client copy renders
+  // it) when this turn's spend leaves ≤ LOW_BALANCE_IMAGES_LEFT images.
+  const derived = outcome.derived;
+  let lowBalanceAside = false;
+  if (
+    derived.status === "ready" &&
+    derived.imagesRequested > 0 &&
+    session.lowBalanceWarnedAt == null
+  ) {
+    const afterTurn = availableMicro - derived.imagesRequested * priceMicro;
+    lowBalanceAside = afterTurn < LOW_BALANCE_IMAGES_LEFT * priceMicro;
+  }
+
+  const row = await insertTurn(userId, session, turnId, text, {
+    ...derived,
+    assistant: { ...derived.assistant, lowBalanceAside },
+    nextAttemptAt: null,
+  });
+  if (lowBalanceAside) {
+    await db
+      .update(studioSession)
+      .set({ lowBalanceWarnedAt: nowMs() })
+      .where(and(eq(studioSession.userId, userId), eq(studioSession.id, session.id)));
+  }
+  return { ok: true, turn: turnToWire(row, new Map()), queued: false };
+}
+
+interface InsertShape {
+  status: "queued" | "ready" | "declined" | "failed";
+  assistant: StudioAssistantBlob | null;
+  imagePrompt: string | null;
+  modelId: string | null;
+  orientation: string | null;
+  imagesRequested: number;
+  failure: StudioFailureCode | null;
+  nextAttemptAt: number | null;
+}
+
+async function insertTurn(
+  userId: string,
+  session: StudioSessionRow,
+  turnId: string,
+  text: string,
+  shape: InsertShape,
+): Promise<StudioTurnRow> {
+  const now = nowMs();
+  return withChatTx(studioLockKey(userId, session.id), async (tx) => {
+    const maxSeq = await tx
+      .select({ m: sql<number>`coalesce(max(seq), 0)::int` })
+      .from(studioTurn)
+      .where(eq(studioTurn.sessionId, session.id));
+    const seq = (maxSeq[0]?.m ?? 0) + 1;
+    const raw = {
+      id: turnId,
+      sessionId: session.id,
+      userId,
+      seq,
+      userText: text,
+      status: shape.status,
+      assistant: shape.assistant,
+      imagePrompt: shape.imagePrompt,
+      modelId: shape.modelId,
+      orientation: shape.orientation,
+      imagesRequested: shape.imagesRequested,
+      imageIds: [] as string[],
+      failures: shape.failure ? [{ code: shape.failure, at: now }] : [],
+      attempts: 0,
+      nextAttemptAt: shape.nextAttemptAt,
+      createdAt: now,
+    };
+    await tx.insert(studioTurn).values(raw);
+    // Auto-title on the first turn; a manual rename (titleLocked) wins forever.
+    await tx
+      .update(studioSession)
+      .set({
+        updatedAt: now,
+        ...(seq === 1 && !session.titleLocked && !session.title
+          ? { title: deriveTitle(text) }
+          : {}),
+      })
+      .where(and(eq(studioSession.userId, userId), eq(studioSession.id, session.id)));
+    return toTurnRow(raw);
+  });
+}
+
+// ── the per-image entry point ────────────────────────────────────────────────
+
+export type TurnImageResult =
+  | { ok: true; image: { id: string; url: string }; imageCount: number }
+  | { ok: false; code: "turn_not_found" | "turn_not_ready"; message: string }
+  | Extract<GenerateImageResult, { ok: false }>;
+
+/** Generate ONE image for a ready turn, using the PERSISTED prompt/model —
+ *  the client sends nothing but the turn id. Called in parallel by the client
+ *  (N requests per turn) and sequentially by the queue runner. */
+export async function generateStudioTurnImage(
+  userId: string,
+  turnId: string,
+): Promise<TurnImageResult> {
+  const rows = await db
+    .select({ turn: studioTurn, session: studioSession })
+    .from(studioTurn)
+    .innerJoin(studioSession, eq(studioSession.id, studioTurn.sessionId))
+    .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turnId)))
+    .limit(1);
+  const hit = rows[0];
+  if (!hit) return { ok: false, code: "turn_not_found", message: "Turn not found." };
+  const turn = toTurnRow(hit.turn);
+  if (turn.status !== "ready" || !turn.imagePrompt || !turn.modelId) {
+    return { ok: false, code: "turn_not_ready", message: "This turn has no pending generation." };
+  }
+  // Soft over-count gate: the honest client stops at imagesRequested; a racing
+  // N+1th request may slip past this read, but each image is individually
+  // reserved+settled against the caller's own wallet, and the append below
+  // never drops a paid image — so the invariant that matters (never charge for
+  // an undelivered image, never deliver an uncharged one) holds regardless.
+  if (turn.imageIds.length >= turn.imagesRequested) {
+    return { ok: false, code: "turn_not_ready", message: "This turn is complete." };
+  }
+
+  const result = await generateImage(userId, {
+    modelId: turn.modelId,
+    characterLineageId: hit.session.characterLineageId,
+    prompt: turn.imagePrompt,
+    ...(turn.orientation ? { orientation: turn.orientation } : {}),
+  });
+
+  if (!result.ok) {
+    if (result.code === "generation_failed" || result.code === "screen_refused") {
+      await recordTurnFailure(userId, turn, result.code);
+    }
+    return result;
+  }
+
+  const imageCount = await withChatTx(studioLockKey(userId, turn.sessionId), async (tx) => {
+    const fresh = await tx
+      .select({ imageIds: studioTurn.imageIds })
+      .from(studioTurn)
+      .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turn.id)))
+      .limit(1);
+    const current = imageIdListSchema.parse(fresh[0]?.imageIds ?? []);
+    const next = [...current, result.id];
+    await tx
+      .update(studioTurn)
+      .set({ imageIds: next })
+      .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turn.id)));
+    await tx
+      .update(studioSession)
+      .set({ updatedAt: nowMs() })
+      .where(and(eq(studioSession.userId, userId), eq(studioSession.id, turn.sessionId)));
+    return next.length;
+  });
+
+  return { ok: true, image: { id: result.id, url: result.url }, imageCount };
+}
+
+export async function recordTurnFailure(
+  userId: string,
+  turn: StudioTurnRow,
+  code: StudioFailureCode,
+  status?: "failed",
+): Promise<void> {
+  await withChatTx(studioLockKey(userId, turn.sessionId), async (tx) => {
+    const fresh = await tx
+      .select({ failures: studioTurn.failures })
+      .from(studioTurn)
+      .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turn.id)))
+      .limit(1);
+    const current = failureListSchema.parse(fresh[0]?.failures ?? []);
+    const next = [...current, { code, at: nowMs() }].slice(-MAX_FAILURES);
+    await tx
+      .update(studioTurn)
+      .set({ failures: next, ...(status ? { status } : {}) })
+      .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turn.id)));
+  });
+}
+
+/** Refresh a wire turn (the client's polling read after image POSTs). */
+export async function turnWireById(
+  userId: string,
+  turnId: string,
+): Promise<StudioTurnWire | null> {
+  const rows = await db
+    .select()
+    .from(studioTurn)
+    .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turnId)))
+    .limit(1);
+  const raw = rows[0];
+  if (!raw) return null;
+  const turn = toTurnRow(raw);
+  return turnToWire(turn, await imageHashMap(userId, turn.imageIds));
+}
