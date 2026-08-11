@@ -129,6 +129,7 @@ export async function register() {
     const {
       startReconcileLoop,
       startMemoryBackfillLoop,
+      startStudioQueueLoop,
       startBalanceIntegrityLoop,
       startRetentionPruneLoop,
       startMarginWatchLoop,
@@ -150,6 +151,11 @@ export async function register() {
     // opted-in "Build memory from this history" backfill, in bounded slices with
     // retry/backoff. ON by default; CHAR_MEMORY_JOB_INTERVAL_MS=0 opts out.
     startMemoryBackfillLoop();
+
+    // Drains the Studio's zero-balance queued turns once credit lands (webhook
+    // kick or balance re-check) and reaps 24h-stale ones. ON by default;
+    // CHAR_STUDIO_QUEUE_INTERVAL_MS=0 opts out.
+    startStudioQueueLoop();
 
     // Daily wallet ledger-integrity backstop: does every wallet's cached balance
     // still equal SUM(its ledger)? Trust-but-verify — every debit is already

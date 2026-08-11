@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ageRestrictedResponse, getSession } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
+import { safeNextPath } from "@/lib/auth/safe-redirect";
 import { readJsonBody } from "@/lib/validation";
 import {
   PAYMENT_PROVIDERS,
@@ -29,6 +30,9 @@ const BodySchema = z.object({
   amountUsd: z.unknown().optional(),
   // Wire-compatible: the current client sends no provider → stripe.
   provider: PaymentProviderIdSchema.default("stripe"),
+  // Where the browser returns after checkout (the Studio's top-up sheet sends
+  // its own page). USER-SUPPLIED → sanitized through safeNextPath below.
+  returnPath: z.string().max(500).optional(),
 });
 
 // Light in-process throttle to absorb duplicate top-up clicks. IP-scoped
@@ -128,8 +132,9 @@ export async function POST(req: Request) {
   }
 
   const origin = req.headers.get("origin") ?? undefined;
+  const returnPath = parsed.data.returnPath ? safeNextPath(parsed.data.returnPath) : undefined;
   try {
-    const { url } = await backend.createTopupCheckout({ userId, email, amountMicro, origin });
+    const { url } = await backend.createTopupCheckout({ userId, email, amountMicro, origin, returnPath });
     return NextResponse.json({ url });
   } catch (err) {
     if (err instanceof InvalidAmountError) {

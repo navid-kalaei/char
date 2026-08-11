@@ -61,7 +61,12 @@ import { z } from "zod";
 import { db, paymentTopup, providerSnapshot } from "@/db/index";
 import { credit } from "@/lib/billing/wallet";
 import { applyTopupBonus } from "@/lib/billing/promo/promo";
-import { PAYMENT_PROVIDERS, type PaymentProviderId } from "@/lib/billing/payment-providers";
+import { kickQueuedStudioTurns } from "@/lib/studio/queue";
+import {
+  PAYMENT_PROVIDERS,
+  withTopupOutcome,
+  type PaymentProviderId,
+} from "@/lib/billing/payment-providers";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { InvalidAmountError } from "@/lib/billing/payment-error";
 import {
@@ -213,6 +218,7 @@ export async function createNowpaymentsTopupCheckout(args: {
   email: string | null;
   amountMicro: number;
   origin?: string;
+  returnPath?: string;
 }): Promise<{ url: string }> {
   const cents = Math.round(args.amountMicro / MICRO_PER_CENT);
   const creditMicro = cents * MICRO_PER_CENT;
@@ -231,8 +237,8 @@ export async function createNowpaymentsTopupCheckout(args: {
     // client-controlled header must not be able to redirect payment webhooks.
     // (Browser return URLs below may use the origin, exactly like stripe.ts.)
     ipn_callback_url: `${resolveAppUrl()}/api/billing/webhook/nowpayments`,
-    success_url: `${base}/settings/billing?topup=success`,
-    cancel_url: `${base}/settings/billing?topup=cancelled`,
+    success_url: withTopupOutcome(base, args.returnPath, "success"),
+    cancel_url: withTopupOutcome(base, args.returnPath, "cancelled"),
   });
   await db
     .insert(paymentTopup)
@@ -509,6 +515,9 @@ async function settleFinishedPayment(
     topupKey: api.payment_id,
     topupMicro: row.amountMicro,
   });
+  // Studio zero-balance queue: same wake-up as the Stripe rail (never throws,
+  // idempotent — the runner re-checks the balance before spending).
+  await kickQueuedStudioTurns(row.userId);
   return { handled: true, applied: res.applied };
 }
 

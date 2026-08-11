@@ -416,8 +416,9 @@ async function runTests() {
   // TEST 2 — top-up amount validation is server-side.
   console.log("\nTEST 2 — top-up amount validation (server-authoritative)");
   {
-    const tooSmall = await f("/api/billing/topup/create", json({ amountUsd: 5 }));
-    check("below $10 minimum → 400", tooSmall.status === 400);
+    // Min lowered $10 → $2 for the Studio's dollar packs (owner, 2026-08-10).
+    const tooSmall = await f("/api/billing/topup/create", json({ amountUsd: 1 }));
+    check("below $2 minimum → 400", tooSmall.status === 400);
     // Cool down the per-user throttle before the next create.
     await new Promise((r) => setTimeout(r, 2100));
     // Audit F5: a card-testing-sized amount must be refused server-side.
