@@ -1141,6 +1141,61 @@ async function runTests() {
       await new Promise((r) => setTimeout(r, 300));
       check("refund replay claws nothing more", (await getBalance(f3v)).balanceUsd === balAfterRefund);
       check("ledger equals balance after the clawbacks", (await ledgerSum(f3v)) === balAfterRefund);
+
+      // TEST 11 — the promo read endpoints backing the UI (/api/promo/mine,
+      // /api/promo/offers, admin redemptions list). Reuses TEST 10's state:
+      // the $2 code grant is still live (the refund clawed the top-up + bonus,
+      // never the code grant), the bonus campaign is still active.
+      console.log("\nTEST 11 — promo read endpoints (mine / offers / admin redemptions)");
+      for (const path of ["/api/promo/mine", "/api/promo/offers", `/api/admin/promo/campaigns/${campCode}/redemptions`]) {
+        const res = await fetch(`${CHAR}${path}`);
+        check(`unauthenticated ${path} → 401`, res.status === 401, `${res.status}`);
+      }
+
+      const mine = await f3v("/api/promo/mine");
+      const mineBody = await mine.json().catch(() => ({}));
+      const grant = mineBody.grants?.[0];
+      check(
+        "mine → the live $2 code grant (bonus grant zeroed by the clawback, excluded)",
+        mine.status === 200 && mineBody.grants?.length === 1 && grant?.kind === "promo_code" &&
+          grant?.remainingUsd === 2 && grant?.expiresAt === null && mineBody.totalRemainingUsd === 2,
+        JSON.stringify(mineBody)
+      );
+
+      const offers = await f3v("/api/promo/offers");
+      const offersBody = await offers.json().catch(() => ({}));
+      const offer = offersBody.offers?.find((o) => o.name === "http bonus test");
+      check(
+        "offers → the live bonus campaign with display fields",
+        offers.status === 200 && offer?.bonusPercent === 20 && offer?.minTopupUsd === 0 && offer?.everyTopup === false,
+        JSON.stringify(offersBody)
+      );
+      check(
+        "offers never leak campaign internals (id/budget/granted)",
+        !!offer && !("id" in offer) && !("budgetMicro" in offer) && !("budgetUsd" in offer) && !("grantedMicro" in offer),
+        JSON.stringify(offer)
+      );
+      await pool.query(`UPDATE promo_campaign SET status = 'paused' WHERE id = $1`, [campBonus]);
+      const offersPaused = await f3v("/api/promo/offers");
+      const offersPausedBody = await offersPaused.json().catch(() => ({}));
+      check(
+        "paused bonus campaign vanishes from offers",
+        offersPausedBody.offers?.every((o) => o.name !== "http bonus test") === true,
+        JSON.stringify(offersPausedBody)
+      );
+
+      const asUser = await f3v(`/api/admin/promo/campaigns/${campCode}/redemptions`);
+      check("admin redemptions list as non-admin → 403", asUser.status === 403, `${asUser.status}`);
+
+      // Cross-user isolation over HTTP: a second account sees NO grants.
+      const f4 = await signIn(`billing-test-promo2-${RUN}@local.dev`, PASSWORD, "billing-test-promo2");
+      const mine2 = await f4("/api/promo/mine");
+      const mine2Body = await mine2.json().catch(() => ({}));
+      check(
+        "mine is scoped by session — second account sees zero grants",
+        mine2.status === 200 && mine2Body.grants?.length === 0 && mine2Body.totalRemainingUsd === 0,
+        JSON.stringify(mine2Body)
+      );
     } finally {
       // Campaign/code/audit rows aren't user-keyed — clean them here; the
       // user-keyed rows (promo_redemption, wallet_*) ride cleanupUser's sweep.
