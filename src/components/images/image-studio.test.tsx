@@ -85,6 +85,7 @@ const MODEL = {
   id: "realistic",
   name: "Realistic",
   hintTag: "photorealistic",
+  tier: "ultra" as const,
   priceMicroPerImage: 20_000, // $0.02
   explicitCapable: true,
   promptFormat: "booru" as const,

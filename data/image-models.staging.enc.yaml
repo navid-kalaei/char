@@ -386,6 +386,8 @@ catalog:
     # run and is priced as the roster's floor (`cheapestImageMicro` reads this).
     - id: quick
       name: Quick
+      # Studio "Standard — fast drafts" tier; every other model defaults to ultra.
+      tier: standard
       hintTag: photorealistic, fast
       enabled: true
       # $0.0025/image = 2× the measured $0.00125 Novita charge (8-image batch).
@@ -418,6 +420,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-07T20:31:11Z"
-    mac: ENC[AES256_GCM,data:wpAuoD3eVnmdl2VuoiGAJYLZ0aJZVq7bDNJQlXQp1yfwpna78bgFkNbJbPkeYvqiSIx1qVpxO52vM7eaFRQnHh4n5PcKw5G95OYyKS4kFosrzEdp4bo8Qk4q6rOTDaVa9FR+rXhfWAZqn0MeJnIPVA/+LlUZinE4THji936KPlM=,iv:Xnwh4JMWR/gcWSv7dtrZIFa4cvvgnaO0cxyP/QKpRbE=,tag:Js8QtojkeU9205fDEbaZew==,type:str]
+    lastmodified: "2026-08-11T07:11:25Z"
+    mac: ENC[AES256_GCM,data:bWGNeR1ZXtleJPb4Mew0lVk9sDhDRc0N/eC0ilUiVqUw6qHjRQDqUKxdzihNepZpLiA4fHllyml48B6do3JEDa4YCek322aVlLMf4UlPxWtXCZnj0Ui4PcXEbSTCTBjAAfUxYJPGGMgNsbKIK/Pl7U3Uslz3GaawpAeM3zrP8h8=,iv:mxkz6QpMOtCFVtPaaPmy32LCkK8XpdGO9ohOBXJqA40=,tag:9sX4Ux/OKoo5UiEnTw7GhA==,type:str]
     version: 3.13.3
