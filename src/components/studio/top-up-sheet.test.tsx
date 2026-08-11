@@ -5,6 +5,14 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// This file tests the FALLBACK (hosted-Checkout redirect) mode — pin the
+// publishable key ABSENT before the module under test reads it, so a sibling
+// test file's env can't leak in through a shared worker.
+vi.hoisted(() => {
+  delete process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+});
+
 import { TopUpSheet } from "./top-up-sheet";
 
 const apiSend = vi.fn(async (..._args: unknown[]) => ({ url: "https://stripe.test/session" }));

@@ -204,6 +204,24 @@ Easy to forget; check each, and update it if the feature touched it:
   accurate, because an agent reads and *executes* that file. Every `NEXT_PUBLIC_*`
   var must be wired as a Dockerfile ARG + compose build arg or it's silently
   empty in prod. Run `npm run check:env`.
+- **Every new secret/credential/provider config ships WITH its pre-deploy
+  validation** — config that is only validated by production traffic fails as an
+  incident (a single pasted `=` in the Stripe webhook secret 400'd every staging
+  delivery, 2026-08-11). Two halves, both run by `deploy.sh` before anything
+  boots:
+  1. **Static, in `scripts/check-env.mjs`**: presence, cross-field pairing,
+     env-mode guards (staging must not hold live keys and vice versa), and a
+     format check STRICT enough to catch paste artifacts — full-string regex,
+     never just a prefix test.
+  2. **Live, where the provider has an API**: a read-only preflight proving the
+     credential actually authenticates and the provider-side config matches
+     what the code requires — pattern: `scripts/stripe-preflight.mjs` (key
+     auth + livemode-vs-`CHAR_ENV` + webhook events derived from the code's own
+     handler list), wired into `deploy.sh` step 2. Failure semantics: **block
+     on proven misconfig, warn (don't block) on provider-unreachable.**
+  What a preflight can't reach (e.g. a signing secret the provider never
+  returns) gets a documented post-deploy check instead
+  (`docs/operations/stripe-webhooks.md` §verify is the template).
 - **Error tracking & traceability.** New failure paths report through
   `src/lib/report-error.ts` (Sentry → self-hosted GlitchTip). Never leak raw
   provider/SillyTavern errors to the client — classify with

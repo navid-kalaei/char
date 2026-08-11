@@ -22,9 +22,33 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
    error/moderation states with chips (two-strike rule), low-balance amber +
    one-time aside, the zero-balance queue + in-studio top-up sheet (hosted
    Checkout redirect), studio home + first-run states, mobile one-column.
-2. **In-page payments** — `@stripe/stripe-js`, PaymentIntent route, Payment
-   Element + Express Checkout (Apple/Google Pay), saved cards, new webhook
-   cases. Until then the sheet redirects to hosted Checkout.
+2. **In-page payments (SHIPPED 2026-08-11)** — `@stripe/stripe-js` +
+   `@stripe/react-stripe-js`, the `POST /api/billing/topup/intent` route
+   (PaymentIntent create + one-tap saved-card confirm), the card Payment
+   Element in the sheet, `GET /api/billing/payment-methods` (brand/last4/exp
+   only), `payment_intent.succeeded`/`.payment_failed` webhook cases. Rails
+   stay Stripe + NOWPayments only (NO Apple/Google Pay — no wallet merchant
+   setup exists; wallets pinned `never` on the Element); crypto remains the
+   hosted invoice redirect, linked from the sheet. Key mechanics:
+   - **The payment_topup row keyed by the PI id is BOTH the hourly
+     card-testing-cap counter AND the webhook's "is this PI ours?" gate** — a
+     hosted-Checkout payment also emits `payment_intent.succeeded`, but its
+     row is keyed by the SESSION id, so the PI credit path ignores it (the
+     ledger's (source, ref_id) dedupe canNOT catch that pair: two event ids).
+   - The cooldown + hourly cap live in ONE gate (`topupCreateGate`,
+     payment-watch.ts) shared by topup/create and topup/intent.
+   - `setup_future_usage: "off_session"` saves the entered card;
+     `saved_payment_method_options` on hosted Checkout accumulates the same
+     list. One-tap = server-side confirm with the pm id (Stripe enforces the
+     pm belongs to the session user's customer → foreign/unknown pm 402s).
+   - No publishable key baked in (`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`,
+     BUILD-TIME) → the sheet falls back to the hosted-Checkout redirect.
+   - The webhook endpoint must subscribe to `payment_intent.succeeded` +
+     `payment_intent.payment_failed` (deployment.md §payments hardening).
+   - Wallet credited ONLY by the webhook: the sheet shows a confirming state
+     and polls the shared balance SWR key until the credit lands.
+   - Live-fire: `npm run test:studio:livefire` now also drives the PI rail
+     (intent route → real test-mode confirm → real signed delivery → credit).
 3. **Referencing (↪ Ref)** — Novita img2img + catalog/params extension + the
    single-ref chip flow (studio-internal images only — never uploads).
 4. **Community characters** — `allowImageGeneration` opt-in flag on published

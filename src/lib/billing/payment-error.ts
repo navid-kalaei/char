@@ -10,6 +10,7 @@ export type PaymentErrorCode =
   | "config" // provider not configured server-side
   | "invalid_amount" // below the minimum / not a number
   | "provider" // provider rejected / errored
+  | "card_declined" // the card/payment method couldn't be charged
   | "signature" // webhook signature verification failed
   | "unknown";
 
@@ -17,6 +18,7 @@ const PUBLIC_MESSAGE: Record<PaymentErrorCode, string> = {
   config: "Payments aren't available right now. Please try again later.",
   invalid_amount: "That top-up amount isn't valid.",
   provider: "We couldn't start the payment. Please try again.",
+  card_declined: "Your card couldn't be charged — try another payment method.",
   signature: "Invalid request.",
   unknown: "Something went wrong. Please try again.",
 };
@@ -32,6 +34,16 @@ export class InvalidAmountError extends Error {
   constructor() {
     super("invalid_amount");
     this.name = "InvalidAmountError";
+  }
+}
+
+/** Thrown by the saved-card confirm path when the payment method can't be
+ * charged (declined, foreign/unknown pm id, expired). The route maps it to a
+ * clean 402 — the raw Stripe error stays server-side. */
+export class CardDeclinedError extends Error {
+  constructor() {
+    super("card_declined");
+    this.name = "CardDeclinedError";
   }
 }
 

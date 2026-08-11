@@ -21,7 +21,10 @@ import {
   withTopupOutcome,
   type PaymentProviderId,
 } from "@/lib/billing/payment-providers";
-import { InvalidAmountError } from "@/lib/billing/payment-error";
+import { CardDeclinedError, InvalidAmountError, logPaymentError } from "@/lib/billing/payment-error";
+// The saved-card wire shape has ONE declaration (rule 11) — the client tiles
+// parse with the same schema this return type derives from.
+import type { SavedCard } from "@/lib/validators";
 import { noteBlockedReplay } from "@/lib/billing/payment-watch";
 import { sendReceipt } from "@/lib/billing/notify";
 import { resolveAppUrl } from "@/lib/billing/app-url";
@@ -144,6 +147,9 @@ export async function createTopupCheckout(args: {
     // metadata.userId is trusted: WE set it from the verified session.
     metadata: { userId: args.userId, amount_micro: String(creditMicro) },
     payment_intent_data: { metadata: { userId: args.userId } },
+    // Offer to save the card on the hosted fallback too, so both the in-sheet
+    // Payment Element and Checkout accumulate the same saved-card list.
+    saved_payment_method_options: { payment_method_save: "enabled" },
     success_url: withTopupOutcome(base, args.returnPath, "success"),
     cancel_url: withTopupOutcome(base, args.returnPath, "cancelled"),
   });
@@ -160,6 +166,131 @@ export async function createTopupCheckout(args: {
     .onConflictDoNothing();
   if (!session.url) throw new Error("Stripe did not return a Checkout URL");
   return { url: session.url };
+}
+
+// --- in-sheet PaymentIntents (slice 2 of the studio program) -----------------
+
+/** The session user's saved cards, via THEIR payment_customer row — the caller
+ * never names a customer id. Advisory read: a Stripe outage returns [] (logged)
+ * rather than blocking the sheet, whose new-card path works regardless. */
+export async function listSavedCards(userId: string): Promise<SavedCard[]> {
+  if (!isStripeConfigured()) return [];
+  const customer = await storedCustomer(userId);
+  if (!customer) return [];
+  try {
+    const methods = await getStripe().customers.listPaymentMethods(customer, {
+      type: "card",
+      limit: 10,
+    });
+    return methods.data.flatMap((m) =>
+      m.card
+        ? [{
+            id: m.id,
+            brand: m.card.brand,
+            last4: m.card.last4,
+            expMonth: m.card.exp_month,
+            expYear: m.card.exp_year,
+          }]
+        : []
+    );
+  } catch (err) {
+    logPaymentError("list-saved-cards", "provider", err);
+    return [];
+  }
+}
+
+/**
+ * Create a PaymentIntent for an in-sheet top-up. Amount is SERVER-AUTHORITATIVE
+ * (validated against the registry limits, snapped to whole cents); metadata.userId
+ * comes from the verified session. `setup_future_usage` saves the entered card
+ * to the customer for later one-tap use. No `payment_method_types` — dynamic
+ * payment methods stay Dashboard-configured.
+ *
+ * With `savedPaymentMethodId`, the intent is confirmed server-side with that
+ * card (the one-tap path). Stripe rejects a payment method that isn't attached
+ * to THIS user's customer, so a foreign/unknown pm id fails before any charge —
+ * surfaced as CardDeclinedError. A confirm may come back `requires_action`
+ * (3DS): the client finishes it with the returned clientSecret.
+ *
+ * BOTH paths insert the payment_topup row (keyed by the pi id) at create time:
+ * the hourly card-testing cap counts those rows, and the webhook uses the row
+ * to recognise intent-route PIs.
+ */
+export async function createTopupPaymentIntent(args: {
+  userId: string;
+  email: string | null;
+  amountMicro: number;
+  savedPaymentMethodId?: string;
+}): Promise<{ clientSecret: string | null; status: string }> {
+  const cents = Math.round(args.amountMicro / MICRO_PER_CENT);
+  const creditMicro = cents * MICRO_PER_CENT;
+  const { minTopupMicro, maxTopupMicro } = PAYMENT_PROVIDERS.stripe;
+  if (!Number.isFinite(cents) || creditMicro < minTopupMicro || creditMicro > maxTopupMicro) {
+    throw new InvalidAmountError();
+  }
+  const stripe = getStripe();
+  const customer = await getOrCreateStripeCustomer(args.userId, args.email);
+
+  let pi: Stripe.PaymentIntent;
+  try {
+    pi = await stripe.paymentIntents.create(
+      args.savedPaymentMethodId
+        ? {
+            amount: cents,
+            currency: "usd",
+            customer,
+            payment_method: args.savedPaymentMethodId,
+            // A saved card never needs a redirect; this keeps confirm from
+            // demanding a return_url.
+            automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+            metadata: { userId: args.userId },
+          }
+        : {
+            amount: cents,
+            currency: "usd",
+            customer,
+            setup_future_usage: "off_session",
+            metadata: { userId: args.userId },
+          }
+    );
+  } catch (err) {
+    // A foreign/unknown payment_method id fails HERE (Stripe refuses to attach
+    // it to this user's customer) — before any row or charge exists.
+    if (args.savedPaymentMethodId && isPermanentStripeError(err)) {
+      logPaymentError("topup-intent-create", "card_declined", err);
+      throw new CardDeclinedError();
+    }
+    throw err;
+  }
+
+  await db
+    .insert(paymentTopup)
+    .values({
+      id: randomUUID(),
+      userId: args.userId,
+      provider: PROVIDER,
+      providerRef: pi.id,
+      amountMicro: creditMicro,
+      status: "created",
+    })
+    .onConflictDoNothing();
+
+  if (!args.savedPaymentMethodId) {
+    return { clientSecret: pi.client_secret, status: pi.status };
+  }
+
+  // One-tap path: confirm server-side with the saved card.
+  try {
+    const confirmed = await stripe.paymentIntents.confirm(pi.id);
+    return { clientSecret: confirmed.client_secret, status: confirmed.status };
+  } catch (err) {
+    await markTopupStatus(pi.id, "failed");
+    if (isPermanentStripeError(err)) {
+      logPaymentError("topup-intent-confirm", "card_declined", err);
+      throw new CardDeclinedError();
+    }
+    throw err;
+  }
 }
 
 // --- webhook ----------------------------------------------------------------
@@ -285,14 +416,84 @@ async function clawBonusForProviderTx(
   }
 }
 
-/** Set a topup row's status from a session lifecycle event (failed/expired).
+/** Set a topup row's status from a lifecycle event (failed/expired). The ref is
+ * whatever keyed the row: a Checkout session id or a PaymentIntent id.
  * Best-effort bookkeeping — the wallet is untouched (nothing was credited). */
-async function markTopupStatus(sessionId: string, status: "failed" | "expired"): Promise<void> {
+async function markTopupStatus(providerRef: string, status: "failed" | "expired"): Promise<void> {
   await db
     .update(paymentTopup)
     .set({ status, updatedAt: sql`now()` })
-    .where(and(eq(paymentTopup.provider, PROVIDER), eq(paymentTopup.providerRef, sessionId)))
+    .where(and(eq(paymentTopup.provider, PROVIDER), eq(paymentTopup.providerRef, providerRef)))
     .catch(() => {});
+}
+
+/** The payment_topup row keyed by this provider ref, if any. For a PaymentIntent
+ * id this is the "did OUR intent route create this PI?" predicate — hosted
+ * Checkout keys its row by the SESSION id, so its PI has no row. */
+async function topupRowByRef(providerRef: string): Promise<{ userId: string } | null> {
+  const rows = await db
+    .select({ userId: paymentTopup.userId })
+    .from(paymentTopup)
+    .where(and(eq(paymentTopup.provider, PROVIDER), eq(paymentTopup.providerRef, providerRef)));
+  return rows[0] ?? null;
+}
+
+/**
+ * Credit a settled in-sheet PaymentIntent — the intent-route twin of
+ * creditCheckoutSession, with the same trust discipline: Stripe's settled
+ * figures (amount_received / currency), never our stored/metadata amount; USD
+ * only; idempotent per event.id via the ledger's (source, ref_id) key.
+ *
+ * The payment_topup-row gate is the DOUBLE-CREDIT guard: a hosted-Checkout
+ * payment also emits payment_intent.succeeded, but its row is keyed by the
+ * session id, so its PI has no row here and is left to
+ * checkout.session.completed (a different event id — the ledger could NOT
+ * dedupe across the pair).
+ */
+async function creditPaymentIntent(
+  event: Stripe.Event,
+  pi: Stripe.PaymentIntent
+): Promise<{ handled: boolean; applied: boolean }> {
+  const row = await topupRowByRef(pi.id);
+  if (!row) return { handled: false, applied: false };
+  if (pi.currency && pi.currency !== "usd") {
+    alertPaymentAnomaly("stripe-intent-currency", { eventId: event.id, currency: pi.currency, paymentIntentId: pi.id });
+    return { handled: true, applied: false };
+  }
+  // metadata.userId is ours (set from the verified session at create); the row
+  // is the belt-and-braces fallback.
+  const userId = pi.metadata?.userId ?? row.userId;
+  // Trust Stripe's SETTLED figure, not our stored/metadata value.
+  const cents = pi.amount_received ?? 0;
+  const amountMicro = cents * MICRO_PER_CENT;
+  if (amountMicro <= 0) return { handled: true, applied: false };
+  const res = await credit({
+    userId,
+    amountMicro,
+    source: PROVIDER,
+    refId: event.id, // idempotent: one credit per event
+    meta: { paymentIntentId: pi.id, kind: "topup" },
+  });
+  if (!res.applied) noteBlockedReplay(PROVIDER, { userId, refId: event.id });
+  await db
+    .update(paymentTopup)
+    .set({ status: "succeeded", updatedAt: sql`now()` })
+    .where(and(eq(paymentTopup.provider, PROVIDER), eq(paymentTopup.providerRef, pi.id)))
+    .catch(() => {});
+  if (res.applied) {
+    void sendReceipt(userId, amountMicro, res.balanceMicro, pi.id);
+  }
+  // Same follow-ups as the Checkout credit, same discipline (idempotent, never
+  // throw): the top-up bonus, then wake this user's queued studio turns.
+  await applyTopupBonus({
+    userId,
+    provider: PROVIDER,
+    topupKey: pi.id,
+    topupMicro: amountMicro,
+    providerTxRef: pi.id,
+  });
+  await kickQueuedStudioTurns(userId);
+  return { handled: true, applied: res.applied };
 }
 
 async function dispatchStripeEvent(
@@ -328,6 +529,20 @@ async function dispatchStripeEvent(
       // Abandoned checkout (tab closed, never paid) — routine; just stop the
       // payment_topup row reading as forever-"created".
       await markTopupStatus(event.data.object.id, "expired");
+      return { handled: true, applied: false };
+    }
+
+    // In-sheet PaymentIntent settled (the intent route's ONE settled event).
+    // The row gate inside skips Checkout-originated PIs — those credit via
+    // their checkout.session.* events.
+    case "payment_intent.succeeded":
+      return creditPaymentIntent(event, event.data.object);
+
+    case "payment_intent.payment_failed": {
+      // Nothing was credited; just keep the intent route's payment_topup row
+      // from reading forever-"created". Checkout-originated PIs have no row →
+      // the update matches nothing.
+      await markTopupStatus(event.data.object.id, "failed");
       return { handled: true, applied: false };
     }
 

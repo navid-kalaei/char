@@ -250,6 +250,13 @@ export function StudioRoom(props: StudioRoomData) {
         onClose={() => setTopUpOpen(false)}
         tierPriceMicro={tierPrice}
         hasQueuedTurn={hasQueuedTurn}
+        onPaid={() => {
+          // In-sheet payment landed (the sheet already polled the shared
+          // balance key): nudge the thread + library once — the thread hook
+          // keeps polling on its own while a queued turn is firing.
+          void thread.refresh();
+          void mutateLibrary();
+        }}
       />
       <StudioLibraryModal
         open={libraryOpen}

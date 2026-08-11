@@ -166,7 +166,31 @@ if (set("STRIPE_SECRET_KEY")) {
   if (!set("STRIPE_WEBHOOK_SECRET")) E(`STRIPE_SECRET_KEY set but STRIPE_WEBHOOK_SECRET blank — top-ups will never credit`);
   else OK(`Stripe keys set`);
   if (charEnv !== "staging" && /^sk_test_/.test(env.STRIPE_SECRET_KEY)) W(`STRIPE_SECRET_KEY is a TEST key (sk_test_…) — use sk_live_… in production`);
-  if (set("STRIPE_WEBHOOK_SECRET") && !/^whsec_/.test(env.STRIPE_WEBHOOK_SECRET)) W(`STRIPE_WEBHOOK_SECRET doesn't start with whsec_`);
+  // FULL-string match, not just the prefix: a paste artifact (trailing '=',
+  // whitespace, a quote) passes a prefix check but breaks signature
+  // verification on EVERY webhook delivery — that exact bug (one trailing '=')
+  // 400'd all staging deliveries on 2026-08-11.
+  if (set("STRIPE_WEBHOOK_SECRET") && !/^whsec_[A-Za-z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET))
+    E(`STRIPE_WEBHOOK_SECRET is malformed (expected whsec_<alphanumeric>, got a stray character — paste artifact?) — every webhook delivery would fail signature verification`);
+  // The publishable key is optional (blank = hosted-Checkout fallback), but a
+  // mode mismatch with the secret key breaks every in-sheet payment: the
+  // client tokenizes against one account/mode, the server confirms in another.
+  if (set("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY")) {
+    const pk = env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+    if (!/^pk_(live|test)_/.test(pk)) W(`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY doesn't look like a publishable key (pk_live_…/pk_test_…)`);
+    const pkLive = /^pk_live_/.test(pk);
+    const skLive = /^sk_live_/.test(env.STRIPE_SECRET_KEY);
+    if (pkLive !== skLive)
+      E(`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY (${pkLive ? "live" : "test"}) and STRIPE_SECRET_KEY (${skLive ? "live" : "test"}) are different modes — in-sheet payments will fail`);
+    // Both key kinds embed the same account fingerprint right after the mode
+    // prefix — a pk from a DIFFERENT Stripe account passes every format check
+    // but tokenizes against an account the server can't confirm against.
+    const acct = (k) => (k.match(/^[ps]k_(?:live|test)_(.{16})/) ?? [])[1];
+    if (acct(pk) && acct(env.STRIPE_SECRET_KEY) && acct(pk) !== acct(env.STRIPE_SECRET_KEY))
+      E(`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY belong to DIFFERENT Stripe accounts — in-sheet payments will fail at confirm`);
+  } else {
+    W(`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY blank — the studio top-up sheet falls back to hosted Checkout redirects`);
+  }
 }
 if (set("OPENROUTER_MANAGED_KEY") && !set("STRIPE_SECRET_KEY"))
   W(`OPENROUTER_MANAGED_KEY set without Stripe — metered turns debit wallets that can't be topped up`);
