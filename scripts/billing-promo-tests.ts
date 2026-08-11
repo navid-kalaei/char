@@ -66,10 +66,11 @@ async function main() {
 
   const { credit, debit, adjust, getBalance, clawbackPromoGrant, verifyBalanceInvariant } =
     await import("../src/lib/billing/wallet.ts");
-  const { redeemCode, applyTopupBonus, bonusRedemptionForProviderTx, sweepPromoGrants } =
+  const { redeemCode, applyTopupBonus, bonusRedemptionsForProviderTx, sweepPromoGrants, activePromoGrants, activeBonusOffers } =
     await import("../src/lib/billing/promo/promo.ts");
-  const { createCampaign, updateCampaign, generateCodes, setCodeDisabled, campaignStats, listCodes } =
+  const { createCampaign, updateCampaign, generateCodes, setCodeDisabled, campaignStats, listCodes, listRedemptions } =
     await import("../src/lib/billing/promo/promo-admin.ts");
+  const { getPlatformStats } = await import("../src/lib/billing/wallet-analytics.ts");
 
   const cleanup = async () => {
     await pool.query(
@@ -135,6 +136,10 @@ async function main() {
 
   try {
     await cleanup();
+    // Platform-stats baseline: assertions later use DELTAS (the dev DB may hold
+    // unrelated promo history; a concurrently running dev server could even add
+    // to it, hence >= not ===).
+    const p0 = await getPlatformStats(0);
 
     // ── Redemption: happy path ───────────────────────────────────────────────
     console.log("\nCode redemption");
@@ -354,20 +359,43 @@ async function main() {
     // ── Bonus clawback on refund/dispute ─────────────────────────────────────
     console.log("\nBonus clawback (refund/dispute)");
     const balBefore = await bal(BONUS_USER);
-    const found = await bonusRedemptionForProviderTx("stripe", "pi_promo_1");
-    check("bonus found by provider tx ref", found !== null && found.userId === BONUS_USER);
-    if (found) {
+    const found = await bonusRedemptionsForProviderTx("stripe", "pi_promo_1");
+    check("bonus found by provider tx ref", found.length === 1 && found[0]?.userId === BONUS_USER);
+    const foundOne = found[0];
+    if (foundOne) {
       const claw1 = await clawbackPromoGrant({
-        userId: found.userId, redemptionId: found.redemptionId, reason: "refund", meta: { chargeId: "ch_promo_1" },
+        userId: foundOne.userId, redemptionId: foundOne.redemptionId, reason: "refund", meta: { chargeId: "ch_promo_1" },
       });
       check("full bonus clawed back", claw1.applied && claw1.clawedMicro === 2_000_000);
       check("balance reduced by the full bonus", (await bal(BONUS_USER)) === balBefore - 2_000_000);
       const claw2 = await clawbackPromoGrant({
-        userId: found.userId, redemptionId: found.redemptionId, reason: "dispute",
+        userId: foundOne.userId, redemptionId: foundOne.redemptionId, reason: "dispute",
       });
       check("second clawback (dispute after refund) is a no-op", !claw2.applied);
-      check("remaining zeroed by clawback", (await remaining(found.redemptionId)) === 0);
+      check("remaining zeroed by clawback", (await remaining(foundOne.redemptionId)) === 0);
     }
+
+    // Stacked campaigns: ONE top-up funds a bonus per active campaign, and a
+    // refund must claw back EVERY one. Regression for the LIMIT 1 lookup that
+    // let a refunded user keep all stacked bonuses but the first.
+    const stackA = await makeCampaign("topup_bonus", { bonusPercent: 20, everyTopup: true });
+    const stackB = await makeCampaign("topup_bonus", { bonusMicro: 1_000_000, everyTopup: true });
+    const stacked = await applyTopupBonus({
+      userId: BONUS_USER2, provider: "stripe", topupKey: "cs_stack", topupMicro: 10_000_000, providerTxRef: "pi_stack_1",
+    });
+    check("stacked campaigns both grant on one top-up (20% + $1)", stacked.grantedMicro === 3_000_000, `${stacked.grantedMicro}µ`);
+    const stackedFound = await bonusRedemptionsForProviderTx("stripe", "pi_stack_1");
+    check("lookup returns EVERY stacked bonus for the tx", stackedFound.length === 2);
+    const stackBalBefore = await bal(BONUS_USER2);
+    let stackClawed = 0;
+    for (const b of stackedFound) {
+      const c = await clawbackPromoGrant({ userId: b.userId, redemptionId: b.redemptionId, reason: "refund" });
+      if (c.applied) stackClawed += c.clawedMicro;
+    }
+    check("refund claws back BOTH stacked bonuses", stackClawed === 3_000_000, `${stackClawed}µ`);
+    check("balance reduced by both", (await bal(BONUS_USER2)) === stackBalBefore - 3_000_000);
+    await updateCampaign(ADMIN, stackA, { status: "ended" });
+    await updateCampaign(ADMIN, stackB, { status: "ended" });
 
     // ── Backstop sweep: missing ledger credit ────────────────────────────────
     console.log("\nBackstop sweep (crash in the tx→credit gap)");
@@ -388,6 +416,29 @@ async function main() {
     check("re-sweep applies nothing", s2.recredited === 0 && (await ledgerCount(orphanId)) === 1);
     await updateCampaign(ADMIN, campSweep, { status: "ended" });
 
+    // ── Sweep part (b): no RETROACTIVE bonuses ───────────────────────────────
+    // A provider credit that PREDATES a bonus campaign was never "missed" — the
+    // sweep must not grant for it (activating a campaign used to bonus up to
+    // 48 h of past top-ups). A credit made AFTER the campaign exists still
+    // heals normally.
+    console.log("\nBackstop sweep (b): campaign age vs top-up age");
+    await credit({
+      userId: SWEEP_USER, amountMicro: 10_000_000, source: "stripe",
+      refId: `cs_retro_${randomUUID().slice(0, 8)}`, meta: { sessionId: `cs_retro_${orphanId.slice(0, 8)}` },
+    });
+    const retroCamp = await makeCampaign("topup_bonus", { bonusPercent: 20, everyTopup: true });
+    const balBeforeRetro = await bal(SWEEP_USER);
+    await sweepPromoGrants();
+    check("pre-campaign top-up earns NO retroactive bonus", (await bal(SWEEP_USER)) === balBeforeRetro, `Δ=${(await bal(SWEEP_USER)) - balBeforeRetro}µ`);
+    await credit({
+      userId: SWEEP_USER, amountMicro: 10_000_000, source: "stripe",
+      refId: `cs_heal_${randomUUID().slice(0, 8)}`, meta: { sessionId: `cs_heal_${orphanId.slice(0, 8)}` },
+    });
+    const balBeforeHeal = await bal(SWEEP_USER);
+    await sweepPromoGrants();
+    check("post-campaign top-up with no bonus row IS healed by the sweep", (await bal(SWEEP_USER)) === balBeforeHeal + 2_000_000, `Δ=${(await bal(SWEEP_USER)) - balBeforeHeal}µ`);
+    await updateCampaign(ADMIN, retroCamp, { status: "ended" });
+
     // ── Admin security policy ────────────────────────────────────────────────
     console.log("\nAdmin code policy");
     const richCamp = await makeCampaign("redemption_code", { amountMicro: 10_000_000 });
@@ -404,6 +455,12 @@ async function main() {
     check("invalid config patch refused", !badPatch.ok && badPatch.error === "invalid_config");
     const badTransition = await updateCampaign(ADMIN, campSweep, { status: "active" });
     check("ended → active transition refused", !badTransition.ok && badTransition.error === "invalid_transition");
+    // campBudget granted exactly 2M (budget section above) — lowering the cap
+    // below what's already out must be refused with the typed error.
+    const badBudget = await updateCampaign(ADMIN, campBudget, { budgetMicro: 1_000_000 });
+    check("budget below granted refused", !badBudget.ok && badBudget.error === "budget_below_granted");
+    const okBudget = await updateCampaign(ADMIN, campBudget, { budgetMicro: 5_000_000 });
+    check("raising the budget is fine", okBudget.ok);
 
     // ── Stats ────────────────────────────────────────────────────────────────
     console.log("\nStats");
@@ -413,6 +470,109 @@ async function main() {
       "SELECT COUNT(*) AS n FROM promo_audit WHERE campaign_id=$1", [campA]
     );
     check("audit trail written (create + activate + codes)", Number(audit.rows[0]?.n) >= 3);
+
+    // reversedMicro regression (was structurally 0): reversal ledger rows carry
+    // meta.redemptionId but NOT campaignId — stats must recover the campaign
+    // through promo_redemption, for expiry AND clawback rows alike.
+    const statsExpiry = await campaignStats(campExpiry);
+    check("stats: expiry reversal attributed to its campaign", statsExpiry.reversedMicro === 500_000, `${statsExpiry.reversedMicro}µ`);
+    const statsClaw = await campaignStats(campBonus);
+    check("stats: bonus clawback attributed to its campaign", statsClaw.reversedMicro === 2_000_000, `${statsClaw.reversedMicro}µ`);
+    const statsNeg = await campaignStats(campNeg);
+    check("stats: capped-to-zero expiry reverses nothing", statsNeg.reversedMicro === 0, `${statsNeg.reversedMicro}µ`);
+
+    // Platform stats carry the promo aggregates end-to-end (deltas vs baseline).
+    const p1 = await getPlatformStats(0);
+    check(
+      "platform stats: promo granted grew by ≥ this run's grants",
+      p1.promoGrantedMicro - p0.promoGrantedMicro >= 2_000_000,
+      `Δ=${p1.promoGrantedMicro - p0.promoGrantedMicro}µ`
+    );
+    check(
+      "platform stats: promo reversed grew by ≥ expiry + clawback",
+      p1.promoReversedMicro - p0.promoReversedMicro >= 2_500_000,
+      `Δ=${p1.promoReversedMicro - p0.promoReversedMicro}µ`
+    );
+
+    // ── Reads backing the UI (promo/mine, offers, admin redemptions) ─────────
+    console.log("\nReads (UI backend)");
+    const redA = await listRedemptions(campA, { limit: 50, offset: 0 });
+    const redARow = redA.redemptions[0];
+    check(
+      "listRedemptions: the one redemption, snapshot amounts, code resolved",
+      redA.total === 1 && redARow?.userId === RED1 && redARow?.code === codeA &&
+        redARow?.amountMicro === 2_000_000 && redARow?.remainingMicro === 2_000_000
+    );
+    check("listRedemptions: synthetic user has no email (LEFT JOIN survives)", redARow?.email === null);
+    const page1 = await listRedemptions(campBudget, { limit: 1, offset: 0 });
+    const page2 = await listRedemptions(campBudget, { limit: 1, offset: 1 });
+    check(
+      "listRedemptions: pagination pages the set (total on every page)",
+      page1.total === 2 && page2.total === 2 &&
+        page1.redemptions.length === 1 && page2.redemptions.length === 1 &&
+        page1.redemptions[0]?.id !== page2.redemptions[0]?.id
+    );
+    const redBonus = await listRedemptions(capCamp, { limit: 10, offset: 0 });
+    check("listRedemptions: top-up bonus rows have code = null", redBonus.redemptions[0]?.code === null);
+    // Regression: a NaN limit/offset (a value crossing the server/client module
+    // boundary came back undefined) must clamp to defaults, never reach SQL.
+    const redNaN = await listRedemptions(campA, { limit: Number.NaN, offset: Number.NaN });
+    check("listRedemptions: non-finite limit/offset clamp instead of failing SQL", redNaN.total === 1 && redNaN.redemptions.length === 1);
+
+    // Redeem a second (expiring) code for RED1 so ordering is observable.
+    const rLater = await redeemCode(RED1, await makeCode(campLater));
+    check("second-campaign redeem for the grants read", rLater.ok);
+    const grantsRed1 = await activePromoGrants(RED1);
+    check(
+      "activePromoGrants: soonest expiry first, never-expiring last",
+      grantsRed1.length === 2 && grantsRed1[0]?.expiresAt !== null && grantsRed1[1]?.expiresAt === null &&
+        grantsRed1[0]?.remainingMicro === 500_000 && grantsRed1[1]?.remainingMicro === 2_000_000
+    );
+    check("activePromoGrants: kind derived from code_id", grantsRed1[0]?.kind === "promo_code");
+    const grantsFifo = await activePromoGrants(FIFO_USER);
+    check(
+      "activePromoGrants: zero-remaining grants excluded",
+      grantsFifo.length === 1 && grantsFifo[0]?.remainingMicro === 300_000
+    );
+    check("activePromoGrants: expired grants excluded", (await activePromoGrants(EXP_USER)).length === 0);
+    check("activePromoGrants: cross-user isolation (no grants leak to RED2)", (await activePromoGrants(RED2)).length === 0);
+
+    // Bonus offers: display-safe projection of LIVE campaigns only.
+    const offerName = `promo-test-offer-${randomUUID().slice(0, 8)}`;
+    const offerCamp = await makeCampaign(
+      "topup_bonus",
+      { minTopupMicro: 10_000_000, bonusPercent: 20, everyTopup: false, expiresDays: 30 },
+      { budgetMicro: 50_000_000, name: offerName }
+    );
+    const draftOffer = await createCampaign(ADMIN, {
+      name: `${offerName}-draft`, kind: "topup_bonus", config: { bonusPercent: 10, everyTopup: false },
+    });
+    check("draft offer campaign created", draftOffer.ok);
+    // Malformed stored config (violates the percent-XOR-flat refine): the offers
+    // read must SKIP it, not throw and not surface it.
+    await pool.query(
+      `INSERT INTO promo_campaign (id, name, kind, status, config, created_by)
+       VALUES ($1, $2, 'topup_bonus', 'active', '{}'::jsonb, $3)`,
+      [`promo-test-bad-${randomUUID().slice(0, 8)}`, `${offerName}-bad`, ADMIN]
+    );
+    const offers = await activeBonusOffers();
+    const offer = offers.find((o) => o.name === offerName);
+    check(
+      "activeBonusOffers: live campaign projected with display fields",
+      offer !== undefined && offer.bonusPercent === 20 && offer.minTopupMicro === 10_000_000 &&
+        offer.everyTopup === false && offer.expiresDays === 30 && offer.endsAt === null
+    );
+    check(
+      "activeBonusOffers: internals never leave the lib (no id/budget/granted keys)",
+      offer !== undefined && !("id" in offer) && !("budgetMicro" in offer) &&
+        !("grantedMicro" in offer) && !("perUserCapMicro" in offer)
+    );
+    check("activeBonusOffers: draft campaign absent", offers.every((o) => o.name !== `${offerName}-draft`));
+    check("activeBonusOffers: malformed config skipped, not thrown", offers.every((o) => o.name !== `${offerName}-bad`));
+    await updateCampaign(ADMIN, offerCamp, { status: "paused" });
+    const offersPaused = await activeBonusOffers();
+    check("activeBonusOffers: paused campaign absent", offersPaused.every((o) => o.name !== offerName));
+    await updateCampaign(ADMIN, offerCamp, { status: "ended" });
 
     // ── Balance invariant for every touched user ─────────────────────────────
     console.log("\nLedger invariant");
