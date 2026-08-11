@@ -185,6 +185,7 @@ export async function redeemCode(userId: string, rawCode: string): Promise<Redee
 type BonusCampaignRow = {
   id: string;
   config: Record<string, unknown>;
+  created_at: string;
 };
 
 function computeBonusMicro(config: TopupBonusConfig, topupMicro: number): number {
@@ -213,10 +214,14 @@ export async function applyTopupBonus(args: {
   topupKey: string;
   topupMicro: number;
   providerTxRef?: string | null;
+  /** When the top-up actually settled (ISO). The settle-time webhook path
+   * omits it (= now); the backstop sweep passes the ledger row's created_at so
+   * a re-evaluated OLD top-up can't earn from a campaign younger than itself. */
+  topupAt?: string | null;
 }): Promise<{ grantedMicro: number }> {
   try {
     const { rows: campaigns } = await db.execute<BonusCampaignRow>(
-      sql`SELECT id, config FROM promo_campaign
+      sql`SELECT id, config, created_at FROM promo_campaign
            WHERE kind = 'topup_bonus' AND status = 'active'
              AND (starts_at IS NULL OR starts_at <= now())
              AND (ends_at IS NULL OR ends_at > now())`
@@ -239,8 +244,19 @@ export async function applyTopupBonus(args: {
 
 async function applyOneBonus(
   campaign: BonusCampaignRow,
-  args: { userId: string; provider: PaymentProviderId; topupKey: string; topupMicro: number; providerTxRef?: string | null }
+  args: { userId: string; provider: PaymentProviderId; topupKey: string; topupMicro: number; providerTxRef?: string | null; topupAt?: string | null }
 ): Promise<number> {
+  // A campaign cannot have "missed" a top-up that predates the campaign
+  // itself. Without this, ACTIVATING a bonus campaign made the backstop sweep
+  // retroactively grant bonuses for up to BONUS_RECHECK_HOURS of PAST top-ups
+  // (observed live) — silent marketing spend nobody asked for, unbounded when
+  // the campaign has no budget cap.
+  if (args.topupAt) {
+    const topupMs = new Date(args.topupAt).getTime();
+    if (Number.isFinite(topupMs) && topupMs < new Date(campaign.created_at).getTime()) {
+      return 0;
+    }
+  }
   let config: TopupBonusConfig;
   try {
     const parsed = parseCampaignConfig("topup_bonus", campaign.config);
@@ -421,8 +437,9 @@ export async function sweepPromoGrants(
       source: string;
       amount_micro: string;
       meta: Record<string, unknown> | null;
+      created_at: string;
     }>(
-      sql`SELECT user_id, source, amount_micro, meta FROM wallet_ledger
+      sql`SELECT user_id, source, amount_micro, meta, created_at FROM wallet_ledger
            WHERE kind = 'credit'
              AND source IN (${sql.raw(providerList)})
              AND created_at > now() - make_interval(hours => ${BONUS_RECHECK_HOURS})
@@ -446,6 +463,7 @@ export async function sweepPromoGrants(
         provider: row.source as PaymentProviderId,
         topupKey,
         topupMicro: Number(row.amount_micro),
+        topupAt: row.created_at,
       });
     }
   }
