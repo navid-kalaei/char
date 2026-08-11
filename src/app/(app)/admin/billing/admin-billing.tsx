@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { ledgerEntryLabel } from "@/lib/billing/ledger-labels";
 import type { AdminUserOption } from "./page";
 import type { DriftRow, IntegrityResponse } from "@/app/api/admin/billing/integrity/route";
 
@@ -48,14 +49,6 @@ function usdFine(n: number): string {
 
 const QUICK = [5, 10, 25, 50];
 
-const KIND_LABEL: Record<string, string> = {
-  credit: "Top-up",
-  debit: "Inference",
-  refund: "Refund",
-  chargeback: "Chargeback",
-  adjustment: "Adjustment",
-};
-
 /** Turn a ledger row's meta JSON into labelled detail lines. */
 function detailRows(e: Entry): Array<[string, string]> {
   const m = e.meta ?? {};
@@ -68,6 +61,8 @@ function detailRows(e: Entry): Array<[string, string]> {
   if (m.sessionId) out.push(["Stripe session", str(m.sessionId)]);
   if (m.chargeId) out.push(["Stripe charge", str(m.chargeId)]);
   if (m.disputeId) out.push(["Stripe dispute", str(m.disputeId)]);
+  if (m.campaignId) out.push(["Promo campaign", str(m.campaignId)]);
+  if (m.redemptionId) out.push(["Promo redemption", str(m.redemptionId)]);
   if (m.needsReview) out.push(["Needs review", "yes"]);
   return out;
 }
@@ -539,7 +534,7 @@ export function AdminBilling({ users }: { users: AdminUserOption[] }) {
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium">{KIND_LABEL[e.kind] ?? e.kind}</span>
+                        <span className="font-medium">{ledgerEntryLabel(e)}</span>
                         {e.source ? (
                           <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                             {e.source}
