@@ -45,6 +45,8 @@ async function main() {
     // Scoped to this suite's tasks — an unscoped DELETE here once wiped the
     // whole dev table (docs/operations/test-db-hygiene.md).
     await pgPool.query(`DELETE FROM llm_task_run WHERE task IN ($1, $2)`, [TASK, GHOST]);
+    // Sync activations write audit rows whose prompt_id FKs the version rows.
+    await pgPool.query(`DELETE FROM llm_prompt_audit WHERE task IN ($1, $2)`, [TASK, GHOST]);
     await pgPool.query(`DELETE FROM llm_prompt WHERE task IN ($1, $2)`, [TASK, GHOST]);
     store.reloadPrompts();
   }
@@ -261,6 +263,109 @@ async function main() {
   check("writeTrace records the trace in-process (derived mirror)", recorded.length === 1 && recorded[0]?.id === "run-1");
   fp.reset();
   check("reset clears recorded traces", fp.recordedTraces().length === 0);
+
+  // ── syncPrompts: code-seed propagation (the prompt "migration") ───────────
+  console.log("\n  syncPrompts (code-seed propagation):");
+  const seedA = { template: "sync-A", model: "char-prime", fallbackModels: [], description: "d" };
+  const seedB = { template: "sync-B", model: "char-prime", fallbackModels: [], description: "d" };
+  const seedC = { template: "sync-C", model: "char-prime", fallbackModels: [], description: "d" };
+  const taskRows = async () =>
+    (
+      await pgPool.query<{ version: number; template: string; active: boolean; created_by: string | null }>(
+        `SELECT version, template, active, created_by FROM llm_prompt WHERE task = $1 ORDER BY version`,
+        [TASK],
+      )
+    ).rows;
+
+  await wipe();
+  const y1 = await store.syncPrompts({ [TASK]: seedA });
+  let rows = await taskRows();
+  check(
+    "fresh task → sync seeds v1 active, code-authored",
+    y1.seeded.includes(TASK) && rows.length === 1 && rows[0]?.active === true && rows[0]?.created_by === null,
+    JSON.stringify(rows),
+  );
+  const y2 = await store.syncPrompts({ [TASK]: seedA });
+  check(
+    "re-run with an unchanged seed is a full no-op",
+    y2.seeded.length === 0 && y2.synced.length === 0 && y2.held.length === 0 && (await taskRows()).length === 1,
+    JSON.stringify(y2),
+  );
+
+  const y3 = await store.syncPrompts({ [TASK]: seedB });
+  rows = await taskRows();
+  check(
+    "a CHANGED code seed appends v2 and activates it (code-authored active)",
+    y3.synced.includes(TASK) &&
+      rows.length === 2 &&
+      rows[1]?.version === 2 &&
+      rows[1]?.active === true &&
+      rows[1]?.template === "sync-B" &&
+      rows[0]?.active === false,
+    JSON.stringify(rows),
+  );
+  const { rows: auditRows } = await pgPool.query<{ actor_user_id: string; detail: { sync?: boolean } }>(
+    `SELECT actor_user_id, detail FROM llm_prompt_audit WHERE task = $1 AND action = 'activate' ORDER BY created_at DESC LIMIT 1`,
+    [TASK],
+  );
+  check(
+    "the sync activation is audited with the system actor",
+    auditRows[0]?.actor_user_id === "system:prompt-sync" && auditRows[0]?.detail?.sync === true,
+    JSON.stringify(auditRows[0]),
+  );
+  const y4 = await store.syncPrompts({ [TASK]: seedB });
+  check(
+    "sync is idempotent after propagating (no churn)",
+    y4.synced.length === 0 && (await taskRows()).length === 2,
+    JSON.stringify(y4),
+  );
+
+  // Admin-authored active + a different code seed → HELD: draft saved, active
+  // untouched, and re-runs append nothing.
+  await pgPool.query("BEGIN");
+  await pgPool.query(`UPDATE llm_prompt SET active = false WHERE task = $1 AND active`, [TASK]);
+  await pgPool.query(
+    `INSERT INTO llm_prompt (task, variant, version, template, model, active, created_by)
+     VALUES ($1, 'default', 3, 'admin-tuned', 'char-prime', true, 'admin-user-1')`,
+    [TASK],
+  );
+  await pgPool.query("COMMIT");
+  const y5 = await store.syncPrompts({ [TASK]: seedC });
+  rows = await taskRows();
+  check(
+    "admin-authored active + code change → HELD: draft v4 saved inactive, active unchanged",
+    y5.held.length === 1 &&
+      y5.held[0]?.task === TASK &&
+      y5.held[0]?.draftVersion === 4 &&
+      rows.length === 4 &&
+      rows[3]?.active === false &&
+      rows[3]?.created_by === null &&
+      rows.find((r) => r.active)?.template === "admin-tuned",
+    JSON.stringify({ y5, rows }),
+  );
+  const y6 = await store.syncPrompts({ [TASK]: seedC });
+  check(
+    "held re-run appends NOTHING (idempotent, same draft re-reported)",
+    y6.held[0]?.draftVersion === 4 && (await taskRows()).length === 4,
+    JSON.stringify(y6),
+  );
+  const y7 = await store.syncPrompts({
+    [TASK]: { template: "admin-tuned", model: "char-prime", fallbackModels: [], description: "d" },
+  });
+  check(
+    "an admin edit that MATCHES the code seed → no-op (not held)",
+    y7.held.length === 0 && y7.synced.length === 0 && (await taskRows()).length === 4,
+    JSON.stringify(y7),
+  );
+
+  // Dry-run: reports, writes nothing.
+  await wipe();
+  const y8 = await store.syncPrompts({ [TASK]: seedA }, { dryRun: true });
+  check(
+    "dry-run reports the would-be seed but writes nothing",
+    y8.seeded.includes(TASK) && (await taskRows()).length === 0,
+    JSON.stringify(y8),
+  );
 
   // Restore the real platform for anything downstream, and clean up.
   platformMod.setPromptPlatform(new platformMod.FakePlatform());
