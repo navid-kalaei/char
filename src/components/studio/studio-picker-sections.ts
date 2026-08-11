@@ -1,0 +1,64 @@
+// Pure section builder for the studio character picker — the
+// model-picker-sections pattern: no React, unit-tested without a DOM.
+// Sections: MY CHARACTERS (capped, last-used first) / RECENT / FAVORITES;
+// a search query collapses everything to one ranked Results section.
+
+import type { StudioPickerCharacter } from "@/lib/studio/studio-schema";
+
+/** Rows shown per section before "view all" expands it. */
+export const SECTION_CAP = 5;
+
+export interface PickerSection {
+  key: "results" | "mine" | "recent" | "favorites";
+  label: string;
+  rows: StudioPickerCharacter[];
+  /** Rows hidden behind "view all" (0 = fully shown). */
+  more: number;
+}
+
+const byLastUsed = (a: StudioPickerCharacter, b: StudioPickerCharacter) =>
+  b.lastUsedAt - a.lastUsedAt || a.name.localeCompare(b.name);
+
+export function buildStudioSections(args: {
+  query: string;
+  characters: StudioPickerCharacter[];
+  /** Section keys the user expanded via "view all". */
+  expanded?: ReadonlySet<string>;
+}): PickerSection[] {
+  const query = args.query.trim().toLowerCase();
+  const all = [...args.characters].sort(byLastUsed);
+
+  if (query) {
+    const starts: StudioPickerCharacter[] = [];
+    const contains: StudioPickerCharacter[] = [];
+    for (const c of all) {
+      const name = c.name.toLowerCase();
+      if (name.startsWith(query)) starts.push(c);
+      else if (name.includes(query)) contains.push(c);
+    }
+    return [{ key: "results", label: "Results", rows: [...starts, ...contains], more: 0 }];
+  }
+
+  const cap = (key: PickerSection["key"], rows: StudioPickerCharacter[]): PickerSection => {
+    const open = args.expanded?.has(key) ?? false;
+    const shown = open ? rows : rows.slice(0, SECTION_CAP);
+    return {
+      key,
+      label:
+        key === "mine"
+          ? `My characters · ${rows.length}`
+          : key === "recent"
+            ? "Recent"
+            : "Favorites",
+      rows: shown,
+      more: rows.length - shown.length,
+    };
+  };
+
+  const sections: PickerSection[] = [cap("mine", all)];
+  const recent = all.filter((c) => c.lastUsedAt > 0);
+  if (recent.length > 0) sections.push(cap("recent", recent));
+  const favorites = all.filter((c) => c.favorite);
+  if (favorites.length > 0) sections.push(cap("favorites", favorites));
+  return sections;
+}

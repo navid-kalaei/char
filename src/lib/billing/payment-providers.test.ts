@@ -46,9 +46,10 @@ describe("payment-provider registry", () => {
     }
   });
 
-  it("pins Stripe's audited limits ($10 min, $500 F5 fraud cap)", () => {
+  it("pins Stripe's audited limits ($2 min, $500 F5 fraud cap)", () => {
     // Drift guard for the F5 exposure cap — raise deliberately, not by accident.
-    expect(PAYMENT_PROVIDERS.stripe.minTopupMicro).toBe(10 * MICRO_PER_USD);
+    // Min lowered $10 → $2 for the Studio's dollar packs (owner, 2026-08-10).
+    expect(PAYMENT_PROVIDERS.stripe.minTopupMicro).toBe(2 * MICRO_PER_USD);
     expect(PAYMENT_PROVIDERS.stripe.maxTopupMicro).toBe(500 * MICRO_PER_USD);
   });
 

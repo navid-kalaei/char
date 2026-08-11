@@ -15,7 +15,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, paymentCustomer, paymentTopup, providerSnapshot } from "@/db/index";
 import { credit, clawbackForCharge, clawbackPromoGrant } from "@/lib/billing/wallet";
 import { applyTopupBonus, bonusRedemptionsForProviderTx } from "@/lib/billing/promo/promo";
-import { PAYMENT_PROVIDERS, type PaymentProviderId } from "@/lib/billing/payment-providers";
+import { kickQueuedStudioTurns } from "@/lib/studio/queue";
+import {
+  PAYMENT_PROVIDERS,
+  withTopupOutcome,
+  type PaymentProviderId,
+} from "@/lib/billing/payment-providers";
 import { InvalidAmountError } from "@/lib/billing/payment-error";
 import { noteBlockedReplay } from "@/lib/billing/payment-watch";
 import { sendReceipt } from "@/lib/billing/notify";
@@ -112,6 +117,7 @@ export async function createTopupCheckout(args: {
   email: string | null;
   amountMicro: number;
   origin?: string;
+  returnPath?: string;
 }): Promise<{ url: string }> {
   const cents = Math.round(args.amountMicro / MICRO_PER_CENT);
   const creditMicro = cents * MICRO_PER_CENT;
@@ -138,8 +144,8 @@ export async function createTopupCheckout(args: {
     // metadata.userId is trusted: WE set it from the verified session.
     metadata: { userId: args.userId, amount_micro: String(creditMicro) },
     payment_intent_data: { metadata: { userId: args.userId } },
-    success_url: `${base}/settings/billing?topup=success`,
-    cancel_url: `${base}/settings/billing?topup=cancelled`,
+    success_url: withTopupOutcome(base, args.returnPath, "success"),
+    cancel_url: withTopupOutcome(base, args.returnPath, "cancelled"),
   });
   await db
     .insert(paymentTopup)
@@ -245,6 +251,10 @@ async function creditCheckoutSession(
     topupMicro: amountMicro,
     providerTxRef: paymentIntent ?? null,
   });
+  // Studio zero-balance queue: credit just landed → wake this user's queued
+  // turns NOW (same discipline as the bonus above: never throws, idempotent,
+  // replay-safe — the runner re-checks the balance before spending anything).
+  await kickQueuedStudioTurns(userId);
   return { handled: true, applied: res.applied };
 }
 

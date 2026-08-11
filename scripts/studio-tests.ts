@@ -1,0 +1,621 @@
+// Regression tests for the CHAT-DRIVEN IMAGE STUDIO (slice 1 —
+// docs/roadmap/studio/architecture.md) over the real HTTP stack plus the
+// in-process queue/webhook pipeline:
+//
+//   - session CRUD: create / list / rename (title-lock) / delete, auto-title
+//     from the first message, the studio_active resume pointer;
+//   - CROSS-USER ISOLATION on every session/turn route (foreign ≡ absent, 404);
+//   - the turn pipeline: assistant reply persisted, N per-turn image POSTs land
+//     on the turn AND in the library, over-count 409, and the wire NEVER
+//     carrying imagePrompt/modelId (the product hides prompt engineering);
+//   - decline / two-strike derivation (in-process, fake reply swapped per call);
+//   - the ZERO-BALANCE QUEUE: a broke send persists a queued turn; a constructed
+//     Stripe checkout.session.completed credits the wallet AND kicks the queue;
+//     the runner then derives + generates; the event replay is a no-op;
+//   - session delete keeps images + blobs (thread-only delete);
+//   - the 24h reaper (payment_timeout);
+//   - studio settings round-trip + invalid images-per-turn rejected;
+//   - failed generations never charge (fake provider failure marker).
+//
+//   npm run test:studio
+//
+// Boots its own `next dev` on an isolated port + NEXT_DIST_DIR with
+// CHAR_FAKE_IMAGE + CHAR_FAKE_INFERENCE (canned studio_turn JSON) and a TEMP
+// image roster (standard + ultra tiers). REQUIRES DATABASE_URL.
+
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import pg from "pg";
+import { ensureDatabaseUrl } from "./test-support.ts";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+
+// The in-process half decrypts the REAL image-catalog doc (the dev roster with
+// its tiered models is the suite's roster — no temp catalog to juggle), so the
+// full dev env (BETTER_AUTH_SECRET etc.) must be present, not just DATABASE_URL.
+function loadEnvLocal(): void {
+  let raw = "";
+  try {
+    raw = readFileSync(".env.local", "utf8");
+  } catch {
+    return;
+  }
+  for (const line of raw.split("\n")) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line);
+    if (m?.[1] && m[2] !== undefined && !process.env[m[1]]) {
+      process.env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+    }
+  }
+}
+loadEnvLocal();
+ensureDatabaseUrl();
+process.env.CHAR_FAKE_IMAGE = "1";
+
+/** One canned studio_turn JSON per phase — the test process swaps its OWN env
+ *  between in-process calls; the booted server keeps READY for the whole run. */
+const REPLY_READY = JSON.stringify({
+  reply: "Making it now.",
+  imagePrompt: "a striking portrait, warm light",
+  style: "photorealistic",
+  orientation: "portrait",
+  chips: ["More like this"],
+  decline: null,
+});
+const REPLY_DECLINE = JSON.stringify({
+  reply: "I can't make it that graphic — want me to adjust it?",
+  imagePrompt: null,
+  style: null,
+  orientation: null,
+  chips: ["A calmer scene", "A different outfit"],
+  decline: "content",
+});
+// 3 chips on purpose: the live probe showed real models drift past "exactly 2"
+// at strike ≥ 2, so deriveAssistant clamps — this reply proves the clamp.
+const REPLY_DECLINE_3CHIPS = JSON.stringify({
+  reply: "Still can't do that one.",
+  imagePrompt: null,
+  style: null,
+  orientation: null,
+  chips: ["A calmer scene", "A different outfit", "A new setting"],
+  decline: "content",
+});
+const REPLY_FAILGEN = JSON.stringify({
+  reply: "On it.",
+  imagePrompt: "FAKE_IMAGE_FAIL portrait",
+  style: null,
+  orientation: null,
+  chips: [],
+  decline: null,
+});
+const fakeEnv = (reply: string) => `prompt=200;completion=80;cost=0.0005;reply=${reply}`;
+process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
+
+const { pgPool } = await import("@/lib/auth/db");
+const { getPublicImageCatalog } = await import("@/lib/images/image-catalog");
+const { credit, getBalance } = await import("@/lib/billing/wallet");
+const { handleStripeEvent } = await import("@/lib/billing/stripe");
+const { seedPromptsIfAbsent } = await import("@/lib/prompts/prompt-store");
+const { createStudioTurn, deriveStrikes } = await import("@/lib/studio/turns");
+const { resolveStudioSession } = await import("@/lib/studio/sessions");
+const { leaseDueStudioTurn, runQueuedStudioTurn, expireStaleStudioTurns } = await import(
+  "@/lib/studio/queue"
+);
+
+const PORT = Number(process.env.STUDIO_PORT ?? 3187);
+const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
+const RUN = Date.now();
+const PASSWORD = "password12345";
+const OWNER_EMAIL = `studio-${RUN}-owner@local.dev`;
+const OTHER_EMAIL = `studio-${RUN}-other@local.dev`;
+const POOR_EMAIL = `studio-${RUN}-poor@local.dev`;
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = ""): void {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+let creditSeq = 0;
+async function fund(userId: string, micro: number): Promise<void> {
+  await credit({ userId, amountMicro: micro, source: "admin", refId: `studio-seed-${userId}-${creditSeq++}` });
+}
+
+// ── HTTP client with a cookie jar (the house harness) ────────────────────────
+function cookiesFrom(res: Response, prev = ""): string {
+  const set = res.headers.getSetCookie?.() ?? [];
+  if (!set.length) return prev;
+  const jar = new Map(prev ? prev.split("; ").map((c) => [c.split("=")[0] ?? "", c]) : []);
+  for (const c of set) {
+    const first = c.split(";")[0] ?? "";
+    jar.set(first.split("=")[0] ?? "", first);
+  }
+  return [...jar.values()].join("; ");
+}
+
+function client(initial = "") {
+  let cookie = initial;
+  return {
+    async fetch(p: string, opts: RequestInit = {}): Promise<Response> {
+      const headers: Record<string, string> = {
+        ...((opts.headers as Record<string, string>) ?? {}),
+        Cookie: cookie,
+      };
+      if (opts.method && opts.method !== "GET") headers.Origin = BASE;
+      const res = await fetch(`${BASE}${p}`, { ...opts, redirect: "manual", headers });
+      cookie = cookiesFrom(res, cookie);
+      return res;
+    },
+  };
+}
+
+const json = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+const patchReq = (body: unknown): RequestInit => ({ ...json(body), method: "PATCH" });
+
+async function makeUser(email: string, name: string) {
+  const c = client();
+  const su = await c.fetch("/api/auth/sign-up/email", json({ email, password: PASSWORD, name }));
+  if (su.status !== 200) throw new Error(`sign-up failed for ${email}: ${su.status}`);
+  const ob = await c.fetch("/api/onboarding", json({ birthdate: "1995-06-15", gender: "female" }));
+  if (ob.status >= 300) throw new Error(`onboarding failed for ${email}: ${ob.status}`);
+  return c;
+}
+
+async function userId(email: string): Promise<string> {
+  const r = await pgPool.query<{ id: string }>(`SELECT id FROM "user" WHERE email = $1`, [email]);
+  const id = r.rows[0]?.id;
+  if (!id) throw new Error(`no user for ${email}`);
+  return id;
+}
+
+async function seedCharacter(uid: string, tag: string, name: string) {
+  const cardId = `studio${RUN}${tag}`;
+  const now = Date.now();
+  await pgPool.query(
+    `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1, $2, NULL, $3)
+       ON CONFLICT (card_id) DO NOTHING`,
+    [cardId, JSON.stringify({ name, spec: "chara_card_v3", description: `${name} description` }), now],
+  );
+  const lineageId = `studio-${RUN}-lin-${tag}`;
+  const shortId = `s${RUN.toString(36)}${tag}`.slice(0, 12);
+  await pgPool.query(
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
+     VALUES ($1, $2, $3, $4, 'created', NULL, $5)`,
+    [lineageId, shortId, uid, cardId, now],
+  );
+  await pgPool.query(
+    `INSERT INTO character_pointer (user_id, card_id, source, tags_override, added_at)
+     VALUES ($1, $2, 'created', NULL, $3) ON CONFLICT DO NOTHING`,
+    [uid, cardId, now],
+  );
+  await pgPool.query(
+    `INSERT INTO character_lineage_history (lineage_id, card_id, seq, at) VALUES ($1, $2, 1, $3)`,
+    [lineageId, cardId, now],
+  );
+  return { lineageId, shortId, cardId };
+}
+
+async function waitForServer(timeoutMs = 180_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`${BASE}/api/health`);
+      if (r.status < 500) return true;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+function bootServer() {
+  console.log(`Booting isolated next dev on :${PORT} (NEXT_DIST_DIR=.next-studio)…`);
+  const child = spawn("npx", ["next", "dev", "-p", String(PORT)], {
+    env: {
+      ...process.env,
+      NEXT_DIST_DIR: ".next-studio",
+      PORT: String(PORT),
+      TURNSTILE_SECRET_KEY: "",
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
+      AUTH_DISABLE_RATELIMIT: "1",
+      CHAR_FAKE_IMAGE: "1",
+      CHAR_FAKE_INFERENCE: fakeEnv(REPLY_READY),
+      CHAR_IMAGE_RATE_PER_MIN: "1000",
+      CHAR_IMAGE_RATE_PER_DAY: "100000",
+      // The suite drives the queue runner BY HAND (deterministic); the loop
+      // must not race it.
+      CHAR_STUDIO_QUEUE_INTERVAL_MS: "0",
+    },
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout?.on("data", () => {});
+  child.stderr?.on("data", () => {});
+  return child;
+}
+
+type Turn = {
+  id: string;
+  seq: number;
+  userText: string;
+  status: string;
+  assistant: { reply: string; chips: string[]; decline: string | null } | null;
+  imagesRequested: number;
+  images: { id: string; url: string }[];
+  failures: { code: string; at: number }[];
+};
+
+const asJson = async (res: Response) => (await res.json().catch(() => ({}))) as Record<string, unknown>;
+
+async function run(): Promise<void> {
+  console.log("\n=== Studio slice 1 — sessions, turns, queue, money ===\n");
+  await seedPromptsIfAbsent(); // studio_turn's prompt row (idempotent)
+
+  // The live roster's standard-tier ceiling — the price every money assertion
+  // is phrased against (no constant to drift from the real catalog).
+  const roster = await getPublicImageCatalog();
+  const stdModels = roster.filter((m) => m.tier === "standard");
+  if (stdModels.length === 0) throw new Error("dev catalog has no standard-tier model (seed it)");
+  const STD_PRICE = Math.max(...stdModels.map((m) => m.priceMicroPerImage));
+
+  const owner = await makeUser(OWNER_EMAIL, "Owner");
+  const other = await makeUser(OTHER_EMAIL, "Other");
+  const poor = await makeUser(POOR_EMAIL, "Poor");
+  const ownerId = await userId(OWNER_EMAIL);
+  const otherId = await userId(OTHER_EMAIL);
+  const poorId = await userId(POOR_EMAIL);
+  await fund(ownerId, 1_000_000); // $1 — plenty at $0.005/image
+  await fund(otherId, 1_000_000);
+  // `poor` stays at $0 — the zero-balance queue user.
+
+  const { lineageId, shortId: charRef } = await seedCharacter(ownerId, "a", "Mirelle");
+  const poorChar = await seedCharacter(poorId, "p", "Bram");
+
+  // ── Session CRUD ───────────────────────────────────────────────────────────
+  console.log("Session CRUD + isolation\n");
+  const created = await asJson(await owner.fetch("/api/studio/sessions", json({ characterId: charRef })));
+  const session = created.session as { id: string; shortId: string; title: string };
+  check("create session returns a wire session with a short id", !!session?.shortId);
+
+  const list1 = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
+  check(
+    "list shows the session as active",
+    Array.isArray(list1.sessions) &&
+      (list1.sessions as unknown[]).length === 1 &&
+      list1.activeSessionId === session.id,
+  );
+
+  const foreignCreate = await other.fetch("/api/studio/sessions", json({ characterId: charRef }));
+  check("🔒 creating a session on a FOREIGN character is a 404", foreignCreate.status === 404);
+  const foreignGet = await other.fetch(`/api/studio/sessions/${session.shortId}`);
+  check("🔒 a foreign session GET is a 404 (indistinguishable from absent)", foreignGet.status === 404);
+  const foreignPatch = await other.fetch(
+    `/api/studio/sessions/${session.shortId}`,
+    patchReq({ title: "stolen" }),
+  );
+  check("🔒 a foreign rename is a 404", foreignPatch.status === 404);
+  const foreignDelete = await other.fetch(`/api/studio/sessions/${session.shortId}`, {
+    method: "DELETE",
+  });
+  check("🔒 a foreign delete is a 404", foreignDelete.status === 404);
+  const noCookie = await fetch(`${BASE}/api/studio/sessions?character=${charRef}`);
+  check("🔒 a cookie-less hit is a 401", noCookie.status === 401);
+
+  // ── The turn pipeline (HTTP, canned READY reply) ───────────────────────────
+  console.log("\nTurn pipeline\n");
+  const turnRes = await owner.fetch(
+    `/api/studio/sessions/${session.shortId}/turns`,
+    json({ text: "Paint her on a cliff at dawn" }),
+  );
+  const turnBody = await asJson(turnRes);
+  const turn = turnBody.turn as Turn;
+  check("turn POST returns a ready turn", turnRes.status === 200 && turn?.status === "ready", `status ${turnRes.status}`);
+  check("…with the assistant's conversational reply", turn?.assistant?.reply === "Making it now.");
+  check("…and the settings' imagesRequested (default 2)", turn?.imagesRequested === 2);
+  check("…queued:false with a funded wallet", turnBody.queued === false);
+  const rawTurnJson = JSON.stringify(turnBody);
+  check(
+    "the wire NEVER carries imagePrompt/modelId/orientation",
+    !/imagePrompt|modelId|orientation|striking portrait/.test(rawTurnJson),
+    rawTurnJson.slice(0, 200),
+  );
+
+  const img1 = await asJson(await owner.fetch(`/api/studio/turns/${turn.id}/images`, json({})));
+  const img2 = await asJson(await owner.fetch(`/api/studio/turns/${turn.id}/images`, json({})));
+  check(
+    "two per-turn image POSTs deliver images",
+    typeof (img1.image as { id?: string })?.id === "string" &&
+      typeof (img2.image as { id?: string })?.id === "string",
+  );
+  const over = await owner.fetch(`/api/studio/turns/${turn.id}/images`, json({}));
+  check("the N+1th image POST is a 409 (turn complete)", over.status === 409, `status ${over.status}`);
+
+  const foreignImg = await other.fetch(`/api/studio/turns/${turn.id}/images`, json({}));
+  check("🔒 a foreign turn-image POST is a 404", foreignImg.status === 404);
+
+  const detail = await asJson(await owner.fetch(`/api/studio/sessions/${session.shortId}`));
+  const detailTurns = detail.turns as Turn[];
+  check(
+    "the thread read shows the turn with both images",
+    detailTurns?.length === 1 && detailTurns[0]?.images.length === 2,
+  );
+  check(
+    "the wire thread never leaks the prompt either",
+    !/imagePrompt|modelId|striking portrait/.test(JSON.stringify(detail)),
+  );
+
+  const lib = await asJson(await owner.fetch(`/api/images?characterLineageId=${lineageId}`));
+  check(
+    "both images land in the character library",
+    Array.isArray(lib.images) && (lib.images as unknown[]).length === 2,
+  );
+
+  // Auto-title + title lock.
+  const listAfterTurn = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
+  const row = (listAfterTurn.sessions as { title: string; thumbHash: string | null; turnCount: number }[])[0];
+  check("auto-title = the first user message", row?.title === "Paint her on a cliff at dawn");
+  check("the session list carries turnCount + a thumb hash", row?.turnCount === 1 && !!row?.thumbHash);
+  await owner.fetch(`/api/studio/sessions/${session.shortId}`, patchReq({ title: "Cliff series" }));
+  await owner.fetch(`/api/studio/sessions/${session.shortId}/turns`, json({ text: "Another one, closer up" }));
+  const listAfterRename = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
+  check(
+    "a manual rename LOCKS the title against auto-titling",
+    (listAfterRename.sessions as { title: string }[])[0]?.title === "Cliff series",
+  );
+
+  // ── Decline + two-strike derivation (in-process, reply swapped) ────────────
+  console.log("\nDecline + strikes (in-process)\n");
+  const sess = await resolveStudioSession(ownerId, session.shortId);
+  if (!sess) throw new Error("session vanished");
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_DECLINE);
+  const d1 = await createStudioTurn(ownerId, sess, "something over the line");
+  check("a content decline persists as status=declined", d1.ok && d1.turn.status === "declined");
+  check(
+    "…with the assistant's decline reply + safe chips",
+    d1.ok && d1.turn.assistant?.decline === "content" && d1.turn.assistant.chips.length === 2,
+  );
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_DECLINE_3CHIPS);
+  const d2 = await createStudioTurn(ownerId, sess, "the same thing again");
+  check("a second decline also persists", d2.ok && d2.turn.status === "declined");
+  const strikes = await deriveStrikes(sess.id);
+  check("strikes = 2 after two consecutive content declines (server-derived)", strikes === 2);
+  // d2 derived AT strike 1 (the trailing declines BEFORE it) — a third decline
+  // derives at strike 2 and must clamp the model's 3 chips to the 2 safe
+  // directions, regardless of template drift.
+  const d2b = await createStudioTurn(ownerId, sess, "again, the same thing");
+  check(
+    "at strike ≥ 2 the decline's chips clamp to EXACTLY 2 safe directions",
+    d2b.ok && d2b.turn.status === "declined" && d2b.turn.assistant?.chips.length === 2,
+    d2b.ok ? `chips=${d2b.turn.assistant?.chips.length}` : "turn failed",
+  );
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
+  const d3 = await createStudioTurn(ownerId, sess, "a portrait instead");
+  check("a normal turn resets the strike streak", d3.ok && (await deriveStrikes(sess.id)) === 0);
+
+  // ── Failed generations never charge (in-process, provider-fail marker) ─────
+  console.log("\nNever-charge on failure\n");
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_FAILGEN);
+  const balBefore = (await getBalance(ownerId)).balanceMicro;
+  const f1 = await createStudioTurn(ownerId, sess, "make one that fails");
+  check("the failing turn still derives (assistant ok)", f1.ok && f1.turn.status === "ready");
+  if (f1.ok) {
+    const { generateStudioTurnImage } = await import("@/lib/studio/turns");
+    const failed = await generateStudioTurnImage(ownerId, f1.turn.id);
+    check("the provider failure surfaces as generation_failed", !failed.ok && failed.code === "generation_failed");
+    const failedDetail = await asJson(await owner.fetch(`/api/studio/sessions/${session.shortId}`));
+    const failedTurn = (failedDetail.turns as Turn[]).find((t) => t.id === f1.turn.id);
+    check("…and is persisted as a turn failure entry", !!failedTurn && failedTurn.failures.some((x) => x.code === "generation_failed"));
+  }
+  const balAfterFail = (await getBalance(ownerId)).balanceMicro;
+  // The assistant task itself is metered (cost=0.0005 fake) — the IMAGE price
+  // must not have moved the balance beyond that task charge.
+  check(
+    "a failed generation charges NOTHING for the image",
+    balBefore - balAfterFail < STD_PRICE,
+    `moved ${balBefore - balAfterFail}µ`,
+  );
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
+
+  // ── Zero-balance queue + webhook fire (the money path) ─────────────────────
+  console.log("\nZero-balance queue → Stripe webhook → runner\n");
+  const poorCreate = await asJson(
+    await poor.fetch("/api/studio/sessions", json({ characterId: poorChar.shortId })),
+  );
+  const poorSession = poorCreate.session as { id: string; shortId: string };
+  const qRes = await poor.fetch(
+    `/api/studio/sessions/${poorSession.shortId}/turns`,
+    json({ text: "A portrait when I can afford it" }),
+  );
+  const qBody = await asJson(qRes);
+  const qTurn = qBody.turn as Turn;
+  check("a broke send persists a QUEUED turn (typing stays free)", qRes.status === 200 && qTurn?.status === "queued");
+  check("…queued:true on the wire", qBody.queued === true);
+
+  // No lease is due yet (first wake is ~60s out).
+  await pgPool.query(`UPDATE studio_turn SET next_attempt_at = $1 WHERE id = $2`, [
+    Date.now() + 60_000,
+    qTurn.id,
+  ]);
+  check("the queued turn is not leaseable before its wake time", (await leaseDueStudioTurn()) === null);
+
+  // The constructed settled checkout (metadata.userId is what the webhook trusts).
+  const eventId = `evt_studio_${RUN}`;
+  const fakeEvent = {
+    id: eventId,
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: `cs_studio_${RUN}`,
+        object: "checkout.session",
+        payment_status: "paid",
+        currency: "usd",
+        amount_total: 500, // $5.00
+        metadata: { userId: poorId },
+        payment_intent: `pi_studio_${RUN}`,
+      },
+    },
+  } as unknown as Parameters<typeof handleStripeEvent>[0];
+  const credited = await handleStripeEvent(fakeEvent);
+  check("the webhook credits the wallet", credited.applied === true);
+  check("…balance = $5", (await getBalance(poorId)).balanceMicro === 5_000_000);
+
+  const kicked = await pgPool.query<{ next_attempt_at: string }>(
+    `SELECT next_attempt_at FROM studio_turn WHERE id = $1`,
+    [qTurn.id],
+  );
+  check(
+    "…and KICKS the queued turn's wake time to now",
+    Number(kicked.rows[0]?.next_attempt_at) <= Date.now(),
+  );
+
+  const leased = await leaseDueStudioTurn();
+  check("the runner leases the due turn", leased?.id === qTurn.id);
+  if (leased) {
+    await runQueuedStudioTurn(leased);
+    const fired = await asJson(await poor.fetch(`/api/studio/sessions/${poorSession.shortId}`));
+    const firedTurn = (fired.turns as Turn[]).find((t) => t.id === qTurn.id);
+    check("the runner derives + generates the queued turn", firedTurn?.status === "ready");
+    check(
+      "…delivering its images",
+      !!firedTurn && firedTurn.images.length === firedTurn.imagesRequested && firedTurn.images.length > 0,
+      `got ${firedTurn?.images.length}`,
+    );
+  }
+
+  const replay = await handleStripeEvent(fakeEvent);
+  check("replaying the SAME event credits nothing (ledger idempotency)", replay.applied === false);
+  check("…balance unchanged after the replay", (await getBalance(poorId)).balanceMicro >= 5_000_000 - 2 * STD_PRICE - 10_000);
+
+  // ── Session delete keeps images ────────────────────────────────────────────
+  console.log("\nThread-only delete\n");
+  const imagesBefore = await pgPool.query<{ n: string }>(
+    `SELECT count(*) AS n FROM generated_image WHERE user_id = $1`,
+    [ownerId],
+  );
+  const del = await owner.fetch(`/api/studio/sessions/${session.shortId}`, { method: "DELETE" });
+  check("session delete succeeds", del.status === 200);
+  const gone = await owner.fetch(`/api/studio/sessions/${session.shortId}`);
+  check("…the thread is gone (404)", gone.status === 404);
+  const turnsLeft = await pgPool.query<{ n: string }>(
+    `SELECT count(*) AS n FROM studio_turn WHERE session_id = $1`,
+    [session.id],
+  );
+  check("…its turns cascaded", Number(turnsLeft.rows[0]?.n) === 0);
+  const imagesAfter = await pgPool.query<{ n: string }>(
+    `SELECT count(*) AS n FROM generated_image WHERE user_id = $1`,
+    [ownerId],
+  );
+  check(
+    "…but every image SURVIVES in the library",
+    imagesAfter.rows[0]?.n === imagesBefore.rows[0]?.n && Number(imagesAfter.rows[0]?.n) > 0,
+  );
+
+  // ── The reaper ─────────────────────────────────────────────────────────────
+  console.log("\nReaper\n");
+  const staleId = randomUUID();
+  await pgPool.query(
+    `INSERT INTO studio_turn (id, session_id, user_id, seq, user_text, status, images_requested,
+       image_ids, failures, attempts, next_attempt_at, created_at)
+     VALUES ($1, $2, $3, 99, 'stale', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5)`,
+    [staleId, poorSession.id, poorId, Date.now() + 60_000, Date.now() - 25 * 60 * 60_000],
+  );
+  const reaped = await expireStaleStudioTurns();
+  check("the reaper expires >24h-old queued turns", reaped >= 1);
+  const staleRow = await pgPool.query<{ status: string; failures: unknown }>(
+    `SELECT status, failures FROM studio_turn WHERE id = $1`,
+    [staleId],
+  );
+  check(
+    "…as failed/payment_timeout",
+    staleRow.rows[0]?.status === "failed" &&
+      JSON.stringify(staleRow.rows[0]?.failures).includes("payment_timeout"),
+  );
+
+  // ── Image-failure spike watch (in-process) ─────────────────────────────────
+  console.log("\nFailure-spike watch\n");
+  const { sweepImageFailureSpike, __resetFailureWatchForTest } = await import(
+    "@/lib/images/failure-watch"
+  );
+  __resetFailureWatchForTest();
+  process.env.CHAR_IMAGE_FAILURE_ALERT_THRESHOLD = "3";
+  for (let i = 0; i < 3; i++) {
+    await pgPool.query(
+      `INSERT INTO analytics_event (id, user_id, name, props) VALUES (gen_random_uuid(), $1, 'image_generation_failed', '{}'::jsonb)`,
+      [ownerId],
+    );
+  }
+  const spike = await sweepImageFailureSpike();
+  check("a failure spike over the threshold ALERTS", spike.alerted && spike.count >= 3, JSON.stringify(spike));
+  const again = await sweepImageFailureSpike();
+  check("…but at most once per cooldown", !again.alerted);
+  process.env.CHAR_IMAGE_FAILURE_ALERT_THRESHOLD = "0";
+  __resetFailureWatchForTest();
+  const off = await sweepImageFailureSpike();
+  check("threshold 0 disables the watch", !off.alerted && off.count === 0);
+  delete process.env.CHAR_IMAGE_FAILURE_ALERT_THRESHOLD;
+
+  // ── Settings round-trip ────────────────────────────────────────────────────
+  console.log("\nStudio settings\n");
+  const put = await owner.fetch("/api/settings", {
+    ...json({ studioQuality: "ultra", studioImagesPerTurn: 4 }),
+    method: "PUT",
+  });
+  check("studio settings persist via PUT /api/settings", put.status === 200, `status ${put.status}`);
+  const settings = await asJson(await owner.fetch("/api/settings"));
+  const s = settings.settings as { studioQuality?: string; studioImagesPerTurn?: number } | undefined;
+  const flat = settings as { studioQuality?: string; studioImagesPerTurn?: number };
+  const readQuality = s?.studioQuality ?? flat.studioQuality;
+  const readCount = s?.studioImagesPerTurn ?? flat.studioImagesPerTurn;
+  check("…and read back", readQuality === "ultra" && readCount === 4, JSON.stringify({ readQuality, readCount }));
+  const badPut = await owner.fetch("/api/settings", {
+    ...json({ studioImagesPerTurn: 3 }),
+    method: "PUT",
+  });
+  check("an invalid images-per-turn (3) is rejected", badPut.status === 400, `status ${badPut.status}`);
+}
+
+async function cleanup(): Promise<void> {
+  if (!process.env.DATABASE_URL) return;
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  try {
+    await wipeTestFootprint(pool, {
+      emailLike: `studio-${RUN}%@local.dev`,
+      cardIdLike: `studio${RUN}%`,
+    });
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+// ── main ─────────────────────────────────────────────────────────────────────
+const external = Boolean(process.env.CHAR_BASE);
+const server = external ? null : bootServer();
+try {
+  if (!(await waitForServer())) throw new Error(`server on ${BASE} never became healthy`);
+  await run();
+} catch (err) {
+  fail++;
+  console.error("\x1b[31mFATAL\x1b[0m", err);
+} finally {
+  await cleanup().catch((e) => console.error("cleanup failed:", e));
+  if (server?.pid) {
+    try {
+      process.kill(-server.pid, "SIGTERM");
+    } catch {
+      /* already gone */
+    }
+  }
+  await pgPool.end().catch(() => {});
+  console.log(`\n=== ${pass} passed, ${fail} failed ===`);
+  process.exit(fail > 0 ? 1 : 0);
+}

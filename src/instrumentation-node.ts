@@ -81,6 +81,10 @@ export function startReconcileLoop() {
             `[reconcile-loop] promo recredited=${p.recredited} expired=${p.expired} bonusChecked=${p.bonusChecked}`
           );
         }
+        // Image-failure spike alert (screen outages burn COGS silently — the
+        // user side is fully refunded, so only this notices). Never throws.
+        const { sweepImageFailureSpike } = await import("./lib/images/failure-watch");
+        await sweepImageFailureSpike();
       } finally {
         await client.query("SELECT pg_advisory_unlock($1)", [RECONCILE_LOCK_KEY]).catch(() => {});
       }
@@ -245,6 +249,43 @@ export function startMemoryBackfillLoop() {
   const timer = setInterval(() => void tick(), intervalMs);
   timer.unref?.();
   console.log(`[memory-jobs] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
+}
+
+// Studio zero-balance queue (lib/studio/queue.ts): drains queued studio turns
+// once credit lands. Leasing is FOR UPDATE SKIP LOCKED on the turn rows
+// themselves, so no fleet advisory lock is needed — instances just never
+// collide on a row. The stale-turn reaper rides the same loop (~every
+// STUDIO_REAP_EVERY ticks) instead of a second timer.
+const DEFAULT_STUDIO_QUEUE_INTERVAL_MS = 5_000;
+const STUDIO_REAP_EVERY = 60; // ≈ every 5 min at the default tick
+
+export function startStudioQueueLoop() {
+  const intervalMs = numEnv(process.env.CHAR_STUDIO_QUEUE_INTERVAL_MS, DEFAULT_STUDIO_QUEUE_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false; // never overlap ticks — one slow turn must not stack up
+  let ticks = 0;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { leaseDueStudioTurn, runQueuedStudioTurn, expireStaleStudioTurns } = await import(
+        "./lib/studio/queue"
+      );
+      ticks += 1;
+      if (ticks % STUDIO_REAP_EVERY === 1) await expireStaleStudioTurns();
+      const turn = await leaseDueStudioTurn();
+      if (turn) await runQueuedStudioTurn(turn);
+    } catch (err) {
+      console.error("[studio-queue] tick failed (will retry):", err);
+    } finally {
+      running = false;
+    }
+  };
+
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(`[studio-queue] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
 }
 
 // Catalog margin watch (audit F2, dynamic half): daily comparison of every

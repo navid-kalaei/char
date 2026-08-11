@@ -144,6 +144,8 @@ export const PublicImageModelSchema = z.object({
   id: z.string(),
   name: z.string(),
   hintTag: z.string(),
+  /** Studio quality tier ("standard" = fast drafts, "ultra" = best detail). */
+  tier: z.enum(["standard", "ultra"]),
   priceMicroPerImage: z.number(),
   explicitCapable: z.boolean(),
   promptFormat: z.enum(["booru", "prose"]),

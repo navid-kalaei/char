@@ -7,6 +7,11 @@ pipeline underneath it (storage, provenance, metering, screen) shipped as slices
 [`roadmap/community/image-generator.md`](../roadmap/community/image-generator.md)
 §8, wireframe: *Image Generation Studio Wireframes* (Prompt 8).
 
+> Since 2026-08-10 the **chat-driven Studio** (`/studio`,
+> [`roadmap/studio/architecture.md`](../roadmap/studio/architecture.md))
+> coexists with this form studio: same pipeline, same library, a conversation
+> instead of a prompt field. This page and the avatar modal are unchanged.
+
 ---
 
 ## What a user can do
@@ -208,7 +213,10 @@ Two findings worth keeping:
   missing from `char_catalog`, so 20 generations each hit Novita, produced an
   image, then failed closed. The user side was flawless — wallet unchanged to the
   µUSD, zero rows, zero orphaned blobs — but the platform ate the full provider
-  cost at zero revenue. Worth an alert on `generation_failed` volume.
+  cost at zero revenue. ~~Worth an alert on `generation_failed` volume.~~
+  **Shipped 2026-08-10**: `src/lib/images/failure-watch.ts` alerts (GlitchTip)
+  on ≥ `CHAR_IMAGE_FAILURE_ALERT_THRESHOLD` (default 5) failures per 15 min,
+  riding the reconcile loop, at most once an hour.
 
 ---
 

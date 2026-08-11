@@ -17,6 +17,10 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Belt-and-braces duration ceiling (§3.3): the provider wall clock is 90s
+// (GENERATION_TIMEOUT_MS); this bounds the whole handler even if an upstream
+// misbehaves in a way AbortSignal.timeout misses.
+export const maxDuration = 120;
 
 const BodySchema = z.object({
   modelId: z.string().min(1).max(100),
@@ -41,6 +45,7 @@ const STATUS: Record<GenerateImageErrorCode, number> = {
   subject_not_found: 404,
   model_unavailable: 503,
   rate_limited: 429,
+  busy: 503,
   insufficient_balance: 402,
   generation_failed: 502,
   screen_refused: 422,

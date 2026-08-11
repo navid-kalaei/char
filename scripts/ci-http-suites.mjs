@@ -39,6 +39,11 @@ const SUITES = [
     ["CHAR_FAKE_IMAGE"],
   ],
   [
+    "test:studio",
+    "studio session/turn isolation, the prompt-never-serialized seam, and the zero-balance queue → webhook-credit → runner money path",
+    ["CHAR_FAKE_IMAGE", "CHAR_FAKE_INFERENCE", "CHAR_STUDIO_QUEUE_INTERVAL_MS"],
+  ],
+  [
     "test:persona-publish",
     "the publish gates, the §10.2 avatar gate, tombstones, and /p/[id]'s 7-state matrix",
     ["CHAR_PERSONA_PUBLISH_RATE_PER_MIN", "CHAR_PERSONA_PUBLISH_RATE_PER_DAY"],

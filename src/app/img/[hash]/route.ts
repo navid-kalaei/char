@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
-import { getBlob } from "@/lib/images/blobs";
+import { getBlobStream } from "@/lib/images/blobs";
 import { findOwnedImage } from "@/lib/images/provenance";
 import { isPublicProfileAvatar } from "@/lib/community/profiles";
 import { isPublishedImageHash } from "@/lib/community/published-images";
@@ -58,8 +58,12 @@ export async function GET(_req: Request, props: { params: Promise<{ hash: string
 }
 
 async function serve(hash: string, imageId: string | null, visibility: "private" | "public") {
-  const bytes = await getBlob(hash);
-  if (!bytes) {
+  // STREAMED, not buffered (§3.2): the route's memory stays ~constant per view
+  // instead of holding the whole ~2 MiB blob for the response's lifetime —
+  // views vastly outnumber generations. The 404 family is unchanged: a missing
+  // object surfaces exactly like it did when getBlob returned null.
+  const blob = await getBlobStream(hash);
+  if (!blob) {
     // Row without bytes = a real inconsistency (a failed put, a purge that
     // outran its row). Surface it; the viewer still just gets a 404.
     reportError("images.serve", new Error("generated_image row has no stored object"), {
@@ -68,15 +72,16 @@ async function serve(hash: string, imageId: string | null, visibility: "private"
     return notFound();
   }
 
-  // Copied into a plain Uint8Array because `BodyInit` wants an ArrayBuffer-backed
-  // view and the one from fs/S3 isn't typed as one (same idiom as fetchAvatar).
-  return new NextResponse(new Uint8Array(bytes), {
+  return new NextResponse(blob.stream, {
     headers: {
       // Always a PNG — force the type and forbid sniffing, so bytes that somehow
       // weren't an image could still never execute in the browser.
       "Content-Type": "image/png",
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": "inline",
+      // A streamed body loses the automatic length; announce it when the store
+      // knows it so clients keep progress bars and connection reuse.
+      ...(blob.size != null ? { "Content-Length": String(blob.size) } : {}),
       ...(visibility === "private"
         ? {
             // PRIVATE: the browser may cache it, no shared cache (Cloudflare

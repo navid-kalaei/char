@@ -58,6 +58,10 @@ export const imageModelSchema = z.object({
   name: z.string().min(1),
   /** e.g. "photorealistic" — the ONLY routing hint users ever see. */
   hintTag: z.string().min(1),
+  /** Studio quality tier this model belongs to. Default "ultra" so the styled
+   *  roster needs no YAML edits; only the fast-draft models opt into
+   *  "standard" (currently `quick`). */
+  tier: z.enum(["standard", "ultra"]).default("ultra"),
   enabled: z.boolean(),
   /** User price per image, µUSD (ALL-IN). */
   priceMicroPerImage: z.number().int().nonnegative(),
@@ -262,6 +266,7 @@ export function toPublicImageModel(m: ImageModel): PublicImageModel {
     id: m.id,
     name: m.name,
     hintTag: m.hintTag,
+    tier: m.tier,
     priceMicroPerImage: m.priceMicroPerImage,
     explicitCapable: m.explicitCapable,
     promptFormat: m.promptFormat,

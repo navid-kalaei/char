@@ -98,7 +98,13 @@
     ".next-mypub/types/**/*.ts",
     ".next-mypub/dev/types/**/*.ts",
     ".next-browse/types/**/*.ts",
-    ".next-browse/dev/types/**/*.ts"
+    ".next-browse/dev/types/**/*.ts",
+    ".next-studio/types/**/*.ts",
+    ".next-studio/dev/types/**/*.ts",
+    ".next-studiolf/types/**/*.ts",
+    ".next-studiolf/dev/types/**/*.ts",
+    ".next-imgconc/types/**/*.ts",
+    ".next-imgconc/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

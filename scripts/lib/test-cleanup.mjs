@@ -25,6 +25,11 @@ const USER_ID_TABLES = [
   "character_pointer",
   "generated_image",
   "chat_memory_job",
+  // studio_turn cascades off studio_session.id, but both carry user_id — wipe
+  // turns first so the session delete never races the FK.
+  "studio_turn",
+  "studio_session",
+  "studio_active",
   // chat_message / message_swipe / chat_memory_entity / chat_scene_state
   // cascade off chat.id.
   "chat",

@@ -25,11 +25,26 @@ export interface PaymentProviderInfo {
   maxTopupMicro: number;
 }
 
+/** Browser return URL for a hosted checkout: an optional caller page (e.g. the
+ *  Studio's top-up sheet returns to the studio; sanitized upstream by
+ *  safeNextPath in the topup route) with the ?topup= outcome appended
+ *  query-safely. Shared by every rail — pure string work, so it lives here. */
+export function withTopupOutcome(
+  base: string,
+  returnPath: string | undefined,
+  outcome: "success" | "cancelled",
+): string {
+  const path = returnPath ?? "/settings/billing";
+  return `${base}${path}${path.includes("?") ? "&" : "?"}topup=${outcome}`;
+}
+
 export const PAYMENT_PROVIDERS = {
   stripe: {
     label: "Stripe",
-    /** Minimum top-up: $10.00. */
-    minTopupMicro: 10 * MICRO_PER_USD,
+    /** Minimum top-up: $2.00 — lowered from $10 for the Studio's small dollar
+     * packs (owner decision 2026-08-10). Stripe's own floor is $0.50; the cap
+     * below, the hourly creation cap, and card-testing watch bound abuse. */
+    minTopupMicro: 2 * MICRO_PER_USD,
     /** Maximum top-up: $500.00 per Checkout (audit F5). Bounds what one
      * stolen-card run can push through before the chargeback lands —
      * card-testing/fraud exposure, not a business limit; raise deliberately if

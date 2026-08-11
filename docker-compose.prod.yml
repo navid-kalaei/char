@@ -306,6 +306,9 @@ services:
       # Background loops: memory-backfill drain + raw-body retention prune. =0
       # turns one OFF (e.g. run it from external cron instead).
       CHAR_MEMORY_JOB_INTERVAL_MS: ${CHAR_MEMORY_JOB_INTERVAL_MS:-5000}
+      CHAR_STUDIO_QUEUE_INTERVAL_MS: ${CHAR_STUDIO_QUEUE_INTERVAL_MS:-5000}
+      CHAR_IMAGE_FAILURE_ALERT_THRESHOLD: ${CHAR_IMAGE_FAILURE_ALERT_THRESHOLD:-5}
+      CHAR_IMAGE_MAX_CONCURRENT: ${CHAR_IMAGE_MAX_CONCURRENT:-16}
       CHAR_RETENTION_INTERVAL_MS: ${CHAR_RETENTION_INTERVAL_MS:-86400000}
       # Generated-image bytes → Cloudflare R2 (community §3.3). All four required
       # for image generation; with any blank the app has NO usable image store in

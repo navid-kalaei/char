@@ -33,6 +33,9 @@ export interface PaymentProviderBackend {
     email: string | null;
     amountMicro: number;
     origin?: string;
+    /** Root-relative path the browser returns to after checkout (already
+     * sanitized by the route via safeNextPath). Default: /settings/billing. */
+    returnPath?: string;
   }): Promise<{ url: string }>;
   /** Windowed re-pull of the provider's own records into provider_snapshot —
    * the daily data-survival export (provider-snapshots.ts drives it). Optional:

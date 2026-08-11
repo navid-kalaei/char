@@ -156,6 +156,13 @@ export const AppSettingsSchema = z.object({
   // — promoted to an admin instance setting (ADMIN_SETTING_KEYS). Default 3 mirrors
   // the historical EXTRACTION_FAILURE_BREAKER constant.
   extractionFailureBreaker: z.number().int().min(1).max(20).default(3),
+  // Studio (chat-driven image studio) preferences — read SERVER-side by the
+  // turn route: the studio client never sends tier/count on a turn. The literal
+  // union makes an out-of-range count a parse error (no imperative clamp needed).
+  studioQuality: z.enum(["standard", "ultra"]).default("standard"),
+  studioImagesPerTurn: z
+    .union([z.literal(1), z.literal(2), z.literal(4)])
+    .default(2),
   trimIncompleteSentences: z.boolean().default(true),
   collapseNewlines: z.boolean().default(false),
   namesAsStopStrings: z.boolean().default(true),

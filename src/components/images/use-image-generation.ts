@@ -123,7 +123,10 @@ export function useImageGeneration(
             break;
           } catch (err) {
             if (controller.signal.aborted) return; // unmounted — nothing to render into
-            if (err instanceof ApiError && err.status === 429) {
+            // 429 = the per-user rate brake; 503 busy = the GLOBAL concurrency
+            // cap (§3.1). Both carry retryAfterSec and both mean "a short wait,
+            // then go again" — the tile stays, nothing was charged.
+            if (err instanceof ApiError && (err.status === 429 || err.status === 503)) {
               const retry = RateLimitedBodySchema.safeParse(err.body);
               if (retry.success && retry.data.retryAfterSec <= RETRY_MAX_SEC) {
                 // Rate-braked, not failed: keep the tile, wait out the window,
