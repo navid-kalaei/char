@@ -4,7 +4,9 @@
 // precedent — so the client always has a session to post turns at.
 
 import { listCharacters, getCharacter } from "@/lib/characters/characters";
+import { listGenerableCharacters } from "@/lib/characters/public-library";
 import { getResumeInfoMap } from "@/lib/chat/chats";
+import { reportError } from "@/lib/report-error";
 import { publicCharacterForLineage } from "@/lib/community/published-images";
 import { characterUrl } from "@/lib/community/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
@@ -25,6 +27,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import type { PublicImageModel } from "@/lib/validators";
 import type {
   StudioCharacterSummary,
+  StudioCommunityCharacter,
   StudioPickerCharacter,
   StudioSessionListItem,
   StudioSessionWire,
@@ -39,6 +42,11 @@ export interface StudioRoomData {
   turns: StudioTurnWire[];
   sessions: StudioSessionListItem[];
   pickerCharacters: StudioPickerCharacter[];
+  /** Generable community characters (slice 4). Rule 13 discriminant: `null` =
+   *  the read FAILED (the browse modal says so), `[]` = genuinely none opted
+   *  in — a shelf/section that hides is honest only for the latter. Never let
+   *  this optional shelf take the room down. */
+  communityCharacters: StudioCommunityCharacter[] | null;
   models: PublicImageModel[];
   quality: "standard" | "ultra";
   imagesPerTurn: number;
@@ -58,6 +66,19 @@ async function studioActivityMap(userId: string): Promise<Map<string, number>> {
     .groupBy(studioSession.characterLineageId)
     .orderBy(desc(sql`max(${studioSession.updatedAt})`));
   return new Map(rows.map((r) => [r.lineageId, Number(r.at)]));
+}
+
+/** The community browse set, failure-isolated (rule 13): a broken catalog read
+ *  reports and returns null — it must never 500 the studio itself. */
+export async function loadCommunityCharacters(
+  userId: string,
+): Promise<StudioCommunityCharacter[] | null> {
+  try {
+    return await listGenerableCharacters(userId);
+  } catch (err) {
+    reportError("studio.community.list", err, { userId });
+    return null;
+  }
 }
 
 export async function loadPickerCharacters(userId: string): Promise<StudioPickerCharacter[]> {
@@ -92,10 +113,11 @@ export async function loadStudioRoom(
   ]);
   if (!character?.shortId || !session || session.characterLineageId !== lineageId) return null;
 
-  const [turns, list, pickerCharacters, models, settings, publicId] = await Promise.all([
+  const [turns, list, pickerCharacters, communityCharacters, models, settings, publicId] = await Promise.all([
     getStudioSessionTurns(userId, session),
     listStudioSessions(userId, lineageId),
     loadPickerCharacters(userId),
+    loadCommunityCharacters(userId),
     getPublicImageCatalog(),
     readSettings(userId),
     publicCharacterForLineage(userId, lineageId),
@@ -115,6 +137,7 @@ export async function loadStudioRoom(
     turns,
     sessions: list.sessions,
     pickerCharacters,
+    communityCharacters,
     models,
     quality: settings.studioQuality,
     imagesPerTurn: settings.studioImagesPerTurn,

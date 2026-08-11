@@ -148,6 +148,7 @@ export function StudioRoom(props: StudioRoomData) {
         <StudioCharacterPicker
           current={{ name: character.name, avatarPath: character.avatarPath }}
           characters={props.pickerCharacters}
+          community={props.communityCharacters}
         />
       </div>
       {/* min-w-0 so a long session title truncates instead of crushing the

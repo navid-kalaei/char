@@ -132,3 +132,27 @@ export interface StudioCharacterSummary {
   /** Short description excerpt for the first-run lore hook. */
   descriptionSnippet: string;
 }
+
+/**
+ * One GENERABLE community character (slice 4) — a live catalog entry whose
+ * creator opted in to image generation. Picking one silently clones it into
+ * the viewer's library (POST /api/characters/[publicId]/clone) and lands in
+ * the clone's studio; nothing here grants cross-user generation. The array is
+ * pre-ranked server-side (popularity desc → chats desc → name) — clients
+ * filter, never re-sort.
+ */
+export interface StudioCommunityCharacter {
+  /** Catalog public id — the clone route's `[id]`. */
+  publicId: string;
+  name: string;
+  /** `/api/public-avatar/{cardId}` — auth-free, viewer-independent. */
+  avatarPath: string;
+  /** Display tags (feeds the browse modal's chips via popularTags/tagKey). */
+  tags: string[];
+  /** Distinct lifetime chatters (the Discover popularity signal). */
+  popularity: number;
+  chatStarted: number;
+  /** The viewer published this one themselves ("Mine" chip). Computed
+   *  server-side; the source user id itself never ships to the client. */
+  isMine: boolean;
+}
