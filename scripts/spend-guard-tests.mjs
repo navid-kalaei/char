@@ -26,7 +26,7 @@ const SEAMS = [
   "nonStreamNativeGenerate",
   "streamNativeGenerate",
   "structuredGenerateWithModel",
-  "novitaTxt2Img",
+  "novitaRender",
 ];
 
 // Files that DEFINE the seams (or re-export them) — not spend sites.

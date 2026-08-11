@@ -16,6 +16,7 @@ import { readSettings } from "@/lib/settings/settings";
 import { runTask } from "@/lib/prompts/task-executor";
 import { studioTurnResultSchema, type StudioTurnResult } from "@/lib/prompts/tasks";
 import { generateImage, type GenerateImageResult } from "@/lib/images/generate";
+import { findUserImage } from "@/lib/images/library";
 import { pickStudioModel, tierPriceMicro, tierStyleLines, type StudioTier } from "@/lib/studio/models";
 import {
   studioLockKey,
@@ -77,7 +78,13 @@ interface AssistantContext {
   session: StudioSessionRow;
   tier: StudioTier;
   imagesPerTurn: number;
+  /** ↪ Reference: resolved to its stored prompt HERE (owner-scoped), so both
+   *  entry points share one lookup; a since-deleted image degrades to "(none)". */
+  referenceImageId?: string | null;
 }
+
+/** The task variable for a missing/dead reference — the template's sentinel. */
+const NO_REFERENCE = "(none)";
 
 /** Everything `deriveAssistant` computed for one turn — persisted verbatim. */
 export interface DerivedTurn {
@@ -109,9 +116,10 @@ export async function deriveAssistant(
     ? `Name: ${character.name}\n\nDescription:\n${character.description}`.slice(0, 50_000)
     : "Name: (unknown)";
   const history = await formatHistory(ctx.session.id);
-  const [strikes, styles] = await Promise.all([
+  const [strikes, styles, refImage] = await Promise.all([
     deriveStrikes(ctx.session.id),
     tierStyleLines(ctx.tier),
+    ctx.referenceImageId ? findUserImage(userId, ctx.referenceImageId) : Promise.resolve(null),
   ]);
 
   const run = await runTask({
@@ -123,6 +131,7 @@ export async function deriveAssistant(
       character_sheet: sheet,
       strikes: String(strikes),
       styles: styles || "default — prose",
+      reference: refImage ? refImage.prompt.slice(0, 4_000) : NO_REFERENCE,
     },
     groupId: turnId,
     attempt: 1,
@@ -267,7 +276,12 @@ export type CreateTurnResult =
   | { ok: true; turn: StudioTurnWire; queued: boolean }
   | {
       ok: false;
-      code: "tier_unavailable" | "rate_limited" | "tier_restricted" | "assistant_failed";
+      code:
+        | "tier_unavailable"
+        | "rate_limited"
+        | "tier_restricted"
+        | "assistant_failed"
+        | "reference_not_found";
       message: string;
       retryAfterSec?: number;
     };
@@ -276,6 +290,7 @@ export async function createStudioTurn(
   userId: string,
   session: StudioSessionRow,
   text: string,
+  referenceImageId?: string,
 ): Promise<CreateTurnResult> {
   const settings = await readSettings(userId);
   const tier = settings.studioQuality;
@@ -285,6 +300,21 @@ export async function createStudioTurn(
   if (priceMicro == null) {
     return { ok: false, code: "tier_unavailable", message: "Image generation is not available right now." };
   }
+
+  // ↪ Reference: must be an image THIS user owns (refused excluded) OF THIS
+  // session's character — the studio generates around ONE character, so a
+  // same-user image of another character (or a persona-rooted image) is the
+  // SAME 404 as foreign/refused/absent. Checked before anything persists, so
+  // a probe learns nothing and a queued turn never starts dead.
+  let reference: { id: string; hash: string } | null = null;
+  if (referenceImageId) {
+    const ref = await findUserImage(userId, referenceImageId);
+    if (!ref || ref.characterLineageId !== session.characterLineageId) {
+      return { ok: false, code: "reference_not_found", message: "Reference image not found." };
+    }
+    reference = { id: ref.id, hash: ref.hash };
+  }
+  const refMap = reference ? new Map([[reference.id, reference.hash]]) : new Map<string, string>();
 
   const turnId = randomUUID();
   const { availableMicro } = await getBalance(userId);
@@ -298,14 +328,20 @@ export async function createStudioTurn(
       imagePrompt: null,
       modelId: null,
       orientation: null,
+      referenceImageId: reference?.id ?? null,
       imagesRequested: imagesPerTurn,
       failure: null,
       nextAttemptAt: nowMs() + QUEUE_FIRST_WAKE_MS,
     });
-    return { ok: true, turn: turnToWire(row, new Map()), queued: true };
+    return { ok: true, turn: turnToWire(row, refMap), queued: true };
   }
 
-  const outcome = await deriveAssistant(userId, { session, tier, imagesPerTurn }, text, turnId);
+  const outcome = await deriveAssistant(
+    userId,
+    { session, tier, imagesPerTurn, referenceImageId: reference?.id ?? null },
+    text,
+    turnId,
+  );
   if (!outcome.ok) {
     // A mid-flight balance race still queues rather than erroring the send.
     if (outcome.code === "insufficient_balance") {
@@ -315,11 +351,12 @@ export async function createStudioTurn(
         imagePrompt: null,
         modelId: null,
         orientation: null,
+        referenceImageId: reference?.id ?? null,
         imagesRequested: imagesPerTurn,
         failure: null,
         nextAttemptAt: nowMs() + QUEUE_FIRST_WAKE_MS,
       });
-      return { ok: true, turn: turnToWire(row, new Map()), queued: true };
+      return { ok: true, turn: turnToWire(row, refMap), queued: true };
     }
     // rate_limited / tier_restricted: nothing persisted — the client keeps the
     // draft in the composer and surfaces the message.
@@ -342,6 +379,7 @@ export async function createStudioTurn(
   const row = await insertTurn(userId, session, turnId, text, {
     ...derived,
     assistant: { ...derived.assistant, lowBalanceAside },
+    referenceImageId: reference?.id ?? null,
     nextAttemptAt: null,
   });
   if (lowBalanceAside) {
@@ -350,7 +388,7 @@ export async function createStudioTurn(
       .set({ lowBalanceWarnedAt: nowMs() })
       .where(and(eq(studioSession.userId, userId), eq(studioSession.id, session.id)));
   }
-  return { ok: true, turn: turnToWire(row, new Map()), queued: false };
+  return { ok: true, turn: turnToWire(row, refMap), queued: false };
 }
 
 interface InsertShape {
@@ -359,6 +397,7 @@ interface InsertShape {
   imagePrompt: string | null;
   modelId: string | null;
   orientation: string | null;
+  referenceImageId: string | null;
   imagesRequested: number;
   failure: StudioFailureCode | null;
   nextAttemptAt: number | null;
@@ -389,6 +428,7 @@ async function insertTurn(
       imagePrompt: shape.imagePrompt,
       modelId: shape.modelId,
       orientation: shape.orientation,
+      referenceImageId: shape.referenceImageId,
       imagesRequested: shape.imagesRequested,
       imageIds: [] as string[],
       failures: shape.failure ? [{ code: shape.failure, at: now }] : [],
@@ -451,6 +491,9 @@ export async function generateStudioTurnImage(
     characterLineageId: hit.session.characterLineageId,
     prompt: turn.imagePrompt,
     ...(turn.orientation ? { orientation: turn.orientation } : {}),
+    // ↪ Reference: re-resolved (ownership + liveness) inside generateImage —
+    // a since-deleted image fails as generation_failed, charging nothing.
+    ...(turn.referenceImageId ? { referenceImageId: turn.referenceImageId } : {}),
   });
 
   if (!result.ok) {
@@ -516,5 +559,6 @@ export async function turnWireById(
   const raw = rows[0];
   if (!raw) return null;
   const turn = toTurnRow(raw);
-  return turnToWire(turn, await imageHashMap(userId, turn.imageIds));
+  const ids = turn.referenceImageId ? [...turn.imageIds, turn.referenceImageId] : turn.imageIds;
+  return turnToWire(turn, await imageHashMap(userId, ids));
 }

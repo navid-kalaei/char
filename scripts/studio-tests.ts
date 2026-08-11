@@ -15,7 +15,12 @@
 //   - session delete keeps images + blobs (thread-only delete);
 //   - the 24h reaper (payment_timeout);
 //   - studio settings round-trip + invalid images-per-turn rejected;
-//   - failed generations never charge (fake provider failure marker).
+//   - failed generations never charge (fake provider failure marker);
+//   - ↪ REFERENCE (slice 3, img2img): a foreign/refused/unknown referenceImageId
+//     is the same 404; the wire carries only reference {id,url} (never the
+//     column); the generated row's params record referenceImageId + strength +
+//     the reference's dims; a reference deleted between queueing and generating
+//     fails as generation_failed and charges nothing.
 //
 //   npm run test:studio
 //
@@ -50,6 +55,9 @@ function loadEnvLocal(): void {
 loadEnvLocal();
 ensureDatabaseUrl();
 process.env.CHAR_FAKE_IMAGE = "1";
+// The suite fires many assistant tasks for ONE user in seconds — the per-user
+// task brake (default 10/min) is not what's under test and must not flake it.
+process.env.CHAR_LLM_TASK_RATE_PER_MIN = "1000";
 
 /** One canned studio_turn JSON per phase — the test process swaps its OWN env
  *  between in-process calls; the booted server keeps READY for the whole run. */
@@ -232,6 +240,7 @@ function bootServer() {
       CHAR_FAKE_INFERENCE: fakeEnv(REPLY_READY),
       CHAR_IMAGE_RATE_PER_MIN: "1000",
       CHAR_IMAGE_RATE_PER_DAY: "100000",
+      CHAR_LLM_TASK_RATE_PER_MIN: "1000",
       // The suite drives the queue runner BY HAND (deterministic); the loop
       // must not race it.
       CHAR_STUDIO_QUEUE_INTERVAL_MS: "0",
@@ -326,7 +335,7 @@ async function run(): Promise<void> {
   const rawTurnJson = JSON.stringify(turnBody);
   check(
     "the wire NEVER carries imagePrompt/modelId/orientation",
-    !/imagePrompt|modelId|orientation|striking portrait/.test(rawTurnJson),
+    !/imagePrompt|modelId|orientation|referenceImageId|striking portrait/.test(rawTurnJson),
     rawTurnJson.slice(0, 200),
   );
 
@@ -351,7 +360,7 @@ async function run(): Promise<void> {
   );
   check(
     "the wire thread never leaks the prompt either",
-    !/imagePrompt|modelId|striking portrait/.test(JSON.stringify(detail)),
+    !/imagePrompt|modelId|referenceImageId|striking portrait/.test(JSON.stringify(detail)),
   );
 
   const lib = await asJson(await owner.fetch(`/api/images?characterLineageId=${lineageId}`));
@@ -425,6 +434,196 @@ async function run(): Promise<void> {
     `moved ${balBefore - balAfterFail}µ`,
   );
   process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
+
+  // ── ↪ Reference (slice 3, img2img) ─────────────────────────────────────────
+  console.log("\n↪ Reference (img2img)\n");
+  const libNow = await asJson(await owner.fetch(`/api/images?characterLineageId=${lineageId}`));
+  const refSource = (libNow.images as { id: string; url: string }[])[0];
+  if (!refSource) throw new Error("no owner image to reference");
+
+  // Happy path over HTTP: reference accepted, echoed as {id,url} ONLY.
+  const refTurnRes = await owner.fetch(
+    `/api/studio/sessions/${session.shortId}/turns`,
+    json({ text: "Same scene, but at night", referenceImageId: refSource.id }),
+  );
+  const refTurnBody = await asJson(refTurnRes);
+  const refTurn = refTurnBody.turn as Turn & { reference: { id: string; url: string } | null };
+  check("a turn with an owned referenceImageId is accepted", refTurnRes.status === 200 && refTurn?.status === "ready");
+  check(
+    "…and the wire carries reference {id,url} (the client-known pair)",
+    refTurn?.reference?.id === refSource.id && refTurn?.reference?.url === refSource.url,
+  );
+  check(
+    "…but never the server-only column name",
+    !/referenceImageId|imagePrompt|modelId/.test(JSON.stringify(refTurnBody)),
+  );
+
+  const refImgRes = await asJson(await owner.fetch(`/api/studio/turns/${refTurn.id}/images`, json({})));
+  const refDelivered = refImgRes.image as { id: string } | undefined;
+  check("a reference turn delivers an image", typeof refDelivered?.id === "string");
+  if (refDelivered) {
+    const refRow = await pgPool.query<{ params: Record<string, unknown> }>(
+      `SELECT params FROM generated_image WHERE id = $1`,
+      [refSource.id],
+    );
+    const genRow = await pgPool.query<{ params: Record<string, unknown> }>(
+      `SELECT params FROM generated_image WHERE id = $1`,
+      [refDelivered.id],
+    );
+    const refParams = refRow.rows[0]?.params ?? {};
+    const genParams = genRow.rows[0]?.params ?? {};
+    check(
+      "…whose params record referenceImageId + strength (provenance)",
+      genParams.referenceImageId === refSource.id && typeof genParams.strength === "number",
+      JSON.stringify(genParams).slice(0, 200),
+    );
+    check(
+      "…and whose dims FOLLOW the reference (orientation is moot under img2img)",
+      genParams.width === refParams.width && genParams.height === refParams.height,
+      `ref ${String(refParams.width)}×${String(refParams.height)} vs gen ${String(genParams.width)}×${String(genParams.height)}`,
+    );
+  }
+  const refThread = await asJson(await owner.fetch(`/api/studio/sessions/${session.shortId}`));
+  const refThreadTurn = (refThread.turns as (Turn & { reference: { id: string } | null })[]).find(
+    (t) => t.id === refTurn.id,
+  );
+  check("the thread read resolves the turn's reference too", refThreadTurn?.reference?.id === refSource.id);
+
+  // Foreign / refused / unknown — all the SAME 404-shaped miss.
+  const otherChar = await seedCharacter(otherId, "o", "Sable");
+  const otherSess = (
+    (await asJson(await other.fetch("/api/studio/sessions", json({ characterId: otherChar.shortId })))) as {
+      session?: { shortId: string };
+    }
+  ).session;
+  if (!otherSess) throw new Error("other session create failed");
+  const foreignRef = await other.fetch(
+    `/api/studio/sessions/${otherSess.shortId}/turns`,
+    json({ text: "steal that image as a reference", referenceImageId: refSource.id }),
+  );
+  check("🔒 user B's image id as user A's reference is a 404", foreignRef.status === 404, `status ${foreignRef.status}`);
+  const unknownRef = await owner.fetch(
+    `/api/studio/sessions/${session.shortId}/turns`,
+    json({ text: "reference nothing", referenceImageId: randomUUID() }),
+  );
+  check("🔒 an unknown reference id is the same 404", unknownRef.status === 404);
+  const refusedId = randomUUID();
+  await pgPool.query(
+    `INSERT INTO generated_image (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative, params, explicit, screen_verdict, screen_reason, created_at)
+     VALUES ($1, $2, $3, NULL, $4, 'quick', 'refused thing', NULL, '{}'::jsonb, false, 'refuse', 'test', $5)`,
+    [refusedId, ownerId, lineageId, "0".repeat(64), Date.now()],
+  );
+  const refusedRef = await owner.fetch(
+    `/api/studio/sessions/${session.shortId}/turns`,
+    json({ text: "reference the refused one", referenceImageId: refusedId }),
+  );
+  check("🔒 a refuse-verdict image can NEVER be a reference (404)", refusedRef.status === 404);
+
+  // Deleted between queueing/sending and generating: image_ids carry no FK by
+  // design — the generation must fail CLEAN (generation_failed, no charge).
+  const delTurn = await createStudioTurn(ownerId, sess, "reference then delete", refSource.id);
+  check("in-process turn with a reference derives ready", delTurn.ok && delTurn.turn.status === "ready");
+  if (delTurn.ok) {
+    const delRes = await owner.fetch(`/api/images/${refSource.id}`, { method: "DELETE" });
+    check("…the referenced image deletes normally (no FK holds it)", delRes.status === 200);
+    const balBeforeDead = (await getBalance(ownerId)).balanceMicro;
+    const { generateStudioTurnImage } = await import("@/lib/studio/turns");
+    const dead = await generateStudioTurnImage(ownerId, delTurn.turn.id);
+    check(
+      "…generating against the DELETED reference fails as generation_failed",
+      !dead.ok && dead.code === "generation_failed",
+      dead.ok ? "unexpectedly ok" : dead.code,
+    );
+    check(
+      "…and charges NOTHING (no reserve was ever taken)",
+      (await getBalance(ownerId)).balanceMicro === balBeforeDead,
+    );
+    const deadDetail = await asJson(await owner.fetch(`/api/studio/sessions/${session.shortId}`));
+    const deadTurn = (deadDetail.turns as (Turn & { reference: unknown })[]).find(
+      (t) => t.id === delTurn.turn.id,
+    );
+    check(
+      "…the failure is persisted on the turn",
+      !!deadTurn && deadTurn.failures.some((x) => x.code === "generation_failed"),
+    );
+    check(
+      "…and the dead reference silently drops off the wire (like deleted images)",
+      deadTurn?.reference === null,
+    );
+  }
+
+  // Same-USER, different-CHARACTER: the studio generates around ONE character,
+  // so an owned image of another character is the SAME 404 as a foreign one.
+  // (A persona-rooted image hits the same lineage comparison — null ≠ lineage.)
+  const ownerChar2 = await seedCharacter(ownerId, "c", "Vex");
+  const char2Sess = (
+    (await asJson(await owner.fetch("/api/studio/sessions", json({ characterId: ownerChar2.shortId })))) as {
+      session?: { shortId: string };
+    }
+  ).session;
+  if (!char2Sess) throw new Error("second owner session create failed");
+  const survivingRef = refDelivered?.id;
+  if (!survivingRef) throw new Error("no surviving reference image");
+  const crossCharRef = await owner.fetch(
+    `/api/studio/sessions/${char2Sess.shortId}/turns`,
+    json({ text: "use the other character's image", referenceImageId: survivingRef }),
+  );
+  check(
+    "🔒 an owned image of ANOTHER character as reference is the same 404",
+    crossCharRef.status === 404,
+    `status ${crossCharRef.status}`,
+  );
+  const sameCharStill = await owner.fetch(
+    `/api/studio/sessions/${session.shortId}/turns`,
+    json({ text: "same character still works", referenceImageId: survivingRef }),
+  );
+  check("…while the SAME character's session accepts it", sameCharStill.status === 200);
+
+  // Queue pre-check: a reference deleted while a turn sat queued fails ONCE
+  // (one failure entry, no per-slot retry burn, nothing charged).
+  const qDeadId = randomUUID();
+  await pgPool.query(
+    `INSERT INTO studio_turn (id, session_id, user_id, seq, user_text, status, images_requested,
+       image_ids, failures, attempts, next_attempt_at, created_at, reference_image_id)
+     VALUES ($1, $2, $3, 90, 'queued with a dead ref', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5, $6)`,
+    [qDeadId, session.id, ownerId, Date.now() - 1000, Date.now(), refSource.id],
+  );
+  const balBeforeQDead = (await getBalance(ownerId)).balanceMicro;
+  const qDeadLease = await leaseDueStudioTurn();
+  check("the dead-ref queued turn leases", qDeadLease?.id === qDeadId);
+  if (qDeadLease) {
+    await runQueuedStudioTurn(qDeadLease);
+    const qDeadRow = await pgPool.query<{ status: string; failures: unknown[]; image_ids: unknown[] }>(
+      `SELECT status, failures, image_ids FROM studio_turn WHERE id = $1`,
+      [qDeadId],
+    );
+    const r = qDeadRow.rows[0];
+    check(
+      "the runner fails a dead reference ONCE (no retry burn) and delivers nothing",
+      !!r && r.status === "ready" && r.failures.length === 1 && r.image_ids.length === 0,
+      JSON.stringify({ status: r?.status, failures: r?.failures.length, images: r?.image_ids.length }),
+    );
+    const balAfterQDead = (await getBalance(ownerId)).balanceMicro;
+    check(
+      "…charging only the assistant task, never the images",
+      balBeforeQDead - balAfterQDead < STD_PRICE,
+      `moved ${balBeforeQDead - balAfterQDead}µ`,
+    );
+  }
+
+  // Analytics adoption signal: the delivered reference image recorded
+  // image_generated with props.reference=true (fire-and-forget → poll briefly).
+  let refEventSeen = false;
+  for (let i = 0; i < 10 && !refEventSeen; i++) {
+    const ev = await pgPool.query<{ n: string }>(
+      `SELECT count(*) AS n FROM analytics_event
+       WHERE user_id = $1 AND name = 'image_generated' AND props->>'reference' = 'true'`,
+      [ownerId],
+    );
+    refEventSeen = Number(ev.rows[0]?.n) >= 1;
+    if (!refEventSeen) await new Promise((r) => setTimeout(r, 300));
+  }
+  check("image_generated carries props.reference=true for img2img renders", refEventSeen);
 
   // ── Zero-balance queue + webhook fire (the money path) ─────────────────────
   console.log("\nZero-balance queue → Stripe webhook → runner\n");

@@ -64,6 +64,10 @@ export const studioTurnWireSchema = z.object({
   imagesRequested: z.number(),
   images: z.array(z.object({ id: z.string(), url: z.string() })),
   failures: z.array(studioTurnFailureSchema),
+  /** ↪ Reference (img2img): the user-picked init image, id + url ONLY — both
+   *  already client-known. Resolved like `images` (a deleted reference silently
+   *  drops to null). Defaulted so pre-slice-3 payloads/fixtures keep parsing. */
+  reference: z.object({ id: z.string(), url: z.string() }).nullable().default(null),
 });
 export type StudioTurnWire = z.infer<typeof studioTurnWireSchema>;
 

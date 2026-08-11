@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, CornerUpLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { apiSend } from "@/lib/api-client";
@@ -439,6 +439,7 @@ function SelectableThumb({
   anySelected,
   onOpen,
   onToggleSelect,
+  onReference,
 }: {
   image: GeneratedImageView;
   /** The image the viewer is showing — blue border + soft ring. */
@@ -450,6 +451,9 @@ function SelectableThumb({
   /** Absent = this mount has no selection mode (My images): no checkbox, no
    *  long-press — a control that can't do anything must not be offered. */
   onToggleSelect?: () => void;
+  /** Studio ↪ Ref: hover-revealed on the thumb (touch users get the same
+   *  action in the lightbox slot — hover accelerates, never gates). */
+  onReference?: (image: GeneratedImageView) => void;
 }) {
   // Long-press → select (touch has no hover to reveal the checkbox). The timer
   // lives in a ref and is cleared on unmount (rule 12) and on any scroll-ish
@@ -538,6 +542,21 @@ function SelectableThumb({
           {selected ? "✓" : null}
         </button>
       ) : null}
+      {/* ↪ Ref — same sibling-not-child rule as the checkbox above. */}
+      {onReference ? (
+        <button
+          type="button"
+          aria-label="Use as reference"
+          title="Use as reference"
+          onClick={(e) => {
+            e.stopPropagation();
+            onReference(image);
+          }}
+          className="absolute right-1 top-1 z-10 rounded-full bg-remix-deep/90 p-1 text-white opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+        >
+          <CornerUpLeft className="h-3 w-3" aria-hidden />
+        </button>
+      ) : null}
     </span>
   );
 }
@@ -591,6 +610,7 @@ export function ImageFilmstrip({
   onToggleSelect,
   onOpen,
   onOpenGrid,
+  onReference,
 }: {
   images: GeneratedImageView[];
   /** In-flight generations — one spinner tile each, at the strip head. */
@@ -600,6 +620,8 @@ export function ImageFilmstrip({
   onToggleSelect: (id: string) => void;
   onOpen: (image: GeneratedImageView) => void;
   onOpenGrid: () => void;
+  /** Studio ↪ Ref (hover-revealed per thumb). */
+  onReference?: (image: GeneratedImageView) => void;
 }) {
   // How many cells (pending tiles + thumbs + the "+N" card) fit the strip's
   // width, kept current by a ResizeObserver (torn down on unmount — rule 12).
@@ -643,6 +665,7 @@ export function ImageFilmstrip({
               anySelected={selected.size > 0}
               onOpen={() => onOpen(img)}
               onToggleSelect={() => onToggleSelect(img.id)}
+              onReference={onReference}
             />
           </span>
         ))}
@@ -683,6 +706,7 @@ export function ImageGridView({
   onToggleSelect,
   onOpen,
   onBack,
+  onReference,
 }: {
   images: GeneratedImageView[];
   pending?: number;
@@ -694,6 +718,8 @@ export function ImageGridView({
   /** Absent on a standalone library page (My images) — there is no viewer band
    *  behind it to go back to, and a dead "← Viewer" button is worse than none. */
   onBack?: () => void;
+  /** Studio ↪ Ref (hover-revealed per thumb). */
+  onReference?: (image: GeneratedImageView) => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -720,6 +746,7 @@ export function ImageGridView({
             anySelected={(selected?.size ?? 0) > 0}
             onOpen={() => onOpen(img)}
             onToggleSelect={onToggleSelect ? () => onToggleSelect(img.id) : undefined}
+            onReference={onReference}
           />
         ))}
       </div>

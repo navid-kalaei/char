@@ -92,6 +92,12 @@ export const studioTurn = pgTable(
     modelId: text("model_id"),
     /** StudioOrientation | null — assistant-chosen framing ("make it landscape"). */
     orientation: text(),
+    // SERVER-ONLY cluster continues: the ↪ Reference (img2img) init image — an
+    // owned generated_image id, validated at turn create AND re-resolved at
+    // generation time (NO FK, like image_ids: the image may be deleted first;
+    // that fails the generation cleanly, never the row). The wire carries only
+    // a derived { id, url } pair the client already knows.
+    referenceImageId: text("reference_image_id"),
     imagesRequested: integer("images_requested").default(0).notNull(),
     /** generated_image ids, in delivery order. NO FK — images outlive the thread. */
     imageIds: jsonb("image_ids").default([]).notNull(),

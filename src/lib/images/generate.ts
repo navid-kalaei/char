@@ -39,11 +39,16 @@ import {
   reserveForTurn,
   settleTurn,
 } from "@/lib/billing/wallet";
-import { novitaTxt2Img } from "@/lib/images/novita";
+import { novitaRender, IMG2IMG_STRENGTH } from "@/lib/images/novita";
 import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
 import { screenGeneratedImage } from "@/lib/images/screen";
-import { putBlob } from "@/lib/images/blobs";
-import { insertGeneratedImage, deleteBlobIfUnreferenced } from "@/lib/images/store";
+import { getBlob, putBlob } from "@/lib/images/blobs";
+import { findUserImage } from "@/lib/images/library";
+import {
+  insertGeneratedImage,
+  deleteBlobIfUnreferenced,
+  generatedImageParamsSchema,
+} from "@/lib/images/store";
 import { imagePath } from "@/lib/images/urls";
 import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
 import { recordEvent } from "@/lib/analytics/analytics-events";
@@ -98,6 +103,12 @@ export interface GenerateImageInput {
   /** Studio framing: swaps/averages the model's configured dims. Absent =
    *  the catalog's native (portrait) dims — every pre-studio caller. */
   orientation?: StudioOrientation;
+  /** Studio ↪ Reference (img2img): id of an image the SAME user owns. Resolved
+   *  server-side here — foreign/refused/absent all fail identically, and a
+   *  reference deleted between queueing and generating fails as
+   *  generation_failed BEFORE any money is held. When set, render dims follow
+   *  the reference (img2img geometry), overriding `orientation`. */
+  referenceImageId?: string;
 }
 
 /** The catalog dims are authored portrait-first; orientation reframes them.
@@ -145,6 +156,39 @@ export async function generateImage(
   const model = await resolveImageModel(input.modelId);
   if (!model) {
     return { ok: false, code: "model_unavailable", message: "This image model is not available." };
+  }
+
+  // 2.5. Reference resolve (studio ↪ Reference, img2img). BEFORE the rate
+  // limit / slot / reserve: a dead reference must cost nothing — no token, no
+  // hold, refund-by-construction. Foreign, refused, and absent are the same
+  // miss (isolation rule 6); the id may legitimately be deleted between
+  // queueing and generating (image_ids carry no FK by design), so this is a
+  // clean generation_failed, never a 500. Bytes are loaded LATE (inside the
+  // try) so a missing blob refunds through the normal release path.
+  let reference: { id: string; hash: string; dims: { width: number; height: number } | null } | null =
+    null;
+  if (input.referenceImageId) {
+    const ref = await findUserImage(userId, input.referenceImageId);
+    // The reference must be an image OF THIS SUBJECT (product rule: the studio
+    // generates around ONE character) — a same-user image of another character,
+    // or a persona-rooted image (null lineage), fails exactly like a deleted
+    // one. Fail-closed: a persona-subject generation can never take a reference.
+    if (!ref || ref.characterLineageId !== (input.characterLineageId ?? null) || !input.characterLineageId) {
+      return {
+        ok: false,
+        code: "generation_failed",
+        message: "The reference image is no longer available.",
+      };
+    }
+    // The reference row's recorded params carry its actual render dims —
+    // img2img output follows the init image, so they beat model dims +
+    // orientation. Parse failure (shouldn't happen) falls back to the model.
+    const params = generatedImageParamsSchema.safeParse(ref.params);
+    reference = {
+      id: ref.id,
+      hash: ref.hash,
+      dims: params.success ? { width: params.data.width, height: params.data.height } : null,
+    };
   }
 
   // 3. Rate limit.
@@ -209,9 +253,15 @@ export async function generateImage(
     const positive = [model.qualityPrefix, input.prompt].filter(Boolean).join(", ");
     const negative = [model.negativeDefault, input.negative].filter(Boolean).join(", ");
     const seed = input.seed ?? -1;
-    const dims = renderDims(model.backend.params, input.orientation);
+    const dims = reference?.dims ?? renderDims(model.backend.params, input.orientation);
     const apiKey = await imageCredentialKey(model);
-    const bytes = await novitaTxt2Img(apiKey, {
+    let init: { imageBase64: string } | undefined;
+    if (reference) {
+      const refBytes = await getBlob(reference.hash);
+      if (!refBytes) throw new Error(`reference blob missing: ${reference.hash}`);
+      init = { imageBase64: Buffer.from(refBytes).toString("base64") };
+    }
+    const bytes = await novitaRender(apiKey, {
       checkpoint: model.backend.checkpoint,
       prompt: positive,
       negative,
@@ -221,6 +271,7 @@ export async function generateImage(
       guidance: model.backend.params.guidance,
       sampler: model.backend.params.sampler,
       seed,
+      ...(init ? { init } : {}),
     });
 
     // 6. Content-addressed store (idempotent: same bytes → same key).
@@ -251,7 +302,14 @@ export async function generateImage(
       modelId: model.id,
       prompt: input.prompt,
       negative: input.negative?.trim() ? input.negative : null,
-      params: { checkpoint: model.backend.checkpoint, ...model.backend.params, ...dims, seed },
+      params: {
+        checkpoint: model.backend.checkpoint,
+        ...model.backend.params,
+        ...dims,
+        seed,
+        // Provenance: which owned image seeded this render, at what denoise.
+        ...(reference ? { referenceImageId: reference.id, strength: IMG2IMG_STRENGTH } : {}),
+      },
       explicit: screen.explicit,
       screenVerdict: screen.verdict,
       screenReason: screen.reason,
@@ -266,6 +324,9 @@ export async function generateImage(
         verdict: screen.verdict,
         explicit: screen.explicit,
         latency_ms: Date.now() - started,
+        // img2img adoption signal (slice 3) — provenance lives in params;
+        // this makes it visible to /admin/analytics without SQL on jsonb.
+        reference: Boolean(reference),
       },
     });
 
@@ -334,7 +395,13 @@ export async function generateImage(
     void recordEvent({
       userId,
       name: "image_generation_failed",
-      props: { model_id: model.id, stage, code: timedOut ? "timeout" : "failed", latency_ms: durationMs },
+      props: {
+        model_id: model.id,
+        stage,
+        code: timedOut ? "timeout" : "failed",
+        latency_ms: durationMs,
+        reference: Boolean(reference),
+      },
     });
     if (hash) await deleteBlobIfUnreferenced(hash).catch(() => {});
     await releaseReserve(userId, reserveId).catch(() => {});

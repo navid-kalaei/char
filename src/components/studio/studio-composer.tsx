@@ -7,11 +7,12 @@
 // queues the turn) before opening the top-up sheet.
 
 import { useState } from "react";
-import { ArrowUp, Loader2, Sparkles } from "lucide-react";
+import { ArrowUp, CornerUpLeft, Loader2, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
+import type { StudioReference } from "@/components/studio/use-studio-thread";
 
 /** Default seeds shown before the assistant offers its own (✨) chips. */
 const DEFAULT_CHIPS = ["More like this", "Change the outfit", "New scene"];
@@ -25,6 +26,8 @@ export function StudioComposer({
   onTopUp,
   seed,
   onSeedConsumed,
+  reference,
+  onClearReference,
 }: {
   onSend: (text: string) => Promise<{ ok: boolean; message?: string }>;
   sending: boolean;
@@ -36,6 +39,10 @@ export function StudioComposer({
   /** Text pushed into the field from outside (a tapped chip elsewhere). */
   seed?: string;
   onSeedConsumed?: () => void;
+  /** ↪ Reference: ONE pending chip (a single nullable slot — a new pick
+   *  replaces it upstream, never stacks). */
+  reference?: StudioReference | null;
+  onClearReference?: () => void;
 }) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +106,28 @@ export function StudioComposer({
             {error}
           </p>
         ) : null}
+        {reference ? (
+          <div className="flex">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 py-1 pl-1 pr-1.5 text-xs font-medium text-remix">
+              {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
+              <img
+                src={reference.url}
+                alt=""
+                className="h-6 w-6 rounded-full object-cover"
+              />
+              <CornerUpLeft className="h-3 w-3" aria-hidden />
+              Reference
+              <button
+                type="button"
+                aria-label="Remove reference"
+                onClick={() => onClearReference?.()}
+                className="ml-0.5 rounded-full p-0.5 transition-colors hover:bg-remix/20 pointer-coarse:p-1.5"
+              >
+                <X className="h-3 w-3" aria-hidden />
+              </button>
+            </span>
+          </div>
+        ) : null}
         <div className="flex items-end gap-2">
           <Textarea
             rows={1}
@@ -110,7 +139,7 @@ export function StudioComposer({
                 void send(draft);
               }
             }}
-            placeholder="Describe the image…"
+            placeholder={reference ? "What should change?" : "Describe the image…"}
             aria-label="Describe the image"
             className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto"
           />

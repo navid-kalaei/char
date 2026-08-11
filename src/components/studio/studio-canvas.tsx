@@ -6,7 +6,15 @@
 // constructive cluster. ←/→ walk the library; ⛶ opens the lightbox.
 
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Maximize2, Trash2, UserSquare } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CornerUpLeft,
+  Download,
+  Maximize2,
+  Trash2,
+  UserSquare,
+} from "lucide-react";
 import { GLASS_PILL } from "@/components/images/image-studio";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { PublishImageButton } from "@/components/community/publish-image";
@@ -23,6 +31,7 @@ export function StudioCanvas({
   lineageId,
   publish,
   onDeleted,
+  onReference,
   loadError,
 }: {
   /** The whole library, newest first — the canvas walks all of it. */
@@ -35,6 +44,8 @@ export function StudioCanvas({
   lineageId: string;
   publish: { characterPublic: boolean; characterUrl?: string };
   onDeleted: (id: string) => void;
+  /** ↪ Ref: load the shown image as the composer's reference chip. */
+  onReference: (image: { id: string; url: string }) => void;
   /** Library fetch failed — say so; never render it as "nothing here yet". */
   loadError: boolean;
 }) {
@@ -134,6 +145,17 @@ export function StudioCanvas({
           {/* Constructive cluster top-right; Delete red + separated below it. */}
           <div className="absolute right-3 top-3 flex flex-col items-end gap-2">
             <div className="flex flex-wrap justify-end gap-2">
+              {/* ↪ Ref: remix violet on glass (remix-deep = the on-artwork
+                  backdrop) — always visible, like every canvas pill. */}
+              <button
+                type="button"
+                onClick={() => onReference({ id: shown.id, url: shown.url })}
+                aria-label="Use as reference"
+                className={cn(GLASS_PILL, "border-remix/50 !bg-remix-deep/80 hover:!bg-remix-deep")}
+              >
+                <CornerUpLeft className="h-3.5 w-3.5" aria-hidden />
+                Ref
+              </button>
               <button
                 type="button"
                 onClick={() => void setAvatar()}
@@ -204,6 +226,18 @@ export function StudioCanvas({
                     onNext: () => step(1),
                   }
                 : undefined
+            }
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  onReference({ id: shown.id, url: shown.url });
+                  setZoomed(false);
+                }}
+                className="min-h-11 rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
+              >
+                ↪ Use as reference
+              </button>
             }
           />
         </>

@@ -8,10 +8,11 @@
 // platform failure, never a user violation.
 
 import { useEffect, useRef, useState } from "react";
-import { RotateCcw, Sparkles } from "lucide-react";
+import { CornerUpLeft, RotateCcw, Sparkles } from "lucide-react";
 import { PendingImageTile } from "@/components/images/image-library";
 import { cn } from "@/lib/utils";
 import type { StudioTurnWire } from "@/lib/studio/studio-schema";
+import type { StudioReference } from "@/components/studio/use-studio-thread";
 
 /** "taking longer than usual…" appears under spinner tiles after this long. */
 const SLOW_HINT_MS = 10_000;
@@ -57,6 +58,19 @@ function PendingTiles({ count }: { count: number }) {
   );
 }
 
+/** The inline ↪ badge inside a sent user bubble: the reference this turn
+ *  modifies. A thumbnail, not a chip — the ✕ lives only in the composer. */
+function ReferenceBadge({ reference }: { reference: StudioReference }) {
+  return (
+    <span className="mb-1 flex items-center justify-end gap-1.5 text-[11px] font-medium text-remix">
+      <CornerUpLeft className="h-3 w-3" aria-hidden />
+      Reference
+      {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
+      <img src={reference.url} alt="Reference image" className="h-8 w-8 rounded-5 object-cover" />
+    </span>
+  );
+}
+
 /** Ghost tiles for a queued (unpaid) turn — dashes, no spinner: nothing runs. */
 function GhostTiles({ count }: { count: number }) {
   return (
@@ -76,26 +90,33 @@ export function StudioThread({
   descriptionSnippet,
   turns,
   sendingText,
+  sendingRef,
   pendingByTurn,
   onSelectImage,
   onRetryImages,
   onResend,
   onChip,
   onTopUp,
+  onReference,
 }: {
   characterName: string;
   descriptionSnippet: string;
   turns: StudioTurnWire[];
   sendingText: string | null;
+  /** The in-flight message's reference (optimistic bubble thumb). */
+  sendingRef?: StudioReference | null;
   pendingByTurn: Readonly<Record<string, number>>;
   onSelectImage: (id: string) => void;
   /** Retry a ready turn's missing images (platform-failure Retry chip). */
   onRetryImages: (turnId: string) => void;
-  /** Re-send a failed turn's text as a fresh turn (assistant-failure Retry). */
-  onResend: (text: string) => void;
+  /** Re-send a failed turn's text as a fresh turn (assistant-failure Retry) —
+   *  the turn's reference rides along or the retry silently drops it. */
+  onResend: (text: string, reference?: StudioReference | null) => void;
   /** Seed the composer with a chip's text. */
   onChip: (text: string) => void;
   onTopUp: () => void;
+  /** ↪ Ref on a thread thumb (hover-revealed; mobile uses the lightbox slot). */
+  onReference?: (image: StudioReference) => void;
 }) {
   // Pin to the latest turn: scroll on thread growth, not on every image tick.
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -134,6 +155,7 @@ export function StudioThread({
         return (
           <div key={turn.id} className="flex flex-col gap-2">
             <div className="max-w-[92%] self-end rounded-xl rounded-br-sm bg-primary/15 px-3 py-2 text-[13px] leading-relaxed">
+              {turn.reference ? <ReferenceBadge reference={turn.reference} /> : null}
               {turn.userText}
             </div>
 
@@ -166,7 +188,7 @@ export function StudioThread({
                 <div className="mt-2">
                   <button
                     type="button"
-                    onClick={() => onResend(turn.userText)}
+                    onClick={() => onResend(turn.userText, turn.reference)}
                     className={cn(CHIP, "text-foreground hover:bg-accent")}
                   >
                     <RotateCcw className="h-3 w-3" aria-hidden /> Retry
@@ -210,16 +232,31 @@ export function StudioThread({
             {turn.images.length > 0 || pending > 0 ? (
               <div className="flex flex-wrap gap-1.5 self-start">
                 {turn.images.map((img) => (
-                  <button
-                    key={img.id}
-                    type="button"
-                    onClick={() => onSelectImage(img.id)}
-                    aria-label="Open image"
-                    className="w-14 overflow-hidden rounded-9 border transition-shadow hover:shadow-md"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
-                    <img src={img.url} alt="" className="aspect-[3/4] w-full object-cover" />
-                  </button>
+                  // The ↪ overlay is a SIBLING of the tile button (nested
+                  // interactive elements are invalid) — hover reveals it;
+                  // touch users get the same action in the lightbox slot.
+                  <span key={img.id} className="group relative block w-14">
+                    <button
+                      type="button"
+                      onClick={() => onSelectImage(img.id)}
+                      aria-label="Open image"
+                      className="w-full overflow-hidden rounded-9 border transition-shadow hover:shadow-md"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
+                      <img src={img.url} alt="" className="aspect-[3/4] w-full object-cover" />
+                    </button>
+                    {onReference ? (
+                      <button
+                        type="button"
+                        aria-label="Use as reference"
+                        title="Use as reference"
+                        onClick={() => onReference(img)}
+                        className="absolute right-1 top-1 z-10 rounded-full bg-remix-deep/90 p-1 text-white opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                      >
+                        <CornerUpLeft className="h-3 w-3" aria-hidden />
+                      </button>
+                    ) : null}
+                  </span>
                 ))}
               </div>
             ) : null}
@@ -258,6 +295,7 @@ export function StudioThread({
       {sendingText ? (
         <div className="flex flex-col gap-2">
           <div className="max-w-[92%] self-end rounded-xl rounded-br-sm bg-primary/15 px-3 py-2 text-[13px] leading-relaxed opacity-80">
+            {sendingRef ? <ReferenceBadge reference={sendingRef} /> : null}
             {sendingText}
           </div>
           <div className={cn(ASSISTANT_BUBBLE, "text-muted-foreground")} role="status">
