@@ -302,9 +302,18 @@ export async function campaignStats(campaignId: string): Promise<CampaignStats> 
           FROM promo_redemption WHERE campaign_id = ${campaignId}`
   );
   const r = rows[0];
+  // Reversal rows (expiry/clawback) stamp meta.redemptionId but NOT campaignId,
+  // so recover the campaign through promo_redemption — a meta->>'campaignId'
+  // filter silently counted 0 forever (and a meta fix wouldn't heal old rows).
+  // `ref_id IS NOT NULL` is a no-op for promo rows (always expire:/clawback:<id>)
+  // but makes the PARTIAL (source, ref_id) index eligible — without it this is a
+  // full ledger scan (db:explain verified both shapes at 200k rows).
   const reversed = await db.execute<{ reversed: string }>(
-    sql`SELECT COALESCE(-SUM(amount_micro), 0) AS reversed FROM wallet_ledger
-         WHERE source = 'promo' AND amount_micro < 0 AND meta->>'campaignId' = ${campaignId}`
+    sql`SELECT COALESCE(-SUM(l.amount_micro), 0) AS reversed
+          FROM wallet_ledger l
+          JOIN promo_redemption r ON r.id::text = l.meta->>'redemptionId'
+         WHERE l.source = 'promo' AND l.amount_micro < 0 AND l.ref_id IS NOT NULL
+           AND r.campaign_id = ${campaignId}`
   );
   return {
     redemptions: Number(r?.redemptions ?? 0),
