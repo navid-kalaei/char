@@ -13,6 +13,10 @@ import {
   listCampaigns,
   listCodes,
   updateCampaign,
+  type AuditRow,
+  type CampaignRow,
+  type CampaignStats,
+  type CodeRow,
 } from "@/lib/billing/promo/promo-admin";
 import { PROMO_CAMPAIGN_STATUSES } from "@/lib/billing/promo/promo-config";
 
@@ -37,6 +41,15 @@ function campaignId(params: Record<string, string | string[]>): string | null {
   return typeof id === "string" && id.length > 0 ? id : null;
 }
 
+/** The GET response — named so the admin UI imports it (`import type`)
+ * instead of hand-mirroring the payload. */
+export interface CampaignDetailResponse {
+  campaign: CampaignRow;
+  stats: CampaignStats;
+  codes: CodeRow[];
+  audit: AuditRow[];
+}
+
 export const GET = withAdmin(async (_req, ctx) => {
   const id = campaignId(await ctx.params);
   if (!id) return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -49,7 +62,8 @@ export const GET = withAdmin(async (_req, ctx) => {
     listCodes(id),
     listAudit(id),
   ]);
-  return NextResponse.json({ campaign, stats, codes, audit });
+  const payload: CampaignDetailResponse = { campaign, stats, codes, audit };
+  return NextResponse.json(payload);
 });
 
 export const PATCH = withAdmin(async (req, ctx, adminUserId) => {
