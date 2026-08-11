@@ -1,0 +1,12 @@
+# Prints the deploy host's SSH host-key fingerprints via the self-hosted
+# runner — an authenticated out-of-band channel for verifying a changed host
+# key before trusting it from a workstation (dispatch-only; never PR-triggered,
+# per the self-hosted-runner rule).
+name: Host fingerprint
+on: workflow_dispatch
+jobs:
+  fingerprint:
+    runs-on: [self-hosted, deploy-host]
+    steps:
+      - name: Print SSH host key fingerprints
+        run: for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
