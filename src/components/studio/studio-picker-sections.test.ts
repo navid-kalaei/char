@@ -3,11 +3,30 @@
 // ranked Results section (prefix hits before substring hits).
 
 import { describe, expect, it } from "vitest";
-import { buildStudioSections, SECTION_CAP } from "./studio-picker-sections";
-import type { StudioPickerCharacter } from "@/lib/studio/studio-schema";
+import {
+  buildCommunitySection,
+  buildStudioSections,
+  SECTION_CAP,
+} from "./studio-picker-sections";
+import type {
+  StudioCommunityCharacter,
+  StudioPickerCharacter,
+} from "@/lib/studio/studio-schema";
 
 function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPickerCharacter {
   return { ref: name.toLowerCase(), name, avatarPath: "/a", favorite: false, lastUsedAt: 0, ...over };
+}
+
+function communityChar(name: string): StudioCommunityCharacter {
+  return {
+    publicId: name.toLowerCase(),
+    name,
+    avatarPath: "/a",
+    tags: [],
+    popularity: 0,
+    chatStarted: 0,
+    isMine: false,
+  };
 }
 
 describe("buildStudioSections", () => {
@@ -55,5 +74,32 @@ describe("buildStudioSections", () => {
   it("an empty result set is an empty Results section, not a crash", () => {
     const sections = buildStudioSections({ query: "zzz", characters: [char("A")] });
     expect(sections[0]?.rows).toEqual([]);
+  });
+});
+
+describe("buildCommunitySection", () => {
+  it("hides for both a failed load (null) and launch-empty ([])", () => {
+    // Rule 13: the inline section can't explain itself either way — the
+    // browse modal is where empty-vs-failed differ.
+    expect(buildCommunitySection(null)).toBeNull();
+    expect(buildCommunitySection([])).toBeNull();
+  });
+
+  it("caps at SECTION_CAP with the remainder in `more`", () => {
+    const many = Array.from({ length: 8 }, (_, i) => communityChar(`C${i}`));
+    const section = buildCommunitySection(many);
+    expect(section?.rows.length).toBe(SECTION_CAP);
+    expect(section?.more).toBe(8 - SECTION_CAP);
+    expect(section?.label).toBe("From the community");
+  });
+
+  it("preserves the server's pre-ranked order — no client re-sort", () => {
+    const section = buildCommunitySection([
+      communityChar("Zed"),
+      communityChar("Ada"),
+      communityChar("Mid"),
+    ]);
+    expect(section?.rows.map((r) => r.name)).toEqual(["Zed", "Ada", "Mid"]);
+    expect(section?.more).toBe(0);
   });
 });

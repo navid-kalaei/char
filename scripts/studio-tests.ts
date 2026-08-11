@@ -116,6 +116,10 @@ const PASSWORD = "password12345";
 const OWNER_EMAIL = `studio-${RUN}-owner@local.dev`;
 const OTHER_EMAIL = `studio-${RUN}-other@local.dev`;
 const POOR_EMAIL = `studio-${RUN}-poor@local.dev`;
+const FRESH_EMAIL = `studio-${RUN}-fresh@local.dev`;
+
+/** Published rows seeded by the community section — swept by cleanup. */
+const SEEDED_PUBLIC_IDS: string[] = [];
 
 let pass = 0;
 let fail = 0;
@@ -210,6 +214,44 @@ async function seedCharacter(uid: string, tag: string, name: string) {
     [lineageId, cardId, now],
   );
   return { lineageId, shortId, cardId };
+}
+
+/** Raw catalog seed (the character-publish suite's pattern): a published
+ *  character over an owned source lineage, with the slice-4 flag + liveness
+ *  knobs. */
+async function seedPublished(
+  uid: string,
+  tag: string,
+  name: string,
+  opts: { allow: boolean; archived?: boolean; removed?: boolean },
+) {
+  const seeded = await seedCharacter(uid, tag, name);
+  const publicId = `studio-${RUN}-pub-${tag}`;
+  const now = Date.now();
+  await pgPool.query(
+    `INSERT INTO published_character
+       (public_id, card_id, source_user_id, source_lineage_id, tags_override,
+        archived_at, published_at, current_seq, allow_image_generation, removed_at, removed_kind)
+     VALUES ($1, $2, $3, $4, NULL, $5, $6, 1, $7, $8, $9)`,
+    [
+      publicId,
+      seeded.cardId,
+      uid,
+      seeded.lineageId,
+      opts.archived ? now : null,
+      now,
+      opts.allow,
+      opts.removed ? now : null,
+      opts.removed ? "moderation" : null,
+    ],
+  );
+  await pgPool.query(
+    `INSERT INTO published_character_version (public_id, seq, card_id, screen_verdict, published_at)
+     VALUES ($1, 1, $2, 'allow', $3)`,
+    [publicId, seeded.cardId, now],
+  );
+  SEEDED_PUBLIC_IDS.push(publicId);
+  return { ...seeded, publicId };
 }
 
 async function waitForServer(timeoutMs = 180_000): Promise<boolean> {
@@ -858,6 +900,71 @@ async function run(): Promise<void> {
     method: "PUT",
   });
   check("an invalid images-per-turn (3) is rejected", badPut.status === 400, `status ${badPut.status}`);
+
+  // ── Community characters (slice 4): generable read + clone-on-pick ────────
+  console.log("\nCommunity characters (generable flag + silent clone)\n");
+  const { listGenerableCharacters } = await import("@/lib/characters/public-library");
+
+  const pubA = await seedPublished(ownerId, "ca", `CommA ${RUN}`, { allow: true });
+  const pubB = await seedPublished(ownerId, "cb", `CommB ${RUN}`, { allow: false });
+  const pubC = await seedPublished(ownerId, "cc", `CommC ${RUN}`, { allow: true, archived: true });
+  const pubD = await seedPublished(ownerId, "cd", `CommD ${RUN}`, { allow: true, removed: true });
+
+  // Read level (the browse surfaces' one data source), asserted in-process.
+  const generable = await listGenerableCharacters(otherId);
+  const names = new Set(generable.map((g) => g.name));
+  check("the generable read returns a flag-on live character", names.has(`CommA ${RUN}`));
+  check("🔒 a character WITHOUT the flag never appears", !names.has(`CommB ${RUN}`));
+  check("🔒 an ARCHIVED character is excluded despite the flag", !names.has(`CommC ${RUN}`));
+  check("🔒 a REMOVED character is excluded despite the flag", !names.has(`CommD ${RUN}`));
+  const rowA = generable.find((g) => g.publicId === pubA.publicId);
+  check("the row carries the clone target + public avatar path",
+    rowA?.publicId === pubA.publicId && rowA.avatarPath.includes("/api/public-avatar/"),
+    JSON.stringify(rowA));
+  check("isMine is computed for the VIEWER (other didn't publish A)", rowA?.isMine === false);
+  const asPublisher = await listGenerableCharacters(ownerId);
+  check("…and true for the publisher", asPublisher.find((g) => g.publicId === pubA.publicId)?.isMine === true);
+
+  // The studio home (fresh user, no studio pointer) renders the shelf from the
+  // same read: flag-on present, flag-off absent.
+  const fresh = await makeUser(FRESH_EMAIL, "Fresh");
+  const home = await fresh.fetch("/studio");
+  const homeHtml = await home.text();
+  check("/studio home shows the generable community character", homeHtml.includes(`CommA ${RUN}`));
+  check("…and not the flag-off / dead ones",
+    !homeHtml.includes(`CommB ${RUN}`) && !homeHtml.includes(`CommC ${RUN}`) && !homeHtml.includes(`CommD ${RUN}`));
+
+  // Pick → clone → land. The clone endpoint is the EXISTING Discover door;
+  // the flag gates discovery, never cloneability.
+  const cloneOnce = await asJson(await other.fetch(`/api/characters/${pubA.publicId}/clone`, json({})));
+  const cloneTwice = await asJson(await other.fetch(`/api/characters/${pubA.publicId}/clone`, json({})));
+  check("clone returns a lineage + short id", typeof cloneOnce.lineageId === "string" && typeof cloneOnce.shortId === "string");
+  check("cloning twice is idempotent (same lineage)", cloneOnce.lineageId === cloneTwice.lineageId,
+    `${String(cloneOnce.lineageId)} vs ${String(cloneTwice.lineageId)}`);
+  const cloneRow = await pgPool.query<{ user_id: string }>(
+    `SELECT user_id FROM character_lineage WHERE id = $1`,
+    [String(cloneOnce.lineageId)],
+  );
+  check("🔒 the clone lineage belongs to the PICKER", cloneRow.rows[0]?.user_id === otherId);
+
+  const ownerClone = await asJson(await owner.fetch(`/api/characters/${pubA.publicId}/clone`, json({})));
+  check("the publisher picking their own character resolves to the SOURCE lineage",
+    ownerClone.lineageId === pubA.lineageId, String(ownerClone.lineageId));
+  check("🔒 cross-user: picker's clone ≠ publisher's lineage", cloneOnce.lineageId !== ownerClone.lineageId);
+
+  const flagOff = await other.fetch(`/api/characters/${pubB.publicId}/clone`, json({}));
+  check("a flag-OFF live character still clones (flag gates discovery only)", flagOff.status === 200,
+    `status ${flagOff.status}`);
+  const cloneArchived = await other.fetch(`/api/characters/${pubC.publicId}/clone`, json({}));
+  const cloneRemoved = await other.fetch(`/api/characters/${pubD.publicId}/clone`, json({}));
+  check("🔒 an archived character can't be cloned (404)", cloneArchived.status === 404, `status ${cloneArchived.status}`);
+  check("🔒 a removed character can't be cloned (404)", cloneRemoved.status === 404, `status ${cloneRemoved.status}`);
+
+  // Landing: the clone's studio URL resolves under the picker (redirects into
+  // its resume-or-new session — the room the router.push targets).
+  const land = await other.fetch(`/studio/${String(cloneOnce.shortId)}`);
+  check("the clone's studio URL lands (redirect into a session)",
+    land.status === 307 || land.status === 303 || land.status === 200, `status ${land.status}`);
 }
 
 async function cleanup(): Promise<void> {
@@ -867,6 +974,9 @@ async function cleanup(): Promise<void> {
     await wipeTestFootprint(pool, {
       emailLike: `studio-${RUN}%@local.dev`,
       cardIdLike: `studio${RUN}%`,
+      // Slice 4 seeds catalog rows; without this they'd outlive the run
+      // (test:db-residue fails last in CI when a suite leaves them).
+      publicIds: SEEDED_PUBLIC_IDS,
     });
   } finally {
     await pool.end().catch(() => {});
