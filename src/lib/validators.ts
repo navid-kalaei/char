@@ -126,6 +126,20 @@ export const BalanceResponseSchema = z.object({
  *  one declaration (fragility rule 11). */
 export const RateLimitedBodySchema = z.object({ retryAfterSec: z.number().positive() });
 
+/** GET /api/billing/payment-methods — the top-up sheet's one-tap tiles.
+ *  brand/last4/exp ONLY; the server never serializes the full payment-method
+ *  object. ONE declaration for the wire shape (rule 11): the server's
+ *  listSavedCards returns this type too. */
+export const SavedCardSchema = z.object({
+  id: z.string(),
+  brand: z.string(),
+  last4: z.string(),
+  expMonth: z.number(),
+  expYear: z.number(),
+});
+export type SavedCard = z.infer<typeof SavedCardSchema>;
+export const SavedCardsResponseSchema = z.object({ cards: z.array(SavedCardSchema) });
+
 // ── generated images (community slice 2) ────────────────────────────────────
 
 /**

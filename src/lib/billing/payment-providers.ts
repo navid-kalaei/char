@@ -38,6 +38,27 @@ export function withTopupOutcome(
   return `${base}${path}${path.includes("?") ? "&" : "?"}topup=${outcome}`;
 }
 
+/** Validate a top-up amount (µUSD) against a rail's registry limits. Returns a
+ * user-facing error message, or null when the amount is chargeable. The ONE
+ * min/max check both the hosted-checkout and PaymentIntent routes run — pure,
+ * so the client may reuse it for pre-flight UX. */
+export function topupAmountError(
+  provider: PaymentProviderId,
+  amountMicro: number,
+): string | null {
+  const limits = PAYMENT_PROVIDERS[provider];
+  if (!Number.isFinite(amountMicro) || amountMicro <= 0) {
+    return "That top-up amount isn't valid.";
+  }
+  if (amountMicro < limits.minTopupMicro) {
+    return `Minimum top-up is $${(limits.minTopupMicro / MICRO_PER_USD).toFixed(2)}.`;
+  }
+  if (amountMicro > limits.maxTopupMicro) {
+    return `Maximum top-up is $${(limits.maxTopupMicro / MICRO_PER_USD).toFixed(2)} — split larger amounts across multiple top-ups.`;
+  }
+  return null;
+}
+
 export const PAYMENT_PROVIDERS = {
   stripe: {
     label: "Stripe",

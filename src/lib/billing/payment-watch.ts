@@ -289,6 +289,44 @@ export async function recentTopupCreations(userId: string): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
+// --- topup-creation gate (shared by topup/create and topup/intent) ----------
+
+/** Light in-process throttle to absorb duplicate top-up clicks. IP-scoped rate
+ * limiting belongs at the proxy; this just stops a double-submit from opening
+ * two checkouts/intents. (Single-instance app — see lib/auth/db.ts.) Shared
+ * across BOTH creation routes so switching rails doesn't reset the clock. */
+const lastTopupCreate = new Map<string, number>();
+const TOPUP_CREATE_COOLDOWN_MS = 2000;
+
+/**
+ * The one pre-create gate every top-up creation route runs: the double-click
+ * cooldown plus the hourly card-testing cap (counted from payment_topup rows —
+ * a creation path that skips its row is invisible to this cap, so every path
+ * MUST insert one). Returns the 429 reason, or null to proceed.
+ */
+export async function topupCreateGate(
+  userId: string,
+  at = nowMs()
+): Promise<"cooldown" | "hourly_cap" | null> {
+  const prev = lastTopupCreate.get(userId) ?? 0;
+  if (at - prev < TOPUP_CREATE_COOLDOWN_MS) return "cooldown";
+  lastTopupCreate.set(userId, at);
+  // Bound the throttle map on a long-lived process.
+  sweepMap(lastTopupCreate, 1000, (ts) => at - ts >= TOPUP_CREATE_COOLDOWN_MS);
+  // Card-testing wall — the velocity detector's enforcement half: the sweep
+  // ALERTS at 5 creations/hour, this BLOCKS past the cap (default 10). `=0`
+  // disables.
+  const capPerHour = numEnv(process.env.CHAR_TOPUP_MAX_PER_HOUR, TOPUP_CAP_PER_HOUR_DEFAULT);
+  if (capPerHour > 0) {
+    const recent = await recentTopupCreations(userId);
+    if (recent >= capPerHour) {
+      noteTopupCapBlocked(userId, capPerHour, recent, at);
+      return "hourly_cap";
+    }
+  }
+  return null;
+}
+
 const capBlockedAlerted = new Map<string, number>(); // userId → hour bucket
 
 /** Call when the topup route 429s a user at the hourly cap. Alerts
