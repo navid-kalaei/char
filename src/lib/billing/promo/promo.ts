@@ -325,25 +325,25 @@ async function applyOneBonus(
   return bonusMicro;
 }
 
-/** Find the bonus redemption funded by a provider transaction (Stripe: the
+/** Find ALL bonus redemptions funded by one provider transaction (Stripe: the
  * payment_intent on the disputed/refunded charge) so refund/dispute handlers
- * can claw it back. Reads the bonus ledger row's meta — the ONE place the
- * provider tx ref was recorded at grant time. */
-export async function bonusRedemptionForProviderTx(
+ * can claw back every one. Plural because campaigns STACK — one top-up can
+ * fund a bonus per active campaign, and a LIMIT 1 here let a refunded user
+ * keep every stacked bonus but the first. Reads the bonus ledger rows' meta —
+ * the ONE place the provider tx ref was recorded at grant time. */
+export async function bonusRedemptionsForProviderTx(
   provider: PaymentProviderId,
   providerTxRef: string
-): Promise<{ redemptionId: string; userId: string } | null> {
+): Promise<{ redemptionId: string; userId: string }[]> {
   const { rows } = await db.execute<{ ref_id: string; user_id: string }>(
     sql`SELECT ref_id, user_id FROM wallet_ledger
          WHERE source = ${PROMO_SOURCE}
            AND amount_micro > 0
            AND meta->>'kind' = 'topup_bonus'
            AND meta->>'provider' = ${provider}
-           AND meta->>'providerTxRef' = ${providerTxRef}
-         LIMIT 1`
+           AND meta->>'providerTxRef' = ${providerTxRef}`
   );
-  const row = rows[0];
-  return row ? { redemptionId: row.ref_id, userId: row.user_id } : null;
+  return rows.map((row) => ({ redemptionId: row.ref_id, userId: row.user_id }));
 }
 
 // ── Backstop sweep (rides the 5-min reconcile loop) ─────────────────────────

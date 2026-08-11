@@ -14,7 +14,7 @@ import { and, eq, sql } from "drizzle-orm";
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
 import { db, paymentCustomer, paymentTopup, providerSnapshot } from "@/db/index";
 import { credit, clawbackForCharge, clawbackPromoGrant } from "@/lib/billing/wallet";
-import { applyTopupBonus, bonusRedemptionForProviderTx } from "@/lib/billing/promo/promo";
+import { applyTopupBonus, bonusRedemptionsForProviderTx } from "@/lib/billing/promo/promo";
 import { PAYMENT_PROVIDERS, type PaymentProviderId } from "@/lib/billing/payment-providers";
 import { InvalidAmountError } from "@/lib/billing/payment-error";
 import { noteBlockedReplay } from "@/lib/billing/payment-watch";
@@ -262,14 +262,17 @@ async function clawBonusForProviderTx(
   detail: { eventId: string; chargeId: string }
 ): Promise<void> {
   if (!paymentIntent) return;
-  const bonus = await bonusRedemptionForProviderTx(PROVIDER, paymentIntent);
-  if (!bonus) return;
-  await clawbackPromoGrant({
-    userId: bonus.userId,
-    redemptionId: bonus.redemptionId,
-    reason,
-    meta: { chargeId: detail.chargeId, eventId: detail.eventId },
-  });
+  // Stacked campaigns → one top-up can carry several bonuses; claw them ALL
+  // (each clawback is idempotent on its own `clawback:<id>` ledger refId).
+  const bonuses = await bonusRedemptionsForProviderTx(PROVIDER, paymentIntent);
+  for (const bonus of bonuses) {
+    await clawbackPromoGrant({
+      userId: bonus.userId,
+      redemptionId: bonus.redemptionId,
+      reason,
+      meta: { chargeId: detail.chargeId, eventId: detail.eventId },
+    });
+  }
 }
 
 /** Set a topup row's status from a session lifecycle event (failed/expired).
