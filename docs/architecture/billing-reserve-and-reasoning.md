@@ -451,7 +451,7 @@ registry entries + its own webhook route** — zero edits to shared route logic.
      bonus lost to a crash). The hook **never throws** — a promo bug must not
      500 a money webhook. On card rails, pass the charge-linking ref
      (`providerTxRef`) so refund/dispute handlers can claw the bonus back via
-     `bonusRedemptionForProviderTx` + `clawbackPromoGrant` (crypto rails skip
+     `bonusRedemptionsForProviderTx` + `clawbackPromoGrant` (crypto rails skip
      this — no chargebacks, no clawback).
    - Implement `exportSnapshots({windowDays})` on the backend entry (item 3) —
      a windowed re-pull of the provider's own records into `provider_snapshot`

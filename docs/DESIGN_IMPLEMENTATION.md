@@ -3326,3 +3326,37 @@ a row of its own. Fixes, all shared-component restyles:
 
 `tsc`/`lint` clean; `test:community-images` 77/77, `test:community-social`
 77/77, guards 5/5.
+
+## Promotions UI — admin + user (2026-08-10)
+
+The promo engine's full surface, in the existing design language (no new
+tokens, no new primitives):
+
+- **/settings/billing** — "Redeem a code" section (discriminated-union state
+  machine: success `text-success`, uniform invalid `text-destructive`,
+  already-redeemed `text-warning`, unverified as the amber advisory panel with
+  a resend-verification CTA, a live 429 countdown, and a network-failure state
+  whose copy is never the invalid-code message), the promo-credit line under
+  the balance, primary-tinted bonus-offer lines (Gift glyph) inside Add funds,
+  and promo-aware ledger labels from the new shared
+  `src/lib/billing/ledger-labels.ts` (admin page now imports the same map —
+  its local KIND_LABEL copy is gone).
+- **/admin/promo** — stat row + risk-review-style desktop-table/mobile-cards
+  list with StatusBadge statuses and a granted-vs-budget bar (amber at ≥90%,
+  amber "no cap" for budgetless), destructive-outline "Pause all active"
+  button behind a ConfirmDialog, and a create form driven by the imported
+  promo-config zod schemas (USD inputs, percent-XOR-flat radio, inline field
+  errors, amber stacking/budgetless advisories).
+- **/admin/promo/[id]** — prompts-detail pattern (server-seeded state,
+  mutations refetch): canTransition-derived status buttons (End = destructive
+  confirm), config/schedule editor reusing the create form's field groups,
+  codes table (copy with transient "Copied ✓", one-click disable, bulk XOR
+  custom generation w/ $5-ceiling pre-check, batch shown once in a mono
+  textarea), paginated redemptions table, audit tail.
+- **/admin/billing** — three promo StatCards, a sortable Promo column in the
+  users table, and the Payment-rails panel (per-rail badges; drifts as
+  destructive-bordered incident rows inside a native `<details>`).
+
+Verified: `tsc` + `lint` clean, `test:guards` 5/5, vitest 478/478,
+`test:billing:promo` 98/98, `billing-tests.mjs` 111/111 (TEST 11 added for the
+new read endpoints); browser pass logged in the session report.

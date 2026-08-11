@@ -1,7 +1,8 @@
 # Promotions — redemption codes, top-up bonuses & expiring grants
 
-Status: **shipped 2026-08-10** (backend + admin APIs; admin/user UI pending —
-planned as its own session). Companion docs: the money contract lives in
+Status: **shipped 2026-08-10** (backend + admin APIs; admin + user UI shipped
+2026-08-10 — `/admin/promo` and the `/settings/billing` redeem/offers surface,
+§7). Companion docs: the money contract lives in
 [`billing-reserve-and-reasoning.md`](billing-reserve-and-reasoning.md) §9
 ("The promo ledger contract"), the provider-loss posture in
 [`../operations/stripe-survival-plan.md`](../operations/stripe-survival-plan.md) §9,
@@ -265,7 +266,7 @@ dispute the $10 — without this flow the $2 bonus is free money.
 charge.refunded / charge.dispute.created (Stripe webhook)
   → clawbackForCharge(...)                     existing cumulative-delta base clawback
   → clawBonusForProviderTx(payment_intent)     stripe.ts
-      → bonusRedemptionForProviderTx()         finds the bonus by the providerTxRef
+      → bonusRedemptionsForProviderTx()        finds EVERY stacked bonus by the providerTxRef
                                                recorded in its ledger meta at grant
                                                time — the ONE place the link exists
       → clawbackPromoGrant()                   wallet.ts: full-amount negative
@@ -289,7 +290,7 @@ parts:
 | Part | Heals | How |
 | --- | --- | --- |
 | (a) re-credit | redemption committed, credit never ran (crash in the gap) | anti-join on `(source='promo', ref_id)`; credits the **snapshotted** amount; the ledger key makes a race with a late inline credit apply-at-most-once |
-| (b) missed bonus | crash BEFORE the bonus redemption row existed | re-runs `applyTopupBonus` over the last 48 h of provider credits (only while a bonus campaign is active); per-top-up dedupe makes it a no-op where the bonus landed |
+| (b) missed bonus | crash BEFORE the bonus redemption row existed | re-runs `applyTopupBonus` over the last 48 h of provider credits (only while a bonus campaign is active); per-top-up dedupe makes it a no-op where the bonus landed. A top-up only earns from campaigns that already EXISTED when it settled (`topupAt` vs campaign `created_at`) — without that guard, ACTIVATING a campaign retroactively granted bonuses for up to 48 h of past top-ups |
 | (c) expiry | lapsed grants | drives `expirePromoGrant` (§5.3) |
 
 ## 6. Security model
@@ -310,9 +311,9 @@ Threat → the actual defence (not the theatrical one):
 | **Admin mistakes / insider** | `withAdmin` (admin + enrolled 2FA), strict-zod configs with bounded money fields (`MAX_GRANT_MICRO` $100/redemption), `budget < granted` rejected, append-only `promo_audit` on every mutation, status machine prevents resurrecting ended campaigns. |
 | **Config tamper / drift** | Stored configs are zod-parsed on every read; a parse failure fails the redemption CLOSED and alerts (`promo-config-invalid`). |
 
-## 7. Admin surface (backend; UI later)
+## 7. Admin & user surface
 
-All `withAdmin` (admin + 2FA), thin wrappers over
+All admin routes `withAdmin` (admin + 2FA), thin wrappers over
 `src/lib/billing/promo/promo-admin.ts` (which the DB test suite also calls
 directly):
 
@@ -321,12 +322,42 @@ directly):
 | `GET/POST /api/admin/promo/campaigns` | list (with per-campaign stats) / create (always `draft`) |
 | `GET/PATCH /api/admin/promo/campaigns/[id]` | detail (stats + codes + audit tail) / edit + status transition |
 | `GET/POST/PATCH /api/admin/promo/campaigns/[id]/codes` | list / generate (`{count}` bulk XOR `{code}` custom) / disable-enable |
+| `GET /api/admin/promo/campaigns/[id]/redemptions` | who redeemed: paginated (`?limit&offset`, newest first), emails resolved via LEFT JOIN |
 | `GET /api/admin/billing/providers` | per rail: configured, last webhook, last snapshot export, snapshot count, live drift list |
 
 Expected errors return typed codes (`not_found`, `invalid_config`,
 `invalid_transition`, `wrong_kind`, `budget_below_granted`, `code_taken`,
 `code_invalid`, `custom_code_too_valuable`) mapped to 400/404/409 by
 `adminPromoErrorStatus`.
+
+Two user-facing reads back the billing page (both `withUser`):
+
+| Route | Does |
+| --- | --- |
+| `GET /api/promo/mine` | the caller's LIVE grants (`remaining > 0`, unexpired), soonest expiry first — the "promo credit, expires Sep 9" line |
+| `GET /api/promo/offers` | display-safe projection of ACTIVE `topup_bonus` campaigns (name, min, %/flat, cap, first-only, `expiresDays`, `endsAt`). The projection lives in `activeBonusOffers()` — id/budget/granted/per-user caps never cross the lib boundary. `withUser`, not public, on purpose: logged-out visitors can't enumerate live promos (making it public later is a deliberate `proxy.ts` edit). |
+
+### The UI (shipped 2026-08-10)
+
+- **`/admin/promo`** — campaigns list (status, kind, granted-vs-budget bar,
+  redemptions, users, outstanding, codes), a create form whose validation IS
+  the imported `promo-config` zod schemas (USD-string inputs, one `usdToMicro`
+  conversion at the submit edge; the percent-XOR-flat radio makes the refine
+  structurally unviolable), loud amber warnings for budgetless campaigns and
+  for activating a bonus while another is live (stacking, §9), and the
+  runbook's **"Pause all active"** emergency button (sequential PATCHes —
+  still no server-side kill switch).
+- **`/admin/promo/[id]`** — stats (incl. reversed), config/schedule editor,
+  status buttons derived from `canTransition` (end = destructive confirm,
+  "permanent"), codes table (copy, one-click disable, bulk XOR custom
+  generation with the $5-ceiling pre-check), paginated redemptions, audit tail.
+- **`/settings/billing`** — the redeem card (every API outcome a distinct
+  state; a network failure is NEVER rendered as "invalid code"; 429 shows a
+  live countdown from `retryAfterSec`; unverified shows a resend-verification
+  CTA + the re-sign-in caveat), the promo-credit line under the balance, the
+  active-bonus offer lines beside the top-up buttons, and promo-aware ledger
+  labels via the shared `src/lib/billing/ledger-labels.ts` map (keys off
+  `(source, meta.kind)` — a promo grant is a `credit`, not a new ledger kind).
 
 ## 8. Accounting & analytics
 
@@ -372,7 +403,7 @@ marketing spend (CAC), not revenue foregone.
 src/lib/billing/promo/promo-config.ts   pure: kinds, zod configs, normalizeCode,
                                         newPromoCode, status machine, policy consts
 src/lib/billing/promo/promo.ts          engine: redeemCode, applyTopupBonus,
-                                        bonusRedemptionForProviderTx, sweepPromoGrants
+                                        bonusRedemptionsForProviderTx, sweepPromoGrants
 src/lib/billing/promo/promo-admin.ts    admin ops + promo_audit + error mapping
 src/lib/billing/wallet.ts               consumePromoRemaining (FIFO, in applyLedger),
                                         expirePromoGrant, clawbackPromoGrant
@@ -383,12 +414,17 @@ src/app/api/admin/promo/**              admin routes (§7)
 src/lib/billing/stripe.ts               bonus hook + clawBonusForProviderTx
 src/lib/billing/nowpayments.ts          bonus hook (settle path)
 src/instrumentation-node.ts             sweep wiring (reconcile loop)
+src/lib/billing/ledger-labels.ts        shared (kind, source, meta.kind) → label map
+src/app/api/promo/mine|offers/**        user-facing reads (§7)
+src/app/(app)/settings/billing/**       redeem-card, topup-offers + wiring
+src/app/(app)/admin/promo/**            campaigns list/create/detail UI (§7)
+src/app/(app)/admin/billing/payment-rails.tsx  rail health + drift incidents
 ```
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Promo DB suite (75 checks) | `npm run test:billing:promo` | every §5 flow incl. races, expiry, clawback, sweep, admin policy, ledger invariant |
-| HTTP TEST 10 | `node scripts/billing-tests.mjs` | route gates (401/403/409/429/uniform), archive assertions, bonus + refund clawback via signed events — hermetic |
+| Promo DB suite (98 checks) | `npm run test:billing:promo` | every §5 flow incl. races, expiry, clawback, sweep, admin policy, per-campaign reversed attribution, the §7 reads (isolation + no-leak), ledger invariant |
+| HTTP TEST 10+11 | `node scripts/billing-tests.mjs` | route gates (401/403/409/429/uniform), archive assertions, bonus + refund clawback via signed events, and the §7 reads over HTTP (401s, cross-user isolation, display-safe offers, non-admin 403) — hermetic |
 | **Live-fire** | `npm run test:billing:livefire` | the real thing: `stripe trigger` fixture session → `stripe listen` delivery → credit+bonus+archive → real API refund → both clawbacks. Needs the Stripe CLI + a test-mode key; refuses live keys. |
 | Pure units | `npm test` | promo-config, provider-reconcile, margin-sql drift guards, payment-watch bursts, `PROMO_SOURCE ∉ rails` |
 
