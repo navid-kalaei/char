@@ -104,6 +104,9 @@ services:
         # Browser error reporting — client DSN, inlined at build time. Use the
         # PUBLIC GlitchTip origin here (the browser must reach it); blank = off.
         NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+        # Stripe publishable key (pk_…) — the in-sheet Payment Element. Blank =
+        # the top-up sheet falls back to hosted Checkout redirects.
+        NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-}
     # Tag is ENV-SCOPED, not just SHA-scoped. Staging and prod share this host's
     # docker daemon, and the NEXT_PUBLIC_* args above are BAKED INTO the client
     # bundle at build time — so a bare char-app:<sha> would let whichever env

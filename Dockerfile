@@ -68,6 +68,10 @@ ENV NEXT_PUBLIC_SOCIAL_GITHUB_URL=$NEXT_PUBLIC_SOCIAL_GITHUB_URL
 # Browser error reporting (GlitchTip/Sentry). Client DSN inlined at build time.
 ARG NEXT_PUBLIC_SENTRY_DSN=
 ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
+# Stripe publishable key (pk_…, safe to expose) — powers the in-sheet Payment
+# Element. Blank = the top-up sheet falls back to hosted Checkout redirects.
+ARG NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
+ENV NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=$NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
 
 RUN npm run build
 
