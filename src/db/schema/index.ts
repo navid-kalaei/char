@@ -23,3 +23,4 @@ export * from "./chat-registries";
 export * from "./prompts";
 export * from "./images";
 export * from "./community";
+export * from "./studio";

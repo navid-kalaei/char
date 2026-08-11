@@ -1,0 +1,141 @@
+import { sql } from "drizzle-orm";
+import {
+  pgTable,
+  index,
+  check,
+  foreignKey,
+  unique,
+  uniqueIndex,
+  primaryKey,
+  text,
+  integer,
+  jsonb,
+  bigint,
+  boolean,
+} from "drizzle-orm/pg-core";
+import { characterLineage } from "./character";
+import { STUDIO_TURN_STATUSES } from "../../lib/studio/studio-schema";
+
+const TURN_STATUSES = STUDIO_TURN_STATUSES.map((s) => `'${s}'`).join(", ");
+
+// studio.ts — the chat-driven image Studio (docs/roadmap/studio/architecture.md).
+//
+// A studio SESSION is a per-character conversation with the prompt-writing
+// assistant; each TURN is one user message plus everything the server derived
+// from it (assistant reply, hidden image prompt, generated image ids). Sessions
+// mirror chat structurally (relational rows + advisory-lock writes) because
+// turns are appended to concurrently by N parallel per-image requests, and the
+// zero-balance queue leases turn rows directly.
+//
+// Invariant: deleting a session deletes the THREAD only. `studio_turn.image_ids`
+// deliberately carries no FK to generated_image — the images and the per-character
+// library always survive session deletion. (Deleting the CHARACTER cascades both
+// sessions and images, which is consistent: the subject itself is gone.)
+
+export const studioSession = pgTable(
+  "studio_session",
+  {
+    id: text().primaryKey().notNull(),
+    // Humane URL alias (short-id.ts) — the [sessionRef] segment of
+    // /studio/[characterRef]/[sessionRef]. UUID URLs 404 (owner rule).
+    shortId: text("short_id").notNull(),
+    userId: text("user_id").notNull(),
+    characterLineageId: text("character_lineage_id").notNull(),
+    title: text().default("").notNull(),
+    // A manual rename locks the title: auto-titling (first user message) must
+    // never overwrite what the user typed.
+    titleLocked: boolean("title_locked").default(false).notNull(),
+    // One-time gate for the low-balance inline aside: stamped when the aside is
+    // delivered so the session never nags twice.
+    lowBalanceWarnedAt: bigint("low_balance_warned_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("studio_session_short_id_uq").on(table.shortId),
+    index("studio_session_user_char_idx").using(
+      "btree",
+      table.userId.asc().nullsLast(),
+      table.characterLineageId.asc().nullsLast(),
+    ),
+    // "Last thing you worked on" — resume ordering across all characters.
+    index("studio_session_user_updated_idx").using(
+      "btree",
+      table.userId.asc().nullsLast(),
+      table.updatedAt.desc().nullsLast(),
+    ),
+    foreignKey({
+      columns: [table.characterLineageId],
+      foreignColumns: [characterLineage.id],
+      name: "studio_session_lineage_fkey",
+    }).onDelete("cascade"),
+  ],
+);
+
+export const studioTurn = pgTable(
+  "studio_turn",
+  {
+    id: text().primaryKey().notNull(),
+    sessionId: text("session_id").notNull(),
+    // Denormalized from the session: isolation scoping, the queue lease, and
+    // test-footprint wipes all key on user_id without a join.
+    userId: text("user_id").notNull(),
+    seq: integer().notNull(),
+    userText: text("user_text").notNull(),
+    /** StudioTurnStatus — "queued" | "ready" | "declined" | "failed". */
+    status: text().notNull(),
+    /** StudioAssistantBlob (studio-schema.ts) — { reply, chips, decline, lowBalanceAside }. */
+    assistant: jsonb(),
+    // SERVER-ONLY: the derived generation prompt. Never serialized to the client
+    // (the product hides raw prompts); the per-image endpoint reads it here.
+    imagePrompt: text("image_prompt"),
+    modelId: text("model_id"),
+    /** StudioOrientation | null — assistant-chosen framing ("make it landscape"). */
+    orientation: text(),
+    imagesRequested: integer("images_requested").default(0).notNull(),
+    /** generated_image ids, in delivery order. NO FK — images outlive the thread. */
+    imageIds: jsonb("image_ids").default([]).notNull(),
+    /** StudioTurnFailure[] — [{code, at}], capped in code; renders in-thread. */
+    failures: jsonb().default([]).notNull(),
+    // Zero-balance queue fields (status='queued' rows only): the webhook pulls
+    // nextAttemptAt to "now" when a payment credits; the runner leases due rows.
+    attempts: integer().default(0).notNull(),
+    nextAttemptAt: bigint("next_attempt_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    unique("studio_turn_session_seq_key").on(table.sessionId, table.seq),
+    index("studio_turn_session_idx").using(
+      "btree",
+      table.sessionId.asc().nullsLast(),
+    ),
+    index("studio_turn_user_idx").using("btree", table.userId.asc().nullsLast()),
+    // The queue runner's lease scan — partial so it only ever touches queued rows.
+    index("studio_turn_queue_lease_idx")
+      .on(table.status, table.nextAttemptAt)
+      .where(sql`${table.status} = 'queued'`),
+    check("studio_turn_status", sql.raw(`status IN (${TURN_STATUSES})`)),
+    foreignKey({
+      columns: [table.sessionId],
+      foreignColumns: [studioSession.id],
+      name: "studio_turn_session_fkey",
+    }).onDelete("cascade"),
+  ],
+);
+
+// Per-character active-session pointer (mirror of chat_active): which session a
+// return visit to /studio/[characterRef] resumes.
+export const studioActive = pgTable(
+  "studio_active",
+  {
+    userId: text("user_id").notNull(),
+    characterLineageId: text("character_lineage_id").notNull(),
+    sessionId: text("session_id").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.userId, table.characterLineageId],
+      name: "studio_active_pkey",
+    }),
+  ],
+);
