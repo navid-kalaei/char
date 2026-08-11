@@ -54,6 +54,13 @@ export interface CharacterPublishFlowProps {
   publisher: { name: string; handle: string | null };
   /** 1 = first publish; >1 = publishing an update as that version. */
   nextSeq: number;
+  /**
+   * Current studio opt-in (slice 4) — the checkbox's initial state, so a
+   * republish shows (and keeps) what the creator already chose. The server
+   * treats the field as sticky; this component always sends its checkbox
+   * state, which starts here.
+   */
+  allowImageGeneration: boolean;
   /** Mounting with `active` starts at the confirm step with fresh state. */
   active: boolean;
   /**
@@ -81,12 +88,16 @@ function Flow({
   character,
   publisher,
   nextSeq,
+  allowImageGeneration,
   onClose,
   onPublished,
   adminBypass = false,
 }: CharacterPublishFlowProps) {
   const router = useRouter();
   const [step, setStep] = React.useState<Step>("confirm");
+  // The studio opt-in (slice 4). Seeded with the live value so a republish
+  // keeps the creator's earlier choice unless they flip it here.
+  const [allowGen, setAllowGen] = React.useState(allowImageGeneration);
   const [bypassing, setBypassing] = React.useState(false);
   const [bypassError, setBypassError] = React.useState<string | null>(null);
   // What the H2 refusal sent along: the original to compare against + the
@@ -112,7 +123,7 @@ function Flow({
       const res = await apiSend(
         "POST",
         `/api/community/characters/${encodeURIComponent(character.id)}/publish`,
-        {},
+        { allowImageGeneration: allowGen },
         CharacterPublishedSchema,
       );
       router.refresh();
@@ -132,7 +143,7 @@ function Flow({
       }
       throw err;
     }
-  }, [character.id, router, onPublished]);
+  }, [character.id, allowGen, router, onPublished]);
 
   /**
    * The admin curation waiver: publish through the admin door, which runs the
@@ -161,29 +172,52 @@ function Flow({
   }, [character.id, router, onPublished]);
 
   const preview = (
-    <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={avatarPath}
-        alt=""
-        width={48}
-        height={64}
-        className="h-16 w-12 shrink-0 rounded-md border border-border object-cover"
-      />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold">{name}</p>
-        <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-          {character.description || <span className="italic">No description.</span>}
-        </p>
-        <p className="mt-1.5 text-[11px] text-muted-foreground/70">
-          published as{" "}
-          <span className="font-medium text-muted-foreground">
-            {publisher.name}
-            {publisher.handle ? ` · @${publisher.handle}` : ""}
-          </span>
-        </p>
+    <>
+      <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={avatarPath}
+          alt=""
+          width={48}
+          height={64}
+          className="h-16 w-12 shrink-0 rounded-md border border-border object-cover"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold">{name}</p>
+          <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+            {character.description || <span className="italic">No description.</span>}
+          </p>
+          <p className="mt-1.5 text-[11px] text-muted-foreground/70">
+            published as{" "}
+            <span className="font-medium text-muted-foreground">
+              {publisher.name}
+              {publisher.handle ? ` · @${publisher.handle}` : ""}
+            </span>
+          </p>
+        </div>
       </div>
-    </div>
+      {/* The studio opt-in (slice 4) — an ordinary setting, not a consequence:
+          it's reversible (any later publish can flip it), so it lives with the
+          preview rather than in the irreversible-consequences list. This
+          checkbox is also the discovery nudge that grows the generable set. */}
+      <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-lg border bg-muted/20 p-3">
+        <input
+          type="checkbox"
+          checked={allowGen}
+          onChange={(e) => setAllowGen(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+        />
+        <span className="min-w-0">
+          <span className="block text-sm font-medium">
+            Let anyone generate images of {name} in the Studio
+          </span>
+          <span className="block text-xs leading-relaxed text-muted-foreground">
+            They work from their own copy — your character is never changed. You can turn
+            this off later by publishing again.
+          </span>
+        </span>
+      </label>
+    </>
   );
 
   return (
