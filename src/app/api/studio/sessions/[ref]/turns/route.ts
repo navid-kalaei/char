@@ -17,6 +17,9 @@ type Ctx = { params: Promise<{ ref: string }> };
 
 const BodySchema = z.object({
   text: z.string().trim().min(1).max(4_000),
+  /** ↪ Reference: an image id the SENDER owns — the only client-sent reference
+   *  datum; ownership is re-verified server-side (foreign/refused ≡ absent). */
+  referenceImageId: z.string().uuid().optional(),
 });
 
 type TurnErrorCode = Extract<CreateTurnResult, { ok: false }>["code"];
@@ -25,6 +28,7 @@ const STATUS: Record<TurnErrorCode, number> = {
   rate_limited: 429,
   tier_restricted: 403,
   assistant_failed: 502,
+  reference_not_found: 404,
 };
 
 export const POST = withUser(async (req, ctx: Ctx, userId) => {
@@ -35,7 +39,12 @@ export const POST = withUser(async (req, ctx: Ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
-  const result = await createStudioTurn(userId, session, parsed.data.text);
+  const result = await createStudioTurn(
+    userId,
+    session,
+    parsed.data.text,
+    parsed.data.referenceImageId,
+  );
   if (result.ok) {
     return NextResponse.json({ turn: result.turn, queued: result.queued });
   }

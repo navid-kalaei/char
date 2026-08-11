@@ -63,6 +63,8 @@ export interface StudioTurnRow {
   imagePrompt: string | null;
   modelId: string | null;
   orientation: StudioOrientation | null;
+  /** ↪ Reference init image id (server-only column; wire gets a derived {id,url}). */
+  referenceImageId: string | null;
   imagesRequested: number;
   imageIds: string[];
   failures: StudioTurnFailure[];
@@ -98,6 +100,7 @@ export function toTurnRow(r: RawTurn): StudioTurnRow {
     imagePrompt: r.imagePrompt,
     modelId: r.modelId,
     orientation: orientationColumnSchema.parse(r.orientation),
+    referenceImageId: r.referenceImageId,
     imagesRequested: r.imagesRequested,
     imageIds: imageIdListSchema.parse(r.imageIds),
     failures: failureListSchema.parse(r.failures),
@@ -127,6 +130,9 @@ export function turnToWire(t: StudioTurnRow, hashById: Map<string, string>): Stu
     const hash = hashById.get(id);
     if (hash) images.push({ id, url: imagePath(hash) });
   }
+  // Same resolution rule as images: no hash in the map (deleted / refused /
+  // not included by the caller) → the wire simply carries no reference.
+  const refHash = t.referenceImageId ? hashById.get(t.referenceImageId) : undefined;
   return {
     id: t.id,
     seq: t.seq,
@@ -136,6 +142,8 @@ export function turnToWire(t: StudioTurnRow, hashById: Map<string, string>): Stu
     imagesRequested: t.imagesRequested,
     images,
     failures: t.failures,
+    reference:
+      t.referenceImageId && refHash ? { id: t.referenceImageId, url: imagePath(refHash) } : null,
   };
 }
 
@@ -366,7 +374,9 @@ export async function getStudioSessionTurns(
   const turns = raw.map(toTurnRow);
   const hashById = await imageHashMap(
     userId,
-    turns.flatMap((t) => t.imageIds),
+    turns.flatMap((t) =>
+      t.referenceImageId ? [...t.imageIds, t.referenceImageId] : t.imageIds,
+    ),
   );
   return turns.map((t) => turnToWire(t, hashById));
 }

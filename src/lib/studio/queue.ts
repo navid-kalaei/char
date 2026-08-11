@@ -23,8 +23,10 @@ import { withChatTx } from "@/lib/chat/chat-locks";
 import {
   deriveAssistant,
   generateStudioTurnImage,
+  recordTurnFailure,
   type DerivedTurn,
 } from "@/lib/studio/turns";
+import { findUserImage } from "@/lib/images/library";
 
 /** How long one lease covers (a full task + 4×90s image wall clocks fit). */
 const LEASE_MS = 15 * 60_000;
@@ -144,7 +146,12 @@ export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
 
     const outcome = await deriveAssistant(
       turn.userId,
-      { session, tier, imagesPerTurn: turn.imagesRequested },
+      {
+        session,
+        tier,
+        imagesPerTurn: turn.imagesRequested,
+        referenceImageId: turn.referenceImageId,
+      },
       turn.userText,
       turn.id,
     );
@@ -174,6 +181,19 @@ export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
       ...(derived.failure ? { failures: [...turn.failures, { code: derived.failure, at: nowMs() }] } : {}),
     });
     if (derived.status !== "ready" || derived.imagesRequested === 0) return;
+
+    // ↪ Reference pre-check: a reference deleted (or otherwise dead) while the
+    // turn sat in the queue can never render — record ONE failure instead of
+    // burning the per-slot retries below on guaranteed misses. Nothing was
+    // reserved, so nothing to refund; the turn stays ready with its failure
+    // entry (the delivered-short Retry UI, same as the HTTP path).
+    if (turn.referenceImageId) {
+      const ref = await findUserImage(turn.userId, turn.referenceImageId);
+      if (!ref || ref.characterLineageId !== session.characterLineageId) {
+        await recordTurnFailure(turn.userId, turn, "generation_failed");
+        return;
+      }
+    }
 
     // Sequential image loop with the client's silent-retry discipline.
     // ponytail: concurrency 1 in the background path; parallelize when queue

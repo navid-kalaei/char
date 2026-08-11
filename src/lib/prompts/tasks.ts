@@ -706,6 +706,11 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       'The user has {{strikes}} recent declined request(s) in a row. If that number is 2 or more AND you are declining again: do not invite another rephrase — instead "chips" MUST contain exactly 2 concrete, safe alternative directions for this character, and the reply steers to them.',
       "",
+      'REFERENCE IMAGE: when the REFERENCE section below is not "(none)", the user attached one of their earlier images as the single reference for this turn — the text after the marker is the prompt that image was generated from. Acknowledge in your reply that you are working from that image (in plain words — never say "prompt"), and write "imagePrompt" as the CHANGED version of it: apply what the user asked to change and keep everything else. Set "orientation" to null — the result keeps the reference\'s framing.',
+      "",
+      "REFERENCE (what the attached image was generated from, or (none)):",
+      "{{reference}}",
+      "",
       "Character sheet:",
       "{{character_sheet}}",
       "",
@@ -731,8 +736,11 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       strikes: z.string().regex(/^\d+$/),
       /** Trusted, server-built from the tier roster: "hintTag — format" lines. */
       styles: z.string().min(1),
+      /** ↪ Reference: the attached image's stored prompt, or "(none)". Defaulted —
+       *  pre-slice-3 queued turns pass nothing. User-derived text → untrusted. */
+      reference: z.string().max(4_000).default("(none)"),
     }),
-    untrusted: ["message", "history", "character_sheet"],
+    untrusted: ["message", "history", "character_sheet", "reference"],
     output: z
       .string()
       .trim()
