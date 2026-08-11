@@ -71,6 +71,13 @@ npm run verify:edge -- --url https://<your-domain>   # topology + trusted-proxy 
 #   npm run smoke:release -- --base https://<your-domain> --sha $(git rev-parse --short=12 HEAD)
 ```
 
+**Prompt templates ship themselves.** App boot runs `syncPrompts()`
+(`docs/architecture/prompts.md` §sync): code changes to `TASK_DEFS` templates
+propagate as appended, audited versions; a task whose active version was
+admin-edited is HELD (warned in the app logs as "draft vN already saved —
+activate or ignore in /admin/prompts") and never clobbered. Inspect any env
+with `npm run prompts:sync -- --dry-run`; no deploy.sh step needed.
+
 ### Migration safety — why a failed migration cannot take the site down
 
 Three layers, in the order they fire:
