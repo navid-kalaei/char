@@ -1,0 +1,136 @@
+// Server-only assembler for the studio room: everything the page needs in one
+// Promise.all, passed down as props/fallbackData (derive on the server over
+// client effects). Session resolution is get-or-create — the chat room's
+// precedent — so the client always has a session to post turns at.
+
+import { listCharacters, getCharacter } from "@/lib/characters/characters";
+import { getResumeInfoMap } from "@/lib/chat/chats";
+import { publicCharacterForLineage } from "@/lib/community/published-images";
+import { characterUrl } from "@/lib/community/urls";
+import { getPublicImageCatalog } from "@/lib/images/image-catalog";
+import { readSettings } from "@/lib/settings/settings";
+import {
+  createStudioSession,
+  getActiveStudioSession,
+  getStudioSessionTurns,
+  listStudioSessions,
+  resolveStudioSession,
+  sessionToWire,
+  setStudioActive,
+  type StudioSessionRow,
+} from "@/lib/studio/sessions";
+import { db } from "@/db/index";
+import { studioSession } from "@/db/schema/studio";
+import { desc, eq, sql } from "drizzle-orm";
+import type { PublicImageModel } from "@/lib/validators";
+import type {
+  StudioCharacterSummary,
+  StudioPickerCharacter,
+  StudioSessionListItem,
+  StudioSessionWire,
+  StudioTurnWire,
+} from "@/lib/studio/studio-schema";
+
+const SNIPPET_LEN = 200;
+
+export interface StudioRoomData {
+  character: StudioCharacterSummary;
+  session: StudioSessionWire;
+  turns: StudioTurnWire[];
+  sessions: StudioSessionListItem[];
+  pickerCharacters: StudioPickerCharacter[];
+  models: PublicImageModel[];
+  quality: "standard" | "ultra";
+  imagesPerTurn: number;
+  /** Gallery-publish gate (slice 5c posture: a blocked Publish explains itself). */
+  publish: { characterPublic: boolean; characterUrl?: string };
+}
+
+/** Newest studio-session activity per lineage — the studio half of "last used". */
+async function studioActivityMap(userId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      lineageId: studioSession.characterLineageId,
+      at: sql<number>`max(${studioSession.updatedAt})`,
+    })
+    .from(studioSession)
+    .where(eq(studioSession.userId, userId))
+    .groupBy(studioSession.characterLineageId)
+    .orderBy(desc(sql`max(${studioSession.updatedAt})`));
+  return new Map(rows.map((r) => [r.lineageId, Number(r.at)]));
+}
+
+export async function loadPickerCharacters(userId: string): Promise<StudioPickerCharacter[]> {
+  const [characters, resume, studioAt] = await Promise.all([
+    listCharacters(userId),
+    getResumeInfoMap(userId),
+    studioActivityMap(userId),
+  ]);
+  return characters
+    .filter((c) => !c.archived && c.shortId)
+    .map((c) => ({
+      ref: c.shortId ?? "",
+      name: c.name,
+      avatarPath: c.avatarPath,
+      favorite: c.favorite,
+      lastUsedAt: Math.max(studioAt.get(c.id) ?? 0, resume[c.id]?.at ?? 0),
+    }));
+}
+
+/**
+ * Assemble the whole room for /studio/[characterRef]/[sessionRef]. Returns null
+ * when the character or session doesn't resolve UNDER this user (page 404s).
+ */
+export async function loadStudioRoom(
+  userId: string,
+  lineageId: string,
+  sessionRef: string,
+): Promise<StudioRoomData | null> {
+  const [character, session] = await Promise.all([
+    getCharacter(userId, lineageId),
+    resolveStudioSession(userId, sessionRef),
+  ]);
+  if (!character?.shortId || !session || session.characterLineageId !== lineageId) return null;
+
+  const [turns, list, pickerCharacters, models, settings, publicId] = await Promise.all([
+    getStudioSessionTurns(userId, session),
+    listStudioSessions(userId, lineageId),
+    loadPickerCharacters(userId),
+    getPublicImageCatalog(),
+    readSettings(userId),
+    publicCharacterForLineage(userId, lineageId),
+    // Visiting a session makes it the character's active one (resume target).
+    setStudioActive(userId, lineageId, session.id),
+  ]);
+
+  return {
+    character: {
+      ref: character.shortId,
+      lineageId,
+      name: character.name,
+      avatarPath: character.avatarPath,
+      descriptionSnippet: character.description.slice(0, SNIPPET_LEN),
+    },
+    session: sessionToWire(session),
+    turns,
+    sessions: list.sessions,
+    pickerCharacters,
+    models,
+    quality: settings.studioQuality,
+    imagesPerTurn: settings.studioImagesPerTurn,
+    publish: {
+      characterPublic: publicId !== null,
+      ...(publicId ? { characterUrl: characterUrl(publicId, character.name) } : {}),
+    },
+  };
+}
+
+/** Resume-or-create for /studio/[characterRef]: the session the bare character
+ *  URL should land on. */
+export async function activeOrNewSession(
+  userId: string,
+  lineageId: string,
+): Promise<StudioSessionRow> {
+  const active = await getActiveStudioSession(userId, lineageId);
+  return active ?? (await createStudioSession(userId, lineageId));
+}

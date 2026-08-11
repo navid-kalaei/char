@@ -17,6 +17,14 @@ export function chatUrl(characterRef: string, chatRef?: string): string {
   return chatRef ? `${base}/${encodeURIComponent(chatRef)}` : base;
 }
 
+/** The chat-driven image Studio: /studio/[characterRef] (resumes the active
+ *  session) or /studio/[..]/[sessionRef]. */
+export function studioUrl(characterRef?: string, sessionRef?: string): string {
+  if (!characterRef) return "/studio";
+  const base = `/studio/${encodeURIComponent(characterRef)}`;
+  return sessionRef ? `${base}/${encodeURIComponent(sessionRef)}` : base;
+}
+
 export type CharacterSubpage = "edit" | "images" | "lore";
 
 /** A character's private pages — there is no bare /characters/[id] page. */

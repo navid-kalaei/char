@@ -1,0 +1,157 @@
+"use client";
+
+// The expanded library — a full grid over the reused ImageGridView, with the
+// multi-select bulk bar: `n selected · Publish n (primary) · Download ·
+// Delete (red, last) · ✕`. Batch delete confirms ONCE; publish rides the
+// existing PublishImagesModal flow.
+
+import { useState } from "react";
+import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
+import { ImageGridView } from "@/components/images/image-library";
+import { PublishImagesModal } from "@/components/community/publish-image";
+import { apiSend } from "@/lib/api-client";
+import type { GeneratedImageView } from "@/lib/validators";
+
+export function StudioLibraryModal({
+  open,
+  onClose,
+  characterName,
+  images,
+  pending,
+  publish,
+  onOpenImage,
+  onChanged,
+}: {
+  open: boolean;
+  onClose: () => void;
+  characterName: string;
+  images: GeneratedImageView[];
+  pending: number;
+  publish: { characterPublic: boolean; characterUrl?: string };
+  /** Open one image on the canvas (closes the modal). */
+  onOpenImage: (image: GeneratedImageView) => void;
+  /** Library rows changed (batch delete) — the room revalidates. */
+  onChanged: () => void;
+}) {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const picked = images.filter((i) => selected.has(i.id));
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function batchDelete() {
+    const n = picked.length;
+    if (n === 0) return;
+    if (!window.confirm(`Delete ${n === 1 ? "this image" : `${n} images`}? This can't be undone.`))
+      return;
+    setBusy(true);
+    try {
+      for (const img of picked) {
+        await apiSend("DELETE", `/api/images/${encodeURIComponent(img.id)}`);
+      }
+      setSelected(new Set());
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function batchDownload() {
+    // Sequential anchor clicks — the browser handles each as a normal download.
+    for (const img of picked) {
+      const a = document.createElement("a");
+      a.href = img.url;
+      a.download = "";
+      a.click();
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={`Library · ${characterName} · ${images.length}`}
+      className="sm:max-w-3xl"
+    >
+      <div className="flex max-h-[70dvh] flex-col">
+        <ImageGridView
+          images={images}
+          pending={pending}
+          selected={selected}
+          onToggleSelect={toggle}
+          onOpen={(img) => {
+            if (selected.size > 0) toggle(img.id);
+            else {
+              onOpenImage(img);
+              onClose();
+            }
+          }}
+        />
+        {selected.size > 0 ? (
+          <div className="flex flex-none flex-wrap items-center gap-2 border-t px-3 py-2.5">
+            <span className="text-xs font-semibold">{selected.size} selected</span>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setPublishOpen(true)}
+              className="min-h-9 pointer-coarse:min-h-11"
+            >
+              Publish {selected.size}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={batchDownload}
+              className="min-h-9 pointer-coarse:min-h-11"
+            >
+              Download
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void batchDelete()}
+              disabled={busy}
+              className="min-h-9 text-destructive hover:text-destructive pointer-coarse:min-h-11"
+            >
+              {busy ? "…" : "Delete"}
+            </Button>
+            <button
+              type="button"
+              onClick={() => setSelected(new Set())}
+              aria-label="Clear selection"
+              className="ml-auto min-h-9 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
+            >
+              ✕
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {publishOpen ? (
+        <PublishImagesModal
+          images={picked.map((i) => ({ id: i.id, url: i.url, explicit: i.explicit }))}
+          characterName={characterName}
+          characterPublic={publish.characterPublic}
+          characterUrl={publish.characterUrl}
+          onClose={() => setPublishOpen(false)}
+          onPublished={() => {
+            setPublishOpen(false);
+            setSelected(new Set());
+            onChanged();
+          }}
+        />
+      ) : null}
+    </Modal>
+  );
+}

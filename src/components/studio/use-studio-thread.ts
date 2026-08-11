@@ -1,0 +1,289 @@
+"use client";
+
+// The studio thread engine — the client half of lib/studio/turns.ts. Owns the
+// session-detail SWR cache (turns), the optimistic send, and the per-turn image
+// request loop (silent retry ×2 on failure, 429 wait-and-resume, abort on
+// unmount — the use-image-generation discipline, retargeted at the per-turn
+// endpoint that never sees a prompt).
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { mutate as globalMutate } from "swr";
+import { apiSend, ApiError } from "@/lib/api-client";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { imageListKey } from "@/components/images/image-library";
+import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
+import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
+import {
+  StudioSessionDetailResponseSchema,
+  StudioTurnImageResponseSchema,
+  StudioTurnResponseSchema,
+  type StudioSessionWire,
+  type StudioTurnWire,
+} from "@/lib/studio/studio-schema";
+import { z } from "zod";
+
+/** Wait out a minute-window rate brake; longer windows surface as failure. */
+const RETRY_MAX_SEC = 120;
+/** Silent auto-retries per image on a platform failure (spec: ×2). */
+const IMAGE_RETRIES = 2;
+/** Poll cadence while a queued turn is waiting on payment / the runner. */
+const QUEUE_POLL_MS = 3_000;
+/** Keep polling this long after the last queued sighting — covers the runner
+ *  filling a just-unqueued turn's images server-side. */
+const QUEUE_POLL_TAIL_MS = 3 * 60_000;
+
+export type SendResult = { ok: true; queued: boolean } | { ok: false; message: string };
+
+const DetailSchema = StudioSessionDetailResponseSchema;
+type Detail = z.infer<typeof DetailSchema>;
+
+export function detailKey(sessionRef: string): string {
+  return `/api/studio/sessions/${encodeURIComponent(sessionRef)}`;
+}
+
+export interface StudioThread {
+  session: StudioSessionWire;
+  turns: StudioTurnWire[];
+  /** The optimistic user message while its POST is in flight. */
+  sendingText: string | null;
+  sendTurn: (text: string) => Promise<SendResult>;
+  /** In-flight image generations per turn id — one spinner tile each. */
+  pendingByTurn: Readonly<Record<string, number>>;
+  /** Re-run the image loop for a ready turn's missing images (the Retry chip). */
+  retryTurnImages: (turnId: string) => void;
+  /** Force a refresh (the top-up return poll rides this). */
+  refresh: () => Promise<unknown>;
+  /** Load failed vs genuinely absent stays distinguishable upstream. */
+  loadError: boolean;
+}
+
+export function useStudioThread(args: {
+  sessionRef: string;
+  lineageId: string;
+  fallback: { session: StudioSessionWire; turns: StudioTurnWire[] };
+  /** Fired per delivered image (canvas auto-follow). */
+  onImageDelivered?: (image: { id: string; url: string }) => void;
+}): StudioThread {
+  const { sessionRef, lineageId } = args;
+  const [sendingText, setSendingText] = useState<string | null>(null);
+  const [pendingByTurn, setPendingByTurn] = useState<Readonly<Record<string, number>>>({});
+
+  const lastQueuedSeenAt = useRef(0);
+
+  const {
+    data,
+    error,
+    mutate,
+  } = useApiQuery(detailKey(sessionRef), DetailSchema, {
+    fallbackData: { session: args.fallback.session, turns: args.fallback.turns },
+    revalidateOnFocus: false,
+    // Poll while a queued turn waits on payment — and for a tail window after,
+    // while the background runner fills the fired turn's images server-side.
+    refreshInterval: (latest) => {
+      const turns = latest?.turns ?? [];
+      const hasQueued = turns.some((t) => t.status === "queued");
+      if (hasQueued) lastQueuedSeenAt.current = Date.now();
+      const incompleteReady = turns.some(
+        (t) => t.status === "ready" && t.images.length < t.imagesRequested,
+      );
+      const inTail = Date.now() - lastQueuedSeenAt.current < QUEUE_POLL_TAIL_MS;
+      return hasQueued || (incompleteReady && inTail) ? QUEUE_POLL_MS : 0;
+    },
+  });
+
+  // Same schema'd read as every balance consumer (shared-key discipline —
+  // balance-schema.test.ts): the mutate is how each outcome refreshes money.
+  const { mutate: refreshBalance } = useApiQuery(
+    "/api/billing/balance",
+    BalanceResponseSchema,
+    { revalidateOnFocus: false },
+  );
+
+  const onDeliveredRef = useRef(args.onImageDelivered);
+  useEffect(() => {
+    onDeliveredRef.current = args.onImageDelivered;
+  });
+
+  // Images can also arrive SERVER-side (the zero-balance queue runner fills a
+  // fired turn while we merely poll) — when the polled thread grows images,
+  // the library strip and the balance must follow, same as a local delivery.
+  const serverImageCount = (data?.turns ?? []).reduce((n, t) => n + t.images.length, 0);
+  const prevImageCount = useRef(serverImageCount);
+  useEffect(() => {
+    if (serverImageCount === prevImageCount.current) return;
+    prevImageCount.current = serverImageCount;
+    void globalMutate(imageListKey({ kind: "character", lineageId }));
+    void refreshBalance();
+  }, [serverImageCount, lineageId, refreshBalance]);
+
+  const bump = useCallback((turnId: string, delta: number) => {
+    setPendingByTurn((p) => {
+      const next = (p[turnId] ?? 0) + delta;
+      if (next > 0) return { ...p, [turnId]: next };
+      const rest = { ...p };
+      delete rest[turnId];
+      return rest;
+    });
+  }, []);
+
+  // Rule 12: nothing outlives the component — every request and wait aborts.
+  const abortsRef = useRef(new Set<AbortController>());
+  useEffect(() => {
+    const aborts = abortsRef.current;
+    return () => aborts.forEach((c) => c.abort());
+  }, []);
+
+  /** Append one delivered image to its turn in the cached detail (no refetch). */
+  const attachImage = useCallback(
+    (turnId: string, image: { id: string; url: string }) => {
+      void mutate(
+        (cur: Detail | undefined) =>
+          cur
+            ? {
+                ...cur,
+                turns: cur.turns.map((t) =>
+                  t.id === turnId ? { ...t, images: [...t.images, image] } : t,
+                ),
+              }
+            : cur,
+        { revalidate: false },
+      );
+      // The filmstrip/canvas/grid all share the library key.
+      void globalMutate(imageListKey({ kind: "character", lineageId }));
+      onDeliveredRef.current?.(image);
+    },
+    [mutate, lineageId],
+  );
+
+  const generateOne = useCallback(
+    async (turnId: string) => {
+      bump(turnId, 1);
+      beginImageGeneration();
+      const controller = new AbortController();
+      abortsRef.current.add(controller);
+      try {
+        let failures = 0;
+        for (;;) {
+          try {
+            const res = await apiSend(
+              "POST",
+              `/api/studio/turns/${encodeURIComponent(turnId)}/images`,
+              {},
+              StudioTurnImageResponseSchema,
+              { signal: controller.signal },
+            );
+            attachImage(turnId, res.image);
+            return;
+          } catch (err) {
+            if (controller.signal.aborted) return;
+            // 429 = per-user rate brake; 503 busy = the global concurrency cap
+            // (both carry retryAfterSec — wait it out, the tile stays).
+            if (err instanceof ApiError && (err.status === 429 || err.status === 503)) {
+              const retry = RateLimitedBodySchema.safeParse(err.body);
+              if (retry.success && retry.data.retryAfterSec <= RETRY_MAX_SEC) {
+                await new Promise<void>((res) => {
+                  const t = setTimeout(res, retry.data.retryAfterSec * 1000);
+                  controller.signal.addEventListener(
+                    "abort",
+                    () => {
+                      clearTimeout(t);
+                      res();
+                    },
+                    { once: true },
+                  );
+                });
+                if (controller.signal.aborted) return;
+                continue; // rate-braked, not failed — the tile stays
+              }
+            }
+            // Platform failure: retry silently ×2 (spec), then leave it to the
+            // persisted failure entry (the revalidate below picks it up).
+            if (err instanceof ApiError && err.status === 502 && failures < IMAGE_RETRIES) {
+              failures += 1;
+              continue;
+            }
+            void mutate(); // pick up server-recorded failures / refusals
+            void refreshBalance();
+            return;
+          }
+        }
+      } finally {
+        abortsRef.current.delete(controller);
+        endImageGeneration();
+        if (!controller.signal.aborted) {
+          bump(turnId, -1);
+          void refreshBalance();
+        }
+      }
+    },
+    [bump, attachImage, mutate, refreshBalance],
+  );
+
+  const runTurnImages = useCallback(
+    (turn: StudioTurnWire) => {
+      const missing = turn.imagesRequested - turn.images.length;
+      for (let i = 0; i < missing; i++) void generateOne(turn.id);
+    },
+    [generateOne],
+  );
+
+  const sendTurn = useCallback(
+    async (rawText: string): Promise<SendResult> => {
+      const text = rawText.trim();
+      if (!text) return { ok: false, message: "" };
+      setSendingText(text);
+      try {
+        const res = await apiSend(
+          "POST",
+          `${detailKey(sessionRef)}/turns`,
+          { text },
+          StudioTurnResponseSchema,
+        );
+        void mutate(
+          (cur: Detail | undefined) =>
+            cur ? { ...cur, turns: [...cur.turns, res.turn] } : cur,
+          { revalidate: false },
+        );
+        if (!res.queued && res.turn.status === "ready" && res.turn.imagesRequested > 0) {
+          runTurnImages(res.turn);
+        }
+        return { ok: true, queued: res.queued };
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 502) {
+          // The turn persisted server-side as failed — show it in-thread.
+          void mutate();
+          return { ok: true, queued: false };
+        }
+        return {
+          ok: false,
+          message:
+            err instanceof ApiError && err.message
+              ? err.message
+              : "Couldn't reach the studio — your message wasn't sent.",
+        };
+      } finally {
+        setSendingText(null);
+      }
+    },
+    [sessionRef, mutate, runTurnImages],
+  );
+
+  const retryTurnImages = useCallback(
+    (turnId: string) => {
+      const turn = data?.turns.find((t) => t.id === turnId);
+      if (turn) runTurnImages(turn);
+    },
+    [data, runTurnImages],
+  );
+
+  return {
+    session: data?.session ?? args.fallback.session,
+    turns: data?.turns ?? args.fallback.turns,
+    sendingText,
+    sendTurn,
+    pendingByTurn,
+    retryTurnImages,
+    refresh: () => mutate(),
+    loadError: !data && Boolean(error),
+  };
+}

@@ -99,8 +99,9 @@ const LAST_MODEL_KEY = "char.image.model";
  *  whole library, not just this session's results. */
 export type StudioImage = Pick<GenerateImageResponse, "id" | "hash" | "url" | "explicit">;
 
-/** Always-visible glass chip ON the artwork (Hi-Fi v2: dim, never hide). */
-const GLASS_PILL =
+/** Always-visible glass chip ON the artwork (Hi-Fi v2: dim, never hide).
+ *  Exported for the chat-driven studio's canvas — one pill style, two mounts. */
+export const GLASS_PILL =
   "inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-xs font-semibold text-white opacity-90 backdrop-blur-sm transition-all hover:bg-black/70 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-60";
 
 export interface ImageStudioProps {

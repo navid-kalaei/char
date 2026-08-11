@@ -13,6 +13,7 @@ import {
   LogOut,
   MessagesSquare,
   MoreHorizontal,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -47,6 +48,8 @@ const PRIMARY: NavItem[] = [
   { href: "/chats", label: "Chats", icon: MessagesSquare, also: ["/chat"] },
   // The creator and the editor (/characters/*) are library surfaces.
   { href: "/library", label: "My characters", icon: User, also: ["/characters"] },
+  // The chat-driven image studio (docs/roadmap/studio/architecture.md).
+  { href: "/studio", label: "Studio", icon: Palette },
 ];
 
 /**

@@ -1,0 +1,205 @@
+"use client";
+
+// The session pill + its dropdown (history-dropdown pattern: anchored menu on
+// desktop, bottom sheet on mobile, useEscapeToClose — menus never focus-trap).
+// Inline rename (✎ / double-tap → input, ⏎ save, Esc cancel — no dialog);
+// deleting removes the THREAD only, never its images.
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { ChevronDown, Pencil, Trash2 } from "lucide-react";
+import { studioUrl } from "@/lib/app-urls";
+import { apiSend } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/relative-time";
+import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
+import { imagePath } from "@/lib/images/urls";
+import { cn } from "@/lib/utils";
+import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
+
+export function SessionPill({
+  characterRef,
+  sessions,
+  currentId,
+  currentTitle,
+  onChanged,
+}: {
+  characterRef: string;
+  sessions: StudioSessionListItem[];
+  currentId: string;
+  currentTitle: string;
+  /** List mutated (rename/delete) — the room revalidates its lists. */
+  onChanged: () => void;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  useEscapeToClose(open && editingId === null, () => setOpen(false));
+
+  const title = currentTitle || "New session";
+
+  async function saveRename(s: StudioSessionListItem) {
+    const value = draft.trim();
+    setEditingId(null);
+    if (!value || value === s.title) return;
+    try {
+      await apiSend("PATCH", `/api/studio/sessions/${encodeURIComponent(s.shortId)}`, {
+        title: value,
+      });
+      onChanged();
+    } catch {
+      // The list revalidation shows the truth; renames are low-stakes.
+      onChanged();
+    }
+  }
+
+  async function deleteSession(s: StudioSessionListItem) {
+    if (!window.confirm("Delete this session? Its images stay in the library.")) return;
+    setBusy(true);
+    try {
+      await apiSend("DELETE", `/api/studio/sessions/${encodeURIComponent(s.shortId)}`);
+      onChanged();
+      if (s.id === currentId) {
+        router.push(studioUrl(characterRef));
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function newSession() {
+    setBusy(true);
+    try {
+      const data = await apiSend<{ session?: { shortId?: string } }>(
+        "POST",
+        "/api/studio/sessions",
+        { characterId: characterRef },
+      );
+      setOpen(false);
+      if (data.session?.shortId) router.push(studioUrl(characterRef, data.session.shortId));
+      else router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="relative min-w-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-label={`Sessions — current: ${title}`}
+        className="flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-[13px] font-medium transition-colors hover:bg-accent pointer-coarse:min-h-11"
+      >
+        <span aria-hidden>≡</span>
+        <span className="truncate">{title}</span>
+        <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
+      </button>
+      {open ? (
+        <>
+          <div className="fixed inset-0 z-40 max-lg:bg-black/60" onClick={() => setOpen(false)} aria-hidden />
+          <div
+            className={cn(
+              "z-50 overflow-hidden bg-card p-1.5 text-sm shadow-lg",
+              "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:rounded-t-2xl max-lg:border-t max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))]",
+              "lg:absolute lg:left-0 lg:top-full lg:mt-1 lg:w-80 lg:rounded-xl lg:border",
+            )}
+          >
+            <ul className="max-h-[50dvh] overflow-y-auto">
+              {sessions.map((s) => (
+                <li key={s.id} className="group">
+                  {editingId === s.id ? (
+                    <div className="flex items-center gap-2 px-2.5 py-2">
+                      <input
+                        autoFocus
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void saveRename(s);
+                          if (e.key === "Escape") setEditingId(null);
+                        }}
+                        onBlur={() => void saveRename(s)}
+                        aria-label="Session title"
+                        className="min-h-9 w-full rounded-md border bg-background px-2 text-[13px]"
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className={cn(
+                        "flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2",
+                        s.id === currentId
+                          ? "bg-accent font-medium"
+                          : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                      )}
+                    >
+                      <Link
+                        href={studioUrl(characterRef, s.shortId)}
+                        onClick={() => setOpen(false)}
+                        onDoubleClick={(e) => {
+                          e.preventDefault();
+                          setEditingId(s.id);
+                          setDraft(s.title);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2.5"
+                      >
+                        {s.thumbHash ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- authorizing route
+                          <img
+                            src={imagePath(s.thumbHash)}
+                            alt=""
+                            className="h-9 w-7 flex-none rounded-md border object-cover"
+                          />
+                        ) : (
+                          <span className="h-9 w-7 flex-none rounded-md border border-dashed bg-muted/30" aria-hidden />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{s.title || "New session"}</span>
+                          <span suppressHydrationWarning className="block text-[11px] text-muted-foreground">
+                            {formatRelativeTime(s.updatedAt, { suffix: false })} · {s.turnCount}{" "}
+                            {s.turnCount === 1 ? "turn" : "turns"}
+                          </span>
+                        </span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(s.id);
+                          setDraft(s.title);
+                        }}
+                        aria-label={`Rename ${s.title || "session"}`}
+                        className="rounded p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deleteSession(s)}
+                        disabled={busy}
+                        aria-label={`Delete ${s.title || "session"}`}
+                        className="rounded p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => void newSession()}
+              disabled={busy}
+              className="flex min-h-11 w-full items-center rounded-lg px-2.5 py-2 text-left text-primary hover:bg-accent/50 disabled:opacity-50 lg:min-h-0"
+            >
+              {busy ? "…" : "+ New session"}
+            </button>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}

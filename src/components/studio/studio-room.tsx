@@ -1,0 +1,289 @@
+"use client";
+
+// The studio room — the single client boundary under the RSC pages. Desktop:
+// canvas stage + filmstrip on the left, the 350px chat rail on the right.
+// Mobile: one column — header, pinned recents strip, thread, composer; the
+// canvas actions live in the lightbox instead. NO balance figure anywhere:
+// money speaks only through the amber ⚙ tint, the one dashed aside, and the
+// send button's ✦ TOP UP morph.
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { StudioCanvas } from "@/components/studio/studio-canvas";
+import { StudioThread } from "@/components/studio/studio-thread";
+import { StudioComposer } from "@/components/studio/studio-composer";
+import { SessionPill } from "@/components/studio/session-pill";
+import { StudioCharacterPicker } from "@/components/studio/studio-character-picker";
+import { StudioSettingsPill } from "@/components/studio/studio-settings-pill";
+import { TopUpSheet } from "@/components/studio/top-up-sheet";
+import { StudioLibraryModal } from "@/components/studio/studio-library-modal";
+import { useStudioThread } from "@/components/studio/use-studio-thread";
+import { ImageFilmstrip, imageListKey } from "@/components/images/image-library";
+import { ImageLightbox } from "@/components/ui/image-lightbox";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
+import {
+  BalanceResponseSchema,
+  ImageListResponseSchema,
+  type GeneratedImageView,
+} from "@/lib/validators";
+import type { StudioRoomData } from "@/app/studio/[characterRef]/load-studio";
+import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
+import { StudioSessionListResponseSchema } from "@/lib/studio/studio-schema";
+
+/** Amber threshold: about this many images left at the current tier price. */
+const LOW_IMAGES_LEFT = 2;
+
+export function StudioRoom(props: StudioRoomData) {
+  const { character } = props;
+  const router = useRouter();
+  const params = useSearchParams();
+  const coarse = useCoarsePointer();
+
+  // ── settings (optimistic client copy of the server-persisted prefs) ───────
+  const [quality, setQuality] = useState(props.quality);
+  const [imagesPerTurn, setImagesPerTurn] = useState<number>(props.imagesPerTurn);
+
+  // ── canvas selection: null = follow the newest ────────────────────────────
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const userNavigatedRef = useRef(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [topUpOpen, setTopUpOpen] = useState(false);
+  const [mobileViewerId, setMobileViewerId] = useState<string | null>(null);
+  const [composerSeed, setComposerSeed] = useState<string | undefined>(undefined);
+
+  // ── shared data: library, balance, session list ───────────────────────────
+  const libraryKey = imageListKey({ kind: "character", lineageId: character.lineageId });
+  const {
+    data: libraryData,
+    error: libraryError,
+    mutate: mutateLibrary,
+  } = useApiQuery(libraryKey, ImageListResponseSchema, { revalidateOnFocus: false });
+  const images: GeneratedImageView[] = libraryData?.images ?? [];
+
+  const { data: balance, mutate: mutateBalance } = useApiQuery(
+    "/api/billing/balance",
+    BalanceResponseSchema,
+    { revalidateOnFocus: false },
+  );
+
+  const { data: sessionsData, mutate: mutateSessions } = useApiQuery(
+    `/api/studio/sessions?character=${encodeURIComponent(character.ref)}`,
+    StudioSessionListResponseSchema,
+    {
+      fallbackData: { sessions: props.sessions, activeSessionId: props.session.id },
+      revalidateOnFocus: false,
+    },
+  );
+  const sessions: StudioSessionListItem[] = sessionsData?.sessions ?? props.sessions;
+
+  const thread = useStudioThread({
+    sessionRef: props.session.shortId,
+    lineageId: character.lineageId,
+    fallback: { session: props.session, turns: props.turns },
+    onImageDelivered: () => {
+      // Canvas auto-follows the newest image unless the user walked away.
+      if (!userNavigatedRef.current) setSelectedId(null);
+    },
+  });
+
+  // ── money math (client mirror of tierPriceMicro — max of the tier) ────────
+  const tierModels = props.models.filter((m) => m.tier === quality);
+  const tierPrice =
+    tierModels.length > 0 ? Math.max(...tierModels.map((m) => m.priceMicroPerImage)) : null;
+  const availableMicro = balance?.availableMicro ?? null;
+  // Unknown balance/price NEVER disables anything (rule 13).
+  const low =
+    tierPrice != null && availableMicro != null
+      ? availableMicro < LOW_IMAGES_LEFT * tierPrice * imagesPerTurn
+      : false;
+  const zeroBalance =
+    tierPrice != null && availableMicro != null ? availableMicro < tierPrice : false;
+  const hasQueuedTurn = thread.turns.some((t) => t.status === "queued");
+
+  // ── top-up return poll (the billing-form pattern) ─────────────────────────
+  const polledRef = useRef(false);
+  useEffect(() => {
+    if (polledRef.current) return;
+    if (params.get("topup") !== "success") return;
+    polledRef.current = true;
+    let cancelled = false;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      if (cancelled) return;
+      await Promise.all([mutateBalance(), thread.refresh(), mutateLibrary()]);
+      if (!cancelled && ++tries < 5) timer = setTimeout(() => void tick(), 1500);
+    };
+    void tick();
+    // Drop the query param so a reload doesn't re-poll.
+    router.replace(window.location.pathname, { scroll: false });
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on mount/param
+  }, [params]);
+
+  function selectImage(id: string) {
+    userNavigatedRef.current = true;
+    setSelectedId(id);
+    if (coarse) setMobileViewerId(id);
+  }
+
+  const pendingTotal = Object.values(thread.pendingByTurn).reduce((a, b) => a + b, 0);
+  const shownMobile = images.find((i) => i.id === mobileViewerId) ?? null;
+
+  const header = (
+    <header className="flex flex-none items-center gap-2 border-b px-3 py-2">
+      <div className="min-w-0 shrink-0 max-w-[45%]">
+        <StudioCharacterPicker
+          current={{ name: character.name, avatarPath: character.avatarPath }}
+          characters={props.pickerCharacters}
+        />
+      </div>
+      {/* min-w-0 so a long session title truncates instead of crushing the
+          character picker out of the header (375px regression). */}
+      <div className="ml-auto flex min-w-0 items-center gap-2">
+        <SessionPill
+          characterRef={character.ref}
+          sessions={sessions}
+          currentId={props.session.id}
+          currentTitle={thread.session.title}
+          onChanged={() => {
+            void mutateSessions();
+            router.refresh();
+          }}
+        />
+        <StudioSettingsPill
+          quality={quality}
+          imagesPerTurn={imagesPerTurn}
+          low={low}
+          onChange={(next) => {
+            setQuality(next.quality);
+            setImagesPerTurn(next.imagesPerTurn);
+          }}
+        />
+      </div>
+    </header>
+  );
+
+  const rail = (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[350px] lg:flex-none lg:border-l">
+      <StudioThread
+        characterName={character.name}
+        descriptionSnippet={character.descriptionSnippet}
+        turns={thread.turns}
+        sendingText={thread.sendingText}
+        pendingByTurn={thread.pendingByTurn}
+        onSelectImage={selectImage}
+        onRetryImages={thread.retryTurnImages}
+        onResend={(text) => void thread.sendTurn(text)}
+        onChip={(text) => setComposerSeed(text)}
+        onTopUp={() => setTopUpOpen(true)}
+      />
+      <StudioComposer
+        onSend={(text) => thread.sendTurn(text)}
+        sending={thread.sendingText !== null}
+        chips={thread.turns.at(-1)?.assistant?.chips ?? []}
+        aiChips
+        zeroBalance={zeroBalance}
+        onTopUp={() => setTopUpOpen(true)}
+        seed={composerSeed}
+        onSeedConsumed={() => setComposerSeed(undefined)}
+      />
+    </div>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 w-full flex-col lg:h-dvh lg:overflow-hidden">
+      {header}
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        {/* Desktop: canvas + filmstrip. Hidden below lg (the strip stands in). */}
+        <div className="hidden min-h-0 min-w-0 flex-1 flex-col lg:flex">
+          <StudioCanvas
+            images={images}
+            selectedId={selectedId}
+            onSelect={(id) => {
+              userNavigatedRef.current = id !== null;
+              setSelectedId(id);
+            }}
+            characterName={character.name}
+            avatarPath={character.avatarPath}
+            lineageId={character.lineageId}
+            publish={props.publish}
+            onDeleted={() => {
+              setSelectedId(null);
+              void mutateLibrary();
+            }}
+            loadError={!libraryData && Boolean(libraryError)}
+          />
+          <ImageFilmstrip
+            images={images}
+            pending={pendingTotal}
+            currentId={selectedId ?? images[0]?.id ?? null}
+            selected={new Set()}
+            onToggleSelect={() => setLibraryOpen(true)}
+            onOpen={(img) => selectImage(img.id)}
+            onOpenGrid={() => setLibraryOpen(true)}
+          />
+        </div>
+
+        {/* Mobile: pinned recents strip above the thread. */}
+        <div className="flex-none lg:hidden">
+          <ImageFilmstrip
+            images={images}
+            pending={pendingTotal}
+            currentId={null}
+            selected={new Set()}
+            onToggleSelect={() => setLibraryOpen(true)}
+            onOpen={(img) => setMobileViewerId(img.id)}
+            onOpenGrid={() => setLibraryOpen(true)}
+          />
+        </div>
+
+        {rail}
+      </div>
+
+      <TopUpSheet
+        open={topUpOpen}
+        onClose={() => setTopUpOpen(false)}
+        tierPriceMicro={tierPrice}
+        hasQueuedTurn={hasQueuedTurn}
+      />
+      <StudioLibraryModal
+        open={libraryOpen}
+        onClose={() => setLibraryOpen(false)}
+        characterName={character.name}
+        images={images}
+        pending={pendingTotal}
+        publish={props.publish}
+        onOpenImage={(img) => selectImage(img.id)}
+        onChanged={() => void mutateLibrary()}
+      />
+      {/* Mobile fullscreen viewer — the canvas actions live here on touch. */}
+      {shownMobile ? (
+        <ImageLightbox
+          src={shownMobile.url}
+          alt={`Image of ${character.name}`}
+          open
+          onClose={() => setMobileViewerId(null)}
+          nav={{
+            index: images.findIndex((i) => i.id === shownMobile.id),
+            count: images.length,
+            onPrev: () => {
+              const i = images.findIndex((im) => im.id === shownMobile.id);
+              const prev = images[(i - 1 + images.length) % images.length];
+              if (prev) setMobileViewerId(prev.id);
+            },
+            onNext: () => {
+              const i = images.findIndex((im) => im.id === shownMobile.id);
+              const next = images[(i + 1) % images.length];
+              if (next) setMobileViewerId(next.id);
+            },
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

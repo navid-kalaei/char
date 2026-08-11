@@ -147,6 +147,9 @@ export function AppFooter({
   // not scroll (the composer stays pinned while the message panel scrolls), so
   // a footer there would be unreachable or force page scroll behind the chat.
   if (pathname?.startsWith("/chat")) return null;
+  // The studio is a full-height surface like chat; it mounts FooterLegalLine
+  // inside its own stack.
+  if (pathname?.startsWith("/studio")) return null;
 
   // The image studio is the same kind of surface (Hi-Fi v2: the stack owns the
   // viewport, the composer is the bottom edge). It mounts FooterLegalLine
