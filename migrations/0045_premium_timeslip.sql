@@ -1,0 +1,1 @@
+ALTER TABLE "studio_turn" ADD COLUMN "reference_image_id" text;
