@@ -13,13 +13,13 @@
 // result card so its own skeleton tiles resolve independently of a sibling card.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { z } from "zod";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
 import {
   BalanceResponseSchema,
   GenerateImageResponseSchema,
+  RateLimitedBodySchema,
   type GenerateImageResponse,
   type PublicImageModel,
 } from "@/lib/validators";
@@ -35,7 +35,6 @@ export type ImageNotice = "idle" | "failed" | "refused" | "insufficient";
  *  Retry-After and resumes. Only up to this ceiling: a minute-window 429 is a
  *  short wait, a day-window one (hours) surfaces as the failure it is. */
 const RETRY_MAX_SEC = 120;
-const RateLimitedBodySchema = z.object({ retryAfterSec: z.number().positive() });
 
 /** The anonymous bucket for callers that don't tag (the studio). */
 const DEFAULT_TAG = "";
