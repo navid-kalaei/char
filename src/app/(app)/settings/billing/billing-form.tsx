@@ -9,10 +9,15 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { track } from "@/lib/analytics/analytics-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { BalanceResponseSchema } from "@/lib/validators";
+import { ledgerEntryLabel } from "@/lib/billing/ledger-labels";
 import {
   PAYMENT_PROVIDERS,
   type PaymentProviderId,
 } from "@/lib/billing/payment-providers";
+import { RedeemCard } from "./redeem-card";
+import { TopupOffers } from "./topup-offers";
+import type { PromoMineResponse } from "@/app/api/promo/mine/route";
 
 /**
  * Funding surface. Balance + ledger are read from /api/billing/*; top-ups go
@@ -22,21 +27,13 @@ import {
  * trusting the redirect.
  */
 
-interface Balance {
-  balanceUsd: number;
-  availableUsd: number;
-  heldMicro: number;
-  managedEnabled: boolean;
-  topupEnabled: boolean;
-  configuredProviders?: PaymentProviderId[];
-}
-
 interface LedgerEntry {
   id: string;
   kind: string;
   amountUsd: number;
   balanceAfterUsd: string | number;
   source: string | null;
+  meta: Record<string, unknown> | null;
   createdAt: string;
 }
 
@@ -75,15 +72,29 @@ function usd(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
-export function BillingForm() {
+export function BillingForm({
+  email,
+  emailVerified,
+}: {
+  email: string;
+  emailVerified: boolean;
+}) {
   const params = useSearchParams();
-  const { data: balance, mutate: mutateBalance } = useApiQuery<Balance>(
+  // The SAME schema every other consumer of this SWR key parses with — a
+  // narrower fetcher on a shared key poisons the cache for the others (zod
+  // strips), which is exactly how this page once lost topupEnabled.
+  const { data: balance, mutate: mutateBalance } = useApiQuery(
     "/api/billing/balance",
-    undefined,
+    BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
   const { data: ledgerData, mutate: mutateLedger } = useApiQuery<{ entries: LedgerEntry[] }>(
     "/api/billing/ledger?limit=20",
+    undefined,
+    { revalidateOnFocus: false },
+  );
+  const { data: promo, mutate: mutatePromo } = useApiQuery<PromoMineResponse>(
+    "/api/promo/mine",
     undefined,
     { revalidateOnFocus: false },
   );
@@ -172,7 +183,7 @@ export function BillingForm() {
     }
   }
 
-  const held = balance ? balance.heldMicro / MICRO_PER_USD : 0;
+  const held = (balance?.heldMicro ?? 0) / MICRO_PER_USD;
   const cryptoEnabled = balance?.configuredProviders?.includes("nowpayments") ?? false;
 
   return (
@@ -186,7 +197,7 @@ export function BillingForm() {
       <Section title="Balance">
         <div className="flex items-baseline gap-2">
           <span className="text-3xl font-semibold tabular-nums">
-            {balance ? usd(balance.availableUsd) : "—"}
+            {balance?.availableUsd != null ? usd(balance.availableUsd) : "—"}
           </span>
           <span className="text-sm text-muted-foreground">available</span>
         </div>
@@ -195,7 +206,16 @@ export function BillingForm() {
             {usd(held)} reserved for in-flight turns (released when they finish).
           </p>
         ) : null}
-        {balance && !balance.managedEnabled ? (
+        {promo && promo.totalRemainingUsd > 0 ? (
+          <p className="text-xs text-success">
+            Includes {usd(promo.totalRemainingUsd)} promo credit
+            {promo.grants[0]?.expiresAt
+              ? ` · expires ${new Date(promo.grants[0].expiresAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+              : ""}
+          </p>
+        ) : null}
+        {/* Explicit === false: an absent field must not render the negative state. */}
+        {balance?.managedEnabled === false ? (
           <p className="text-xs text-muted-foreground">
             Metered inference isn't enabled on this instance — your balance isn't
             charged for chats.
@@ -207,12 +227,13 @@ export function BillingForm() {
         title="Add funds"
         description={`Minimum ${usd(MIN_TOPUP)}${cryptoEnabled ? ` (${usd(CRYPTO_MIN)} for crypto)` : ""}, maximum ${usd(MAX_TOPUP)} per top-up.`}
       >
-        {balance && !balance.topupEnabled ? (
+        {balance?.topupEnabled === false ? (
           <p className="text-sm text-muted-foreground">
             Top-ups aren't configured on this instance yet.
           </p>
         ) : (
           <>
+            <TopupOffers />
             <div className="flex flex-wrap gap-2">
               {PRESETS.map((p) => (
                 <Button
@@ -258,6 +279,21 @@ export function BillingForm() {
         )}
       </Section>
 
+      <Section
+        title="Redeem a code"
+        description="Promo codes add credit to your balance."
+      >
+        <RedeemCard
+          email={email}
+          emailVerified={emailVerified}
+          onRedeemed={() => {
+            void mutateBalance();
+            void mutateLedger();
+            void mutatePromo();
+          }}
+        />
+      </Section>
+
       <Section title="Recent activity">
         {ledger.length === 0 ? (
           <p className="text-sm text-muted-foreground">No transactions yet.</p>
@@ -267,7 +303,7 @@ export function BillingForm() {
               <li key={e.id} className="flex items-center justify-between py-2">
                 <span className="text-muted-foreground">
                   {new Date(e.createdAt).toLocaleString()} ·{" "}
-                  <span className="capitalize">{e.kind}</span>
+                  <span>{ledgerEntryLabel(e)}</span>
                 </span>
                 <span
                   className={`tabular-nums ${e.amountUsd >= 0 ? "text-success" : "text-foreground"}`}
