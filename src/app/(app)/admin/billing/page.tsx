@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { AdminBilling } from "./admin-billing";
+import { PaymentRails } from "./payment-rails";
 import { PlatformOverview } from "./platform-overview";
 import { RiskReview } from "./risk-review";
 
@@ -46,6 +47,7 @@ export default async function AdminBillingPage() {
       <div className="space-y-6">
         <PlatformOverview users={users} />
         <RiskReview users={users} currentAdminId={adminId} />
+        <PaymentRails />
         <AdminBilling users={users} />
       </div>
     </main>
