@@ -17,7 +17,7 @@ import { StudioCharacterPicker } from "@/components/studio/studio-character-pick
 import { StudioSettingsPill } from "@/components/studio/studio-settings-pill";
 import { TopUpSheet } from "@/components/studio/top-up-sheet";
 import { StudioLibraryModal } from "@/components/studio/studio-library-modal";
-import { useStudioThread } from "@/components/studio/use-studio-thread";
+import { useStudioThread, type StudioReference } from "@/components/studio/use-studio-thread";
 import { ImageFilmstrip, imageListKey } from "@/components/images/image-library";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -51,6 +51,9 @@ export function StudioRoom(props: StudioRoomData) {
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [mobileViewerId, setMobileViewerId] = useState<string | null>(null);
   const [composerSeed, setComposerSeed] = useState<string | undefined>(undefined);
+  // ↪ Reference: ONE nullable slot — picking another image REPLACES it (swap,
+  // never stack; multi-reference doesn't exist).
+  const [refImage, setRefImage] = useState<StudioReference | null>(null);
 
   // ── shared data: library, balance, session list ───────────────────────────
   const libraryKey = imageListKey({ kind: "character", lineageId: character.lineageId });
@@ -131,6 +134,11 @@ export function StudioRoom(props: StudioRoomData) {
     if (coarse) setMobileViewerId(id);
   }
 
+  function pickReference(image: { id: string; url: string }) {
+    setRefImage({ id: image.id, url: image.url });
+    setMobileViewerId(null); // a lightbox pick returns to the composer
+  }
+
   const pendingTotal = Object.values(thread.pendingByTurn).reduce((a, b) => a + b, 0);
   const shownMobile = images.find((i) => i.id === mobileViewerId) ?? null;
 
@@ -175,15 +183,21 @@ export function StudioRoom(props: StudioRoomData) {
         descriptionSnippet={character.descriptionSnippet}
         turns={thread.turns}
         sendingText={thread.sendingText}
+        sendingRef={thread.sendingRef}
         pendingByTurn={thread.pendingByTurn}
         onSelectImage={selectImage}
         onRetryImages={thread.retryTurnImages}
-        onResend={(text) => void thread.sendTurn(text)}
+        onResend={(text, reference) => void thread.sendTurn(text, reference)}
         onChip={(text) => setComposerSeed(text)}
         onTopUp={() => setTopUpOpen(true)}
+        onReference={pickReference}
       />
       <StudioComposer
-        onSend={(text) => thread.sendTurn(text)}
+        onSend={async (text) => {
+          const res = await thread.sendTurn(text, refImage);
+          if (res.ok) setRefImage(null); // consumed; kept on failure (like the draft)
+          return res;
+        }}
         sending={thread.sendingText !== null}
         chips={thread.turns.at(-1)?.assistant?.chips ?? []}
         aiChips
@@ -191,6 +205,8 @@ export function StudioRoom(props: StudioRoomData) {
         onTopUp={() => setTopUpOpen(true)}
         seed={composerSeed}
         onSeedConsumed={() => setComposerSeed(undefined)}
+        reference={refImage}
+        onClearReference={() => setRefImage(null)}
       />
     </div>
   );
@@ -216,6 +232,7 @@ export function StudioRoom(props: StudioRoomData) {
               setSelectedId(null);
               void mutateLibrary();
             }}
+            onReference={pickReference}
             loadError={!libraryData && Boolean(libraryError)}
           />
           <ImageFilmstrip
@@ -226,6 +243,7 @@ export function StudioRoom(props: StudioRoomData) {
             onToggleSelect={() => setLibraryOpen(true)}
             onOpen={(img) => selectImage(img.id)}
             onOpenGrid={() => setLibraryOpen(true)}
+            onReference={pickReference}
           />
         </div>
 
@@ -239,6 +257,7 @@ export function StudioRoom(props: StudioRoomData) {
             onToggleSelect={() => setLibraryOpen(true)}
             onOpen={(img) => setMobileViewerId(img.id)}
             onOpenGrid={() => setLibraryOpen(true)}
+            onReference={pickReference}
           />
         </div>
 
@@ -267,6 +286,7 @@ export function StudioRoom(props: StudioRoomData) {
         publish={props.publish}
         onOpenImage={(img) => selectImage(img.id)}
         onChanged={() => void mutateLibrary()}
+        onReference={pickReference}
       />
       {/* Mobile fullscreen viewer — the canvas actions live here on touch. */}
       {shownMobile ? (
@@ -289,6 +309,16 @@ export function StudioRoom(props: StudioRoomData) {
               if (next) setMobileViewerId(next.id);
             },
           }}
+          action={
+            // The no-hover ↪ path: touch users pick a reference from here.
+            <button
+              type="button"
+              onClick={() => pickReference(shownMobile)}
+              className="min-h-11 rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
+            >
+              ↪ Use as reference
+            </button>
+          }
         />
       ) : null}
     </div>

@@ -22,6 +22,7 @@ export function StudioLibraryModal({
   publish,
   onOpenImage,
   onChanged,
+  onReference,
 }: {
   open: boolean;
   onClose: () => void;
@@ -33,6 +34,8 @@ export function StudioLibraryModal({
   onOpenImage: (image: GeneratedImageView) => void;
   /** Library rows changed (batch delete) — the room revalidates. */
   onChanged: () => void;
+  /** ↪ Ref on a grid thumb — loads the chip and closes the modal. */
+  onReference?: (image: GeneratedImageView) => void;
 }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [publishOpen, setPublishOpen] = useState(false);
@@ -96,6 +99,14 @@ export function StudioLibraryModal({
               onClose();
             }
           }}
+          onReference={
+            onReference
+              ? (img) => {
+                  onReference(img);
+                  onClose();
+                }
+              : undefined
+          }
         />
         {selected.size > 0 ? (
           <div className="flex flex-none flex-wrap items-center gap-2 border-t px-3 py-2.5">

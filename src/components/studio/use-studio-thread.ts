@@ -34,6 +34,10 @@ const QUEUE_POLL_TAIL_MS = 3 * 60_000;
 
 export type SendResult = { ok: true; queued: boolean } | { ok: false; message: string };
 
+/** ↪ Reference chip payload — the minimal client-known pair (id for the wire,
+ *  url for the optimistic thumb). */
+export type StudioReference = { id: string; url: string };
+
 const DetailSchema = StudioSessionDetailResponseSchema;
 type Detail = z.infer<typeof DetailSchema>;
 
@@ -46,7 +50,9 @@ export interface StudioThread {
   turns: StudioTurnWire[];
   /** The optimistic user message while its POST is in flight. */
   sendingText: string | null;
-  sendTurn: (text: string) => Promise<SendResult>;
+  /** The in-flight message's reference, for the optimistic bubble's thumb. */
+  sendingRef: StudioReference | null;
+  sendTurn: (text: string, reference?: StudioReference | null) => Promise<SendResult>;
   /** In-flight image generations per turn id — one spinner tile each. */
   pendingByTurn: Readonly<Record<string, number>>;
   /** Re-run the image loop for a ready turn's missing images (the Retry chip). */
@@ -66,6 +72,7 @@ export function useStudioThread(args: {
 }): StudioThread {
   const { sessionRef, lineageId } = args;
   const [sendingText, setSendingText] = useState<string | null>(null);
+  const [sendingRef, setSendingRef] = useState<StudioReference | null>(null);
   const [pendingByTurn, setPendingByTurn] = useState<Readonly<Record<string, number>>>({});
 
   const lastQueuedSeenAt = useRef(0);
@@ -228,15 +235,16 @@ export function useStudioThread(args: {
   );
 
   const sendTurn = useCallback(
-    async (rawText: string): Promise<SendResult> => {
+    async (rawText: string, reference?: StudioReference | null): Promise<SendResult> => {
       const text = rawText.trim();
       if (!text) return { ok: false, message: "" };
       setSendingText(text);
+      setSendingRef(reference ?? null);
       try {
         const res = await apiSend(
           "POST",
           `${detailKey(sessionRef)}/turns`,
-          { text },
+          { text, ...(reference ? { referenceImageId: reference.id } : {}) },
           StudioTurnResponseSchema,
         );
         void mutate(
@@ -263,6 +271,7 @@ export function useStudioThread(args: {
         };
       } finally {
         setSendingText(null);
+        setSendingRef(null);
       }
     },
     [sessionRef, mutate, runTurnImages],
@@ -280,6 +289,7 @@ export function useStudioThread(args: {
     session: data?.session ?? args.fallback.session,
     turns: data?.turns ?? args.fallback.turns,
     sendingText,
+    sendingRef,
     sendTurn,
     pendingByTurn,
     retryTurnImages,
