@@ -113,9 +113,61 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
    (idempotent; the flag gates DISCOVERY, not cloneability) and lands on
    `studioUrl(clone.shortId)` — generation stays ownership-rooted, no DB
    CHECK changes, no new routes.
-5. **Polish** — free-first-generation promo (promo engine), LLM lore-hook
-   opener (slice 1 ships a deterministic client-composed opener), session
-   best-image curation.
+5. **Polish** — ✅ SHIPPED (2026-08-12). Migration 0047.
+   - **Free first generation**: a new `studio_first_free` promo campaign kind
+     (`src/lib/billing/promo/studio-free-grant.ts`) — a singleton campaign,
+     auto-provisioned on first need (no admin setup step), rides the SAME
+     promo_redemption/`consumePromoRemaining` FIFO as every other promo grant.
+     Grant amount is `tierPriceMicro("standard")` **plus a 5,000µ headroom**,
+     not the bare image price — the `studio_turn` assistant task is
+     user-metered and reserves its OWN wallet hold before the image is ever
+     generated (measured ~3,900µ even for a minimal character sheet at
+     char-prime pricing), so a bare-price grant would usually queue the "free"
+     turn instead of running it live. `ensureStudioFreeGrant(userId)` is
+     idempotent (one redemption per user, dedupe_key = userId) and fails
+     closed (paused/ended campaign, no standard-tier model) — the first-run
+     CTA (`StudioThread`) only shows the gradient "✦ Make {Name}'s portrait —
+     free" copy when `freeFirstImage` (from `loadStudioRoom`) is true; the
+     character's name is used possessively (never a guessed pronoun — cards
+     carry no gender field). `createStudioTurn` also clamps `imagesRequested`
+     to what the turn's own balance snapshot can actually afford
+     (`Math.max(1, Math.floor(availableMicro / priceMicro))`), a general
+     correctness fix independent of the grant.
+   - **LLM lore-hook opener**: a new task `studio_opener` (`src/lib/prompts/
+     tasks.ts`), platform-paid like `image_screen`/`publish_screen` — NOT
+     routed through `runTask` (never metered to the user), called directly via
+     `src/lib/studio/opener.ts` (`renderTemplate` + `structuredGenerateWithModel`,
+     usage logged via `recordInternalTaskUsage`, generalized from
+     `recordScreenUsage` to take an explicit `kind: "screen" | "task"`).
+     Generated once per session, lazily: the room renders instantly with the
+     original deterministic text, and the client fires a background
+     `POST /api/studio/sessions/[ref]/opener` after mount when the thread is
+     empty; on success the text is persisted to `studio_session.opener_text`
+     and swapped in; on any failure the deterministic fallback stays and the
+     column is left null so a later visit retries.
+   - **Best-image session thumbs**: `studio_session.last_selected_image_id`
+     (no FK, like `image_ids`) — the canvas persists the user's last
+     deliberate selection via `PATCH /api/studio/sessions/[ref]`;
+     `listStudioSessions` prefers its resolved hash over the prior "latest
+     imaged turn" heuristic, falling back cleanly when the id is
+     deleted/refused/foreign (the same userId-scoped `imageHashMap` lookup
+     every other image resolution already uses).
+   - **Next.js prefetch race — fixed 2026-08-12**: a soft client-side
+     `<Link>` navigation into a session right after `freeFirstImage`/
+     `openerText` change could render stale (Next's client Router Cache
+     serving an eagerly-prefetched RSC payload from before the server-side
+     grant/opener write) even though the DB was already correct. Fixed by
+     `prefetch={false}` on the two `<Link>`s that route into a possibly-fresh
+     studio session — `app/studio/page.tsx`'s home shelf (a first-time
+     visitor's literal first click) and `StudioCharacterPicker`'s in-room
+     switcher (switching to another of your characters for the first time).
+     `prefetch` is a per-`<Link>` prop, so this has no effect on any other
+     link in the app — the only trade-off is a slightly slower transition
+     (the destination now fetches at click time instead of ahead of it, which
+     `loadStudioRoom`'s several async reads/writes were never truly "instant"
+     under anyway). Re-verified via `/browse`: a fresh user's very first
+     click landed with the correct gradient "— free" CTA on the FIRST render,
+     no reload needed.
 
 ## Data model (`src/db/schema/studio.ts`, migration 0044)
 
@@ -239,7 +291,11 @@ block (foreign/refused/unknown reference → same 404, wire carries only
 clean `generation_failed` with zero charge). DOM: colocated vitest under
 `src/components/studio/` (composer morph + reference chip, two-strike chip
 swap, queued ghosts, top-up sheet math, picker sections, thread reference
-badge).
+badge). Slice 5 additions: best-image thumb selection + fallback, the
+free-grant's idempotency/fail-closed/FIFO-funded-turn path (also covered at
+the config-schema level in `promo-config.test.ts` and the campaign/admin level
+in `npm run test:billing:promo`), and the opener's idempotency/no-backfill/
+fail-silent/HTTP paths.
 
 ## Known gaps / watchpoints
 
@@ -275,3 +331,14 @@ badge).
   semaphore, streamed `/img/[hash]`, and `maxDuration` shipped —
   `image-pipeline-concurrency-and-memory.md` §3.1–§3.3 (only §3.4, the job
   table, remains future). Load-shaped proof: `npm run test:image-concurrency`.
+- **Pre-existing React warning — fixed 2026-08-12:** tapping a chip that seeds
+  the composer used to log "Cannot update a component (`StudioRoom`) while
+  rendering a different component (`StudioComposer`)" — `StudioComposer`'s
+  render-time seed adoption called the PARENT's setter (`onSeedConsumed` →
+  `setComposerSeed(undefined)`) synchronously during its own render. The
+  child's own render-time state adoption (`setDraft(seed)`) is the sanctioned
+  React pattern and stayed; the parent notification moved into a `useEffect`
+  (ref-guarded so it still fires exactly once per distinct seed regardless of
+  `onSeedConsumed`'s identity churning across renders). Re-verified via
+  `/browse`: three chip taps in a row (the free-CTA, then two default chips),
+  zero console warnings.
