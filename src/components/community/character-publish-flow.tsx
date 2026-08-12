@@ -55,10 +55,11 @@ export interface CharacterPublishFlowProps {
   /** 1 = first publish; >1 = publishing an update as that version. */
   nextSeq: number;
   /**
-   * Current studio opt-in (slice 4) — the checkbox's initial state, so a
-   * republish shows (and keeps) what the creator already chose. The server
+   * Current studio opt-in (slice 4) — the checkbox's initial state on a
+   * REPUBLISH, so the flow shows (and keeps) what the creator already chose.
+   * A first publish ignores it and pre-checks the box instead. The server
    * treats the field as sticky; this component always sends its checkbox
-   * state, which starts here.
+   * state.
    */
   allowImageGeneration: boolean;
   /** Mounting with `active` starts at the confirm step with fresh state. */
@@ -97,7 +98,12 @@ function Flow({
   const [step, setStep] = React.useState<Step>("confirm");
   // The studio opt-in (slice 4). Seeded with the live value so a republish
   // keeps the creator's earlier choice unless they flip it here.
-  const [allowGen, setAllowGen] = React.useState(allowImageGeneration);
+  // FIRST publish: pre-checked — the creator is looking straight at the
+  // checkbox, so a default-on nudge with honest copy is still informed
+  // consent, and it's what grows the generable set (the stored DB default
+  // stays false: nothing is ever opted in without a human seeing this).
+  // Republish: whatever the catalog currently says.
+  const [allowGen, setAllowGen] = React.useState(nextSeq > 1 ? allowImageGeneration : true);
   const [bypassing, setBypassing] = React.useState(false);
   const [bypassError, setBypassError] = React.useState<string | null>(null);
   // What the H2 refusal sent along: the original to compare against + the
@@ -212,8 +218,10 @@ function Flow({
             Let anyone generate images of {name} in the Studio
           </span>
           <span className="block text-xs leading-relaxed text-muted-foreground">
-            They work from their own copy — your character is never changed. You can turn
-            this off later by publishing again.
+            Lists {name} in the Studio&rsquo;s community browse; people generate from their own
+            copy — your character is never changed. Turn it off anytime by publishing again:
+            {" "}{name} leaves the browse instantly and others can no longer publish new images
+            to the gallery (their private copies keep working).
           </span>
         </span>
       </label>
