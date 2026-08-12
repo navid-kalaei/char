@@ -102,7 +102,10 @@ export type StudioImage = Pick<GenerateImageResponse, "id" | "hash" | "url" | "e
 /** Always-visible glass chip ON the artwork (Hi-Fi v2: dim, never hide).
  *  Exported for the chat-driven studio's canvas — one pill style, two mounts. */
 export const GLASS_PILL =
-  "inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/55 px-3 py-1.5 text-xs font-semibold text-white opacity-90 backdrop-blur-sm transition-all hover:bg-black/70 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-60";
+  // Fixed h-8: every pill in a cluster is the SAME height regardless of what
+  // renders it (raw span, <a>, or a shadcn Button whose variant geometry
+  // tailwind-merge must lose to this class).
+  "inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-3 text-xs font-semibold text-white opacity-90 shadow-none backdrop-blur-sm transition-all hover:bg-black/70 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-60";
 
 export interface ImageStudioProps {
   subject: StudioSubject;
@@ -784,7 +787,7 @@ export function ImageStudio({
                     {...(publish.characterUrl != null
                       ? { characterUrl: publish.characterUrl }
                       : {})}
-                    className={cn(GLASS_PILL, "h-auto border-white/15 hover:text-white")}
+                    className={GLASS_PILL}
                   />
                 )
               ) : null}
