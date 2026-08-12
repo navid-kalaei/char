@@ -48,6 +48,15 @@ export const studioSession = pgTable(
     // One-time gate for the low-balance inline aside: stamped when the aside is
     // delivered so the session never nags twice.
     lowBalanceWarnedAt: bigint("low_balance_warned_at", { mode: "number" }),
+    // The session-list thumbnail's preferred source (slice 5, "best image"):
+    // the last image the user deliberately selected on the canvas for THIS
+    // session. NO FK (mirrors image_ids) — a deleted/refused image just fails
+    // to resolve a hash at read time, and the list falls back to "latest".
+    lastSelectedImageId: text("last_selected_image_id"),
+    // The LLM lore-hook opener (slice 5): generated once, lazily, on first
+    // visit to an empty thread. Null = not yet generated (or generation
+    // failed) — the client renders its own deterministic fallback text.
+    openerText: text("opener_text"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
