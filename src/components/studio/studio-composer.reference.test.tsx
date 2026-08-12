@@ -54,11 +54,31 @@ describe("StudioComposer reference chip", () => {
     );
   });
 
-  it("with a reference: ONE chip, and the placeholder becomes 'What should change?'", () => {
+  it("with a reference: ONE chip, and the placeholder invites a change or a bare send", () => {
     composer({ reference: { id: "img-1", url: "/img/aaa" } });
     expect(screen.getAllByRole("button", { name: /remove reference/i })).toHaveLength(1);
     const field = screen.getByLabelText(/describe the image/i);
-    expect(field).toHaveAttribute("placeholder", "What should change?");
+    expect(field).toHaveAttribute("placeholder", "What should change? Or just send");
+  });
+
+  it("reference + empty draft: the (unchanged) send button enables and sends the canonical text", () => {
+    composer({ reference: { id: "img-1", url: "/img/aaa" } });
+    const send = screen.getByRole("button", { name: /another take/i });
+    expect(send).toBeEnabled();
+    fireEvent.click(send);
+    expect(onSend).toHaveBeenCalledWith("Another take");
+  });
+
+  it("…but Enter on the empty field never fires a paid take (button-only)", () => {
+    composer({ reference: { id: "img-1", url: "/img/aaa" } });
+    fireEvent.keyDown(screen.getByLabelText(/describe the image/i), { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("no reference: empty draft keeps Send disabled — no Another take path", () => {
+    composer();
+    expect(screen.queryByRole("button", { name: /another take/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /send message/i })).toBeDisabled();
   });
 
   it("a new reference REPLACES the chip — swap, never stack", () => {

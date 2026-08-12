@@ -367,7 +367,7 @@ export function StudioRoom(props: StudioRoomData) {
               onClick={() => pickReference(shownMobile)}
               className="min-h-11 rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
             >
-              ↪ Use as reference
+              ✨ More like this
             </button>
           }
         />

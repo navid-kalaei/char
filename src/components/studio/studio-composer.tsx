@@ -7,7 +7,7 @@
 // queues the turn) before opening the top-up sheet.
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, CornerUpLeft, Loader2, Sparkles, X } from "lucide-react";
+import { Loader2, SendHorizontal, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
@@ -16,6 +16,11 @@ import type { StudioReference } from "@/components/studio/use-studio-thread";
 
 /** Default seeds shown before the assistant offers its own (✨) chips. */
 const DEFAULT_CHIPS = ["More like this", "Change the outfit", "New scene"];
+
+/** What an empty send means while a reference is armed: a pure variation.
+ *  Sent as the turn's real user text (no wire/schema special-casing) — it
+ *  reads honestly in the thread and tells the assistant exactly that. */
+const ANOTHER_TAKE_TEXT = "Another take";
 
 export function StudioComposer({
   onSend,
@@ -74,8 +79,21 @@ export function StudioComposer({
     }
   }, [seed, onSeedConsumed]);
 
-  const shownChips = chips.length > 0 ? chips : showDefaultChips ? DEFAULT_CHIPS : [];
+  // An active reference IS the suggestion ("more like this image") — the
+  // seed-text chips would only compete with it for space and attention.
+  const shownChips = reference
+    ? []
+    : chips.length > 0
+      ? chips
+      : showDefaultChips
+        ? DEFAULT_CHIPS
+        : [];
   const showAiMark = chips.length > 0 && aiChips;
+
+  // Reference armed + nothing typed = the one-tap "just roll again" state.
+  // Deliberately BUTTON-only (Enter on an empty field stays a no-op): a paid
+  // generation should never fire off a habitual keystroke.
+  const emptyTake = reference != null && draft.trim() === "";
 
   async function send(text: string) {
     const value = text.trim();
@@ -126,18 +144,18 @@ export function StudioComposer({
         ) : null}
         {reference ? (
           <div className="flex">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 py-1 pl-1 pr-1.5 text-xs font-medium text-remix">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 py-0.5 pl-0.5 pr-1 text-xs font-medium text-remix">
               {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
               <img
                 src={reference.url}
                 alt=""
                 className="h-6 w-6 rounded-full object-cover"
               />
-              <CornerUpLeft className="h-3 w-3" aria-hidden />
-              Reference
+              <Sparkles className="h-3 w-3" aria-hidden />
+              More like this
               <button
                 type="button"
-                aria-label="Remove reference"
+                aria-label="Remove reference image"
                 onClick={() => onClearReference?.()}
                 className="ml-0.5 rounded-full p-0.5 transition-colors hover:bg-remix/20 pointer-coarse:p-1.5"
               >
@@ -157,13 +175,17 @@ export function StudioComposer({
                 void send(draft);
               }
             }}
-            placeholder={reference ? "What should change?" : "Describe the image…"}
+            placeholder={reference ? "What should change? Or just send" : "Describe the image…"}
             aria-label="Describe the image"
             className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto"
           />
           {zeroBalance ? (
             <Button
-              onClick={() => (draft.trim() ? void send(draft) : onTopUp())}
+              onClick={() =>
+                draft.trim() || emptyTake
+                  ? void send(draft.trim() ? draft : ANOTHER_TAKE_TEXT)
+                  : onTopUp()
+              }
               aria-label="Top up"
               title="Top up"
               className="h-11 shrink-0 rounded-full px-4"
@@ -171,17 +193,21 @@ export function StudioComposer({
               ✦ Top up
             </Button>
           ) : (
+            // ONE constant send button — the standard paper-plane glyph on
+            // every breakpoint, matching the chat composer (owner call
+            // 2026-08-13: icon, never wording). An armed reference with an
+            // empty field just ENABLES it (an empty send = another take).
             <Button
-              onClick={() => void send(draft)}
-              disabled={!draft.trim() || sending}
-              aria-label="Send message"
-              title="Send"
+              onClick={() => void send(emptyTake ? ANOTHER_TAKE_TEXT : draft)}
+              disabled={(!draft.trim() && !emptyTake) || sending}
+              aria-label={emptyTake ? "Send — another take of the reference image" : "Send message"}
+              title={emptyTake ? "Another take" : "Send"}
               className="h-11 w-11 shrink-0 rounded-full p-0"
             >
               {sending ? (
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
               ) : (
-                <ArrowUp className="h-5 w-5" aria-hidden />
+                <SendHorizontal className="h-5 w-5" aria-hidden />
               )}
             </Button>
           )}
