@@ -38,11 +38,11 @@ const DEFINITION_FILES = new Set([
 ]);
 
 // Sanctioned metering/recording references — at least one must appear in a
-// spend site. (recordScreenUsage wraps recordUsage; settle*/debit are the
-// wallet paths whose ledger rows carry the spend.)
+// spend site. (recordInternalTaskUsage wraps recordUsage; settle*/debit are
+// the wallet paths whose ledger rows carry the spend.)
 const METERING = [
   "recordUsage",
-  "recordScreenUsage",
+  "recordInternalTaskUsage",
   "settleMeteredTurn",
   "settleTurn",
   "debitWallet",

@@ -29,7 +29,7 @@ import {
 } from "@/lib/billing/char-catalog";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
-import { recordScreenUsage } from "@/lib/billing/usage-log";
+import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import type { ModelMessage } from "ai";
 
 /** Wall-clock budget for the one screen call — inside the generation flow's own
@@ -56,7 +56,8 @@ const FAKE_MARKERS: Array<{ marker: string; result: ImageScreenResult | "throw" 
  * stays REAL (the CHAR_FAKE_INFERENCE precedent), so tests can assert rows. */
 function recordFakeScreenUsage(userId: string, model: string): void {
   const cfg = resolveFakeConfig();
-  recordScreenUsage({
+  recordInternalTaskUsage({
+    kind: "screen",
     userId,
     model,
     realModel: model,
@@ -146,7 +147,8 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
   });
   // Usage row FIRST (G1: the platform-paid burn happened whether or not a
   // verdict came back) — fire-and-forget, cannot affect the fail-closed throw.
-  recordScreenUsage({
+  recordInternalTaskUsage({
+    kind: "screen",
     userId: args.userId,
     model: model.id,
     realModel: primary.model,
