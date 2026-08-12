@@ -32,7 +32,6 @@ const CloneResponseSchema = z.object({
 });
 
 const TAG_CHIP_LIMIT = 6;
-const SHELF_CAP = 6;
 
 /**
  * Pick → clone → land, shared by the picker's community rows, the home shelf,
@@ -259,58 +258,5 @@ function BrowseBody({
         </div>
       )}
     </Modal>
-  );
-}
-
-/**
- * The studio-home strip. HIDES entirely when there is nothing to show — an
- * empty shelf sells nothing, and a failed read's only honest shelf rendering
- * would be that same empty shelf (the browse modal, reached from the picker,
- * is where failure explains itself).
- */
-export function StudioCommunityShelf({
-  community,
-}: {
-  community: StudioCommunityCharacter[] | null;
-}) {
-  const [browse, setBrowse] = React.useState(false);
-  const { pick, busyId, error } = useCloneAndGo();
-  if (!community || community.length === 0) return null;
-  const rows = community.slice(0, SHELF_CAP);
-
-  return (
-    <section className="mt-8">
-      <h2 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-        From the community
-      </h2>
-      {error ? (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {rows.map((c) => (
-          <CommunityCard
-            key={c.publicId}
-            character={c}
-            busy={busyId === c.publicId}
-            inert={busyId !== null}
-            onPick={() => void pick(c.publicId)}
-          />
-        ))}
-        <button
-          type="button"
-          onClick={() => setBrowse(true)}
-          className="flex min-h-11 items-center justify-center rounded-xl border border-dashed p-3 text-sm font-medium text-primary transition-colors hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Browse all →
-        </button>
-      </div>
-      <StudioCommunityBrowseModal
-        open={browse}
-        onClose={() => setBrowse(false)}
-        community={community}
-      />
-    </section>
   );
 }
