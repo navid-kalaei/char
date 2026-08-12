@@ -31,6 +31,7 @@ function composer(over: Partial<React.ComponentProps<typeof StudioComposer>> = {
       onSend={onSend}
       sending={false}
       chips={[]}
+      showDefaultChips
       aiChips
       zeroBalance={false}
       onTopUp={onTopUp}

@@ -647,6 +647,26 @@ export function ImageFilmstrip({
   const overflow = images.length > slots ? images.length - (slots - 1) : 0;
   const shown = overflow > 0 ? images.slice(0, slots - 1) : images;
 
+  // Zero state (hi-fi v3 §04 first run): a faded "Library · 0" label + three
+  // ghost tiles make the strip's purpose legible before content exists. No
+  // chevron — there is no grid to open yet.
+  if (images.length === 0 && pending === 0) {
+    return (
+      <div className="flex flex-none items-center gap-2 border-t px-4 py-3">
+        <span className="mr-1 flex-none font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground opacity-50">
+          Library · 0
+        </span>
+        {Array.from({ length: 3 }, (_, i) => (
+          <span
+            key={i}
+            aria-hidden
+            className="aspect-[3/4] w-12 flex-none rounded-9 border-[1.5px] border-dashed border-border/70 bg-muted/20"
+          />
+        ))}
+      </div>
+    );
+  }
+
   return (
     // No "Library" label leading the strip (owner call 2026-08-01) — the thumbs
     // speak for themselves, and the count lives on the "+N" card / grid header.

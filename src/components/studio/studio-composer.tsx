@@ -21,6 +21,7 @@ export function StudioComposer({
   onSend,
   sending,
   chips,
+  showDefaultChips,
   aiChips,
   zeroBalance,
   onTopUp,
@@ -33,6 +34,10 @@ export function StudioComposer({
   sending: boolean;
   /** Assistant-offered chips from the latest turn (✨-marked, violet). */
   chips: string[];
+  /** Whether the DEFAULT seeds may stand in when `chips` is empty — false on
+   *  first run, where the thread's suggestion stack owns the chips and the
+   *  composer is input + send only (hi-fi v3 §04). */
+  showDefaultChips: boolean;
   aiChips: boolean;
   zeroBalance: boolean;
   onTopUp: () => void;
@@ -69,7 +74,7 @@ export function StudioComposer({
     }
   }, [seed, onSeedConsumed]);
 
-  const shownChips = chips.length > 0 ? chips : DEFAULT_CHIPS;
+  const shownChips = chips.length > 0 ? chips : showDefaultChips ? DEFAULT_CHIPS : [];
   const showAiMark = chips.length > 0 && aiChips;
 
   async function send(text: string) {
@@ -92,7 +97,8 @@ export function StudioComposer({
       style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
     >
       <div className="mx-auto flex w-full flex-col gap-2">
-        <div className="flex flex-wrap gap-1.5">
+        {shownChips.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
           {shownChips.map((chip) => (
             <button
               key={chip}
@@ -111,7 +117,8 @@ export function StudioComposer({
               {chip}
             </button>
           ))}
-        </div>
+          </div>
+        ) : null}
         {error ? (
           <p role="alert" className="text-xs text-destructive">
             {error}
