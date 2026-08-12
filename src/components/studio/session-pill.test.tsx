@@ -26,6 +26,7 @@ function session(over: Partial<StudioSessionListItem> = {}): StudioSessionListIt
     shortId: "sess2345abcd",
     title: "Cliff series",
     titleLocked: false,
+    openerText: null,
     createdAt: 1,
     updatedAt: 2,
     turnCount: 3,

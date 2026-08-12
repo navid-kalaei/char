@@ -76,6 +76,9 @@ export const studioSessionWireSchema = z.object({
   shortId: z.string(),
   title: z.string(),
   titleLocked: z.boolean(),
+  /** LLM lore-hook opener text, once generated (slice 5) — null = the client
+   *  renders its own deterministic fallback. */
+  openerText: z.string().nullable().default(null),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -109,6 +112,12 @@ export const StudioTurnResponseSchema = z.object({
 export const StudioTurnImageResponseSchema = z.object({
   image: z.object({ id: z.string(), url: z.string() }),
   imageCount: z.number(),
+});
+
+/** POST /api/studio/sessions/[ref]/opener response — null on any failure
+ *  (the client keeps its deterministic fallback). */
+export const StudioOpenerResponseSchema = z.object({
+  opener: z.string().nullable(),
 });
 
 // ── Server→client prop shapes (RSC assembler → StudioRoom) ───────────────────
