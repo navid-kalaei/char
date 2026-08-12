@@ -34,6 +34,8 @@ function thread(turns: StudioTurnWire[], pendingByTurn: Record<string, number> =
     <StudioThread
       characterName="Mirelle"
       descriptionSnippet="an alchemist"
+      openerText={null}
+      freeFirstImage={false}
       turns={turns}
       sendingText={null}
       pendingByTurn={pendingByTurn}
