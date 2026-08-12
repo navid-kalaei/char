@@ -122,7 +122,8 @@ export const StudioOpenerResponseSchema = z.object({
 
 // ── Server→client prop shapes (RSC assembler → StudioRoom) ───────────────────
 
-/** One character row in the studio picker (MY / RECENT / FAVORITES sections). */
+/** One character row in the studio picker (MY / RECENT / FAVORITES sections)
+ *  and the studio-home cards. */
 export interface StudioPickerCharacter {
   /** Humane short id — the URL ref. */
   ref: string;
@@ -131,6 +132,8 @@ export interface StudioPickerCharacter {
   favorite: boolean;
   /** ms — max of last studio activity and last chat activity; 0 = never. */
   lastUsedAt: number;
+  /** Viewer-owned generated images of this character (home meta line). */
+  imageCount: number;
 }
 
 export interface StudioCharacterSummary {
@@ -164,4 +167,7 @@ export interface StudioCommunityCharacter {
   /** The viewer published this one themselves ("Mine" chip). Computed
    *  server-side; the source user id itself never ships to the client. */
   isMine: boolean;
+  /** Publisher's public @handle (character publishing is attributed — the same
+   *  identity /c/[id] shows). Null when the account has no handle. */
+  creatorHandle: string | null;
 }

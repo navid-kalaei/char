@@ -24,7 +24,8 @@ import {
 } from "@/lib/studio/sessions";
 import { db } from "@/db/index";
 import { studioSession } from "@/db/schema/studio";
-import { desc, eq, sql } from "drizzle-orm";
+import { generatedImage } from "@/db/schema/images";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { PublicImageModel } from "@/lib/validators";
 import type {
   StudioCharacterSummary,
@@ -73,6 +74,22 @@ async function studioActivityMap(userId: string): Promise<Map<string, number>> {
   return new Map(rows.map((r) => [r.lineageId, Number(r.at)]));
 }
 
+/** Viewer-owned generated-image counts per lineage — the home cards' meta line
+ *  ("12 images · 2h ago"). Covered by generated_image_user_created_idx. */
+async function imageCountMap(userId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      lineageId: generatedImage.characterLineageId,
+      n: sql<number>`count(*)`,
+    })
+    .from(generatedImage)
+    .where(and(eq(generatedImage.userId, userId), isNotNull(generatedImage.characterLineageId)))
+    .groupBy(generatedImage.characterLineageId);
+  return new Map(
+    rows.flatMap((r) => (r.lineageId ? [[r.lineageId, Number(r.n)] as const] : [])),
+  );
+}
+
 /** The community browse set, failure-isolated (rule 13): a broken catalog read
  *  reports and returns null — it must never 500 the studio itself. */
 export async function loadCommunityCharacters(
@@ -87,10 +104,11 @@ export async function loadCommunityCharacters(
 }
 
 export async function loadPickerCharacters(userId: string): Promise<StudioPickerCharacter[]> {
-  const [characters, resume, studioAt] = await Promise.all([
+  const [characters, resume, studioAt, counts] = await Promise.all([
     listCharacters(userId),
     getResumeInfoMap(userId),
     studioActivityMap(userId),
+    imageCountMap(userId),
   ]);
   return characters
     .filter((c) => !c.archived && c.shortId)
@@ -100,6 +118,7 @@ export async function loadPickerCharacters(userId: string): Promise<StudioPicker
       avatarPath: c.avatarPath,
       favorite: c.favorite,
       lastUsedAt: Math.max(studioAt.get(c.id) ?? 0, resume[c.id]?.at ?? 0),
+      imageCount: counts.get(c.id) ?? 0,
     }));
 }
 
