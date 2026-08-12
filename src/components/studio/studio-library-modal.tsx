@@ -8,9 +8,11 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ImageGridView } from "@/components/images/image-library";
 import { PublishImagesModal } from "@/components/community/publish-image";
 import { apiSend } from "@/lib/api-client";
+import { imageDownloadName } from "@/lib/images/urls";
 import type { GeneratedImageView } from "@/lib/validators";
 
 export function StudioLibraryModal({
@@ -39,6 +41,7 @@ export function StudioLibraryModal({
 }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [publishOpen, setPublishOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const picked = images.filter((i) => selected.has(i.id));
@@ -53,15 +56,13 @@ export function StudioLibraryModal({
   }
 
   async function batchDelete() {
-    const n = picked.length;
-    if (n === 0) return;
-    if (!window.confirm(`Delete ${n === 1 ? "this image" : `${n} images`}? This can't be undone.`))
-      return;
+    if (picked.length === 0) return;
     setBusy(true);
     try {
       for (const img of picked) {
         await apiSend("DELETE", `/api/images/${encodeURIComponent(img.id)}`);
       }
+      setConfirmDelete(false);
       setSelected(new Set());
       onChanged();
     } finally {
@@ -74,7 +75,7 @@ export function StudioLibraryModal({
     for (const img of picked) {
       const a = document.createElement("a");
       a.href = img.url;
-      a.download = "";
+      a.download = imageDownloadName(characterName, img.hash);
       a.click();
     }
   }
@@ -132,7 +133,7 @@ export function StudioLibraryModal({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => void batchDelete()}
+              onClick={() => setConfirmDelete(true)}
               disabled={busy}
               className="min-h-9 text-destructive hover:text-destructive pointer-coarse:min-h-11"
             >
@@ -149,6 +150,20 @@ export function StudioLibraryModal({
           </div>
         ) : null}
       </div>
+      <ConfirmDialog
+        open={confirmDelete}
+        title={picked.length === 1 ? "Delete this image?" : `Delete ${picked.length} images?`}
+        description={
+          picked.some((i) => i.published)
+            ? "This can't be undone — published ones also come down from the public gallery, permanently."
+            : "This can't be undone — they leave your library permanently."
+        }
+        confirmLabel={picked.length === 1 ? "Delete" : `Delete ${picked.length}`}
+        destructive
+        busy={busy}
+        onConfirm={() => void batchDelete()}
+        onCancel={() => setConfirmDelete(false)}
+      />
       {publishOpen ? (
         <PublishImagesModal
           images={picked.map((i) => ({ id: i.id, url: i.url, explicit: i.explicit }))}
