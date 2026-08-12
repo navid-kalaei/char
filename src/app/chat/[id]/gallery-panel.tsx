@@ -21,6 +21,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { apiSend } from "@/lib/api-client";
+import { imageDownloadName } from "@/lib/images/urls";
 import type { GeneratedImageView } from "@/lib/validators";
 import { cn } from "@/lib/utils";
 
@@ -343,6 +344,7 @@ export function GalleryPanel({
             viewing.own ? (
               <LightboxMenu
                 image={viewing.own}
+                characterName={characterName}
                 studioHref={studioHref}
                 onDelete={() => setConfirmDelete(viewing.own ?? null)}
               />
@@ -379,10 +381,12 @@ export function GalleryPanel({
  *  Regenerate like this · Delete image — grey here, red only on the confirm. */
 function LightboxMenu({
   image,
+  characterName,
   studioHref,
   onDelete,
 }: {
   image: GeneratedImageView;
+  characterName: string;
   studioHref: string;
   onDelete: () => void;
 }) {
@@ -404,7 +408,12 @@ function LightboxMenu({
         <>
           <span className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden />
           <span className="absolute right-0 top-full z-20 mt-1.5 flex w-48 flex-col rounded-md border bg-card p-1 shadow-xl">
-            <a href={image.url} download className={row} onClick={() => setOpen(false)}>
+            <a
+              href={image.url}
+              download={imageDownloadName(characterName, image.hash)}
+              className={row}
+              onClick={() => setOpen(false)}
+            >
               <Download className="h-3.5 w-3.5" /> {"Download"}
             </a>
             <Link
