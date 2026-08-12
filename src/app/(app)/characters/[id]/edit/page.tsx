@@ -41,7 +41,7 @@ export default async function EditCharacterPage(props: {
   // getCharacter sets `id` to the lineageId — the key the lorebook junction and
   // the inference path both use. Derive the lore view + current version number on
   // the server (not a client effect).
-  const [loreView, history, publicId, imageModels] = await Promise.all([
+  const [loreView, history, landing, imageModels] = await Promise.all([
     characterLoreView(userId, character.id),
     listCharacterHistory(userId, lineageId),
     // Slice 5c: the strip's Publish action needs to know whether this character
@@ -105,8 +105,9 @@ export default async function EditCharacterPage(props: {
               studioHref={characterEditorUrl(resolved.shortId, "images")}
               {...(priceFloorMicro != null ? { priceFloorMicro } : {})}
               publish={{
-                characterPublic: publicId !== null,
-                ...(publicId ? { characterUrl: characterUrl(publicId, character.name) } : {}),
+                characterPublic: landing !== null,
+                imagesAllowed: landing?.imagesAllowed ?? false,
+                ...(landing ? { characterUrl: characterUrl(landing.publicId, character.name) } : {}),
               }}
             />
           </div>

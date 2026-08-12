@@ -43,7 +43,7 @@ export default async function CharacterImageStudioPage(props: {
   // Slice 5c: the gallery-publish gate, resolved server-side. A character the
   // user holds but hasn't published resolves to null — the Publish button still
   // renders and explains the fix (see ImageStudioProps.publish).
-  const [models, publicId, adminSettings] = await Promise.all([
+  const [models, landing, adminSettings] = await Promise.all([
     getPublicImageCatalog(),
     publicCharacterForLineage(userId, lineageId),
     // The legal line's helpline copy — normally the ROOT footer's job, but
@@ -85,8 +85,9 @@ export default async function CharacterImageStudioPage(props: {
         initialModelId={sp?.model}
         models={models}
         publish={{
-          characterPublic: publicId !== null,
-          ...(publicId ? { characterUrl: characterUrl(publicId, character.name) } : {}),
+          characterPublic: landing !== null,
+          imagesAllowed: landing?.imagesAllowed ?? false,
+          ...(landing ? { characterUrl: characterUrl(landing.publicId, character.name) } : {}),
         }}
       />
       {/* The root AppFooter returns null on this route; the same single-source

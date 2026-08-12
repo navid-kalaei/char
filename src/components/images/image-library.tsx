@@ -149,7 +149,7 @@ export function CharacterImageLibrary({
   /** Cheapest model in the roster — §03's "from $0.02 an image". */
   priceFloorMicro?: number;
   /** Slice 5c: mount the Publish action in the viewer. See ImageStudioProps. */
-  publish?: { characterPublic: boolean; characterUrl?: string };
+  publish?: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   /** How many generations are in flight above: lead the grid with one skeleton
    *  tile per arriving image, so the wait shows where each result will land. */
   pending?: number;
@@ -293,7 +293,7 @@ export function ImageViewer({
   onDelete?: (image: GeneratedImageView) => Promise<void>;
   onSetAsAvatar?: (image: GeneratedImageView) => Promise<void>;
   /** Slice 5c: the gallery-publish entry point. */
-  publish?: { characterPublic: boolean; characterUrl?: string };
+  publish?: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   characterName?: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -400,6 +400,7 @@ export function ImageViewer({
                 characterName={characterName}
                 explicit={image.explicit}
                 characterPublic={publish.characterPublic}
+                imagesAllowed={publish.imagesAllowed}
                 characterUrl={publish.characterUrl}
               />
             )

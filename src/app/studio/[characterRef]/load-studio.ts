@@ -52,8 +52,10 @@ export interface StudioRoomData {
   models: PublicImageModel[];
   quality: "standard" | "ultra";
   imagesPerTurn: number;
-  /** Gallery-publish gate (slice 5c posture: a blocked Publish explains itself). */
-  publish: { characterPublic: boolean; characterUrl?: string };
+  /** Gallery-publish gate (slice 5c posture: a blocked Publish explains
+   *  itself). `imagesAllowed` = this user may publish NEW images onto the
+   *  public page (false for a holder when the creator's opt-in is off). */
+  publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   /** The free-first-image entitlement (slice 5 polish) — true ONLY while an
    *  unspent grant actually exists (studio-free-grant.ts). The first-run CTA
    *  must never promise "free" when this is false. */
@@ -137,7 +139,7 @@ export async function loadStudioRoom(
   ]);
   if (!character?.shortId || !session || session.characterLineageId !== lineageId) return null;
 
-  const [turns, list, pickerCharacters, communityCharacters, models, settings, publicId, freeGrant] =
+  const [turns, list, pickerCharacters, communityCharacters, models, settings, landing, freeGrant] =
     await Promise.all([
       getStudioSessionTurns(userId, session),
       listStudioSessions(userId, lineageId),
@@ -168,8 +170,9 @@ export async function loadStudioRoom(
     quality: settings.studioQuality,
     imagesPerTurn: settings.studioImagesPerTurn,
     publish: {
-      characterPublic: publicId !== null,
-      ...(publicId ? { characterUrl: characterUrl(publicId, character.name) } : {}),
+      characterPublic: landing !== null,
+      imagesAllowed: landing?.imagesAllowed ?? false,
+      ...(landing ? { characterUrl: characterUrl(landing.publicId, character.name) } : {}),
     },
     freeFirstImage: freeGrant.eligible,
   };

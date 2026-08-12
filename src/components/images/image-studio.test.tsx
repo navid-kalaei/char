@@ -499,7 +499,7 @@ describe("ImageStudio — the library viewer (first visit + navigation)", () => 
         published: { id: "pub-1", url: "/c/abc?img=pub-1", reactions: 0, comments: 0 },
       }),
     ];
-    setup({ publish: { characterPublic: true, characterUrl: "/c/abc" } });
+    setup({ publish: { characterPublic: true, characterUrl: "/c/abc", imagesAllowed: true } });
     expect(screen.getByRole("link", { name: /published ✓/i })).toHaveAttribute(
       "href",
       "/c/abc?img=pub-1",
@@ -555,7 +555,7 @@ describe("ImageStudio — filmstrip, grid and implicit multi-select", () => {
 
   it("the first tick summons the batch bar; Set as avatar rides it ONLY at exactly 1", () => {
     libraryImages = [libraryImage("img-2"), libraryImage("img-1")];
-    setup({ onSetAsAvatar: vi.fn(), publish: { characterPublic: true } });
+    setup({ onSetAsAvatar: vi.fn(), publish: { characterPublic: true, imagesAllowed: true } });
     const boxes = screen.getAllByRole("checkbox");
     const first = boxes[0];
     const second = boxes[1];
@@ -603,7 +603,7 @@ describe("ImageStudio — filmstrip, grid and implicit multi-select", () => {
       }),
       libraryImage("img-2"),
     ];
-    setup({ publish: { characterPublic: true, characterUrl: "/c/abc" } });
+    setup({ publish: { characterPublic: true, characterUrl: "/c/abc", imagesAllowed: true } });
     for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
     expect(screen.getByText(/2 selected/i)).toBeInTheDocument();
     // Only the unpublished one counts toward the publish action.

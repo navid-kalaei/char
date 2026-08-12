@@ -42,7 +42,7 @@ export function StudioCanvas({
   characterName: string;
   avatarPath: string;
   lineageId: string;
-  publish: { characterPublic: boolean; characterUrl?: string };
+  publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   onDeleted: (id: string) => void;
   /** ↪ Ref: load the shown image as the composer's reference chip. */
   onReference: (image: { id: string; url: string }) => void;
@@ -171,6 +171,7 @@ export function StudioCanvas({
                 characterName={characterName}
                 explicit={shown.explicit}
                 characterPublic={publish.characterPublic}
+                imagesAllowed={publish.imagesAllowed}
                 characterUrl={publish.characterUrl}
                 className={cn(GLASS_PILL, "!h-auto border-white/15 bg-black/55 text-white hover:bg-black/70")}
               />

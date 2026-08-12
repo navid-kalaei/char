@@ -135,7 +135,7 @@ export interface ImageStudioProps {
    * and explains the gate — "publish the character first" is a fix the user can
    * act on, and a vanished control teaches nothing.
    */
-  publish?: { characterPublic: boolean; characterUrl?: string };
+  publish?: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
 }
 
 export function ImageStudio({
@@ -780,6 +780,7 @@ export function ImageStudio({
                     characterName={subject.name}
                     explicit={shown.explicit}
                     characterPublic={publish.characterPublic}
+                    imagesAllowed={publish.imagesAllowed}
                     {...(publish.characterUrl != null
                       ? { characterUrl: publish.characterUrl }
                       : {})}
@@ -1039,6 +1040,7 @@ export function ImageStudio({
           images={batchPublish.map((i) => ({ id: i.id, url: i.url, explicit: i.explicit }))}
           characterName={subject.name}
           characterPublic={publish?.characterPublic ?? false}
+          imagesAllowed={publish?.imagesAllowed ?? false}
           {...(publish?.characterUrl != null ? { characterUrl: publish.characterUrl } : {})}
           onClose={() => setBatchPublish(null)}
           onPublished={() => {
