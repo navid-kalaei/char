@@ -291,10 +291,10 @@ async function seedImage(pool, uid, lineageId, tag, { verdict = "allow", explici
   return { id, hash };
 }
 
-async function publishCharacter(c, lineageId) {
+async function publishCharacter(c, lineageId, body = {}) {
   const res = await c.fetch(
     `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-    json({}),
+    json(body),
   );
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
@@ -447,9 +447,32 @@ async function run(pool) {
     hero.cardId,
   ]);
   const holderImg = await seedImage(pool, holderId, holderLineage.lineageId, "holder");
+
+  // The creator's studio opt-in (allow_image_generation) gates HOLDER
+  // publications. The hero was published without it (default false), so:
+  {
+    const blocked = await publishImage(holder, holderImg.id);
+    check(
+      "🔒 a holder is refused while the creator's opt-in is OFF",
+      blocked.status === 403 && blocked.body.code === "images_not_allowed",
+      `${blocked.status} ${JSON.stringify(blocked.body)}`,
+    );
+    // The creator themselves is never gated by their own flag.
+    const creatorImg = await seedImage(pool, creatorId, hero.lineageId, "flag-off-own");
+    const own = await publishImage(creator, creatorImg.id);
+    check(
+      "…while the CREATOR still publishes with the flag off",
+      own.status === 200,
+      JSON.stringify(own.body),
+    );
+    // Flag-only flip republish turns holder publishing on.
+    const flip = await publishCharacter(creator, hero.lineageId, { allowImageGeneration: true });
+    check("flag-only flip republish succeeds (setup)", flip.status === 200, JSON.stringify(flip.body));
+  }
+
   const holderPublish = await publishImage(holder, holderImg.id);
   check(
-    "a holder's image publishes to the ORIGINAL character's page",
+    "a holder's image publishes to the ORIGINAL character's page once the opt-in is ON",
     holderPublish.status === 200,
     JSON.stringify(holderPublish.body),
   );

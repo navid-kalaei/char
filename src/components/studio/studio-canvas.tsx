@@ -42,7 +42,7 @@ export function StudioCanvas({
   characterName: string;
   avatarPath: string;
   lineageId: string;
-  publish: { characterPublic: boolean; characterUrl?: string };
+  publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   onDeleted: (id: string) => void;
   /** ↪ Ref: load the shown image as the composer's reference chip. */
   onReference: (image: { id: string; url: string }) => void;
@@ -171,6 +171,7 @@ export function StudioCanvas({
                 characterName={characterName}
                 explicit={shown.explicit}
                 characterPublic={publish.characterPublic}
+                imagesAllowed={publish.imagesAllowed}
                 characterUrl={publish.characterUrl}
                 className={cn(GLASS_PILL, "!h-auto border-white/15 bg-black/55 text-white hover:bg-black/70")}
               />
@@ -242,19 +243,28 @@ export function StudioCanvas({
           />
         </>
       ) : (
-        // First-run / empty / failed-load — three DISTINCT states (rule 13).
+        // First-run / empty / failed-load — DISTINCT states (rule 13). Empty =
+        // the hi-fi v3 §04 promise: ghosted dashed avatar, "Nothing here yet",
+        // and a mono caption pointing at the chat — no CTA button.
         <div className="flex flex-col items-center gap-3 px-6 text-center">
           {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
           <img
             src={avatarPath}
             alt=""
-            className="h-24 w-24 rounded-full border border-white/10 object-cover opacity-30"
+            className="h-[92px] w-[92px] rounded-full border-[1.5px] border-dashed border-white/25 object-cover opacity-35"
           />
-          <p className="max-w-[260px] text-sm text-white/60">
-            {loadError
-              ? "Couldn't load the library — check your connection and try again."
-              : "Nothing here yet — describe your first image in the chat."}
-          </p>
+          {loadError ? (
+            <p className="max-w-[260px] text-sm text-white/60">
+              Couldn&rsquo;t load the library — check your connection and try again.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm font-semibold text-white/60">Nothing here yet</p>
+              <p className="max-w-[250px] font-mono text-[10px] leading-relaxed text-white/45">
+                describe your first image in the chat — it will appear here, full size
+              </p>
+            </>
+          )}
         </div>
       )}
     </div>

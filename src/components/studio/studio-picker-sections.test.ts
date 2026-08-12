@@ -14,7 +14,15 @@ import type {
 } from "@/lib/studio/studio-schema";
 
 function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPickerCharacter {
-  return { ref: name.toLowerCase(), name, avatarPath: "/a", favorite: false, lastUsedAt: 0, ...over };
+  return {
+    ref: name.toLowerCase(),
+    name,
+    avatarPath: "/a",
+    favorite: false,
+    lastUsedAt: 0,
+    imageCount: 0,
+    ...over,
+  };
 }
 
 function communityChar(name: string): StudioCommunityCharacter {
@@ -26,6 +34,7 @@ function communityChar(name: string): StudioCommunityCharacter {
     popularity: 0,
     chatStarted: 0,
     isMine: false,
+    creatorHandle: null,
   };
 }
 

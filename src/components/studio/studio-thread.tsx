@@ -137,28 +137,33 @@ export function StudioThread({
   return (
     <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       {turns.length === 0 && !sendingText ? (
-        <div className={ASSISTANT_BUBBLE}>
-          <p>
-            {openerText ?? (
-              <>
-                I can put {characterName} anywhere
-                {descriptionSnippet ? " — their world gives me plenty to work with" : ""}. Describe
-                the first image, or start with a portrait.
-              </>
-            )}
-          </p>
-          <div className="mt-2">
+        <>
+          <div className={ASSISTANT_BUBBLE}>
+            <p>
+              {openerText ?? (
+                <>
+                  I can put {characterName} anywhere
+                  {descriptionSnippet ? " — their world gives me plenty to work with" : ""}. Describe
+                  the first image, or start with a portrait.
+                </>
+              )}
+            </p>
+          </div>
+          {/* The first-run suggestion stack (hi-fi v3 §04): the portrait CTA
+              plus two plain scene chips, left-aligned UNDER the opener. Copy
+              uses the character's name / "their" rather than a pronoun (no
+              gender/pronoun field exists on a character card). */}
+          <div className="flex flex-col items-start gap-2 self-start">
             {freeFirstImage ? (
               // The one gradient CTA in the app — reserved for this single "AI
-              // action that is also genuinely free money" moment. Uses the
-              // character's name possessively rather than a pronoun (no
-              // gender/pronoun field exists on a character card).
+              // action that is also genuinely free money" moment (design
+              // gradient: violet → the action blue, soft violet glow).
               <button
                 type="button"
                 onClick={() => onChip(`A striking portrait of ${characterName}`)}
                 className={cn(
                   CHIP,
-                  "border-transparent bg-gradient-to-r from-remix to-success text-white hover:opacity-90",
+                  "border-transparent bg-linear-135 from-[hsl(258_65%_56%)] to-[hsl(217_91%_56%)] font-bold text-white shadow-[0_8px_22px_hsl(258_65%_56%/0.3)] hover:opacity-90",
                 )}
               >
                 ✦ Make {characterName}&rsquo;s portrait — free
@@ -172,8 +177,22 @@ export function StudioThread({
                 ✦ Make a portrait
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => onChip(`${characterName} in their world`)}
+              className={cn(CHIP, "text-muted-foreground hover:bg-accent hover:text-foreground")}
+            >
+              {characterName} in their world
+            </button>
+            <button
+              type="button"
+              onClick={() => onChip(`A scene from ${characterName}'s story`)}
+              className={cn(CHIP, "text-muted-foreground hover:bg-accent hover:text-foreground")}
+            >
+              A scene from {characterName}&rsquo;s story
+            </button>
           </div>
-        </div>
+        </>
       ) : null}
 
       {turns.map((turn, i) => {

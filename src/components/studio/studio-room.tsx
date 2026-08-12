@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
 import { StudioCanvas } from "@/components/studio/studio-canvas";
 import { StudioThread } from "@/components/studio/studio-thread";
@@ -152,43 +153,64 @@ export function StudioRoom(props: StudioRoomData) {
   const pendingTotal = Object.values(thread.pendingByTurn).reduce((a, b) => a + b, 0);
   const shownMobile = images.find((i) => i.id === mobileViewerId) ?? null;
 
+  // Hi-fi v3 header anatomy: ← back, then the identity (avatar + name ▾)
+  // with the "· Image studio" surface label; the session/⚙ pills live in the
+  // RAIL's own header row, not here.
   const header = (
     <header className="flex flex-none items-center gap-2 border-b px-3 py-2">
-      <div className="min-w-0 shrink-0 max-w-[45%]">
+      <button
+        type="button"
+        onClick={() => {
+          // A cold open (pasted link, fresh tab) has nothing to go back to —
+          // send those home instead (the chat header's rule).
+          if (window.history.length > 1) router.back();
+          else router.push("/");
+        }}
+        aria-label="Back"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+      </button>
+      <div className="min-w-0 shrink-0 max-w-[55%]">
         <StudioCharacterPicker
           current={{ name: character.name, avatarPath: character.avatarPath }}
           characters={props.pickerCharacters}
           community={props.communityCharacters}
         />
       </div>
-      {/* min-w-0 so a long session title truncates instead of crushing the
-          character picker out of the header (375px regression). */}
-      <div className="ml-auto flex min-w-0 items-center gap-2">
-        <SessionPill
-          characterRef={character.ref}
-          sessions={sessions}
-          currentId={props.session.id}
-          currentTitle={thread.session.title}
-          onChanged={() => {
-            void mutateSessions();
-            router.refresh();
-          }}
-        />
-        <StudioSettingsPill
-          quality={quality}
-          imagesPerTurn={imagesPerTurn}
-          low={low}
-          onChange={(next) => {
-            setQuality(next.quality);
-            setImagesPerTurn(next.imagesPerTurn);
-          }}
-        />
-      </div>
+      <span className="truncate text-xs text-muted-foreground">· Image studio</span>
     </header>
   );
 
   const rail = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[350px] lg:flex-none lg:border-l">
+      {/* min-w-0 so a long session title truncates instead of overflowing the
+          rail (the old header's 375px regression, same fix). */}
+      <div className="flex flex-none items-center gap-2 border-b px-3 py-2">
+        <div className="min-w-0">
+          <SessionPill
+            characterRef={character.ref}
+            sessions={sessions}
+            currentId={props.session.id}
+            currentTitle={thread.session.title}
+            onChanged={() => {
+              void mutateSessions();
+              router.refresh();
+            }}
+          />
+        </div>
+        <div className="ml-auto flex-none">
+          <StudioSettingsPill
+            quality={quality}
+            imagesPerTurn={imagesPerTurn}
+            low={low}
+            onChange={(next) => {
+              setQuality(next.quality);
+              setImagesPerTurn(next.imagesPerTurn);
+            }}
+          />
+        </div>
+      </div>
       <StudioThread
         characterName={character.name}
         descriptionSnippet={character.descriptionSnippet}
@@ -213,6 +235,9 @@ export function StudioRoom(props: StudioRoomData) {
         }}
         sending={thread.sendingText !== null}
         chips={thread.turns.at(-1)?.assistant?.chips ?? []}
+        // First run has its own suggestion stack in the thread — the composer
+        // stays input + send only until a first turn exists (hi-fi v3 §04).
+        showDefaultChips={thread.turns.length > 0}
         aiChips
         zeroBalance={zeroBalance}
         onTopUp={() => setTopUpOpen(true)}

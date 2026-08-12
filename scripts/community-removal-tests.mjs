@@ -358,7 +358,9 @@ async function publishPersona(c, personaId) {
 async function publishCharacter(c, lineageId) {
   const res = await c.fetch(
     `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-    json({}),
+    // Opt-in ON: this suite publishes images from HOLDER lineages as cascade
+    // seed data, which the creator's studio opt-in now gates.
+    json({ allowImageGeneration: true }),
   );
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200 || !body.publicId) {

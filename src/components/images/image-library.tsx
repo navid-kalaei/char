@@ -149,7 +149,7 @@ export function CharacterImageLibrary({
   /** Cheapest model in the roster — §03's "from $0.02 an image". */
   priceFloorMicro?: number;
   /** Slice 5c: mount the Publish action in the viewer. See ImageStudioProps. */
-  publish?: { characterPublic: boolean; characterUrl?: string };
+  publish?: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   /** How many generations are in flight above: lead the grid with one skeleton
    *  tile per arriving image, so the wait shows where each result will land. */
   pending?: number;
@@ -293,7 +293,7 @@ export function ImageViewer({
   onDelete?: (image: GeneratedImageView) => Promise<void>;
   onSetAsAvatar?: (image: GeneratedImageView) => Promise<void>;
   /** Slice 5c: the gallery-publish entry point. */
-  publish?: { characterPublic: boolean; characterUrl?: string };
+  publish?: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   characterName?: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -400,6 +400,7 @@ export function ImageViewer({
                 characterName={characterName}
                 explicit={image.explicit}
                 characterPublic={publish.characterPublic}
+                imagesAllowed={publish.imagesAllowed}
                 characterUrl={publish.characterUrl}
               />
             )
@@ -645,6 +646,26 @@ export function ImageFilmstrip({
   const slots = Math.max(1, cells - pending);
   const overflow = images.length > slots ? images.length - (slots - 1) : 0;
   const shown = overflow > 0 ? images.slice(0, slots - 1) : images;
+
+  // Zero state (hi-fi v3 §04 first run): a faded "Library · 0" label + three
+  // ghost tiles make the strip's purpose legible before content exists. No
+  // chevron — there is no grid to open yet.
+  if (images.length === 0 && pending === 0) {
+    return (
+      <div className="flex flex-none items-center gap-2 border-t px-4 py-3">
+        <span className="mr-1 flex-none font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground opacity-50">
+          Library · 0
+        </span>
+        {Array.from({ length: 3 }, (_, i) => (
+          <span
+            key={i}
+            aria-hidden
+            className="aspect-[3/4] w-12 flex-none rounded-9 border-[1.5px] border-dashed border-border/70 bg-muted/20"
+          />
+        ))}
+      </div>
+    );
+  }
 
   return (
     // No "Library" label leading the strip (owner call 2026-08-01) — the thumbs

@@ -108,11 +108,20 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
    deliberately UNCACHED — liveness+flag live in the query, never a cached
    post-filter) → `StudioCommunityCharacter` props → the picker's FROM THE
    COMMUNITY section + browse modal (`studio-community-browse.tsx`) + the
-   studio-home shelf (hides when empty — launch-empty reality). Picking one
+   studio-home community grid (`studio-home.tsx`, hi-fi v3 §04 — hides when
+   empty, the launch-empty reality; cards carry `@creatorHandle · popularity`).
+   Picking one
    SILENTLY CLONES via the existing `POST /api/characters/[id]/clone`
    (idempotent; the flag gates DISCOVERY, not cloneability) and lands on
    `studioUrl(clone.shortId)` — generation stays ownership-rooted, no DB
    CHECK changes, no new routes.
+   Since 2026-08-12 the flag ALSO gates a holder's image *publications* onto
+   the creator's gallery (`publishImage` → 403 `images_not_allowed`; the
+   creator is never gated; private studios on existing clones keep working) —
+   so un-flipping it means "stop advertising me AND stop new public image
+   accumulation", not just de-listing. The publish flow pre-checks the box on
+   a FIRST publish (stored default stays false; a republish mirrors the
+   catalog).
 5. **Polish** — ✅ SHIPPED (2026-08-12). Migration 0047.
    - **Free first generation**: a new `studio_first_free` promo campaign kind
      (`src/lib/billing/promo/studio-free-grant.ts`) — a singleton campaign,
@@ -158,8 +167,8 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
      serving an eagerly-prefetched RSC payload from before the server-side
      grant/opener write) even though the DB was already correct. Fixed by
      `prefetch={false}` on the two `<Link>`s that route into a possibly-fresh
-     studio session — `app/studio/page.tsx`'s home shelf (a first-time
-     visitor's literal first click) and `StudioCharacterPicker`'s in-room
+     studio session — the studio home's cast cards (`studio-home.tsx`, a
+     first-time visitor's literal first click) and `StudioCharacterPicker`'s in-room
      switcher (switching to another of your characters for the first time).
      `prefetch` is a per-`<Link>` prop, so this has no effect on any other
      link in the app — the only trade-off is a slightly slower transition
@@ -168,6 +177,27 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
      under anyway). Re-verified via `/browse`: a fresh user's very first
      click landed with the correct gradient "— free" CTA on the FIRST render,
      no reload needed.
+6. **Home & first-run hi-fi v3 conformance (SHIPPED 2026-08-12)** — the two
+   §04 screens rebuilt to the approved design (Claude Design "Image Generation
+   Studio Hi-Fi v3", wireframes 5a/5b):
+   - `/studio` home is now `studio-home.tsx` (client): centered hero +
+     search, ONE 4-card cast row (3 most-recently-used + dashed "+ New
+     character") with a mono `N images · 2h ago` meta line — image counts
+     come from a new per-lineage `generated_image` count in
+     `loadPickerCharacters` (`imageCount` on `StudioPickerCharacter`) — and
+     the community grid (42px avatars, `@creatorHandle · likes`,
+     Popular/Trending/Fantasy/Anime chips, last cell "browse all →" → the
+     existing browse modal). `creatorHandle` is resolved in
+     `listGenerableCharacters` (one batched `user.handle` read);
+     `StudioCommunityShelf` was deleted.
+   - Room chrome matches the v3 anatomy: ← back + identity + "· Image studio"
+     in the top header; the ≡ session + ⚙ pills moved into the RAIL's own
+     header row. First run: canvas = ghosted dashed avatar + "Nothing here
+     yet" + mono caption (failed-load copy stays distinct, rule 13);
+     filmstrip zero state = faded "Library · 0" + 3 ghost tiles, no chevron;
+     the suggestion stack (gradient violet→blue free-portrait chip + two
+     plain "in their world"/"story" chips) sits UNDER the opener bubble; the
+     composer hides its default chips until the first turn exists.
 
 ## Data model (`src/db/schema/studio.ts`, migration 0044)
 

@@ -24,7 +24,8 @@ import {
 } from "@/lib/studio/sessions";
 import { db } from "@/db/index";
 import { studioSession } from "@/db/schema/studio";
-import { desc, eq, sql } from "drizzle-orm";
+import { generatedImage } from "@/db/schema/images";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { PublicImageModel } from "@/lib/validators";
 import type {
   StudioCharacterSummary,
@@ -51,8 +52,10 @@ export interface StudioRoomData {
   models: PublicImageModel[];
   quality: "standard" | "ultra";
   imagesPerTurn: number;
-  /** Gallery-publish gate (slice 5c posture: a blocked Publish explains itself). */
-  publish: { characterPublic: boolean; characterUrl?: string };
+  /** Gallery-publish gate (slice 5c posture: a blocked Publish explains
+   *  itself). `imagesAllowed` = this user may publish NEW images onto the
+   *  public page (false for a holder when the creator's opt-in is off). */
+  publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   /** The free-first-image entitlement (slice 5 polish) — true ONLY while an
    *  unspent grant actually exists (studio-free-grant.ts). The first-run CTA
    *  must never promise "free" when this is false. */
@@ -73,6 +76,22 @@ async function studioActivityMap(userId: string): Promise<Map<string, number>> {
   return new Map(rows.map((r) => [r.lineageId, Number(r.at)]));
 }
 
+/** Viewer-owned generated-image counts per lineage — the home cards' meta line
+ *  ("12 images · 2h ago"). Covered by generated_image_user_created_idx. */
+async function imageCountMap(userId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      lineageId: generatedImage.characterLineageId,
+      n: sql<number>`count(*)`,
+    })
+    .from(generatedImage)
+    .where(and(eq(generatedImage.userId, userId), isNotNull(generatedImage.characterLineageId)))
+    .groupBy(generatedImage.characterLineageId);
+  return new Map(
+    rows.flatMap((r) => (r.lineageId ? [[r.lineageId, Number(r.n)] as const] : [])),
+  );
+}
+
 /** The community browse set, failure-isolated (rule 13): a broken catalog read
  *  reports and returns null — it must never 500 the studio itself. */
 export async function loadCommunityCharacters(
@@ -87,10 +106,11 @@ export async function loadCommunityCharacters(
 }
 
 export async function loadPickerCharacters(userId: string): Promise<StudioPickerCharacter[]> {
-  const [characters, resume, studioAt] = await Promise.all([
+  const [characters, resume, studioAt, counts] = await Promise.all([
     listCharacters(userId),
     getResumeInfoMap(userId),
     studioActivityMap(userId),
+    imageCountMap(userId),
   ]);
   return characters
     .filter((c) => !c.archived && c.shortId)
@@ -100,6 +120,7 @@ export async function loadPickerCharacters(userId: string): Promise<StudioPicker
       avatarPath: c.avatarPath,
       favorite: c.favorite,
       lastUsedAt: Math.max(studioAt.get(c.id) ?? 0, resume[c.id]?.at ?? 0),
+      imageCount: counts.get(c.id) ?? 0,
     }));
 }
 
@@ -118,7 +139,7 @@ export async function loadStudioRoom(
   ]);
   if (!character?.shortId || !session || session.characterLineageId !== lineageId) return null;
 
-  const [turns, list, pickerCharacters, communityCharacters, models, settings, publicId, freeGrant] =
+  const [turns, list, pickerCharacters, communityCharacters, models, settings, landing, freeGrant] =
     await Promise.all([
       getStudioSessionTurns(userId, session),
       listStudioSessions(userId, lineageId),
@@ -149,8 +170,9 @@ export async function loadStudioRoom(
     quality: settings.studioQuality,
     imagesPerTurn: settings.studioImagesPerTurn,
     publish: {
-      characterPublic: publicId !== null,
-      ...(publicId ? { characterUrl: characterUrl(publicId, character.name) } : {}),
+      characterPublic: landing !== null,
+      imagesAllowed: landing?.imagesAllowed ?? false,
+      ...(landing ? { characterUrl: characterUrl(landing.publicId, character.name) } : {}),
     },
     freeFirstImage: freeGrant.eligible,
   };

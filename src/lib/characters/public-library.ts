@@ -1,4 +1,7 @@
 import { revalidateTag, unstable_cache } from "next/cache";
+import { inArray } from "drizzle-orm";
+import { db } from "@/db/index";
+import { user } from "@/db/schema/auth";
 import {
   fetchAvatar,
   getCharacter,
@@ -103,6 +106,17 @@ export async function listGenerableCharacters(
     listGenerableCatalog(),
     getCharacterPopularityMap(),
   ]);
+  // Creator attribution for the studio-home cards ("@handle · likes") — the
+  // same public identity /c/[id] shows. One batched read over the source ids.
+  const creatorIds = [...new Set(entries.map((e) => e.sourceUserId))];
+  const handleRows =
+    creatorIds.length > 0
+      ? await db
+          .select({ id: user.id, handle: user.handle })
+          .from(user)
+          .where(inArray(user.id, creatorIds))
+      : [];
+  const handleByUser = new Map(handleRows.map((r) => [r.id, r.handle]));
   const cards = await Promise.all(
     entries.map(async (e): Promise<StudioCommunityCharacter | null> => {
       const rec = await getCard(e.cardId);
@@ -117,6 +131,7 @@ export async function listGenerableCharacters(
         popularity: popularity[e.publicId] ?? 0,
         chatStarted: e.chatStartedCount,
         isMine: e.sourceUserId === userId,
+        creatorHandle: handleByUser.get(e.sourceUserId) ?? null,
       };
     }),
   );

@@ -29,7 +29,7 @@ export function StudioLibraryModal({
   characterName: string;
   images: GeneratedImageView[];
   pending: number;
-  publish: { characterPublic: boolean; characterUrl?: string };
+  publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   /** Open one image on the canvas (closes the modal). */
   onOpenImage: (image: GeneratedImageView) => void;
   /** Library rows changed (batch delete) — the room revalidates. */
@@ -154,6 +154,7 @@ export function StudioLibraryModal({
           images={picked.map((i) => ({ id: i.id, url: i.url, explicit: i.explicit }))}
           characterName={characterName}
           characterPublic={publish.characterPublic}
+          imagesAllowed={publish.imagesAllowed}
           characterUrl={publish.characterUrl}
           onClose={() => setPublishOpen(false)}
           onPublished={() => {

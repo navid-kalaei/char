@@ -63,6 +63,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
         return NextResponse.json({ error: result.message, code: result.code }, { status: 404 });
       case "character_not_public":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 422 });
+      case "images_not_allowed":
+        // A policy refusal on a valid target — the creator's opt-in is off.
+        return NextResponse.json({ error: result.message, code: result.code }, { status: 403 });
       case "already_published":
       case "removed":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 409 });

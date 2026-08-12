@@ -44,12 +44,23 @@ export const GALLERY_LIMIT = 24;
 export type PublishImageCode =
   | "not_found"
   | "character_not_public"
+  | "images_not_allowed"
   | "already_published"
   | "removed";
 
 export type PublishImageResult =
   | { ok: true; publicId: string; characterPublicId: string; url: string }
   | { ok: false; code: PublishImageCode; message: string };
+
+/** Where a lineage's images would land publicly, and whether this user may
+ *  publish NEW ones there. `imagesAllowed` is always true for the creator;
+ *  for a holder it is the creator's studio opt-in (`allow_image_generation`) —
+ *  un-flipping it stops new public accumulation on the creator's page while
+ *  private studios on existing clones keep working. */
+export interface PublicCharacterLanding {
+  publicId: string;
+  imagesAllowed: boolean;
+}
 
 /**
  * Which PUBLIC character an image belongs to. Two hops, both cheap, and between
@@ -68,12 +79,13 @@ export type PublishImageResult =
 export async function publicCharacterForLineage(
   userId: string,
   lineageId: string,
-): Promise<string | null> {
+): Promise<PublicCharacterLanding | null> {
   const lineage = await getLineage(userId, lineageId);
   if (!lineage) return null;
   const own = (await livePublishedByLineage(userId)).get(lineageId);
-  if (own) return own.publicId;
-  return (await publishedCharacterForCard(lineage.currentCardId))?.publicId ?? null;
+  if (own) return { publicId: own.publicId, imagesAllowed: true };
+  const held = await publishedCharacterForCard(lineage.currentCardId);
+  return held ? { publicId: held.publicId, imagesAllowed: held.allowImageGeneration } : null;
 }
 
 export async function publishImage(userId: string, imageId: string): Promise<PublishImageResult> {
@@ -104,15 +116,25 @@ export async function publishImage(userId: string, imageId: string): Promise<Pub
     return { ok: false, code: "not_found", message: "Image not found." };
   }
 
-  // 2. The character must be public right now.
-  const characterPublicId = await publicCharacterForLineage(userId, image.characterLineageId);
-  if (!characterPublicId) {
+  // 2. The character must be public right now — and a HOLDER may only add to
+  // the creator's gallery while the creator's studio opt-in is on. The creator
+  // themselves is never gated (imagesAllowed is true on the own-publication hop).
+  const landing = await publicCharacterForLineage(userId, image.characterLineageId);
+  if (!landing) {
     return {
       ok: false,
       code: "character_not_public",
       message: "Publish this character first — gallery images live on its public page.",
     };
   }
+  if (!landing.imagesAllowed) {
+    return {
+      ok: false,
+      code: "images_not_allowed",
+      message: "The creator hasn't enabled community image publishing for this character.",
+    };
+  }
+  const characterPublicId = landing.publicId;
 
   // 3. One publication per image, forever (the unique index is the authority).
   const existing = await db

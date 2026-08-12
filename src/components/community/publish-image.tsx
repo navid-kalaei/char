@@ -34,6 +34,10 @@ export interface PublishImageProps {
    *  explains itself rather than vanishing (the studio's posture for every
    *  blocked action — an absent control teaches nothing). */
   characterPublic: boolean;
+  /** False when the character IS public but this user may not add to its
+   *  gallery — a holder whose creator's studio opt-in is off. Same posture:
+   *  the button explains, the server enforces (`images_not_allowed`). */
+  imagesAllowed: boolean;
   /** Where the character's public page lives, when it has one. */
   characterUrl?: string;
   className?: string;
@@ -70,6 +74,7 @@ export function PublishImagesModal({
   images,
   characterName,
   characterPublic,
+  imagesAllowed,
   characterUrl,
   onClose,
   onPublished,
@@ -77,6 +82,8 @@ export function PublishImagesModal({
   images: { id: string; url: string; explicit: boolean }[];
   characterName: string;
   characterPublic: boolean;
+  /** See PublishImageProps.imagesAllowed. */
+  imagesAllowed: boolean;
   characterUrl?: string;
   onClose: () => void;
   /** Called once after ALL images published. */
@@ -215,6 +222,7 @@ function PublishImageModal({
   characterName,
   explicit,
   characterPublic,
+  imagesAllowed,
   characterUrl,
   onPublished,
   onClose,
@@ -234,6 +242,19 @@ function PublishImageModal({
           <span className="font-medium text-foreground">{characterName}</span> has to be published
           first. Publish the character from your library, then come back — the image is saved and
           waiting.
+        </p>
+      </Modal>
+    );
+  }
+  // A gate the user CANNOT resolve — the creator opted out of community image
+  // publishing. Honest copy, not the "publish it first" lie.
+  if (!imagesAllowed) {
+    return (
+      <Modal open title="Publish this image" onClose={onClose} className="sm:max-w-md">
+        <p className="text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{characterName}</span>&rsquo;s creator
+          hasn&rsquo;t enabled community image publishing, so images can&rsquo;t be added to their
+          public gallery. Your images stay in your private library.
         </p>
       </Modal>
     );

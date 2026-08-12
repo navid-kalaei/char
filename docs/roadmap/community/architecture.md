@@ -141,7 +141,14 @@ becomes the user-facing publish target too:
 - **`allow_image_generation` (studio slice 4, migration 0046)** — creator
   opt-in "anyone may generate images of this character in the Studio", a
   boolean on the CATALOG row (default false; survives republish; gates the
-  studio's browse surfaces, never cloneability). Contract change to the
+  studio's browse surfaces AND — since 2026-08-12 — a **holder's image
+  publications** onto the character's gallery: `publishImage` refuses
+  `images_not_allowed` (403) when the publisher landed via the card-match hop
+  and the flag is off; the creator's own publications are never gated, and
+  private generation on existing clones is untouched. The two-hop landing +
+  the per-hop `imagesAllowed` live in `publicCharacterForLineage`
+  (`published-images.ts`) — never a second hand-rolled check. Gates
+  cloneability never. Contract change to the
   publish body: `CharacterPublishSchema` carries the one client-authored
   field, optional `allowImageGeneration` — **sticky** (absent = keep the
   current value, so the admin door and idempotent syncs never reset it), and

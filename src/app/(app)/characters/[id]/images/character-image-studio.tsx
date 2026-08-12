@@ -32,7 +32,7 @@ export function CharacterImageStudio({
   initialModelId?: string;
   /** Slice 5c: whether this character is public, and where its page is —
    *  resolved on the server so the Publish action never guesses. */
-  publish: { characterPublic: boolean; characterUrl?: string };
+  publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
 }) {
   const [avatarNote, setAvatarNote] = useState<string | null>(null);
 
