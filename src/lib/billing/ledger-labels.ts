@@ -21,6 +21,7 @@ const KIND_LABEL: Record<string, string> = {
 const PROMO_META_KIND_LABEL: Record<string, string> = {
   promo_code: "Promo code",
   topup_bonus: "Top-up bonus",
+  studio_first_free: "Free first image",
   promo_expiry: "Promo credit expired",
   promo_clawback: "Promo credit reversed",
 };
