@@ -103,11 +103,15 @@ const { getPublicImageCatalog } = await import("@/lib/images/image-catalog");
 const { credit, getBalance } = await import("@/lib/billing/wallet");
 const { handleStripeEvent } = await import("@/lib/billing/stripe");
 const { seedPromptsIfAbsent } = await import("@/lib/prompts/prompt-store");
-const { createStudioTurn, deriveStrikes } = await import("@/lib/studio/turns");
+const { createStudioTurn, deriveStrikes, generateStudioTurnImage } = await import("@/lib/studio/turns");
 const { resolveStudioSession } = await import("@/lib/studio/sessions");
 const { leaseDueStudioTurn, runQueuedStudioTurn, expireStaleStudioTurns } = await import(
   "@/lib/studio/queue"
 );
+const { ensureStudioFreeGrant } = await import("@/lib/billing/promo/studio-free-grant");
+const { activePromoGrants } = await import("@/lib/billing/promo/promo");
+const { tierPriceMicro } = await import("@/lib/studio/models");
+const { ensureStudioOpener } = await import("@/lib/studio/opener");
 
 const PORT = Number(process.env.STUDIO_PORT ?? 3187);
 const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
@@ -173,12 +177,22 @@ const json = (body: unknown): RequestInit => ({
 });
 const patchReq = (body: unknown): RequestInit => ({ ...json(body), method: "PATCH" });
 
+let handleSeq = 0;
 async function makeUser(email: string, name: string) {
   const c = client();
   const su = await c.fetch("/api/auth/sign-up/email", json({ email, password: PASSWORD, name }));
   if (su.status !== 200) throw new Error(`sign-up failed for ${email}: ${su.status}`);
   const ob = await c.fetch("/api/onboarding", json({ birthdate: "1995-06-15", gender: "female" }));
   if (ob.status >= 300) throw new Error(`onboarding failed for ${email}: ${ob.status}`);
+  // Onboarding also needs a handle (needsOnboarding checks birthdate/gender/
+  // handle) — page-level layouts (StudioLayout included) 307 to /onboarding
+  // until all three are set, which would otherwise silently blank out every
+  // full-page HTML fetch this suite makes.
+  const hd = await c.fetch(
+    "/api/community/handle",
+    json({ handle: `s${RUN.toString(36)}${handleSeq++}` }),
+  );
+  if (hd.status >= 300) throw new Error(`handle claim failed for ${email}: ${hd.status}`);
   return c;
 }
 
@@ -410,6 +424,47 @@ async function run(): Promise<void> {
     "both images land in the character library",
     Array.isArray(lib.images) && (lib.images as unknown[]).length === 2,
   );
+
+  // ── Best-image session thumb (slice 5) ─────────────────────────────────
+  console.log("\nBest-image session thumb\n");
+  const img1Obj = img1.image as { id: string; url: string };
+  const img2Obj = img2.image as { id: string; url: string };
+  const beforeSelect = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
+  const beforeRow = (beforeSelect.sessions as { thumbHash: string | null }[])[0];
+  check(
+    "before any selection, the thumb follows the LATEST image (existing fallback)",
+    !!beforeRow?.thumbHash && img2Obj.url.includes(beforeRow.thumbHash),
+    `thumbHash=${beforeRow?.thumbHash}`,
+  );
+  const selectRes = await owner.fetch(
+    `/api/studio/sessions/${session.shortId}`,
+    patchReq({ lastSelectedImageId: img1Obj.id }),
+  );
+  check("PATCH lastSelectedImageId succeeds", selectRes.status === 200);
+  const afterSelect = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
+  const afterRow = (afterSelect.sessions as { thumbHash: string | null }[])[0];
+  check(
+    "after a deliberate selection, the thumb follows the SELECTED image",
+    !!afterRow?.thumbHash && img1Obj.url.includes(afterRow.thumbHash),
+    `thumbHash=${afterRow?.thumbHash}`,
+  );
+  const deadSelect = await owner.fetch(
+    `/api/studio/sessions/${session.shortId}`,
+    patchReq({ lastSelectedImageId: randomUUID() }),
+  );
+  check("PATCH to an unknown image id still succeeds (validated at READ time)", deadSelect.status === 200);
+  const afterDead = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
+  const afterDeadRow = (afterDead.sessions as { thumbHash: string | null }[])[0];
+  check(
+    "…and the thumb falls back to LATEST when the selected id resolves to nothing",
+    !!afterDeadRow?.thumbHash && img2Obj.url.includes(afterDeadRow.thumbHash),
+    `thumbHash=${afterDeadRow?.thumbHash}`,
+  );
+  const foreignSelect = await other.fetch(
+    `/api/studio/sessions/${session.shortId}`,
+    patchReq({ lastSelectedImageId: img1Obj.id }),
+  );
+  check("🔒 a foreign PATCH lastSelectedImageId is a 404", foreignSelect.status === 404);
 
   // Auto-title + title lock.
   const listAfterTurn = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
@@ -965,6 +1020,198 @@ async function run(): Promise<void> {
   const land = await other.fetch(`/studio/${String(cloneOnce.shortId)}`);
   check("the clone's studio URL lands (redirect into a session)",
     land.status === 307 || land.status === 303 || land.status === 200, `status ${land.status}`);
+
+  // ── Free first generation (slice 5) ─────────────────────────────────────
+  console.log("\nFree first generation (promo grant)\n");
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
+  const stdPriceForGrant = await tierPriceMicro("standard");
+  if (stdPriceForGrant == null) throw new Error("no standard-tier price for the free-grant test");
+
+  const freeUser = await makeUser(`studio-${RUN}-free@local.dev`, "FreeUser");
+  const freeUserId = await userId(`studio-${RUN}-free@local.dev`);
+  const freeChar = await seedCharacter(freeUserId, "f", "Nyra");
+
+  const balBeforeGrant = (await getBalance(freeUserId)).balanceMicro;
+  check("a brand-new user starts at $0", balBeforeGrant === 0);
+
+  const grant1 = await ensureStudioFreeGrant(freeUserId);
+  check("a first-ever visit claims the grant (eligible)", grant1.eligible === true);
+  const balAfterGrant = (await getBalance(freeUserId)).balanceMicro;
+  check(
+    "…crediting more than just the bare tier price (assistant-task headroom included)",
+    balAfterGrant > stdPriceForGrant,
+    `credited ${balAfterGrant}, tier price ${stdPriceForGrant}`,
+  );
+
+  const grant2 = await ensureStudioFreeGrant(freeUserId);
+  check("a second call is idempotent (still eligible)", grant2.eligible === true);
+  check(
+    "…and does NOT double-credit",
+    (await getBalance(freeUserId)).balanceMicro === balAfterGrant,
+  );
+
+  const redemptionRows = await pgPool.query<{ campaign_id: string; remaining_micro: string }>(
+    `SELECT campaign_id, remaining_micro FROM promo_redemption WHERE user_id = $1 AND dedupe_key = $1`,
+    [freeUserId],
+  );
+  check(
+    "exactly ONE redemption row exists, on the singleton campaign",
+    redemptionRows.rows.length === 1 && redemptionRows.rows[0]?.campaign_id === "studio-first-free",
+    JSON.stringify(redemptionRows.rows),
+  );
+
+  const grants = await activePromoGrants(freeUserId);
+  check(
+    "activePromoGrants reports it as studio_first_free (not mis-derived as topup_bonus)",
+    grants.some((g) => g.kind === "studio_first_free" && g.remainingMicro === balAfterGrant),
+    JSON.stringify(grants),
+  );
+  const ledgerRow = await pgPool.query<{ meta: Record<string, unknown> }>(
+    `SELECT meta FROM wallet_ledger WHERE user_id = $1 AND source = 'promo' ORDER BY created_at ASC LIMIT 1`,
+    [freeUserId],
+  );
+  check(
+    "…and the wallet ledger row is tagged studio_first_free",
+    ledgerRow.rows[0]?.meta?.kind === "studio_first_free",
+  );
+
+  // The RSC data assembler's freeFirstImage flag — the ONE thing the first-run
+  // CTA branches on (studio-thread.tsx). Tested in-process against
+  // loadStudioRoom directly: seedCharacter's hand-built shortId doesn't satisfy
+  // the PAGE route's strict 12-char public-id format (isPublicId), which only
+  // that route enforces — the API routes this suite otherwise exercises are
+  // deliberately more lenient, so a full page-HTML fetch isn't a viable check
+  // here without changing shared test-seeding infra.
+  const { loadStudioRoom } = await import("@/app/studio/[characterRef]/load-studio");
+  const freeSessCreate = await asJson(
+    await freeUser.fetch("/api/studio/sessions", json({ characterId: freeChar.shortId })),
+  );
+  const freeSess = freeSessCreate.session as { shortId: string };
+  const freeRoomData = await loadStudioRoom(freeUserId, freeChar.lineageId, freeSess.shortId);
+  check(
+    "the room's freeFirstImage flag is true while the grant is unspent",
+    freeRoomData?.freeFirstImage === true,
+  );
+
+  const pausedEmail = `studio-${RUN}-paused@local.dev`;
+  const pausedUser = await makeUser(pausedEmail, "PausedUser");
+  const pausedUserId = await userId(pausedEmail);
+  const pausedChar = await seedCharacter(pausedUserId, "pz", "Orin");
+  // try/finally: this mutates the SINGLETON campaign row (shared across runs,
+  // including real dev use) — a thrown assertion between pause and unpause
+  // must never leave the real feature dark.
+  await pgPool.query(`UPDATE promo_campaign SET status = 'paused' WHERE id = 'studio-first-free'`);
+  try {
+    const pausedGrant = await ensureStudioFreeGrant(pausedUserId);
+    check("🔒 a paused campaign fails closed (no grant, not eligible)", pausedGrant.eligible === false);
+    check("…and no wallet credit happened", (await getBalance(pausedUserId)).balanceMicro === 0);
+    const pausedSessCreate = await asJson(
+      await pausedUser.fetch("/api/studio/sessions", json({ characterId: pausedChar.shortId })),
+    );
+    const pausedSess = pausedSessCreate.session as { shortId: string };
+    const pausedRoomData = await loadStudioRoom(pausedUserId, pausedChar.lineageId, pausedSess.shortId);
+    check(
+      "…and the room's freeFirstImage flag never promises 'free' when the grant is absent",
+      pausedRoomData?.freeFirstImage === false,
+    );
+  } finally {
+    await pgPool.query(`UPDATE promo_campaign SET status = 'active' WHERE id = 'studio-first-free'`);
+  }
+
+  // The grant funds a REAL turn — the assistant task's OWN reserve must clear
+  // on the SAME balance (the whole reason for the headroom above), and the
+  // spend must draw from the grant via the existing promo-first FIFO.
+  const freeSessRow = await resolveStudioSession(freeUserId, freeSess.shortId);
+  if (!freeSessRow) throw new Error("free-grant session vanished");
+  const freeTurnResult = await createStudioTurn(freeUserId, freeSessRow, "A portrait for free");
+  check(
+    "the grant-funded first turn runs LIVE (not queued)",
+    freeTurnResult.ok && freeTurnResult.queued === false && freeTurnResult.turn.status === "ready",
+    freeTurnResult.ok
+      ? `status=${freeTurnResult.turn.status} queued=${freeTurnResult.queued}`
+      : `failed: ${freeTurnResult.code}`,
+  );
+  const afterTurnRedemption = await pgPool.query<{ remaining_micro: string }>(
+    `SELECT remaining_micro FROM promo_redemption WHERE user_id = $1 AND campaign_id = 'studio-first-free'`,
+    [freeUserId],
+  );
+  check(
+    "…and the assistant task's cost was drawn from the grant via the promo FIFO",
+    Number(afterTurnRedemption.rows[0]?.remaining_micro ?? -1) < balAfterGrant,
+    `remaining=${afterTurnRedemption.rows[0]?.remaining_micro}`,
+  );
+  if (freeTurnResult.ok) {
+    let allDelivered = true;
+    for (let i = 0; i < freeTurnResult.turn.imagesRequested; i++) {
+      const r = await generateStudioTurnImage(freeUserId, freeTurnResult.turn.id);
+      if (!r.ok) allDelivered = false;
+    }
+    check(
+      `…and every requested image (${freeTurnResult.turn.imagesRequested}) delivers off the same grant`,
+      allDelivered,
+    );
+  }
+
+  // ── LLM lore-hook opener (slice 5) ──────────────────────────────────────
+  console.log("\nLLM lore-hook opener\n");
+
+  // char2Sess (seeded earlier for the cross-character reference test) never
+  // received a successful turn — still genuinely empty.
+  const emptySessRow = await resolveStudioSession(ownerId, char2Sess.shortId);
+  if (!emptySessRow) throw new Error("empty session for opener test vanished");
+  const opener1 = await ensureStudioOpener(ownerId, emptySessRow);
+  check(
+    "an empty session's opener generates (fake-inference path)",
+    typeof opener1 === "string" && opener1.length > 0,
+    String(opener1),
+  );
+  const emptySessRow2 = await resolveStudioSession(ownerId, char2Sess.shortId);
+  const opener1Again = emptySessRow2 ? await ensureStudioOpener(ownerId, emptySessRow2) : null;
+  check(
+    "a second call is idempotent (returns the SAME persisted text, no re-generation)",
+    opener1Again === opener1,
+  );
+
+  const poorSessRow = await resolveStudioSession(poorId, poorSession.shortId);
+  if (poorSessRow) {
+    const openerSkip = await ensureStudioOpener(poorId, poorSessRow);
+    check("a session with existing turns never gets an opener (nothing to backfill)", openerSkip === null);
+  }
+
+  const failChar = await seedCharacter(ownerId, "oe", "FAKE_OPENER_ERROR");
+  const failSessCreate = await asJson(
+    await owner.fetch("/api/studio/sessions", json({ characterId: failChar.shortId })),
+  );
+  const failSess = failSessCreate.session as { shortId: string };
+  const failSessRow = await resolveStudioSession(ownerId, failSess.shortId);
+  if (failSessRow) {
+    const openerFail = await ensureStudioOpener(ownerId, failSessRow);
+    check("a forced generation failure returns null (deterministic fallback holds)", openerFail === null);
+    const failSessRow2 = await resolveStudioSession(ownerId, failSess.shortId);
+    check(
+      "…and does NOT persist a failure — a later retry can still succeed",
+      failSessRow2?.openerText == null,
+    );
+  }
+
+  const httpChar = await seedCharacter(ownerId, "oh", "HttpOpener");
+  const httpSessCreate = await asJson(
+    await owner.fetch("/api/studio/sessions", json({ characterId: httpChar.shortId })),
+  );
+  const httpSess = httpSessCreate.session as { shortId: string };
+  const openerPost = await asJson(await owner.fetch(`/api/studio/sessions/${httpSess.shortId}/opener`, json({})));
+  check(
+    "POST the opener route generates over HTTP",
+    typeof openerPost.opener === "string" && (openerPost.opener as string).length > 0,
+  );
+  const httpDetail = await asJson(await owner.fetch(`/api/studio/sessions/${httpSess.shortId}`));
+  const httpSession = httpDetail.session as { openerText?: string };
+  check(
+    "…and the session GET reflects the persisted opener",
+    httpSession.openerText === openerPost.opener,
+  );
+  const foreignOpener = await other.fetch(`/api/studio/sessions/${httpSess.shortId}/opener`, json({}));
+  check("🔒 a foreign opener POST is a 404", foreignOpener.status === 404);
 }
 
 async function cleanup(): Promise<void> {
