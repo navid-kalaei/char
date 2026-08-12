@@ -104,6 +104,11 @@ export function StudioCharacterPicker({
                         key={`${section.key}-${c.ref}`}
                         href={studioUrl(c.ref)}
                         onClick={() => setOpen(false)}
+                        // Same prefetch-race reasoning as the studio home
+                        // shelf (app/studio/page.tsx) — switching to a
+                        // character you've never opened in studio before
+                        // triggers the same free-grant/opener writes.
+                        prefetch={false}
                         className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2 text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}

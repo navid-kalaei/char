@@ -6,7 +6,7 @@
 // disables the field: typing stays free, and sending still submits (the server
 // queues the turn) before opening the top-up sheet.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, CornerUpLeft, Loader2, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -48,15 +48,26 @@ export function StudioComposer({
   const [error, setError] = useState<string | null>(null);
   const coarse = useCoarsePointer();
 
-  // Render-time seed adoption (no effect): a chip tap elsewhere lands here.
+  // Render-time seed adoption for the composer's OWN state (a chip tap
+  // elsewhere lands here) — the sanctioned React pattern, no extra render/
+  // flash. Notifying the PARENT that the seed was consumed is deferred to an
+  // effect: calling a parent setter (onSeedConsumed → setComposerSeed)
+  // synchronously during THIS render is what React's "Cannot update a
+  // component while rendering a different component" warning flags. The ref
+  // (not state) makes the notification fire exactly once per distinct seed,
+  // independent of how often onSeedConsumed's identity churns.
   const [prevSeed, setPrevSeed] = useState<string | undefined>(undefined);
   if (seed !== prevSeed) {
     setPrevSeed(seed);
-    if (seed) {
-      setDraft(seed);
+    if (seed) setDraft(seed);
+  }
+  const consumedSeedRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (seed && consumedSeedRef.current !== seed) {
+      consumedSeedRef.current = seed;
       onSeedConsumed?.();
     }
-  }
+  }, [seed, onSeedConsumed]);
 
   const shownChips = chips.length > 0 ? chips : DEFAULT_CHIPS;
   const showAiMark = chips.length > 0 && aiChips;

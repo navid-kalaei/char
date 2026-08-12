@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { apiSend } from "@/lib/api-client";
 import { StudioCanvas } from "@/components/studio/studio-canvas";
 import { StudioThread } from "@/components/studio/studio-thread";
 import { StudioComposer } from "@/components/studio/studio-composer";
@@ -128,10 +129,19 @@ export function StudioRoom(props: StudioRoomData) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on mount/param
   }, [params]);
 
+  // Best-image session thumb (slice 5): fire-and-forget — a dropped write just
+  // leaves the thumbnail on its "latest image" fallback, never user-visible.
+  function persistLastSelected(id: string) {
+    void apiSend("PATCH", `/api/studio/sessions/${encodeURIComponent(props.session.shortId)}`, {
+      lastSelectedImageId: id,
+    }).catch(() => {});
+  }
+
   function selectImage(id: string) {
     userNavigatedRef.current = true;
     setSelectedId(id);
     if (coarse) setMobileViewerId(id);
+    persistLastSelected(id);
   }
 
   function pickReference(image: { id: string; url: string }) {
@@ -182,6 +192,8 @@ export function StudioRoom(props: StudioRoomData) {
       <StudioThread
         characterName={character.name}
         descriptionSnippet={character.descriptionSnippet}
+        openerText={thread.session.openerText}
+        freeFirstImage={props.freeFirstImage}
         turns={thread.turns}
         sendingText={thread.sendingText}
         sendingRef={thread.sendingRef}
@@ -224,6 +236,7 @@ export function StudioRoom(props: StudioRoomData) {
             onSelect={(id) => {
               userNavigatedRef.current = id !== null;
               setSelectedId(id);
+              if (id) persistLastSelected(id);
             }}
             characterName={character.name}
             avatarPath={character.avatarPath}

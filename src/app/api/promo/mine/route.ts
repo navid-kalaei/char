@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export interface PromoMineResponse {
   grants: {
     id: string;
-    kind: "promo_code" | "topup_bonus";
+    kind: "promo_code" | "topup_bonus" | "studio_first_free";
     amountUsd: number;
     remainingUsd: number;
     expiresAt: string | null;

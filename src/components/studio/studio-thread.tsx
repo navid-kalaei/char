@@ -88,6 +88,8 @@ function GhostTiles({ count }: { count: number }) {
 export function StudioThread({
   characterName,
   descriptionSnippet,
+  openerText,
+  freeFirstImage,
   turns,
   sendingText,
   sendingRef,
@@ -101,6 +103,12 @@ export function StudioThread({
 }: {
   characterName: string;
   descriptionSnippet: string;
+  /** LLM lore-hook opener text, once generated (slice 5) — null renders the
+   *  deterministic fallback below unchanged. */
+  openerText: string | null;
+  /** True ONLY while an unspent free-first-image grant exists (server-derived,
+   *  studio-free-grant.ts) — drives the first-run CTA's "free" copy/gradient. */
+  freeFirstImage: boolean;
   turns: StudioTurnWire[];
   sendingText: string | null;
   /** The in-flight message's reference (optimistic bubble thumb). */
@@ -131,18 +139,39 @@ export function StudioThread({
       {turns.length === 0 && !sendingText ? (
         <div className={ASSISTANT_BUBBLE}>
           <p>
-            I can put {characterName} anywhere
-            {descriptionSnippet ? " — their world gives me plenty to work with" : ""}. Describe
-            the first image, or start with a portrait.
+            {openerText ?? (
+              <>
+                I can put {characterName} anywhere
+                {descriptionSnippet ? " — their world gives me plenty to work with" : ""}. Describe
+                the first image, or start with a portrait.
+              </>
+            )}
           </p>
           <div className="mt-2">
-            <button
-              type="button"
-              onClick={() => onChip(`A striking portrait of ${characterName}`)}
-              className={cn(CHIP, "border-remix/40 bg-remix/10 text-remix hover:bg-remix/20")}
-            >
-              ✦ Make a portrait
-            </button>
+            {freeFirstImage ? (
+              // The one gradient CTA in the app — reserved for this single "AI
+              // action that is also genuinely free money" moment. Uses the
+              // character's name possessively rather than a pronoun (no
+              // gender/pronoun field exists on a character card).
+              <button
+                type="button"
+                onClick={() => onChip(`A striking portrait of ${characterName}`)}
+                className={cn(
+                  CHIP,
+                  "border-transparent bg-gradient-to-r from-remix to-success text-white hover:opacity-90",
+                )}
+              >
+                ✦ Make {characterName}&rsquo;s portrait — free
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onChip(`A striking portrait of ${characterName}`)}
+                className={cn(CHIP, "border-remix/40 bg-remix/10 text-remix hover:bg-remix/20")}
+              >
+                ✦ Make a portrait
+              </button>
+            )}
           </div>
         </div>
       ) : null}

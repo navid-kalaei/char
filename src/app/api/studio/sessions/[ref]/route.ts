@@ -12,6 +12,7 @@ import {
   renameStudioSession,
   resolveStudioSession,
   sessionToWire,
+  setLastSelectedImage,
 } from "@/lib/studio/sessions";
 
 export const runtime = "nodejs";
@@ -27,9 +28,19 @@ export const GET = withUser(async (_req, ctx: Ctx, userId) => {
   return NextResponse.json({ session: sessionToWire(session), turns });
 });
 
-const PatchSchema = z.object({
-  title: z.string().trim().min(1).max(100),
-});
+// Rename XOR canvas-selection — the two independent things this route can
+// patch (a client sends exactly one per call; the refine rejects an empty or
+// double patch).
+const PatchSchema = z
+  .object({
+    title: z.string().trim().min(1).max(100).optional(),
+    /** The canvas's last deliberately-selected image (slice 5 best-image
+     *  thumb) — ownership is enforced at READ time (imageHashMap), not here. */
+    lastSelectedImageId: z.string().min(1).optional(),
+  })
+  .refine((v) => v.title !== undefined || v.lastSelectedImageId !== undefined, {
+    message: "title or lastSelectedImageId required",
+  });
 
 export const PATCH = withUser(async (req, ctx: Ctx, userId) => {
   const { ref } = await ctx.params;
@@ -37,7 +48,12 @@ export const PATCH = withUser(async (req, ctx: Ctx, userId) => {
   if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
   const parsed = await readJsonBody(req, PatchSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  await renameStudioSession(userId, session, parsed.data.title);
+  if (parsed.data.title !== undefined) {
+    await renameStudioSession(userId, session, parsed.data.title);
+  }
+  if (parsed.data.lastSelectedImageId !== undefined) {
+    await setLastSelectedImage(userId, session, parsed.data.lastSelectedImageId);
+  }
   return NextResponse.json({ ok: true });
 });
 

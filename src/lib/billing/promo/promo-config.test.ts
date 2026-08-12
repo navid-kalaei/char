@@ -4,6 +4,7 @@ import {
   MAX_GRANT_MICRO,
   MIN_CUSTOM_CODE_LENGTH,
   RedemptionCodeConfigSchema,
+  StudioFirstFreeConfigSchema,
   TopupBonusConfigSchema,
   canTransition,
   newPromoCode,
@@ -61,9 +62,16 @@ describe("config schemas", () => {
     ).toBe(false);
     expect(TopupBonusConfigSchema.safeParse({}).success).toBe(false);
   });
+  it("studio_first_free: no fields — the grant amount is computed live, never stored", () => {
+    expect(StudioFirstFreeConfigSchema.safeParse({}).success).toBe(true);
+    // .strict() — a stray field (e.g. a copy-pasted amountMicro) is a bug signal,
+    // not silently ignored.
+    expect(StudioFirstFreeConfigSchema.safeParse({ amountMicro: 1 }).success).toBe(false);
+  });
   it("parseCampaignConfig dispatches by kind and throws on a stored-config mismatch", () => {
     const parsed = parseCampaignConfig("topup_bonus", { bonusPercent: 25, everyTopup: true });
     expect(parsed.kind).toBe("topup_bonus");
+    expect(parseCampaignConfig("studio_first_free", {}).kind).toBe("studio_first_free");
     expect(() => parseCampaignConfig("redemption_code", { bonusPercent: 25 })).toThrow();
   });
 });

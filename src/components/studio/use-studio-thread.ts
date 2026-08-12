@@ -14,6 +14,7 @@ import { imageListKey } from "@/components/images/image-library";
 import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
 import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
 import {
+  StudioOpenerResponseSchema,
   StudioSessionDetailResponseSchema,
   StudioTurnImageResponseSchema,
   StudioTurnResponseSchema,
@@ -139,6 +140,33 @@ export function useStudioThread(args: {
     const aborts = abortsRef.current;
     return () => aborts.forEach((c) => c.abort());
   }, []);
+
+  // LLM lore-hook opener (slice 5): fire once, in the background, when the
+  // thread is genuinely empty and no opener has landed yet. Never blocks the
+  // room's first paint (the deterministic client text already renders); a
+  // null/failed response just leaves that fallback in place.
+  const openerRequestedRef = useRef(false);
+  useEffect(() => {
+    if (openerRequestedRef.current) return;
+    if (!data) return;
+    if (data.turns.length > 0 || data.session.openerText) return;
+    openerRequestedRef.current = true;
+    const controller = new AbortController();
+    abortsRef.current.add(controller);
+    apiSend("POST", `${detailKey(sessionRef)}/opener`, {}, StudioOpenerResponseSchema, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!res.opener) return;
+        void mutate(
+          (cur: Detail | undefined) =>
+            cur ? { ...cur, session: { ...cur.session, openerText: res.opener } } : cur,
+          { revalidate: false },
+        );
+      })
+      .catch(() => {}) // silent — the deterministic fallback stays
+      .finally(() => abortsRef.current.delete(controller));
+  }, [data, mutate, sessionRef]);
 
   /** Append one delivered image to its turn in the cached detail (no refetch). */
   const attachImage = useCallback(

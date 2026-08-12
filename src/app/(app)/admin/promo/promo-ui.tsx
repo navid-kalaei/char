@@ -24,6 +24,7 @@ export const STATUS_VARIANT: Record<
 export const CAMPAIGN_KIND_LABEL: Record<PromoCampaignKind, string> = {
   redemption_code: "Codes",
   topup_bonus: "Top-up bonus",
+  studio_first_free: "Studio free first image",
 };
 
 /** 4 decimals under a cent (risk-review's variant), `−` minus sign. */

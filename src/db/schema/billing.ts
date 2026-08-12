@@ -193,7 +193,7 @@ export const clawbackReview = pgTable(
 // source='promo' (PROMO_SOURCE in lib/billing/margin-sql.ts) and
 // ref_id = promo_redemption.id (grant) / 'expire:<id>' / 'clawback:<id>'.
 
-const PROMO_CAMPAIGN_KINDS = ["redemption_code", "topup_bonus"] as const;
+const PROMO_CAMPAIGN_KINDS = ["redemption_code", "topup_bonus", "studio_first_free"] as const;
 const PROMO_CAMPAIGN_STATUSES = ["draft", "active", "paused", "ended"] as const;
 
 export const promoCampaign = pgTable(

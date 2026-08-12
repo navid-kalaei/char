@@ -141,17 +141,22 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
 }
 
 /**
- * Record one platform-paid SCREEN call (image_screen / publish_screen —
- * spend-tracking G1). The screens are deliberately never metered to the user;
- * this row is the ONLY trace their provider burn leaves. cost_usd keeps the
- * usage-log semantic (payments-billing.md): the provider's own reported cost
- * when present, else the model's declared backend cost / estimate table.
- * Fire-and-forget wrapper over recordUsage (never throws) — safe inside the
- * fail-closed screen paths.
+ * Record one platform-paid call that never touches the user's wallet —
+ * screens (image_screen / publish_screen) and the studio opener hook
+ * (studio_opener), spend-tracking G1. This row is the ONLY trace their
+ * provider burn leaves. cost_usd keeps the usage-log semantic
+ * (payments-billing.md): the provider's own reported cost when present, else
+ * the model's declared backend cost / estimate table. Fire-and-forget wrapper
+ * over recordUsage (never throws) — safe inside fail-closed/fail-silent paths.
  */
-export function recordScreenUsage(args: {
+export function recordInternalTaskUsage(args: {
   userId: string;
-  /** Branded screen model id (the active prompt's pin). */
+  /** usage_event.kind — "screen" for image_screen/publish_screen, "task" for
+   *  everything else platform-paid and task-shaped (e.g. studio_opener). This
+   *  is unrelated to whether the CALL is metered — every caller of this
+   *  function is platform-paid by construction. */
+  kind: "screen" | "task";
+  /** Branded model id (the active prompt's pin). */
   model: string;
   /** The served backend's model id + declared cost, for the COGS fallback. */
   realModel: string;
@@ -170,7 +175,7 @@ export function recordScreenUsage(args: {
   });
   void recordUsage({
     userId: args.userId,
-    kind: "screen",
+    kind: args.kind,
     provider: MANAGED_SOURCE,
     model: args.model,
     promptTokens: args.promptTokens,

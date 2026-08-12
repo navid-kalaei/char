@@ -6,6 +6,7 @@
 import { listCharacters, getCharacter } from "@/lib/characters/characters";
 import { listGenerableCharacters } from "@/lib/characters/public-library";
 import { getResumeInfoMap } from "@/lib/chat/chats";
+import { ensureStudioFreeGrant } from "@/lib/billing/promo/studio-free-grant";
 import { reportError } from "@/lib/report-error";
 import { publicCharacterForLineage } from "@/lib/community/published-images";
 import { characterUrl } from "@/lib/community/urls";
@@ -52,6 +53,10 @@ export interface StudioRoomData {
   imagesPerTurn: number;
   /** Gallery-publish gate (slice 5c posture: a blocked Publish explains itself). */
   publish: { characterPublic: boolean; characterUrl?: string };
+  /** The free-first-image entitlement (slice 5 polish) — true ONLY while an
+   *  unspent grant actually exists (studio-free-grant.ts). The first-run CTA
+   *  must never promise "free" when this is false. */
+  freeFirstImage: boolean;
 }
 
 /** Newest studio-session activity per lineage — the studio half of "last used". */
@@ -113,17 +118,19 @@ export async function loadStudioRoom(
   ]);
   if (!character?.shortId || !session || session.characterLineageId !== lineageId) return null;
 
-  const [turns, list, pickerCharacters, communityCharacters, models, settings, publicId] = await Promise.all([
-    getStudioSessionTurns(userId, session),
-    listStudioSessions(userId, lineageId),
-    loadPickerCharacters(userId),
-    loadCommunityCharacters(userId),
-    getPublicImageCatalog(),
-    readSettings(userId),
-    publicCharacterForLineage(userId, lineageId),
-    // Visiting a session makes it the character's active one (resume target).
-    setStudioActive(userId, lineageId, session.id),
-  ]);
+  const [turns, list, pickerCharacters, communityCharacters, models, settings, publicId, freeGrant] =
+    await Promise.all([
+      getStudioSessionTurns(userId, session),
+      listStudioSessions(userId, lineageId),
+      loadPickerCharacters(userId),
+      loadCommunityCharacters(userId),
+      getPublicImageCatalog(),
+      readSettings(userId),
+      publicCharacterForLineage(userId, lineageId),
+      ensureStudioFreeGrant(userId),
+      // Visiting a session makes it the character's active one (resume target).
+      setStudioActive(userId, lineageId, session.id),
+    ]);
 
   return {
     character: {
@@ -145,6 +152,7 @@ export async function loadStudioRoom(
       characterPublic: publicId !== null,
       ...(publicId ? { characterUrl: characterUrl(publicId, character.name) } : {}),
     },
+    freeFirstImage: freeGrant.eligible,
   };
 }
 

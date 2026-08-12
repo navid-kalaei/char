@@ -330,6 +330,13 @@
       "when": 1786486118883,
       "tag": "0046_shocking_gladiator",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1786520781051,
+      "tag": "0047_windy_spirit",
+      "breakpoints": true
     }
   ]
 }

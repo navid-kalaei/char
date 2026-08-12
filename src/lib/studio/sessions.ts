@@ -48,6 +48,10 @@ export interface StudioSessionRow {
   title: string;
   titleLocked: boolean;
   lowBalanceWarnedAt: number | null;
+  /** The session-list thumbnail's preferred source — see studio.ts. */
+  lastSelectedImageId: string | null;
+  /** The LLM lore-hook opener, once generated — see studio.ts. */
+  openerText: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -116,6 +120,7 @@ export function sessionToWire(s: StudioSessionRow): StudioSessionWire {
     shortId: s.shortId,
     title: s.title,
     titleLocked: s.titleLocked,
+    openerText: s.openerText,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };
@@ -200,6 +205,8 @@ export async function createStudioSession(
     title: "",
     titleLocked: false,
     lowBalanceWarnedAt: null,
+    lastSelectedImageId: null,
+    openerText: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -335,7 +342,13 @@ export async function listStudioSessions(
     const last = list.at(-1);
     if (last) lastImageId.set(r.session_id, last);
   }
-  const hashes = await imageHashMap(userId, [...lastImageId.values()]);
+  // "Best image" (slice 5): prefer the image the user last deliberately
+  // selected on the canvas over the latest-imaged-turn fallback above. Both
+  // ids feed the SAME hash lookup — userId-scoped + refused-excluded, so a
+  // foreign/deleted/refused selected id simply produces no hash, which IS the
+  // fallback trigger below.
+  const selectedIds = rows.map((r) => r.lastSelectedImageId).filter((id) => id != null);
+  const hashes = await imageHashMap(userId, [...new Set([...lastImageId.values(), ...selectedIds])]);
 
   const active = await db
     .select({ sessionId: studioActive.sessionId })
@@ -350,15 +363,30 @@ export async function listStudioSessions(
 
   return {
     sessions: rows.map((r) => {
+      const selectedHash = r.lastSelectedImageId ? hashes.get(r.lastSelectedImageId) : undefined;
       const imgId = lastImageId.get(r.id);
       return {
         ...sessionToWire(toSessionRow(r)),
         turnCount: countBy.get(r.id) ?? 0,
-        thumbHash: (imgId && hashes.get(imgId)) || null,
+        thumbHash: selectedHash ?? (imgId && hashes.get(imgId)) ?? null,
       };
     }),
     activeSessionId: active[0]?.sessionId ?? null,
   };
+}
+
+/** Persist the canvas's last-deliberately-selected image for a session (the
+ *  session-list thumbnail's preferred source). No lock needed — a single
+ *  independent column with no cross-field invariant to protect. */
+export async function setLastSelectedImage(
+  userId: string,
+  session: StudioSessionRow,
+  imageId: string,
+): Promise<void> {
+  await db
+    .update(studioSession)
+    .set({ lastSelectedImageId: imageId })
+    .where(and(eq(studioSession.userId, userId), eq(studioSession.id, session.id)));
 }
 
 /** Full thread read for the studio page / polling. */

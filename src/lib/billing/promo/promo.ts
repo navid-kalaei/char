@@ -29,6 +29,7 @@ import {
   normalizeCode,
   parseCampaignConfig,
   TopupBonusConfigSchema,
+  type PromoCampaignKind,
   type TopupBonusConfig,
 } from "@/lib/billing/promo/promo-config";
 
@@ -185,7 +186,7 @@ export async function redeemCode(userId: string, rawCode: string): Promise<Redee
 
 export interface UserPromoGrant {
   id: string;
-  kind: "promo_code" | "topup_bonus";
+  kind: "promo_code" | "topup_bonus" | "studio_first_free";
   amountMicro: number;
   remainingMicro: number;
   expiresAt: string | null;
@@ -194,26 +195,32 @@ export interface UserPromoGrant {
 
 /** The signed-in user's LIVE promo grants (unspent remainder, unexpired),
  * soonest expiry first, for the billing page's promo-credit display. Scoped by
- * userId; served by the (user_id, expires_at) index. */
+ * userId; served by the (user_id, expires_at) index. Reads the campaign's real
+ * `kind` column rather than guessing from `code_id` nullness — that guess
+ * (null ⇒ topup_bonus) only worked while topup_bonus was the sole
+ * code-less kind; studio_first_free is a second one. */
 export async function activePromoGrants(userId: string): Promise<UserPromoGrant[]> {
   const { rows } = await db.execute<{
     id: string;
     code_id: string | null;
+    campaign_kind: PromoCampaignKind;
     amount_micro: string;
     remaining_micro: string;
     expires_at: string | null;
     created_at: string;
   }>(
-    sql`SELECT id, code_id, amount_micro, remaining_micro, expires_at, created_at
-          FROM promo_redemption
-         WHERE user_id = ${userId}
-           AND remaining_micro > 0
-           AND (expires_at IS NULL OR expires_at > now())
-         ORDER BY expires_at ASC NULLS LAST, created_at DESC`
+    sql`SELECT r.id, r.code_id, camp.kind AS campaign_kind, r.amount_micro, r.remaining_micro,
+               r.expires_at, r.created_at
+          FROM promo_redemption r
+          JOIN promo_campaign camp ON camp.id = r.campaign_id
+         WHERE r.user_id = ${userId}
+           AND r.remaining_micro > 0
+           AND (r.expires_at IS NULL OR r.expires_at > now())
+         ORDER BY r.expires_at ASC NULLS LAST, r.created_at DESC`
   );
   return rows.map((r) => ({
     id: r.id,
-    kind: r.code_id === null ? "topup_bonus" : "promo_code",
+    kind: r.campaign_kind === "redemption_code" ? "promo_code" : r.campaign_kind,
     amountMicro: Number(r.amount_micro),
     remainingMicro: Number(r.remaining_micro),
     expiresAt: r.expires_at,

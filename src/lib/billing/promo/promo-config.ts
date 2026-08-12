@@ -15,7 +15,7 @@
 import { z } from "zod";
 import { assertNever } from "@/lib/utils";
 
-export const PROMO_CAMPAIGN_KINDS = ["redemption_code", "topup_bonus"] as const;
+export const PROMO_CAMPAIGN_KINDS = ["redemption_code", "topup_bonus", "studio_first_free"] as const;
 export type PromoCampaignKind = (typeof PROMO_CAMPAIGN_KINDS)[number];
 
 export const PROMO_CAMPAIGN_STATUSES = ["draft", "active", "paused", "ended"] as const;
@@ -58,9 +58,18 @@ export const TopupBonusConfigSchema = z
   });
 export type TopupBonusConfig = z.infer<typeof TopupBonusConfigSchema>;
 
+/** The studio free-first-image grant (docs/roadmap/studio/architecture.md,
+ *  slice 5): system-triggered, not admin-authored — so its config carries
+ *  nothing. The grant amount is computed LIVE from the standard tier's price
+ *  at redemption time (never stored here), so it can never drift from a
+ *  manually-maintained figure. */
+export const StudioFirstFreeConfigSchema = z.object({}).strict();
+export type StudioFirstFreeConfig = z.infer<typeof StudioFirstFreeConfigSchema>;
+
 export type PromoConfig =
   | { kind: "redemption_code"; config: RedemptionCodeConfig }
-  | { kind: "topup_bonus"; config: TopupBonusConfig };
+  | { kind: "topup_bonus"; config: TopupBonusConfig }
+  | { kind: "studio_first_free"; config: StudioFirstFreeConfig };
 
 /** Parse a campaign's config for its kind. Throws ZodError on mismatch — a
  *  stored-config parse failure is a bug/tamper signal, never business-as-usual. */
@@ -70,6 +79,8 @@ export function parseCampaignConfig(kind: PromoCampaignKind, raw: unknown): Prom
       return { kind, config: RedemptionCodeConfigSchema.parse(raw) };
     case "topup_bonus":
       return { kind, config: TopupBonusConfigSchema.parse(raw) };
+    case "studio_first_free":
+      return { kind, config: StudioFirstFreeConfigSchema.parse(raw) };
     default:
       return assertNever(kind);
   }

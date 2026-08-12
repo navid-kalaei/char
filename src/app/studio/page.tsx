@@ -39,6 +39,15 @@ export default async function StudioHomePage() {
             <Link
               key={c.ref}
               href={studioUrl(c.ref)}
+              // No eager prefetch: this is a first-time visitor's FIRST-EVER
+              // click into studio — a prefetched RSC payload can race the
+              // server-side free-grant claim / opener generation that
+              // `loadStudioRoom` triggers, briefly showing stale copy even
+              // though the underlying data is already correct (a reload
+              // always shows the truth). Fetching at click time instead of
+              // ahead of time removes the race for exactly the visit that
+              // matters most for this feature.
+              prefetch={false}
               className="flex min-h-11 items-center gap-3 rounded-xl border bg-card p-3 transition-colors hover:bg-accent/50"
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}

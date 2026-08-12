@@ -24,7 +24,7 @@ import { moderationPolicyText } from "@/lib/prompts/moderation-policy";
 import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
-import { recordScreenUsage } from "@/lib/billing/usage-log";
+import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import type { ModelMessage } from "ai";
 
 const SCREEN_TIMEOUT_MS = 60_000;
@@ -42,7 +42,8 @@ const FAKE_MARKERS: Array<{ marker: string; result: PublishScreenResult | "throw
  * stays REAL (the CHAR_FAKE_INFERENCE precedent), so tests can assert rows. */
 function recordFakeScreenUsage(userId: string, model: string): void {
   const cfg = resolveFakeConfig();
-  recordScreenUsage({
+  recordInternalTaskUsage({
+    kind: "screen",
     userId,
     model,
     realModel: model,
@@ -150,7 +151,8 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
   });
   // Usage row FIRST (G1: the platform-paid burn happened whether or not a
   // verdict came back) — fire-and-forget, cannot affect the fail-closed throw.
-  recordScreenUsage({
+  recordInternalTaskUsage({
+    kind: "screen",
     userId: args.userId,
     model: model.id,
     realModel: primary.model,
