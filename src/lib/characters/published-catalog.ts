@@ -154,10 +154,13 @@ export async function getCatalogEntry(publicId: string): Promise<CatalogEntry | 
  */
 export async function publishedCharacterForCard(
   cardId: string,
-): Promise<{ publicId: string } | null> {
+): Promise<{ publicId: string; allowImageGeneration: boolean } | null> {
   if (!isSafeId(cardId)) return null;
   const rows = await db
-    .select({ publicId: publishedCharacter.publicId })
+    .select({
+      publicId: publishedCharacter.publicId,
+      allowImageGeneration: publishedCharacter.allowImageGeneration,
+    })
     .from(publishedCharacterVersion)
     .innerJoin(
       publishedCharacter,
