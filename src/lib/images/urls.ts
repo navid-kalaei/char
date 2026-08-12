@@ -1,4 +1,5 @@
 import { resolveAppUrl } from "@/lib/billing/app-url";
+import { slugify } from "@/lib/community/urls";
 
 /**
  * The one place the image URL shape is written down (fragility rule 3). Anything
@@ -28,4 +29,17 @@ export function imagePath(hash: string): string {
 /** Absolute URL — what the Cloudflare purge API and OG tags need. */
 export function imageUrl(hash: string): string {
   return `${resolveAppUrl()}${imagePath(hash)}`;
+}
+
+/**
+ * Human filename for a saved image: the character's name (slugified) plus a
+ * content-hash prefix. The prefix is the dedup trait — purely machine-derived
+ * (sha256 of the bytes, no model involved), stable for the same image, and
+ * different for any two different ones, so a downloads folder never collides
+ * on `name (1).png`-style duplicates. Every download control imports this —
+ * the browser's default (the bare 64-char hash) is never a user-facing name.
+ */
+export function imageDownloadName(subjectName: string, hash: string): string {
+  const slug = slugify(subjectName);
+  return `${slug || "image"}-${hash.slice(0, 8)}.png`;
 }
