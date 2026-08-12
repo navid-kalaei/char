@@ -336,9 +336,18 @@ export async function createStudioTurn(
     return { ok: true, turn: turnToWire(row, refMap), queued: true };
   }
 
+  // Never request more images than THIS turn can actually afford — a $0-
+  // balance user funded by exactly a 1-image grant (studio-free-grant.ts)
+  // must not have request #2+ silently 402 with no failure recorded (the
+  // per-turn precheck above only proves ONE image is affordable, not
+  // `imagesPerTurn` of them). By this point availableMicro >= priceMicro is
+  // already established, so the floor is always >= 1.
+  const affordableImages = Math.max(1, Math.floor(availableMicro / priceMicro));
+  const clampedImagesPerTurn = Math.min(imagesPerTurn, affordableImages);
+
   const outcome = await deriveAssistant(
     userId,
-    { session, tier, imagesPerTurn, referenceImageId: reference?.id ?? null },
+    { session, tier, imagesPerTurn: clampedImagesPerTurn, referenceImageId: reference?.id ?? null },
     text,
     turnId,
   );
