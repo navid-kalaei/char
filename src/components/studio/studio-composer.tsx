@@ -11,11 +11,12 @@ import { Loader2, SendHorizontal, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
+import { sampleSuggestionChips } from "@/lib/studio/suggestion-chips";
 import { cn } from "@/lib/utils";
 import type { StudioReference } from "@/components/studio/use-studio-thread";
 
-/** Default seeds shown before the assistant offers its own (✨) chips. */
-const DEFAULT_CHIPS = ["More like this", "Change the outfit", "New scene"];
+/** At most this many suggestion chips render, whatever the source offers. */
+const MAX_CHIPS = 2;
 
 /** What an empty send means while a reference is armed: a pure variation.
  *  Sent as the turn's real user text (no wire/schema special-casing) — it
@@ -26,7 +27,7 @@ export function StudioComposer({
   onSend,
   sending,
   chips,
-  showDefaultChips,
+  defaultChips,
   aiChips,
   zeroBalance,
   onTopUp,
@@ -37,12 +38,14 @@ export function StudioComposer({
 }: {
   onSend: (text: string) => Promise<{ ok: boolean; message?: string }>;
   sending: boolean;
-  /** Assistant-offered chips from the latest turn (✨-marked, violet). */
+  /** Assistant-offered chips (✨-marked, violet) — decline-only: the two safe
+   *  directions. Empty otherwise; the weighted list owns the row. */
   chips: string[];
-  /** Whether the DEFAULT seeds may stand in when `chips` is empty — false on
-   *  first run, where the thread's suggestion stack owns the chips and the
-   *  composer is input + send only (hi-fi v3 §04). */
-  showDefaultChips: boolean;
+  /** Server-sampled prompts (suggestion-chips.ts) — the INITIAL pair only, so
+   *  SSR and hydration agree; every successful send resamples client-side.
+   *  Pass [] on first run, where the thread's suggestion stack owns the chips
+   *  and the composer is input + send only (hi-fi v3 §04). */
+  defaultChips: string[];
   aiChips: boolean;
   zeroBalance: boolean;
   onTopUp: () => void;
@@ -56,6 +59,9 @@ export function StudioComposer({
 }) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Initial pair comes from the SERVER sample (hydration-safe); every
+  // successful send draws a fresh pair client-side so the row keeps moving.
+  const [fallbackChips, setFallbackChips] = useState(defaultChips);
   const coarse = useCoarsePointer();
 
   // Render-time seed adoption for the composer's OWN state (a chip tap
@@ -81,13 +87,10 @@ export function StudioComposer({
 
   // An active reference IS the suggestion ("more like this image") — the
   // seed-text chips would only compete with it for space and attention.
-  const shownChips = reference
-    ? []
-    : chips.length > 0
-      ? chips
-      : showDefaultChips
-        ? DEFAULT_CHIPS
-        : [];
+  const shownChips = (reference ? [] : chips.length > 0 ? chips : fallbackChips).slice(
+    0,
+    MAX_CHIPS,
+  );
   const showAiMark = chips.length > 0 && aiChips;
 
   // Reference armed + nothing typed = the one-tap "just roll again" state.
@@ -106,6 +109,7 @@ export function StudioComposer({
       setError(res.message ?? "Couldn't send that.");
       return;
     }
+    setFallbackChips(sampleSuggestionChips());
     if (zeroBalance) onTopUp();
   }
 

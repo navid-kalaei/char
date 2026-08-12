@@ -32,7 +32,7 @@ function composer(over: Partial<React.ComponentProps<typeof StudioComposer>> = {
       onSend={onSend}
       sending={false}
       chips={[]}
-      showDefaultChips
+      defaultChips={[]}
       aiChips
       zeroBalance={false}
       onTopUp={onTopUp}
@@ -88,7 +88,7 @@ describe("StudioComposer reference chip", () => {
         onSend={onSend}
         sending={false}
         chips={[]}
-        showDefaultChips
+        defaultChips={[]}
         aiChips
         zeroBalance={false}
         onTopUp={onTopUp}

@@ -31,7 +31,7 @@ function composer(over: Partial<React.ComponentProps<typeof StudioComposer>> = {
       onSend={onSend}
       sending={false}
       chips={[]}
-      showDefaultChips
+      defaultChips={[]}
       aiChips
       zeroBalance={false}
       onTopUp={onTopUp}
@@ -102,5 +102,21 @@ describe("StudioComposer", () => {
     fireEvent.click(screen.getByRole("button", { name: /change the lighting/i }));
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/describe the image/i)).toHaveValue("Change the lighting");
+  });
+
+  it("at most 2 chips render, and a successful send resamples the pair", async () => {
+    composer({ defaultChips: ["seed one", "seed two", "seed three"] });
+    expect(screen.getByRole("button", { name: "seed one" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "seed two" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "seed three" })).not.toBeInTheDocument();
+
+    const field = screen.getByLabelText(/describe the image/i);
+    fireEvent.change(field, { target: { value: "a portrait" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    // The seeds aren't in the weighted list, so a resample always evicts them.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "seed one" })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("button", { name: "seed two" })).not.toBeInTheDocument();
   });
 });
