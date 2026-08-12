@@ -12,6 +12,7 @@ import { publicCharacterForLineage } from "@/lib/community/published-images";
 import { characterUrl } from "@/lib/community/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { readSettings } from "@/lib/settings/settings";
+import { sampleSuggestionChips } from "@/lib/studio/suggestion-chips";
 import {
   createStudioSession,
   getActiveStudioSession,
@@ -60,6 +61,9 @@ export interface StudioRoomData {
    *  unspent grant actually exists (studio-free-grant.ts). The first-run CTA
    *  must never promise "free" when this is false. */
   freeFirstImage: boolean;
+  /** Composer fallback chips: 2 human-written prompts, weight-sampled server-
+   *  side per page load (suggestion-chips.ts) so SSR/hydration agree. */
+  defaultChips: string[];
 }
 
 /** Newest studio-session activity per lineage — the studio half of "last used". */
@@ -175,6 +179,7 @@ export async function loadStudioRoom(
       ...(landing ? { characterUrl: characterUrl(landing.publicId, character.name) } : {}),
     },
     freeFirstImage: freeGrant.eligible,
+    defaultChips: sampleSuggestionChips(),
   };
 }
 

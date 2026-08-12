@@ -246,10 +246,13 @@ export function StudioRoom(props: StudioRoomData) {
           return res;
         }}
         sending={thread.sendingText !== null}
+        // Assistant chips lead (context-aware, written as real prompts by the
+        // studio_turn template); the weighted server list stands in when a
+        // turn offers none.
         chips={thread.turns.at(-1)?.assistant?.chips ?? []}
         // First run has its own suggestion stack in the thread — the composer
         // stays input + send only until a first turn exists (hi-fi v3 §04).
-        showDefaultChips={thread.turns.length > 0}
+        defaultChips={thread.turns.length > 0 ? props.defaultChips : []}
         aiChips
         zeroBalance={zeroBalance}
         onTopUp={() => setTopUpOpen(true)}

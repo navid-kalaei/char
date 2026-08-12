@@ -628,6 +628,10 @@ export function ImageFilmstrip({
   // width, kept current by a ResizeObserver (torn down on unmount — rule 12).
   const stripRef = useRef<HTMLDivElement | null>(null);
   const [cells, setCells] = useState(STRIP_FALLBACK_CELLS);
+  // The zero state renders WITHOUT the strip div, so the observer must
+  // (re)attach when content first appears — a mount-only effect would grab
+  // stripRef while it's null and leave `cells` stuck on the fallback forever.
+  const empty = images.length === 0 && pending === 0;
   useEffect(() => {
     const el = stripRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -639,7 +643,7 @@ export function ImageFilmstrip({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [empty]);
 
   // Pending tiles claim their cells first; the rest hold thumbs, with the last
   // one giving way to "+N" when the library doesn't fit.
@@ -672,13 +676,16 @@ export function ImageFilmstrip({
     // speak for themselves, and the count lives on the "+N" card / grid header.
     <div className="flex flex-none items-center gap-2 border-t px-4 py-3">
       <div ref={stripRef} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
+        {/* Cells flex from the 48px base up to 64px: the floor() remainder is
+            shared out instead of left as a dead gutter, so the row always
+            reaches the strip's edge. */}
         {Array.from({ length: pending }, (_, i) => (
-          <span key={`pending-${i}`} className="w-12 flex-none">
+          <span key={`pending-${i}`} className="min-w-12 max-w-16 flex-1">
             <PendingImageTile />
           </span>
         ))}
         {shown.map((img) => (
-          <span key={img.id} className="w-12 flex-none">
+          <span key={img.id} className="min-w-12 max-w-16 flex-1">
             <SelectableThumb
               image={img}
               current={img.id === currentId}
@@ -698,7 +705,7 @@ export function ImageFilmstrip({
             type="button"
             onClick={onOpenGrid}
             aria-label={`Show all ${images.length} images`}
-            className="flex aspect-[3/4] w-12 flex-none items-center justify-center rounded-9 border border-dashed bg-card font-mono text-xs font-bold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            className="flex aspect-[3/4] min-w-12 max-w-16 flex-1 items-center justify-center rounded-9 border border-dashed bg-card font-mono text-xs font-bold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
           >
             +{overflow}
           </button>

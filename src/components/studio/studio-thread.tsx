@@ -35,27 +35,17 @@ function trailingContentDeclines(turns: StudioTurnWire[], upToIndex: number): nu
 /** One spinner row that grows a "taking longer…" caption after 10s. The
  *  caller remounts it per count change (key={count}), so the timer state
  *  resets without a sync setState in the effect. */
-function PendingTiles({ count }: { count: number }) {
+/** "taking longer than usual…" — shown under the tile row once a pending
+ *  generation has been in flight for SLOW_HINT_MS. Keyed by pending count at
+ *  the call site so the timer restarts when a new batch starts. */
+function SlowHint() {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setSlow(true), SLOW_HINT_MS);
     return () => clearTimeout(t);
   }, []);
-  if (count <= 0) return null;
-  return (
-    <div className="flex flex-col gap-1 self-start">
-      <div className="flex gap-1.5">
-        {Array.from({ length: count }, (_, i) => (
-          <span key={i} className="w-14">
-            <PendingImageTile />
-          </span>
-        ))}
-      </div>
-      {slow ? (
-        <span className="text-[11px] text-muted-foreground">taking longer than usual…</span>
-      ) : null}
-    </div>
-  );
+  if (!slow) return null;
+  return <span className="text-[11px] text-muted-foreground">taking longer than usual…</span>;
 }
 
 /** The inline ↪ badge inside a sent user bubble: the reference this turn
@@ -278,7 +268,8 @@ export function StudioThread({
             ) : null}
 
             {turn.images.length > 0 || pending > 0 ? (
-              <div className="flex flex-wrap gap-1.5 self-start">
+              <div className="flex flex-col gap-1 self-start">
+                <div className="flex flex-wrap gap-1.5">
                 {turn.images.map((img) => (
                   // The ↪ overlay is a SIBLING of the tile button (nested
                   // interactive elements are invalid) — hover reveals it;
@@ -306,9 +297,17 @@ export function StudioThread({
                     ) : null}
                   </span>
                 ))}
+                {/* Pending tiles live in the SAME wrap row as delivered ones,
+                    so a finished image never bumps the rest to a new line. */}
+                {Array.from({ length: pending }, (_, i) => (
+                  <span key={`pending-${i}`} className="w-14">
+                    <PendingImageTile />
+                  </span>
+                ))}
+                </div>
+                {pending > 0 ? <SlowHint key={pending} /> : null}
               </div>
             ) : null}
-            <PendingTiles key={pending} count={pending} />
 
             {/* Generation-level failure on a delivered-short turn: platform-
                 failure framing (screen refusals included — never a violation). */}

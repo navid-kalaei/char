@@ -699,7 +699,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       '- "imagePrompt": the image-generation prompt (see rules below), or null when this turn should not generate (small talk, a question back, or a decline).',
       '- "style": when generating, the style name you chose from the STYLES list below (copy it exactly); else null.',
       '- "orientation": "portrait", "landscape", or "square" when generating — follow the user\'s stated wishes ("make it landscape"), else pick what suits the shot; null when not generating.',
-      '- "chips": up to 3 short next-step suggestions the user might tap (each ≤ 6 words, e.g. "More like this", "Change the outfit"). Empty array when nothing fits.',
+      '- "chips": exactly 2 next-step suggestions the user might tap. Each one is sent VERBATIM as the user\'s next message, so write it as a complete request in the user\'s own casual voice — concrete and grounded in what was just made, 5–12 words (e.g. "put her in a summer dress on a sunny street", "same look but as a close-up with soft light") — never a button label like "Try a dress" or "More like this". Empty array when nothing fits.',
       '- "decline": null normally; "content" when you are refusing the request on content grounds; "unclear" when you genuinely cannot tell what they want and are asking.',
       "",
       "STYLES — each line is a style name, then its prompt format after the em dash. Choose the one that best fits the request and the character:",
@@ -820,7 +820,7 @@ export const studioTurnResultSchema = z.object({
   imagePrompt: z.string().min(1).max(4_000).nullable(),
   style: z.string().max(100).nullable(),
   orientation: z.enum(STUDIO_ORIENTATIONS).nullable(),
-  chips: z.array(z.string().min(1).max(80)).max(3),
+  chips: z.array(z.string().min(1).max(160)).max(3),
   decline: z.enum(["content", "unclear"]).nullable(),
 });
 export type StudioTurnResult = z.infer<typeof studioTurnResultSchema>;
