@@ -296,8 +296,8 @@ export function StudioThread({
                     {onReference ? (
                       <button
                         type="button"
-                        aria-label="Use as reference"
-                        title="Use as reference"
+                        aria-label="Generate more like this image"
+                        title="More like this"
                         onClick={() => onReference(img)}
                         className="absolute right-1 top-1 z-10 rounded-full bg-remix-deep/90 p-1 text-white opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
                       >

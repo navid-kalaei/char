@@ -8,9 +8,11 @@
 // send button's ✦ TOP UP morph.
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, MessagesSquare } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
+import { chatUrl } from "@/lib/app-urls";
 import { StudioCanvas } from "@/components/studio/studio-canvas";
 import { StudioThread } from "@/components/studio/studio-thread";
 import { StudioComposer } from "@/components/studio/studio-composer";
@@ -179,6 +181,16 @@ export function StudioRoom(props: StudioRoomData) {
         />
       </div>
       <span className="truncate text-xs text-muted-foreground">· Image studio</span>
+      {/* Surface switch — character-level, so it lives in the identity header
+          (rail header is session-level, canvas pills are image-level).
+          chatUrl(ref) resumes the character's active chat, the /chat door. */}
+      <Link
+        href={chatUrl(character.ref)}
+        className="ml-auto flex min-h-9 flex-none items-center gap-1.5 rounded-lg border bg-card px-3 text-[13px] font-medium transition-colors hover:bg-accent pointer-coarse:min-h-11"
+      >
+        <MessagesSquare className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+        Chat
+      </Link>
     </header>
   );
 
@@ -355,7 +367,7 @@ export function StudioRoom(props: StudioRoomData) {
               onClick={() => pickReference(shownMobile)}
               className="min-h-11 rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
             >
-              ↪ Use as reference
+              ✨ More like this
             </button>
           }
         />

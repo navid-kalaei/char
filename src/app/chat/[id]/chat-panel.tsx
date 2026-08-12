@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { characterEditorUrl } from "@/lib/app-urls";
-import { ArrowUp, ChevronDown, GitBranch, Loader2, Sparkles } from "lucide-react";
+import { ChevronDown, GitBranch, Loader2, SendHorizontal, Sparkles } from "lucide-react";
 import Link from "next/link";
 import type { UpstreamCharacterUpdate } from "@/lib/community/published-characters";
 import { useRouter } from "next/navigation";
@@ -1024,16 +1024,16 @@ export function ChatPanel({
               // h-11 on BOTH breakpoints: the textarea's min-h-[44px] is meant to
               // match this button, and the old sm:h-10 quietly broke that — the
               // row is items-end, so desktop showed a button 4px short of the input.
-              className="h-11 w-11 shrink-0 rounded-full p-0 sm:w-auto sm:rounded-md sm:px-4"
+              // Icon-only on every breakpoint (owner call 2026-08-13: the
+              // standard paper-plane glyph, never the word "Send") — the studio
+              // composer mirrors this exactly.
+              className="h-11 w-11 shrink-0 rounded-full p-0"
             >
-              <span className="sm:hidden" aria-hidden>
-                {pending ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <ArrowUp className="h-5 w-5" />
-                )}
-              </span>
-              <span className="hidden sm:inline">{pending ? "…" : "Send"}</span>
+              {pending ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              ) : (
+                <SendHorizontal className="h-5 w-5" aria-hidden />
+              )}
             </Button>
           </div>
           )}

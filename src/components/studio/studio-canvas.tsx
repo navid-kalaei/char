@@ -6,19 +6,22 @@
 // constructive cluster. ←/→ walk the library; ⛶ opens the lightbox.
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   ChevronLeft,
   ChevronRight,
-  CornerUpLeft,
   Download,
   Maximize2,
+  Sparkles,
   Trash2,
   UserSquare,
 } from "lucide-react";
 import { GLASS_PILL } from "@/components/images/image-studio";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { PublishImageButton } from "@/components/community/publish-image";
 import { apiSend } from "@/lib/api-client";
+import { imageDownloadName } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import type { GeneratedImageView } from "@/lib/validators";
 
@@ -54,6 +57,7 @@ export function StudioCanvas({
   const shown = images[index];
   const [zoomed, setZoomed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const step = useCallback(
@@ -97,13 +101,14 @@ export function StudioCanvas({
 
   const deleteShown = useCallback(async () => {
     if (!shown) return;
-    if (!window.confirm("Delete this image? This can't be undone.")) return;
     setBusy(true);
     setActionError(null);
     try {
       await apiSend("DELETE", `/api/images/${encodeURIComponent(shown.id)}`);
+      setConfirmDelete(false);
       onDeleted(shown.id);
     } catch (err) {
+      setConfirmDelete(false);
       setActionError(err instanceof Error ? err.message : "Couldn't delete this image.");
     } finally {
       setBusy(false);
@@ -142,29 +147,30 @@ export function StudioCanvas({
             </>
           ) : null}
 
-          {/* Constructive cluster top-right; Delete red + separated below it. */}
-          <div className="absolute right-3 top-3 flex flex-col items-end gap-2">
-            <div className="flex flex-wrap justify-end gap-2">
-              {/* ↪ Ref: remix violet on glass (remix-deep = the on-artwork
-                  backdrop) — always visible, like every canvas pill. */}
-              <button
-                type="button"
-                onClick={() => onReference({ id: shown.id, url: shown.url })}
-                aria-label="Use as reference"
-                className={cn(GLASS_PILL, "border-remix/50 !bg-remix-deep/80 hover:!bg-remix-deep")}
-              >
-                <CornerUpLeft className="h-3.5 w-3.5" aria-hidden />
-                Ref
-              </button>
-              <button
-                type="button"
-                onClick={() => void setAvatar()}
-                disabled={busy}
-                className={GLASS_PILL}
-              >
-                <UserSquare className="h-3.5 w-3.5" aria-hidden />
-                {busy ? "…" : "Set avatar"}
-              </button>
+          {/* ONE aligned row (hi-fi v3 §01): the CONSTRUCTIVE cluster only —
+              Delete is exiled to the bottom-left corner (owner call
+              2026-08-13: a red pill in the action row reads as an invitation;
+              destructive never sits beside constructive). */}
+          <div className="absolute right-3 top-3 flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => void setAvatar()}
+              disabled={busy}
+              className={GLASS_PILL}
+            >
+              <UserSquare className="h-3.5 w-3.5" aria-hidden />
+              {busy ? "…" : "Set avatar"}
+            </button>
+            {shown.published ? (
+              // Once-and-forever: a published image shows its state (and the
+              // way to its public page) where Publish would otherwise sit.
+              <Link href={shown.published.url} className={GLASS_PILL}>
+                Published ✓
+                {shown.published.reactions + shown.published.comments > 0
+                  ? ` · ${shown.published.reactions + shown.published.comments}`
+                  : ""}
+              </Link>
+            ) : (
               <PublishImageButton
                 imageId={shown.id}
                 url={shown.url}
@@ -173,24 +179,66 @@ export function StudioCanvas({
                 characterPublic={publish.characterPublic}
                 imagesAllowed={publish.imagesAllowed}
                 characterUrl={publish.characterUrl}
-                className={cn(GLASS_PILL, "!h-auto border-white/15 bg-black/55 text-white hover:bg-black/70")}
+                className={GLASS_PILL}
               />
-              <a href={shown.url} download className={GLASS_PILL} aria-label="Download image">
-                <Download className="h-3.5 w-3.5" aria-hidden />
-                Download
-              </a>
-            </div>
+            )}
+            {/* The core-loop driver, remix violet on glass (remix-deep = the
+                on-artwork backdrop) — outcome wording, not mechanism ("Ref"):
+                the pill exists to invite the next generation. */}
             <button
               type="button"
-              onClick={() => void deleteShown()}
-              disabled={busy}
-              aria-label="Delete image"
-              className={cn(GLASS_PILL, "mt-1 text-red-300 hover:text-red-200")}
+              onClick={() => onReference({ id: shown.id, url: shown.url })}
+              aria-label="Generate more like this image"
+              className={cn(GLASS_PILL, "border-remix/50 !bg-remix-deep/80 hover:!bg-remix-deep")}
             >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden />
-              Delete
+              <Sparkles className="h-3.5 w-3.5" aria-hidden />
+              More like this
             </button>
+            <a
+              href={shown.url}
+              download={imageDownloadName(characterName, shown.hash)}
+              className={cn(GLASS_PILL, "w-8 justify-center !px-0")}
+              aria-label="Download image"
+              title="Download"
+            >
+              {/* Icon-only pills carry a full-size glyph — a label-less 14px
+                  icon reads as a speck on the artwork. */}
+              <Download className="h-4 w-4" aria-hidden />
+            </a>
           </div>
+
+          {/* Delete: alone in the bottom-left — diagonal from the constructive
+              cluster, away from ⛶. Quiet neutral glyph at rest, red only at
+              the destructive moment (the image-library grid's rule); the
+              ConfirmDialog below is the real gate. */}
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            disabled={busy}
+            aria-label="Delete image"
+            title="Delete"
+            className={cn(
+              GLASS_PILL,
+              "absolute bottom-3 left-3 w-8 justify-center !px-0 opacity-50 hover:text-red-300 focus-visible:text-red-300",
+            )}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden />
+          </button>
+
+          <ConfirmDialog
+            open={confirmDelete}
+            title="Delete this image?"
+            description={
+              shown.published
+                ? "This image is published — deleting it also takes it down from the public gallery, permanently (it can never be republished)."
+                : "This can't be undone — the image leaves your library permanently."
+            }
+            confirmLabel="Delete"
+            destructive
+            busy={busy}
+            onConfirm={() => void deleteShown()}
+            onCancel={() => setConfirmDelete(false)}
+          />
 
           <span className={cn(GLASS_PILL, "absolute bottom-3 left-1/2 -translate-x-1/2")}>
             {index + 1} / {images.length}
@@ -237,7 +285,7 @@ export function StudioCanvas({
                 }}
                 className="min-h-11 rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
               >
-                ↪ Use as reference
+                ✨ More like this
               </button>
             }
           />

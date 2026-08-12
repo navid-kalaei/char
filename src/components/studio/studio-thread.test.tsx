@@ -148,7 +148,7 @@ describe("StudioThread", () => {
   it("↪ on a delivered thumb picks it as the reference (id + url)", () => {
     const t = turn({ images: [{ id: "img-1", url: "/img/x" }] });
     thread([t]);
-    fireEvent.click(screen.getByRole("button", { name: /use as reference/i }));
+    fireEvent.click(screen.getByRole("button", { name: /more like this/i }));
     expect(onReference).toHaveBeenCalledWith({ id: "img-1", url: "/img/x" });
     expect(onSelectImage).not.toHaveBeenCalled();
   });
