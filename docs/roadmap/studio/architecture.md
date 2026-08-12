@@ -198,6 +198,22 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
      the suggestion stack (gradient violet→blue free-portrait chip + two
      plain "in their world"/"story" chips) sits UNDER the opener bubble; the
      composer hides its default chips until the first turn exists.
+7. **Room UX polish (SHIPPED 2026-08-13, owner-driven)** — a ↗ Chat pill in
+   the identity header (surface switch to `chatUrl(ref)`; header = character
+   level, rail = session level, canvas = image level); the canvas pills as ONE
+   uniform h-8 row (`GLASS_PILL` pins the height; Download icon-only) with
+   Delete EXILED to a quiet dimmed bottom-left glyph (red only on hover) and
+   both studio delete confirms on `ConfirmDialog` (published images get a
+   "also comes down from the gallery" warning; the canvas shows "Published ✓"
+   in the Publish seat); the reference flow reworded to "More like this"
+   (composer chip replaces the suggestion chips while armed) with a one-tap
+   "Another take" — an armed reference ENABLES the otherwise-unchanged send
+   button and an empty send posts the literal text "Another take" (button-only;
+   Enter on empty stays a no-op); both composers' send button is the icon-only
+   paper plane (`SendHorizontal`, chat + studio identical); downloads are
+   named `{slug(name)}-{hash8}.png` via `imageDownloadName()`
+   (`lib/images/urls.ts` — content-hash prefix as the machine-derived dedup
+   trait), used by the canvas, batch download, and chat gallery menu.
 
 ## Data model (`src/db/schema/studio.ts`, migration 0044)
 
