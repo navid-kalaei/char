@@ -141,6 +141,35 @@ rate limiting all derive from the registry (no migration).
 > `docs/roadmap/engineering/langfuse-integration-plan.md` §0): Postgres is the
 > system of record, Langfuse only mirrors run traces, and this sync would work
 > identically with Langfuse deleted.
+>
+> **Visibility & deploy gate (2026-08-12):** the boot sync is per-task
+> isolated (one failing task can't block the rest from seeding — failures land
+> in `SyncResult.errors`) and version numbers are computed across ALL variants
+> of a task (`UNIQUE(task, version)` spans variants). Sync errors, HELD tasks,
+> and tasks left with no active version report to GlitchTip (scope
+> `prompt-sync`) in addition to the boot log. `/api/health` exposes
+> `prompts.missing` (task ids with no active row — never template text), and
+> `scripts/smoke-release.mjs` FAILS the deploy when it is non-empty: an
+> environment can no longer silently serve with an unseeded prompt store.
+
+### Tuning workflow — local edits → staging/prod via CI/CD
+
+**Code (`TASK_DEFS`) is the source of truth.** `/admin/prompts` edits are
+per-environment: they live only in that env's DB, and `syncPrompts` HOLDs
+rather than propagates them. To promote local tuning:
+
+1. Iterate in local `/admin/prompts` (or edit `tasks.ts` directly).
+2. `npm run prompts:export` — prints, per admin-tuned task, a unified diff of
+   your active version vs. the code seed (plus model/fallback deltas).
+3. Re-express the change in `TASK_DEFS` (`src/lib/prompts/tasks.ts`) — mind
+   the shared fragments (`CANON_RULE`, `closing()`, `IMAGE_PROMPT_*_RULES`):
+   edit the composed source, don't paste the rendered text over it.
+4. `npm run prompts:sync -- --dry-run` — the tuned task should now report as
+   a **no-op** (your local admin version matches the new code seed).
+5. Push. Staging auto-deploys; boot sync appends + activates the new version
+   in every env (or HOLDs where that env's admin diverged — reported to
+   GlitchTip), and the release smoke verifies no task is left without an
+   active prompt.
 
 Two task classes:
 

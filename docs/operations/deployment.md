@@ -76,7 +76,11 @@ npm run verify:edge -- --url https://<your-domain>   # topology + trusted-proxy 
 propagate as appended, audited versions; a task whose active version was
 admin-edited is HELD (warned in the app logs as "draft vN already saved —
 activate or ignore in /admin/prompts") and never clobbered. Inspect any env
-with `npm run prompts:sync -- --dry-run`; no deploy.sh step needed.
+with `npm run prompts:sync -- --dry-run`; no deploy.sh step needed. Sync
+failures, HELD tasks, and tasks with no active version also report to
+GlitchTip (scope `prompt-sync`), and the release smoke (step 8) FAILS the
+deploy if `/api/health` reports any task without an active prompt
+(`prompts.missing`).
 
 ### Migration safety — why a failed migration cannot take the site down
 

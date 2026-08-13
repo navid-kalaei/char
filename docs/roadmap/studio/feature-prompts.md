@@ -248,8 +248,9 @@ polish items; propose the order, ship all three.
   generateImage; "free" must be a real wallet grant the settle consumes —
   never a bypass of the reserve gate.
 - The assistant task is `studio_turn` (src/lib/prompts/tasks.ts), internal,
-  user-metered via runTask; templates are seeded absent-only and tuned in
-  /admin/prompts.
+  user-metered via runTask; templates sync from the code seeds at boot
+  (`syncPrompts` — admin-authored active versions are HELD, never clobbered);
+  local tuning is promoted back into TASK_DEFS via `npm run prompts:export`.
 - Session-list thumbnails: listStudioSessions in src/lib/studio/sessions.ts
   picks the LATEST image of the latest imaged turn (DISTINCT ON over
   (session_id, seq)).
