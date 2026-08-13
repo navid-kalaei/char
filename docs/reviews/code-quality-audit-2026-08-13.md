@@ -19,7 +19,7 @@ Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
 ## Checklist
 
 - [x] **B3** — `creator-build.ts` claim loop strands rows in `picked` (HIGH) — **fixed 2026-08-13**
-- [ ] **W1** — `/api/chat` serialises 3 independent awaits (HIGH)
+- [x] **W1** — `/api/chat` serialises 3 independent awaits (HIGH) — **fixed 2026-08-13**
 - [ ] **W3** — `remix.ts` 2N sequential queries on the Discover path (HIGH)
 - [ ] **B4** — Novita responses parsed + cast, never validated (MED)
 - [ ] **S1** — no `idempotencyKey` on any Stripe create call (MED)
@@ -246,10 +246,45 @@ back before the composer, before the reserve, before a single token streams.
 
 Rule `async-parallel`. This cost lands on **every message every user sends**.
 
-**Fix.** Start all three at :107, destructure one `Promise.all` where the first
-value is actually consumed. Careful: `byokCaps` is conditional on `charModel`, so
-keep the ternary and use `Promise.resolve(null)` for the else branch (the pattern
-already used at `c/[id]/page.tsx:301`).
+### Fixed — 2026-08-13
+
+All three now START at `:118` and are awaited where each is first needed.
+
+**A hidden dependency made the obvious fix wrong.** Folding all three into one
+`Promise.all` at the far end — the natural reading of `async-parallel` — would
+have introduced a silent defect. `preloadTokenizer` resolves into
+`tokenizer.ts`'s module-level `loaded` map, and `isExactTokenizer` /
+`countTokens` read that map **synchronously**. So the tokenizer must be *awaited*
+before the budget at `:161`, not merely started. Get it wrong and nothing throws:
+the budget quietly falls back to char/4 and picks `SAFETY_MARGIN_HEURISTIC`
+instead of `SAFETY_MARGIN_EXACT` — a wrong margin on every managed turn.
+
+The shipped shape: start all three, `await Promise.all([tokenizerReady,
+capsPending])` immediately before the budget, `await importedPending` at its
+existing site. The `charModel` ternary is preserved so a managed turn still makes
+no capabilities round-trip.
+
+**Independence verified before editing**, not assumed:
+- `getModelCapabilities(source, model)` and `isImported(userId, lineageId)` take
+  only values available at `:94`; neither reads tokenizer state.
+- `fetchModelMap` swallows every error into `{}` behind its own 5 s abort, and
+  `preloadTokenizer` catches internally — so neither can reject.
+- the sole early return in the function is at `:74`, before any of the three
+  start, so there is no window for an unhandled rejection on an eager promise.
+
+**Guard: `test:context-budget` §11.17**, four source-order assertions pinned the
+same way §11.16 pins the overflow ordering — `tsc` cannot see a reorder that
+moves an await past its synchronous reader. Every index comparison is written
+`>= 0 &&` first, because a vanished anchor is `indexOf === -1` and would satisfy
+a bare `<` vacuously. Verified non-vacuous: simulating the exact naive refactor
+(tokenizer folded into the late await) fails 3 of the 4.
+
+Green: `typecheck`, `lint`, `test:guards`, `test:context-budget` (113),
+`test:inference` (189), `test:token-clamp` (36), `test:billing:fake` (19),
+`test:chat-credit-gate` (7), `test:e2e:smoke` (29).
+
+**Not measured.** The win is one round-trip removed from a three-stage chain; no
+before/after latency number was taken.
 
 ---
 

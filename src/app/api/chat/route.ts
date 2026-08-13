@@ -102,9 +102,24 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // catalog → null → the connection model is name-sniffed as before.
   const turnTokenizerId = charModel ? catalogTokenizerId(charModel) : null;
 
-  // Load the real tokenizer for the active model so all budget math (summary
-  // keep-recent and the composer) is exact (unknown models keep char/4).
-  await preloadTokenizer(settings.connection.model, turnTokenizerId);
+  // Three independent loads, STARTED together and awaited where each is first
+  // needed — they used to run back to back, putting a tokenizer read, a provider
+  // round-trip and a Postgres query in series ahead of every single turn.
+  //
+  //  - the real tokenizer for the active model, so all budget math (summary
+  //    keep-recent and the composer) is exact (unknown models keep char/4).
+  //    It resolves into tokenizer.ts's module-level `loaded` map, which the
+  //    SYNCHRONOUS `isExactTokenizer`/`countTokens` read — so it must be
+  //    AWAITED before the budget below, not merely started. That ordering is
+  //    the reason these are not one Promise.all at the far end.
+  //  - BYOK capabilities. Kept behind the `charModel` ternary: a managed turn
+  //    has the catalog and must not spend a provider round-trip here.
+  //  - whether the card was imported (untrusted for prompt overrides).
+  const tokenizerReady = preloadTokenizer(settings.connection.model, turnTokenizerId);
+  const capsPending = charModel
+    ? null
+    : getModelCapabilities(settings.connection.source, settings.connection.model);
+  const importedPending = isImported(userId, lineageId);
 
   // Completion cap for this turn: a user's maxTokens has no hard upper bound, so
   // clamp it to the context budget. Used for the reply reservation, the reserve
@@ -127,7 +142,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // fallback. O_max lets the reply reserve actually clamp on output-capped
   // models instead of assuming C. M reuses the SAME per-model
   // reasoningReserveMultiplier the billing reserve uses.
-  const byokCaps = charModel ? null : await getModelCapabilities(settings.connection.source, settings.connection.model);
+  // Both in-flight since the top. Awaiting the tokenizer HERE is load-bearing:
+  // `isExactTokenizer` below is synchronous and reads the map it populates.
+  const [, byokCaps] = await Promise.all([tokenizerReady, capsPending]);
   const detected = charModel?.contextWindow ?? byokCaps?.contextWindow ?? null;
   const contextWindow = resolveContextWindow({
     detected,
@@ -157,7 +174,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // the jailbreak slot. Cards authored here aren't in the registry → trusted.
   // Resolved BEFORE the pre-flight gate below: it changes the system prompt, so
   // the gate's compose() must see the same value the real compose() will.
-  const cardOverridesTrusted = !(await isImported(userId, lineageId));
+  const cardOverridesTrusted = !(await importedPending);
 
   // === Pre-flight context gate (runs BEFORE anything billable). =============
   // The composer clamps depth injections and degrades the droppable tiers, so

@@ -539,5 +539,50 @@ console.log("\n§11.16 STEP 3: pre-flight overflow reject precedes reserve + net
   check("route: overflow rejects precede the provider call (no doomed round-trip)", firstOverflow < upstreamAt && lastOverflow < upstreamAt);
 }
 
+// --- §11.17 — the tokenizer is LOADED before the budget reads its exactness.
+// `preloadTokenizer` resolves into tokenizer.ts's module-level `loaded` map;
+// `isExactTokenizer` and `countTokens` read that map SYNCHRONOUSLY. So the
+// route must AWAIT the preload before computing the budget — merely starting it
+// is not enough. Get this wrong and nothing throws: the budget silently falls
+// back to the char/4 heuristic and picks SAFETY_MARGIN_HEURISTIC instead of
+// SAFETY_MARGIN_EXACT, i.e. a wrong margin on every managed turn.
+//
+// The three loads are deliberately STARTED together (they are independent — a
+// tokenizer read, a provider round-trip and a Postgres query) and awaited where
+// each is first needed. Pinned against the source text for the same reason as
+// §11.16: tsc cannot see a reorder that moves the await past its reader, nor
+// one that quietly re-serialises the three starts.
+console.log("\n§11.17: tokenizer preload is awaited before the budget reads exactness");
+{
+  const routeSrc = readFileSync(new URL("../src/app/api/chat/route.ts", import.meta.url), "utf8");
+  const startTok = routeSrc.indexOf("preloadTokenizer(");
+  const startCaps = routeSrc.indexOf("getModelCapabilities(");
+  const startImported = routeSrc.indexOf("isImported(");
+  const awaitTok = routeSrc.indexOf("await Promise.all([tokenizerReady");
+  const readsExact = routeSrc.indexOf("isExactTokenizer(");
+  const readsImported = routeSrc.indexOf("await importedPending");
+
+  check(
+    "route: all tokenizer-ordering anchors present",
+    startTok >= 0 && startCaps >= 0 && startImported >= 0 && awaitTok >= 0 && readsExact >= 0 && readsImported >= 0,
+    JSON.stringify({ startTok, startCaps, startImported, awaitTok, readsExact, readsImported })
+  );
+  // `>= 0 &&` on every index: a vanished anchor is indexOf === -1, which would
+  // otherwise satisfy a bare `<` comparison and pass the invariant vacuously.
+  check(
+    "route: the tokenizer preload is AWAITED before isExactTokenizer reads it",
+    awaitTok >= 0 && readsExact >= 0 && awaitTok < readsExact
+  );
+  check(
+    "route: all three loads START before that await (parallel, not serialised)",
+    startTok >= 0 && startCaps >= 0 && startImported >= 0 && awaitTok >= 0 &&
+      startTok < awaitTok && startCaps < awaitTok && startImported < awaitTok
+  );
+  check(
+    "route: the imported-card lookup is awaited where it is used",
+    readsImported >= 0 && awaitTok >= 0 && readsImported > awaitTok
+  );
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
