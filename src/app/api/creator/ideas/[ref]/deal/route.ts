@@ -29,6 +29,7 @@ const STATUS: Record<Extract<EnqueueDealResult, { ok: false }>["code"], number> 
   not_found: 404,
   already_dealing: 409,
   insufficient_balance: 402,
+  rate_limited: 429,
 };
 
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {
@@ -38,14 +39,18 @@ export const POST = withUser(async (_req, { params }: Ctx, userId) => {
 
   const result = await enqueueDeal(userId, resolved.id);
   if (!result.ok) {
+    const headers = result.retryAfterSec ? { "Retry-After": String(result.retryAfterSec) } : undefined;
     return NextResponse.json(
       {
         error: result.message,
         code: result.code,
         ...(result.availableMicro != null ? { availableMicro: result.availableMicro } : {}),
         ...(result.requiredMicro != null ? { requiredMicro: result.requiredMicro } : {}),
+        // In the body too, as everywhere else: fetch gives the client no
+        // portable read of the Retry-After header.
+        ...(result.retryAfterSec != null ? { retryAfterSec: result.retryAfterSec } : {}),
       },
-      { status: STATUS[result.code] },
+      { status: STATUS[result.code], headers },
     );
   }
 

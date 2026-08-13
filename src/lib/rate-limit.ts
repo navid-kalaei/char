@@ -73,7 +73,12 @@ export type RateBucket =
   // Promo code redemption: a money-granting endpoint, so the tightest budget
   // here. NOT the guessing defence (code entropy is — see promo-config.ts);
   // this bounds DB/alert load and multi-account farming throughput.
-  | "promo_redeem";
+  | "promo_redeem"
+  // Creator v2: one tap deals a whole HAND (up to 8 provider calls), and the
+  // cards dedupe drops are PLATFORM-paid — so the wallet is not the full cost
+  // bound here the way it is for a wand. Its own budget, because a deal is much
+  // heavier than one `llm_task` call and must not share that allowance.
+  | "creator_deal";
 
 export type RateScope = "minute" | "day";
 

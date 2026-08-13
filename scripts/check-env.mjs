@@ -208,7 +208,15 @@ if (set("DISCORD_BILLING_WEBHOOK_URL")) {
 } else W(`DISCORD_BILLING_WEBHOOK_URL blank — payment anomalies go to log + GlitchTip only (no Discord)`);
 
 // ── Per-user inference rate limit (optional; defaults 30/min, 2000/day) ───────
-for (const k of ["CHAT_RATE_PER_MIN", "CHAT_RATE_PER_DAY"]) {
+// The creator's dealing bucket rides along: a non-integer there falls back to the
+// default (numEnv), so a typo would silently keep the shipped budget rather than
+// the one the operator meant to set.
+for (const k of [
+  "CHAT_RATE_PER_MIN",
+  "CHAT_RATE_PER_DAY",
+  "CHAR_CREATOR_DEAL_RATE_PER_MIN",
+  "CHAR_CREATOR_DEAL_RATE_PER_DAY",
+]) {
   if (set(k) && !/^-?\d+$/.test(env[k]))
     E(`${k}=${env[k]} is not an integer (turns per window; <= 0 disables that window)`);
 }

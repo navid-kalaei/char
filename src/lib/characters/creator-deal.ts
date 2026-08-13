@@ -7,6 +7,9 @@
 //  1. NO PROMISED COUNT. `cap` is a ceiling. Cards land one at a time as each
 //     generation returns, and near-twins are dropped BEFORE display. Nothing in
 //     this file ever tells the client how many are coming.
+//     The cap is the row's, not a pass's: a re-leased deal finishes the hand it
+//     started (`dealt` is stamped per card), so a lost runner can never charge a
+//     second full hand.
 //  2. CHARGED PER CARD DEALT, and dropped/failed cards are free. This is why the
 //     generation is PLATFORM-paid (the image_screen / studio_opener shape) and
 //     the user pays a FLAT `SUGGESTION_PRICE_MICRO` per card that survives
@@ -43,6 +46,8 @@ import { getActivePrompt } from "@/lib/prompts/prompt-store";
 import { renderTemplate } from "@/lib/prompts/task-executor";
 import { TASK_DEFS } from "@/lib/prompts/tasks";
 import { tagKey } from "@/lib/community/types";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { numEnv } from "@/lib/env-flags";
 import { readSettings } from "@/lib/settings/settings";
 import { reportError } from "@/lib/report-error";
 import { nowMs } from "@/lib/now";
@@ -78,6 +83,12 @@ const GENERATE_TIMEOUT_MS = 45_000;
  *  full library still gates the post-hoc check — this is only what fits in a
  *  prompt usefully (the renderer clamps it again by token budget anyway). */
 const AVOID_PROMPT_LIMIT = 40;
+/** The per-user brake on dealing. Generous — a human exploring an idea deals a
+ *  handful of hands a minute at most — but finite, because one tap is up to
+ *  `cap` provider calls and the dropped ones are platform-paid. `numEnv`, not
+ *  `Number(...)`: a typo'd value must fall back, not read as 0 (= disabled). */
+const RATE_PER_MIN = numEnv(process.env.CHAR_CREATOR_DEAL_RATE_PER_MIN, 6);
+const RATE_PER_DAY = numEnv(process.env.CHAR_CREATOR_DEAL_RATE_PER_DAY, 150);
 
 /**
  * One creative lens per card in a batch.
@@ -330,7 +341,17 @@ async function generateConcept(
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
     });
-    if (!result.object) return null;
+    if (!result.object) {
+      // A card that billed the platform for a call and produced no usable object
+      // is otherwise INVISIBLE: it throws nothing, writes no suggestion row (not
+      // even `dropped_dup`), and just makes the hand smaller. Measured live at
+      // 2 of 6 on char-concept, so it is a real rate, not a freak event — this
+      // line is what makes it countable against the usage_event rows.
+      console.warn(
+        `[creator] suggestion card produced no object (model=${model.id}, completion=${result.completionTokens})`,
+      );
+      return null;
+    }
     const base = quoteBaseCostMicro({
       providerCostUsd: result.costUsd,
       backendCost: primary.cost ?? null,
@@ -351,10 +372,11 @@ export type EnqueueDealResult =
   | { ok: true; dealId: string; cap: CreatorSuggestionCap }
   | {
       ok: false;
-      code: "not_found" | "already_dealing" | "insufficient_balance";
+      code: "not_found" | "already_dealing" | "insufficient_balance" | "rate_limited";
       message: string;
       requiredMicro?: number;
       availableMicro?: number;
+      retryAfterSec?: number;
     };
 
 /**
@@ -371,6 +393,27 @@ export async function enqueueDeal(userId: string, ideaId: string): Promise<Enque
   if (!(await getIdea(userId, ideaId))) {
     return { ok: false, code: "not_found", message: "Idea not found." };
   }
+
+  // The abuse/infra brake, and it lives HERE rather than in the route for the
+  // same reason the cap and the balance gate do — a direct API call must be
+  // bounded identically to a tap. It is not redundant with the wallet: a card
+  // that dedupe drops is platform-paid and never debited, so an idea farm can
+  // burn provider spend at zero user cost. Fails open (rate-limit.ts).
+  const rate = await checkRateLimit({
+    bucket: "creator_deal",
+    subject: userId,
+    perMin: RATE_PER_MIN,
+    perDay: RATE_PER_DAY,
+  });
+  if (!rate.ok) {
+    return {
+      ok: false,
+      code: "rate_limited",
+      message: `Too many hands dealt — try again in ${rate.retryAfterSec}s (${rate.scope} limit).`,
+      retryAfterSec: rate.retryAfterSec,
+    };
+  }
+
   const settings = await readSettings(userId);
   const cap = settings.creatorMaxSuggestions;
 
@@ -418,6 +461,10 @@ interface DealRow {
   userId: string;
   ideaId: string;
   cap: number;
+  /** Cards already dealt by an EARLIER pass over this row (see `bumpDealt`).
+   *  The cap applies to the row, not to a pass, so this is what a resume
+   *  subtracts — without it a re-lease deals a second full hand. */
+  dealt: number;
   attempts: number;
 }
 
@@ -446,8 +493,31 @@ export async function leaseDueDeal(): Promise<DealRow | null> {
     .limit(1);
   const row = rows[0];
   return row
-    ? { id: row.id, userId: row.userId, ideaId: row.ideaId, cap: row.cap, attempts: row.attempts }
+    ? {
+        id: row.id,
+        userId: row.userId,
+        ideaId: row.ideaId,
+        cap: row.cap,
+        dealt: row.dealt,
+        attempts: row.attempts,
+      }
     : null;
+}
+
+/** Count a card the moment it is charged, not at the end of the pass.
+ *
+ * This is what makes the cap survive a lost runner. A deal that dies between
+ * lease and terminal write is re-leased once its lease lapses; if `dealt` were
+ * only written by `finishDeal`, that second pass would read 0 and deal (and
+ * charge) another FULL cap — "charged per suggestion dealt, never above the
+ * cap" broken by a restart. `dealt = dealt + 1` in SQL, so the parallel cards
+ * of one pass can't lose an increment to each other.
+ */
+async function bumpDealt(deal: DealRow): Promise<void> {
+  await db
+    .update(creatorDeal)
+    .set({ dealt: sql`${creatorDeal.dealt} + 1`, updatedAt: nowMs() })
+    .where(and(eq(creatorDeal.userId, deal.userId), eq(creatorDeal.id, deal.id)));
 }
 
 async function finishDeal(
@@ -538,6 +608,11 @@ async function runCard(
     actualCostMicro: SUGGESTION_PRICE_MICRO,
     meta,
   }).catch((e) => reportError("creator.deal/settle", e, { userId: deal.userId }));
+  // Charged, therefore counted — a card the row doesn't know about is a card a
+  // resumed pass would deal again.
+  await bumpDealt(deal).catch((e) =>
+    reportError("creator.deal/count", e, { userId: deal.userId }),
+  );
   return "dealt";
 }
 
@@ -547,12 +622,20 @@ async function runCard(
  * what the per-idea unique index keys on.
  */
 export async function runDeal(deal: DealRow): Promise<void> {
-  let dealt = 0;
+  let dealtNow = 0;
+  // The cap belongs to the ROW, not to this pass: a re-leased deal finishes the
+  // hand it started instead of dealing a second one.
+  const remaining = deal.cap - deal.dealt;
   try {
+    if (remaining <= 0) {
+      await finishDeal(deal, { status: "done", dealt: deal.dealt });
+      return;
+    }
+
     const idea = await getIdea(deal.userId, deal.ideaId);
     if (!idea) {
       // Idea deleted under us; the row is about to cascade away anyway.
-      await finishDeal(deal, { status: "failed", dealt: 0, failure: "idea_gone" });
+      await finishDeal(deal, { status: "failed", dealt: deal.dealt, failure: "idea_gone" });
       return;
     }
 
@@ -571,7 +654,7 @@ export async function runDeal(deal: DealRow): Promise<void> {
     // generations — never a provider call that can't be paid for, and never a
     // silent mid-batch 402.
     const reserveIds: string[] = [];
-    for (let i = 0; i < deal.cap; i++) {
+    for (let i = 0; i < remaining; i++) {
       const reservation = await reserveForTurn({
         userId: deal.userId,
         maxCostMicro: SUGGESTION_PRICE_MICRO,
@@ -582,30 +665,43 @@ export async function runDeal(deal: DealRow): Promise<void> {
       reserveIds.push(reservation.reserveId);
     }
     if (reserveIds.length === 0) {
-      await finishDeal(deal, { status: "failed", dealt: 0, failure: "insufficient_balance" });
+      // A resumed hand whose wallet has since emptied is DONE, not failed —
+      // cards already landed, and `failed` is reserved for "nothing dealt".
+      await finishDeal(
+        deal,
+        deal.dealt > 0
+          ? { status: "done", dealt: deal.dealt }
+          : { status: "failed", dealt: 0, failure: "insufficient_balance" },
+      );
       return;
     }
 
     // Cards run in PARALLEL, each with its own angle; they land in the
     // suggestions table one at a time, as each returns.
     const outcomes = await Promise.all(
-      reserveIds.map((reserveId, index) =>
-        runCard(deal, reserveId, { idea: idea.text, index, avoid, taken }),
+      // Angles continue where the last pass stopped, so a resumed hand offers
+      // fresh lenses rather than re-running the ones that already landed.
+      reserveIds.map((reserveId, i) =>
+        runCard(deal, reserveId, { idea: idea.text, index: deal.dealt + i, avoid, taken }),
       ),
     );
-    dealt = outcomes.filter((o) => o === "dealt").length;
+    dealtNow = outcomes.filter((o) => o === "dealt").length;
+    const total = deal.dealt + dealtNow;
     // Zero dealt is a legitimate hand (every card a near-twin) — `done`, not a
     // failure. `failed` is reserved for "we could not deal at all".
+    const gotSomething = total > 0 || outcomes.some((o) => o === "dropped");
     await finishDeal(deal, {
-      status: dealt > 0 || outcomes.some((o) => o === "dropped") ? "done" : "failed",
-      dealt,
-      failure: dealt === 0 && !outcomes.some((o) => o === "dropped") ? "generation_failed" : null,
+      status: gotSomething ? "done" : "failed",
+      dealt: total,
+      failure: gotSomething ? null : "generation_failed",
     });
   } catch (err) {
     reportError("creator.deal/run", err, { userId: deal.userId });
-    await finishDeal(deal, { status: "failed", dealt, failure: "generation_failed" }).catch(
-      () => {},
-    );
+    await finishDeal(deal, {
+      status: "failed",
+      dealt: deal.dealt + dealtNow,
+      failure: "generation_failed",
+    }).catch(() => {});
   }
 }
 

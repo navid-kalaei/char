@@ -3870,3 +3870,140 @@ window is proven by backdating the row, not by waiting.
 
 - `SKIP_SESSION_MS` is 30 minutes by assertion, not by evidence. If slice 4's
   Suggestions screen turns out to be a longer sitting, raise it.
+
+## Creator v2 — slice 2: conformance re-verification (2026-08-13)
+
+The §01/§02 pass the last commit did for slice 1, now for the **suggestion
+dealer**. A re-read of the wireframe annotations (behavior source of truth —
+they win over the hi-fi doc and over pixels) plus the hi-fi §01–02 panels,
+audited against the shipped dealer. Audit, not a rebuild: **one real annotation
+violation** found and fixed, one vacuous test replaced, one owner-approved
+guard added. No schema change, no migration, no UI (slice 4 owns that).
+
+### The violation: a re-leased deal dealt a SECOND full cap
+
+§02 / hi-fi §01 are explicit — "charged per suggestion dealt, **never above the
+cap**". `runDeal` reserved `deal.cap` cards unconditionally and `dealt` was only
+written by `finishDeal`, at the very end. So a runner that died between lease and
+terminal write left the row `queued` with `dealt = 0`; once `next_attempt_at`
+(pushed out by `LEASE_MS`) came due, `leaseDueDeal` re-leased it and the batch
+dealt **another full hand, charged**. Up to ~6 re-leases fit inside the 30-minute
+stale window. Slice 2's log claim that "a restart mid-deal resumes" was true only
+in the sense that it restarted *from scratch*.
+
+**Fix — the cap belongs to the ROW, not to a pass.** `bumpDealt` stamps
+`dealt = dealt + 1` (in SQL, so parallel siblings can't lose an increment) the
+moment a card is charged; `runDeal` reserves `cap - dealt` and finishes
+immediately when the remainder is gone. Angles continue at `deal.dealt + i`, so a
+resumed hand offers fresh lenses instead of re-running the ones that landed. Two
+knock-ons, both deliberate: a resumed hand whose wallet has since emptied is
+`done` (cards landed), not `failed`; and the `dealt` the row reports is now live
+during a deal rather than only at the end — visible in the live run below.
+
+**The counter is the honest half.** Without the per-card stamp the resume would
+read `dealt = 0` and be exactly the old bug — `finishDeal`'s end-of-pass write
+cannot describe a pass that never ended.
+
+### Fix 2 — a test that could not fail
+
+`parallel: each idea's cards belong only to it` asserted `s.id.length > 0` over
+ONE idea's list. Now a real disjointness check of the two ideas' id sets.
+
+### Fix 3 — the per-user brake on dealing (owner-approved, not an annotation)
+
+`POST …/deal` had no rate limit: the only throttles were the wallet gate and the
+one-live-deal-per-idea index. That is not enough here, because **a card dedupe
+drops is platform-paid and never debited** — an idea farm burns provider spend at
+zero user cost, indefinitely, on a wallet that never moves. Reuses the app's ONE
+limiter (`checkRateLimit`) on its own `creator_deal` bucket, budgets via `numEnv`
+(`CHAR_CREATOR_DEAL_RATE_PER_MIN` 6 / `_PER_DAY` 150), failing open. It lives in
+`enqueueDeal`, beside the cap and the balance gate, so a direct API call is
+bounded like a tap — and it runs **before** the wallet gate, so refusing costs
+nothing. Route maps it to 429 with `Retry-After` in both the header and the body
+(the house shape). Env wired into `.env.production.example`, `docker-compose.prod.yml`
+and `check:env`'s integer check.
+
+### Also: a silent generation miss is now countable
+
+Found live, pre-existing: `structuredGenerateWithModel` returning **no object**
+made `generateConcept` return null with no throw, no `dropped_dup` row, and no
+log line — the card just vanished and the hand came up short, after the platform
+had already paid for the call. Measured 2 of 6 on char-concept in one run, 3 of 6
+in another (complete-looking ~100–130 completion-token responses, far under the
+500 cap — so a schema miss, not truncation). One `console.warn` now names it, so
+the rate is countable against the `usage_event` rows. **Not fixed here** — no
+retry ladder, because "a failed card is dropped, never retried into the user's
+bill" is the slice's rule, and the real fix (prompt/schema tuning) needs
+measurement, not a guess. See open questions.
+
+### Confirmed conformant, no change
+
+Persist-per-card streaming with no promised count · silent `dropped_dup` ·
+dedupe by name / given name / 2+ tag overlap through `tagKey`, against the idea's
+suggestions, its cast AND the library, with siblings deduping against each other
+in-tick · reserve released on drop/fail, so "charged == dealt" is true by
+construction · per-idea isolation and parallel ideas via the partial unique index
+`creator_deal_live_uq` · dealing outliving the tab (detached kick +
+`startCreatorDealLoop`) · no portrait column on a suggestion · the `estimate`
+(cap, price, ceiling) riding every creator read instead of a separate endpoint ·
+skip session-scoped and kept as pick-rate data (slice 1's `SKIP_SESSION_MS`).
+
+Checked and **not** a gap: a hold stranded by a dead runner is swept by wallet's
+lazy `RESERVE_TTL` expiry, so an abandoned deal cannot permanently eat available
+balance.
+
+### Left alone, with rationale
+
+- **`attempts` is write-only.** With the fix the remainder shrinks on every
+  re-lease, so the sequence converges on its own; a retry ladder would be code
+  for a problem that no longer exists.
+- **`dropped_dup` rows stay out of the dedupe context.** A re-proposed twin is
+  dropped again, unpaid; the annotation says "deduped against everything already
+  dealt", and a dropped card was never dealt.
+- **`avoidBlock` clamps the prompt to 40 subjects while dedupe checks 500** — the
+  prompt is a hint, the `TakenSet` is the enforcement.
+- **The slice-2 entry's `estimate` shape is stale** (`buildPriceMicro` was added
+  by slice 3). Corrected here rather than by rewriting that entry.
+
+### Verified
+
+`test:creator-suggest` **59/59** (was 46: the resume cases, the brake, and the
+real disjointness check), `test:creator-store` 74/74, `test:creator-build` 96/96,
+vitest 551/551, `tsc --noEmit` + `lint` clean, `test:guards` 5/5, `test:route-guard`
+148/148. **The resume guard was proven by reverting the fix** — it fails
+(`3 dropped`) with the old `deal.cap` loop and passes with the remainder loop.
+That assertion is `dropped_dup === 0`, deliberately: a pass that re-ran the whole
+cap still LANDS 8 cards (dedupe eats the three it repeats), so the card count
+alone cannot tell the two apart.
+
+`test:billing:invariants`: the five core properties pass; the four "no other
+wallet drifted" sweeps still fail on the SAME pre-existing dev account slices 2
+and 3 recorded (`Xsp5ES9f…`, delta 10,864). `test:db-residue` fails on rows from
+OTHER suites in this dev database (`charlore-a/b`, `reroll-repro-user`); this
+suite's own footprint was verified zero per table.
+
+**Live acceptance** (isolated `next dev` on :3203, own `NEXT_DIST_DIR`, throwaway
+account, REAL provider): `POST /api/creator/ideas/[ref]/deal` → 202 with the
+estimate (`cap 6 · ✦ 1400/card · ceiling 8400`), and under a 1 s curl poll the
+cards landed **one at a time** — 0→1→2→3→4 with the row's `dealt` climbing in
+step (5 polls saw a partial hand). Fewer dealt than the cap, charged less: the
+ledger moved exactly 4 × 1400 µUSD with `held = 0` and `dealt = 4 / done` on the
+row. The brake was exercised over HTTP on an **unfunded** account (day budget
+pinned to 3): 402, 402, 402, then **429 `rate_limited` with `Retry-After: 3600`**
+— proving the brake precedes the money gate and costs nothing to refuse. Every
+seeded row (two accounts across two runs, incl. an aborted one) wiped via
+`wipeTestFootprint` and proven gone table by table.
+
+**Not verified in a browser** — slice 2 has no UI. The resume path is proven by
+the suite, not by killing a live process mid-deal.
+
+### Open questions
+
+- **The silent no-object rate** (above): 2–3 of 6 cards on char-concept produced
+  no valid object in the live runs, versus 0 of 6 when slice 2 shipped. Worth a
+  measured look at the prompt/schema pair before slice 4 puts a user in front of
+  a half-empty deck — the design tolerates "fewer may deal", but a third of the
+  hand is a product problem, not a rounding error.
+- The brake's budgets (6/min, 150/day) are a judgment call sized for a human, not
+  a measurement. The `usage_event` rows will say whether a real user ever nears
+  them.

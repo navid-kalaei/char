@@ -20,6 +20,12 @@ import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 ensureDatabaseUrl();
 // Must be set before the modules that read it are imported.
 process.env.CHAR_FAKE_INFERENCE = "1";
+// The per-user brake, pinned for §15. The MINUTE window is disabled and the day
+// window is the one under test: this suite deals ~10 hands in two seconds, which
+// is not a rate a human reaches but is well past a minute budget — so leaving the
+// default on would trip the brake in §1-§7 instead of in the case that means to.
+process.env.CHAR_CREATOR_DEAL_RATE_PER_MIN = "0";
+process.env.CHAR_CREATOR_DEAL_RATE_PER_DAY = "24";
 
 let pass = 0;
 let fail = 0;
@@ -35,6 +41,8 @@ function check(name: string, cond: boolean, detail = "") {
 
 const USER_A = "creator-suggest-a";
 const USER_B = "creator-suggest-b";
+const USER_C = "creator-suggest-c";
+const USER_D = "creator-suggest-d";
 const IDEA = "a melancholy lighthouse keeper who talks to storms";
 
 async function main() {
@@ -50,7 +58,7 @@ async function main() {
   const settings = await import("../src/lib/settings/settings.ts");
   const prompts = await import("../src/lib/prompts/prompt-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  await wipeUsers(pgPool, [USER_A, USER_B]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D]);
 
   // The dealer reads the ACTIVE prompt row even on the fake path (the row is
   // what pins the model), so the task must be seeded. Absent-only.
@@ -78,6 +86,14 @@ async function main() {
     (await store.listSuggestions(userId, ideaId, { statuses: ["dealt"] })).length;
   const dropped = async (userId: string, ideaId: string) =>
     (await store.listSuggestions(userId, ideaId, { statuses: ["dropped_dup"] })).length;
+  /** The batch row itself — §14 asserts on `dealt`, which no read path exposes. */
+  const dealRow = async (id: string) => {
+    const res = await pgPool.query<{ dealt: number; status: string }>(
+      "SELECT dealt, status FROM creator_deal WHERE id = $1",
+      [id],
+    );
+    return res.rows[0] ?? null;
+  };
 
   // --- 1. the happy hand: cap respected, charged exactly per dealt card -------
   await fund(USER_A, PRICE * 50);
@@ -210,9 +226,12 @@ async function main() {
   check("parallel: a DIFFERENT idea deals at the same time", live1.ok === true && live2.ok === true);
   await drain();
   check("parallel: both hands landed", (await dealt(USER_A, parallel1.id)) > 0 && (await dealt(USER_A, parallel2.id)) > 0);
+  const ids1 = new Set((await store.listSuggestions(USER_A, parallel1.id)).map((s) => s.id));
+  const ids2 = (await store.listSuggestions(USER_A, parallel2.id)).map((s) => s.id);
   check(
     "parallel: each idea's cards belong only to it",
-    (await store.listSuggestions(USER_A, parallel1.id)).every((s) => s.id.length > 0),
+    ids1.size > 0 && ids2.length > 0 && !ids2.some((id) => ids1.has(id)),
+    `${ids1.size} vs ${ids2.length}`,
   );
 
   // --- 8. the balance gate ---------------------------------------------------
@@ -289,7 +308,89 @@ async function main() {
     ),
   );
 
-  await wipeUsers(pgPool, [USER_A, USER_B]);
+  // --- 14. a resumed hand finishes the one it started, never a second one ----
+  // The crash simulated here: a runner dies after some cards landed and BEFORE
+  // the terminal write, leaving the row `queued` with `dealt` already stamped
+  // (per card, as each is charged — that stamp is what makes this state honest).
+  // Its lease then lapses and the row is re-leased. The cap belongs to the ROW,
+  // so the second pass may only deal the remainder: "charged per suggestion
+  // dealt, never above the cap" has to survive a restart, not just a happy run.
+  await settings.writeSettings(USER_C, { creatorMaxSuggestions: 8 });
+  await fund(USER_C, PRICE * 3); // the wallet, not the cap, ends the first pass
+  const resumeIdea = (await store.createOrReopenIdea(USER_C, "a cartographer of drowned roads"))
+    .idea;
+  const firstPass = await dealer.enqueueDeal(USER_C, resumeIdea.id);
+  const dealId = firstPass.ok ? firstPass.dealId : "";
+  await drain();
+  const dealtFirst = await dealt(USER_C, resumeIdea.id);
+  check("resume: the wallet cut the first pass short", dealtFirst === 3, `dealt ${dealtFirst}`);
+  const rowFirst = await dealRow(dealId);
+  check(
+    "resume: the row counted exactly the cards it charged for",
+    rowFirst?.dealt === dealtFirst,
+    `row ${rowFirst?.dealt ?? "?"} vs ${dealtFirst}`,
+  );
+
+  await fund(USER_C, PRICE * 50);
+  // Exactly what a lapsed lease leaves behind: still queued, due now, `dealt` intact.
+  await pgPool.query("UPDATE creator_deal SET status = 'queued', next_attempt_at = $2 WHERE id = $1", [
+    dealId,
+    Date.now(),
+  ]);
+  const beforeResume = await wallet.getBalance(USER_C);
+  await drain();
+  const dealtTotal = await dealt(USER_C, resumeIdea.id);
+  check("resume: the total never exceeds the cap", dealtTotal <= 8, `dealt ${dealtTotal}`);
+  check("resume: the second pass dealt exactly the remainder", dealtTotal === 8, `dealt ${dealtTotal}`);
+  const afterResume = await wallet.getBalance(USER_C);
+  check(
+    "resume: charged only for the cards the second pass dealt",
+    beforeResume.balanceMicro - afterResume.balanceMicro === (dealtTotal - dealtFirst) * PRICE,
+    `moved ${beforeResume.balanceMicro - afterResume.balanceMicro}`,
+  );
+  check("resume: no hold left behind", afterResume.heldMicro === 0);
+  // The regression guard proper. A pass that re-ran the WHOLE cap would still
+  // land 8 cards — dedupe would silently eat the three it repeated — so the
+  // count alone can't tell the two apart. Zero drops is what says the second
+  // pass only ever reached for the cards that were missing.
+  check(
+    "resume: it never re-dealt a card the first pass had already dealt",
+    (await dropped(USER_C, resumeIdea.id)) === 0,
+    `${await dropped(USER_C, resumeIdea.id)} dropped`,
+  );
+  const rowDone = await dealRow(dealId);
+  check(
+    "resume: the finished row's count matches the cards on screen",
+    rowDone?.dealt === dealtTotal && rowDone?.status === "done",
+    `row ${rowDone?.dealt ?? "?"}/${rowDone?.status ?? "?"}`,
+  );
+
+  // --- 15. the per-user brake ------------------------------------------------
+  // Not an annotation contract — the abuse guard the wallet cannot be, because a
+  // card dedupe drops is PLATFORM-paid and never debited. USER_D has no balance,
+  // so this exhausts the budget without spending a cent, which also proves the
+  // ordering: the brake runs BEFORE the money gate.
+  const brakeIdea = (await store.createOrReopenIdea(USER_D, "an idea farm")).idea;
+  const codes: string[] = [];
+  for (let i = 0; i < 25; i++) {
+    const attempt = await dealer.enqueueDeal(USER_D, brakeIdea.id);
+    codes.push(attempt.ok ? "ok" : attempt.code);
+  }
+  check(
+    "brake: a normal session is never refused",
+    codes.slice(0, 24).every((c) => c !== "rate_limited"),
+    codes.join(","),
+  );
+  check("brake: past the day's budget it refuses", codes[24] === "rate_limited", codes[24]);
+  const brakeRefusal = await dealer.enqueueDeal(USER_D, brakeIdea.id);
+  check(
+    "brake: the refusal says when to come back",
+    brakeRefusal.ok === false && (brakeRefusal.retryAfterSec ?? 0) > 0,
+  );
+  check("brake: nothing was dealt", (await dealt(USER_D, brakeIdea.id)) === 0);
+  check("brake: nothing was charged", (await wallet.getBalance(USER_D)).balanceMicro === 0);
+
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
