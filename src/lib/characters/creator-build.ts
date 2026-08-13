@@ -662,6 +662,11 @@ function ideaStamp(text: string): string {
   return text.trim() ? `Built from the idea: "${text.trim()}"` : "Built with the Character Creator.";
 }
 
+/** Thrown inside the claim transaction when fewer suggestions were claimable
+ *  than were asked for. Its only job is to roll the transaction back — it never
+ *  escapes `enqueueBuilds`, which maps it to the `invalid_selection` result. */
+class ClaimShort extends Error {}
+
 /**
  * Start N parallel builds for one idea: each picked suggestion (or the raw
  * idea, `asWritten`) becomes a character row NOW — the resumable DRAFT — plus a
@@ -707,42 +712,51 @@ export async function enqueueBuilds(
   // taps can't both build the same suggestion. Unclaimable ids — foreign,
   // unknown, already picked/skipped — fail the WHOLE request: the bar said
   // "Build N", and quietly building fewer would lie about the count.
-  const claimed: { id: string; name: string; hook: string; blurb: string; tags: string[] }[] = [];
-  for (const id of wanted) {
-    const rows = await db
-      .update(creatorSuggestion)
-      .set({ status: "picked" })
-      .where(
-        and(
-          eq(creatorSuggestion.userId, userId),
-          eq(creatorSuggestion.ideaId, ideaId),
-          eq(creatorSuggestion.id, id),
-          eq(creatorSuggestion.status, "dealt"),
-        ),
-      )
-      .returning({
-        id: creatorSuggestion.id,
-        name: creatorSuggestion.name,
-        hook: creatorSuggestion.hook,
-        blurb: creatorSuggestion.blurb,
-        tags: creatorSuggestion.tags,
-      });
-    const row = rows[0];
-    if (!row) {
-      // Roll the partial claim back (best effort) and reject.
-      for (const c of claimed) {
-        await db
-          .update(creatorSuggestion)
-          .set({ status: "dealt" })
-          .where(and(eq(creatorSuggestion.userId, userId), eq(creatorSuggestion.id, c.id)));
-      }
-      return {
-        ok: false,
-        code: "invalid_selection",
-        message: "A selected suggestion is no longer available.",
-      };
-    }
-    claimed.push({ ...row, tags: Array.isArray(row.tags) ? row.tags : [] });
+  //
+  // ONE statement inside ONE transaction, never a loop with a JS unwind: a
+  // short claim throws, and the DATABASE reverts every row it already flipped.
+  // The loop this replaced reverted in JavaScript, so an interruption mid-unwind
+  // stranded suggestions in `picked` — owned by no build, and unmatchable by the
+  // `status = 'dealt'` claim predicate ever again, i.e. unrecoverable without
+  // manual SQL. `= ANY(…::text[])` (ONE array param, the remix.ts convention),
+  // not `inArray`.
+  let claimed: { id: string; name: string; hook: string; blurb: string; tags: string[] }[];
+  try {
+    claimed = await db.transaction(async (tx) => {
+      const rows = await tx
+        .update(creatorSuggestion)
+        .set({ status: "picked" })
+        .where(
+          and(
+            eq(creatorSuggestion.userId, userId),
+            eq(creatorSuggestion.ideaId, ideaId),
+            sql`${creatorSuggestion.id} = ANY(${sql.param(wanted)}::text[])`,
+            eq(creatorSuggestion.status, "dealt"),
+          ),
+        )
+        .returning({
+          id: creatorSuggestion.id,
+          name: creatorSuggestion.name,
+          hook: creatorSuggestion.hook,
+          blurb: creatorSuggestion.blurb,
+          tags: creatorSuggestion.tags,
+        });
+      // Restore the user's pick order — RETURNING has NO ordering guarantee, and
+      // this order is what the build tab strip, the cast grid, and the library's
+      // newest-first sort all render by (each character is created in this loop's
+      // order below). Re-keying by `wanted` also IS the all-or-nothing check.
+      const byId = new Map(rows.map((r) => [r.id, r] as const));
+      const ordered = wanted.map((id) => byId.get(id)).filter((r) => r !== undefined);
+      if (ordered.length !== wanted.length) throw new ClaimShort();
+      return ordered.map((r) => ({ ...r, tags: Array.isArray(r.tags) ? r.tags : [] }));
+    });
+  } catch (err) {
+    if (!(err instanceof ClaimShort)) throw err;
+    return {
+      ok: false,
+      code: "invalid_selection",
+      message: "A selected suggestion is no longer available.",
+    };
   }
 
   const sources: ({ id: string; name: string; hook: string; blurb: string; tags: string[] } | null)[] =

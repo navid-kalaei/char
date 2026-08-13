@@ -485,6 +485,54 @@ async function main() {
     (await store.listCast(USER_B, ideaB.id)).length === 0,
   );
 
+  // --- 6b. the CLAIM is all-or-nothing, and preserves pick order ---------------
+  // §6 never reaches the claim — it refuses on balance first. Fund USER_B
+  // properly so a MIXED selection gets past the wallet and into the claim
+  // itself: the good id flips dealt → picked, the bad one can't match, and the
+  // whole statement must revert. A suggestion stranded in `picked` is owned by
+  // no build and can never satisfy the `status = 'dealt'` claim predicate
+  // again — unrecoverable without manual SQL, which is why the claim is ONE
+  // statement in ONE transaction rather than a loop with a JS unwind.
+  await fund(USER_B, PRICE); // 2 × PRICE total — covers the two picks below
+  const mixed = await builder.enqueueBuilds(USER_B, ideaB.id, {
+    suggestionIds: [sb1 ?? "", "nope"],
+  });
+  check(
+    "claim: one unclaimable id refuses the WHOLE selection",
+    mixed.ok === false && mixed.code === "invalid_selection",
+    JSON.stringify(mixed),
+  );
+  check(
+    "claim: the good pick reverted to dealt, not stranded in picked",
+    (await store.listSuggestions(USER_B, ideaB.id, { statuses: ["dealt"] })).length === 2,
+  );
+  check(
+    "claim: a refused claim builds nothing",
+    (await store.listCast(USER_B, ideaB.id)).length === 0,
+  );
+
+  // RETURNING has NO ordering guarantee, so the claim re-keys by the user's pick
+  // order — the order the build tab strip, the cast grid and the library's
+  // newest-first sort all render by. Picked REVERSED here, so a DB-natural
+  // (insertion) order fails this.
+  const inOrder = await builder.enqueueBuilds(USER_B, ideaB.id, {
+    suggestionIds: [sb2 ?? "", sb1 ?? ""],
+  });
+  check("claim: a fully claimable selection is accepted", inOrder.ok === true, JSON.stringify(inOrder));
+  if (inOrder.ok) {
+    const names: (string | undefined)[] = [];
+    for (const b of inOrder.builds) {
+      names.push((await chars.getCharacter(USER_B, b.lineageId))?.name);
+    }
+    check(
+      "claim: builds come back in the user's pick order, not the database's",
+      names.join(",") === "Two,One",
+      names.join(","),
+    );
+  }
+  // Drop the queued builds so the global drain()s below stay USER_A's.
+  await pgPool.query(`DELETE FROM creator_build WHERE user_id = $1`, [USER_B]);
+
   // --- 7. reroll: one section, wand-priced, restorable -------------------------
   const beforeR = await wallet.getBalance(USER_A);
   const beforeCard = await chars.getCharacter(USER_A, b1.lineageId);
