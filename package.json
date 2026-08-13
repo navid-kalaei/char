@@ -65,6 +65,7 @@
     "catalog:edit": "sops",
     "catalog:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/catalog-seed.ts",
     "prompts:sync": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompts-sync.ts",
+    "prompts:export": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompts-export.ts",
     "image-catalog:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-catalog-seed.ts",
     "avatars:backfill": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/avatars-backfill.ts",
     "deploy": "bash scripts/deploy.sh",

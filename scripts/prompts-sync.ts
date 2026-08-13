@@ -32,12 +32,13 @@ async function main() {
     console.log(
       `\x1b[33m⚠\x1b[0m ${h.task} — HELD: active version is admin-authored; code seed ${verb}stay${dryRun ? "" : "s"} as draft v${h.draftVersion} (decide in /admin/prompts)`,
     );
+  for (const e of r.errors) console.log(`\x1b[31m✗\x1b[0m ${e.task} — sync FAILED: ${e.error instanceof Error ? e.error.message : String(e.error)}`);
   for (const t of r.unknownTasks) console.log(`\x1b[33m⚠\x1b[0m unknown task in DB: ${t}`);
   for (const t of r.missingActive) console.log(`\x1b[31m✗\x1b[0m ${t} — NO active version`);
 
   const touched = r.seeded.length + r.synced.length + r.held.length;
   if (touched === 0) console.log("\x1b[32m✓\x1b[0m all tasks match the code seeds — nothing to do.");
-  if (r.missingActive.length > 0) process.exitCode = 1;
+  if (r.missingActive.length > 0 || r.errors.length > 0) process.exitCode = 1;
 }
 
 main()

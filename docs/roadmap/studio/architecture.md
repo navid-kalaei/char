@@ -86,10 +86,10 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
    - The `studio_turn` task gained a fenced UNTRUSTED `reference` variable
      (the reference image's stored prompt, `"(none)"` sentinel + zod default
      for pre-slice rows) — instructions stay static in the template ("write
-     imagePrompt as a CHANGE to it"). ⚠ Prompt seeds are absent-only:
-     **deployed envs need the template re-applied via `/admin/prompts`**
-     (until then the assistant just doesn't acknowledge references —
-     generation itself works off the DB row).
+     imagePrompt as a CHANGE to it"). Template changes ship themselves: boot
+     `syncPrompts()` propagates code seeds to deployed envs automatically; a
+     task whose active version is admin-authored is HELD as a draft (decide
+     in `/admin/prompts`), never clobbered.
    - UI: single nullable `refImage` slot in the room (swap-never-stack by
      construction) → ONE composer chip (thumb + ✕, placeholder → "What
      should change?"); ↪ pill always-visible on the canvas (remix violet on

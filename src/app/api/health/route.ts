@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { llmPrompt } from "@/db/schema";
+import { LLM_TASKS } from "@/lib/prompts/tasks";
 
 // Liveness/readiness probe for the container healthcheck (and ops tracing).
 // Public + unauthenticated by design. 200 only when the app can reach Postgres;
@@ -16,7 +18,16 @@ const version = process.env.GIT_SHA || "dev";
 export async function GET() {
   try {
     await db.execute(sql`SELECT 1`);
-    return NextResponse.json({ status: "ok", db: true, version });
+    // Prompt-store completeness: task ids missing an active prompt (never template
+    // text — this route is public). Doesn't flip health to 503 (the app still
+    // serves everything else); the release smoke gates the deploy on it instead.
+    const activeRows = await db
+      .select({ task: llmPrompt.task })
+      .from(llmPrompt)
+      .where(and(inArray(llmPrompt.task, [...LLM_TASKS]), eq(llmPrompt.active, true)));
+    const haveActive = new Set(activeRows.map((r) => r.task));
+    const missing = LLM_TASKS.filter((t) => !haveActive.has(t));
+    return NextResponse.json({ status: "ok", db: true, version, prompts: { missing } });
   } catch (err) {
     return NextResponse.json(
       { status: "degraded", db: false, version, error: err instanceof Error ? err.message : "db unreachable" },
