@@ -24,7 +24,7 @@
 // Model overrides: PROBE_OR_MODEL (default openai/gpt-4o-mini),
 //                  PROBE_ANTHROPIC_MODEL (default claude-haiku-4-5).
 
-import { readFileSync } from "node:fs";
+import { loadEnvFile } from "./test-support.ts";
 import { generateText, tool } from "ai";
 import { z } from "zod";
 import { buildModel } from "../src/lib/inference/provider.ts";
@@ -33,20 +33,8 @@ import { normalizeFinishReason, type FinishReason } from "../src/lib/inference/f
 /** Structural subset of the AI SDK's generateText result that this probe reads. */
 type ProbeResult = { finishReason: string; providerMetadata?: unknown };
 
-function loadEnvFrom(path: string) {
-  let raw = "";
-  try {
-    raw = readFileSync(path, "utf8");
-  } catch {
-    return;
-  }
-  for (const line of raw.split("\n")) {
-    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
-  }
-}
-loadEnvFrom(".env.local");
-loadEnvFrom("scripts/.env");
+loadEnvFile(".env.local");
+loadEnvFile("scripts/.env");
 
 let pass = 0;
 let fail = 0;

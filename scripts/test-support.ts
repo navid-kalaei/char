@@ -6,14 +6,45 @@
 
 import { readFileSync } from "fs";
 
-/** Load DATABASE_URL from .env.local if not already in the environment. */
+/**
+ * Load every `KEY=value` from a dotenv file into `process.env`, never clobbering
+ * a value already in the ambient environment. Missing file → no-op.
+ *
+ * A dozen probes/suites each hand-rolled this same loop; the copies drifted on
+ * quote-stripping and none of them handled a non-matching line, so a malformed
+ * file wrote `process.env[undefined]`. One loader now owns it.
+ */
+export function loadEnvFile(path: string): void {
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch {
+    return; // no such dotenv file
+  }
+  for (const line of raw.split("\n")) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/i.exec(line);
+    const key = m?.[1];
+    if (!key || process.env[key] !== undefined) continue;
+    process.env[key] = (m[2] ?? "").trim().replace(/^["']|["']$/g, "");
+  }
+}
+
+/**
+ * Load DATABASE_URL from .env.local if not already in the environment.
+ * Deliberately narrow — a suite must not pick up unrelated .env.local keys
+ * (provider API keys, CHAR_FAKE_* seams) as a side effect of finding the DB.
+ */
 export function ensureDatabaseUrl(): void {
   if (process.env.DATABASE_URL) return;
+  const m = /^\s*DATABASE_URL\s*=\s*(.*)$/m.exec(readFileOr("", ".env.local"));
+  if (m?.[1]) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+}
+
+function readFileOr(fallback: string, path: string): string {
   try {
-    const m = readFileSync(".env.local", "utf8").match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
-    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+    return readFileSync(path, "utf8");
   } catch {
-    /* no .env.local */
+    return fallback;
   }
 }
 

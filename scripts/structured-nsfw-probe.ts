@@ -42,6 +42,7 @@
 // a harder transcript in locally via PROBE_TRANSCRIPT_FILE if you want a stronger test.
 
 import { readFileSync } from "node:fs";
+import { loadEnvFile } from "./test-support.ts";
 import { ConnectionSchema } from "../src/lib/settings/settings-schema.ts";
 import { buildGenerateBody } from "../src/lib/connection/connection.ts";
 import { structuredGenerate } from "../src/lib/inference/provider.ts";
@@ -52,20 +53,8 @@ import {
   STRUCTURED_SCHEMA_DESCRIPTION,
 } from "../src/lib/entity-extraction";
 
-function loadEnvFrom(path: string) {
-  let raw = "";
-  try {
-    raw = readFileSync(path, "utf8");
-  } catch {
-    return;
-  }
-  for (const line of raw.split("\n")) {
-    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
-  }
-}
-loadEnvFrom(".env.local");
-loadEnvFrom("scripts/.env");
+loadEnvFile(".env.local");
+loadEnvFile("scripts/.env");
 
 // Adult-but-mild RP fixture with unambiguous entities to extract: two characters
 // (one with an alias + a physical fact), a location, and a relationship fact. A PASS

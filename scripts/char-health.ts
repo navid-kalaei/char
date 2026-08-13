@@ -16,28 +16,10 @@
 // Needs the same env as the app (DATABASE_URL, …). It loads .env.local
 // automatically for keys not already set.
 
-import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { loadEnvFile } from "./test-support.ts";
 
-// --- minimal .env.local loader (no dep; mirrors other scripts) --------------
-try {
-  const raw = readFileSync(new URL("../.env.local", import.meta.url), "utf8");
-  for (const line of raw.split("\n")) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/i);
-    if (!m) continue;
-    const key = m[1];
-    if (process.env[key] !== undefined) continue;
-    let val = m[2].trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
-    }
-    process.env[key] = val;
-  }
-} catch {
-  // No .env.local — rely on the ambient environment.
-}
+loadEnvFile(fileURLToPath(new URL("../.env.local", import.meta.url)));
 
 const args = new Set(process.argv.slice(2));
 const WATCH = args.has("--watch");
