@@ -28,7 +28,7 @@ jobs:
       - name: Migration consistency (drizzle-kit check)
         run: npx drizzle-kit check
       - name: Type check
-        run: npx tsc --noEmit
+        run: npm run typecheck
       - name: Lint
         run: npm run lint
       # Access-control static guard: every /api/admin/* handler uses withAdmin,

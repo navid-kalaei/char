@@ -32,6 +32,7 @@ data/image-models.yaml
 renders/
 .gstack/
 tsconfig.tsbuildinfo
+tsconfig.scripts.tsbuildinfo
 # Isolated build dir for the e2e smoke server (scripts/e2e-smoke.mjs).
 .next-e2e/
 # Isolated build dir for the memory co-gate e2e (scripts/memory-cogate-e2e.mjs).

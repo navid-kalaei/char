@@ -42,7 +42,7 @@ if (ok(spawnSync("actionlint", ["--version"], { stdio: "ignore" }))) {
   console.log("⚠ actionlint not installed (brew install actionlint) — workflow YAML not validated");
 }
 step("drizzle-kit check", "npx", ["drizzle-kit", "check"]);
-step("tsc --noEmit", "npx", ["tsc", "--noEmit"]);
+step("typecheck (src + scripts)", "npm", ["run", "typecheck"]);
 step("lint", "npm", ["run", "lint"]);
 step("route-guard", "npm", ["run", "test:route-guard"]);
 step("catalog template", "node", ["scripts/check-catalog.mjs", "data/char-models.example.yaml"]);

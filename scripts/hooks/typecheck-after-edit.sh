@@ -27,7 +27,7 @@ case "$file" in
 esac
 cd "$root" || exit 0
 
-out="$(npx tsc --noEmit 2>&1)" && exit 0
+out="$(npm run --silent typecheck 2>&1)" && exit 0
 
-printf 'tsc --noEmit failed after editing %s\n\n%s\n' "${file#"$root"/}" "$out" >&2
+printf 'typecheck failed after editing %s\n\n%s\n' "${file#"$root"/}" "$out" >&2
 exit 2

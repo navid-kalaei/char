@@ -1,0 +1,21 @@
+// scripts/**/*.ts are the security/isolation/billing test suites and ops tools.
+// They import src/ freely but run through a TRANSPILE-ONLY loader
+// (scripts/ts-register.mjs), so nothing ever type-checked them: the root
+// tsconfig excludes `scripts`, and eslint's type-aware block is scoped to
+// `src/**`. A suite asserting cross-user isolation that silently type-drifts
+// against the store it tests is exactly the failure this closes.
+// Run with `npm run typecheck:scripts` (part of `npm run typecheck`).
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // The suites import each other with explicit `.ts` extensions because the
+    // node loader resolves real paths. Nothing is emitted, so allow it.
+    "allowImportingTsExtensions": true
+  },
+  // src/types/*.d.ts carries the ambient module declarations for the untyped
+  // deps (js-yaml, mistral-tokenizer-js). Without them the src files these
+  // suites import fall back to implicit `any`.
+  "include": ["scripts/**/*.ts", "src/types/**/*.d.ts"],
+  "exclude": ["node_modules"]
+}

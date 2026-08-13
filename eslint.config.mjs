@@ -58,15 +58,19 @@ export default defineConfig([
     },
   },
 
-  // Type-aware rules for source. Scoped to src/** so scripts/*.ts (excluded from
-  // tsconfig) keep using the fast syntactic config. projectService resolves each
-  // file against the nearest tsconfig for the type information the rule needs.
+  // Type-aware rules for source AND for scripts/**/*.ts — the security/isolation/
+  // billing suites and the ops tools. scripts/ used to sit outside BOTH halves of
+  // the net (tsconfig.json excludes it, and this block was scoped to src/**), so
+  // nothing checked it at all: a suite asserting cross-user isolation could type-
+  // drift against the very store it tests and still be green.
+  // Both tsconfigs are named explicitly because the project service only
+  // discovers the nearest `tsconfig.json`, which is the one that excludes scripts.
   {
-    files: ["src/**/*.ts", "src/**/*.tsx"],
+    files: ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
-        projectService: true,
+        project: ["./tsconfig.json", "./tsconfig.scripts.json"],
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -123,6 +127,31 @@ export default defineConfig([
       "@typescript-eslint/no-unsafe-call": "off",
       "@typescript-eslint/no-unsafe-return": "off",
       "@typescript-eslint/no-unsafe-argument": "off",
+    },
+  },
+
+  // scripts/** gets the SAME carve-out, for the same reason plus one more: these
+  // suites drive the app over HTTP, so `await res.json()` is `any` at the source
+  // and the unsafe-* family fires on every probe assertion. What still applies is
+  // the half that carries signal in a test — an `any` someone TYPED OUT
+  // (no-explicit-any), a cast the types already disprove, and a non-exhaustive
+  // switch.
+  //
+  // `no-non-null-assertion` is off here and NOT in src: in app code a `!` silently
+  // defeats noUncheckedIndexedAccess and ships a runtime crash to a user; in a
+  // suite the same `!` throws inside the run that was asserting it, which is a
+  // (noisy) failure rather than a silent one. ~180 existing sites would each need
+  // a semantic judgement call to convert, so this stays a deliberate carve-out
+  // rather than a mechanical sweep.
+  {
+    files: ["scripts/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-unsafe-assignment": "off",
+      "@typescript-eslint/no-unsafe-member-access": "off",
+      "@typescript-eslint/no-unsafe-call": "off",
+      "@typescript-eslint/no-unsafe-return": "off",
+      "@typescript-eslint/no-unsafe-argument": "off",
+      "@typescript-eslint/no-non-null-assertion": "off",
     },
   },
 
