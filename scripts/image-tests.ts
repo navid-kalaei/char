@@ -937,6 +937,15 @@ async function testStudioRoutes(
     await avatarBlobExists(source.hash)
   );
 
+  // Idempotence: re-applying the CURRENT avatar is a no-op (changed:false), and
+  // must not mint another card snapshot (the double-click / stale-UI case).
+  const reapplied = await owner.fetch(`/api/images/${source.id}/avatar`, json({ characterLineageId: avatarLineage }));
+  const reappliedBody = (await reapplied.json()) as { ok?: boolean; changed?: boolean };
+  check("re-applying the current avatar → 200 with changed:false",
+    reapplied.status === 200 && reappliedBody.ok === true && reappliedBody.changed === false,
+    `status ${reapplied.status} changed=${String(reappliedBody.changed)}`);
+  check("…and the card snapshot did NOT move", (await cardIdOf(avatarLineage)) === afterCard);
+
   // The point of the crossover rule: the two stores are independent afterwards.
   await owner.fetch(`/api/images/${source.id}`, { method: "DELETE" });
   check("…deleting the generated image purges its R2/blob object", !(await blobExists(source.hash)));

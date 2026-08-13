@@ -79,6 +79,11 @@ export interface Character {
   /** Group-chat eagerness (`data.extensions.talkativeness`, 0–1). Default 0.5. */
   talkativeness: number;
   avatarPath: string;
+  /** sha256 of the current avatar bytes (null = no avatar). Because the §10.3
+   *  crossover COPIES a generated image's bytes, this equals that image's
+   *  `hash` — the "is this image already the avatar" check. Set on
+   *  lineage-backed reads (`recordToCharacter`); absent on ST-entry views. */
+  avatarHash?: string | null;
   /** Card tags (admin/creator set, e.g. "Fantasy"), for themed rows. May be empty. */
   tags: string[];
   /** Creator/admin "favorite" flag — surfaces a card as a staff pick. */
@@ -459,6 +464,7 @@ function recordToCharacter(
   ch.id = lineage.id; // identity = lineageId (toCharacter set it to the cardId)
   ch.shortId = lineage.shortId;
   ch.cardId = record.cardId; // the snapshot bytes this view resolves to
+  ch.avatarHash = record.avatarHash;
   ch.source = lineage.source;
   if (lineage.tagsOverride) ch.tags = lineage.tagsOverride;
   return ch;

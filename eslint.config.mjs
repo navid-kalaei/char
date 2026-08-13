@@ -33,6 +33,7 @@ export default defineConfig([
     ".claude/worktrees/**/*",
     // Designer-authored hi-fi mock runtime (support.js etc.) — visual reference
     // artifacts, not app code; never linted.
+    "docs/design_handoff_character_creator/**/*",
     "docs/design_handoff_hifi/**/*",
     "docs/design_handoff_image_studio/**/*",
     "docs/design_handoff_image_entry_points/**/*",

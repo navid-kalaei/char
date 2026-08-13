@@ -31,6 +31,7 @@ export function StudioCanvas({
   onSelect,
   characterName,
   avatarPath,
+  avatarHash,
   lineageId,
   publish,
   onDeleted,
@@ -44,6 +45,9 @@ export function StudioCanvas({
   onSelect: (id: string | null) => void;
   characterName: string;
   avatarPath: string;
+  /** sha256 of the character's current avatar — an image whose `hash` matches
+   *  already IS the avatar, so its pill shows state instead of an action. */
+  avatarHash: string | null;
   lineageId: string;
   publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   onDeleted: (id: string) => void;
@@ -59,6 +63,10 @@ export function StudioCanvas({
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Server prop + this-session override: a successful "Set avatar" updates the
+  // pill immediately without refetching the room.
+  const [appliedAvatarHash, setAppliedAvatarHash] = useState<string | null>(null);
+  const isAvatar = shown ? shown.hash === (appliedAvatarHash ?? avatarHash) : false;
 
   const step = useCallback(
     (delta: number) => {
@@ -85,19 +93,20 @@ export function StudioCanvas({
   }, [step, zoomed]);
 
   const setAvatar = useCallback(async () => {
-    if (!shown) return;
+    if (!shown || busy || isAvatar) return;
     setBusy(true);
     setActionError(null);
     try {
       await apiSend("POST", `/api/images/${encodeURIComponent(shown.id)}/avatar`, {
         characterLineageId: lineageId,
       });
+      setAppliedAvatarHash(shown.hash);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Couldn't set the avatar.");
     } finally {
       setBusy(false);
     }
-  }, [shown, lineageId]);
+  }, [shown, busy, isAvatar, lineageId]);
 
   const deleteShown = useCallback(async () => {
     if (!shown) return;
@@ -155,11 +164,11 @@ export function StudioCanvas({
             <button
               type="button"
               onClick={() => void setAvatar()}
-              disabled={busy}
+              disabled={busy || isAvatar}
               className={GLASS_PILL}
             >
               <UserSquare className="h-3.5 w-3.5" aria-hidden />
-              {busy ? "…" : "Set avatar"}
+              {isAvatar ? "Avatar ✓" : busy ? "…" : "Set avatar"}
             </button>
             {shown.published ? (
               // Once-and-forever: a published image shows its state (and the

@@ -280,6 +280,7 @@ export function StudioRoom(props: StudioRoomData) {
             }}
             characterName={character.name}
             avatarPath={character.avatarPath}
+            avatarHash={character.avatarHash}
             lineageId={character.lineageId}
             publish={props.publish}
             onDeleted={() => {
