@@ -180,7 +180,7 @@ async function main() {
     else delete process.env[builder.FAKE_BUILD_FAIL_ENV];
   };
   const debitsOf = async (userId: string) =>
-    (await wallet.getLedger(userId, 200)).filter((e) => e.kind === "debit");
+    (await wallet.getLedger(userId, { limit: 200 })).filter((e) => e.kind === "debit");
   const notifCount = async (userId: string, targetId: string) =>
     Number(
       (
@@ -317,7 +317,7 @@ async function main() {
     "money: the debit is a creator build with real COGS",
     debits1[0]?.meta?.kind === builder.CREATOR_BUILD_LEDGER_META_KIND &&
       typeof debits1[0]?.meta?.baseCostMicro === "number" &&
-      (debits1[0]?.meta?.baseCostMicro as number) >= IMG_COST,
+      (debits1[0].meta.baseCostMicro) >= IMG_COST,
     JSON.stringify(debits1[0]?.meta),
   );
   check("money: charge state reads settled", (await builder.getBuildDetail(USER_A, b1.lineageId))?.charge === "settled");

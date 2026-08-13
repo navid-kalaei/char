@@ -8,12 +8,16 @@
 //
 // Config arrives as JSON in argv[2]; results go back via process.send().
 
+import { z } from "zod";
 import { ensureDatabaseUrl } from "./test-support.ts";
 
 ensureDatabaseUrl();
 
+// argv is an external boundary (CLAUDE.md rule 4) — parse it, don't annotate it.
+const CfgSchema = z.object({ modelId: z.string() });
+
 async function main() {
-  const cfg: { modelId: string } = JSON.parse(process.argv[2]);
+  const cfg = CfgSchema.parse(JSON.parse(process.argv[2] ?? "{}"));
   const cat = await import("../src/lib/billing/char-catalog.ts");
 
   async function modelEnabled(): Promise<boolean> {

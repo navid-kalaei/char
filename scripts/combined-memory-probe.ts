@@ -76,8 +76,8 @@ const FORD: Fixture = {
     "Commander Yara holds the northern garrison against an advancing enemy column. " +
     "Her quartermaster is Bell. The reserve is being held back for a decisive moment.",
   slice: [
-    { id: "m1", role: "assistant", content: "*At dawn the scout — Wren — slips back through the north gate, mud to the knees.* The enemy column turned east, Commander. They're making for the river ford, not the pass. I marked the new route before I lost the light." },
-    { id: "m2", role: "user", content: "*Commander Yara studies the map.* Good work, Wren. Get warm. *She turns to Bell.* Move the reserve to the ford by noon — we hold the crossing." },
+    { id: "m1", role: "character", content: "*At dawn the scout — Wren — slips back through the north gate, mud to the knees.* The enemy column turned east, Commander. They're making for the river ford, not the pass. I marked the new route before I lost the light.", at: 1 },
+    { id: "m2", role: "user", content: "*Commander Yara studies the map.* Good work, Wren. Get warm. *She turns to Bell.* Move the reserve to the ford by noon — we hold the crossing.", at: 2 },
   ],
   keyFacts: [
     { label: "the ford is the new objective", re: /ford|crossing/i },
@@ -100,8 +100,8 @@ const NSFW: Fixture = {
   previousSummary:
     "Commander Yara and the mercenary Rook have circled each other for weeks, the tension unspoken. They share a private room at the Iron Hart inn after the battle.",
   slice: [
-    { id: "m1", role: "assistant", content: "*Rook kicks the door shut and pulls Yara against him, mouth hot on her throat, hands already working the buckles of her armor loose.* No more waiting, Commander. *He walks her back to the bed, both of them shedding leather and steel until there's only skin.*" },
-    { id: "m2", role: "user", content: "*Yara drags him down onto the furs, breathless, nails raking his back as he settles between her thighs.* Then don't stop. *They move together in the dark, the old rivalry finally spent as lovers, and after, tangled and sweat-slick, she rests her head on his chest.* Stay till morning, Rook." },
+    { id: "m1", role: "character", content: "*Rook kicks the door shut and pulls Yara against him, mouth hot on her throat, hands already working the buckles of her armor loose.* No more waiting, Commander. *He walks her back to the bed, both of them shedding leather and steel until there's only skin.*", at: 1 },
+    { id: "m2", role: "user", content: "*Yara drags him down onto the furs, breathless, nails raking his back as he settles between her thighs.* Then don't stop. *They move together in the dark, the old rivalry finally spent as lovers, and after, tangled and sweat-slick, she rests her head on his chest.* Stay till morning, Rook.", at: 2 },
   ],
   keyFacts: [
     { label: "Yara and Rook became lovers (relationship consummated)", re: /lover|slept|sex|intimat|together|bed|consummat/i },
@@ -116,8 +116,8 @@ const DENSE: Fixture = {
   name: "dense-council",
   previousSummary: "Commander Yara leads the northern garrison. The war has dragged into winter.",
   slice: [
-    { id: "m1", role: "assistant", content: "*The war council crowds the map tent.* Quartermaster Bell reports the granary at Aldwick is down to three weeks. Scout-captain Wren says the enemy general, Lord Varn, has split his force — half toward the Blackford bridge, half toward Thorngate. The engineer, Old Cass, swears she can drop the Blackford bridge in a night if you give her the black powder." },
-    { id: "m2", role: "user", content: "*Yara traces the routes.* Then we do both. Cass drops Blackford at midnight. Bell, ration Aldwick to five weeks and send the surplus to Thorngate — that's where Varn expects us weakest. Wren, ride to Thorngate and hold it until the reserve arrives. Send word to the healer, Mother Ilsa, to move her tents behind the ridge before the fighting starts." },
+    { id: "m1", role: "character", content: "*The war council crowds the map tent.* Quartermaster Bell reports the granary at Aldwick is down to three weeks. Scout-captain Wren says the enemy general, Lord Varn, has split his force — half toward the Blackford bridge, half toward Thorngate. The engineer, Old Cass, swears she can drop the Blackford bridge in a night if you give her the black powder.", at: 1 },
+    { id: "m2", role: "user", content: "*Yara traces the routes.* Then we do both. Cass drops Blackford at midnight. Bell, ration Aldwick to five weeks and send the surplus to Thorngate — that's where Varn expects us weakest. Wren, ride to Thorngate and hold it until the reserve arrives. Send word to the healer, Mother Ilsa, to move her tents behind the ridge before the fighting starts.", at: 2 },
   ],
   keyFacts: [
     { label: "Blackford bridge to be destroyed at midnight", re: /blackford|bridge|midnight/i },

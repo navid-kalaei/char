@@ -11,6 +11,8 @@
 //
 //   node --import ./scripts/ts-register.mjs scripts/billing-reserve-estimate-tests.ts
 
+export {}; // module, not a global script (else top-level consts collide across suites)
+
 const REAL_MODEL = "openai/gpt-4o-mini"; // a real backend model → o200k_base tokenizer
 const BRANDED_ID = "char-prime"; // no tokenizer → char/4 heuristic
 const PRICE = { inputPerMillion: 1.2, outputPerMillion: 2.4 };

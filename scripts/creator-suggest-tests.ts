@@ -296,7 +296,7 @@ async function main() {
   check("estimate: rides on the idea read the UI already makes", detail?.estimate.priceMicro === PRICE);
 
   // --- 13. ledger sanity: every debit is a creator debit of exactly PRICE ----
-  const ledger = await wallet.getLedger(USER_A, 200);
+  const ledger = await wallet.getLedger(USER_A, { limit: 200 });
   const debits = ledger.filter((e) => e.kind === "debit");
   check("ledger: every debit is exactly one card's price", debits.every((d) => d.amountMicro === -PRICE));
   check(

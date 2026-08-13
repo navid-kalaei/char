@@ -8,28 +8,32 @@
 //
 // Config arrives as JSON in argv[2]; the result goes back via process.send().
 
+import { z } from "zod";
 import { ensureDatabaseUrl } from "./test-support.ts";
 
 ensureDatabaseUrl();
 
-interface WorkerCfg {
-  mode: "append" | "commitExtraction" | "setAuthorsNote" | "applyExtraction";
-  userId: string;
-  chatId: string;
+// argv is an external boundary (CLAUDE.md rule 4): JSON.parse returns `any`, so
+// annotating the const was a cast, not a check — a parent that sent the wrong
+// shape produced `undefined` deep inside the race instead of failing here.
+const WorkerCfgSchema = z.object({
+  mode: z.enum(["append", "commitExtraction", "setAuthorsNote", "applyExtraction"]),
+  userId: z.string(),
+  chatId: z.string(),
   // append
-  count?: number;
-  tag?: string;
+  count: z.number().optional(),
+  tag: z.string().optional(),
   // commitExtraction
-  fromSeq?: number;
-  total?: number;
+  fromSeq: z.number().optional(),
+  total: z.number().optional(),
   // setAuthorsNote
-  note?: string;
+  note: z.string().optional(),
   // applyExtraction
-  name?: string;
-}
+  name: z.string().optional(),
+});
 
 async function main() {
-  const cfg: WorkerCfg = JSON.parse(process.argv[2]);
+  const cfg = WorkerCfgSchema.parse(JSON.parse(process.argv[2] ?? "{}"));
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const chats = await import("../src/lib/chat/chats.ts");
   const mem = await import("../src/lib/memory/chat-memory-entities.ts");

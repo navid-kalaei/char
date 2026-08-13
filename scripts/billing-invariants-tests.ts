@@ -28,21 +28,13 @@
 // integrity panel — actually DETECTS a drifted balance cache, and stays quiet on
 // a clean one.
 
-import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import pg from "pg";
+import { ensureDatabaseUrl } from "./test-support.ts";
 
 // pgPool (lib/auth/db) reads process.env.DATABASE_URL AT IMPORT — set it from
 // .env.local BEFORE the dynamic import of the wallet module below.
-if (!process.env.DATABASE_URL) {
-  try {
-    const raw = readFileSync(".env.local", "utf8");
-    const m = raw.match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
-    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
-  } catch {
-    /* ignore */
-  }
-}
+ensureDatabaseUrl();
 
 const USER = "billing-invariants-user";
 // Per-PR uses a fixed seed (deterministic); nightly passes a varying BILLING_FC_SEED.
@@ -91,7 +83,9 @@ async function main() {
   };
 
   // A small assert that throws a labelled error fast-check will shrink + report.
-  const must = (cond: boolean, msg: string) => {
+  // `asserts cond` so a must() also NARROWS the thing it checked — otherwise
+  // every guarded value has to be re-checked (or `!`-asserted) right after.
+  const must: (cond: unknown, msg: string) => asserts cond = (cond, msg) => {
     if (!cond) throw new Error(msg);
   };
 
@@ -153,7 +147,9 @@ async function main() {
               }
             } else if (op.kind === "settle") {
               if (open.length) {
-                const { id, maxCost } = open.splice(op.which % open.length, 1)[0];
+                const taken = open.splice(op.which % open.length, 1)[0];
+                must(taken, "settle: spliced an empty slot from a non-empty list");
+                const { id, maxCost } = taken;
                 const actual = Math.floor((maxCost * op.pct) / 100); // <= maxCost (inv4 at row level)
                 const s1 = await settleTurn({ userId: USER, reserveId: id, actualCostMicro: actual });
                 must(s1.debited === actual > 0, `settle debited=${s1.debited} for actual=${actual}`);
@@ -163,7 +159,9 @@ async function main() {
               }
             } else if (op.kind === "release") {
               if (open.length) {
-                const { id } = open.splice(op.which % open.length, 1)[0];
+                const taken = open.splice(op.which % open.length, 1)[0];
+                must(taken, "release: spliced an empty slot from a non-empty list");
+                const { id } = taken;
                 await releaseReserve(USER, id);
                 await releaseReserve(USER, id); // inv5: idempotent
               }
@@ -193,7 +191,7 @@ async function main() {
       events: fc.array(
         fc.record({
           id: fc.integer({ min: 0, max: 5 }),
-          kind: fc.constantFrom("refund", "chargeback") as fc.Arbitrary<"refund" | "chargeback">,
+          kind: fc.constantFrom("refund", "chargeback"),
           pct: fc.integer({ min: 0, max: 100 }),
         }),
         { minLength: 1, maxLength: 8 }
