@@ -28,6 +28,9 @@ function check(name: string, cond: boolean, detail = ""): void {
 }
 
 const TASK = "enhance_description";
+// A second REAL task for the per-task-isolation test (must be later than TASK in
+// LLM_TASKS order so it proves a failing earlier task doesn't block it).
+const TASK2 = "generate_personality";
 const GHOST = "ghost_task_not_in_registry";
 
 async function main() {
@@ -44,10 +47,10 @@ async function main() {
   async function wipe(): Promise<void> {
     // Scoped to this suite's tasks — an unscoped DELETE here once wiped the
     // whole dev table (docs/operations/test-db-hygiene.md).
-    await pgPool.query(`DELETE FROM llm_task_run WHERE task IN ($1, $2)`, [TASK, GHOST]);
+    await pgPool.query(`DELETE FROM llm_task_run WHERE task IN ($1, $2, $3)`, [TASK, TASK2, GHOST]);
     // Sync activations write audit rows whose prompt_id FKs the version rows.
-    await pgPool.query(`DELETE FROM llm_prompt_audit WHERE task IN ($1, $2)`, [TASK, GHOST]);
-    await pgPool.query(`DELETE FROM llm_prompt WHERE task IN ($1, $2)`, [TASK, GHOST]);
+    await pgPool.query(`DELETE FROM llm_prompt_audit WHERE task IN ($1, $2, $3)`, [TASK, TASK2, GHOST]);
+    await pgPool.query(`DELETE FROM llm_prompt WHERE task IN ($1, $2, $3)`, [TASK, TASK2, GHOST]);
     store.reloadPrompts();
   }
 
@@ -85,7 +88,8 @@ async function main() {
   );
   check(
     "concurrent double-seed inserts exactly one row (advisory lock serializes)",
-    afterConc[0]?.n === "1" && cs1.seeded.length + cs2.seeded.length === 1,
+    afterConc[0]?.n === "1" &&
+      Number(cs1.seeded.includes(TASK)) + Number(cs2.seeded.includes(TASK)) === 1,
     `${afterConc[0]?.n} rows; seeded ${cs1.seeded.length}+${cs2.seeded.length}`,
   );
 
@@ -365,6 +369,49 @@ async function main() {
     "dry-run reports the would-be seed but writes nothing",
     y8.seeded.includes(TASK) && (await taskRows()).length === 0,
     JSON.stringify(y8),
+  );
+
+  // A non-default-variant row must not abort the sync: UNIQUE(task, version)
+  // spans ALL variants, so the next version is computed across them (the old
+  // per-variant max collided with the variant row and aborted the whole sync).
+  await wipe();
+  await store.syncPrompts({ [TASK]: seedA });
+  await pgPool.query(
+    `INSERT INTO llm_prompt (task, variant, version, template, model, active)
+     VALUES ($1, 'exp', 2, 'variant-row', 'char-prime', false)`,
+    [TASK],
+  );
+  const y9 = await store.syncPrompts({ [TASK]: seedB });
+  rows = await taskRows();
+  check(
+    "non-default-variant row: sync still propagates, next version spans variants",
+    y9.errors.length === 0 &&
+      y9.synced.includes(TASK) &&
+      rows.find((r) => r.active)?.version === 3 &&
+      rows.find((r) => r.active)?.template === "sync-B",
+    JSON.stringify({ y9, rows }),
+  );
+
+  // Per-task isolation: a task whose sync tx throws (NOT NULL violation via a
+  // poisoned seed) is reported in `errors` and must not block later tasks.
+  await wipe();
+  const y10 = await store.syncPrompts({
+    [TASK]: { ...seedA, template: null as unknown as string },
+    [TASK2]: seedB,
+  });
+  const { rows: t2Rows } = await pgPool.query<{ active: boolean; template: string }>(
+    `SELECT active, template FROM llm_prompt WHERE task = $1`,
+    [TASK2],
+  );
+  check(
+    "a failing task is isolated: reported in errors, later tasks still seed",
+    y10.errors.length === 1 &&
+      y10.errors[0]?.task === TASK &&
+      y10.seeded.includes(TASK2) &&
+      t2Rows.length === 1 &&
+      t2Rows[0]?.active === true &&
+      y10.missingActive.includes(TASK),
+    JSON.stringify({ y10, t2Rows }),
   );
 
   // Restore the real platform for anything downstream, and clean up.

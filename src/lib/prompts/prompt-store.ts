@@ -175,6 +175,9 @@ export interface SyncResult {
    *  never auto-clobbered. The code seed is saved as an inactive draft; the
    *  operator activates (or ignores) it in /admin/prompts. */
   held: { task: LlmTask; draftVersion: number }[];
+  /** Tasks whose sync transaction threw — isolated per task so one bad task never
+   *  blocks the rest from seeding (the boot caller reports these). */
+  errors: { task: LlmTask; error: unknown }[];
   unknownTasks: string[];
   missingActive: LlmTask[];
 }
@@ -182,7 +185,7 @@ export interface SyncResult {
 /** The equality key for "is this row the code seed?". `description` and `notes`
  *  are deliberately excluded (admin drafts leave description '', seeds don't),
  *  and templates compare trimmed because saveDraftVersion trims. */
-function seedContentKey(template: string, model: string, fallbackModels: string[]): string {
+export function seedContentKey(template: string, model: string, fallbackModels: string[]): string {
   return JSON.stringify([template.trim(), model, fallbackModels]);
 }
 
@@ -214,20 +217,27 @@ export async function syncPrompts(
   const seeded: LlmTask[] = [];
   const synced: LlmTask[] = [];
   const held: { task: LlmTask; draftVersion: number }[] = [];
+  const errors: { task: LlmTask; error: unknown }[] = [];
 
   for (const task of LLM_TASKS) {
     const seed = seeds[task];
     if (!seed) continue;
-    const seedKey = seedContentKey(seed.template, seed.model, seed.fallbackModels);
 
-    const outcome = await db.transaction(async (tx) => {
+    let outcome: { kind: "seeded" | "noop" | "synced" } | { kind: "held"; draftVersion: number };
+    try {
+      const seedKey = seedContentKey(seed.template, seed.model, seed.fallbackModels);
+      outcome = await db.transaction(async (tx) => {
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`llm_prompt:${task}`}, 0))`,
       );
 
+      // ALL variants of the task: UNIQUE(task, version) spans variants, so the
+      // next version number must be computed across them — a non-default-variant
+      // row otherwise makes the insert below violate llm_prompt_task_version_uq.
       const rows = await tx
         .select({
           id: llmPrompt.id,
+          variant: llmPrompt.variant,
           version: llmPrompt.version,
           template: llmPrompt.template,
           model: llmPrompt.model,
@@ -236,16 +246,19 @@ export async function syncPrompts(
           createdBy: llmPrompt.createdBy,
         })
         .from(llmPrompt)
-        .where(and(eq(llmPrompt.task, task), eq(llmPrompt.variant, DEFAULT_VARIANT)))
+        .where(eq(llmPrompt.task, task))
         .orderBy(desc(llmPrompt.version));
+      const nextVersion = (rows[0]?.version ?? 0) + 1;
+      const defaultRows = rows.filter((r) => r.variant === DEFAULT_VARIANT);
 
-      // 1. Fresh task → seed v1 active, exactly like seedPromptsIfAbsent.
-      if (rows.length === 0) {
+      // 1. Fresh task → seed active, exactly like seedPromptsIfAbsent (version 1
+      // unless a stray non-default-variant row already claimed it).
+      if (defaultRows.length === 0) {
         if (!opts.dryRun) {
           await tx.insert(llmPrompt).values({
             task,
             variant: DEFAULT_VARIANT,
-            version: 1,
+            version: nextVersion,
             template: seed.template,
             model: seed.model,
             fallbackModels: seed.fallbackModels,
@@ -257,7 +270,7 @@ export async function syncPrompts(
         return { kind: "seeded" as const };
       }
 
-      const active = rows.find((r) => r.active) ?? null;
+      const active = defaultRows.find((r) => r.active) ?? null;
       const rowKey = (r: { template: string; model: string; fallbackModels: string[] }) =>
         seedContentKey(r.template, r.model, r.fallbackModels);
 
@@ -265,12 +278,12 @@ export async function syncPrompts(
       if (active && rowKey(active) === seedKey) return { kind: "noop" as const };
 
       // 3. Find-or-append the code-authored candidate matching the seed.
-      let candidate = rows.find((r) => r.createdBy === null && rowKey(r) === seedKey) ?? null;
-      const nextVersion = (rows[0]?.version ?? 0) + 1;
+      let candidate =
+        defaultRows.find((r) => r.createdBy === null && rowKey(r) === seedKey) ?? null;
       if (!candidate) {
         if (opts.dryRun) {
           // Report as if appended; activation decision still computed below.
-          candidate = { id: "", version: nextVersion, template: seed.template, model: seed.model, fallbackModels: seed.fallbackModels, active: false, createdBy: null };
+          candidate = { id: "", variant: DEFAULT_VARIANT, version: nextVersion, template: seed.template, model: seed.model, fallbackModels: seed.fallbackModels, active: false, createdBy: null };
         } else {
           const inserted = await tx
             .insert(llmPrompt)
@@ -289,7 +302,7 @@ export async function syncPrompts(
             .returning({ id: llmPrompt.id, version: llmPrompt.version });
           const row = inserted[0];
           if (!row) throw new Error(`prompt sync: insert returned no row for ${task}`);
-          candidate = { ...row, template: seed.template, model: seed.model, fallbackModels: seed.fallbackModels, active: false, createdBy: null };
+          candidate = { ...row, variant: DEFAULT_VARIANT, template: seed.template, model: seed.model, fallbackModels: seed.fallbackModels, active: false, createdBy: null };
         }
       }
 
@@ -316,7 +329,14 @@ export async function syncPrompts(
         });
       }
       return { kind: "synced" as const };
-    });
+      });
+    } catch (error) {
+      // Per-task isolation: one failing task must never block the rest from
+      // seeding (an aborted all-or-nothing sync is how a fresh env ends up with
+      // ZERO prompts). Collected for the caller to report.
+      errors.push({ task, error });
+      continue;
+    }
 
     if (outcome.kind === "seeded") seeded.push(task);
     else if (outcome.kind === "synced") synced.push(task);
@@ -335,5 +355,5 @@ export async function syncPrompts(
   const missingActive = LLM_TASKS.filter((t) => !haveActive.has(t));
 
   if (seeded.length || synced.length) reloadPrompts();
-  return { seeded, synced, held, unknownTasks, missingActive };
+  return { seeded, synced, held, errors, unknownTasks, missingActive };
 }
