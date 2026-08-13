@@ -3759,3 +3759,114 @@ notification (suite-covered; every live completion was actively polled).
 - Stage outputTokenCaps are sized for prose + the catalog multiplier; a future
   repin to a heavier reasoner may need cap re-tuning (the admin editor's timing
   warning already covers wall clock).
+
+## Creator v2 — slice 1: conformance re-verification (2026-08-13)
+
+A re-read of the §01 / §02 / §05b **wireframe annotations** (the behavior source
+of truth — they win over the hi-fi doc and over pixels) against the shipped data
+layer. Audit, not a rebuild: three annotation deviations found and fixed, the
+rest confirmed. Migration `0051_ambitious_swordsman` (down file + checksum
+recorded).
+
+### What was confirmed conformant (no change)
+
+Verbatim/permanent idea as the lineage root · `""` valid, one per user · atomic
+exact-match reopen (`ON CONFLICT (user_id, text) DO UPDATE`, `reopened` decided
+by row identity) · suggestion shape with **no portrait column** · lifecycle rows
+never deleted, `dropped_dup` never charged · the cast as a GROUP BY reading
+names/avatars from the CARD · build row from build start, `draft` = running OR
+abandoned, per-section failures in `sections` not `status` · sticky 4|6|8 cap
+read server-side (confirmed it is **not** in `ADMIN_SETTING_KEYS`, so
+`PUT /api/settings` genuinely accepts it — the "no creator-specific pref
+endpoint" decision holds end to end) · userId scoping on every read/write with
+both parents validated · `withUser` + zod + short-id-only routes · erasure wired
+into `eraseAccountContent`, all five tables in `wipeTestFootprint` in FK order,
+`db-residue` covering them by dynamic discovery · §01's "stamped into creator
+notes on export/publish" satisfied by slice 3's `ideaStamp`.
+
+Also checked and NOT a gap: `ideaDedupeContext` gives cast members `tags: []`,
+but the dealer also runs `libraryDedupeContext` (name + tags from the card) and
+the source suggestion carries the tags — cast tag-overlap dedupe works.
+
+### Fix 1 — the shelf is strictly newest-first
+
+§01: "every idea is kept verbatim, **newest first**". The shelf sorted by
+`last_opened_at`, so reopening bumped an idea to the top. Now `created_at DESC,
+id DESC` (the id tie-break keeps two same-millisecond ideas from swapping
+between reads). `last_opened_at` is still stamped and still ships on the wire —
+it just no longer decides position, so **reopening never reshuffles the shelf**.
+Index swapped to `creator_idea_user_created_idx` to match. `TOUCH_DEBOUNCE_MS`
+survives with a new rationale: its old one was sort-churn under polling, it now
+only stops a watched idea writing once a second.
+
+### Fix 2 — skip is session-scoped, not permanent
+
+§02: skipped cards "aren't shown again **this session**". The read filter hid
+them forever. New nullable `creator_suggestion.skipped_at`, stamped by
+`setSuggestionStatus` on every skip; the default read admits a skipped card once
+it has aged past `SKIP_SESSION_MS` (30 min). A **window, not a session id** —
+nothing in this layer knows about sessions, and a skip is "not this one, right
+now", not a verdict. `status` stays `skipped` forever either way, so the
+pick-rate signal is untouched and the card stays dedupe material throughout.
+An EXPLICIT `statuses:` option is still taken literally (the dedupe context and
+the suite depend on exact lifecycle states); only the default read has the
+window. The migration backfills `skipped_at = created_at` for existing skips, so
+no row is stranded as permanently hidden by a NULL.
+
+### Fix 3 — the polled read is bounded, the counts are not
+
+`GET /api/creator/ideas/[ref]` is the poll target while a deal is in flight, and
+the design deliberately makes an idea grow forever ("the 15th character from one
+idea costs the same two taps as the 1st") — so the hottest read grew without
+bound. `CREATOR_LIST_LIMIT = 60` (in `creator-schema.ts`, client-safe, so slice 4
+can render a "showing the latest N" affordance without re-typing it):
+`listSuggestions` / `listCast` fetch the newest N `DESC` + LIMIT and reverse into
+deal/build order, with a stable id tie-break on the LIMIT boundary. **No new wire
+fields** — `detail.idea.castCount` / `suggestionCounts` come from the GROUP BY,
+so the count stays honest while only 60 cells cross the wire. `ideaDedupeContext`
+passes an explicit 500 instead, so capping the SCREEN never quietly weakens
+dedupe. Backward scans on the existing indexes — no new index.
+
+**Slices 4-6 consume this:** the arrays may be a truncated tail; the totals are
+the rollup, never `array.length`.
+
+### Findings deliberately left alone (with rationale)
+
+- **A `picked` suggestion whose character was deleted** stays `picked` with
+  `characterRef: null`, and the default read still shows it — a card that looks
+  built but links nowhere. The annotations don't cover it; **slice 4 owns how
+  that cell renders**, and inventing a data-layer rule now would prejudge it.
+- **`startBuild` with a DIFFERENT `suggestionId` on an existing lineage** marks
+  the new suggestion `picked` while `onConflictDoNothing` keeps the old
+  provenance, leaving a `picked` suggestion with no build. Caller-controlled and
+  slice 3 never does it; a guard would be code for a caller that doesn't exist.
+- **`listIdeas` has no LIMIT.** Same shape as fix 3 but the shelf is not polled
+  and ideas accrue at human typing speed, so it is not the same hazard.
+- **A `short_id` collision** surfaces as a raw unique violation rather than the
+  one retry `short-id.ts` describes (and `ON CONFLICT` targets `(user_id, text)`,
+  so it wouldn't be caught there). No call site in the repo retries — creator
+  matches the house pattern, and diverging here would be the odd one out.
+
+### Verified
+
+`test:creator-store` **74/74** (was 65 — new cases: strict newest-first order,
+reopening does not reorder, aged-out skip re-enters the deck still labelled
+`skipped`, re-skip restarts the window, skip stays dedupe material, the list caps
+at `CREATOR_LIST_LIMIT` keeping the newest in deal order while the rollup reports
+the true total, and a `listCast` limit). `test:creator-suggest` 46/46 and
+`test:creator-build` 96/96 both re-run — they consume `listSuggestions`/`listCast`
+and were the real regression risk. `tsc --noEmit` + `lint` clean, `test:guards`
+5/5 (+ 52 migration checksums, `drizzle-kit check` clean), `test:route-guard`
+148/148. Migration applied → `db:rollback` → re-applied, with the column and both
+index states verified in `psql` at each step. Both changed queries EXPLAIN'd at
+200k rows: the shelf takes `creator_idea_user_created_idx` (index scan), the
+suggestion read a **backward** scan on `creator_suggestion_idea_idx` with an
+incremental sort — no seq scan, no new index (fragility rule 14).
+
+**Not verified:** nothing in a browser — slice 1 has no UI. The 30-minute skip
+window is proven by backdating the row, not by waiting.
+
+### Open questions
+
+- `SKIP_SESSION_MS` is 30 minutes by assertion, not by evidence. If slice 4's
+  Suggestions screen turns out to be a longer sitting, raise it.
