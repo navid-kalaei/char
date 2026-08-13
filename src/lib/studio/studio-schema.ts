@@ -141,6 +141,9 @@ export interface StudioCharacterSummary {
   lineageId: string;
   name: string;
   avatarPath: string;
+  /** sha256 of the current avatar bytes — equals a library image's `hash` when
+   *  that image already IS the avatar (§10.3 byte copy). Null = no avatar. */
+  avatarHash: string | null;
   /** Short description excerpt for the first-run lore hook. */
   descriptionSnippet: string;
 }

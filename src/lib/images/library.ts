@@ -251,6 +251,11 @@ export async function applyImageAsAvatar(
 
   const character = await getCharacter(userId, target.characterLineageId);
   if (!character) return { ok: false, code: "not_found", message: "Character not found." };
+  // Already the current avatar (the §10.3 copy makes the card's avatarHash the
+  // generation's hash) → idempotent no-op: no re-save, no CAS window to lose.
+  if (character.avatarHash === image.hash) {
+    return { ok: true, kind: "character", avatarUrl: character.avatarPath, version: null, changed: false };
+  }
   // Re-save the CURRENT card content with the new avatar. `character.cardId` is
   // the snapshot we just read, so it is also the correct CAS base — a racing edit
   // in another tab loses here rather than clobbering.

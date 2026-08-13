@@ -163,6 +163,7 @@ export async function loadStudioRoom(
       lineageId,
       name: character.name,
       avatarPath: character.avatarPath,
+      avatarHash: character.avatarHash ?? null,
       descriptionSnippet: character.description.slice(0, SNIPPET_LEN),
     },
     session: sessionToWire(session),
