@@ -38,6 +38,9 @@ const USER_ID_TABLES = [
   "chat_archive",
   "chat_deleted",
   "character_imported",
+  "creator_build",
+  "creator_suggestion",
+  "creator_idea",
   "character_lineage", // after character_lineage_history / character_remix below
   "persona_pref",
   "persona",

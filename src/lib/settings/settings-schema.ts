@@ -15,6 +15,7 @@ import { PERSONA_POSITION, PERSONA_ROLE } from "@/lib/personas/persona-types";
 import { numEnv } from "@/lib/env-flags";
 import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "@/lib/text-limits";
 import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "@/lib/prompts/defaults";
+import { DEFAULT_SUGGESTION_CAP } from "@/lib/characters/creator-schema";
 import { SUMMARISER_PERSONA } from "@/lib/prompts/memory";
 
 const positionSchema = z
@@ -163,6 +164,14 @@ export const AppSettingsSchema = z.object({
   studioImagesPerTurn: z
     .union([z.literal(1), z.literal(2), z.literal(4)])
     .default(2),
+  // Character Creator v2: how many suggestions one deal may produce. Sticky per
+  // account (this doc IS the stickiness — no creator-specific pref endpoint) and
+  // read SERVER-side by the deal route, which is what makes it a ceiling on spend
+  // rather than a client hint. Literal union, so an out-of-range value is a parse
+  // error instead of an imperative clamp.
+  creatorMaxSuggestions: z
+    .union([z.literal(4), z.literal(6), z.literal(8)])
+    .default(DEFAULT_SUGGESTION_CAP),
   trimIncompleteSentences: z.boolean().default(true),
   collapseNewlines: z.boolean().default(false),
   namesAsStopStrings: z.boolean().default(true),

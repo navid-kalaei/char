@@ -20,6 +20,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { mutateDoc } from "@/lib/db/doc-store";
 import { AUDIT_TABLE, DeletedAccountSchema } from "@/lib/auth/account-cleanup";
+import { deleteCreatorDataForUser } from "@/lib/characters/creator-store";
 import { reportError } from "@/lib/report-error";
 import { MS_PER_DAY } from "@/lib/now";
 
@@ -108,6 +109,13 @@ export async function eraseAccountContent(userId: string): Promise<{ chats: numb
   // Cascades off chat, but a job row can outlive its chat's deletion window; its
   // last_error is extractor text.
   await db.execute(sql`DELETE FROM chat_memory_job WHERE user_id = ${userId}`);
+
+  // Creator v2: the idea sentence is prose the person typed and the suggestions
+  // are prose written about it — conversation-grade content, not library
+  // metadata, so it goes with the chats rather than surviving like the
+  // characters do. (The characters themselves stay, per the scope note above;
+  // they just lose the "which idea did this come from" stamp.)
+  await deleteCreatorDataForUser(userId);
 
   // Payment archives KEEP their structured rows (billing records — see the scope
   // note above) but their raw provider payloads carry the person's email/name/

@@ -337,6 +337,13 @@
       "when": 1786520781051,
       "tag": "0047_windy_spirit",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1786585260215,
+      "tag": "0048_lively_maddog",
+      "breakpoints": true
     }
   ]
 }

@@ -3360,3 +3360,113 @@ tokens, no new primitives):
 Verified: `tsc` + `lint` clean, `test:guards` 5/5, vitest 478/478,
 `test:billing:promo` 98/98, `billing-tests.mjs` 111/111 (TEST 11 added for the
 new read endpoints); browser pass logged in the session report.
+
+## Creator v2 — slice 1: ideas, suggestions, builds (2026-08-12)
+
+Design: `docs/design_handoff_character_creator/`, wireframe sections 01 (Spark),
+02 (Suggestions), 05b (Cast). Data layer only — **no UI**. Slices 2-6 consume
+the shapes below verbatim; do not re-derive them.
+
+### Schema (migration `0048_lively_maddog`, down file present, checksums recorded)
+
+`src/db/schema/creator.ts` — three tables, all userId-scoped, all wiped by
+`wipeTestFootprint` and by account content erasure.
+
+| table | key | columns |
+| --- | --- | --- |
+| `creator_idea` | `id` (uuid) | `short_id` (humane ref, unique — the ONLY form URLs/API paths take), `user_id`, `text`, `created_at`, `last_opened_at` |
+| `creator_suggestion` | `id` (uuid) | `idea_id` → idea (CASCADE), `user_id` (denormalized), `name`, `hook`, `blurb`, `tags` jsonb, `status`, `created_at` |
+| `creator_build` | `lineage_id` → `character_lineage` (CASCADE) | `user_id`, `idea_id` → idea (CASCADE), `suggestion_id` (nullable, FK-less provenance), `status`, `sections` jsonb, `created_at`, `updated_at` |
+
+Indexes: `creator_idea_user_text_uq` (**the create-or-reopen key**),
+`creator_idea_short_id_uq`, `creator_idea_user_created_idx`,
+`creator_suggestion_idea_idx` (idea, created_at), `creator_suggestion_user_idx`,
+`creator_build_idea_idx` (idea, created_at), `creator_build_user_idx`. All four
+shipped queries EXPLAIN'd at 200k rows — index scan, no seq scan (fragility
+rule 14).
+
+Character versioning is **not** duplicated: `character_lineage` +
+`character_lineage_history` remain the snapshot chain; the creator adds
+provenance and build state beside them.
+
+### Contracts encoded
+
+- **The idea is the root and the shelf.** Text is stored verbatim
+  (whitespace-trimmed only); `""` is valid (pure inspiration mode) and there is
+  exactly one empty idea per user. An exact match REOPENS: one atomic
+  `ON CONFLICT (user_id, text) DO UPDATE`, so two tabs cannot fork a twin.
+  `reopened` is decided by row identity, never by timestamps. `last_opened_at`
+  is bumped by a re-submit AND by opening the cast, but the shelf does **not**
+  sort on it — see the re-verification entry below: §01 says "newest first",
+  literally `created_at`, and reopening must never reshuffle the shelf.
+- **Suggestion lifecycle is bookkeeping, never deletion.**
+  `dealt → picked | skipped | dropped_dup`. `skipped` is the pick-rate signal and
+  `dropped_dup` is the dedupe audit trail (never charged); "not reshown
+  in-session" is a read filter over a WINDOW (`skipped_at` + `SKIP_SESSION_MS`),
+  not a permanent hide — again, see the re-verification entry.
+  Suggestions carry no portrait column — by design.
+- **The cast is a GROUP BY**, not new state: `listCast(userId, ideaId)` joins
+  `creator_build → character_lineage → character_card`, so names/avatars always
+  come from the card (never a stale creator-owned copy). Deleting the character
+  cascades the build row away — no ghost cells.
+- **The character row exists from build start.** `startBuild` inserts a `draft`
+  row and marks the source suggestion `picked` in ONE transaction; `draft` covers
+  both "running" and "abandoned" (the library's resumable DRAFT). Per-section
+  failures live in `sections`, never in `status`, so a failed section leaves
+  everything already landed intact.
+- **Sticky cap.** `settings.creatorMaxSuggestions` (literal union `4|6|8`,
+  default 6) — user settings doc, so the existing `PUT /api/settings` is the
+  whole persistence story. **No creator-specific pref endpoint**; slice 2 reads
+  it server-side, which is what makes it a spend ceiling rather than a hint.
+
+### Shapes + API
+
+- `src/lib/characters/creator-schema.ts` — pure zod, client-safe: the four closed
+  unions (`CREATOR_SUGGESTION_STATUSES`, `CREATOR_BUILD_STATUSES`,
+  `CREATOR_BUILD_SECTIONS`, `CREATOR_SECTION_STATES`, which are also the DB CHECK
+  source), the JSONB readback boundaries, and the wire schemas
+  `CreatorIdeaWire` / `CreatorSuggestionWire` / `CreatorCastMemberWire` /
+  `CreatorIdeaDetailWire`. `MAX_IDEA_CHARS = 500`, `CREATOR_SUGGESTION_CAPS`.
+- `src/lib/characters/creator-store.ts` — `createOrReopenIdea`, `resolveIdeaRef`,
+  `getIdea`, `touchIdea`, `listIdeas` (shelf rollups: counts by suggestion and
+  build state, `castCount`, first 3 `castAvatars`), `recordSuggestion`,
+  `setSuggestionStatus`, `listSuggestions`, `startBuild`, `setBuildState`,
+  `getBuild`, `listCast`, `getIdeaDetail`, `deleteCreatorDataForUser`.
+  Every write validates ownership of BOTH parents (idea and lineage) and returns
+  `false`/`null` on a foreign ref — the same answer as an absent one.
+  `listSuggestions` / `listCast` return the newest `CREATOR_LIST_LIMIT` (60) and
+  take an optional `limit`; the TRUE totals are always the idea rollup beside
+  them (`castCount`, `suggestionCounts`), never `array.length`.
+- `POST /api/creator/ideas` → `{ idea, suggestions, cast, reopened }` ·
+  `GET /api/creator/ideas` → `{ ideas }` ·
+  `GET /api/creator/ideas/[ref]` → `{ idea, suggestions, cast }` (marks the idea
+  reopened). All `withUser` + `readJsonBody`/zod.
+
+### Deviations / decisions
+
+- **`creator_build` is its own table, not columns on `character_lineage`.** The
+  "build my idea as written" escape hatch (wireframe 02) means a build can have
+  an idea but no suggestion, so build state cannot live on the suggestion row;
+  and keeping it out of `character_lineage` leaves the core identity table alone
+  for slice 3 to churn `sections` freely.
+- **No `seq` column on suggestions** — deal order is `(created_at, id)`. Cards
+  land one at a time at LLM latency, so a monotonic counter (and the lock it
+  needs) buys nothing.
+- **Ideas are content, not library metadata**, so `eraseAccountContent`
+  (`account-erasure.ts`) now purges creator rows alongside the chats. The
+  characters themselves survive; they just lose their idea stamp.
+
+### Verified
+
+`npm run test:creator-store` 65/65 (new suite, wired into `ci-db-suites.mjs`;
+tables added to `scripts/lib/test-cleanup.mjs`). `tsc --noEmit` + `lint` clean,
+`test:guards` 5/5, `test:route-guard` 140/140, `drizzle-kit check` clean,
+rollback→re-apply round-trip clean. Not verified: nothing in a browser (no UI in
+this slice). Pre-existing local residue in `llm_prompt_audit` from an earlier
+session's prompt-admin run is unrelated to this work.
+
+### Open questions
+
+- ~~Does the shelf want reopening to bump an idea to the top (current behavior) or
+  strict creation order?~~ **Resolved** in the re-verification pass below: strict
+  creation order, per the annotation.

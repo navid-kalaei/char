@@ -22,6 +22,7 @@ const SUITES = [
   ["test:lorebook-store", {}],
   ["test:short-ids", {}],
   ["test:character-store", {}],
+  ["test:creator-store", {}],
   ["test:characters-native", {}],
   ["test:character-edit", {}],
   ["test:public-library-native", {}],

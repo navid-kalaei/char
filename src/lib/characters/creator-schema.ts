@@ -1,0 +1,445 @@
+// Character Creator v2 — the ONE declaration for every creator shape that
+// crosses the client/server boundary or lives in a creator_* JSONB column
+// (fragility rules 4 + 11). Pure zod: client-safe, no server imports, so the
+// screens in slices 4-6 import these instead of re-typing the payloads.
+//
+// Design source: docs/design_handoff_character_creator/ — wireframe sections
+// 01 (Spark), 02 (Suggestions), 05b (Cast).
+
+import { z } from "zod";
+
+/**
+ * Guard-rail ceiling on an idea sentence, in characters. Not a product limit —
+ * the design asks for "one rough sentence" and never counts characters — but the
+ * text is the unique key of `creator_idea` (create-or-reopen is an exact match on
+ * it), and a btree index entry has a hard ~2704-byte ceiling. 500 chars keeps a
+ * multibyte sentence comfortably inside it while being ~5× any real sentence.
+ */
+export const MAX_IDEA_CHARS = 500;
+
+/**
+ * How many suggestions / cast members one read returns.
+ *
+ * `GET /api/creator/ideas/[ref]` is the POLL target while a deal is in flight,
+ * and the design deliberately makes an idea grow forever ("the 15th character
+ * from one idea costs the same two taps as the 1st"), so an uncapped list would
+ * make the hottest read grow without bound. The arrays are the newest N; the
+ * HONEST totals ride on the idea rollup beside them (`castCount`,
+ * `suggestionCounts`), which is computed by GROUP BY and never from the arrays —
+ * so "cast · 143" stays true while only 60 cells cross the wire.
+ */
+export const CREATOR_LIST_LIMIT = 60;
+
+/**
+ * How many suggestions one deal may produce — the sticky per-account cap
+ * (settings.creatorMaxSuggestions). A literal union, not a range: the design
+ * offers exactly three choices, so an out-of-range value is a parse error
+ * instead of an imperative clamp (the `studioImagesPerTurn` precedent).
+ */
+export const CREATOR_SUGGESTION_CAPS = [4, 6, 8] as const;
+export type CreatorSuggestionCap = (typeof CREATOR_SUGGESTION_CAPS)[number];
+export const DEFAULT_SUGGESTION_CAP: CreatorSuggestionCap = 6;
+
+/**
+ * Closed lifecycle for `creator_suggestion.status` — also the DB CHECK source.
+ *
+ *  • `dealt`       — written and shown; awaiting a decision.
+ *  • `picked`      — the user chose it; a build row links back to it.
+ *  • `skipped`     — passed over. KEPT (never deleted): it is the pick-rate
+ *                    signal, and "never reshown in-session" is a read filter,
+ *                    not a delete.
+ *  • `dropped_dup` — a near-twin the dealer suppressed BEFORE display. Recorded
+ *                    so dedupe is auditable, and explicitly NOT charged (slice 2
+ *                    meters dealt cards only).
+ */
+export const CREATOR_SUGGESTION_STATUSES = [
+  "dealt",
+  "picked",
+  "skipped",
+  "dropped_dup",
+] as const;
+export type CreatorSuggestionStatus = (typeof CREATOR_SUGGESTION_STATUSES)[number];
+
+/**
+ * Closed lifecycle for `creator_deal.status` — also the DB CHECK source.
+ *
+ *  • `queued` — enqueued OR actively dealing. Deliberately ONE state for both:
+ *    the only difference is whether a runner currently holds the lease, and the
+ *    client's question is "are more cards coming?", not "which worker owns it".
+ *    (Same call `studio_turn` makes for its queued turns.)
+ *  • `done`   — the batch finished; `dealt` is final.
+ *  • `failed` — nothing could be dealt (see `failure`).
+ */
+export const CREATOR_DEAL_STATUSES = ["queued", "done", "failed"] as const;
+export type CreatorDealStatus = (typeof CREATOR_DEAL_STATUSES)[number];
+
+/**
+ * What one dealt suggestion costs the user, in µUSD — a FLAT all-in price, the
+ * `priceMicroPerImage` model rather than the per-token one.
+ *
+ * Flat is what makes the two money contracts in the design true by
+ * construction: the button's "est." is exactly `price × cap` (never a lie), and
+ * "charged per suggestion DEALT" needs no refund path — a near-twin or a failed
+ * card simply releases its reserve and is never debited. The generation itself
+ * is platform-paid (creator-deal.ts), so the margin lives in this number.
+ *
+ * PRICE POLICY (same rule as images, docs/operations/image-model-pricing.md):
+ * sell = 2× the MEASURED cost of one card.
+ *
+ * Measured 2026-08-12 on a real (non-fake) 6-card deal through `char-concept`
+ * (glm-5.2, provider reasoning OFF): ~546 prompt + ~113 completion tokens,
+ * $0.000688/card provider-reported → 2× = 1377, rounded to 1400. A full hand of
+ * 6 therefore costs $0.0084 — under one $0.01 image, which is the proportion the
+ * design asks for (suggestions are the cheap step; images are deferred to Build).
+ * Re-measure whenever the task is repinned at /admin/prompts.
+ */
+export const SUGGESTION_PRICE_MICRO = 1_400;
+
+/** What the Spark / "＋ more" button needs to render "Suggest up to N · est. ✦ X".
+ *  `maxMicro` is a CEILING, not a quote — fewer dealt means less charged. */
+export function creatorDealEstimate(cap: CreatorSuggestionCap): {
+  cap: CreatorSuggestionCap;
+  priceMicro: number;
+  maxMicro: number;
+  buildPriceMicro: number;
+} {
+  return {
+    cap,
+    priceMicro: SUGGESTION_PRICE_MICRO,
+    maxMicro: SUGGESTION_PRICE_MICRO * cap,
+    buildPriceMicro: CREATOR_BUILD_PRICE_MICRO,
+  };
+}
+
+/** Closed status set for `creator_build.status` — also the DB CHECK source.
+ *  `draft` covers BOTH "build running" and "build abandoned": the difference is
+ *  only whether a task is still touching it, and the library labels both DRAFT
+ *  (resumable). Per-section failures live in `sections`, not here. */
+export const CREATOR_BUILD_STATUSES = ["draft", "ready"] as const;
+export type CreatorBuildStatus = (typeof CREATOR_BUILD_STATUSES)[number];
+
+/**
+ * What one CHARACTER BUILD costs the user, in µUSD — flat and all-in, first
+ * portrait INCLUDED (design: "✦ 2 per character, first portrait included"; every
+ * ✦ figure in the mocks is a placeholder bound to this constant). Same money
+ * model as `SUGGESTION_PRICE_MICRO`: the generation itself is platform-paid
+ * (creator-build.ts), the user pays this flat price exactly once per character,
+ * and a build that lands NOTHING releases its reserve — "refund on total
+ * failure" with no refund path to get wrong.
+ *
+ * PRICE POLICY (docs/operations/image-model-pricing.md house rule):
+ * sell = 2× the MEASURED platform cost of one full build.
+ *
+ * Measured 2026-08-12 on a real (non-fake) single-character build through the
+ * six `creator_build_*` stages (char-prime/aion-2.0, reasoning headroom via the
+ * catalog multiplier) + the image screen + one portrait: $0.015415
+ * provider-reported LLM spend + 1,250 µUSD portrait COGS (standard-tier
+ * `quick`) ≈ 16,665 → 2× = 33,330, rounded to 34,000 ($0.034).
+ * KNOWN VARIANCE: an ultra-tier user's portrait COGS is ~5,000 µUSD → the same
+ * build costs ~20,400, putting this price at ~1.7× there — raise it (or price
+ * by tier) if ultra becomes the common case. Re-measure whenever a stage is
+ * repinned at /admin/prompts.
+ */
+export const CREATOR_BUILD_PRICE_MICRO = 34_000;
+
+/** "↻ 2 more" always renders exactly this many candidates per priced tap —
+ *  the design removes the batch-size picker entirely (wireframe §04). */
+export const PORTRAIT_BATCH_SIZE = 2;
+
+/**
+ * Charge lifecycle for one build's flat price (`creator_build.charge`; NULL
+ * until the runner takes the reserve):
+ *  • `held`     — reserved; the pass is running.
+ *  • `settled`  — ≥1 section landed; the flat price was debited (retries of
+ *                 failed sections stay free forever after).
+ *  • `refunded` — the pass landed NOTHING; the reserve was released and the API
+ *                 says so. A retry from here re-charges (it is a fresh build,
+ *                 economically).
+ */
+export const CREATOR_CHARGE_STATES = ["held", "settled", "refunded"] as const;
+export type CreatorChargeState = (typeof CREATOR_CHARGE_STATES)[number];
+
+/** Closed status set for `creator_portrait_batch.status` — also the DB CHECK
+ *  source. Deliberately mirrors the deal lifecycle (`queued` covers "actively
+ *  rendering"; the partial unique index on queued rows is the one-batch-in-
+ *  flight lock the design demands). */
+export const CREATOR_PORTRAIT_BATCH_STATUSES = ["queued", "done", "failed"] as const;
+export type CreatorPortraitBatchStatus = (typeof CREATOR_PORTRAIT_BATCH_STATUSES)[number];
+
+/**
+ * The build's sections, in the order the sheet writes them. These are the
+ * user-facing stage names from the design (no pipeline vocabulary on screen);
+ * slice 3 drives them, slice 1 only stores them.
+ */
+export const CREATOR_BUILD_SECTIONS = [
+  "identity",
+  "description",
+  "personality",
+  "story",
+  "lore",
+  "voice",
+  "portrait",
+] as const;
+export type CreatorBuildSection = (typeof CREATOR_BUILD_SECTIONS)[number];
+
+export const CREATOR_SECTION_STATES = ["pending", "running", "done", "failed"] as const;
+export type CreatorSectionState = (typeof CREATOR_SECTION_STATES)[number];
+
+export const creatorSectionSchema = z.object({
+  state: z.enum(CREATOR_SECTION_STATES),
+  /** Classified failure code (slice 3 owns the vocabulary) — rendered as the
+   *  inline "retry" affordance, never as a full-page error. */
+  error: z.string().nullish(),
+  at: z.number(),
+});
+export type CreatorSection = z.infer<typeof creatorSectionSchema>;
+
+/** `creator_build.sections` JSONB readback boundary. `partialRecord`, NOT
+ *  `record`: zod 4 makes an enum-keyed record EXHAUSTIVE, and a build in flight
+ *  has only the sections that have started. `.catch({})` so a row written by a
+ *  future slice with an unknown key degrades to "no section info" rather than
+ *  failing the whole read. */
+export const buildSectionsSchema = z
+  .partialRecord(z.enum(CREATOR_BUILD_SECTIONS), creatorSectionSchema)
+  .catch({});
+export type CreatorBuildSections = z.infer<typeof buildSectionsSchema>;
+
+/** `creator_suggestion.tags` JSONB readback boundary — the 2-3 flavor chips. */
+export const suggestionTagsSchema = z.array(z.string()).catch([]);
+
+/** One suggestion as the Suggestions screen sees it. Deliberately carries NO
+ *  portrait: suggestions are unrendered by design (nothing is spent until a
+ *  card is picked). */
+export const creatorSuggestionWireSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** The italic you↔character angle. Later seeds the scenario field. */
+  hook: z.string(),
+  blurb: z.string(),
+  tags: z.array(z.string()),
+  status: z.enum(CREATOR_SUGGESTION_STATUSES),
+  /** Set once the suggestion has been built — the cast card's character ref. */
+  characterRef: z.string().nullable(),
+});
+export type CreatorSuggestionWire = z.infer<typeof creatorSuggestionWireSchema>;
+
+/**
+ * ONE dealt concept, exactly as the `creator_suggestion` LLM task must return it
+ * — the provider's structured-output schema AND the readback boundary for what
+ * lands in the row (fragility rule 4). Lives here, not in `tasks.ts`, because
+ * this file is the creator's one shape home; `tasks.ts` imports it.
+ *
+ * The bounds are DB-safety ceilings, not the design's copy limits, and they are
+ * deliberately ~1.5× what a card shows: a schema the model narrowly misses costs
+ * the platform a wasted (unbilled) card, so leniency here is cheaper than
+ * strictness. The template asks for the real lengths. Same reason `tags` is
+ * `min(1)` while the template asks for 2-3 — a one-tag card is worth dealing.
+ */
+export const creatorSuggestionConceptSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  /** The italic you↔character angle. Later seeds the scenario field. */
+  hook: z.string().trim().min(1).max(200),
+  blurb: z.string().trim().min(1).max(600),
+  tags: z.array(z.string().trim().min(1).max(32)).min(1).max(3),
+});
+export type CreatorSuggestionConcept = z.infer<typeof creatorSuggestionConceptSchema>;
+
+/** One built (or building) character in an idea's cast — the 05b grid cell. */
+export const creatorCastMemberWireSchema = z.object({
+  /** The character's humane ref (`character_lineage.short_id`) — what `chatUrl`
+   *  and the editor URL take. The internal lineage id never crosses the wire. */
+  characterRef: z.string(),
+  name: z.string(),
+  /** `character_card.avatar_hash`, or null while the portrait is still rendering
+   *  (a card is tappable the moment Voice lands — the portrait never blocks). */
+  avatarHash: z.string().nullable(),
+  status: z.enum(CREATOR_BUILD_STATUSES),
+  sections: buildSectionsSchema,
+  /** The suggestion this was built from — null for "build my idea as written". */
+  suggestionId: z.string().nullable(),
+  createdAt: z.number(),
+});
+export type CreatorCastMemberWire = z.infer<typeof creatorCastMemberWireSchema>;
+
+/** An idea's row on the Spark shelf ("Your ideas"). */
+export const creatorIdeaWireSchema = z.object({
+  /** Humane ref (`creator_idea.short_id`) — the ONLY form URLs and API paths
+   *  accept on this private surface (docs/features/humane-urls.md). */
+  ref: z.string(),
+  /** The user's sentence, VERBATIM. "" is valid — pure inspiration mode. */
+  text: z.string(),
+  createdAt: z.number(),
+  lastOpenedAt: z.number(),
+  /** Rollup: how many suggestions this idea has produced, by lifecycle state. */
+  suggestionCounts: z.partialRecord(z.enum(CREATOR_SUGGESTION_STATUSES), z.number()),
+  /** Rollup: how many characters exist under this idea, by build state. */
+  buildCounts: z.partialRecord(z.enum(CREATOR_BUILD_STATUSES), z.number()),
+  /** The cast size the row shows ("cast · 3") — every build, draft included. */
+  castCount: z.number(),
+  /** First three cast avatars for the row's stacked thumbnails. A member with
+   *  no portrait yet contributes a null, so the count and the strip agree. */
+  castAvatars: z.array(z.string().nullable()),
+  /** A deal is in flight for this idea — more cards are still coming. Drives
+   *  the shelf's "⏳" rollup chip AND the client's poll interval (the app's one
+   *  live-update pattern: SWR `refreshInterval` that returns 0 when idle, as in
+   *  `use-studio-thread.ts`). Ideas deal in parallel, so this is per-idea. */
+  dealing: z.boolean(),
+});
+export type CreatorIdeaWire = z.infer<typeof creatorIdeaWireSchema>;
+
+/** What the deal buttons need to price themselves. Server-computed (the cap is
+ *  read from settings server-side, which is what makes it a spend ceiling rather
+ *  than a client hint) and shipped on every creator read, so there is no separate
+ *  estimate endpoint to keep in sync. `buildPriceMicro` prices the Build bar
+ *  ("Build N characters · est. ✦ …") the same way. */
+export const creatorDealEstimateWireSchema = z.object({
+  cap: z.union([z.literal(4), z.literal(6), z.literal(8)]),
+  priceMicro: z.number(),
+  maxMicro: z.number(),
+  buildPriceMicro: z.number(),
+});
+export type CreatorDealEstimateWire = z.infer<typeof creatorDealEstimateWireSchema>;
+
+/** GET /api/creator/ideas/[ref] — everything the Suggestions + Cast screens read. */
+export const creatorIdeaDetailWireSchema = z.object({
+  idea: creatorIdeaWireSchema,
+  suggestions: z.array(creatorSuggestionWireSchema),
+  cast: z.array(creatorCastMemberWireSchema),
+  estimate: creatorDealEstimateWireSchema,
+});
+export type CreatorIdeaDetailWire = z.infer<typeof creatorIdeaDetailWireSchema>;
+
+/** POST /api/creator/ideas body. `.trim()` is the match key AND what gets
+ *  stored: "verbatim" means we never rewrite the sentence, only strip the
+ *  surrounding whitespace an input box adds. An empty string is VALID. */
+export const createIdeaBodySchema = z.object({
+  text: z.string().trim().max(MAX_IDEA_CHARS),
+});
+
+// ── Slice 3: the build pipeline ──────────────────────────────────────────────
+
+/**
+ * Per-stage structured outputs — each is BOTH the provider structured-output
+ * schema (the build costume's structured generation call in creator-build.ts)
+ * and the parse boundary for the reroll costume (`runTask` returns the JSON as
+ * a string; the route re-parses with the same schema). One declaration per
+ * shape (fragility 4 + 11).
+ *
+ * Bounds are DB-safety ceilings ~1.5× the display copy, not product limits —
+ * same leniency rationale as `creatorSuggestionConceptSchema`: a schema the
+ * model narrowly misses costs the platform a wasted stage, so the template asks
+ * for the real lengths and the schema forgives overshoot. Card-side caps
+ * (`CharacterCardInputSchema`) re-clamp on write anyway.
+ */
+export const creatorIdentityResultSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  /** Free text on purpose — "34", "late 20s", "ageless" are all real answers. */
+  age: z.string().trim().max(32),
+  pronouns: z.string().trim().max(32),
+  /** The italic you↔character angle (regenerated even when a suggestion seeded
+   *  it — the identity stage owns the final wording). */
+  hook: z.string().trim().min(1).max(200),
+  tags: z.array(z.string().trim().min(1).max(32)).min(1).max(6),
+});
+export type CreatorIdentityResult = z.infer<typeof creatorIdentityResultSchema>;
+
+export const creatorDescriptionResultSchema = z.object({
+  description: z.string().trim().min(1).max(6000),
+  /** The one-line human-readable appearance — the portrait prompt's seed and
+   *  the editable "look line" on the rail (wireframe §03/04). */
+  look: z.string().trim().min(1).max(300),
+});
+export type CreatorDescriptionResult = z.infer<typeof creatorDescriptionResultSchema>;
+
+export const creatorPersonalityResultSchema = z.object({
+  personality: z.string().trim().min(1).max(4000),
+});
+export type CreatorPersonalityResult = z.infer<typeof creatorPersonalityResultSchema>;
+
+export const creatorStoryResultSchema = z.object({
+  /** The "Story & scenario" prose — lands in the card's scenario field. */
+  story: z.string().trim().min(1).max(6000),
+});
+export type CreatorStoryResult = z.infer<typeof creatorStoryResultSchema>;
+
+/** The template asks for 4-8 entries (hi-fi §03); min(1) because a thin hand is
+ *  worth keeping — dropping 3 good entries over a missing 4th costs a wasted
+ *  platform call (the suggestion-schema leniency rule). */
+export const creatorLoreResultSchema = z.object({
+  entries: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(120),
+        keys: z.array(z.string().trim().min(1).max(64)).min(1).max(8),
+        content: z.string().trim().min(1).max(2000),
+      }),
+    )
+    .min(1)
+    .max(12),
+});
+export type CreatorLoreResult = z.infer<typeof creatorLoreResultSchema>;
+
+/** First message + 2-3 alternate greetings (swipeable variants) + sample
+ *  dialogue (wireframe §03 Voice). */
+export const creatorVoiceResultSchema = z.object({
+  firstMessage: z.string().trim().min(1).max(6000),
+  alternateGreetings: z.array(z.string().trim().min(1).max(6000)).min(1).max(4),
+  messageExample: z.string().trim().max(6000),
+});
+export type CreatorVoiceResult = z.infer<typeof creatorVoiceResultSchema>;
+
+/** The five reroll-able section keys — portrait rerolls are the priced batch
+ *  endpoint, never a section reroll (wireframe §04). Derived, never re-typed. */
+export const CREATOR_REROLL_SECTIONS = CREATOR_BUILD_SECTIONS.filter(
+  (s): s is Exclude<CreatorBuildSection, "portrait"> => s !== "portrait",
+);
+
+/** One live portrait batch as the sheet sees it ("rendering 2… ~15s"). */
+export const creatorPortraitBatchWireSchema = z.object({
+  status: z.enum(CREATOR_PORTRAIT_BATCH_STATUSES),
+  requested: z.number(),
+  delivered: z.number(),
+});
+export type CreatorPortraitBatchWire = z.infer<typeof creatorPortraitBatchWireSchema>;
+
+/**
+ * GET /api/creator/builds/[characterRef] — everything the Build sheet polls.
+ * The card content rides along because the sheet IS a render of the persisted
+ * character + a live tail; candidate images ride the existing
+ * `GET /api/images?characterLineageId=…` list instead of being duplicated here.
+ */
+export const creatorBuildDetailWireSchema = z.object({
+  characterRef: z.string(),
+  ideaRef: z.string(),
+  /** The verbatim idea — the stage strip's "your idea: «…»" caption. */
+  ideaText: z.string(),
+  status: z.enum(CREATOR_BUILD_STATUSES),
+  sections: buildSectionsSchema,
+  /** Editable look line; null until the description stage lands it. */
+  look: z.string().nullable(),
+  /** NULL until the runner reserves; then held → settled | refunded. `refunded`
+   *  is the API "saying so" — the design's refund-on-total-failure is a visible
+   *  state, not a silent ledger event. */
+  charge: z.enum(CREATOR_CHARGE_STATES).nullable(),
+  portraitBatch: creatorPortraitBatchWireSchema.nullable(),
+  character: z.object({
+    name: z.string(),
+    age: z.string(),
+    pronouns: z.string(),
+    hook: z.string(),
+    tags: z.array(z.string()),
+    description: z.string(),
+    personality: z.string(),
+    scenario: z.string(),
+    firstMessage: z.string(),
+    alternateGreetings: z.array(z.string()),
+    messageExample: z.string(),
+    avatarUrl: z.string().nullable(),
+  }),
+  estimate: z.object({
+    /** Price of one "↻ 2 more" tap (PORTRAIT_BATCH_SIZE renders at the build's
+     *  pinned image model price) — the ✦ figure IN the button. */
+    portraitBatchMicro: z.number(),
+  }),
+});
+export type CreatorBuildDetailWire = z.infer<typeof creatorBuildDetailWireSchema>;
