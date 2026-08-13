@@ -21,6 +21,11 @@
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { MockLanguageModelV3 } from "ai/test";
+// Type-only (fully erased) — the runtime imports below stay dynamic so the env
+// is set before the modules load. Deriving the fixtures from the real arg types
+// is what stops them silently drifting from the functions under test.
+import type { ExtractArgs } from "../src/lib/entity-extraction/index.ts";
+import type { ChatMessage, ChatSession } from "../src/lib/chat/chats.ts";
 
 ensureDatabaseUrl();
 process.env.CHAR_FAKE_INFERENCE = process.env.CHAR_FAKE_INFERENCE ?? "1";
@@ -466,7 +471,7 @@ async function main() {
   await maybeExtractEntities(evalArgs((await chats.readChatById(userA, chatE.id))!));
   evalView = await mem.memoryView(userA, chatE.id);
   const userEntity = evalView.cast.filter((e) => e.name === "User");
-  check("EVAL: state MUTATION overwrites (red, not white) — no duplicate", userEntity.length === 1 && /red/i.test(userEntity[0].state) && !/white/i.test(userEntity[0].state));
+  check("EVAL: state MUTATION overwrites (red, not white) — no duplicate", userEntity.length === 1 && /red/i.test(userEntity[0]?.state ?? "") && !/white/i.test(userEntity[0]?.state ?? ""));
   check("EVAL: the planted fact still survives after the mutation pass", evalView.facts.some((e) => /phoenix/i.test(e.description)));
 
   // ── 11. Promotion: character entity → real card ───────────────────────────
@@ -658,7 +663,7 @@ async function main() {
     // outcome="empty", NOT collapsed with a failure. Assert the ExtractResult
     // tri-state directly, contrasting nothing_new against unparseable prose.
     const slice = live.messages.slice(0, 1);
-    const exArgs = {
+    const exArgs: ExtractArgs = {
       userId: userA,
       characterName: "Mara",
       userName: "User",
@@ -696,14 +701,13 @@ async function main() {
     // histories of different length over one chat whose pointer is still at start.
     const live = (await chats.readChatById(userA, c.id))!;
     const historyA = live.messages; // total = N
-    const historyB = [
-      ...live.messages,
-      { ...live.messages[live.messages.length - 1], content: "A second reply lands." },
-    ]; // total = N + 1
+    const lastA = live.messages.at(-1);
+    if (!lastA) throw new Error("fixture: seeded chat has no messages");
+    const historyB: ChatMessage[] = [...live.messages, { ...lastA, content: "A second reply lands." }]; // total = N + 1
     const canned = { entities: [{ type: "character", name: "Sol", description: "a spice trader" }] };
     fakeExtraction(canned);
 
-    const racer = (history: import("../src/lib/chat/chats.ts").ChatMessage[]) => {
+    const racer = (history: ChatMessage[]) => {
       let settled: Promise<unknown> = Promise.resolve();
       const done = maybeExtractEntities({
         ...extractArgs(live),
@@ -821,12 +825,12 @@ async function main() {
       structuredExtractionCapability({ managed: false, source: "openai", hasCustomEndpoint: true }).supported === false
     );
 
-    const exArgs = (over: Record<string, unknown>) => ({
+    const exArgs = (over: Partial<ExtractArgs> = {}): ExtractArgs => ({
       userId: userA,
       characterName: "Mara",
       userName: "User",
       roster: [],
-      messages: [{ role: "user" as const, content: "Borin the smith grips his hammer by the forge." }],
+      messages: [{ role: "user", content: "Borin the smith grips his hammer by the forge.", at: 0 }],
       connection: settings.connection,
       ...over,
     });
@@ -840,7 +844,7 @@ async function main() {
     const structured = await extractEntities(exArgs({ charModel: STRUCTURED_MODEL }));
     check(
       "STRUCTURED: capable model produces valid upserts (extracted, right entity)",
-      structured.outcome === "extracted" && structured.upserts.length === 1 && structured.upserts[0].name === "Borin"
+      structured.outcome === "extracted" && structured.upserts.length === 1 && structured.upserts[0]?.name === "Borin"
     );
 
     // Unflagged model → SAME valid upserts through the FREE-TEXT fallback parser.
@@ -848,7 +852,7 @@ async function main() {
     const fallback = await extractEntities(exArgs({ charModel: EXTRACTOR_MODEL }));
     check(
       "FALLBACK: unflagged model produces valid upserts via the tolerant parser",
-      fallback.outcome === "extracted" && fallback.upserts.length === 1 && fallback.upserts[0].name === "Borin"
+      fallback.outcome === "extracted" && fallback.upserts.length === 1 && fallback.upserts[0]?.name === "Borin"
     );
 
     // The load-bearing NSFW case: a JSON-mode content_filter must be a FAILURE
@@ -916,12 +920,12 @@ async function main() {
     // paths and reaches structuredGenerate (→ our injected mock). No secret is set;
     // the mock ignores the (null) key.
     const byokOpenai = { ...settings.connection, source: "openai", model: "gpt-4o-mini" };
-    const e2eArgs = () => ({
+    const e2eArgs = (): ExtractArgs => ({
       userId: userA,
       characterName: "Mara",
       userName: "User",
       roster: [],
-      messages: [{ role: "user" as const, content: "Borin the smith grips his hammer by the forge." }],
+      messages: [{ role: "user", content: "Borin the smith grips his hammer by the forge.", at: 0 }],
       connection: byokOpenai,
     });
 
@@ -955,7 +959,7 @@ async function main() {
           extracted.reason === null &&
           extracted.path === "structured" &&
           extracted.upserts.length === 1 &&
-          extracted.upserts[0].name === "Borin",
+          extracted.upserts[0]?.name === "Borin",
         `outcome=${extracted.outcome} path=${extracted.path} n=${extracted.upserts.length}`
       );
 
@@ -1034,12 +1038,12 @@ async function main() {
   //   recovers). The fall-back re-runs the SAME model once and is metered ONCE.
   console.log("\nMemory — eval harness: structured hard-error → free-text fall-back (gap-3)");
   {
-    const exArgs = (over: Record<string, unknown>) => ({
+    const exArgs = (over: Partial<ExtractArgs> = {}): ExtractArgs => ({
       userId: userA,
       characterName: "Mara",
       userName: "User",
       roster: [],
-      messages: [{ role: "user" as const, content: "Borin the smith grips his hammer by the forge." }],
+      messages: [{ role: "user", content: "Borin the smith grips his hammer by the forge.", at: 0 }],
       connection: settings.connection,
       ...over,
     });
@@ -1057,7 +1061,7 @@ async function main() {
     delete process.env.CHAR_FAKE_STRUCTURED_THROW;
     check(
       "FALLBACK: a hard structured error RECOVERS via free-text (extracted, right entity)",
-      recovered.outcome === "extracted" && recovered.upserts.length === 1 && recovered.upserts[0].name === "Borin"
+      recovered.outcome === "extracted" && recovered.upserts.length === 1 && recovered.upserts[0]?.name === "Borin"
     );
     check(
       "FALLBACK: the recovered call is metered on the FREE-TEXT path (not structured)",
@@ -1872,9 +1876,9 @@ async function main() {
     const sumRows = async () => (await pgPool.query("SELECT count(*)::int AS n FROM usage_event WHERE kind='summary' AND chat_id=$1", [rc5.id])).rows[0]?.n ?? 0;
     const exRows = await countExtractionUsage(rc5.id);
     check("R.4 COMBINED: billed as extraction ONLY — ≥1 extraction row, ZERO summary rows (one call per boundary, not two)", exRows >= 1 && (await sumRows()) === 0, `ex=${exRows} sum=${await sumRows()}`);
-    const exDebits = () => getLedger(userA).then((l) => l.filter((r) => r.source === "extraction" && r.refId.startsWith(`${rc5.id}:`)));
+    const exDebits = () => getLedger(userA).then((l) => l.filter((r) => r.source === "extraction" && r.refId?.startsWith(`${rc5.id}:`)));
     check("R.4 COMBINED: one extraction debit per committed boundary (debits == usage rows, no double-bill)", (await exDebits()).length === exRows);
-    check("R.4 COMBINED: NO separate summary debit (the summary rode the combined call)", (await getLedger(userA)).filter((r) => r.source === "summary" && r.refId.startsWith(rc5.id)).length === 0);
+    check("R.4 COMBINED: NO separate summary debit (the summary rode the combined call)", (await getLedger(userA)).filter((r) => r.source === "summary" && r.refId?.startsWith(rc5.id)).length === 0);
     // Idempotent re-run over the same window (rewind the extraction pointer only) —
     // deterministic chunking → identical refIds → dedup, so NO new rows/debits.
     const exRowsBefore = exRows, exDebitsBefore = (await exDebits()).length;
@@ -1983,7 +1987,7 @@ async function main() {
     // distinct chunks — across BOTH turns — never collide into a duplicate refId that
     // would look like a re-bill and silently go unbilled.
     const exRows7t1 = await countExtractionUsage(rc7.id);
-    const exDebits7 = () => getLedger(userA).then((l) => l.filter((r) => r.source === "extraction" && r.refId.startsWith(`${rc7.id}:`)));
+    const exDebits7 = () => getLedger(userA).then((l) => l.filter((r) => r.source === "extraction" && r.refId?.startsWith(`${rc7.id}:`)));
     const debits7t1 = (await exDebits7()).map((r) => r.refId);
     check(
       "R.6 §11.23: turn 1 billed one debit per committed chunk (debits == usage rows)",
@@ -2081,7 +2085,7 @@ async function main() {
     const castS = (await mem.listEntities(userA, s4.id)).filter((e) => e.type === "character");
     check(
       "S.4 canon seed: carries the card's canon (personality→description, scenario→state)",
-      castS.length === 1 && /lighthouse keeper/i.test(castS[0].description) && /storm/i.test(castS[0].state)
+      castS.length === 1 && /lighthouse keeper/i.test(castS[0]?.description ?? "") && /storm/i.test(castS[0]?.state ?? "")
     );
     const again = await mem.seedCanonEntities(userA, s4.id, { name: "Mara", personality: "changed" });
     check(
@@ -2091,7 +2095,7 @@ async function main() {
     // Roster-dedup value: a later mention EXTENDS the seed instead of duplicating it.
     await mem.applyExtraction(userA, s4.id, [{ type: "character", name: "Mara", state: "climbing the tower stairs" }], 1);
     const castS2 = (await mem.listEntities(userA, s4.id)).filter((e) => e.name === "Mara");
-    check("S.4 canon seed: a later mention EXTENDS the seed (no duplicate Mara)", castS2.length === 1 && /climbing/i.test(castS2[0].state));
+    check("S.4 canon seed: a later mention EXTENDS the seed (no duplicate Mara)", castS2.length === 1 && /climbing/i.test(castS2[0]?.state ?? ""));
     // Creation-time wiring: getOrCreateActiveChat with seedCanon seeds on creation.
     const s4b = await chats.getOrCreateActiveChat(userA, "canon-seed-lin", "canon-seed-card", {
       seedFirstMessage: "Welcome, traveler.",
@@ -2288,7 +2292,7 @@ async function main() {
       characterName: "Mara",
       userName: "User",
       roster: [],
-      messages: [{ role: "user", content: "They climb the stairs." }],
+      messages: [{ role: "user", content: "They climb the stairs.", at: 0 }],
       connection: settings.connection,
       combined: true,
     });

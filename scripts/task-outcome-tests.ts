@@ -13,6 +13,7 @@
 //   Run: node --import ./scripts/ts-register.mjs scripts/task-outcome-tests.ts
 
 import { ensureDatabaseUrl } from "./test-support.ts";
+import { randomUUID } from "node:crypto";
 
 ensureDatabaseUrl();
 process.env.CHAR_PROMPT_RELOAD_TTL_MS = "0";
@@ -52,7 +53,7 @@ async function main() {
       `SELECT outcome, final_text, outcome_at FROM llm_task_run WHERE id = $1`,
       [runId],
     );
-    return rows[0] as any;
+    return rows[0];
   }
 
   // Seed the active enhance_description prompt so run rows have a valid prompt_id FK.
@@ -72,11 +73,11 @@ async function main() {
   // Insert a bare run row (no billing needed — outcome write is a separate concern).
   let seq = 0;
   async function seedRun(userId: string): Promise<string> {
-    const id = (globalThis as any).crypto.randomUUID();
+    const id = randomUUID();
     await pgPool.query(
       `INSERT INTO llm_task_run (id, user_id, task, prompt_id, model, group_id, attempt, input, output)
        VALUES ($1,$2,$3,$4,'char-prime',$5,1,'in','out')`,
-      [id, userId, TASK, promptId, (globalThis as any).crypto.randomUUID()],
+      [id, userId, TASK, promptId, randomUUID()],
     );
     seq++;
     return id;
@@ -132,7 +133,7 @@ async function main() {
   console.log("\n  unknown runId:");
   const unknown = await exec.recordTaskOutcome({
     userId: UA,
-    runId: (globalThis as any).crypto.randomUUID(),
+    runId: randomUUID(),
     outcome: "accepted",
   });
   check("unknown runId → ok:false (no throw)", unknown.ok === false);

@@ -13,6 +13,9 @@
 
 import { readFileSync } from "fs";
 import { ensureDatabaseUrl } from "./test-support.ts";
+import { randomUUID } from "node:crypto";
+import type { CharModel } from "../src/lib/billing/char-catalog.ts";
+import { DEFAULT_SETTINGS, type AppSettings } from "../src/lib/settings/settings-schema.ts";
 
 ensureDatabaseUrl();
 
@@ -45,7 +48,7 @@ const TASK = "enhance_description";
 const USER = `langfuse-demo-${Date.now()}`;
 
 // A priced managed model (1 µUSD/token in+out), same shape as the task-exec/e2e harness.
-function fakeModel(id: string, contextWindow = 8192): any {
+function fakeModel(id: string, contextWindow = 8192): CharModel {
   return {
     id,
     name: id,
@@ -57,7 +60,11 @@ function fakeModel(id: string, contextWindow = 8192): any {
     backends: [{ credential: "cred", model: `real-${id}`, priority: 1 }],
   };
 }
-const managedSettings: any = { connection: { source: "char", model: "char-prime", maxTokens: 512 } };
+// Derived from DEFAULT_SETTINGS so the fixture can never fall behind AppSettings.
+const managedSettings: AppSettings = {
+  ...DEFAULT_SETTINGS,
+  connection: { ...DEFAULT_SETTINGS.connection, source: "char", model: "char-prime", maxTokens: 512 },
+};
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

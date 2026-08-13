@@ -77,7 +77,7 @@ async function main() {
       mock([
         { type: "text", text: "Hello" },
         { type: "text", text: ", world" },
-        { type: "usage", promptTokens: 12, completionTokens: 3, costUsd: 0.0004 },
+        { type: "usage", promptTokens: 12, completionTokens: 3, reasoningTokens: 0, costUsd: 0.0004 },
       ])
     );
     check("stream: status 200", res.status === 200);
@@ -95,7 +95,7 @@ async function main() {
     const res = await partsToSseResponse(
       mock([
         { type: "text", text: "hi" },
-        { type: "usage", promptTokens: 5, completionTokens: 1, costUsd: null },
+        { type: "usage", promptTokens: 5, completionTokens: 1, reasoningTokens: 0, costUsd: null },
       ])
     );
     const { usage } = await readSse(res);
@@ -136,7 +136,7 @@ async function main() {
       mock([
         { type: "text", text: "Sum" },
         { type: "text", text: "mary." },
-        { type: "usage", promptTokens: 100, completionTokens: 20, costUsd: null },
+        { type: "usage", promptTokens: 100, completionTokens: 20, reasoningTokens: 0, costUsd: null },
       ])
     );
     check("json: status 200", res.status === 200);

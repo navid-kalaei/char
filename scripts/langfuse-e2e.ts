@@ -16,6 +16,10 @@
 
 import { readFileSync } from "fs";
 import { ensureDatabaseUrl } from "./test-support.ts";
+import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import type { CharModel } from "../src/lib/billing/char-catalog.ts";
+import { DEFAULT_SETTINGS, type AppSettings } from "../src/lib/settings/settings-schema.ts";
 
 ensureDatabaseUrl();
 
@@ -60,7 +64,7 @@ const TASK = "enhance_description";
 const USER = `langfuse-e2e-user-${Date.now()}`;
 
 // A priced managed model (1 µUSD/token in+out), same shape as the task-exec harness.
-function fakeModel(id: string, contextWindow = 8192): any {
+function fakeModel(id: string, contextWindow = 8192): CharModel {
   return {
     id,
     name: id,
@@ -72,7 +76,11 @@ function fakeModel(id: string, contextWindow = 8192): any {
     backends: [{ credential: "cred", model: `real-${id}`, priority: 1 }],
   };
 }
-const managedSettings: any = { connection: { source: "char", model: "char-prime", maxTokens: 512 } };
+// Derived from DEFAULT_SETTINGS so the fixture can never fall behind AppSettings.
+const managedSettings: AppSettings = {
+  ...DEFAULT_SETTINGS,
+  connection: { ...DEFAULT_SETTINGS.connection, source: "char", model: "char-prime", maxTokens: 512 },
+};
 
 async function main() {
   const host = (process.env.LANGFUSE_HOST ?? "").trim().replace(/\/+$/, "");
@@ -117,7 +125,7 @@ async function main() {
     await wallet.credit({ userId: USER, amountMicro: 1_000_000, source: "admin", refId: `seed-${USER}` });
 
     console.log("\n  real run through the executor:");
-    const groupId = (globalThis as any).crypto.randomUUID();
+    const groupId = randomUUID();
     const result = await exec.runTask({
       userId: USER,
       task: TASK,
@@ -140,15 +148,28 @@ async function main() {
     // writeTrace is fire-and-forget (void) + Langfuse ingests via an async worker, so
     // poll the trace-detail endpoint until the REAL run appears.
     console.log("\n  real trace lands in Langfuse with the real fields:");
-    let trace: any = null;
+    // The Langfuse REST response is an external boundary — parse it, don't cast it
+    // (CLAUDE.md rule 4). A field the API renames then fails HERE, loudly, instead
+    // of quietly reading `undefined` and passing a `!== expected` assertion.
+    const TraceSchema = z.object({
+      id: z.string(),
+      userId: z.string().nullish(),
+      input: z.unknown(),
+      output: z.unknown(),
+      metadata: z.object({ model: z.string().nullish(), promptId: z.string().nullish() }).nullish(),
+      totalCost: z.number().nullish(),
+      latency: z.number().nullish(),
+      observations: z.array(z.unknown()),
+    });
+    let trace: z.infer<typeof TraceSchema> | null = null;
     for (let i = 0; i < 15; i++) {
       const res = await fetch(`${host}/api/public/traces/${encodeURIComponent(row.id)}`, {
         headers: { Authorization: authHeader },
       });
       if (res.ok) {
-        const body = await res.json();
-        if (body && body.id === row.id && Array.isArray(body.observations) && body.observations.length > 0) {
-          trace = body;
+        const parsed = TraceSchema.safeParse(await res.json());
+        if (parsed.success && parsed.data.id === row.id && parsed.data.observations.length > 0) {
+          trace = parsed.data;
           break;
         }
       }

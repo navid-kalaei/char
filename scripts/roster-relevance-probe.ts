@@ -31,6 +31,7 @@ import { ConnectionSchema } from "../src/lib/settings/settings-schema.ts";
 import { loadCharConfig, resolveExtractionModel } from "../src/lib/billing/char-catalog.ts";
 import { extractEntities, selectRoster } from "../src/lib/entity-extraction";
 import type { MemoryEntity, EntityUpsert } from "../src/lib/memory/chat-memory-entities.ts";
+import type { ChatMessage } from "../src/lib/chat/chats.ts";
 
 // Never let a stray .env fake-seam flag turn this into a synthetic run — a fake
 // response would make the whole A/B meaningless. Force the real path.
@@ -46,7 +47,6 @@ function ent(over: Partial<MemoryEntity> & { name: string }): MemoryEntity {
     id: over.id ?? over.name,
     chatId: "probe",
     type: "character",
-    name: over.name,
     aliases: [],
     description: "",
     state: "",
@@ -59,7 +59,7 @@ function ent(over: Partial<MemoryEntity> & { name: string }): MemoryEntity {
     promotedTo: null,
     createdAt: 0,
     updatedAt: 0,
-    ...over,
+    ...over, // `name` is required by the param type, so the spread always supplies it
   };
 }
 
@@ -86,6 +86,7 @@ function fillers(): MemoryEntity[] {
   ];
   for (let i = 0; i < 79; i++) {
     const k = kinds[i % kinds.length];
+    if (!k) continue; // unreachable: the modulo keeps i in range
     out.push(
       ent({
         id: `bg${i}`,
@@ -103,14 +104,16 @@ function fillers(): MemoryEntity[] {
 
 /** The slice: refers to the target ONLY as "the scout" (never "Wren"), changes its
  *  state, and introduces one brand-new entity to confirm extraction still works. */
-const SLICE = [
+const SLICE: ChatMessage[] = [
   {
-    role: "character" as const,
+    role: "character",
+    at: 1,
     content:
       "*At dawn the scout finally slips back through the north gate, mud to the knees.* The enemy column turned east — they're making for the river ford, not the pass. I marked the new route on the map before I lost the light.",
   },
   {
-    role: "user" as const,
+    role: "user",
+    at: 2,
     content:
       "*Commander Yara studies the map, then looks up at the exhausted rider.* Good work. Get warm — Quartermaster Bell will see you fed. We move the reserve to the ford at noon.",
   },

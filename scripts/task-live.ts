@@ -27,6 +27,9 @@ ensureDatabaseUrl();
 // LIVE path: the real catalog credentials are AES-encrypted at rest, so the real
 // key from .env.local is required (unlike the hermetic suites' throwaway keys).
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import type { LlmTask } from "../src/lib/prompts/tasks.ts";
+import { DEFAULT_SETTINGS, type AppSettings } from "../src/lib/settings/settings-schema.ts";
 for (const key of ["CHAR_SECRETS_KEY", "BETTER_AUTH_SECRET"]) {
   if (!process.env[key]) {
     const m = readFileSync(".env.local", "utf8").match(new RegExp(`^\\s*${key}\\s*=\\s*(.*)$`, "m"));
@@ -104,11 +107,15 @@ async function main() {
   store.reloadPrompts();
   await wallet.credit({ userId: USER, amountMicro: 2_000_000, source: "admin", refId: `seed-${USER}` });
 
-  const managedSettings: any = { connection: { source: "char", model: "char-prime", maxTokens: 512 } };
-  const uuid = () => (globalThis as any).crypto.randomUUID();
+  // Derived from DEFAULT_SETTINGS so the fixture can never fall behind AppSettings.
+const managedSettings: AppSettings = {
+  ...DEFAULT_SETTINGS,
+  connection: { ...DEFAULT_SETTINGS.connection, source: "char", model: "char-prime", maxTokens: 512 },
+};
+  const uuid = randomUUID;
 
-  const run = (task: string, variables: Record<string, string>, groupId = uuid(), attempt = 1) =>
-    exec.runTask({ userId: USER, task: task as any, variables, groupId, attempt, settings: managedSettings });
+  const run = (task: LlmTask, variables: Record<string, string>, groupId = uuid(), attempt = 1) =>
+    exec.runTask({ userId: USER, task, variables, groupId, attempt, settings: managedSettings });
 
   async function lastRow(): Promise<{ cost_micro: string; model: string; output: string } | undefined> {
     const { rows } = await pgPool.query(
@@ -152,8 +159,8 @@ async function main() {
     },
   };
   const outputs: Record<string, string> = {};
-  for (const [task, vars] of Object.entries(fullVars)) {
-    const def = tasks.TASK_DEFS[task as keyof typeof tasks.TASK_DEFS];
+  for (const [task, vars] of Object.entries(fullVars) as Array<[LlmTask, Record<string, string>]>) {
+    const def = tasks.TASK_DEFS[task];
     const r = await run(task, vars);
     check(`${task}: run succeeds`, r.ok === true, JSON.stringify(r));
     if (!r.ok) continue;

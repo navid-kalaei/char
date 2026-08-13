@@ -20,6 +20,10 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
+import { randomUUID } from "node:crypto";
+import type { RunTaskArgs } from "../src/lib/prompts/task-executor.ts";
+import type { CharModel } from "../src/lib/billing/char-catalog.ts";
+import { DEFAULT_SETTINGS, type AppSettings } from "../src/lib/settings/settings-schema.ts";
 
 ensureDatabaseUrl();
 // Fresh prompt reads every resolve (deterministic), high rate cap (the shared
@@ -47,7 +51,19 @@ const UA = "task-exec-user-A";
 const UB = "task-exec-user-B";
 
 // A priced managed model (the injected resolver's product). 1 µUSD/token in+out.
-function fakeModel(id: string, contextWindow = 8192): any {
+type TaskRunRow = {
+  id: string;
+  output: string | null;
+  cost_micro: string | null;
+  input: string;
+  model: string;
+  group_id: string;
+  attempt: number;
+  failure_code: string | null;
+  failure_detail: string | null;
+};
+
+function fakeModel(id: string, contextWindow = 8192): CharModel {
   return {
     id,
     name: id,
@@ -62,8 +78,15 @@ function fakeModel(id: string, contextWindow = 8192): any {
 
 // Managed vs BYOK settings — only `connection.source` is read by entitlement, and
 // the fake-inference seam never touches the rest of the connection.
-const managedSettings: any = { connection: { source: "char", model: "char-prime", maxTokens: 512 } };
-const byokSettings: any = { connection: { source: "openai", model: "gpt-4o", maxTokens: 512 } };
+// Derived from DEFAULT_SETTINGS so the fixture can never fall behind AppSettings.
+const managedSettings: AppSettings = {
+  ...DEFAULT_SETTINGS,
+  connection: { ...DEFAULT_SETTINGS.connection, source: "char", model: "char-prime", maxTokens: 512 },
+};
+const byokSettings: AppSettings = {
+  ...DEFAULT_SETTINGS,
+  connection: { ...DEFAULT_SETTINGS.connection, source: "openai", model: "gpt-4o", maxTokens: 512 },
+};
 
 async function main() {
   if (!process.env.DATABASE_URL) {
@@ -120,13 +143,13 @@ async function main() {
   async function available(userId: string): Promise<number> {
     return (await wallet.getBalance(userId)).availableMicro;
   }
-  async function runRows(userId: string): Promise<Array<{ id: string; output: string | null; cost_micro: string | null; input: string; model: string; group_id: string; attempt: number; failure_code: string | null; failure_detail: string | null }>> {
-    const { rows } = await pgPool.query(
+  async function runRows(userId: string): Promise<TaskRunRow[]> {
+    const { rows } = await pgPool.query<TaskRunRow>(
       `SELECT id, output, cost_micro, input, model, group_id, attempt, failure_code, failure_detail
          FROM llm_task_run WHERE user_id = $1 ORDER BY created_at`,
       [userId],
     );
-    return rows as any;
+    return rows;
   }
   async function debitCount(userId: string): Promise<number> {
     const { rows } = await pgPool.query<{ n: string }>(
@@ -165,12 +188,12 @@ async function main() {
   const platform = new platformMod.FakePlatform();
   platformMod.setPromptPlatform(platform);
 
-  const run = (userId: string, opts: Partial<any> = {}) =>
+  const run = (userId: string, opts: Partial<RunTaskArgs> = {}) =>
     exec.runTask({
       userId,
       task: TASK,
       variables: { name: "Nyx", description: "a wandering bard" },
-      groupId: (globalThis as any).crypto.randomUUID(),
+      groupId: randomUUID(),
       attempt: 1,
       resolveModel,
       settings: managedSettings,
@@ -264,13 +287,13 @@ async function main() {
   console.log("\n  idempotency (double-submit):");
   await wipe();
   await giveBalance(UA, 1_000_000);
-  const sharedGroup = (globalThis as any).crypto.randomUUID();
+  const sharedGroup = randomUUID();
   const [d1, d2] = await Promise.all([
     run(UA, { groupId: sharedGroup, attempt: 1 }),
     run(UA, { groupId: sharedGroup, attempt: 1 }),
   ]);
   const oks = [d1, d2].filter((r) => r.ok).length;
-  const dups = [d1, d2].filter((r) => !r.ok && (r as any).code === "duplicate").length;
+  const dups = [d1, d2].filter((r) => !r.ok && r.code === "duplicate").length;
   check("exactly one submit succeeds, one is duplicate", oks === 1 && dups === 1, `ok=${oks} dup=${dups} :: ${JSON.stringify([d1, d2])}`);
   check("exactly ONE run row for the (group, attempt)", (await runRows(UA)).length === 1);
   check("exactly ONE metered debit (no double-charge)", (await debitCount(UA)) === 1);
@@ -285,7 +308,7 @@ async function main() {
     userId: UA,
     task: TASK,
     variables: { name: "Nyx", description: bigDesc },
-    groupId: (globalThis as any).crypto.randomUUID(),
+    groupId: randomUUID(),
     attempt: 1,
     resolveModel: clampResolve,
     settings: managedSettings,

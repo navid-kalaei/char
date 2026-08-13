@@ -15,6 +15,8 @@
 // Run: node --import ./scripts/ts-register.mjs scripts/lorebook-tests.ts
 //      (or: npm run test:lorebooks)
 
+import type { Lorebook } from "../src/lib/lorebooks/lorebook-types.ts";
+
 const { mergePersonaLorebook } = await import("../src/lib/lorebooks/lorebook-types.ts");
 
 let pass = 0;
@@ -30,7 +32,7 @@ function check(name: string, cond: boolean, detail = ""): void {
 }
 
 // Minimal Lorebook fixture — only the fields the merge touches (id) matter.
-function book(id: string, name = id) {
+function book(id: string, name = id): Lorebook {
   return {
     id,
     name,
@@ -43,7 +45,7 @@ function book(id: string, name = id) {
   };
 }
 
-function ids(list: ReturnType<typeof book>[]): string {
+function ids(list: Lorebook[]): string {
   return list.map((b) => b.id).join(",");
 }
 
