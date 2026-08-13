@@ -1,0 +1,592 @@
+# Code quality audit — 2026-08-13
+
+Static scan of `src/` (767 TS/TSX files, ~137k lines, 200 client components, 117
+API routes) on branch `main` @ `48867cb3b`, against:
+
+- `vercel-react-best-practices` (70 rules, 8 categories)
+- `vercel-composition-patterns`
+- `stripe-best-practices` (API version `2026-05-27.dahlia`)
+- this repo's own fragility guards (`CLAUDE.md` §"Code hygiene")
+
+**15 findings: 4 defects, 1 Stripe gap, 5 waterfall/N+1, 2 bundle, 3 structural,
+3 minor.** Nothing was executed — no runtime repro, no `db:explain`, no bundle
+measurement. Scope caveats at the bottom.
+
+Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
+
+---
+
+## Checklist
+
+- [x] **B3** — `creator-build.ts` claim loop strands rows in `picked` (HIGH) — **fixed 2026-08-13**
+- [ ] **W1** — `/api/chat` serialises 3 independent awaits (HIGH)
+- [ ] **W3** — `remix.ts` 2N sequential queries on the Discover path (HIGH)
+- [ ] **B4** — Novita responses parsed + cast, never validated (MED)
+- [ ] **S1** — no `idempotencyKey` on any Stripe create call (MED)
+- [ ] **B1** — SSR'd admin table hydration mismatch on dates (MED)
+- [ ] **B2** — server components render container TZ as local time (MED)
+- [ ] **W2** — `getSession()` starts late on 4 public pages (MED)
+- [ ] **W4** — `lorebooks.ts` per-id ownership query, redundant (MED)
+- [ ] **D2** — one `next/dynamic` across 200 client components (MED)
+- [ ] **X2** — no rate limit / concurrency cap on the 4 LLM-spend routes (MED)
+- [ ] **W5** — `published-images.ts` sequential blob purge (LOW)
+- [ ] **D1** — `usehooks-ts` barrel not in `optimizePackageImports` (LOW)
+- [ ] **X1** — god components vs. the repo's own rule (LOW)
+- [ ] **X3** — dev OOM guard is dead under Turbopack (LOW)
+- [ ] **m1** — `key={i}` on an editable controlled list (LOW)
+- [ ] **m2** — 55 bare `db.select()` (LOW)
+- [ ] **m3** — 3 grid `<img>` without `loading="lazy"` (LOW)
+
+---
+
+# Defects
+
+## B3 — Multi-row suggestion claim is a loop with a best-effort JS rollback
+
+**Severity: HIGH — unrecoverable state**
+**File: `src/lib/characters/creator-build.ts:711–745`**
+
+Claiming N build suggestions runs N sequential
+`UPDATE … SET status='picked' WHERE status='dealt' RETURNING` statements
+**outside any transaction**. When row *k* is unclaimable, the code walks back
+over the *k−1* already-claimed rows issuing individual reverting UPDATEs — the
+comment concedes "best effort".
+
+A connection drop, pod restart, or throw anywhere in that unwind leaves
+suggestions stranded in `picked`: no build owns them, and the claim predicate
+(`status='dealt'`) can never match them again. Unrecoverable without manual SQL.
+This is a credit-spending path — exactly where the repo's advisory-lock
+convention (`withChatTx` / `mutateDoc`, `docs/architecture/storage-guarantees.md`)
+exists.
+
+**Fix.** One statement inside a transaction, then compare counts:
+
+```ts
+const claimed = await db
+  .update(creatorSuggestion)
+  .set({ status: "picked" })
+  .where(and(
+    eq(creatorSuggestion.userId, userId),
+    eq(creatorSuggestion.ideaId, ideaId),
+    sql`${creatorSuggestion.id} = ANY(${sql.param(wanted)}::text[])`,
+    eq(creatorSuggestion.status, "dealt"),
+  ))
+  .returning({ id: …, name: …, hook: …, blurb: …, tags: … });
+
+if (claimed.length !== wanted.length) throw /* rolls the tx back */;
+```
+
+Deletes the loop and the unwind together. Note `= ANY(…::text[])` not
+`inArray` — matches the existing convention in `remix.ts:256` and `profiles.ts`.
+
+### Fixed — 2026-08-13
+
+`creator-build.ts:706` is now one `UPDATE … = ANY(…::text[]) … RETURNING` inside
+one `db.transaction`; a short claim throws a private `ClaimShort` and the
+**database** reverts every row it flipped. 36 lines → 14, and the JS unwind is
+gone. Return contract, error code, message and schema all unchanged, so slices
+5–7 are unaffected.
+
+**One behavioural change, deliberately neutralised.** `RETURNING` has no ordering
+guarantee, but `claimed` feeds the loop that creates each character — so its
+order drives the build tab strip, the cast grid, and the library's newest-first
+sort. The claim re-keys the returned rows through `wanted` to restore pick order;
+that re-keying doubles as the all-or-nothing count check. Verified non-vacuous:
+with the re-keying removed, Postgres returned insertion order and the new test
+failed (`One,Two` vs the expected `Two,One`).
+
+`test:creator-build` §6b adds five cases — **115 passed, 0 failed**. §6's existing
+"claim rolled back" check turned out to be testing the *balance* gate, which
+refuses before the claim is ever reached; §6b funds the user past it so a mixed
+selection lands in the claim itself.
+
+**What the tests do not prove.** Atomicity under interruption isn't testable
+without fault injection — it now holds by construction (the database performs the
+rollback), not by assertion. The suite covers the contract and the ordering.
+
+---
+
+## B1 — SSR'd admin table formats dates in two different locales
+
+**Severity: MEDIUM — admin-only surface**
+**File: `src/app/(app)/admin/admin-users-table.tsx:82` (`fmtDate`, `fmtRelative`)**
+**Call sites: lines 308, 314, 316, 402, 409, 411**
+
+`AdminUsersTable` is a client component whose `users` prop comes straight from
+the server page (`admin/page.tsx` → `fetchUsersPage`), so it renders on both
+sides. `new Date(iso).toLocaleDateString(undefined, …)` resolves `undefined` to
+the **container's** locale/timezone on the server and the **browser's** on
+hydration. With `TZ=UTC` in production, any timestamp near midnight renders a
+different day on each pass; `month: "short"` differs outright on a non-English
+browser.
+
+This is the only place the guard is missing — the codebase has 10
+`suppressHydrationWarning` sites and 11 `useIsClient` imports, including the
+neighbouring `admin/billing/payment-rails.tsx:22` and
+`admin/promo/[id]/campaign-detail.tsx`.
+
+**Fix.** Wrap the two cells in `suppressHydrationWarning`, matching
+`payment-rails.tsx:22`.
+
+**Not affected** (checked): `settings/billing/billing-form.tsx:305`,
+`settings/billing/topup-offers.tsx:26`, `admin/billing/admin-billing.tsx:545` —
+all read their data via `useApiQuery`/SWR, so nothing renders on the server pass.
+
+---
+
+## B2 — Server components render the container's timezone as if it were the reader's
+
+**Severity: MEDIUM — silently wrong data**
+**Files:**
+- `src/app/(app)/admin/users/[userId]/page.tsx:53`
+- `src/app/(app)/admin/users/[userId]/user-activity.tsx:27`
+
+Both are server components (no `"use client"`) calling
+`toLocaleDateString(undefined, …)` / `toLocaleString(undefined, …)`. There is no
+second render to mismatch against, which is worse than B1: the output is
+silently and permanently the container's UTC clock, labelled as a plain local
+time. An admin reading a user's last-active timestamp is off by their UTC offset
+with nothing on screen saying so.
+
+**Fix.** Either pass the timestamp to a small client component that formats after
+mount (the `useIsClient` pattern already in the repo), or state the zone
+explicitly — `timeZone: "UTC"` plus a visible `UTC` suffix — so the number is at
+least honest.
+
+---
+
+## B4 — Novita responses are parsed and cast, never validated
+
+**Severity: MEDIUM — paid path**
+**File: `src/lib/images/novita.ts:117, 130`**
+
+```ts
+const taskId = (JSON.parse(submitText) as { task_id?: string }).task_id;
+…
+const poll = JSON.parse(pollText) as { task?: {…}; images?: […] };
+```
+
+Neither is inside a `try`. A 200 carrying an HTML error page — proxy, CDN
+interstitial, maintenance splash — throws a bare `SyntaxError` that escapes the
+surrounding `Novita …` error vocabulary entirely, so `upstream-error.ts` never
+sees a shape it recognises. The user gets a generic failure on a path that has
+already reserved credit.
+
+Violates **fragility rule 4** (zod `safeParse` at *every* external boundary,
+provider responses included — never `as T` a raw shape) and **rule 10** (the cast
+makes `tsc` green over a value nothing has checked).
+
+**Fix.** Two small zod schemas, `safeParse` on both, throw the existing
+`Novita submit …` / `Novita task-result …` error with the body slice on failure.
+Same shape as the response handling in `src/lib/billing/nowpayments.ts`.
+
+---
+
+# Stripe
+
+## S1 — No idempotency keys on any Stripe create call
+
+**Severity: MEDIUM — money path**
+**File: `src/lib/billing/stripe.ts`**
+- `:98` `customers.create`
+- `:134` `checkout.sessions.create`
+- `:236` `paymentIntents.create`
+
+The file carries exactly one `idempotencyKey` — `efw-${event.id}` on the
+fraud-record refund at `:665`. The three creates that take a user's money have
+none.
+
+`getOrCreateStripeCustomer` (`:91`) is a read-then-create with no lock: two
+concurrent top-up taps both find no stored customer, both call
+`customers.create`, and the loser's Customer is orphaned in Stripe forever. The
+**database** side is already defended (`onConflictDoNothing` + re-read at
+`:103–107`) — Stripe's side is not.
+
+For `paymentIntents.create`, a client retry after a network timeout mints a
+second PaymentIntent for the same intent to pay; both are chargeable, and only
+the webhook's per-`payment_topup`-row gate stops the double credit.
+
+**Fix.** Pass `{ idempotencyKey }` as the second argument:
+
+```ts
+await getStripe().customers.create({ … }, { idempotencyKey: `cust-${userId}` });
+```
+
+`cust-${userId}` makes the customer create genuinely once-per-user. For the
+PaymentIntent and Checkout Session, a request-scoped id (e.g. the `payment_topup`
+row's `randomUUID()`, generated *before* the Stripe call rather than after)
+collapses retries onto one object.
+
+**Everything else in the Stripe integration checked clean** — see the clean list
+at the bottom.
+
+---
+
+# Waterfalls & N+1
+
+Batching discipline is generally strong (132 `Promise.all` sites), which is why
+these five stand out.
+
+## W1 — Three independent awaits serialised in the hottest route in the app
+
+**Severity: HIGH — every turn, every user**
+**File: `src/app/api/chat/route.ts:107, 130, 160`**
+
+```ts
+await preloadTokenizer(settings.connection.model, turnTokenizerId);   // :107  local table
+…
+const byokCaps = charModel ? null : await getModelCapabilities(…);     // :130  HTTP round-trip
+…
+const cardOverridesTrusted = !(await isImported(userId, lineageId));  // :160  Postgres
+```
+
+None depends on another. `getModelCapabilities` is a provider HTTP call
+(`unstable_cache`d, so a miss is a full remote round-trip). All three run back to
+back before the composer, before the reserve, before a single token streams.
+
+Rule `async-parallel`. This cost lands on **every message every user sends**.
+
+**Fix.** Start all three at :107, destructure one `Promise.all` where the first
+value is actually consumed. Careful: `byokCaps` is conditional on `charModel`, so
+keep the ternary and use `Promise.resolve(null)` for the else branch (the pattern
+already used at `c/[id]/page.tsx:301`).
+
+---
+
+## W2 — `getSession()` starts late on four public pages
+
+**Severity: MEDIUM — public / shared-link pages**
+**Files:**
+- `src/app/(public)/c/[id]/[[...slug]]/page.tsx:197 → 207 → 222`
+- `src/app/(public)/u/[handle]/page.tsx:115 → 118`
+- `src/app/(public)/p/[id]/[[...slug]]/page.tsx`
+- `src/app/(public)/s/[id]/[[...slug]]/page.tsx`
+
+`c/[id]` has six sequential await stages before first byte. The clearest one:
+`getSession()` sits inside the `Promise.all` at `:222`, so it does not begin
+until `resolveCharacter` (`:197`) and `resolveCard` (`:207`) have both returned —
+despite depending on neither. `u/[handle]:115` repeats it exactly:
+`resolveProfile`, then `getSession`.
+
+Rule `async-api-routes`: start the promise at the top, await it where the value
+is needed. These are the pages that receive shared links.
+
+**Fix.**
+
+```ts
+const sessionP = getSession();          // top of the component
+const row = await resolveCharacter(id);
+…
+const [versions, creators, session] = await Promise.all([…, …, sessionP]);
+```
+
+One line moved, one round-trip removed, on four pages.
+
+**Also in this file (minor):** `:269` and `:1405` do
+`recordView(…, await viewContext(viewerId))` *inside* a `Promise.all` array —
+the array literal blocks on `viewContext` before `recordView` is even called.
+Hoist the `viewContext` promise.
+
+---
+
+## W3 — Remix provenance issues two queries per row, sequentially
+
+**Severity: HIGH — Discover path**
+**File: `src/lib/community/remix.ts:257–261`, via `resolveEdge` at `:182`**
+
+The row fetch is properly batched — one `= ANY($1::text[])` with a comment
+explaining why. Then the loop undoes it:
+
+```ts
+for (const r of rows) {
+  const source = await resolveEdge(r);   // → getVersionCardId, then getCard
+  if (source) out.set(r.child, source);
+}
+```
+
+That's **2N sequential round-trips** on a function the code itself documents as
+being called with "the whole live catalog" from Discover.
+
+**Fix.** Batch both halves the way the first query already is, build a `Map`,
+and the loop becomes pure assembly (`js-index-maps`):
+
+1. one batched `getVersionCardId` over all `(publicId, seq)` pairs,
+2. one batched `getCard` over the resulting cardIds,
+3. synchronous assembly.
+
+---
+
+## W4 — Lorebook ownership check queries per id, then queries them all anyway
+
+**Severity: MEDIUM**
+**File: `src/lib/lorebooks/lorebooks.ts:436`**
+
+```ts
+const wanted = [...new Set(lorebookIds)];
+for (const id of wanted) await ownedBook(userId, id);   // N sequential SELECT … LIMIT 1
+const owned = await db.select({ id: lorebook.id })
+  .from(lorebook).where(eq(lorebook.userId, userId));   // ← the same information, in one query
+const ownedIds = owned.map((o) => o.id);
+```
+
+Not just N+1 — **entirely redundant with the query two lines below it.**
+
+**Fix.** Move the `ownedIds` query up, then:
+
+```ts
+const missing = wanted.find((id) => !ownedIds.includes(id));
+if (missing) throw new LorebookError(404, "Lorebook not found");
+```
+
+N queries become zero extra. Keep the 404 semantics identical — `ownedBook`
+throws `LorebookError(404)` today and callers depend on it.
+
+---
+
+## W5 — Blob purge deletes one hash at a time
+
+**Severity: LOW — removal path**
+**File: `src/lib/community/published-images.ts:431`**
+
+```ts
+const urls = await purgeImageCache(unique);              // correctly batched
+for (const hash of unique) await deleteBlobIfUnreferenced(hash);   // not
+```
+
+Each iteration is a reference-count query plus an R2 delete. A moderation cascade
+over a large gallery walks this serially, and the function is documented as never
+allowed to throw, so a slow R2 just extends the removal.
+
+**Fix.** `await Promise.allSettled(unique.map(deleteBlobIfUnreferenced));` —
+preserves the never-throws contract.
+
+---
+
+# Bundle
+
+## D1 — `usehooks-ts` is a barrel import in seventeen client files
+
+**Severity: LOW — one-line fix**
+**Files:** `chat/[id]/character-sheet.tsx`, `chat/[id]/chat-image-mode.tsx`,
+`chat/[id]/message-row.tsx`, `components/app-theme-shell.tsx`,
+`components/memory-drawer.tsx`, `components/token-count.tsx`,
+`components/ui/confirm-dialog.tsx`, `components/model-picker-dialog.tsx`,
+`components/ui/image-lightbox.tsx`, `components/ui/modal.tsx`,
+`components/discover/discover-feed.tsx`, `components/discover/character-peek.tsx`,
+`components/images/image-settings.tsx`, `components/images/image-studio.tsx`,
+`components/community/reaction-bar.tsx`, `components/community/share-sheet.tsx`,
+`lib/hooks/use-nsfw-gate.ts`
+
+Every one imports a single tiny hook (`useIsClient`, `useLocalStorage`,
+`useSessionStorage`, `useMediaQuery`) through the package index, which re-exports
+the whole library. `next.config.mjs` sets no `optimizePackageImports`, and
+`usehooks-ts` is **not** in Next's built-in default list the way `lucide-react`
+is. Rule `bundle-barrel-imports`.
+
+**Fix.** In `next.config.mjs`:
+
+```js
+experimental: {
+  proxyClientMaxBodySize: "24mb",
+  optimizePackageImports: ["usehooks-ts"],
+},
+```
+
+Zero call sites change. (`lucide-react`, imported in 61 client files, is already
+covered by Next's default list — no action needed.)
+
+---
+
+## D2 — One `next/dynamic` across two hundred client components
+
+**Severity: MEDIUM**
+**Only occurrence: `src/app/chat/[id]/chat-panel.tsx:9`**
+
+Heavy, conditionally-opened UI ships in the entry chunk regardless:
+
+| Component | Lines | Opens on |
+|---|---|---|
+| `components/images/image-studio.tsx` | 1057 | studio entry |
+| `components/memory-drawer.tsx` | 1036 | drawer toggle |
+| `components/community/character-publish-flow.tsx` | 716 | publish button |
+| `app/chat/[id]/publish-chat.tsx` | 700 | publish button |
+| `components/model-picker-dialog.tsx` | — | ⌘K / picker |
+
+None renders until a user opens a drawer, dialog, or flow.
+
+**Fix.** `next/dynamic` with `ssr: false` on the five, following the pattern
+already in `chat-panel.tsx`. Optionally `bundle-preload` on hover/focus of the
+trigger.
+
+**Leave alone:** `components/message-content.tsx` pulls `react-markdown` +
+`remark-gfm` + `rehype-raw` + `rehype-sanitize` into the chat bundle, but it is
+load-bearing on first paint. Deferring it would trade bundle size for a visible
+transcript flash.
+
+---
+
+# Structural
+
+## X1 — God components, against the repo's own stated rule
+
+**Severity: LOW — debt, not defect**
+**Rule: `CLAUDE.md` §"Building a feature" — "match conventions … no god components"**
+
+| File | Lines |
+|---|---|
+| `app/(public)/c/[id]/[[...slug]]/page.tsx` | 1753 |
+| `app/chat/[id]/chat-panel.tsx` | 1119 |
+| `components/images/image-studio.tsx` | 1057 |
+| `components/memory-drawer.tsx` | 1036 |
+| `components/app-nav.tsx` | 912 |
+| `app/chat/[id]/chat-image-mode.tsx` | 847 |
+| `components/images/image-library.tsx` | 812 |
+
+`c/[id]/page.tsx` holds the page, the lightbox view (`ImageLightbox`, `:1347`),
+the tombstone view (`TombstonedCharacter`, `:1696`), and nine presentational
+helpers. The lightbox is already a distinct component in everything but filename
+— it has its own `Promise.all`, its own `recordView`, its own return.
+
+Worth pairing with `architecture-compound-components`: at this size the tell is
+usually a growing set of boolean props deciding which of several components the
+file is being asked to be.
+
+---
+
+## X2 — The four LLM-spending routes have no rate limit
+
+**Severity: MEDIUM — availability**
+**Routes with no limiter:**
+- `src/app/api/chat/route.ts`
+- `src/app/api/tasks/generate/route.ts`
+- `src/app/api/studio/turns/[turnId]/images/route.ts`
+- `src/app/api/characters/[id]/sections/[key]/reroll/route.ts`
+
+16 routes import the rate limiter; 13 of them are cheap community actions
+(reactions, favourites, comments, reports). The four that call a paid model are
+not among them. (`/api/images/generate` is the one spend route that *is*
+limited.)
+
+The wallet reserve caps what a burst **costs**, not how much of the box it
+occupies. Image generation already recognised this and added a semaphore
+(`src/lib/images/concurrency.ts`, cap 16 via `CHAR_IMAGE_MAX_CONCURRENT`). Chat
+has no equivalent, and each concurrent turn holds a tokenizer, a composed prompt,
+and an open upstream stream — on an 8 GB production host.
+
+**Fix.** A per-user in-flight cap on `/api/chat`, modelled directly on
+`images/concurrency.ts`. Cheaper than a rate limiter and closer to the actual
+constraint. If it ships as a new env knob, fragility rule 2 applies (`numEnv`,
+not `Number(process.env.X)`) and the `secrets-ship-with-validation` convention
+means a `check:env` rule alongside it.
+
+---
+
+## X3 — The dev OOM guard is dead code under Turbopack
+
+**Severity: LOW**
+**File: `next.config.mjs` — the `webpack(config, { dev })` hook**
+
+Sixteen lines of carefully-reasoned comment set
+`config.cache.maxMemoryGenerations = 1` to stop a 6.7 GB dev crash. Next 16 runs
+`next dev` on **Turbopack** by default, and the `webpack()` hook is never invoked
+unless `--webpack` is passed. `npm run dev` is `next dev -H 127.0.0.1` — no flag.
+
+Not a bug today (the OOM was webpack's). It becomes one the moment someone reads
+the comment and believes the guard is active.
+
+**Fix.** One sentence in the comment: *applies only to `next dev --webpack`.*
+
+---
+
+# Minor
+
+## m1 — Array index as key on an editable list
+
+**File: `src/app/(app)/characters/character-form-sections.tsx:273`**
+
+Alternate greetings render `<div key={i}>` around a controlled `<Textarea>`.
+Values stay correct (they're controlled), but removing greeting #1 of 3 re-binds
+every surviving textarea to a different DOM node: focus, cursor position, scroll
+offset and IME composition all jump to the wrong row.
+
+**Fix.** Give each greeting a stable id when it's added, key on that. (Other
+`key={i}` sites in the repo are read-only lists — fine as-is.)
+
+## m2 — Fifty-five bare `db.select()` calls
+
+**Files:** `lib/studio/`, `lib/memory/`, `lib/chat/`, `lib/personas/`,
+`lib/lorebooks/`, `lib/images/`
+
+`SELECT *` over-fetches now and widens silently later: add a column to
+`chat_memory_entity` and all of these start hauling it across the wire and into
+serialised RSC props (`server-serialization`). Naming columns also turns a
+dropped column into a compile error instead of a runtime `undefined`.
+
+Not worth a sweep — fix opportunistically, and prefer explicit columns in new code.
+
+## m3 — Grid images without `loading="lazy"`
+
+**Files:** `chat/[id]/chat-image-mode.tsx:790`, `chat/[id]/publish-chat.tsx:696`,
+`components/studio/studio-character-picker.tsx:115`
+
+The sibling grids in `chat/[id]/gallery-panel.tsx:259` and
+`chat/[id]/chat-header.tsx:153` already set it. **No CLS risk** — every `<img>`
+in the repo sits in an explicitly sized container. Purely the off-screen fetch.
+
+---
+
+# Checked and clean
+
+Things a scan like this usually finds, that this codebase does not have.
+
+- **Stripe, everything except S1.** Latest API version pinned
+  (`2026-05-27.dahlia`) in all three places, no `payment_method_types` anywhere,
+  raw body read via `req.text()` before parse on both webhooks, signature
+  verified before any wallet mutation, dynamic payment methods left on,
+  `saved_payment_method_options` used correctly.
+- **The NOWPayments IPN parse is safe** despite looking unguarded.
+  `route.ts:55` calls `JSON.parse(rawBody)` outside a try — but
+  `ipnSignature` (`nowpayments-ipn.ts:78`) returns `null` on invalid JSON, so
+  `verifyIpnSignature` is false and the route 400s before reaching it. Worth a
+  one-line comment noting the dependency; not a bug.
+- **No derived-state-in-effect.** Every `useEffect` that calls a setter is a DOM
+  subscription, an observer, or an explicit signal — and the two intentional
+  exceptions (`characters/character-history.tsx:104, 113`) carry a scoped
+  `eslint-disable` with a rationale.
+- **No components defined inside components**, no `dangerouslySetInnerHTML`, no
+  `onClick` on a non-interactive element that isn't an `aria-hidden` overlay.
+- **Effect cleanup is real.** Timers cleared, streams cancelled, sequence guards
+  on debounced fetches (`token-count.tsx:61`). `test:client-cleanup` is working.
+- **Server/client boundary is right.** Only two `page.tsx` files are wholly
+  `"use client"` (`forgot-password`, `reset-password` — both correct), no client
+  layouts, `@huggingface/transformers` correctly in `serverExternalPackages` and
+  dynamically imported (`lib/memory/embedder.ts:29`).
+- **Body-size ceiling, security headers, sitemap caching and the Sentry build
+  config** are all deliberate and documented — including why
+  `proxyClientMaxBodySize` lives under `experimental`.
+- **`reactCompiler: true`** is on, which is why the near-total absence of manual
+  `useMemo`/`useCallback` is correct rather than an oversight.
+
+---
+
+# Scope & honesty
+
+**Static reading only.** Nothing here was reproduced at runtime, no query was
+EXPLAINed, no bundle was measured. Severity on W1–W5 is reasoned from call-path
+shape, not from a profile — `npm run db:explain` (fragility rule 14) and a bundle
+analyser would sharpen or deflate several of them.
+
+**Not covered:**
+- the 90+ files under `scripts/`
+- SQL in `migrations/`
+- test correctness (the suites were read for *coverage*, not for whether they
+  assert the right things)
+- auth and 2FA gates — they have dedicated suites (`test:2fa`) and a static route
+  guard (`test:route-guard`), and were not re-derived here
+- design / accessibility beyond the mechanical checks in m3 and the clean list
+- `lib/prompts`, `lib/memory` and `lib/billing` were sampled at their entry
+  points rather than read end to end
+
+**Verify before acting on B1/B2** — confirm the production `TZ` and the Node
+`--icu` build, since a small-icu image collapses all `toLocale*` output to
+English regardless and changes the shape of the mismatch.
