@@ -104,7 +104,9 @@
     ".next-studiolf/types/**/*.ts",
     ".next-studiolf/dev/types/**/*.ts",
     ".next-imgconc/types/**/*.ts",
-    ".next-imgconc/dev/types/**/*.ts"
+    ".next-imgconc/dev/types/**/*.ts",
+    ".next-creator-accept/types/**/*.ts",
+    ".next-creator-accept/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

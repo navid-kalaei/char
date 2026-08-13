@@ -24,6 +24,7 @@ const SUITES = [
   ["test:character-store", {}],
   ["test:creator-store", {}],
   ["test:creator-suggest", {}],
+  ["test:creator-build", {}],
   ["test:characters-native", {}],
   ["test:character-edit", {}],
   ["test:public-library-native", {}],

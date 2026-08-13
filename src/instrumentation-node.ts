@@ -328,6 +328,46 @@ export function startCreatorDealLoop() {
   console.log(`[creator-deal] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
 }
 
+// Creator v2 slice 3: drains queued character BUILDS and portrait batches.
+// Same shape again — both rows ARE their queues, leased FOR UPDATE SKIP
+// LOCKED. Durability half only: the build/portrait routes kick their own
+// drains inline; this tick resumes work after a restart (a crashed pass
+// re-leases at its lease expiry and continues from the sections map) and runs
+// the batch reaper that frees a character's one-live-batch slot.
+const DEFAULT_CREATOR_BUILD_INTERVAL_MS = 5_000;
+const BUILD_REAP_EVERY = 60; // ≈ every 5 min at the default tick
+
+export function startCreatorBuildLoop() {
+  const intervalMs = numEnv(
+    process.env.CHAR_CREATOR_BUILD_INTERVAL_MS,
+    DEFAULT_CREATOR_BUILD_INTERVAL_MS,
+  );
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+  let ticks = 0;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { runDueCreatorBuilds, runDuePortraitBatches, expireStalePortraitBatches } =
+        await import("./lib/characters/creator-build");
+      ticks += 1;
+      if (ticks % BUILD_REAP_EVERY === 1) await expireStalePortraitBatches();
+      await runDueCreatorBuilds();
+      await runDuePortraitBatches();
+    } catch (err) {
+      console.error("[creator-build] tick failed (will retry):", err);
+    } finally {
+      running = false;
+    }
+  };
+
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(`[creator-build] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
+}
+
 // Catalog margin watch (audit F2, dynamic half): daily comparison of every
 // branded price against backend cost — operator-declared first, else
 // OpenRouter's LIVE published pricing — so an upstream reprice between deploys

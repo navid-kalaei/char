@@ -9,6 +9,7 @@ import {
   updateCharacterCard,
 } from "@/lib/characters/characters";
 import { CharacterRenameSchema } from "@/lib/community/validators";
+import { buildHasExclusiveWrite } from "@/lib/characters/creator-build";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +36,14 @@ export const POST = withUser(async (req, { params }: { params: Promise<{ id: str
   // userId-scoped: a foreign or unknown lineage is the same 404 (rule 6).
   const character = await getCharacter(userId, lineageId);
   if (!character) return NextResponse.json({ error: "Character not found." }, { status: 404 });
+
+  // Creator v2 §03: the build pipeline has exclusive write until every section lands.
+  if (await buildHasExclusiveWrite(userId, lineageId)) {
+    return NextResponse.json(
+      { error: "This character is still being built.", code: "build_in_progress" },
+      { status: 409 },
+    );
+  }
 
   try {
     const result = await updateCharacterCard(

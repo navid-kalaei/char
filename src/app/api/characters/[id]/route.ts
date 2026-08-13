@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
+import { buildHasExclusiveWrite } from "@/lib/characters/creator-build";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import {
@@ -35,6 +36,16 @@ interface Ctx {
  */
 export const PUT = withUser(async (req, { params }: Ctx, userId) => {
   const lineageId = decodeURIComponent((await params).id);
+
+  // Creator v2 §03: the pipeline has exclusive write until every section lands.
+  // The CAS below stays the hard guard; this is the honest 409 instead of a
+  // confusing edit_conflict while the sheet is visibly still writing.
+  if (await buildHasExclusiveWrite(userId, lineageId)) {
+    return NextResponse.json(
+      { error: "This character is still being built — edit it when the build lands.", code: "build_in_progress" },
+      { status: 409 },
+    );
+  }
 
   let form: FormData;
   try {

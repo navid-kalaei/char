@@ -1,0 +1,1678 @@
+// Character Creator v2 slice 3 — the build pipeline: a picked suggestion (or
+// the raw idea) becomes a full character, section by section, server-side.
+//
+// Design: docs/design_handoff_character_creator/, wireframe + hi-fi §03/04/05b.
+// The contracts, and the structure that makes each one true:
+//
+//  1. STAGE ORDER identity → description → personality → story → (lore ∥ voice),
+//     with the FIRST PORTRAIT auto-rendering the moment the look line lands and
+//     never blocking anything. Start-chat readiness IS voice-landed: the status
+//     flips draft→ready right there, mid-pass, portrait still rendering.
+//  2. EVERY SECTION PERSISTS THE MOMENT IT LANDS. Card fields write through
+//     `updateCharacterCard` (content-addressed CAS — every landing is a lineage
+//     snapshot, so History & revert work day one), and section states merge
+//     into `creator_build.sections` via a jsonb `||` so no writer can lose
+//     another's key (the slice-1 `setBuildState` replaces wholesale and is NOT
+//     used here).
+//  3. THE BUILD ROW IS THE QUEUE (creator_deal / studio_turn shape): leased
+//     FOR UPDATE SKIP LOCKED, kicked detached from the route, re-leased after a
+//     crash — resume is just "recompute remaining work from `sections`". A
+//     failed section waits for a HUMAN retry (next_attempt_at goes NULL); only
+//     crashes spend `attempts`.
+//  4. MONEY: flat `CREATOR_BUILD_PRICE_MICRO` per character, first portrait
+//     included. The stages + first portrait are PLATFORM-paid; the runner takes
+//     ONE reserve before its first spend, anchors the settle the moment the
+//     first section lands (so the wallet reconciler finishes a crashed-but-
+//     delivering build instead of refunding it), settles at pass end when
+//     anything landed, and releases when NOTHING did — `charge='refunded'` is
+//     the API "saying so". A retry of a refunded build re-reserves: it is
+//     economically a fresh build.
+//  5. REROLL ≠ RETRY. Retry re-runs a FAILED stage inside the flat price (free,
+//     platform-paid, resumes the pipeline through its dependents). Reroll
+//     re-runs a DONE stage through `runTask` — the per-field wand machinery and
+//     its per-token pricing, verbatim — parented from idea + identity, never
+//     touching siblings; prose sections stay restorable via card history, lore
+//     via the `prev_lore` stash.
+//
+// Isolation (fragility rule 6): every read/write here is scoped by the userId
+// on the build row, never by an id handed in from a request.
+
+import { randomInt, randomUUID } from "crypto";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db/index";
+import { creatorBuild, creatorPortraitBatch, creatorSuggestion } from "@/db/schema/creator";
+import {
+  getBalance,
+  recordSettleInputs,
+  releaseReserve,
+  reserveForTurn,
+  settleTurn,
+} from "@/lib/billing/wallet";
+import { quoteBaseCostMicro } from "@/lib/billing/usage-pricing";
+import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
+import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
+import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
+import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
+import { getActivePrompt } from "@/lib/prompts/prompt-store";
+import { renderTemplate, runTask } from "@/lib/prompts/task-executor";
+import { TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
+import { generateImage } from "@/lib/images/generate";
+import { applyImageAsAvatar } from "@/lib/images/library";
+import { resolveImageModel, type ImageModel } from "@/lib/images/image-catalog";
+import { pickStudioModel } from "@/lib/studio/models";
+import { addEntry, createLorebook, deleteEntry, getLorebook } from "@/lib/lorebooks/lorebooks";
+import {
+  CharacterEditConflict,
+  characterToCardInput,
+  createCharacterCard,
+  getCharacter,
+  updateCharacterCard,
+  type Character,
+} from "@/lib/characters/characters";
+import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/characters/character-card";
+import { getLineage } from "@/lib/characters/character-store";
+import { getIdea, startBuild } from "@/lib/characters/creator-store";
+import {
+  buildSectionsSchema,
+  CREATOR_BUILD_PRICE_MICRO,
+  CREATOR_BUILD_SECTIONS,
+  CREATOR_REROLL_SECTIONS,
+  PORTRAIT_BATCH_SIZE,
+  creatorDescriptionResultSchema,
+  creatorIdentityResultSchema,
+  creatorLoreResultSchema,
+  creatorPersonalityResultSchema,
+  creatorStoryResultSchema,
+  creatorVoiceResultSchema,
+  type CreatorBuildDetailWire,
+  type CreatorBuildSection,
+  type CreatorBuildSections,
+  type CreatorChargeState,
+  type CreatorDescriptionResult,
+  type CreatorIdentityResult,
+  type CreatorLoreResult,
+  type CreatorPersonalityResult,
+  type CreatorStoryResult,
+  type CreatorVoiceResult,
+} from "@/lib/characters/creator-schema";
+import { notify } from "@/lib/community/notifications";
+import { readSettings } from "@/lib/settings/settings";
+import { reportError } from "@/lib/report-error";
+import { nowMs } from "@/lib/now";
+import { assertNever } from "@/lib/utils";
+import type { ModelMessage } from "ai";
+
+/** The reserve's `model` string and the ledger-meta `kind` for one build's flat
+ *  price — declared once so the writer and every money query agree (rule 3;
+ *  the CREATOR_RESERVE_MODEL precedent one file over). */
+export const CREATOR_BUILD_RESERVE_MODEL = "creator:build";
+export const CREATOR_BUILD_LEDGER_META_KIND = "creator_build";
+
+/** One pass covers up to 6 sequential/parallel LLM stages (≤60 s each) plus a
+ *  portrait render (≤90 s) — 10 min of lease is worst-case wall clock with
+ *  room, and resetting an orphaned `running` section is only safe because no
+ *  live runner can still be inside the window. */
+const BUILD_LEASE_MS = 10 * 60_000;
+/** Crash-resume ceiling: attempts only increment on a lease, and enqueue/retry
+ *  reset them — so hitting this means the pass itself keeps dying. The runner
+ *  quiesces the build (blocking section → failed) for a human retry. */
+const MAX_BUILD_ATTEMPTS = 3;
+const STAGE_TIMEOUT_MS = 60_000;
+/** A `running` mark FRESHER than this belongs to a live writer (a reroll in
+ *  flight, this pass's own portrait) — never reset it; older is a dead runner's
+ *  orphan. Comfortably above runTask's 150 s chain budget. */
+const RUNNING_STALE_MS = 5 * 60_000;
+
+const BATCH_LEASE_MS = 5 * 60_000;
+const BATCH_STALE_MS = 30 * 60_000;
+const MAX_BATCH_ATTEMPTS = 3;
+
+/** §05b suppression: a build whose owner polled its sheet within this window is
+ *  being WATCHED — the card flipping to ready IS its notification. */
+const WATCH_WINDOW_MS = 20_000;
+/** The sheet polls every few seconds; only rewrite `watched_at` when it aged
+ *  past this (the `TOUCH_DEBOUNCE_MS` reasoning one file over). */
+const WATCH_DEBOUNCE_MS = 10_000;
+
+// ── Fake seam (CHAR_FAKE_INFERENCE / CHAR_FAKE_IMAGE do the money-path halves;
+// this knob forces per-stage FAILURES, the only way a suite can reach the
+// failure-isolation and refund paths without a provider) ─────────────────────
+
+/** Comma-separated section names whose fake generation FAILS
+ *  (`CHAR_FAKE_BUILD_FAIL=story,voice`). An ENV knob rather than an idea-text
+ *  marker on purpose: the idea text is the immutable reopen key, so a marker
+ *  living there could never let the retry path SUCCEED. Read per call, so a
+ *  suite flips it between drains; inert in production (fake-flag gated). */
+export const FAKE_BUILD_FAIL_ENV = "CHAR_FAKE_BUILD_FAIL";
+
+function fakeStageResult(task: LlmTask): unknown | null {
+  const failing = (process.env[FAKE_BUILD_FAIL_ENV] ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const failFor = (section: CreatorBuildSection): boolean => failing.includes(section);
+  switch (task) {
+    case "creator_build_identity":
+      return failFor("identity")
+        ? null
+        : {
+            name: "Maren Voss",
+            age: "34",
+            pronouns: "she/her",
+            hook: "she thinks you're the storm that finally answered back",
+            tags: ["melancholy", "coastal-gothic", "slow-burn"],
+          };
+    case "creator_build_description":
+      return failFor("description")
+        ? null
+        : {
+            description:
+              "Keeper of the decommissioned Vess Point light — tall, wind-bitten, salt in the seams of everything she owns. (fake description)",
+            look: "windswept dark hair, oilskin coat, lantern light, grey sea behind",
+          };
+    case "creator_build_personality":
+      return failFor("personality")
+        ? null
+        : { personality: "Quiet, dry, precise; fiercely loyal once warmed. (fake personality)" };
+    case "creator_build_story":
+      return failFor("story")
+        ? null
+        : {
+            story:
+              "The Vess Point light was decommissioned four years ago. Maren stayed anyway — someone has to answer when the storms call {{user}} by name. (fake story)",
+          };
+    case "creator_build_lore":
+      return failFor("lore")
+        ? null
+        : {
+            entries: [1, 2, 3, 4].map((n) => ({
+              title: `Fake lore ${n}`,
+              keys: [`fake-key-${n}`],
+              content: `Fake lore fact number ${n}.`,
+            })),
+          };
+    case "creator_build_voice":
+      return failFor("voice")
+        ? null
+        : {
+            firstMessage:
+              'The lamp room smells of salt and hot metal. "Third visit this week, {{user}}." (fake first message)',
+            alternateGreetings: ["Fake alternate greeting one.", "Fake alternate greeting two."],
+            messageExample: "<START>\n{{user}}: Hello?\n{{char}}: The sea heard you first.",
+          };
+    default:
+      // Not a build stage — the seam only fakes what it owns.
+      return null;
+  }
+}
+
+// ── Stage plumbing ───────────────────────────────────────────────────────────
+
+/** Everything below `portrait` runs an LLM task; portrait runs an image. */
+type TextSection = Exclude<CreatorBuildSection, "portrait">;
+const TEXT_SECTIONS = CREATOR_BUILD_SECTIONS.filter((s): s is TextSection => s !== "portrait");
+
+const STAGE_TASKS: Record<TextSection, LlmTask> = {
+  identity: "creator_build_identity",
+  description: "creator_build_description",
+  personality: "creator_build_personality",
+  story: "creator_build_story",
+  lore: "creator_build_lore",
+  voice: "creator_build_voice",
+};
+
+/** The suggestion pitch as one prompt block, or "" for "build as written". */
+function conceptBlock(
+  s: { name: string; hook: string; blurb: string; tags: string[] } | null,
+): string {
+  if (!s) return "";
+  const tags = s.tags.length > 0 ? `\ntags: ${s.tags.join(", ")}` : "";
+  return `${s.name} — ${s.hook}\n${s.blurb}${tags}`;
+}
+
+/** The landed identity as one prompt line — what "parented from idea +
+ *  identity" means concretely for every later stage and every reroll. */
+function identityLine(c: Character): string {
+  const bits = [c.name, c.identity?.age, c.identity?.pronouns].filter(
+    (x): x is string => Boolean(x && x.trim()),
+  );
+  const head = bits.join(" · ");
+  const hook = c.identity?.hook?.trim() ? ` — ${c.identity.hook.trim()}` : "";
+  const tags = c.tags.length > 0 ? ` — tags: ${c.tags.join(", ")}` : "";
+  return `${head}${hook}${tags}`;
+}
+
+/** The variables one stage's template consumes — the SAME builder for the
+ *  build costume and the reroll costume, so the two can never drift. Each
+ *  stage is parented from the idea + identity + its upstream sections, never
+ *  from its own current text (a reroll is a fresh roll, not a paraphrase). */
+function stageVariables(
+  section: TextSection,
+  ctx: { ideaText: string; concept: string; character: Character | null },
+): Record<string, string> {
+  const c = ctx.character;
+  const base = { idea: ctx.ideaText, concept: ctx.concept };
+  const identity = c ? identityLine(c) : "";
+  switch (section) {
+    case "identity":
+      return base;
+    case "description":
+      return { ...base, identity };
+    case "personality":
+      return { ...base, identity, description: c?.description ?? "" };
+    case "story":
+      return {
+        ...base,
+        identity,
+        description: c?.description ?? "",
+        personality: c?.personality ?? "",
+      };
+    case "lore":
+      return { ...base, identity, description: c?.description ?? "", story: c?.scenario ?? "" };
+    case "voice":
+      return {
+        ...base,
+        identity,
+        description: c?.description ?? "",
+        personality: c?.personality ?? "",
+        story: c?.scenario ?? "",
+      };
+    default:
+      return assertNever(section);
+  }
+}
+
+interface StageGen<T> {
+  object: T;
+  baseCostMicro: number;
+  baseCostKnown: boolean;
+}
+
+/**
+ * One PLATFORM-paid stage generation (the creator-deal shape: getActivePrompt +
+ * renderTemplate + structured generation + recordInternalTaskUsage — never
+ * runTask, whose settle would meter the user per-token on top of the flat
+ * price). Returns null on ANY failure; never throws. The cost rides back with
+ * the object so the build's one settle can carry the real summed COGS.
+ */
+async function generateStageObject<T>(
+  userId: string,
+  task: LlmTask,
+  vars: Record<string, string>,
+  schema: z.ZodType<T>,
+): Promise<StageGen<T> | null> {
+  try {
+    const active = await getActivePrompt(task);
+    const def = TASK_DEFS[task];
+    const parsedVars = def.variables.safeParse(vars);
+    if (!parsedVars.success) return null;
+
+    if (isFakeInferenceEnabled()) {
+      console.warn(`⚠ FAKE CREATOR BUILD STAGE (${task}) — no model call.`);
+      const cfg = resolveFakeConfig();
+      const raw = fakeStageResult(task);
+      const object = raw === null ? null : schema.safeParse(raw);
+      const usage = {
+        promptTokens: cfg.noUsage ? 0 : cfg.promptTokens,
+        completionTokens: cfg.noUsage ? 0 : cfg.completionTokens,
+        costUsd: cfg.noUsage ? null : cfg.costUsd,
+      };
+      recordInternalTaskUsage({
+        kind: "task",
+        userId,
+        model: active.model,
+        realModel: active.model,
+        hasProviderUsage: !cfg.noUsage,
+        ...usage,
+      });
+      if (!object || !object.success) return null;
+      const base = quoteBaseCostMicro({
+        providerCostUsd: usage.costUsd,
+        realModel: active.model,
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+      });
+      return { object: object.data, baseCostMicro: base.costMicro, baseCostKnown: base.priceKnown };
+    }
+
+    const model = await resolveCatalogModel(active.model);
+    if (!model) return null;
+    const cfg = await loadCharConfig();
+    if (!cfg) return null;
+    const primary = model.backends[0];
+    if (!primary) return null;
+    const cred = getCredentialFrom(cfg, primary.credential);
+
+    const rendered = renderTemplate(active.template, parsedVars.data as Record<string, unknown>, def, model);
+    const messages: ModelMessage[] = [
+      { role: "system", content: rendered.system },
+      { role: "user", content: rendered.user },
+    ];
+    // NO disableReasoning here, unlike the dealer: the wand/studio model this
+    // pins (char-prime → aion-2.0) hard-rejects the flag ("Reasoning is
+    // mandatory for this endpoint", measured live 2026-08-12). Reasoning
+    // headroom is the catalog's job (`reasoningReserveMultiplier`), applied to
+    // the output cap below.
+    const languageModel = buildModel(cred.provider, primary.model, cred.apiKey, {
+      chat_completion_source: cred.provider,
+      model: primary.model,
+      messages: [],
+      reverse_proxy: cred.reverseProxy,
+      proxy_password: cred.proxyPassword,
+    });
+    const result = await structuredGenerateWithModel(languageModel, {
+      messages,
+      schema,
+      schemaName: task,
+      schemaDescription: def.description,
+      // A reasoning model bills its chain of thought as completion tokens; the
+      // operator's declared multiplier is the headroom that keeps the JSON
+      // closing inside the cap (the same reserve logic chat uses).
+      maxOutputTokens: Math.ceil(def.outputTokenCap * (model.reasoningReserveMultiplier ?? 1)),
+      // Warm but below the dealer's 0.9: these are the character's real words,
+      // not a spread of pitches to dedupe.
+      temperature: 0.8,
+      signal: AbortSignal.timeout(STAGE_TIMEOUT_MS),
+    });
+    recordInternalTaskUsage({
+      kind: "task",
+      userId,
+      model: model.id,
+      realModel: primary.model,
+      backendCost: primary.cost ?? null,
+      promptTokens: result.promptTokens,
+      completionTokens: result.completionTokens,
+      hasProviderUsage: result.hasProviderUsage,
+      costUsd: result.costUsd,
+    });
+    if (!result.object) {
+      console.error("[creator-build] TEMP-DIAG no object:", task, "tokens", result.promptTokens, result.completionTokens);
+      return null;
+    }
+    const base = quoteBaseCostMicro({
+      providerCostUsd: result.costUsd,
+      backendCost: primary.cost ?? null,
+      realModel: primary.model,
+      promptTokens: result.promptTokens,
+      completionTokens: result.completionTokens,
+    });
+    return { object: result.object, baseCostMicro: base.costMicro, baseCostKnown: base.priceKnown };
+  } catch (err) {
+    console.error("[creator-build] TEMP-DIAG threw:", task, err);
+    reportError("creator.build/generate", err, { userId, task });
+    return null;
+  }
+}
+
+// ── Section-state writes (jsonb merge — never wholesale) ─────────────────────
+
+/**
+ * Merge ONE section's state into `creator_build.sections` atomically
+ * (`sections || patch` at the database). The slice-1 `setBuildState` replaces
+ * the whole map and would let the runner, a reroll and a retry silently drop
+ * each other's keys; the merge makes every writer safe regardless of who else
+ * is writing (rule 8's spirit without a lock).
+ */
+async function mergeSection(
+  userId: string,
+  lineageId: string,
+  section: CreatorBuildSection,
+  state: { state: "pending" | "running" | "done" | "failed"; error?: string | null },
+): Promise<void> {
+  const patch = { [section]: { state: state.state, error: state.error ?? null, at: nowMs() } };
+  await db
+    .update(creatorBuild)
+    .set({
+      sections: sql`${creatorBuild.sections} || ${JSON.stringify(patch)}::jsonb`,
+      updatedAt: nowMs(),
+    })
+    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+}
+
+// ── Applying stage results (card writes = lineage snapshots) ─────────────────
+
+/**
+ * Apply one stage's validated output to the character. Reads the current card
+ * and writes through `updateCharacterCard`'s CAS — ONE conflict retry, because
+ * the only legitimate concurrent writer during a build is the §10.3 avatar
+ * apply this same module serializes; a second conflict means a real outside
+ * edit won the race, and losing to it is correct. Returns false on failure.
+ */
+async function applyCardStage(
+  userId: string,
+  lineageId: string,
+  mutate: (input: CharacterCardInput) => CharacterCardInput,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const c = await getCharacter(userId, lineageId);
+    if (!c) return false; // character deleted mid-build → canceled
+    try {
+      await updateCharacterCard(userId, lineageId, mutate(characterToCardInput(c)), null, c.cardId);
+      return true;
+    } catch (err) {
+      if (err instanceof CharacterEditConflict) continue;
+      reportError("creator.build/apply", err, { userId, lineageId });
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Write (or REPLACE) the build's lorebook entries. Replace deletes exactly the
+ * entry ids the build previously wrote — user-added rows are untouchable by
+ * construction — and stashes what it deleted into `prev_lore`, the "restore
+ * previous" for the one section that lives outside the card snapshot chain.
+ */
+async function writeLoreEntries(
+  userId: string,
+  build: BuildRow,
+  characterName: string,
+  result: CreatorLoreResult,
+): Promise<boolean> {
+  try {
+    let bookId = build.loreBookId;
+    let prev: unknown = null;
+    if (bookId) {
+      const book = await getLorebook(userId, bookId);
+      if (!book) {
+        bookId = null; // book deleted by the user — start a fresh one
+      } else if (build.loreEntryIds && build.loreEntryIds.length > 0) {
+        const mine = new Set(build.loreEntryIds);
+        prev = book.entries
+          .filter((e) => mine.has(e.id))
+          .map((e) => ({ title: e.title, keys: e.keys, content: e.content }));
+        for (const id of build.loreEntryIds) {
+          await deleteEntry(userId, bookId, id).catch(() => {}); // already-removed rows are fine
+        }
+      }
+    }
+    if (!bookId) {
+      const book = await createLorebook(userId, {
+        name: characterName.trim() || "Lorebook",
+        characterIds: [build.lineageId],
+      });
+      bookId = book.id;
+    }
+    const ids: string[] = [];
+    for (const e of result.entries) {
+      const entry = await addEntry(userId, bookId, {
+        title: e.title,
+        keys: e.keys,
+        content: e.content,
+      });
+      ids.push(entry.id);
+    }
+    await db
+      .update(creatorBuild)
+      .set({
+        loreBookId: bookId,
+        loreEntryIds: ids,
+        ...(prev !== null ? { prevLore: prev } : {}),
+        updatedAt: nowMs(),
+      })
+      .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, build.lineageId)));
+    build.loreBookId = bookId;
+    build.loreEntryIds = ids;
+    return true;
+  } catch (err) {
+    reportError("creator.build/lore", err, { userId, lineageId: build.lineageId });
+    return false;
+  }
+}
+
+/** Apply one parsed stage result — shared verbatim by the pipeline and the
+ *  reroll costume ("one implementation, two costumes"). */
+async function applySectionResult(
+  userId: string,
+  build: BuildRow,
+  section: TextSection,
+  parsed: unknown,
+): Promise<boolean> {
+  switch (section) {
+    case "identity": {
+      const r = parsed as CreatorIdentityResult;
+      return applyCardStage(userId, build.lineageId, (i) => ({
+        ...i,
+        name: r.name,
+        tags: r.tags,
+        identity: { age: r.age, pronouns: r.pronouns, hook: r.hook },
+      }));
+    }
+    case "description": {
+      const r = parsed as CreatorDescriptionResult;
+      const ok = await applyCardStage(userId, build.lineageId, (i) => ({
+        ...i,
+        description: r.description,
+      }));
+      // The look line lands ONCE (first build) and is user-editable after; a
+      // description reroll refreshes the prose but never clobbers a tuned look
+      // ("tweak the look" owns it — wireframe §04).
+      if (ok && !build.look) {
+        await db
+          .update(creatorBuild)
+          .set({ look: r.look, updatedAt: nowMs() })
+          .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, build.lineageId)));
+        build.look = r.look;
+      }
+      return ok;
+    }
+    case "personality": {
+      const r = parsed as CreatorPersonalityResult;
+      return applyCardStage(userId, build.lineageId, (i) => ({ ...i, personality: r.personality }));
+    }
+    case "story": {
+      const r = parsed as CreatorStoryResult;
+      return applyCardStage(userId, build.lineageId, (i) => ({ ...i, scenario: r.story }));
+    }
+    case "lore": {
+      const c = await getCharacter(userId, build.lineageId);
+      if (!c) return false;
+      return writeLoreEntries(userId, build, c.name, parsed as CreatorLoreResult);
+    }
+    case "voice": {
+      const r = parsed as CreatorVoiceResult;
+      return applyCardStage(userId, build.lineageId, (i) => ({
+        ...i,
+        firstMessage: r.firstMessage,
+        alternateGreetings: r.alternateGreetings,
+        messageExample: r.messageExample,
+      }));
+    }
+    default:
+      return assertNever(section);
+  }
+}
+
+function stageSchema(section: TextSection): z.ZodType<unknown> {
+  switch (section) {
+    case "identity":
+      return creatorIdentityResultSchema;
+    case "description":
+      return creatorDescriptionResultSchema;
+    case "personality":
+      return creatorPersonalityResultSchema;
+    case "story":
+      return creatorStoryResultSchema;
+    case "lore":
+      return creatorLoreResultSchema;
+    case "voice":
+      return creatorVoiceResultSchema;
+    default:
+      return assertNever(section);
+  }
+}
+
+// ── Enqueue ──────────────────────────────────────────────────────────────────
+
+export type EnqueueBuildsResult =
+  | { ok: true; builds: { characterRef: string; lineageId: string }[] }
+  | {
+      ok: false;
+      code: "not_found" | "invalid_selection" | "insufficient_balance";
+      message: string;
+      requiredMicro?: number;
+      availableMicro?: number;
+    };
+
+/** All seven sections start pending — the sheet's queued list. */
+function initialSections(): CreatorBuildSections {
+  const now = nowMs();
+  const out: CreatorBuildSections = {};
+  for (const s of CREATOR_BUILD_SECTIONS) out[s] = { state: "pending", error: null, at: now };
+  return out;
+}
+
+function ideaStamp(text: string): string {
+  return text.trim() ? `Built from the idea: "${text.trim()}"` : "Built with the Character Creator.";
+}
+
+/**
+ * Start N parallel builds for one idea: each picked suggestion (or the raw
+ * idea, `asWritten`) becomes a character row NOW — the resumable DRAFT — plus a
+ * queued build. All-or-nothing 402 (an explicit multi-select must never
+ * silently shrink to what the wallet covers; the dealer's clamp is for
+ * interchangeable cards, these are named picks). Money is only CHECKED here;
+ * the runner takes the actual reserve right before it first spends.
+ *
+ * The caller kicks `runDueCreatorBuilds()` once per build, detached.
+ */
+export async function enqueueBuilds(
+  userId: string,
+  ideaId: string,
+  picks: { suggestionIds: string[] } | { asWritten: true },
+): Promise<EnqueueBuildsResult> {
+  const idea = await getIdea(userId, ideaId);
+  if (!idea) return { ok: false, code: "not_found", message: "Idea not found." };
+
+  const wanted = "suggestionIds" in picks ? [...new Set(picks.suggestionIds)] : [];
+  const n = "suggestionIds" in picks ? wanted.length : 1;
+  if (n === 0) {
+    return { ok: false, code: "invalid_selection", message: "Nothing selected to build." };
+  }
+
+  const { availableMicro } = await getBalance(userId);
+  const requiredMicro = n * CREATOR_BUILD_PRICE_MICRO;
+  if (availableMicro < requiredMicro) {
+    return {
+      ok: false,
+      code: "insufficient_balance",
+      message: "Add credit to build characters.",
+      requiredMicro,
+      availableMicro,
+    };
+  }
+
+  // Claim the picks atomically (status dealt → picked) so two concurrent build
+  // taps can't both build the same suggestion. Unclaimable ids — foreign,
+  // unknown, already picked/skipped — fail the WHOLE request: the bar said
+  // "Build N", and quietly building fewer would lie about the count.
+  const claimed: { id: string; name: string; hook: string; blurb: string; tags: string[] }[] = [];
+  for (const id of wanted) {
+    const rows = await db
+      .update(creatorSuggestion)
+      .set({ status: "picked" })
+      .where(
+        and(
+          eq(creatorSuggestion.userId, userId),
+          eq(creatorSuggestion.ideaId, ideaId),
+          eq(creatorSuggestion.id, id),
+          eq(creatorSuggestion.status, "dealt"),
+        ),
+      )
+      .returning({
+        id: creatorSuggestion.id,
+        name: creatorSuggestion.name,
+        hook: creatorSuggestion.hook,
+        blurb: creatorSuggestion.blurb,
+        tags: creatorSuggestion.tags,
+      });
+    const row = rows[0];
+    if (!row) {
+      // Roll the partial claim back (best effort) and reject.
+      for (const c of claimed) {
+        await db
+          .update(creatorSuggestion)
+          .set({ status: "dealt" })
+          .where(and(eq(creatorSuggestion.userId, userId), eq(creatorSuggestion.id, c.id)));
+      }
+      return {
+        ok: false,
+        code: "invalid_selection",
+        message: "A selected suggestion is no longer available.",
+      };
+    }
+    claimed.push({ ...row, tags: Array.isArray(row.tags) ? row.tags : [] });
+  }
+
+  const sources: ({ id: string; name: string; hook: string; blurb: string; tags: string[] } | null)[] =
+    "suggestionIds" in picks ? claimed : [null];
+
+  const builds: { characterRef: string; lineageId: string }[] = [];
+  const now = nowMs();
+  for (const s of sources) {
+    // The character exists from build START (the design's early-create): name +
+    // tags seeded from the pick, the hook riding the identity extension, and
+    // the creator notes stamped with the verbatim idea — the one "silent
+    // sensible default" that is a write, not an omission (system prompt and
+    // sampling stay unset: the app defaults ARE the sensible default, and
+    // writing explicit values would pin them).
+    //
+    // "New character", never "": a nameless card fails the read boundary
+    // (`StCharacterEntrySchema` requires a name — a card with no name has no
+    // identity), so an as-written build would be born unreadable and the
+    // runner would see it as deleted. The identity stage renames it moments
+    // later; until then the library shows an honest placeholder DRAFT.
+    const input = normalizeCharacterCard({
+      name: s?.name ?? "New character",
+      tags: s?.tags ?? [],
+      creatorNotes: ideaStamp(idea.text),
+      ...(s ? { identity: { hook: s.hook } } : {}),
+    });
+    const created = await createCharacterCard(userId, input, null);
+    await startBuild(userId, { lineageId: created.lineageId, ideaId, suggestionId: s?.id ?? null });
+    await db
+      .update(creatorBuild)
+      .set({
+        sections: initialSections(),
+        attempts: 0,
+        nextAttemptAt: now,
+        updatedAt: now,
+      })
+      .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, created.lineageId)));
+    const lineage = await getLineage(userId, created.lineageId);
+    builds.push({ characterRef: lineage?.shortId ?? created.lineageId, lineageId: created.lineageId });
+  }
+  return { ok: true, builds };
+}
+
+// ── The queue: lease, run, drain ─────────────────────────────────────────────
+
+type BuildRow = typeof creatorBuild.$inferSelect;
+
+/** Lease ONE due build (fleet-safe, the creator-deal shape): pushes the wake
+ *  time out by the lease window so no sibling — or the route's own kick —
+ *  picks it up mid-run. */
+export async function leaseDueBuild(): Promise<BuildRow | null> {
+  const now = nowMs();
+  const res = await db.execute<Record<string, unknown>>(sql`
+    UPDATE ${creatorBuild} SET next_attempt_at = ${now + BUILD_LEASE_MS}, attempts = attempts + 1
+    WHERE lineage_id = (
+      SELECT lineage_id FROM ${creatorBuild}
+      WHERE next_attempt_at IS NOT NULL AND next_attempt_at <= ${now}
+      ORDER BY next_attempt_at
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING lineage_id
+  `);
+  const raw = res.rows[0];
+  if (!raw) return null;
+  const rows = await db
+    .select()
+    .from(creatorBuild)
+    .where(eq(creatorBuild.lineageId, String(raw.lineage_id)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+interface PassMoney {
+  charge: CreatorChargeState | null;
+  reserveId: string | null;
+  costMicro: number;
+  costKnown: boolean;
+  anchored: boolean;
+}
+
+function settleMeta(build: BuildRow, money: PassMoney) {
+  return {
+    kind: CREATOR_BUILD_LEDGER_META_KIND,
+    lineageId: build.lineageId,
+    ideaId: build.ideaId,
+    baseCostMicro: money.costMicro,
+    baseCostEstimated: !money.costKnown,
+  };
+}
+
+/**
+ * Run one leased build to its pass end. Never throws; always clears
+ * `next_attempt_at` (a failed section waits for a human, it does not spin) and
+ * always resolves the money to held-work-delivered (settle) or
+ * nothing-delivered (release → `charge='refunded'`).
+ */
+export async function runBuild(build: BuildRow): Promise<void> {
+  const userId = build.userId;
+  const lineageId = build.lineageId;
+  const money: PassMoney = {
+    charge: build.charge,
+    reserveId: build.reserveId,
+    costMicro: 0,
+    costKnown: true,
+    anchored: false,
+  };
+  const sections: CreatorBuildSections = { ...buildSectionsSchema.parse(build.sections) };
+  // The §2 serializer: card writes (voice ∥ the portrait's avatar apply) queue
+  // through one chain so the CAS never sees two of OUR writers racing.
+  let chain: Promise<void> = Promise.resolve();
+  const serialized = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = chain.then(fn);
+    chain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
+
+  const mark = async (
+    section: CreatorBuildSection,
+    state: "pending" | "running" | "done" | "failed",
+    error?: string | null,
+  ): Promise<void> => {
+    sections[section] = { state, error: error ?? null, at: nowMs() };
+    await mergeSection(userId, lineageId, section, { state, error });
+    // Anchor the settle the MOMENT the first section lands (still `held`):
+    // from here on, a crashed pass is finished by the wallet reconciler at the
+    // recorded flat price instead of being abandoned-released at 60 min — the
+    // "delivered work gets charged, undelivered work gets refunded" boundary,
+    // enforced by infrastructure rather than by this process surviving.
+    if (state === "done" && money.charge === "held" && money.reserveId && !money.anchored) {
+      money.anchored = true;
+      await recordSettleInputs({
+        userId,
+        reserveId: money.reserveId,
+        actualCostMicro: CREATOR_BUILD_PRICE_MICRO,
+        meta: settleMeta(build, money),
+      }).catch((e) => console.warn("[creator-build] settle-anchor failed (swallowed):", e));
+    }
+  };
+
+  try {
+    const idea = await getIdea(userId, build.ideaId);
+    const character = await getCharacter(userId, lineageId);
+    if (!idea || !character) {
+      // Idea or character deleted under us — the row is cascading away.
+      if (money.charge === "held" && money.reserveId) {
+        await releaseReserve(userId, money.reserveId).catch(() => {});
+        await setCharge(userId, lineageId, "refunded", money.reserveId);
+      }
+      await quiesce(userId, lineageId);
+      return;
+    }
+
+    if (build.attempts > MAX_BUILD_ATTEMPTS) {
+      // The pass itself keeps dying — stop burning provider money and wait for
+      // a human. Whatever landed stays; the blocking sections go failed.
+      for (const s of CREATOR_BUILD_SECTIONS) {
+        const st = sections[s]?.state;
+        if (st === "running" || st === "pending") await mark(s, "failed", "stalled");
+      }
+      await settleOrRelease(userId, lineageId, build, money, sections);
+      await quiesce(userId, lineageId);
+      return;
+    }
+
+    // Dead-runner recovery: an orphaned `running` mark older than the freshness
+    // window belongs to no live writer (SKIP LOCKED + the lease exclude one) —
+    // re-run it. A FRESH one is a live reroll; leave it alone this pass.
+    const now = nowMs();
+    for (const s of CREATOR_BUILD_SECTIONS) {
+      const st = sections[s];
+      if (st?.state === "running" && now - st.at > RUNNING_STALE_MS) await mark(s, "pending");
+    }
+
+    // Money: one flat reserve per build, taken right before the first spend.
+    // `refunded` re-reserves — a totally-failed build was refunded, so its
+    // retry is economically a fresh build (402 honored via the retry route's
+    // soft check; a race lands here and fails the pass cleanly).
+    if (money.charge === null || money.charge === "refunded") {
+      const reservation = await reserveForTurn({
+        userId,
+        maxCostMicro: CREATOR_BUILD_PRICE_MICRO,
+        priceKnown: true,
+        model: CREATOR_BUILD_RESERVE_MODEL,
+      });
+      if (!reservation.ok) {
+        const blocking = TEXT_SECTIONS.find((s) => sections[s]?.state === "pending");
+        if (blocking) await mark(blocking, "failed", "insufficient_balance");
+        await quiesce(userId, lineageId);
+        return;
+      }
+      money.charge = "held";
+      money.reserveId = reservation.reserveId;
+      await setCharge(userId, lineageId, "held", reservation.reserveId);
+    }
+
+    const suggestion = build.suggestionId
+      ? ((await db
+          .select({
+            name: creatorSuggestion.name,
+            hook: creatorSuggestion.hook,
+            blurb: creatorSuggestion.blurb,
+            tags: creatorSuggestion.tags,
+          })
+          .from(creatorSuggestion)
+          .where(
+            and(eq(creatorSuggestion.userId, userId), eq(creatorSuggestion.id, build.suggestionId)),
+          )
+          .limit(1)
+          .then((r) => r[0])) ?? null)
+      : null;
+    const concept = conceptBlock(
+      suggestion ? { ...suggestion, tags: Array.isArray(suggestion.tags) ? suggestion.tags : [] } : null,
+    );
+
+    const pendingWork: Promise<void>[] = [];
+
+    const kickPortrait = (): void => {
+      const st = sections.portrait?.state;
+      if (st === "done" || st === "running") return;
+      if (!build.look) return;
+      pendingWork.push(
+        runFirstPortrait(userId, build, money, mark, serialized).catch((err) => {
+          reportError("creator.build/portrait", err, { userId, lineageId });
+        }),
+      );
+    };
+
+    const runTextStage = async (section: TextSection): Promise<boolean> => {
+      const st = sections[section]?.state;
+      if (st === "done") return true;
+      if (st === "running") return false; // a live reroll owns it — not this pass's
+      await mark(section, "running");
+      const characterNow = section === "identity" ? null : await getCharacter(userId, lineageId);
+      if (section !== "identity" && !characterNow) return false; // deleted mid-pass
+      const vars = stageVariables(section, { ideaText: idea.text, concept, character: characterNow });
+      const gen = await generateStageObject(userId, STAGE_TASKS[section], vars, stageSchema(section));
+      if (!gen) {
+        await mark(section, "failed", "generation_failed");
+        return false;
+      }
+      money.costMicro += gen.baseCostMicro;
+      money.costKnown = money.costKnown && gen.baseCostKnown;
+      const applied = await serialized(() => applySectionResult(userId, build, section, gen.object));
+      if (!applied) {
+        await mark(section, "failed", "apply_failed");
+        return false;
+      }
+      await mark(section, "done");
+      return true;
+    };
+
+    // The chain. A sequential failure ends the pass — downstream stays pending
+    // ("everything landed stays"; the failed section carries the inline retry).
+    sequential: {
+      if (!(await runTextStage("identity"))) break sequential;
+      if (!(await runTextStage("description"))) break sequential;
+      kickPortrait(); // the moment the look line exists — never blocks anything
+      if (!(await runTextStage("personality"))) break sequential;
+      if (!(await runTextStage("story"))) break sequential;
+      // Lore ∥ Voice — independent branches off the finished story.
+      await Promise.all([
+        runTextStage("lore"),
+        runTextStage("voice").then(async (ok) => {
+          if (ok) await flipReadyAndNotify(userId, lineageId);
+        }),
+      ]);
+    }
+    // Resume case: voice already landed on an earlier pass but the flip/notify
+    // was lost with the runner. Idempotent — the UPDATE is guarded on 'draft'.
+    if (sections.voice?.state === "done") await flipReadyAndNotify(userId, lineageId);
+    kickPortrait(); // resume case: look landed on an earlier pass, portrait didn't
+
+    await Promise.all(pendingWork);
+    await settleOrRelease(userId, lineageId, build, money, sections);
+  } catch (err) {
+    reportError("creator.build/run", err, { userId, lineageId });
+    await settleOrRelease(userId, lineageId, build, money, sections).catch(() => {});
+  } finally {
+    await quiesce(userId, lineageId).catch(() => {});
+  }
+}
+
+async function setCharge(
+  userId: string,
+  lineageId: string,
+  charge: CreatorChargeState,
+  reserveId: string | null,
+): Promise<void> {
+  await db
+    .update(creatorBuild)
+    .set({ charge, reserveId, updatedAt: nowMs() })
+    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+}
+
+/** Pass-end money resolution: anything landed (this pass or ever) → settle the
+ *  flat price; nothing landed → release, `charge='refunded'` — flipped on OUR
+ *  decision, not on the release's success (an expired reserve no-ops there but
+ *  the abandon sweep still frees it; the user is never charged either way). */
+async function settleOrRelease(
+  userId: string,
+  lineageId: string,
+  build: BuildRow,
+  money: PassMoney,
+  sections: CreatorBuildSections,
+): Promise<void> {
+  if (money.charge !== "held" || !money.reserveId) return;
+  const landed = CREATOR_BUILD_SECTIONS.some((s) => sections[s]?.state === "done");
+  if (landed) {
+    const meta = settleMeta(build, money);
+    await recordSettleInputs({
+      userId,
+      reserveId: money.reserveId,
+      actualCostMicro: CREATOR_BUILD_PRICE_MICRO,
+      meta,
+    }).catch((e) => console.warn("[creator-build] settle-anchor refresh failed (swallowed):", e));
+    await settleTurn({
+      userId,
+      reserveId: money.reserveId,
+      actualCostMicro: CREATOR_BUILD_PRICE_MICRO,
+      meta,
+    }).catch((e) => reportError("creator.build/settle", e, { userId }));
+    money.charge = "settled";
+    await setCharge(userId, lineageId, "settled", money.reserveId);
+  } else {
+    await releaseReserve(userId, money.reserveId).catch(() => {});
+    money.charge = "refunded";
+    await setCharge(userId, lineageId, "refunded", money.reserveId);
+  }
+}
+
+/** End the pass: the build goes idle until a human retry (or a reroll). */
+async function quiesce(userId: string, lineageId: string): Promise<void> {
+  await db
+    .update(creatorBuild)
+    .set({ nextAttemptAt: null, updatedAt: nowMs() })
+    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+}
+
+/** draft→ready exactly once (guarded UPDATE), then the §05b notification —
+ *  suppressed when the owner's sheet polled this build within the watch
+ *  window (the card flipping IS the notification for a watcher). */
+async function flipReadyAndNotify(userId: string, lineageId: string): Promise<void> {
+  const rows = await db
+    .update(creatorBuild)
+    .set({ status: "ready", updatedAt: nowMs() })
+    .where(
+      and(
+        eq(creatorBuild.userId, userId),
+        eq(creatorBuild.lineageId, lineageId),
+        eq(creatorBuild.status, "draft"),
+      ),
+    )
+    .returning({ watchedAt: creatorBuild.watchedAt });
+  const flipped = rows[0];
+  if (!flipped) return;
+  const watched = flipped.watchedAt !== null && nowMs() - flipped.watchedAt < WATCH_WINDOW_MS;
+  if (watched) return;
+  const lineage = await getLineage(userId, lineageId);
+  if (!lineage) return;
+  await notify({
+    userId,
+    kind: "build_ready",
+    targetKind: "character",
+    // The PRIVATE ref — resolved by listInbox's private branch, never by the
+    // published-content resolver.
+    targetId: lineage.shortId,
+    actorUserId: null,
+  });
+}
+
+/**
+ * The included first portrait: platform-paid, seed + model minted once and
+ * frozen onto the build row (faithful rerolls need the checkpoint; an unsent
+ * seed records as -1 and reproduces nothing), auto-applied as the avatar — a
+ * character is never avatar-less once this lands.
+ */
+async function runFirstPortrait(
+  userId: string,
+  build: BuildRow,
+  money: PassMoney,
+  mark: (
+    s: CreatorBuildSection,
+    state: "pending" | "running" | "done" | "failed",
+    error?: string | null,
+  ) => Promise<void>,
+  serialized: <T>(fn: () => Promise<T>) => Promise<T>,
+): Promise<void> {
+  await mark("portrait", "running");
+  if (!build.portraitModelId || build.portraitSeed === null) {
+    const settings = await readSettings(userId);
+    const model = await pickStudioModel(settings.studioQuality, null);
+    if (!model) {
+      await mark("portrait", "failed", "model_unavailable");
+      return;
+    }
+    build.portraitModelId = build.portraitModelId ?? model.id;
+    build.portraitSeed = build.portraitSeed ?? randomInt(0, 2 ** 31 - 1);
+    await db
+      .update(creatorBuild)
+      .set({
+        portraitModelId: build.portraitModelId,
+        portraitSeed: build.portraitSeed,
+        updatedAt: nowMs(),
+      })
+      .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, build.lineageId)));
+  }
+  const character = await getCharacter(userId, build.lineageId);
+  const result = await generateImage(userId, {
+    modelId: build.portraitModelId,
+    characterLineageId: build.lineageId,
+    prompt: portraitPrompt(character?.name ?? "", build.look ?? ""),
+    seed: build.portraitSeed,
+    orientation: "portrait",
+    platformPaid: true,
+  });
+  if (!result.ok) {
+    await mark("portrait", "failed", result.code);
+    return;
+  }
+  if (result.costMicro !== null) money.costMicro += result.costMicro;
+  else money.costKnown = false;
+  const applied = await serialized(() =>
+    applyImageAsAvatar(userId, result.id, { kind: "character", characterLineageId: build.lineageId }),
+  );
+  if (!applied.ok) {
+    // The render EXISTS (gallery + bytes); only the avatar apply lost — landing
+    // the section keeps "never avatar-less" honest via the candidate tap.
+    reportError("creator.build/avatar", new Error(applied.code), { userId });
+  }
+  await mark("portrait", "done");
+}
+
+/** The rail's prompt: the human-readable look line, framed the way the old
+ *  creator seeded its avatar prompts. The catalog's quality prefix/negatives
+ *  are appended inside generateImage — never here. */
+function portraitPrompt(name: string, look: string): string {
+  const subject = name.trim() || "the character";
+  return `Portrait of ${subject}${look.trim() ? ` — ${look.trim()}` : ""}, painterly lighting, head and shoulders`;
+}
+
+/** Lease and run at most one due build. Fired detached from the routes (one
+ *  kick per enqueued character) and by the worker loop (the restart backstop).
+ *  Double-firing is safe: SKIP LOCKED + the pushed-out lease. */
+export async function runDueCreatorBuilds(): Promise<boolean> {
+  const build = await leaseDueBuild();
+  if (!build) return false;
+  await runBuild(build);
+  return true;
+}
+
+// ── Retry (free — part of the flat price) ────────────────────────────────────
+
+export type RetryResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: "not_found" | "invalid_section" | "build_busy" | "insufficient_balance";
+      message: string;
+      requiredMicro?: number;
+      availableMicro?: number;
+    };
+
+async function readBuildRow(userId: string, lineageId: string): Promise<BuildRow | null> {
+  const rows = await db
+    .select()
+    .from(creatorBuild)
+    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+function hasFreshRunning(sections: CreatorBuildSections): boolean {
+  const now = nowMs();
+  return CREATOR_BUILD_SECTIONS.some((s) => {
+    const st = sections[s];
+    return st?.state === "running" && now - st.at < RUNNING_STALE_MS;
+  });
+}
+
+/**
+ * One-tap retry of a FAILED section: flips it (and nothing else) back to
+ * pending and wakes the pipeline, which resumes from there through its
+ * dependents. Free — the failure was ours. On a REFUNDED build this is
+ * economically a fresh build, so the wallet is soft-checked here (the runner
+ * takes the actual reserve).
+ */
+export async function retryBuildSection(
+  userId: string,
+  lineageId: string,
+  section: CreatorBuildSection,
+): Promise<RetryResult> {
+  const build = await readBuildRow(userId, lineageId);
+  if (!build) return { ok: false, code: "not_found", message: "Build not found." };
+  const sections = buildSectionsSchema.parse(build.sections);
+  if (sections[section]?.state !== "failed") {
+    return { ok: false, code: "invalid_section", message: "This section has nothing to retry." };
+  }
+  if (build.nextAttemptAt !== null || hasFreshRunning(sections)) {
+    return { ok: false, code: "build_busy", message: "The build is still working — try in a moment." };
+  }
+  if (build.charge === null || build.charge === "refunded") {
+    const { availableMicro } = await getBalance(userId);
+    if (availableMicro < CREATOR_BUILD_PRICE_MICRO) {
+      return {
+        ok: false,
+        code: "insufficient_balance",
+        message: "Add credit to finish this build.",
+        requiredMicro: CREATOR_BUILD_PRICE_MICRO,
+        availableMicro,
+      };
+    }
+  }
+  await mergeSection(userId, lineageId, section, { state: "pending" });
+  await db
+    .update(creatorBuild)
+    .set({ attempts: 0, nextAttemptAt: nowMs(), updatedAt: nowMs() })
+    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+  return { ok: true };
+}
+
+// ── Reroll (priced as the wands are — runTask, per-token) ────────────────────
+
+export type RerollResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code:
+        | "not_found"
+        | "invalid_section"
+        | "build_busy"
+        | "section_not_ready"
+        | "generation_failed"
+        | string; // runTask's TaskErrorCode passes through (402/429/… mapping at the route)
+      message: string;
+      retryAfterSec?: number;
+      requiredMicro?: number;
+      availableMicro?: number;
+    };
+
+/**
+ * Regenerate ONE landed section — the wand machinery in a section costume.
+ * Runs the SAME task kind the build ran, through `runTask` (per-token metering,
+ * entitlement, the wand rate bucket, an `llm_task_run` row), parented from
+ * idea + identity + upstream sections, never its own current text, never
+ * touching siblings. The section is `running` for the duration — the sheet's
+ * busy state AND the double-tap guard. Old versions stay restorable: prose via
+ * the card history this apply appends to, lore via `prev_lore`.
+ */
+export async function rerollSection(
+  userId: string,
+  lineageId: string,
+  section: string,
+): Promise<RerollResult> {
+  const key = CREATOR_REROLL_SECTIONS.find((s) => s === section);
+  if (!key) return { ok: false, code: "invalid_section", message: "Not a rerollable section." };
+  const build = await readBuildRow(userId, lineageId);
+  if (!build) return { ok: false, code: "not_found", message: "Build not found." };
+  const sections = buildSectionsSchema.parse(build.sections);
+  if (build.nextAttemptAt !== null || hasFreshRunning(sections)) {
+    return { ok: false, code: "build_busy", message: "The build is still writing — reroll after it lands." };
+  }
+  if (sections[key]?.state !== "done") {
+    return { ok: false, code: "section_not_ready", message: "This section hasn't landed yet." };
+  }
+  const idea = await getIdea(userId, build.ideaId);
+  const character = await getCharacter(userId, lineageId);
+  if (!idea || !character) return { ok: false, code: "not_found", message: "Build not found." };
+  const suggestion = build.suggestionId
+    ? ((await db
+        .select({
+          name: creatorSuggestion.name,
+          hook: creatorSuggestion.hook,
+          blurb: creatorSuggestion.blurb,
+          tags: creatorSuggestion.tags,
+        })
+        .from(creatorSuggestion)
+        .where(and(eq(creatorSuggestion.userId, userId), eq(creatorSuggestion.id, build.suggestionId)))
+        .limit(1)
+        .then((r) => r[0])) ?? null)
+    : null;
+
+  await mergeSection(userId, lineageId, key, { state: "running" });
+  try {
+    const vars = stageVariables(key, {
+      ideaText: idea.text,
+      concept: conceptBlock(
+        suggestion
+          ? { ...suggestion, tags: Array.isArray(suggestion.tags) ? suggestion.tags : [] }
+          : null,
+      ),
+      character,
+    });
+    const run = await runTask({
+      userId,
+      task: STAGE_TASKS[key],
+      variables: vars,
+      // A fresh group per tap: reroll taps are independent generations (the
+      // wand's own convention). The `running` mark above is the double-tap
+      // guard runTask's (groupId, attempt) uniqueness would otherwise provide.
+      groupId: randomUUID(),
+      attempt: 1,
+    });
+    if (!run.ok) {
+      // Content unchanged — the section is still its landed self.
+      await mergeSection(userId, lineageId, key, { state: "done" });
+      return {
+        ok: false,
+        code: run.code,
+        message: run.message,
+        retryAfterSec: run.retryAfterSec,
+        requiredMicro: run.requiredMicro,
+        availableMicro: run.availableMicro,
+      };
+    }
+    const parsed = stageSchema(key).safeParse(JSON.parse(run.output));
+    if (!parsed.success) {
+      await mergeSection(userId, lineageId, key, { state: "done" });
+      return { ok: false, code: "generation_failed", message: "The model returned an unusable result." };
+    }
+    const applied = await applySectionResult(userId, build, key, parsed.data);
+    // `done` either way: on apply failure the section still holds its landed
+    // content — the reroll simply didn't take.
+    await mergeSection(userId, lineageId, key, { state: "done" });
+    if (!applied) {
+      return { ok: false, code: "generation_failed", message: "Couldn't save the rerolled section." };
+    }
+    return { ok: true };
+  } catch (err) {
+    reportError("creator.build/reroll", err, { userId, lineageId, section: key });
+    await mergeSection(userId, lineageId, key, { state: "done" }).catch(() => {});
+    return { ok: false, code: "generation_failed", message: "Something went wrong on our side." };
+  }
+}
+
+// ── Exclusive write (the sheet owns the card until every section lands) ──────
+
+/**
+ * True while the pipeline may write the card: a pass is queued/leased, or a
+ * text section is freshly `running` (a reroll). The card-mutating routes 409
+ * on this — the CAS underneath remains the hard guard; this is the honest UX.
+ * A quiescent failed build (nothing running, nothing queued) is deliberately
+ * editable: its DRAFT is resumable, not locked.
+ */
+export async function buildHasExclusiveWrite(userId: string, lineageId: string): Promise<boolean> {
+  const build = await readBuildRow(userId, lineageId);
+  if (!build) return false;
+  if (build.nextAttemptAt !== null) return true;
+  const sections = buildSectionsSchema.parse(build.sections);
+  const now = nowMs();
+  return TEXT_SECTIONS.some((s) => {
+    const st = sections[s];
+    return st?.state === "running" && now - st.at < RUNNING_STALE_MS;
+  });
+}
+
+// ── The look line ────────────────────────────────────────────────────────────
+
+/** Edit the portrait look line (editable while queued and any time after —
+ *  edits apply to the NEXT batch; wireframe §04). */
+export async function updateBuildLook(
+  userId: string,
+  lineageId: string,
+  look: string,
+): Promise<boolean> {
+  const rows = await db
+    .update(creatorBuild)
+    .set({ look, updatedAt: nowMs() })
+    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)))
+    .returning({ lineageId: creatorBuild.lineageId });
+  return rows.length > 0;
+}
+
+// ── Portrait batches ("↻ 2 more") ────────────────────────────────────────────
+
+export type EnqueueBatchResult =
+  | { ok: true; batchId: string; priceMicro: number }
+  | {
+      ok: false;
+      code:
+        | "not_found"
+        | "portrait_not_ready"
+        | "model_unavailable"
+        | "batch_in_flight"
+        | "insufficient_balance";
+      message: string;
+      requiredMicro?: number;
+      availableMicro?: number;
+    };
+
+/** Resolve the model a build's portraits render with (frozen at first render;
+ *  falls back to the tier pick for pre-render taps — which can't happen in the
+ *  product flow, but a row is honest about its own data). */
+async function batchModel(userId: string, build: BuildRow): Promise<ImageModel | null> {
+  if (build.portraitModelId) {
+    const m = await resolveImageModel(build.portraitModelId);
+    if (m) return m;
+  }
+  const settings = await readSettings(userId);
+  return pickStudioModel(settings.studioQuality, null);
+}
+
+/**
+ * Queue one "↻ 2 more" batch: always exactly PORTRAIT_BATCH_SIZE renders, ONE
+ * batch in flight per character (the partial unique index — a second tap
+ * inserts nothing), price = size × the model's catalog price, disclosed on the
+ * button before the tap. Renders are ordinary USER-paid generations: each
+ * reserves and settles itself, so a failed render is refunded by construction.
+ */
+export async function enqueuePortraitBatch(
+  userId: string,
+  lineageId: string,
+): Promise<EnqueueBatchResult> {
+  const build = await readBuildRow(userId, lineageId);
+  if (!build) return { ok: false, code: "not_found", message: "Build not found." };
+  const sections = buildSectionsSchema.parse(build.sections);
+  if (sections.portrait?.state !== "done") {
+    // "↻ 2 more" arms when the FIRST portrait lands (wireframe §04).
+    return { ok: false, code: "portrait_not_ready", message: "The first portrait hasn't landed yet." };
+  }
+  const model = await batchModel(userId, build);
+  if (!model) {
+    return { ok: false, code: "model_unavailable", message: "No portrait model is available." };
+  }
+  const priceMicro = model.priceMicroPerImage * PORTRAIT_BATCH_SIZE;
+  const { availableMicro } = await getBalance(userId);
+  if (availableMicro < priceMicro) {
+    return {
+      ok: false,
+      code: "insufficient_balance",
+      message: "Add credit to render more portraits.",
+      requiredMicro: priceMicro,
+      availableMicro,
+    };
+  }
+  const now = nowMs();
+  const rows = await db
+    .insert(creatorPortraitBatch)
+    .values({
+      id: randomUUID(),
+      userId,
+      lineageId,
+      status: "queued",
+      requested: PORTRAIT_BATCH_SIZE,
+      imageIds: [],
+      attempts: 0,
+      nextAttemptAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing()
+    .returning({ id: creatorPortraitBatch.id });
+  const row = rows[0];
+  if (!row) {
+    return { ok: false, code: "batch_in_flight", message: "A batch is already rendering." };
+  }
+  return { ok: true, batchId: row.id, priceMicro };
+}
+
+type BatchRow = typeof creatorPortraitBatch.$inferSelect;
+
+async function leaseDueBatch(): Promise<BatchRow | null> {
+  const now = nowMs();
+  const res = await db.execute<Record<string, unknown>>(sql`
+    UPDATE ${creatorPortraitBatch} SET next_attempt_at = ${now + BATCH_LEASE_MS}, attempts = attempts + 1
+    WHERE id = (
+      SELECT id FROM ${creatorPortraitBatch}
+      WHERE status = 'queued' AND next_attempt_at <= ${now}
+      ORDER BY next_attempt_at
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id
+  `);
+  const raw = res.rows[0];
+  if (!raw) return null;
+  const rows = await db
+    .select()
+    .from(creatorPortraitBatch)
+    .where(eq(creatorPortraitBatch.id, String(raw.id)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+async function finishBatch(
+  batch: BatchRow,
+  status: "done" | "failed",
+  failure?: string | null,
+): Promise<void> {
+  await db
+    .update(creatorPortraitBatch)
+    .set({ status, failure: failure ?? null, nextAttemptAt: null, updatedAt: nowMs() })
+    .where(eq(creatorPortraitBatch.id, batch.id));
+}
+
+/** Run one leased batch: render the remaining candidates in PARALLEL (the rail
+ *  says "rendering 2… ~15s", not 30), append delivered ids, reschedule on
+ *  rate-limit/busy instead of bypassing those brakes, and terminal-write.
+ *  Batch renders never touch the avatar — a candidate becomes the avatar only
+ *  by the user's tap (`POST /api/images/[id]/avatar`). */
+export async function runPortraitBatch(batch: BatchRow): Promise<void> {
+  try {
+    const build = await readBuildRow(batch.userId, batch.lineageId);
+    if (!build) {
+      await finishBatch(batch, "failed", "character_gone");
+      return;
+    }
+    if (batch.attempts > MAX_BATCH_ATTEMPTS) {
+      await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "stalled");
+      return;
+    }
+    const model = await batchModel(batch.userId, build);
+    if (!model) {
+      await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "model_unavailable");
+      return;
+    }
+    const character = await getCharacter(batch.userId, batch.lineageId);
+    const prompt = portraitPrompt(character?.name ?? "", build.look ?? "");
+
+    const remaining = Math.max(0, batch.requested - batch.imageIds.length);
+    let retryAfterSec: number | null = null;
+    const delivered: string[] = [];
+    const failures: string[] = [];
+    await Promise.all(
+      Array.from({ length: remaining }, async () => {
+        const result = await generateImage(batch.userId, {
+          modelId: model.id,
+          characterLineageId: batch.lineageId,
+          prompt,
+          // Fresh seed per candidate — rerolls VARY; faithfulness lives in the
+          // frozen checkpoint + look line, and each realized seed is recorded
+          // on its generated_image row.
+          seed: randomInt(0, 2 ** 31 - 1),
+          orientation: "portrait",
+        });
+        if (result.ok) delivered.push(result.id);
+        else if (result.code === "rate_limited" || result.code === "busy") {
+          retryAfterSec = Math.max(retryAfterSec ?? 0, result.retryAfterSec ?? 30);
+        } else failures.push(result.code);
+      }),
+    );
+
+    const imageIds = [...batch.imageIds, ...delivered];
+    if (delivered.length > 0) {
+      await db
+        .update(creatorPortraitBatch)
+        .set({ imageIds, updatedAt: nowMs() })
+        .where(eq(creatorPortraitBatch.id, batch.id));
+    }
+    if (imageIds.length >= batch.requested) {
+      await finishBatch({ ...batch, imageIds }, "done");
+    } else if (retryAfterSec !== null) {
+      // The per-user image bucket is the abuse brake — reschedule behind it
+      // rather than bypassing it (the delivered candidate stays delivered).
+      await db
+        .update(creatorPortraitBatch)
+        .set({ nextAttemptAt: nowMs() + retryAfterSec * 1000, updatedAt: nowMs() })
+        .where(eq(creatorPortraitBatch.id, batch.id));
+    } else {
+      await finishBatch(
+        { ...batch, imageIds },
+        imageIds.length > 0 ? "done" : "failed",
+        failures[0] ?? "generation_failed",
+      );
+    }
+  } catch (err) {
+    reportError("creator.build/batch", err, { userId: batch.userId });
+    await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "generation_failed").catch(
+      () => {},
+    );
+  }
+}
+
+/** Lease and run at most one due portrait batch. */
+export async function runDuePortraitBatches(): Promise<boolean> {
+  const batch = await leaseDueBatch();
+  if (!batch) return false;
+  await runPortraitBatch(batch);
+  return true;
+}
+
+/** The reaper: a batch queued past the stale window lost its runner — freeing
+ *  the per-character live-batch slot is what matters. */
+export async function expireStalePortraitBatches(): Promise<number> {
+  const now = nowMs();
+  const res = await db
+    .update(creatorPortraitBatch)
+    .set({ status: "failed", failure: "stale", nextAttemptAt: null, updatedAt: now })
+    .where(
+      and(
+        eq(creatorPortraitBatch.status, "queued"),
+        lt(creatorPortraitBatch.createdAt, now - BATCH_STALE_MS),
+      ),
+    );
+  return res.rowCount ?? 0;
+}
+
+// ── The sheet's poll read ────────────────────────────────────────────────────
+
+/**
+ * Everything the Build sheet renders, in one read — and the WATCH stamp: the
+ * owner polling this IS "the watching client telling the server" (§05b), so a
+ * ready-flip within the window suppresses its notification. Debounced like
+ * `touchIdea`, or every poll tick would rewrite the row.
+ */
+export async function getBuildDetail(
+  userId: string,
+  lineageId: string,
+): Promise<CreatorBuildDetailWire | null> {
+  const build = await readBuildRow(userId, lineageId);
+  if (!build) return null;
+  const [idea, character, lineage, batchRows] = await Promise.all([
+    getIdea(userId, build.ideaId),
+    getCharacter(userId, lineageId),
+    getLineage(userId, lineageId),
+    db
+      .select()
+      .from(creatorPortraitBatch)
+      .where(
+        and(
+          eq(creatorPortraitBatch.userId, userId),
+          eq(creatorPortraitBatch.lineageId, lineageId),
+        ),
+      )
+      .orderBy(desc(creatorPortraitBatch.createdAt))
+      .limit(1),
+  ]);
+  if (!idea || !character || !lineage) return null;
+
+  const now = nowMs();
+  if (build.watchedAt === null || now - build.watchedAt > WATCH_DEBOUNCE_MS) {
+    await db
+      .update(creatorBuild)
+      .set({ watchedAt: now })
+      .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+  }
+
+  const model = await batchModel(userId, build);
+  const latest = batchRows[0];
+  return {
+    characterRef: lineage.shortId,
+    ideaRef: idea.shortId,
+    ideaText: idea.text,
+    status: build.status,
+    sections: buildSectionsSchema.parse(build.sections),
+    look: build.look,
+    charge: build.charge,
+    portraitBatch: latest
+      ? { status: latest.status, requested: latest.requested, delivered: latest.imageIds.length }
+      : null,
+    character: {
+      name: character.name,
+      age: character.identity?.age ?? "",
+      pronouns: character.identity?.pronouns ?? "",
+      hook: character.identity?.hook ?? "",
+      tags: character.tags,
+      description: character.description,
+      personality: character.personality ?? "",
+      scenario: character.scenario ?? "",
+      firstMessage: character.firstMessage ?? "",
+      alternateGreetings: character.alternateGreetings,
+      messageExample: character.messageExample ?? "",
+      avatarUrl: character.avatarHash ? character.avatarPath : null,
+    },
+    estimate: {
+      portraitBatchMicro: model ? model.priceMicroPerImage * PORTRAIT_BATCH_SIZE : 0,
+    },
+  };
+}

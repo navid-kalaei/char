@@ -152,6 +152,7 @@ export async function register() {
       startMemoryBackfillLoop,
       startStudioQueueLoop,
       startCreatorDealLoop,
+      startCreatorBuildLoop,
       startBalanceIntegrityLoop,
       startRetentionPruneLoop,
       startMarginWatchLoop,
@@ -183,6 +184,11 @@ export async function register() {
     // stale ones (the deal route drains inline for the normal case). ON by
     // default; CHAR_CREATOR_DEAL_INTERVAL_MS=0 opts out.
     startCreatorDealLoop();
+
+    // Creator v2 builds + portrait batches: resumes crashed passes after a
+    // restart and reaps stale batches (routes kick their own drains inline).
+    // ON by default; CHAR_CREATOR_BUILD_INTERVAL_MS=0 opts out.
+    startCreatorBuildLoop();
 
     // Daily wallet ledger-integrity backstop: does every wallet's cached balance
     // still equal SUM(its ledger)? Trust-but-verify — every debit is already

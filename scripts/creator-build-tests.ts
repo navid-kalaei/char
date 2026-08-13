@@ -1,0 +1,680 @@
+// Integration tests for the Character Creator v2 build pipeline (slice 3).
+// Needs DATABASE_URL. Covers the contracts the design fixes:
+//
+//   - STAGE SEQUENCING: identity → description → personality → story, then
+//     lore ∥ voice, portrait auto-rendering off the look line; ready flips at
+//     voice; every section persists as it lands (per-section timestamps)
+//   - EARLY-CREATE + RESUME: the character row exists from build start (the
+//     resumable DRAFT); the queue is the row, so a kicked build finishes
+//   - FAILURE ISOLATION: a failed stage keeps everything landed, leaves
+//     downstream pending, and its free retry resumes THROUGH the dependents
+//   - REROLL: regenerates one section only (wand-priced, llm_task_run row),
+//     siblings byte-identical, old version restorable (card history / prev_lore)
+//   - PORTRAIT BATCHES: exactly 2 per priced tap, one batch in flight, every
+//     render kept in the gallery, avatar only by tap
+//   - MONEY: the flat price charged exactly once per character (first portrait
+//     INCLUDED — no separate image debit), batches and rerolls charged
+//     separately, total failure → charge='refunded' and the ledger nets zero,
+//     retry-after-refund re-charges
+//   - NOTIFICATIONS: build_ready lands for an unwatched build, suppressed for
+//     a watched one
+//
+// Generation runs through CHAR_FAKE_INFERENCE, renders through CHAR_FAKE_IMAGE
+// (both set below, before any import that reads them); per-stage failures are
+// forced via the CHAR_FAKE_BUILD_FAIL env knob.
+//
+//   npm run test:creator-build
+
+import path from "node:path";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+ensureDatabaseUrl();
+// Must be set before the modules that read them are imported. The tiny fake
+// cost keeps 6 stages + a portrait under the flat price, so the negative-margin
+// anomaly (real plumbing, fake economics) stays quiet.
+const FAKE_BASE = "cost=0.0005";
+process.env.CHAR_FAKE_INFERENCE = FAKE_BASE;
+process.env.CHAR_FAKE_IMAGE = "1";
+
+// A throwaway image roster with a KNOWN price/cost and no credentials (the
+// fake render never needs a key) — the image-tests pattern: written + exported
+// through the env BEFORE the dynamic imports, DB doc snapshotted and restored
+// so a dev database's real roster survives the run. `tier: standard` matters:
+// the build picks its portrait model via the user's (default standard) tier.
+const IMG_PRICE = 20_000;
+const IMG_COST = 10_000;
+const IMG_YAML = path.join(mkdtempSync(path.join(tmpdir(), "char-buildcat-")), "image-models.yaml");
+writeFileSync(
+  IMG_YAML,
+  [
+    "credentials: {}",
+    "catalog:",
+    "  - id: buildtest",
+    "    name: Build Test Model",
+    "    hintTag: photorealistic",
+    "    enabled: true",
+    "    tier: standard",
+    `    priceMicroPerImage: ${IMG_PRICE}`,
+    `    costMicroPerImage: ${IMG_COST}`,
+    "    promptFormat: prose",
+    "    explicitCapable: true",
+    "    backend:",
+    "      provider: novita",
+    "      credential: novita",
+    "      checkpoint: build-test.safetensors",
+    "      params: { width: 832, height: 1216, steps: 32, guidance: 6, sampler: DPM++ 2M Karras }",
+  ].join("\n"),
+);
+process.env.CHAR_IMAGE_MODELS_CONFIG = IMG_YAML;
+process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS = "0";
+
+// The reroll costume runs through runTask, which resolves the REAL char
+// catalog (the pipeline's fake path never does). A throwaway FILE-source
+// roster with char-prime keeps that resolve deterministic and CI-safe — no
+// dev DB catalog, no real credentials, no .env.local secret needed.
+const CHAR_YAML = path.join(path.dirname(IMG_YAML), "char-models.yaml");
+writeFileSync(
+  CHAR_YAML,
+  [
+    "credentials:",
+    "  test-cred:",
+    "    provider: openrouter",
+    "    apiKey: sk-or-test",
+    "defaultModelId: char-prime",
+    "catalog:",
+    "  - id: char-prime",
+    "    name: Char Prime",
+    "    description: Test roster twin of the wand model.",
+    "    price: { inputPerMillion: 1.2, outputPerMillion: 2.4 }",
+    "    backends:",
+    "      - { credential: test-cred, model: test/prime, priority: 1 }",
+  ].join("\n"),
+);
+process.env.CHAR_MODELS_CONFIG = CHAR_YAML;
+process.env.CHAR_CATALOG_SOURCE = "file";
+process.env.CHAR_MODELS_RELOAD_TTL_MS = "0";
+process.env.CHAR_SECRETS_KEY ??= "creator-build-tests-key";
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = "") {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+const USER_A = "creator-build-a";
+const USER_B = "creator-build-b";
+const IDEA = "a melancholy lighthouse keeper who talks to storms";
+
+async function main() {
+  if (!process.env.DATABASE_URL) {
+    console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
+    return;
+  }
+  const settings = await import("../src/lib/settings/settings.ts");
+  const store = await import("../src/lib/characters/creator-store.ts");
+  const builder = await import("../src/lib/characters/creator-build.ts");
+  const schema = await import("../src/lib/characters/creator-schema.ts");
+  const chars = await import("../src/lib/characters/characters.ts");
+  const cstore = await import("../src/lib/characters/character-store.ts");
+  const wallet = await import("../src/lib/billing/wallet.ts");
+  const prompts = await import("../src/lib/prompts/prompt-store.ts");
+  const lorebooks = await import("../src/lib/lorebooks/lorebooks.ts");
+  const imageLib = await import("../src/lib/images/library.ts");
+  const catalog = await import("../src/lib/images/image-catalog.ts");
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  await wipeUsers(pgPool, [USER_A, USER_B]);
+
+  // The stages read ACTIVE prompt rows even on the fake path. Absent-only.
+  await prompts.seedPromptsIfAbsent();
+
+  // Install the throwaway image roster (snapshot → reimport → restore at end).
+  const catSnapshot = (
+    await pgPool
+      .query<{ data: unknown; updated_at: string | number }>(
+        `SELECT data, updated_at FROM image_catalog WHERE id = 'global'`,
+      )
+      .catch(() => null)
+  )?.rows[0];
+  await catalog.reimportImageCatalogFromFile();
+
+  const PRICE = schema.CREATOR_BUILD_PRICE_MICRO;
+  let creditSeq = 0;
+  const fund = (userId: string, micro: number) =>
+    wallet.credit({
+      userId,
+      amountMicro: micro,
+      source: "admin",
+      refId: `creator-build-${(creditSeq += 1)}`,
+    });
+
+  /** Run queued builds + batches to completion, deterministically. */
+  async function drain(): Promise<void> {
+    for (let i = 0; i < 30; i++) {
+      const ranBuild = await builder.runDueCreatorBuilds();
+      const ranBatch = await builder.runDuePortraitBatches();
+      if (!ranBuild && !ranBatch) return;
+    }
+  }
+
+  const failEnv = (sections: string): void => {
+    if (sections) process.env[builder.FAKE_BUILD_FAIL_ENV] = sections;
+    else delete process.env[builder.FAKE_BUILD_FAIL_ENV];
+  };
+  const debitsOf = async (userId: string) =>
+    (await wallet.getLedger(userId, 200)).filter((e) => e.kind === "debit");
+  const notifCount = async (userId: string, targetId: string) =>
+    Number(
+      (
+        await pgPool.query<{ n: string }>(
+          `SELECT count(*) AS n FROM notification WHERE user_id = $1 AND kind = 'build_ready' AND target_id = $2`,
+          [userId, targetId],
+        )
+      ).rows[0]?.n ?? 0,
+    );
+
+  await fund(USER_A, PRICE * 20 + IMG_PRICE * 20);
+  // Rerolls run through runTask, whose entitlement gate wants the MANAGED
+  // connection (BYOK users get wands 403'd — the accepted asymmetry).
+  await settings.writeSettings(USER_A, { connection: { source: "char", model: "char-prime" } });
+
+  // --- 1. the happy build: one suggestion → a chattable character ------------
+  const ideaA = (await store.createOrReopenIdea(USER_A, IDEA)).idea;
+  const sugId = await store.recordSuggestion(USER_A, ideaA.id, {
+    name: "Maren Voss",
+    hook: "she thinks you're the storm that finally answered back",
+    blurb: "Last keeper of a decommissioned light.",
+    tags: ["melancholy", "coastal-gothic"],
+    status: "dealt",
+  });
+  check("setup: suggestion recorded", sugId !== null);
+
+  const before1 = await wallet.getBalance(USER_A);
+  const kicked = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionIds: [sugId ?? ""] });
+  check("build: accepted", kicked.ok === true);
+  const b1 = kicked.ok ? kicked.builds[0] : undefined;
+  check("build: returns the character ref", Boolean(b1?.characterRef && b1.lineageId));
+  if (!b1) throw new Error("no build row — cannot continue");
+
+  // Early-create: the character row exists NOW, before any stage ran.
+  const draftChar = await chars.getCharacter(USER_A, b1.lineageId);
+  check("early-create: character exists at enqueue", draftChar !== null);
+  check("early-create: named from the suggestion", draftChar?.name === "Maren Voss");
+  check(
+    "early-create: creator notes stamped with the verbatim idea",
+    Boolean(draftChar?.creatorNotes?.includes(IDEA)),
+  );
+  check(
+    "early-create: the hook rides the identity extension",
+    draftChar?.identity?.hook === "she thinks you're the storm that finally answered back",
+  );
+  const draftBuild = await store.getBuild(USER_A, b1.lineageId);
+  check("early-create: build row is a resumable DRAFT", draftBuild?.status === "draft");
+  check(
+    "early-create: the pick was claimed (dealt → picked)",
+    (await store.listSuggestions(USER_A, ideaA.id, { statuses: ["picked"] })).some(
+      (s) => s.id === sugId,
+    ),
+  );
+  check(
+    "exclusive-write: the pipeline owns the card while queued",
+    (await builder.buildHasExclusiveWrite(USER_A, b1.lineageId)) === true,
+  );
+
+  await drain();
+
+  const done1 = await store.getBuild(USER_A, b1.lineageId);
+  const s1 = done1?.sections ?? {};
+  check(
+    "stages: every section landed",
+    schema.CREATOR_BUILD_SECTIONS.every((k) => s1[k]?.state === "done"),
+    JSON.stringify(s1),
+  );
+  check("stages: build is ready", done1?.status === "ready");
+  const at = (k: (typeof schema.CREATOR_BUILD_SECTIONS)[number]) => s1[k]?.at ?? 0;
+  check(
+    "stages: sequential order identity → description → personality → story",
+    at("identity") <= at("description") &&
+      at("description") <= at("personality") &&
+      at("personality") <= at("story"),
+  );
+  check("stages: lore runs after the story", at("lore") >= at("story"));
+  check("stages: voice runs after the story", at("voice") >= at("story"));
+  check(
+    "exclusive-write: released once every section landed",
+    (await builder.buildHasExclusiveWrite(USER_A, b1.lineageId)) === false,
+  );
+
+  const c1 = await chars.getCharacter(USER_A, b1.lineageId);
+  check("card: description landed", Boolean(c1?.description?.includes("fake description")));
+  check("card: personality landed", Boolean(c1?.personality?.includes("fake personality")));
+  check("card: story landed in scenario", Boolean(c1?.scenario?.includes("fake story")));
+  check("card: first message landed", Boolean(c1?.firstMessage?.includes("fake first message")));
+  check("card: exactly the 2 fake alternate greetings", c1?.alternateGreetings.length === 2);
+  check("card: sample dialogue landed", Boolean(c1?.messageExample?.includes("<START>")));
+  check("card: identity extras landed", c1?.identity?.age === "34" && c1?.identity?.pronouns === "she/her");
+
+  // Lore: real lorebook rows, bound to the character.
+  const boundBooks = await lorebooks.lorebookIdsForCharacter(USER_A, b1.lineageId);
+  check("lore: a lorebook is bound to the character", boundBooks.length === 1);
+  const book1 = boundBooks[0] ? await lorebooks.getLorebook(USER_A, boundBooks[0]) : null;
+  check("lore: the fake hand's 4 entries landed", book1?.entries.length === 4, `${book1?.entries.length}`);
+  check(
+    "lore: entries carry trigger keys",
+    Boolean(book1?.entries.every((e) => e.keys.length > 0)),
+  );
+
+  // Portrait: rendered, recorded faithfully, applied as the avatar.
+  const images1 = await imageLib.listUserImages(USER_A, {
+    kind: "character",
+    characterLineageId: b1.lineageId,
+  });
+  check("portrait: exactly one render for the build", images1.length === 1);
+  check("portrait: applied as the avatar (byte copy)", Boolean(c1?.avatarHash) && c1?.avatarHash === images1[0]?.hash);
+  const params1 = await pgPool.query<{ params: { seed: number; checkpoint: string } }>(
+    `SELECT params FROM generated_image WHERE character_lineage_id = $1`,
+    [b1.lineageId],
+  );
+  check(
+    "portrait: an explicit seed was minted (never -1)",
+    (params1.rows[0]?.params.seed ?? -1) >= 0,
+    `seed ${params1.rows[0]?.params.seed}`,
+  );
+  check(
+    "portrait: checkpoint rides the row for faithful rerolls",
+    params1.rows[0]?.params.checkpoint === "build-test.safetensors",
+  );
+
+  // Money: ONE flat debit, first portrait included, nothing held.
+  const after1 = await wallet.getBalance(USER_A);
+  check(
+    "money: charged the flat price exactly once",
+    before1.balanceMicro - after1.balanceMicro === PRICE,
+    `moved ${before1.balanceMicro - after1.balanceMicro}, expected ${PRICE}`,
+  );
+  check("money: no reserve left holding funds", after1.heldMicro === 0);
+  const debits1 = await debitsOf(USER_A);
+  check("money: exactly one debit (no separate image debit)", debits1.length === 1);
+  check(
+    "money: the debit is a creator build with real COGS",
+    debits1[0]?.meta?.kind === builder.CREATOR_BUILD_LEDGER_META_KIND &&
+      typeof debits1[0]?.meta?.baseCostMicro === "number" &&
+      (debits1[0]?.meta?.baseCostMicro as number) >= IMG_COST,
+    JSON.stringify(debits1[0]?.meta),
+  );
+  check("money: charge state reads settled", (await builder.getBuildDetail(USER_A, b1.lineageId))?.charge === "settled");
+
+  // Notification: nobody was watching → a durable inbox row.
+  check("notify: build_ready landed for the unwatched build", (await notifCount(USER_A, b1.characterRef)) === 1);
+
+  // The wire the sheet polls.
+  const detail1 = await builder.getBuildDetail(USER_A, b1.lineageId);
+  check("wire: detail carries the idea + look + card", Boolean(detail1 && detail1.ideaText === IDEA && detail1.look && detail1.character.name === "Maren Voss"));
+  check("wire: portrait batch estimate is size × price", detail1?.estimate.portraitBatchMicro === IMG_PRICE * schema.PORTRAIT_BATCH_SIZE);
+  check("wire: build estimate rides the deal estimate", (await store.readDealEstimate(USER_A)).buildPriceMicro === PRICE);
+
+  // --- 2. a WATCHED build suppresses its notification ------------------------
+  const sug2 = await store.recordSuggestion(USER_A, ideaA.id, {
+    name: "Ilya Petrov",
+    hook: "his newest letters are about you",
+    blurb: "Young replacement keeper.",
+    tags: ["anxious", "soft"],
+    status: "dealt",
+  });
+  const kicked2 = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionIds: [sug2 ?? ""] });
+  const b2 = kicked2.ok ? kicked2.builds[0] : undefined;
+  if (!b2) throw new Error("second build failed to enqueue");
+  await builder.getBuildDetail(USER_A, b2.lineageId); // the sheet polls = watching
+  await drain();
+  check(
+    "notify: suppressed while the owner watches the sheet",
+    (await notifCount(USER_A, b2.characterRef)) === 0,
+  );
+  check(
+    "stages: the watched build still finished",
+    (await store.getBuild(USER_A, b2.lineageId))?.status === "ready",
+  );
+
+  // --- 3. "build my idea as written" (no suggestion) --------------------------
+  const ideaW = (await store.createOrReopenIdea(USER_A, "an idea built as written")).idea;
+  const kickedW = await builder.enqueueBuilds(USER_A, ideaW.id, { asWritten: true });
+  check("as-written: accepted with no suggestion", kickedW.ok === true);
+  const bW = kickedW.ok ? kickedW.builds[0] : undefined;
+  await drain();
+  const buildW = bW ? await store.getBuild(USER_A, bW.lineageId) : null;
+  check("as-written: suggestionId is null", buildW?.suggestionId === null);
+  check("as-written: build completed", buildW?.status === "ready");
+
+  // --- 4. failure isolation + free retry through dependents -------------------
+  failEnv("story");
+  const ideaF = (await store.createOrReopenIdea(USER_A, "a build that stumbles on story")).idea;
+  const beforeF = await wallet.getBalance(USER_A);
+  const kickedF = await builder.enqueueBuilds(USER_A, ideaF.id, { asWritten: true });
+  const bF = kickedF.ok ? kickedF.builds[0] : undefined;
+  if (!bF) throw new Error("failure-isolation build failed to enqueue");
+  await drain();
+  const sF = (await store.getBuild(USER_A, bF.lineageId))?.sections ?? {};
+  check("failure: the failed stage is marked", sF.story?.state === "failed", JSON.stringify(sF.story));
+  check(
+    "failure: everything landed stays",
+    sF.identity?.state === "done" && sF.description?.state === "done" && sF.personality?.state === "done",
+  );
+  check(
+    "failure: downstream stays pending, untouched",
+    sF.lore?.state === "pending" && sF.voice?.state === "pending",
+  );
+  check("failure: the portrait still rendered (never blocks)", sF.portrait?.state === "done");
+  check(
+    "failure: partial delivery still charges the flat price once",
+    beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
+  );
+  check(
+    "failure: not chattable yet (voice pending)",
+    (await store.getBuild(USER_A, bF.lineageId))?.status === "draft",
+  );
+  check(
+    "reroll: a section that hasn't landed can't be rerolled",
+    (await builder.rerollSection(USER_A, bF.lineageId, "story")).ok === false,
+  );
+
+  failEnv("");
+  const retried = await builder.retryBuildSection(USER_A, bF.lineageId, "story");
+  check("retry: accepted on the failed section", retried.ok === true);
+  await drain();
+  const sF2 = (await store.getBuild(USER_A, bF.lineageId))?.sections ?? {};
+  check(
+    "retry: resumed THROUGH the dependents (lore + voice landed)",
+    sF2.story?.state === "done" && sF2.lore?.state === "done" && sF2.voice?.state === "done",
+    JSON.stringify(sF2),
+  );
+  check("retry: build is ready now", (await store.getBuild(USER_A, bF.lineageId))?.status === "ready");
+  check(
+    "retry: free — no second debit",
+    beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
+  );
+
+  // --- 5. TOTAL failure → refunded; retry re-charges ---------------------------
+  failEnv("identity");
+  const ideaT = (await store.createOrReopenIdea(USER_A, "a build that dies at identity")).idea;
+  const beforeT = await wallet.getBalance(USER_A);
+  const kickedT = await builder.enqueueBuilds(USER_A, ideaT.id, { asWritten: true });
+  const bT = kickedT.ok ? kickedT.builds[0] : undefined;
+  if (!bT) throw new Error("total-failure build failed to enqueue");
+  await drain();
+  const afterT = await wallet.getBalance(USER_A);
+  check("refund: nothing landed → ledger nets zero", beforeT.balanceMicro === afterT.balanceMicro);
+  check("refund: no stranded hold", afterT.heldMicro === 0);
+  const detailT = await builder.getBuildDetail(USER_A, bT.lineageId);
+  check("refund: the API says so (charge='refunded')", detailT?.charge === "refunded");
+  check(
+    "refund: portrait never ran (no look to render)",
+    detailT?.portraitBatch === null && detailT?.sections.portrait?.state === "pending",
+  );
+  const early = await builder.enqueuePortraitBatch(USER_A, bT.lineageId);
+  check(
+    "batch: refused before the first portrait lands",
+    early.ok === false && early.code === "portrait_not_ready",
+  );
+
+  failEnv("");
+  const retriedT = await builder.retryBuildSection(USER_A, bT.lineageId, "identity");
+  check("refund-retry: accepted", retriedT.ok === true);
+  await drain();
+  check(
+    "refund-retry: a refunded build re-charges on retry",
+    beforeT.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
+  );
+  check("refund-retry: completes", (await store.getBuild(USER_A, bT.lineageId))?.status === "ready");
+
+  // --- 6. the balance gate is all-or-nothing ----------------------------------
+  const ideaB = (await store.createOrReopenIdea(USER_B, IDEA)).idea;
+  const sb1 = await store.recordSuggestion(USER_B, ideaB.id, {
+    name: "One",
+    hook: "h",
+    blurb: "b",
+    tags: ["t1"],
+    status: "dealt",
+  });
+  const sb2 = await store.recordSuggestion(USER_B, ideaB.id, {
+    name: "Two",
+    hook: "h",
+    blurb: "b",
+    tags: ["t2"],
+    status: "dealt",
+  });
+  const broke = await builder.enqueueBuilds(USER_B, ideaB.id, { suggestionIds: [sb1 ?? ""] });
+  check(
+    "402: a zero wallet is refused with both figures",
+    broke.ok === false &&
+      broke.code === "insufficient_balance" &&
+      broke.requiredMicro === PRICE &&
+      broke.availableMicro === 0,
+  );
+  await fund(USER_B, PRICE); // covers ONE build, not two
+  const half = await builder.enqueueBuilds(USER_B, ideaB.id, {
+    suggestionIds: [sb1 ?? "", sb2 ?? ""],
+  });
+  check(
+    "402: N picks with balance for N-1 refuses ALL (never silently fewer)",
+    half.ok === false && half.code === "insufficient_balance" && half.requiredMicro === PRICE * 2,
+  );
+  check(
+    "402: the refused picks stay dealt (claim rolled back)",
+    (await store.listSuggestions(USER_B, ideaB.id, { statuses: ["dealt"] })).length === 2,
+  );
+  check(
+    "402: no character row was created",
+    (await store.listCast(USER_B, ideaB.id)).length === 0,
+  );
+
+  // --- 7. reroll: one section, wand-priced, restorable -------------------------
+  const beforeR = await wallet.getBalance(USER_A);
+  const beforeCard = await chars.getCharacter(USER_A, b1.lineageId);
+  process.env.CHAR_FAKE_INFERENCE = `reply={"personality":"rerolled personality (fake)"};${FAKE_BASE}`;
+  const rerolled = await builder.rerollSection(USER_A, b1.lineageId, "personality");
+  check("reroll: accepted on a landed section", rerolled.ok === true, JSON.stringify(rerolled));
+  const afterCard = await chars.getCharacter(USER_A, b1.lineageId);
+  check(
+    "reroll: the section changed",
+    afterCard?.personality === "rerolled personality (fake)",
+    afterCard?.personality,
+  );
+  check(
+    "reroll: siblings byte-identical",
+    afterCard?.description === beforeCard?.description &&
+      afterCard?.scenario === beforeCard?.scenario &&
+      afterCard?.firstMessage === beforeCard?.firstMessage &&
+      afterCard?.name === beforeCard?.name,
+  );
+  const afterR = await wallet.getBalance(USER_A);
+  check(
+    "reroll: charged separately (per-token, not the flat price)",
+    beforeR.balanceMicro > afterR.balanceMicro &&
+      beforeR.balanceMicro - afterR.balanceMicro !== PRICE,
+    `moved ${beforeR.balanceMicro - afterR.balanceMicro}`,
+  );
+  const rerollRun = await pgPool.query<{ n: string }>(
+    `SELECT count(*) AS n FROM llm_task_run WHERE user_id = $1 AND task = 'creator_build_personality'`,
+    [USER_A],
+  );
+  check("reroll: traceable as an llm_task_run row (the wand machinery)", Number(rerollRun.rows[0]?.n) === 1);
+
+  // Old version restorable: the pre-reroll snapshot is in the history.
+  const history = await chars.listCharacterHistory(USER_A, b1.lineageId);
+  check("reroll: history kept the old version", history.length >= 2);
+  const prevEntry = history.find((h) => h.cardId === beforeCard?.cardId);
+  check("reroll: the exact pre-reroll snapshot is addressable", Boolean(prevEntry));
+  if (prevEntry) {
+    await chars.revertCharacter(USER_A, b1.lineageId, prevEntry.cardId);
+    const reverted = await chars.getCharacter(USER_A, b1.lineageId);
+    check(
+      "reroll: restore-previous brings the old text back",
+      reverted?.personality === beforeCard?.personality,
+    );
+  }
+
+  // Lore reroll: replaces only the build's own entries; stashes the previous.
+  const manual = book1
+    ? await lorebooks.addEntry(USER_A, book1.id, {
+        title: "User-added entry",
+        keys: ["user-added"],
+        content: "The user wrote this by hand.",
+      })
+    : null;
+  const rerolledLore = [1, 2, 3, 4].map(
+    (n) => `{"title":"Rerolled lore ${n}","keys":["reroll-${n}"],"content":"Rerolled fact ${n}."}`,
+  );
+  process.env.CHAR_FAKE_INFERENCE = `reply={"entries":[${rerolledLore.join(",")}]};${FAKE_BASE}`;
+  const loreReroll = await builder.rerollSection(USER_A, b1.lineageId, "lore");
+  process.env.CHAR_FAKE_INFERENCE = FAKE_BASE;
+  check("reroll(lore): accepted", loreReroll.ok === true, JSON.stringify(loreReroll));
+  const book2 = book1 ? await lorebooks.getLorebook(USER_A, book1.id) : null;
+  check(
+    "reroll(lore): the user's own entry survives",
+    Boolean(book2?.entries.some((e) => e.id === manual?.id)),
+  );
+  check(
+    "reroll(lore): build entries were replaced (4 fresh + 1 manual)",
+    book2?.entries.length === 5 &&
+      book2.entries.filter((e) => e.title.startsWith("Rerolled lore")).length === 4 &&
+      !book2.entries.some((e) => e.title.startsWith("Fake lore")),
+    `${book2?.entries.length}`,
+  );
+  const prevLore = await pgPool.query<{ prev_lore: unknown }>(
+    `SELECT prev_lore FROM creator_build WHERE lineage_id = $1`,
+    [b1.lineageId],
+  );
+  check(
+    "reroll(lore): the replaced entries are stashed for restore",
+    Array.isArray(prevLore.rows[0]?.prev_lore) && (prevLore.rows[0]?.prev_lore as unknown[]).length === 4,
+  );
+
+  // Busy guard: a queued pass blocks rerolls (the double-writer hazard).
+  await pgPool.query(`UPDATE creator_build SET next_attempt_at = 1 WHERE lineage_id = $1`, [
+    b1.lineageId,
+  ]);
+  const busy = await builder.rerollSection(USER_A, b1.lineageId, "personality");
+  check("reroll: refused while the pipeline owns the card", busy.ok === false && busy.code === "build_busy");
+  check(
+    "exclusive-write: guard agrees while a pass is queued",
+    (await builder.buildHasExclusiveWrite(USER_A, b1.lineageId)) === true,
+  );
+  await pgPool.query(`UPDATE creator_build SET next_attempt_at = NULL WHERE lineage_id = $1`, [
+    b1.lineageId,
+  ]);
+
+  // --- 8. portrait batches: exactly 2, one in flight, gallery-kept -------------
+  const beforeP = await wallet.getBalance(USER_A);
+  const batch1 = await builder.enqueuePortraitBatch(USER_A, b1.lineageId);
+  check("batch: accepted with the disclosed price", batch1.ok === true && batch1.priceMicro === IMG_PRICE * 2);
+  const dup = await builder.enqueuePortraitBatch(USER_A, b1.lineageId);
+  check("batch: ONE in flight per character (second tap 409s)", dup.ok === false && dup.code === "batch_in_flight");
+  await drain();
+  const afterP = await wallet.getBalance(USER_A);
+  check(
+    "batch: exactly 2 renders, charged separately at the image price",
+    beforeP.balanceMicro - afterP.balanceMicro === IMG_PRICE * 2,
+    `moved ${beforeP.balanceMicro - afterP.balanceMicro}`,
+  );
+  const gallery = await imageLib.listUserImages(USER_A, {
+    kind: "character",
+    characterLineageId: b1.lineageId,
+  });
+  check("batch: every render kept in the gallery (1 + 2)", gallery.length === 3, `${gallery.length}`);
+  const cAfterBatch = await chars.getCharacter(USER_A, b1.lineageId);
+  check(
+    "batch: never overwrites the avatar (tap = the only switch)",
+    cAfterBatch?.avatarHash === images1[0]?.hash,
+  );
+  const batchRow = await pgPool.query<{ status: string; image_ids: string[] }>(
+    `SELECT status, image_ids FROM creator_portrait_batch WHERE lineage_id = $1`,
+    [b1.lineageId],
+  );
+  check(
+    "batch: terminal row records both deliveries",
+    batchRow.rows[0]?.status === "done" && batchRow.rows[0]?.image_ids.length === 2,
+  );
+  const rearm = await builder.enqueuePortraitBatch(USER_A, b1.lineageId);
+  check("batch: re-arms after the last one lands", rearm.ok === true);
+  if (rearm.ok) {
+    // A failing look → both renders fail → nothing charged, batch failed.
+    const beforeFailBatch = await wallet.getBalance(USER_A);
+    await builder.updateBuildLook(USER_A, b1.lineageId, "FAKE_IMAGE_FAIL broken look");
+    await drain();
+    const afterFailBatch = await wallet.getBalance(USER_A);
+    check(
+      "batch: failed renders are refunded by construction",
+      beforeFailBatch.balanceMicro === afterFailBatch.balanceMicro && afterFailBatch.heldMicro === 0,
+    );
+    const failedRow = await pgPool.query<{ status: string }>(
+      `SELECT status FROM creator_portrait_batch WHERE id = $1`,
+      [rearm.batchId],
+    );
+    check("batch: the failed batch is terminal (slot freed)", failedRow.rows[0]?.status === "failed");
+    await builder.updateBuildLook(USER_A, b1.lineageId, "windswept dark hair, oilskin coat");
+  }
+  // --- 9. isolation ------------------------------------------------------------
+  check("isolation: B cannot read A's build", (await builder.getBuildDetail(USER_B, b1.lineageId)) === null);
+  check(
+    "isolation: B cannot retry A's sections",
+    (await builder.retryBuildSection(USER_B, b1.lineageId, "story")).ok === false,
+  );
+  check(
+    "isolation: B cannot reroll A's sections",
+    (await builder.rerollSection(USER_B, b1.lineageId, "personality")).ok === false,
+  );
+  check(
+    "isolation: B cannot batch A's portraits",
+    (await builder.enqueuePortraitBatch(USER_B, b1.lineageId)).ok === false,
+  );
+  check(
+    "isolation: B cannot build on A's idea",
+    (await builder.enqueueBuilds(USER_B, ideaA.id, { asWritten: true })).ok === false,
+  );
+
+  // --- 10. erasure sweeps the batch table too ----------------------------------
+  await store.deleteCreatorDataForUser(USER_A);
+  const residue = await pgPool.query<{ n: string }>(
+    `SELECT count(*) AS n FROM creator_portrait_batch WHERE user_id = $1`,
+    [USER_A],
+  );
+  check("erasure: no portrait batches survive the creator wipe", Number(residue.rows[0]?.n) === 0);
+
+  // --- cleanup -----------------------------------------------------------------
+  // Blobs + avatar copies this run minted (fake bytes are unique per render).
+  const hashes = await pgPool.query<{ hash: string }>(
+    `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2)`,
+    [USER_A, USER_B],
+  );
+  const { deleteBlob } = await import("../src/lib/images/blobs.ts");
+  for (const row of hashes.rows) {
+    await deleteBlob(row.hash).catch(() => {});
+    await pgPool.query(`DELETE FROM character_avatar WHERE hash = $1`, [row.hash]).catch(() => {});
+  }
+  await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2)`, [USER_A, USER_B]);
+  // Restore the dev database's real image roster.
+  if (catSnapshot) {
+    await pgPool.query(
+      `INSERT INTO image_catalog (id, data, updated_at) VALUES ('global', $1, $2)
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+      [JSON.stringify(catSnapshot.data), catSnapshot.updated_at],
+    );
+  } else {
+    await pgPool.query(`DELETE FROM image_catalog WHERE id = 'global'`).catch(() => {});
+  }
+  await wipeUsers(pgPool, [USER_A, USER_B]);
+  await pgPool.end().catch(() => {});
+  console.log(`\n=== ${pass} passed, ${fail} failed ===`);
+  if (fail > 0) process.exit(1);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

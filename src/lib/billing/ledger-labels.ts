@@ -26,6 +26,14 @@ const PROMO_META_KIND_LABEL: Record<string, string> = {
   promo_clawback: "Promo credit reversed",
 };
 
+/** Non-promo debits whose meta.kind names a product, not a model call — the
+ *  billing page should say what was bought, not "Inference". */
+const DEBIT_META_KIND_LABEL: Record<string, string> = {
+  image_generation: "Image",
+  creator_suggestion: "Character suggestion",
+  creator_build: "Character build",
+};
+
 export function ledgerEntryLabel(entry: {
   kind: string;
   source?: string | null;
@@ -39,6 +47,11 @@ export function ledgerEntryLabel(entry: {
     }
     // A promo row without a known meta.kind still reads as promo, not "Top-up".
     return entry.kind === "credit" ? "Promo credit" : "Promo adjustment";
+  }
+  const metaKind = entry.meta?.kind;
+  if (entry.kind === "debit" && typeof metaKind === "string") {
+    const label = DEBIT_META_KIND_LABEL[metaKind];
+    if (label) return label;
   }
   const label = KIND_LABEL[entry.kind];
   if (label) return label;

@@ -1,9 +1,15 @@
 import { z } from "zod";
-import type { CharacterCardInput, CharacterSampling, DepthPrompt } from "@/lib/characters/character-card";
+import type {
+  CharacterCardInput,
+  CharacterIdentity,
+  CharacterSampling,
+  DepthPrompt,
+} from "@/lib/characters/character-card";
 import {
   SamplingOverrideSchema,
   clampCharacterSampling,
   normalizeCharacterCard,
+  normalizeCharacterIdentity,
   toDepthPromptRole,
 } from "@/lib/characters/character-card";
 import {
@@ -76,6 +82,9 @@ export interface Character {
   /** Per-character creativity override (`data.extensions.sampling`); undefined =
    *  inherit the user's connection sampling. */
   sampling?: CharacterSampling;
+  /** Structured age/pronouns/hook (`data.extensions.identity`, Creator v2 §03);
+   *  undefined = none recorded. */
+  identity?: CharacterIdentity;
   /** Group-chat eagerness (`data.extensions.talkativeness`, 0–1). Default 0.5. */
   talkativeness: number;
   avatarPath: string;
@@ -151,6 +160,14 @@ const StCharacterEntrySchema = z
               .loose()
               .optional(),
             sampling: SamplingOverrideSchema.loose().optional(),
+            identity: z
+              .object({
+                age: z.string().optional(),
+                pronouns: z.string().optional(),
+                hook: z.string().optional(),
+              })
+              .loose()
+              .optional(),
           })
           .loose()
           .optional(),
@@ -341,6 +358,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
         }
       : undefined,
     sampling: clampCharacterSampling(d.extensions?.sampling),
+    identity: normalizeCharacterIdentity(d.extensions?.identity),
     talkativeness: typeof d.extensions?.talkativeness === "number" ? d.extensions.talkativeness : 0.5,
     avatarPath: `/api/avatar/${encodeURIComponent(id)}`,
     tags: pickTags(d.tags, entry.tags),
@@ -358,8 +376,10 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
  *  top-level mirrors match what `toCharacter` falls back to. */
 function buildCardJson(input: CharacterCardInput): cstore.CardRecord["card"] {
   // Omit sampling entirely when the character inherits — a clean card with no
-  // creativity override, so export/import round-trips identically.
+  // creativity override, so export/import round-trips identically. Identity
+  // gets the same treatment: absent, not empty.
   const sampling = clampCharacterSampling(input.sampling);
+  const identity = normalizeCharacterIdentity(input.identity);
   const data = {
     name: input.name,
     description: input.description,
@@ -384,6 +404,7 @@ function buildCardJson(input: CharacterCardInput): cstore.CardRecord["card"] {
         role: input.depthPrompt.role,
       },
       ...(sampling ? { sampling } : {}),
+      ...(identity ? { identity } : {}),
     },
   };
   return {
@@ -422,6 +443,7 @@ export function characterToCardInput(c: Character): CharacterCardInput {
       ? { prompt: c.characterNote.prompt, depth: c.characterNote.depth, role: c.characterNote.role }
       : undefined,
     sampling: c.sampling,
+    identity: c.identity,
   });
 }
 

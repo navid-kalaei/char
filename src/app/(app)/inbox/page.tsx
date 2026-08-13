@@ -56,6 +56,7 @@ const ICONS: Record<NotificationKind, LucideIcon> = {
   remix_published: Shuffle,
   content_removed: ShieldAlert,
   character_updated: Sparkles,
+  build_ready: Sparkles,
 };
 
 export default async function InboxPage() {

@@ -3618,3 +3618,144 @@ The smoke gate above blocks the deploy if the model is missing.
   they are too aggressive; the live run dropped 0 of 6.
 - `ANGLES` has exactly 8 entries for a cap of 8. A larger cap would wrap and
   re-use lenses (dedupe would then drop the repeats, unpaid).
+
+## Creator v2 — slice 3: the build pipeline (2026-08-12)
+
+Design: `docs/design_handoff_character_creator/`, slides `03-build` + `04-portrait`
++ `05b-cast`, wireframe §03/04/05b (annotations win) + hi-fi §03/04/05b. Server
+only — **no UI** (slices 4-6). Consumes slices 1-2 verbatim. Spec conflict
+resolved: lore = **4-8 entries** (slice prompt + hi-fi) over the wireframe's 2-4.
+
+### What shipped
+
+- **The build row IS the queue** (`creator_build` gained `reserve_id`, `charge`,
+  `look`, `portrait_model_id`, `portrait_seed`, `lore_book_id`, `lore_entry_ids`,
+  `prev_lore`, `attempts`, `next_attempt_at`, `watched_at`; migration
+  `0050_wide_maestro`, down + checksums). `src/lib/characters/creator-build.ts`
+  leases it `FOR UPDATE SKIP LOCKED` (10-min lease), runs identity → description
+  → personality → story → (lore ∥ voice) with the first portrait kicked the
+  moment the look line lands, and **resume is re-lease**: a crashed pass
+  recomputes remaining work from `sections`. Section states merge via jsonb
+  `||` (`mergeSection`) — the slice-1 wholesale `setBuildState` is not used by
+  the pipeline, so the runner, a retry and a reroll can never drop each other's
+  keys. Card writes go through `updateCharacterCard`'s CAS, so **every landed
+  section is a lineage snapshot** — History & revert work day one.
+- **Ready = voice landed** (`draft`→`ready` flips mid-pass, portrait still
+  rendering — §05b "a card is tappable the moment its Voice lands"). The flip is
+  a guarded UPDATE, so notify fires exactly once: kind **`build_ready`**
+  (durable inbox row, private-target resolved in `listInbox`, never through the
+  published-content resolver), suppressed when `watched_at` (stamped by the
+  build-detail poll, 10s-debounced) is within 20s.
+- **Money**: flat `CREATOR_BUILD_PRICE_MICRO` per character, first portrait
+  INCLUDED. Soft all-or-nothing 402 at POST (`requiredMicro = N × price` — an
+  explicit multi-select never silently shrinks); the runner takes ONE reserve
+  before its first spend, **anchors the settle the moment the first section
+  lands** (so the 15-min wallet reconciler finishes a crashed-but-delivering
+  build instead of abandon-refunding it), settles at pass end when anything
+  landed, releases when nothing did — `charge='refunded'` on the wire is the
+  API "saying so". Retry of a refunded build re-reserves (economically a fresh
+  build). Stages + first portrait are platform-paid (`recordInternalTaskUsage`;
+  `generateImage` gained a server-only `platformPaid` option that skips
+  reserve/settle + the user rate bucket, keeps screening/provenance/concurrency,
+  and returns COGS for the settle's `baseCostMicro`).
+- **Retry ≠ reroll.** Retry (`POST /api/characters/[id]/sections/[key]/retry`)
+  is free: flips the failed section to pending and wakes the pipeline, which
+  resumes THROUGH dependents. Reroll (`…/reroll`) runs the SAME
+  `creator_build_*` task through **`runTask`** — the wand machinery and its
+  per-token pricing verbatim (llm_task_run row, entitlement, wand rate bucket);
+  the section is `running` for the duration (busy state + double-tap guard);
+  parented from idea + identity + upstream sections, never its own text. Old
+  versions restorable: prose via card history, lore via the `prev_lore` stash
+  (reroll deletes exactly the build-tracked entry ids — user-added rows are
+  untouchable by construction).
+- **Portrait batches** (`creator_portrait_batch`, same queue shape): always
+  exactly `PORTRAIT_BATCH_SIZE`=2 renders per tap, one live batch per character
+  (partial unique index = the double-tap lock), renders are ordinary USER-paid
+  generations (failed = refunded by construction), `rate_limited`/`busy` →
+  reschedule at Retry-After (never bypass the brake), every render lands in the
+  gallery, avatar only by tap (`POST /api/images/[id]/avatar`). First portrait:
+  seed minted `randomInt(0, 2^31-1)` + model (`pickStudioModel(studioQuality)`)
+  frozen on the build row — faithful rerolls; an unsent seed records -1.
+- **Six new TASK_DEFS** (`creator_build_identity/…/_voice`), internal, pinned to
+  char-prime, admin-editable prompt rows seeded at boot; structured outputs
+  declared once in `creator-schema.ts` (provider schema AND reroll parse
+  boundary). **Identity extras** (age/pronouns/hook) live in a new card
+  extension `data.extensions.identity` (owner decision) riding every
+  snapshot/export.
+- Routes: `POST /api/creator/ideas/[ref]/build` {suggestionIds|asWritten} (202 +
+  detached kicks; suggestion claim is an atomic dealt→picked UPDATE, rolled back
+  on any invalid pick), `GET /api/creator/builds/[ref]` (the sheet's poll target
+  — `CreatorBuildDetailWire`; stamps watched), `PATCH …/look`, `POST …/portrait`,
+  reroll/retry. Exclusive write during a build: `buildHasExclusiveWrite` 409s
+  `PUT /api/characters/[id]`, rename, and history-revert while a pass is
+  queued/leased or a text section freshly running. `startCreatorBuildLoop()`
+  (`CHAR_CREATOR_BUILD_INTERVAL_MS`, default 5s, documented + compose-forwarded)
+  drains builds + batches and reaps stale batches. Erasure + `test-cleanup` +
+  `ci-db-suites` extended; ledger label "Character build".
+
+### Price (measured, not guessed)
+
+`CREATOR_BUILD_PRICE_MICRO = 34_000` = 2× the measured 16,665 µUSD clean build
+(six stages $0.015415 provider-reported on char-prime/aion-2.0 + image screen +
+1,250 µUSD portrait COGS on the standard tier). **Known variance**: an
+ultra-tier portrait (~5,000 COGS) puts this at ~1.7× — raise or price by tier if
+ultra becomes common. Re-measure on any repin.
+
+### The live finding: reasoning models truncate structured stages
+
+The first live pass failed identity/personality with a silent no-object:
+char-prime (aion-2.0) bills its chain of thought as completion tokens and the
+JSON never closed inside the stage caps. aion **hard-rejects**
+`disableReasoning` ("Reasoning is mandatory for this endpoint"), so the dealer's
+fix doesn't transfer; the stage call instead multiplies `maxOutputTokens` by the
+catalog's `reasoningReserveMultiplier` — after which all six stages landed
+cleanly live.
+
+### Deviations (with rationale)
+
+- **Ready flips at voice, not at pass end** — design authority over the
+  stress-review's "one decision point" (§05b is explicit; still single-writer).
+- **`POST /api/images/[id]/avatar` is NOT exclusive-write-guarded** — §04 keeps
+  avatar picking live while rendering; the idempotent short-circuit + CAS cover
+  the mid-pass edge.
+- **No `llm_task_run` rows for pipeline stages** (slice-2's documented trade,
+  reaffirmed): platform-paid stages must not settle per-token on top of the flat
+  price. Rerolls DO write runs. Retry-pass platform costs after the settle are
+  not folded into `baseCostMicro` (margin under-report on retries only).
+- **As-written builds are born "New character"** — a nameless card fails the
+  read boundary (`name: min(1)`); identity renames moments later.
+- **BYOK asymmetry** (accepted): flat builds work for everyone; rerolls inherit
+  the wand entitlement (BYOK → `tier_restricted`), same as wands today.
+- **`FAKE_BUILD_FAIL` is an env knob**, not an idea-text marker — the idea text
+  is the immutable reopen key, so a marker there could never let retry succeed.
+
+### Verified
+
+`test:creator-build` 96/96 (new suite, wired into `ci-db-suites`; runs a
+throwaway FILE-source char catalog + image roster so CI needs no dev data),
+`test:creator-store` 65/65, `test:creator-suggest` 46/46, vitest 551/551 (env
+contract forced the `.env.production.example` + compose entries),
+`test:route-guard` 148/148, `test:guards` 5/5, lorebook suites (10+14+37),
+character suites (28+31+36), `tsc` + `lint` clean, new lease/lookup queries
+EXPLAIN'd at 200k rows (all index scans), migration rollback file + checksums.
+`test:billing:invariants`: the five core properties pass; its "no other wallet
+drifted" sweeps still fail on the SAME pre-existing dev account slice 2
+recorded (`Xsp5ES9f…`, delta 10,864) — unrelated, still worth a look.
+
+**Live acceptance** (isolated `next dev`, throwaway account, REAL provider +
+REAL Novita): full build over HTTP — sections landed one by one under a curl
+poll, lore ∥ voice visibly parallel, ready flipped while lore still ran, 8 lore
+entries with trigger keys, portrait rendered + auto-applied as avatar (explicit
+seed + checkpoint recorded); per-section retry resumed through dependents after
+the reasoning fix; one reroll (−2,495 µUSD per-token debit + llm_task_run row,
+siblings untouched); one "2 more" batch (exactly 2 renders, 2 × −2,500 debits,
+avatar untouched); ledger exact, zero held reserves; all seeds + blobs + avatar
+copies wiped and proven gone. Not verified live: the unwatched-build
+notification (suite-covered; every live completion was actively polled).
+
+### Open questions
+
+- The flat price vs portrait-tier variance (above) — price by tier?
+- Stage outputTokenCaps are sized for prose + the catalog multiplier; a future
+  repin to a heavier reasoner may need cap re-tuning (the admin editor's timing
+  warning already covers wall clock).

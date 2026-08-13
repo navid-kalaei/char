@@ -86,7 +86,11 @@ export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
   other: "Other",
 };
 
-/** Inbox notification kinds (Epic E) — aggregated per (kind, target). */
+/** Inbox notification kinds (Epic E) — aggregated per (kind, target).
+ *  `build_ready` is the one PRIVATE-target kind: a creator build finished while
+ *  its owner wasn't watching ("«name» is ready · Chat →", wireframe §05b) — its
+ *  target id is the owner's own lineage shortId, resolved in `listInbox`, never
+ *  through the published-content resolver. */
 export const NOTIFICATION_KINDS = [
   "reacted",
   "commented",
@@ -96,6 +100,7 @@ export const NOTIFICATION_KINDS = [
   "remix_published",
   "content_removed",
   "character_updated",
+  "build_ready",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -114,6 +119,7 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
   remix_published: "published remix",
   content_removed: "moderation",
   character_updated: "new version",
+  build_ready: "ready",
 };
 
 /**

@@ -38,6 +38,9 @@ const USER_ID_TABLES = [
   "chat_archive",
   "chat_deleted",
   "character_imported",
+  // Creator v2: creator_build FKs into BOTH creator_idea and character_lineage,
+  // so it must go before either of them. Portrait batches FK the lineage only.
+  "creator_portrait_batch",
   "creator_build",
   "creator_suggestion",
   "creator_deal",

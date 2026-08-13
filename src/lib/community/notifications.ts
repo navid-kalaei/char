@@ -27,7 +27,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   db,
   notification,
@@ -36,7 +36,10 @@ import {
   publishedPersona,
   publishedPersonaVersion,
   publishedCharacter,
+  characterCard,
+  characterLineage,
 } from "@/db/index";
+import { chatUrl } from "@/lib/app-urls";
 import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
 import { imagePath } from "@/lib/images/urls";
 import { attributionUsers } from "@/lib/community/profiles";
@@ -511,9 +514,53 @@ function sentence(
         lead: who,
         rest: `published a new version of ${label ? named : "a character you use"}`,
       };
+    case "build_ready":
+      // A system event about the recipient's OWN character (creator v2 §05b:
+      // "«name» is ready · Chat →") — no actor to name, ever; the "Chat →"
+      // affordance is the row's href, not part of the sentence.
+      return {
+        lead: label ? `“${label}”` : "Your character",
+        rest: "is ready",
+      };
     default:
       return assertNever(kind);
   }
+}
+
+/**
+ * Resolve `build_ready` targets — the one PRIVATE-target kind. The target id is
+ * a `character_lineage.shortId` owned by the RECIPIENT, so this is a
+ * userId-scoped read (rule 6) against the private tables, not the published_*
+ * lookups `resolveTargets` does. A deleted character simply resolves to nothing
+ * and the row renders unlinked, like any other dead target.
+ */
+async function resolvePrivateBuilds(
+  userId: string,
+  refs: string[],
+): Promise<Map<string, TargetDisplay>> {
+  const out = new Map<string, TargetDisplay>();
+  if (refs.length === 0) return out;
+  const rows = await db
+    .select({
+      shortId: characterLineage.shortId,
+      cardId: characterLineage.currentCardId,
+      name: sql<string | null>`${characterCard.card}->>'name'`,
+      avatarHash: characterCard.avatarHash,
+    })
+    .from(characterLineage)
+    .leftJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId))
+    .where(and(eq(characterLineage.userId, userId), inArray(characterLineage.shortId, refs)));
+  for (const r of rows) {
+    out.set(r.shortId, {
+      label: r.name || null,
+      // "Chat →" — the row goes straight into a fresh chat, per §05b.
+      href: chatUrl(r.shortId),
+      // `/api/avatar/<cardId>` is the shape characters.ts emits; null while the
+      // portrait is still rendering (the card is chattable before it lands).
+      imageUrl: r.avatarHash ? `/api/avatar/${encodeURIComponent(r.cardId)}` : null,
+    });
+  }
+  return out;
 }
 
 /**
@@ -542,9 +589,17 @@ export async function listInbox(
       : [];
   });
 
-  const [actors, targets] = await Promise.all([
+  const [actors, targets, privateBuilds] = await Promise.all([
     attributionUsers(typed.map((r) => r.lastActorUserId ?? "")),
-    resolveTargets(typed),
+    // build_ready rows are deliberately EXCLUDED from the shared resolver: their
+    // target is the recipient's own private character (a lineage shortId), which
+    // the published_* lookups can't see — and the resolver is shared with the
+    // moderation queue, so it must not grow a userId parameter for one kind.
+    resolveTargets(typed.filter((r) => r.kind !== "build_ready")),
+    resolvePrivateBuilds(
+      userId,
+      typed.filter((r) => r.kind === "build_ready").map((r) => r.targetId),
+    ),
   ]);
 
   return typed.map((r) => {
@@ -552,7 +607,10 @@ export async function listInbox(
       r.targetKind === "chat_message"
         ? (parseChatMessageTargetId(r.targetId)?.publishedChatId ?? r.targetId)
         : r.targetId;
-    const display = targets.get(key(r.targetKind, id));
+    const display =
+      r.kind === "build_ready"
+        ? privateBuilds.get(r.targetId)
+        : targets.get(key(r.targetKind, id));
     // The CHECK pins the column to the union ∪ NULL; narrow, don't cast wide.
     const reason = (REPORT_REASONS as readonly string[]).includes(r.reason ?? "")
       ? (r.reason as ReportReason)

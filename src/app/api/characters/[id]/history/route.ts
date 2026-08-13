@@ -4,6 +4,7 @@ import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import { listCharacterHistory, revertCharacter, setVersionLabel } from "@/lib/characters/characters";
+import { buildHasExclusiveWrite } from "@/lib/characters/creator-build";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +26,13 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const lineageId = decodeURIComponent((await params).id);
   const parsed = await readJsonBody(req, z.object({ cardId: z.string().min(1) }));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  // Creator v2 §03: no pointer moves while the build pipeline owns the card.
+  if (await buildHasExclusiveWrite(userId, lineageId)) {
+    return NextResponse.json(
+      { error: "This character is still being built.", code: "build_in_progress" },
+      { status: 409 },
+    );
+  }
   try {
     const result = await revertCharacter(userId, lineageId, parsed.data.cardId);
     return NextResponse.json(result);

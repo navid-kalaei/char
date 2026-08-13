@@ -60,6 +60,21 @@ export interface DepthPrompt {
   role: DepthPromptRole;
 }
 
+/**
+ * Structured identity extras (`data.extensions.identity`) — the Build sheet's
+ * "Maren Voss · 34 · she/her" header line plus the italic hook (Creator v2
+ * §03). An EXTENSION, not top-level card fields, because the V2 spec has no
+ * home for them and extensions ride every snapshot/export/publish untouched.
+ * All free text: "34", "late 20s" and "ageless" are equally real ages.
+ */
+export interface CharacterIdentity {
+  age: string;
+  pronouns: string;
+  /** The italic you↔character angle — seeded from the suggestion, finalized by
+   *  the identity build stage. */
+  hook: string;
+}
+
 export interface CharacterCardInput {
   name: string;
   description: string;
@@ -82,6 +97,9 @@ export interface CharacterCardInput {
   depthPrompt: DepthPrompt;
   /** Per-character creativity override; undefined = inherit the connection. */
   sampling?: CharacterSampling;
+  /** Structured age/pronouns/hook; undefined = none recorded (pre-creator-v2
+   *  cards, imports without the extension). */
+  identity?: CharacterIdentity;
 }
 
 const DEPTH_PROMPT_DEPTH_DEFAULT = 4;
@@ -143,6 +161,13 @@ export const CharacterCardInputSchema = z.object({
     })
     .optional(),
   sampling: SamplingOverrideSchema.optional(),
+  identity: z
+    .object({
+      age: cappedText("Age").optional(),
+      pronouns: cappedText("Pronouns").optional(),
+      hook: cappedText("Hook").optional(),
+    })
+    .optional(),
 });
 
 /** The validated, still-un-normalised card body (schema output). Every field
@@ -184,7 +209,20 @@ export function emptyCharacterCard(): CharacterCardInput {
     world: "",
     depthPrompt: emptyDepthPrompt(),
     sampling: undefined,
+    identity: undefined,
   };
+}
+
+/** Trim an identity block, dropping it entirely when every field is blank —
+ *  an all-empty extension would serialize as noise on every export. */
+export function normalizeCharacterIdentity(
+  raw: { age?: string; pronouns?: string; hook?: string } | undefined,
+): CharacterIdentity | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const age = (raw.age ?? "").trim();
+  const pronouns = (raw.pronouns ?? "").trim();
+  const hook = (raw.hook ?? "").trim();
+  return age || pronouns || hook ? { age, pronouns, hook } : undefined;
 }
 
 /** Clamp a raw sampling override to safe ranges, dropping unset/invalid fields.
@@ -242,5 +280,6 @@ export function normalizeCharacterCard(
       role: toDepthPromptRole(depthRaw.role),
     },
     sampling: clampCharacterSampling(raw.sampling),
+    identity: normalizeCharacterIdentity(raw.identity),
   };
 }

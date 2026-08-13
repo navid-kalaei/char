@@ -82,6 +82,11 @@ export type GenerateImageResult =
       url: string;
       explicit: boolean;
       verdict: "allow" | "flag";
+      /** The catalog's measured per-image COGS (null when unmeasured). Server-
+       *  internal — the route never serializes it. A platform-paid caller sums
+       *  it into ITS settle's `baseCostMicro` so the spend stays visible to
+       *  margin analytics despite having no ledger row of its own. */
+      costMicro: number | null;
     }
   | {
       ok: false;
@@ -109,6 +114,16 @@ export interface GenerateImageInput {
    *  generation_failed BEFORE any money is held. When set, render dims follow
    *  the reference (img2img geometry), overriding `orientation`. */
   referenceImageId?: string;
+  /**
+   * PLATFORM-paid render (Creator v2 slice 3: the build's first portrait is
+   * included in the flat build price). Skips the wallet reserve/settle AND the
+   * per-user rate bucket — the caller already gated the spend and initiates at
+   * most one render per build. Everything else runs unchanged: concurrency
+   * slot, fail-closed screening, provenance, the `generated_image` row. The
+   * caller reads `costMicro` off the ok result and carries the COGS into its
+   * own settle meta. Server-internal only — never reachable from a route body.
+   */
+  platformPaid?: boolean;
 }
 
 /** The catalog dims are authored portrait-first; orientation reframes them.
@@ -191,20 +206,23 @@ export async function generateImage(
     };
   }
 
-  // 3. Rate limit.
-  const rate = await checkRateLimit({
-    bucket: "image_generate",
-    subject: userId,
-    perMin: PER_MIN,
-    perDay: PER_DAY,
-  });
-  if (!rate.ok) {
-    return {
-      ok: false,
-      code: "rate_limited",
-      message: `Too many generations — try again in ${rate.retryAfterSec}s (${rate.scope} limit).`,
-      retryAfterSec: rate.retryAfterSec,
-    };
+  // 3. Rate limit — skipped for a platform-paid render (one per build, gated
+  // by the build's own money machinery; the bucket is the brake on USER taps).
+  if (!input.platformPaid) {
+    const rate = await checkRateLimit({
+      bucket: "image_generate",
+      subject: userId,
+      perMin: PER_MIN,
+      perDay: PER_DAY,
+    });
+    if (!rate.ok) {
+      return {
+        ok: false,
+        code: "rate_limited",
+        message: `Too many generations — try again in ${rate.retryAfterSec}s (${rate.scope} limit).`,
+        retryAfterSec: rate.retryAfterSec,
+      };
+    }
   }
 
   // 3.5. Global concurrency slot (§3.1) — after the cheaper per-user rate
@@ -223,22 +241,26 @@ export async function generateImage(
   // function is the ONE release point (success, refusal, throw — all paths).
   try {
   // 4. Reserve the FULL per-image price (known exactly — no pad needed).
-  const reservation = await reserveForTurn({
-    userId,
-    maxCostMicro: model.priceMicroPerImage,
-    priceKnown: true,
-    model: `${IMAGE_RESERVE_MODEL_PREFIX}${model.id}`,
-  });
-  if (!reservation.ok) {
-    return {
-      ok: false,
-      code: "insufficient_balance",
-      message: "Add credit to generate images.",
-      requiredMicro: reservation.requiredMicro,
-      availableMicro: reservation.availableMicro,
-    };
+  // Platform-paid renders hold nothing: their cost rides the CALLER's settle.
+  let reserveId: string | null = null;
+  if (!input.platformPaid) {
+    const reservation = await reserveForTurn({
+      userId,
+      maxCostMicro: model.priceMicroPerImage,
+      priceKnown: true,
+      model: `${IMAGE_RESERVE_MODEL_PREFIX}${model.id}`,
+    });
+    if (!reservation.ok) {
+      return {
+        ok: false,
+        code: "insufficient_balance",
+        message: "Add credit to generate images.",
+        requiredMicro: reservation.requiredMicro,
+        availableMicro: reservation.availableMicro,
+      };
+    }
+    reserveId = reservation.reserveId;
   }
-  const reserveId = reservation.reserveId;
 
   const started = Date.now();
   let hash: string | null = null;
@@ -335,7 +357,7 @@ export async function generateImage(
       // trail; excluded from provenance and every listing). No refused imagery
       // is retained, and the user pays nothing.
       await deleteBlobIfUnreferenced(hash);
-      await releaseReserve(userId, reserveId).catch(() => {});
+      if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
       return {
         ok: false,
         code: "screen_refused",
@@ -355,28 +377,38 @@ export async function generateImage(
     // puts image debits into margin analytics (margin-sql's priced-debit subset)
     // and under the negative-margin anomaly — which then fires the day the
     // recorded cost exceeds the price.
-    const settleMeta = {
-      kind: IMAGE_LEDGER_META_KIND,
-      imageId: id,
-      modelId: model.id,
-      ...(model.costMicroPerImage != null
-        ? { baseCostMicro: model.costMicroPerImage, baseCostEstimated: false }
-        : {}),
-    };
-    await recordSettleInputs({
-      userId,
-      reserveId,
-      actualCostMicro: model.priceMicroPerImage,
-      meta: settleMeta,
-    }).catch((e) => console.warn("[images] settle-anchor write failed (swallowed):", e));
-    await settleTurn({
-      userId,
-      reserveId,
-      actualCostMicro: model.priceMicroPerImage,
-      meta: settleMeta,
-    }).catch((e) => logUpstreamError("images.generate/settle", null, e));
+    if (reserveId) {
+      const settleMeta = {
+        kind: IMAGE_LEDGER_META_KIND,
+        imageId: id,
+        modelId: model.id,
+        ...(model.costMicroPerImage != null
+          ? { baseCostMicro: model.costMicroPerImage, baseCostEstimated: false }
+          : {}),
+      };
+      await recordSettleInputs({
+        userId,
+        reserveId,
+        actualCostMicro: model.priceMicroPerImage,
+        meta: settleMeta,
+      }).catch((e) => console.warn("[images] settle-anchor write failed (swallowed):", e));
+      await settleTurn({
+        userId,
+        reserveId,
+        actualCostMicro: model.priceMicroPerImage,
+        meta: settleMeta,
+      }).catch((e) => logUpstreamError("images.generate/settle", null, e));
+    }
 
-    return { ok: true, id, hash, url: imagePath(hash), explicit: screen.explicit, verdict: screen.verdict };
+    return {
+      ok: true,
+      id,
+      hash,
+      url: imagePath(hash),
+      explicit: screen.explicit,
+      verdict: screen.verdict,
+      costMicro: model.costMicroPerImage ?? null,
+    };
   } catch (err) {
     // Provider failure / timeout / screen failure / storage failure: full
     // refund (the hold was never debited), no row for a provider failure, and
@@ -404,7 +436,7 @@ export async function generateImage(
       },
     });
     if (hash) await deleteBlobIfUnreferenced(hash).catch(() => {});
-    await releaseReserve(userId, reserveId).catch(() => {});
+    if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
     return {
       ok: false,
       code: "generation_failed",
