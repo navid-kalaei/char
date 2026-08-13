@@ -63,20 +63,34 @@ export async function register() {
     // Best-effort — the resolver is the loud gate on use.
     try {
       const { syncPrompts } = await import("./lib/prompts/prompt-store");
+      const { reportError } = await import("./lib/report-error");
       const r = await syncPrompts();
       if (r.seeded.length) console.log(`[instrumentation] prompt store seeded: ${r.seeded.join(", ")}.`);
       if (r.synced.length)
         console.log(`[instrumentation] prompt store synced to code seeds: ${r.synced.join(", ")}.`);
+      if (r.errors.length) {
+        const tasks = r.errors.map((e) => e.task);
+        console.error(`[instrumentation] prompt store sync FAILED for: ${tasks.join(", ")}.`, r.errors[0]?.error);
+        reportError("prompt-sync", r.errors[0]?.error, { failedTasks: tasks });
+      }
       for (const h of r.held)
         console.warn(
           `[instrumentation] prompt "${h.task}" drifted from the code seed but its active version is admin-authored — draft v${h.draftVersion} already saved; activate or ignore it in /admin/prompts.`,
         );
+      if (r.held.length)
+        reportError("prompt-sync", new Error(`prompt sync HELD (admin-authored active differs from code seed): ${r.held.map((h) => h.task).join(", ")}`), { held: r.held });
       if (r.unknownTasks.length)
         console.warn(`[instrumentation] prompt store has rows for unknown tasks: ${r.unknownTasks.join(", ")}.`);
-      if (r.missingActive.length)
+      if (r.missingActive.length) {
+        // The "deployed env serves with no prompts" signal — every task feature
+        // 503s on use until this is fixed, so it must reach GlitchTip, not only logs.
         console.warn(`[instrumentation] prompt store tasks with NO active version: ${r.missingActive.join(", ")}.`);
+        reportError("prompt-sync", new Error(`prompt store tasks with NO active version: ${r.missingActive.join(", ")}`), { missingActive: r.missingActive });
+      }
     } catch (err) {
       console.warn("[instrumentation] prompt store sync skipped:", err);
+      const { reportError } = await import("./lib/report-error");
+      reportError("prompt-sync", err);
     }
     // Catalog reasoning-reserve gate (FAIL FAST). A managed catalog model flagged
     // `reasoning: true` but lacking `reasoningReserveMultiplier > 1` under-reserves
