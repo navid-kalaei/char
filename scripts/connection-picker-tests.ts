@@ -13,7 +13,7 @@ import { readFileSync } from "fs";
 if (!process.env.DATABASE_URL) {
   try {
     const m = readFileSync(".env.local", "utf8").match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
-    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+    if (m) process.env.DATABASE_URL = m[1]?.trim().replace(/^["']|["']$/g, "");
   } catch {
     /* no .env.local */
   }
@@ -47,13 +47,13 @@ async function main() {
 
   // --- withRecentModel: MRU, dedup, cap (pure) -----------------------------
   const r1 = settings.withRecentModel([], { source: "char", model: "a" }, 1);
-  check("recent: first insert", r1.length === 1 && r1[0].model === "a");
+  check("recent: first insert", r1.length === 1 && r1[0]?.model === "a");
   const r2 = settings.withRecentModel(r1, { source: "char", model: "b" }, 2);
-  check("recent: newest first", r2[0].model === "b" && r2[1].model === "a");
+  check("recent: newest first", r2[0]?.model === "b" && r2[1]?.model === "a");
   const r3 = settings.withRecentModel(r2, { source: "char", model: "a" }, 3);
-  check("recent: re-use moves to front, no dupe", r3.length === 2 && r3[0].model === "a");
+  check("recent: re-use moves to front, no dupe", r3.length === 2 && r3[0]?.model === "a");
   const r4 = settings.withRecentModel(r3, { source: "openai", model: "a" }, 4);
-  check("recent: same model id, different source is distinct", r4.length === 3 && r4[0].source === "openai");
+  check("recent: same model id, different source is distinct", r4.length === 3 && r4[0]?.source === "openai");
   let rc: import("../src/lib/settings/settings.ts").RecentModel[] = [];
   for (let i = 0; i < 12; i++) rc = settings.withRecentModel(rc, { source: "s", model: `m${i}` }, i);
   check("recent: capped to 8", rc.length === 8);
@@ -66,7 +66,7 @@ async function main() {
   f = settings.toggleFavoriteModel(f, { source: "char", model: "gpt-4o" }, true);
   check("fav: same id, other source is a separate pin", f.length === 2);
   f = settings.toggleFavoriteModel(f, { source: "openai", model: "gpt-4o" }, false);
-  check("fav: unpin removes only the match", f.length === 1 && f[0].source === "char");
+  check("fav: unpin removes only the match", f.length === 1 && f[0]?.source === "char");
 
   // --- readSettings normalization of a malformed stored doc ----------------
   await writeDoc("user_settings", USER, {
@@ -89,12 +89,15 @@ async function main() {
 
   const read = await settings.readSettings(USER);
   check("read: recents drop junk + dedupe + cap to 8", read.recentModels.length === 8);
-  check("read: recents sorted newest-first by usedAt", read.recentModels[0].usedAt >= read.recentModels[1].usedAt);
+  check(
+    "read: recents sorted newest-first by usedAt",
+    (read.recentModels[0]?.usedAt ?? -Infinity) >= (read.recentModels[1]?.usedAt ?? Infinity)
+  );
   check("read: recents every entry has source+model", read.recentModels.every((r) => r.source && r.model));
   check("read: favorites drop junk + dedupe", read.favoriteModels.length === 1);
   check(
     "read: favorite kept intact",
-    read.favoriteModels[0].source === "openai" && read.favoriteModels[0].model === "gpt-4o"
+    read.favoriteModels[0]?.source === "openai" && read.favoriteModels[0].model === "gpt-4o"
   );
 
   // --- writeSettings round-trips both lists --------------------------------
@@ -102,10 +105,10 @@ async function main() {
     recentModels: [{ source: "claude", model: "claude-opus-4-6", usedAt: 5 }],
     favoriteModels: [{ source: "char", model: "char-smart" }],
   });
-  check("write: recents persisted", written.recentModels.length === 1 && written.recentModels[0].model === "claude-opus-4-6");
-  check("write: favorites persisted", written.favoriteModels.length === 1 && written.favoriteModels[0].model === "char-smart");
+  check("write: recents persisted", written.recentModels.length === 1 && written.recentModels[0]?.model === "claude-opus-4-6");
+  check("write: favorites persisted", written.favoriteModels.length === 1 && written.favoriteModels[0]?.model === "char-smart");
   const reread = await settings.readSettings(USER);
-  check("write: survives a re-read", reread.favoriteModels[0].model === "char-smart");
+  check("write: survives a re-read", reread.favoriteModels[0]?.model === "char-smart");
 
   // --- memoryModel override: per-user, round-trips, defaults blank ----------
   // The BYOK extraction-model lever (Concern 3). Unlike summaryModel it is a

@@ -96,7 +96,7 @@ async function main(): Promise<void> {
   await credit({ userId: USER_ID, amountMicro: 200_000, source: "admin", refId: `studio-e2e-${RUN}` });
   // The task entitlement needs the managed tier; images per turn 1 — one real render.
   await writeSettings(USER_ID, {
-    connection: { source: MANAGED_SOURCE } as never,
+    connection: { source: MANAGED_SOURCE },
     studioImagesPerTurn: 1,
   });
 

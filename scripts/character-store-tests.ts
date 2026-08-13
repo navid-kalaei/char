@@ -65,7 +65,7 @@ async function main() {
   await store.addPointer(USER_A, idOther, "created", 2500);
   const ownedA = await store.listOwned(USER_A);
   check("pointer: dedup (one entry per card)", ownedA.filter((o) => o.cardId === idSera1).length === 1);
-  check("pointer: most-recent first", ownedA[0].cardId === idOther);
+  check("pointer: most-recent first", ownedA[0]?.cardId === idOther);
   check("pointer: source recorded", ownedA.find((o) => o.cardId === idSera1)?.source === "public");
 
   // --- per-user isolation: B sees nothing, and a shared public card is a POINTER

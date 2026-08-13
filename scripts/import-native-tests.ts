@@ -91,7 +91,7 @@ async function main() {
       new Response("x", {
         status: 200,
         headers: { "content-length": String(26 * MB), "content-type": "application/json" },
-      })) as typeof fetch;
+      }));
     const declared = await importCardFromUrl(USER, CARD_URL);
     check("import-url: oversized content-length → 413", declared.ok === false && declared.status === 413);
 
@@ -105,7 +105,7 @@ async function main() {
         },
       });
       return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
-    }) as typeof fetch;
+    });
     const streamed = await importCardFromUrl(USER, CARD_URL);
     check("import-url: oversized body → 413 mid-stream", streamed.ok === false && streamed.status === 413);
 
@@ -114,7 +114,7 @@ async function main() {
       new Response(JSON.stringify(card), {
         status: 200,
         headers: { "content-type": "application/json" },
-      })) as typeof fetch;
+      }));
     const viaUrl = await importCardFromUrl(USER, CARD_URL);
     check("import-url: normal card imports through the cap", viaUrl.ok === true);
   } finally {

@@ -13,7 +13,7 @@ import { readFileSync } from "fs";
 if (!process.env.DATABASE_URL) {
   try {
     const m = readFileSync(".env.local", "utf8").match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
-    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+    if (m) process.env.DATABASE_URL = m[1]?.trim().replace(/^["']|["']$/g, "");
   } catch {
     /* no .env.local */
   }
@@ -66,17 +66,17 @@ async function main() {
       [name]
     );
     const dbType = new Map(rows.map((r) => [r.column_name, r.data_type]));
-    for (const key of Object.keys(cols)) {
-      const col = cols[key];
-      const present = dbType.has(col.name);
+    // Values, not keys: indexing a union of two column maps by a `string` key is
+    // an implicit `any`, and the lookup below then needed a `!` to undo it.
+    for (const col of Object.values(cols)) {
+      const actual = dbType.get(col.name);
       check(
         `${name}.${col.name} present`,
-        present,
-        present ? "" : "column missing in DB — Better Auth schema drifted from the mirror"
+        actual !== undefined,
+        actual !== undefined ? "" : "column missing in DB — Better Auth schema drifted from the mirror"
       );
-      if (present) {
+      if (actual !== undefined) {
         const mirrorType = col.getSQLType();
-        const actual = dbType.get(col.name)!;
         check(
           `${name}.${col.name} type compatible (${mirrorType} ~ ${actual})`,
           compatible(mirrorType, actual),

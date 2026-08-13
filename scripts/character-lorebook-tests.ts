@@ -76,7 +76,7 @@ async function main() {
   check("attach links the book", idsAfter.length === 1 && idsAfter[0] === bookA.id);
 
   const view1 = await characterLoreView(USER_A, charA);
-  check("view.attached shows the linked book", view1.attached.length === 1 && view1.attached[0].id === bookA.id);
+  check("view.attached shows the linked book", view1.attached.length === 1 && view1.attached[0]?.id === bookA.id);
   check("view.available excludes the attached book", !view1.available.some((b) => b.id === bookA.id));
   check("view.available includes the other owned book", view1.available.some((b) => b.id === bookA2.id));
   check("view.globalCount is 0 (no globals)", view1.globalCount === 0);

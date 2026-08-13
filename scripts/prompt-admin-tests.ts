@@ -56,7 +56,7 @@ async function throws(fn: () => Promise<unknown>): Promise<boolean> {
   }
 }
 
-const TASK = "enhance_description";
+const TASK = "enhance_description" as const; // keep the TaskName literal, not `string`
 const ACTOR = "prompt-admin-test-admin";
 const DECLARED_TEMPLATE = "Name: {{name}}\nDesc:\n{{description}}";
 

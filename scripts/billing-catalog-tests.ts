@@ -109,7 +109,7 @@ async function main() {
     check("3 credentials parsed", Object.keys(config!.credentials).length === 3);
     const fast = await cat.resolveCatalogModel("char-fast");
     check("resolveCatalogModel returns enabled model", fast?.id === "char-fast");
-    check("backends sorted by priority", fast!.backends[0].priority === 1 && fast!.backends[2].priority === 3);
+    check("backends sorted by priority", fast?.backends[0]?.priority === 1 && fast.backends[2]?.priority === 3);
     check("disabled model resolves to null", (await cat.resolveCatalogModel("char-off")) === null);
     check("default model id", (await cat.defaultCatalogModelId()) === "char-fast");
     check("catalog enabled", (await cat.isCharCatalogEnabled()) === true);
@@ -125,7 +125,7 @@ async function main() {
     const serialized = JSON.stringify(pub);
     check("no 'backends' in public payload", !serialized.includes("backends"));
     check("no 'apiKey'/'credential' in public payload", !/apiKey|credential|sk-or-/.test(serialized));
-    check("price fields present", typeof pub[0].inputPerMillion === "number");
+    check("price fields present", typeof pub[0]?.inputPerMillion === "number");
   }
 
   console.log("\nTEST 3 — admin view exposes structure but never keys");
@@ -257,18 +257,18 @@ catalog:
       - { credential: a, model: openai/gpt-4o, priority: 2 }
 `);
     const m = withCost!.catalog.find((x) => x.id === "m")!;
-    check("primary backend cost parsed", m.backends[0].cost?.inputPerMillion === 2.5 && m.backends[0].cost?.outputPerMillion === 10);
-    check("cost is optional — absent on fallback backend", m.backends[1].cost === undefined);
+    check("primary backend cost parsed", m.backends[0]?.cost?.inputPerMillion === 2.5 && m.backends[0].cost.outputPerMillion === 10);
+    check("cost is optional — absent on fallback backend", m.backends[1]?.cost === undefined);
     // Admin view surfaces it (margin observability), still no keys.
     const view = await cat.getAdminCatalogView();
     const vb = view.catalog.find((x) => x.id === "m")!.backends;
-    check("admin view carries backend cost", vb[0].cost?.inputPerMillion === 2.5);
-    check("admin view fallback backend has no cost", vb[1].cost === undefined);
+    check("admin view carries backend cost", vb[0]?.cost?.inputPerMillion === 2.5);
+    check("admin view fallback backend has no cost", vb[1]?.cost === undefined);
     // COGS base off the declared cost — independent of the substring table.
     const base = pricing.quoteBaseCostMicro({
       providerCostUsd: null,
-      backendCost: m.backends[0].cost ?? null,
-      realModel: m.backends[0].model,
+      backendCost: m.backends[0]?.cost ?? null,
+      realModel: m.backends[0]?.model ?? "",
       promptTokens: 1000,
       completionTokens: 1000,
     });

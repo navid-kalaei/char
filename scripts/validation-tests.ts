@@ -105,7 +105,7 @@ async function main() {
   let evThrew = false;
   try {
     // character_id should be a string; pass a number — must NOT throw, just log + store.
-    await recordEvent({ userId: "val-test-user", name: "character_opened", props: { character_id: 123 } as unknown as Record<string, unknown> });
+    await recordEvent({ userId: "val-test-user", name: "character_opened", props: { character_id: 123 } });
   } catch {
     evThrew = true;
   }

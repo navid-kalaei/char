@@ -93,7 +93,7 @@ async function main() {
   check("edit: reports changed=true + the new version number (for the in-place save banner)", r1.changed === true && r1.version === 2);
   check("edit: getCharacter resolves the NEW snapshot", (await getCharacter(USER, L))?.cardId === C2);
   let hist = await listCharacterHistory(USER, L);
-  check("edit: history has 2 snapshots, newest first + flagged current", hist.length === 2 && hist[0].cardId === C2 && hist[0].isCurrent);
+  check("edit: history has 2 snapshots, newest first + flagged current", hist.length === 2 && hist[0]?.cardId === C2 && hist[0].isCurrent);
 
   // --- unchanged avatar reuses the same content-addressed blob --------------
   check(

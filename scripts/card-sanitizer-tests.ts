@@ -67,7 +67,7 @@ function trySanitizeJson(raw: unknown): { ok: true; card: ReturnType<typeof sani
 
 /** The `data` block of a sanitized card, as a plain record for assertions. */
 function dataOf(raw: unknown): Record<string, unknown> {
-  return sanitizeCardJson(jsonBytes(raw)).card.data as unknown as Record<string, unknown>;
+  return sanitizeCardJson(jsonBytes(raw)).card.data;
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

@@ -207,7 +207,7 @@ async function main() {
     jsonl(HEADER, msg({ mes: "emoji 🎭🔥 rtl مرحبا بالعالم cjk 日本語" })),
     "x.jsonl"
   );
-  check("unicode / emoji / RTL survive intact", uni.kind === "ok" && uni.chat.messages[0]?.content.includes("🎭"));
+  check("unicode / emoji / RTL survive intact", uni.kind === "ok" && uni.chat.messages[0]?.content.includes("🎭") === true);
 
   const group = parseStChat(
     jsonl(HEADER, msg({ name: "Debbie" }), msg({ name: "Tesla" }), msg({ name: "Rachel" })),

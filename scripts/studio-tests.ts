@@ -1202,7 +1202,7 @@ async function run(): Promise<void> {
   const openerPost = await asJson(await owner.fetch(`/api/studio/sessions/${httpSess.shortId}/opener`, json({})));
   check(
     "POST the opener route generates over HTTP",
-    typeof openerPost.opener === "string" && (openerPost.opener as string).length > 0,
+    typeof openerPost.opener === "string" && (openerPost.opener).length > 0,
   );
   const httpDetail = await asJson(await owner.fetch(`/api/studio/sessions/${httpSess.shortId}`));
   const httpSession = httpDetail.session as { openerText?: string };

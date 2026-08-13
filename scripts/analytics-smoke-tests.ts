@@ -18,7 +18,7 @@ import { sendFailureReason } from "../src/lib/chat/chat-message.ts";
 if (!process.env.DATABASE_URL) {
   try {
     const m = readFileSync(".env.local", "utf8").match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
-    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+    if (m) process.env.DATABASE_URL = m[1]?.trim().replace(/^["']|["']$/g, "");
   } catch {
     /* no .env.local */
   }

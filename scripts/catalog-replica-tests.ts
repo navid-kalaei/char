@@ -99,7 +99,7 @@ async function main() {
   const ready = new Promise<void>((r) => (onReady = r));
   worker.on("message", (m: Record<string, unknown>) => {
     if (m?.ready) onReady?.();
-    else onReply?.(m as Reply);
+    else onReply?.(m);
   });
   function nextReply(): Promise<Reply> {
     return new Promise((resolve) => (onReply = resolve));

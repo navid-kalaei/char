@@ -62,7 +62,7 @@ function check(name: string, cond: boolean, detail = ""): void {
   }
 }
 
-const TASK = "enhance_description";
+const TASK = "enhance_description" as const; // keep the TaskName literal, not `string`
 const uuid = () => (globalThis as { crypto: Crypto }).crypto.randomUUID();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function pollUntil(fn: () => Promise<boolean>, tries = 60, delayMs = 1500): Promise<boolean> {
@@ -143,7 +143,7 @@ async function main() {
   {
     const fake = new platformMod.FakePlatform();
     const base = {
-      userId: "u", task: TASK as const, promptId: "p", model: "m", groupId: "g",
+      userId: "u", task: TASK, promptId: "p", model: "m", groupId: "g",
       attempt: 1, input: "i", output: "o", costMicro: null, durationMs: null,
       outcome: null, finalText: null,
     };
@@ -191,7 +191,9 @@ async function main() {
     `SELECT id FROM llm_prompt WHERE task = $1 AND active = true LIMIT 1`,
     [TASK],
   );
-  const promptId = pr[0]?.id;
+  // Bind as `string` up front: narrowing from the guard below is NOT carried
+  // into the nested writeTraceFor closure.
+  const promptId: string = pr[0]?.id ?? "";
   if (!promptId) throw new Error("no active prompt seeded — cannot seed a run row");
 
   async function writeTraceFor(userId: string, runId: string, createdAt: string): Promise<void> {

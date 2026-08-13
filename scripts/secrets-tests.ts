@@ -15,7 +15,7 @@ process.env.CHAR_SECRETS_KEY = "test-secret-key-for-secrets-suite-deadbeef";
 if (!process.env.DATABASE_URL) {
   try {
     const m = readFileSync(".env.local", "utf8").match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
-    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+    if (m) process.env.DATABASE_URL = m[1]?.trim().replace(/^["']|["']$/g, "");
   } catch {
     /* no .env.local */
   }
@@ -64,10 +64,10 @@ async function main() {
 
   // --- masked view ----------------------------------------------------------
   const masked = await secrets.readMaskedSecrets(USER);
-  const entries = masked[KEY];
+  const entries = masked[KEY] ?? [];
   check("masked: one entry under the key", Array.isArray(entries) && entries.length === 1);
-  check("masked: value masked, not raw", entries[0].value !== RAW && entries[0].value.includes("1234"));
-  check("masked: label + active", entries[0].label === "OpenRouter (test)" && entries[0].active === true);
+  check("masked: value masked, not raw", entries[0]?.value !== RAW && entries[0]?.value.includes("1234") === true);
+  check("masked: label + active", entries[0]?.label === "OpenRouter (test)" && entries[0].active === true);
 
   // --- has ------------------------------------------------------------------
   check("hasSecret true after write", (await secrets.hasSecret(USER, KEY)) === true);
@@ -76,7 +76,7 @@ async function main() {
   // --- upsert (one row per source) -----------------------------------------
   await secrets.writeSecret(USER, KEY, "sk-or-v1-rotated-9999", "Rotated");
   const after = await secrets.readMaskedSecrets(USER);
-  check("upsert keeps exactly one entry", after[KEY].length === 1);
+  check("upsert keeps exactly one entry", after[KEY]?.length === 1);
   check("upsert stores the new value", (await secrets.readSecretValue(USER, KEY)) === "sk-or-v1-rotated-9999");
 
   // --- per-user isolation ---------------------------------------------------

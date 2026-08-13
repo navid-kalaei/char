@@ -43,12 +43,12 @@ async function main() {
   check("addEntry returns an entry id", typeof entry.id === "string");
 
   let got = await lb.getLorebook(userA, book.id);
-  check("getLorebook assembles entry + characterIds", got?.entries.length === 1 && got?.entries[0].keys.includes("dragon") && got?.characterIds.includes("charA"));
+  check("getLorebook assembles entry + characterIds", got?.entries.length === 1 && got.entries[0]?.keys.includes("dragon") === true && got.characterIds.includes("charA"));
 
   // Update the entry.
   await lb.updateEntry(userA, book.id, entry.id, { content: "Dragons breathe fire." });
   got = await lb.getLorebook(userA, book.id);
-  check("updateEntry persists", got?.entries[0].content === "Dragons breathe fire.");
+  check("updateEntry persists", got?.entries[0]?.content === "Dragons breathe fire.");
 
   // Character routing.
   let forA = await lb.lorebooksForCharacter(userA, "charA");
@@ -89,7 +89,7 @@ async function main() {
 
   // listLorebooks reflects remaining (the global one).
   const list = await lb.listLorebooks(userA);
-  check("listLorebooks returns remaining books", list.length === 1 && list[0].id === global.id);
+  check("listLorebooks returns remaining books", list.length === 1 && list[0]?.id === global.id);
 
   await wipeUsers(pgPool, [userA, userB]);
   await pgPool.end().catch(() => {});

@@ -21,7 +21,7 @@ if (!process.env.DATABASE_URL) {
   try {
     const raw = readFileSync(".env.local", "utf8");
     const m = raw.match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
-    if (m) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+    if (m) process.env.DATABASE_URL = m[1]?.trim().replace(/^["']|["']$/g, "");
   } catch {
     /* ignore */
   }

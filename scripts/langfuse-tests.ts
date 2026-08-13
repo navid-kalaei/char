@@ -141,7 +141,7 @@ async function main() {
     globalThis.fetch = ((...args: Parameters<typeof fetch>) => {
       calls++;
       return origFetch(...args);
-    }) as typeof fetch;
+    });
     delete process.env.CHAR_PROMPT_PLATFORM;
     platformMod.setPromptPlatform(null as never);
     const p = platformMod.getPromptPlatform();

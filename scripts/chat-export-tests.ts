@@ -74,7 +74,7 @@ async function main() {
       await pgPool.query(
         `INSERT INTO chat_message (id, chat_id, seq, role, content, at, hidden)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [`${opts.id}-m${i}`, opts.id, i, m.role, m.content, m.at, m.hidden ?? false]
+        [`${opts.id}-m${i}`, opts.id, i, m?.role, m?.content, m?.at, m?.hidden ?? false]
       );
     }
   };
@@ -119,7 +119,7 @@ async function main() {
   check("normal chat carries its messages", !!normal && normal.messages.length === 2);
 
   const b = await listAllChatsForExport(userB);
-  check("B export returns only B's chat", b.length === 1 && b[0].id === "b-secret");
+  check("B export returns only B's chat", b.length === 1 && b[0]?.id === "b-secret");
   check("B export contains NO chat belonging to A", !b.some((c) => c.id.startsWith("a-")));
 
   // A user with no chats dir at all → empty export, no throw.
@@ -184,9 +184,9 @@ async function main() {
   check("c2 is single-model (no switch)", c2.length === 1 && c2[0]?.requests === 2, JSON.stringify(c2));
 
   const gens = generationsByMessage(rows);
-  check("m2 carries both generations, swipe-ordered", gens.get("m2")?.length === 2 && gens.get("m2")?.[0].swipeId === 0 && gens.get("m2")?.[1].swipeId === 1);
-  check("m2 generations record model per swipe", gens.get("m2")?.[0].model === "sonnet" && gens.get("m2")?.[1].model === "opus");
-  check("m1 carries ttft + duration metrics", gens.get("m1")?.[0].ttftMs === 800 && gens.get("m1")?.[0].generationDurationMs === 4000);
+  check("m2 carries both generations, swipe-ordered", gens.get("m2")?.length === 2 && gens.get("m2")?.[0]?.swipeId === 0 && gens.get("m2")?.[1]?.swipeId === 1);
+  check("m2 generations record model per swipe", gens.get("m2")?.[0]?.model === "sonnet" && gens.get("m2")?.[1]?.model === "opus");
+  check("m1 carries ttft + duration metrics", gens.get("m1")?.[0]?.ttftMs === 800 && gens.get("m1")?.[0]?.generationDurationMs === 4000);
   check("rows without a messageId are skipped", !gens.has("undefined") && [...gens.keys()].sort().join(",") === "m1,m2,m9");
 
   await wipeUsers(pgPool, [userA, userB]);
