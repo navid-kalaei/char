@@ -4165,3 +4165,163 @@ exercised over HTTP against a real server, not only in the suite.
 - `restoreLore` keeps exactly ONE previous version, matching §03's singular
   "restore previous". If slice 4's ⋯ menu turns out to want a short stack, the
   stash is a jsonb column and can hold a list without a migration.
+
+## Creator v2 — slice 4: Spark + Suggestions screens (2026-08-13)
+
+Design: `docs/design_handoff_character_creator/`, slides `01-spark` + `02-suggestions`,
+wireframe §01–02 (annotations win) + hi-fi §01–02 source. **The first UI on the
+Creator v2 backend** — slices 1-3 shipped ideas, the dealer and the build
+pipeline with zero client code; this puts a user in front of them. Desktop-first
+(mobile is slice 7); dead-code deletion is slice 7 too, so `creator-landing.tsx`,
+`creator-nominees.tsx`, `stepper.tsx` and most of `creator-mock.ts` are still on
+disk, just unreferenced.
+
+### The screen is now a function of the URL
+
+`character-creator.tsx` reads `useSearchParams()` instead of holding a `Screen`
+in state, so reload, back/forward and the design's deep links all fall out for
+free — and a Build sheet that "is just a render of persisted state" has nothing
+to restore:
+
+| URL | Screen |
+| --- | --- |
+| `/characters/new` | Spark (§01) |
+| `?idea=<shortId>` | Suggestions (§02) |
+| `?idea=<shortId>&edit=1` | Spark, sentence prefilled ("edit idea") |
+| `?idea=<shortId>&view=cast` | Cast — **interim**, slice 6 replaces the body |
+| `?build=<characterRef>` | Build — **interim**, slice 5 replaces the body |
+| `?blank` | the existing full editor, empty (the §01 side door) |
+
+The two interim panels are deliberate and owner-approved: the URL + poll target
+are the parts meant to survive, so slices 5/6 swap a component and change no
+caller. The full editor moved from "always rendered under the landing panel" to
+"only at `?blank`" — its own machinery is untouched (the avatar suite proves it,
+now mounted at `?blank`).
+
+### What shipped
+
+- **`creator-spark.tsx`** — the headline + one textarea (empty is valid), a
+  STATIC example pool with ⟳ shuffle (a nudge may not cost money before the
+  priced tap), the 4/6/8 segmented cap, the one blue primary, the quiet
+  blank-form side door, and the "Your ideas" shelf (stacked cast avatars via
+  `/img/<hash>`, verbatim text in quotes, amber ⏳ rollup, `open cast`,
+  `＋ more` dealing straight from the row).
+- **`creator-suggestions.tsx`** — the streamed 2-col grid (`status === "dealt"`
+  only; a picked card is already in the cast), the dashed "another suggestion
+  writing…" card while `idea.dealing`, blue border + soft fill + halo + ✓ square
+  on selection, the quiet as-written escape hatch, and the bar that counts YOUR
+  picks. `buildBarLead()` is exported pure so the money copy is unit-tested.
+- **`creator-states.tsx`** — the shared half both screens spend money through:
+  the read keys, the green ✦ `Price`, and ONE error→notice mapping. Two screens
+  refusing the same way is the point; a second copy is how one loses its gate.
+- **`creator-cast.tsx` / `creator-build-panel.tsx`** — the interim panels.
+- **`creator-schema.ts`** gained the four response envelopes the client parses
+  (`creatorIdeaListWire`, `creatorIdeaCreatedWire`, `creatorDealAcceptedWire`,
+  `creatorBuildAcceptedWire`) — zod at the boundary, one declaration, beside the
+  payloads they wrap.
+
+Live updates reuse the app's ONE pattern (`useApiQuery` + `refreshInterval`
+returning 0 when idle). The cap writes through the existing `PUT /api/settings`,
+optimistically, verbatim the `studio-settings-pill.tsx` precedent — the server
+re-reads the doc when dealing, so the control cannot widen a batch by lying.
+
+### Two money bugs found by running it, not by reading it
+
+1. **An unloaded price rendered as `$0.00`.** The first browser pass showed
+   "Suggest up to 6 · est. ✦ $0.00" for the moment before the estimate landed —
+   a `?? 0` fallback that reads as FREE (fragility rule 7 in its most expensive
+   form). The price is now `null` until the estimate arrives and the button
+   simply says "Suggest characters →"; the build-price clause in the caption is
+   omitted rather than zeroed.
+2. **The balance gate said "6 images need $0.0084".** `InsufficientBalance` is
+   the app's one money-refusal banner and hardcoded the noun; it also priced the
+   whole CAP, while the dealer refuses only when the wallet cannot cover ONE
+   card (it reserves per card and silently deals fewer). The banner gained a
+   `noun` prop (default `"image"`, so every existing call site is unchanged) and
+   the creator quotes the server's OWN `requiredMicro`: one suggestion for a
+   deal, N characters for a build (that gate really is all-or-nothing).
+
+### Deviations (with rationale)
+
+- **Interim Build + Cast panels** (above) — the alternative was routing to the
+  library, which makes a just-started build invisible until slice 5.
+- **Shimmer is `animate-pulse`**, not the hi-fi's moving gradient: that is the
+  repo's existing skeleton idiom (`creator-nominees.tsx`), and a new keyframe for
+  one card is a token nobody else would use.
+- **Skips are recorded on the BUILD COMMIT only**, not on "edit idea". The
+  annotation says skipped cards "aren't shown again this session", which slice 1
+  implements as a 30-minute window — so skipping on every back-navigation would
+  empty a deck the user is still browsing. Committing to a build is the moment
+  passing over a card means something.
+- **The as-written escape hatch carries its price** (`· est. ✦ $0.034`), which
+  the wireframe's quiet link does not show. The standing law is "the ✦ figure
+  sits IN the button before the tap"; the link keeps its quiet weight.
+- **No analytics events.** The v1 creator emits none of its own (only the wand
+  funnel, through `CreatorField`), so "keep parity" means adding none — and a new
+  event would need a `CLIENT_EVENTS` allowlist edit that nothing yet reads.
+- **The shelf's build poll has a 3-minute tail from arrival.** `draft` means
+  "building" OR "abandoned" (slice 1's contract), so a poll keyed on it alone
+  would spin forever on a dead build; a live build moves inside that window.
+- **"Blue" is the app's `primary` token**, which users can re-theme (the QA
+  account's accent is teal). The design's blue IS the primary action colour, so
+  the token is the faithful mapping — the screen still has exactly one.
+- The progressive field-reveal state in `character-creator.tsx`
+  (`pendingFields` + its timers) went with the mock whole-character generation
+  that drove it; the editor now takes a frozen empty set. Not "deleting dead
+  code early" — it is state that became unreachable in this diff.
+
+### Verified
+
+`tsc --noEmit` + `lint` clean · `npm test` 559/559 (65 files) incl. the new
+`creator-suggestions.test.tsx` (8 cases: bar disabled and priceless at zero,
+names the character at one, `2 ×` the catalog price at two, a selection
+surviving a sibling landing, exactly one writing card while dealing and none
+after, the build call carrying only the picks while the rest are skipped, and a
+402 that keeps the selection). The price assertion was mutation-checked — it
+fails when the multiplication is removed. `test:creator-store` 74/74,
+`test:creator-suggest` 59/59, `test:guards` 5/5, `test:route-guard` 149/149.
+
+**Live acceptance** (isolated `next dev` on :3211 with its own `NEXT_DIST_DIR`,
+REAL provider for dealing + builds, `CHAR_FAKE_IMAGE` for the portrait):
+typed an idea → **cards streamed in one at a time** with the writing card
+present and then gone (4 of a cap of 6 landed — "fewer may deal", charged for
+4) · picks toggled with the bar reading `Build Eamon Lattimer · est. ✦ $0.034`,
+`Build 2 characters · est. ✦ $0.068`, and disabled with no price at zero ·
+the build fired and routed to `?build=<ref>`, where the stage strip filled
+Identity → … → Portrait live and **polling stopped by itself** when the last
+section landed, leaving "Start chat →" enabled on `/chat/<shortId>` ·
+`open cast` reached the interim cast with a Chat button · **re-typing the same
+sentence reopened the same idea** (`i96ramdw6q4v`, ONE shelf row, and the second
+hand deduped 2 near-twins unpaid) · the cap survived a reload and the button's
+price followed it (8 → ✦ $0.0112) · `?blank` still lands in the full editor ·
+and on a zero-balance account the deal refused inline with
+"1 suggestion needs $0.0014 — you have $0.00. Nothing was charged." + Top up,
+with the typed idea still in the box.
+
+The ledger read exactly `10 × −1400` (charged == dealt across two hands) and
+`1 × −34000` for the build, `held = 0`.
+
+**Seeded and removed:** one throwaway account (`creator4-broke@local.dev`,
+wiped with `wipeTestFootprint` — 0 rows left) and, on the reusable dev QA
+account, 1 idea + 12 suggestions + 2 deals + 1 build + 1 character (deleted
+through the product's own `DELETE /api/characters/[id]`) + its lorebook + the
+generated portrait + 71 orphaned content-addressed `character_card` rows + 21
+avatar blobs + 1 dev blob file + 3 `chat_rate_hit` rows — every one verified at
+0 afterwards. **The wallet ledger rows were deliberately KEPT**: the money
+genuinely moved (real provider spend), and the ledger is append-only by design.
+`test:db-residue` still reports the SAME pre-existing backlog slices 2-3
+recorded (`charlore-a/b`, `reroll-repro-user`, older vanished users) — this
+pass's user id appears in none of it.
+
+### Open questions
+
+- Slice 2's measured "silent no-object" rate is now a **user-visible** product
+  question: this pass dealt 4 of 6 on the first hand. The screen is honest about
+  it (nothing promises a count, and the wallet only moved 4 × 1400), but a third
+  of the hand quietly missing is worth the prompt/schema measurement slice 2
+  asked for.
+- A **picked suggestion whose character was deleted** is simply absent from the
+  grid (the deck is `status === "dealt"`), which slice 1 left for slice 4 to
+  decide. If the Cast grid (slice 6) wants to surface it, it has the row.
+- The interim Build panel shows `charge === "refunded"` as a green "you were not
+  charged" line. Slice 5 owns where that really belongs.
