@@ -358,7 +358,21 @@ Container runtime is **Colima** (`colima start`; 8 GB RAM floor). The unrelated
 `npm run test:route-guard` (static: every admin route uses `withAdmin`, every API
 route is auth-guarded or allowlisted), `npm run test:e2e:smoke` (storage
 round-trip), `npm run test:billing`, and the many `test:*` scripts in
-`package.json`. Verify type safety with `npx tsc --noEmit` and `npm run lint`.
+`package.json`. Verify type safety with **`npm run typecheck`** and `npm run lint`.
+
+**`scripts/**/*.ts` is checked exactly like `src/`.** `npm run typecheck` runs
+BOTH projects (`tsconfig.json` + `tsconfig.scripts.json`) and is the single
+command CI, `ci:local`, and the post-edit hook all call — never `npx tsc
+--noEmit` alone, which silently skips ~90 suite/ops files. The type-aware lint
+block covers `scripts/**/*.ts` too. This closed a real hole: `scripts/` sat
+outside both nets, so a suite asserting cross-user isolation could type-drift
+against the very store it tests and stay green (it had — `getLedger(user, 200)`
+was passing a number where the API takes `{ limit }`, so "every debit" assertions
+only ever inspected the default 50 rows). Two carve-outs, mirroring the one for
+`src/**/*.test.ts`: the `no-unsafe-*` family is off (`await res.json()` is `any`
+at the source in an HTTP probe), and `no-non-null-assertion` is off (in a suite a
+bad `!` throws inside the run that was asserting it — noisy, not silent).
+`no-explicit-any` and `no-unnecessary-type-assertion` still apply.
 
 **A DB-backed suite never hand-rolls its cleanup.** Teardown calls
 `wipeTestFootprint()` from `scripts/lib/test-cleanup.mjs` (the ONE delete list —
