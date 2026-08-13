@@ -70,12 +70,18 @@ export function InsufficientBalance({
   count = 1,
   priceMicro,
   availableMicro,
+  noun = "image",
   children,
 }: {
   /** How many images the press would buy — the banner prices the whole press. */
   count?: number;
   priceMicro: number;
   availableMicro: number | null;
+  /** What the press buys. The creator reuses this banner for suggestions and
+   *  characters, and "6 images need …" on a screen with no images in it is a
+   *  lie about what the money is for. Regular plural only — every noun this
+   *  takes has one. */
+  noun?: string;
   children?: React.ReactNode;
 }) {
   return (
@@ -87,7 +93,8 @@ export function InsufficientBalance({
       {/* min-w keeps the sentence a readable column on a phone — the stepper
           and Top up wrap below it instead of squeezing it one word per line. */}
       <span className="min-w-40 flex-1 leading-relaxed">
-        {count} image{count > 1 ? "s" : ""} need{count > 1 ? "" : "s"}{" "}
+        {count} {noun}
+        {count > 1 ? "s" : ""} need{count > 1 ? "" : "s"}{" "}
         <strong className="font-mono font-bold">{usdFromMicro(count * priceMicro)}</strong>
         {availableMicro != null ? (
           <>
