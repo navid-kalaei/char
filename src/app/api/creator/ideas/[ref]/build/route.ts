@@ -41,6 +41,7 @@ const STATUS: Record<Extract<EnqueueBuildsResult, { ok: false }>["code"], number
   not_found: 404,
   invalid_selection: 400,
   insufficient_balance: 402,
+  rate_limited: 429,
 };
 
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
@@ -59,8 +60,15 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
         code: result.code,
         ...(result.availableMicro != null ? { availableMicro: result.availableMicro } : {}),
         ...(result.requiredMicro != null ? { requiredMicro: result.requiredMicro } : {}),
+        ...(result.retryAfterSec != null ? { retryAfterSec: result.retryAfterSec } : {}),
       },
-      { status: STATUS[result.code] },
+      {
+        status: STATUS[result.code],
+        // The house shape: Retry-After in the header AND the body (deal route).
+        ...(result.retryAfterSec != null
+          ? { headers: { "Retry-After": String(result.retryAfterSec) } }
+          : {}),
+      },
     );
   }
 

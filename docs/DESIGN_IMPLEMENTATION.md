@@ -4007,3 +4007,161 @@ the suite, not by killing a live process mid-deal.
 - The brake's budgets (6/min, 150/day) are a judgment call sized for a human, not
   a measurement. The `usage_event` rows will say whether a real user ever nears
   them.
+
+## Creator v2 — slice 3: conformance re-verification (2026-08-13)
+
+The §01/§02 pass slices 1 and 2 got, now for the **build pipeline**. A re-read of
+the §03 / §04 / §05b **wireframe annotations** (behavior source of truth — they
+win over the hi-fi doc and over pixels) plus the hi-fi §03/04/05b panels,
+audited against the shipped pipeline. Audit, not a rebuild: **one annotation
+contract found half-built** and fixed, one abuse hole closed on the precedent
+the owner already approved for the dealer, one comment corrected. No schema
+change, no migration, no UI (slice 4 owns that).
+
+### Fix 1 — "restore previous" was written but unreachable for lore
+
+§03 is explicit: "Reroll (↻) is per-section … **Old version kept under the
+section's ⋯ ("restore previous")**". Prose sections satisfy that through the
+card snapshot chain — every landing and every reroll is a lineage snapshot, so
+restoring one is the existing history revert. **Lore is the one section outside
+that chain** (real lorebook rows), which is exactly why the reroll stashes the
+entries it deletes into `creator_build.prev_lore`.
+
+Nothing read that column. No route, no wire field, no caller — the stash was
+write-only, so the affordance it exists to serve could not be built. The suite's
+own assertion (`SELECT prev_lore …` is a 4-element array) proved the **column**
+and not the **contract** — the same shape as slice 2's "test that could not
+fail".
+
+`restoreLore()` + `POST /api/characters/[id]/sections/[key]/restore` (lore only;
+a prose key is a 400 that names the history route, because two doors to one
+behavior is how they drift). It writes the stashed hand through the SAME
+`writeLoreEntries` the reroll uses, which stashes the CURRENT entries in turn —
+so **restore undoes itself** and a mis-tap is never a one-way door. Guarded like
+a reroll (`build_busy` while a pass owns the card), userId-scoped, and it
+generates nothing, so it is free. The sheet learns the ⋯ item is live from a new
+`loreRestorable` on the build-detail wire — the one thing slice 4 could not
+derive from any other read.
+
+### Fix 2 — the platform-paid build taps had no brake
+
+Slice 2's re-verification closed this hole for dealing: **a cost the wallet does
+not bound needs its own limiter**. The build taps have the same shape and were
+uncovered:
+
+- build stages and the included first portrait are **platform-paid**;
+- a build that lands **nothing is refunded**, so a stage that keeps failing is
+  pure provider spend at zero user cost;
+- **`retry` is free by design** ("the failure was ours") and runs a fresh
+  platform-paid stage on every tap, with nothing metered in between.
+
+So an endlessly-retried failing section, or a farm of as-written builds whose
+first stage fails, burned provider money indefinitely on a wallet that never
+moved. `checkRateLimit` on its own `creator_build` bucket now bounds both taps
+(`CHAR_CREATOR_BUILD_RATE_PER_MIN` 6 / `_PER_DAY` 150 via `numEnv`, failing
+open), in the data layer beside the money gates so a direct API call is bounded
+exactly like a tap. Both routes map it to 429 with `Retry-After` in the header
+and the body (the house shape). Env wired into `.env.production.example`,
+`docker-compose.prod.yml` and `check:env`'s integer check.
+
+**Ordering matters and is asserted**: at build start the brake runs BEFORE the
+wallet gate (refusing must cost nothing); at retry it runs AFTER the cheap state
+guards (a tap we refuse as `invalid_section` never started work, so it must not
+consume budget). Rerolls already ride the wand bucket and portrait batches the
+image bucket — those two taps needed nothing.
+
+### Fix 3 — a comment that described behavior the code doesn't have
+
+The look route claimed "the in-flight batch keeps the line it started with". The
+runner reads `look` when it **leases**, so an edit landing between the tap and
+the lease — or before a rate-limited batch finishes its remainder — reaches the
+in-flight batch. Left as a `// DESIGN-DEVIATION:` rather than fixed: honoring
+§04 literally costs a column and a migration to make the user's own just-typed
+edit apply *later* than it does now.
+
+### Confirmed conformant, no change
+
+Stage order identity → description → personality → story → (lore ∥ voice), with
+the portrait kicked the instant the look line lands and never blocking · ready =
+**voice landed**, mid-pass, portrait still rendering (§05b "tappable the moment
+its Voice lands") · every section persisting as it lands, each a lineage
+snapshot · failed section visible + one-tap free retry that resumes THROUGH
+dependents, everything landed staying · reroll parented from idea + identity,
+never its own text, siblings byte-identical, priced as the wands are · exactly 2
+renders per priced tap, one batch in flight (the partial unique index), every
+render kept, avatar only by tap · price IN the button before every tap
+(`buildPriceMicro`, `portraitBatchMicro`), never a confirmation dialog · the
+§05b notification end to end — `build_ready` is a real durable inbox row whose
+sentence is "«name» is ready", whose href is `chatUrl(shortId)`, resolved by the
+PRIVATE branch of `listInbox`, suppressed inside the 20 s watch window.
+
+Checked and **not** a gap: the exclusive-write 409 blocks ✎-edit and ↻ while a
+pass is live, which §03's hover legend arguably invites — but the slice's own
+contract ("the pipeline has exclusive write until every section lands") is
+explicit, both affordances are treated identically, and a quiescent failed build
+stays editable.
+
+### Left alone, with rationale
+
+- **Lore is 4-8 entries, the wireframe says 2-4** (in three places). The slice
+  prompt and the hi-fi doc both say 4-8; the standing rule elevates annotations
+  over the hi-fi doc and over pixels, not over the owner's own brief. Recorded
+  by slice 3, unchanged here rather than re-litigated.
+- **A pass that lands identity and then fails permanently still settles the flat
+  ✦2.** "Refund on total failure" means nothing landed, and the retry that
+  finishes the character is free — so the user pays once for work delivered,
+  which is the rule as written.
+- **`enqueueBuilds` mints a character row per tap before the brake existed** —
+  now bounded, but a *funded* user can still create many drafts. That is the
+  design ("the 15th character from one idea costs the same two taps as the 1st")
+  and each one is paid for.
+
+### Verified
+
+`test:creator-build` **110/110** (was 96 — new: the restore round trip and its
+symmetry, restore refused with nothing stashed, `loreRestorable` on the wire in
+both states, cross-user restore isolation, and the brake incl. the free retry
+sharing the bucket), `test:creator-store` 74/74, `test:creator-suggest` 59/59,
+lorebook suites (10 + 14 + 50), character suites (28 + 31), vitest 551/551,
+`tsc --noEmit` + `lint` clean, `test:guards` 5/5 (52 migration checksums,
+`drizzle-kit check` clean), `test:route-guard` **149/149** (the new route
+included), `check:env` 17 ok / 0 errors.
+
+`test:billing:invariants`: the five core properties pass; the four "no other
+wallet drifted" sweeps still fail on the SAME pre-existing dev account slices 2
+and 3 recorded (`Xsp5ES9f…`, delta 10,864) — unchanged by this work.
+
+**Live acceptance** (isolated `next dev` on :3207, own `NEXT_DIST_DIR`,
+throwaway account, **fake inference + fake image**: the model payloads were
+proven live when slice 3 shipped — what is new here is two HTTP contracts).
+Over curl: a full as-written build ran to `ready`/`settled` with all seven
+sections `done` and `loreRestorable: false`; restore refused **409
+`nothing_to_restore`** with nothing stashed and **400 `invalid_section`** on a
+prose key; a lore reroll flipped `loreRestorable` to true and swapped the four
+entries for two; **restore brought the exact four back, and a second restore
+returned the two** — the door swinging both ways. The brake (pinned 3/min):
+three taps refused on their own merits, then **429 `rate_limited` with
+`Retry-After: 60`** in header and body; with a section forced to `failed`, the
+**free retry returned the same 429** — the tap that most needed bounding. Ledger
+exact: one −34,000 flat build debit (first portrait INCLUDED — no separate image
+debit), one −1,920 per-token debit for the single reroll, **zero rows for either
+restore**, `held = 0`.
+
+Seeded and removed: one account (`slice3verify-…@example.com`), its idea, build,
+character lineage, lorebook + entries, one generated image (blob + avatar copy
+deleted), 3 ledger rows, 2 `llm_task_run` rows, 6 `chat_rate_hit` rows, 1
+notification — every table verified at 0 afterwards, plus the 3 orphaned
+content-addressed `character_card` rows this run minted. (The dev DB's older
+orphan-card backlog is pre-existing and was left alone.)
+
+**Not verified in a browser** — slice 3 has no UI. Restore and the brake were
+exercised over HTTP against a real server, not only in the suite.
+
+### Open questions
+
+- The build brake's budgets (6/min, 150/day) mirror the dealer's and are a
+  judgment call sized for a human, not a measurement — same caveat, same place
+  to look (the `usage_event` rows).
+- `restoreLore` keeps exactly ONE previous version, matching §03's singular
+  "restore previous". If slice 4's ⋯ menu turns out to want a short stack, the
+  stash is a jsonb column and can hold a list without a migration.

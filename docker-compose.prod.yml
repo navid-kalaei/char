@@ -300,6 +300,10 @@ services:
       # platform-paid — so the wallet is not the cost bound here. Own bucket.
       CHAR_CREATOR_DEAL_RATE_PER_MIN: ${CHAR_CREATOR_DEAL_RATE_PER_MIN:-6}
       CHAR_CREATOR_DEAL_RATE_PER_DAY: ${CHAR_CREATOR_DEAL_RATE_PER_DAY:-150}
+      # Build start + the free section retry: platform-paid stages, refunded when
+      # nothing lands — same non-wallet-bounded shape, its own bucket.
+      CHAR_CREATOR_BUILD_RATE_PER_MIN: ${CHAR_CREATOR_BUILD_RATE_PER_MIN:-6}
+      CHAR_CREATOR_BUILD_RATE_PER_DAY: ${CHAR_CREATOR_BUILD_RATE_PER_DAY:-150}
       # LLM-tasks kill switch — ON unless explicitly off/0/false/no. Forwarded so
       # the feature family can be turned off in prod WITHOUT a deploy.
       CHAR_LLM_TASKS: ${CHAR_LLM_TASKS:-}

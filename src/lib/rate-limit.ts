@@ -78,7 +78,13 @@ export type RateBucket =
   // cards dedupe drops are PLATFORM-paid — so the wallet is not the full cost
   // bound here the way it is for a wand. Its own budget, because a deal is much
   // heavier than one `llm_task` call and must not share that allowance.
-  | "creator_deal";
+  | "creator_deal"
+  // Creator v2 slice 3: starting a build (and every FREE retry of a failed
+  // section) runs platform-paid stages, and a build that lands nothing is
+  // refunded — so, like the dealer, the wallet is not the cost bound here.
+  // Separate from `creator_deal`: dealing and building are different taps and
+  // one must not eat the other's allowance.
+  | "creator_build";
 
 export type RateScope = "minute" | "day";
 

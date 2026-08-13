@@ -32,6 +32,7 @@ const STATUS: Record<Extract<RetryResult, { ok: false }>["code"], number> = {
   invalid_section: 400,
   build_busy: 409,
   insufficient_balance: 402,
+  rate_limited: 429,
 };
 
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {
@@ -49,8 +50,14 @@ export const POST = withUser(async (_req, { params }: Ctx, userId) => {
         code: result.code,
         ...(result.availableMicro != null ? { availableMicro: result.availableMicro } : {}),
         ...(result.requiredMicro != null ? { requiredMicro: result.requiredMicro } : {}),
+        ...(result.retryAfterSec != null ? { retryAfterSec: result.retryAfterSec } : {}),
       },
-      { status: STATUS[result.code] },
+      {
+        status: STATUS[result.code],
+        ...(result.retryAfterSec != null
+          ? { headers: { "Retry-After": String(result.retryAfterSec) } }
+          : {}),
+      },
     );
   }
 

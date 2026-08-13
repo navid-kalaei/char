@@ -97,6 +97,8 @@ import {
   type CreatorVoiceResult,
 } from "@/lib/characters/creator-schema";
 import { notify } from "@/lib/community/notifications";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { numEnv } from "@/lib/env-flags";
 import { readSettings } from "@/lib/settings/settings";
 import { reportError } from "@/lib/report-error";
 import { nowMs } from "@/lib/now";
@@ -123,6 +125,18 @@ const STAGE_TIMEOUT_MS = 60_000;
  *  flight, this pass's own portrait) — never reset it; older is a dead runner's
  *  orphan. Comfortably above runTask's 150 s chain budget. */
 const RUNNING_STALE_MS = 5 * 60_000;
+
+/** The abuse/infra brake on the two taps that START platform-paid work. It is
+ *  NOT redundant with the wallet: the stages and the first portrait are
+ *  platform-paid, and a build that lands NOTHING is refunded — so a build whose
+ *  first stage keeps failing, and every free `retry` tap after it, burns
+ *  provider spend at zero user cost. Same hole the dealer's `creator_deal`
+ *  bucket closes, same budgets: a human building characters and a human dealing
+ *  hands tap at the same order of magnitude. `numEnv`, not `Number()`
+ *  (fragility 2); fails open (rate-limit.ts). Rerolls ride the wand bucket and
+ *  portrait batches the image bucket — those two taps are already covered. */
+const BUILD_RATE_PER_MIN = numEnv(process.env.CHAR_CREATOR_BUILD_RATE_PER_MIN, 6);
+const BUILD_RATE_PER_DAY = numEnv(process.env.CHAR_CREATOR_BUILD_RATE_PER_DAY, 150);
 
 const BATCH_LEASE_MS = 5 * 60_000;
 const BATCH_STALE_MS = 30 * 60_000;
@@ -610,10 +624,11 @@ export type EnqueueBuildsResult =
   | { ok: true; builds: { characterRef: string; lineageId: string }[] }
   | {
       ok: false;
-      code: "not_found" | "invalid_selection" | "insufficient_balance";
+      code: "not_found" | "invalid_selection" | "insufficient_balance" | "rate_limited";
       message: string;
       requiredMicro?: number;
       availableMicro?: number;
+      retryAfterSec?: number;
     };
 
 /** All seven sections start pending — the sheet's queued list. */
@@ -622,6 +637,28 @@ function initialSections(): CreatorBuildSections {
   const out: CreatorBuildSections = {};
   for (const s of CREATOR_BUILD_SECTIONS) out[s] = { state: "pending", error: null, at: now };
   return out;
+}
+
+/** The shared brake for the two taps that start platform-paid build work
+ *  (build start, section retry) — returns the refusal, or null to proceed. It
+ *  lives in the data layer, beside the money gates, so a direct API call is
+ *  bounded exactly like a tap (the dealer's reasoning, one file over). */
+async function buildTapAllowed(
+  userId: string,
+): Promise<{ ok: false; code: "rate_limited"; message: string; retryAfterSec: number } | null> {
+  const rate = await checkRateLimit({
+    bucket: "creator_build",
+    subject: userId,
+    perMin: BUILD_RATE_PER_MIN,
+    perDay: BUILD_RATE_PER_DAY,
+  });
+  if (rate.ok) return null;
+  return {
+    ok: false,
+    code: "rate_limited",
+    message: `Too many builds started — try again in ${rate.retryAfterSec}s (${rate.scope} limit).`,
+    retryAfterSec: rate.retryAfterSec,
+  };
 }
 
 function ideaStamp(text: string): string {
@@ -651,6 +688,11 @@ export async function enqueueBuilds(
   if (n === 0) {
     return { ok: false, code: "invalid_selection", message: "Nothing selected to build." };
   }
+
+  // The brake runs BEFORE the wallet gate, like the dealer's: refusing a tap
+  // must cost nothing, and this is the tap that starts platform-paid work.
+  const rate = await buildTapAllowed(userId);
+  if (rate) return rate;
 
   const { availableMicro } = await getBalance(userId);
   const requiredMicro = n * CREATOR_BUILD_PRICE_MICRO;
@@ -1164,10 +1206,16 @@ export type RetryResult =
   | { ok: true }
   | {
       ok: false;
-      code: "not_found" | "invalid_section" | "build_busy" | "insufficient_balance";
+      code:
+        | "not_found"
+        | "invalid_section"
+        | "build_busy"
+        | "insufficient_balance"
+        | "rate_limited";
       message: string;
       requiredMicro?: number;
       availableMicro?: number;
+      retryAfterSec?: number;
     };
 
 async function readBuildRow(userId: string, lineageId: string): Promise<BuildRow | null> {
@@ -1208,6 +1256,12 @@ export async function retryBuildSection(
   if (build.nextAttemptAt !== null || hasFreshRunning(sections)) {
     return { ok: false, code: "build_busy", message: "The build is still working — try in a moment." };
   }
+  // Same brake as build start, and this is the tap that most needs it: a retry
+  // is FREE by design, so an endlessly-retried failing stage is pure platform
+  // spend. Checked after the cheap state guards (a retry we would refuse as
+  // `invalid_section` never started work, so it must not consume budget).
+  const rate = await buildTapAllowed(userId);
+  if (rate) return rate;
   if (build.charge === null || build.charge === "refunded") {
     const { availableMicro } = await getBalance(userId);
     if (availableMicro < CREATOR_BUILD_PRICE_MICRO) {
@@ -1340,6 +1394,49 @@ export async function rerollSection(
     await mergeSection(userId, lineageId, key, { state: "done" }).catch(() => {});
     return { ok: false, code: "generation_failed", message: "Something went wrong on our side." };
   }
+}
+
+// ── Restore previous (lore only — prose restores through card history) ───────
+
+/** The stash `writeLoreEntries` leaves behind, at the read side. Same element
+ *  shape as a generated hand, so a restore is just another write of that hand
+ *  (fragility 4: the JSONB column is an external boundary, parsed never cast). */
+const prevLoreSchema = creatorLoreResultSchema.shape.entries;
+
+export type RestoreLoreResult =
+  | { ok: true }
+  | { ok: false; code: "not_found" | "nothing_to_restore" | "build_busy"; message: string };
+
+/**
+ * §03's "Old version kept under the section's ⋯ (restore previous)" for the ONE
+ * section that lives outside the card snapshot chain: lore is real lorebook
+ * rows, so a reroll stashes the entries it deleted into `prev_lore` and this is
+ * the read side that makes the affordance reachable (prose sections restore
+ * through the card history a landing/reroll appends to).
+ *
+ * Symmetric by construction: the restore writes the stashed hand through the
+ * same `writeLoreEntries`, which stashes the CURRENT entries in turn — so
+ * "restore previous" undoes itself, and a mis-tap is never a one-way door.
+ */
+export async function restoreLore(userId: string, lineageId: string): Promise<RestoreLoreResult> {
+  const build = await readBuildRow(userId, lineageId);
+  if (!build) return { ok: false, code: "not_found", message: "Build not found." };
+  const prev = prevLoreSchema.safeParse(build.prevLore);
+  if (!prev.success) {
+    return { ok: false, code: "nothing_to_restore", message: "There is no previous version." };
+  }
+  const sections = buildSectionsSchema.parse(build.sections);
+  if (build.nextAttemptAt !== null || hasFreshRunning(sections)) {
+    return { ok: false, code: "build_busy", message: "The build is still writing — try in a moment." };
+  }
+  const character = await getCharacter(userId, lineageId);
+  if (!character) return { ok: false, code: "not_found", message: "Build not found." };
+  const ok = await writeLoreEntries(userId, build, character.name, { entries: prev.data });
+  if (!ok) return { ok: false, code: "not_found", message: "Couldn't restore the previous lore." };
+  // The section is `done` either way (its rows exist); a restore that ran on a
+  // FAILED lore section has just given it content, so say so.
+  await mergeSection(userId, lineageId, "lore", { state: "done" });
+  return { ok: true };
 }
 
 // ── Exclusive write (the sheet owns the card until every section lands) ──────
@@ -1653,6 +1750,7 @@ export async function getBuildDetail(
     status: build.status,
     sections: buildSectionsSchema.parse(build.sections),
     look: build.look,
+    loreRestorable: prevLoreSchema.safeParse(build.prevLore).success,
     charge: build.charge,
     portraitBatch: latest
       ? { status: latest.status, requested: latest.requested, delivered: latest.imageIds.length }

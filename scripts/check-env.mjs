@@ -216,6 +216,8 @@ for (const k of [
   "CHAT_RATE_PER_DAY",
   "CHAR_CREATOR_DEAL_RATE_PER_MIN",
   "CHAR_CREATOR_DEAL_RATE_PER_DAY",
+  "CHAR_CREATOR_BUILD_RATE_PER_MIN",
+  "CHAR_CREATOR_BUILD_RATE_PER_DAY",
 ]) {
   if (set(k) && !/^-?\d+$/.test(env[k]))
     E(`${k}=${env[k]} is not an integer (turns per window; <= 0 disables that window)`);

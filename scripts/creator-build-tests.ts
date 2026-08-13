@@ -9,7 +9,8 @@
 //   - FAILURE ISOLATION: a failed stage keeps everything landed, leaves
 //     downstream pending, and its free retry resumes THROUGH the dependents
 //   - REROLL: regenerates one section only (wand-priced, llm_task_run row),
-//     siblings byte-identical, old version restorable (card history / prev_lore)
+//     siblings byte-identical, old version restorable (card history for prose,
+//     the prev_lore stash + `restoreLore` for the lore rows)
 //   - PORTRAIT BATCHES: exactly 2 per priced tap, one batch in flight, every
 //     render kept in the gallery, avatar only by tap
 //   - MONEY: the flat price charged exactly once per character (first portrait
@@ -18,6 +19,8 @@
 //     retry-after-refund re-charges
 //   - NOTIFICATIONS: build_ready lands for an unwatched build, suppressed for
 //     a watched one
+//   - THE BRAKE: the platform-paid taps (build start, the free section retry)
+//     are bounded per user, refusing before the money gate
 //
 // Generation runs through CHAR_FAKE_INFERENCE, renders through CHAR_FAKE_IMAGE
 // (both set below, before any import that reads them); per-stage failures are
@@ -92,6 +95,14 @@ writeFileSync(
   ].join("\n"),
 );
 process.env.CHAR_MODELS_CONFIG = CHAR_YAML;
+// The per-user brake on the platform-paid taps (build start + free retry),
+// pinned for §9b. The MINUTE window is off and the DAY window is the one under
+// test: this suite starts a handful of builds and retries them within seconds,
+// which no human does — leaving the default 6/min on would trip the brake in
+// §1-§10 instead of in the case that means to. (The dealer suite's reasoning.)
+process.env.CHAR_CREATOR_BUILD_RATE_PER_MIN = "0";
+process.env.CHAR_CREATOR_BUILD_RATE_PER_DAY = "24";
+
 process.env.CHAR_CATALOG_SOURCE = "file";
 process.env.CHAR_MODELS_RELOAD_TTL_MS = "0";
 process.env.CHAR_SECRETS_KEY ??= "creator-build-tests-key";
@@ -110,6 +121,7 @@ function check(name: string, cond: boolean, detail = "") {
 
 const USER_A = "creator-build-a";
 const USER_B = "creator-build-b";
+const USER_C = "creator-build-c"; // the brake's throwaway farm (§9b) — never funded
 const IDEA = "a melancholy lighthouse keeper who talks to storms";
 
 async function main() {
@@ -129,7 +141,7 @@ async function main() {
   const imageLib = await import("../src/lib/images/library.ts");
   const catalog = await import("../src/lib/images/image-catalog.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  await wipeUsers(pgPool, [USER_A, USER_B]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C]);
 
   // The stages read ACTIVE prompt rows even on the fake path. Absent-only.
   await prompts.seedPromptsIfAbsent();
@@ -555,6 +567,49 @@ async function main() {
     Array.isArray(prevLore.rows[0]?.prev_lore) && (prevLore.rows[0]?.prev_lore as unknown[]).length === 4,
   );
 
+  // ...and the stash is REACHABLE: §03's ⋯ "restore previous" for the one
+  // section outside the card snapshot chain. The assertion above only proves
+  // the column; this proves the contract.
+  const restorableWire = await builder.getBuildDetail(USER_A, b1.lineageId);
+  check("restore(lore): the sheet is told a previous version exists", restorableWire?.loreRestorable === true);
+  const restored = await builder.restoreLore(USER_A, b1.lineageId);
+  check("restore(lore): accepted", restored.ok === true, JSON.stringify(restored));
+  const book3 = book1 ? await lorebooks.getLorebook(USER_A, book1.id) : null;
+  check(
+    "restore(lore): the pre-reroll entries are back",
+    book3?.entries.filter((e) => e.title.startsWith("Fake lore")).length === 4 &&
+      !book3.entries.some((e) => e.title.startsWith("Rerolled lore")),
+    `${book3?.entries.map((e) => e.title).join("|")}`,
+  );
+  check(
+    "restore(lore): the user's own entry is still untouchable",
+    Boolean(book3?.entries.some((e) => e.id === manual?.id)) && book3?.entries.length === 5,
+  );
+  // Symmetric: restoring stashes what it replaced, so the door swings both ways.
+  const restoredBack = await builder.restoreLore(USER_A, b1.lineageId);
+  const book4 = book1 ? await lorebooks.getLorebook(USER_A, book1.id) : null;
+  check(
+    "restore(lore): undoes itself (the rerolled hand comes back)",
+    restoredBack.ok === true &&
+      book4?.entries.filter((e) => e.title.startsWith("Rerolled lore")).length === 4,
+  );
+  // A build that never rerolled its lore has nothing to restore — the ⋯ item
+  // must not offer a door to nowhere.
+  const neverRerolled = await builder.restoreLore(USER_A, b2.lineageId);
+  check(
+    "restore(lore): refused when nothing is stashed",
+    neverRerolled.ok === false && neverRerolled.code === "nothing_to_restore",
+    JSON.stringify(neverRerolled),
+  );
+  check(
+    "restore(lore): the sheet doesn't offer it either",
+    (await builder.getBuildDetail(USER_A, b2.lineageId))?.loreRestorable === false,
+  );
+  check(
+    "isolation: B cannot restore A's lore",
+    (await builder.restoreLore(USER_B, b1.lineageId)).ok === false,
+  );
+
   // Busy guard: a queued pass blocks rerolls (the double-writer hazard).
   await pgPool.query(`UPDATE creator_build SET next_attempt_at = 1 WHERE lineage_id = $1`, [
     b1.lineageId,
@@ -638,6 +693,56 @@ async function main() {
     (await builder.enqueueBuilds(USER_B, ideaA.id, { asWritten: true })).ok === false,
   );
 
+  // --- 9b. the per-user brake on platform-paid taps ----------------------------
+  // Not an annotation contract — the abuse guard the wallet cannot be: the
+  // stages and the included first portrait are PLATFORM-paid, a build that
+  // lands nothing is refunded, and `retry` is free by design. USER_C has NO
+  // balance, so exhausting the budget costs nothing, which also proves the
+  // ordering: the brake runs before the money gate.
+  const ideaC = (await store.createOrReopenIdea(USER_C, "a build farm")).idea;
+  const brakeCodes: string[] = [];
+  for (let i = 0; i < 25; i++) {
+    const attempt = await builder.enqueueBuilds(USER_C, ideaC.id, { asWritten: true });
+    brakeCodes.push(attempt.ok ? "ok" : attempt.code);
+  }
+  check(
+    "brake: a normal session is never refused (the money gate is what stops C)",
+    brakeCodes.slice(0, 24).every((c) => c !== "rate_limited"),
+    brakeCodes.join(","),
+  );
+  check("brake: past the day's budget it refuses", brakeCodes[24] === "rate_limited", brakeCodes[24]);
+  const brakeRefusal = await builder.enqueueBuilds(USER_C, ideaC.id, { asWritten: true });
+  check(
+    "brake: the refusal says when to come back",
+    brakeRefusal.ok === false && (brakeRefusal.retryAfterSec ?? 0) > 0,
+  );
+  check("brake: nothing was charged", (await wallet.getBalance(USER_C)).balanceMicro === 0);
+  const mintedC = await pgPool.query<{ n: string }>(
+    `SELECT count(*) AS n FROM character_lineage WHERE user_id = $1`,
+    [USER_C],
+  );
+  check("brake: no character rows were minted", Number(mintedC.rows[0]?.n) === 0);
+
+  // The FREE retry shares the bucket — it is the tap that most needs it, since
+  // nothing about it touches the wallet. Burn USER_A's remaining budget with
+  // refused taps (a refusal still costs a tap, by design), then retry.
+  for (let i = 0; i < 25; i++) {
+    const r = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionIds: ["nope"] });
+    if (!r.ok && r.code === "rate_limited") break;
+  }
+  // A genuinely failed section to retry (§6's retry repaired the real one), so
+  // the refusal below is the BRAKE and not the state guard in front of it.
+  await pgPool.query(
+    `UPDATE creator_build SET sections = sections || $2::jsonb WHERE lineage_id = $1`,
+    [bF.lineageId, JSON.stringify({ lore: { state: "failed", error: "forced", at: Date.now() } })],
+  );
+  const brakeRetry = await builder.retryBuildSection(USER_A, bF.lineageId, "lore");
+  check(
+    "brake: the free retry is bounded by the same budget",
+    brakeRetry.ok === false && brakeRetry.code === "rate_limited",
+    JSON.stringify(brakeRetry),
+  );
+
   // --- 10. erasure sweeps the batch table too ----------------------------------
   await store.deleteCreatorDataForUser(USER_A);
   const residue = await pgPool.query<{ n: string }>(
@@ -668,7 +773,7 @@ async function main() {
   } else {
     await pgPool.query(`DELETE FROM image_catalog WHERE id = 'global'`).catch(() => {});
   }
-  await wipeUsers(pgPool, [USER_A, USER_B]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);

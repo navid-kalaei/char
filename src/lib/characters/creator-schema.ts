@@ -417,6 +417,10 @@ export const creatorBuildDetailWireSchema = z.object({
   sections: buildSectionsSchema,
   /** Editable look line; null until the description stage lands it. */
   look: z.string().nullable(),
+  /** True when the lore section has a stashed previous version — §03's ⋯
+   *  "restore previous" for the one section outside the card snapshot chain
+   *  (prose sections restore through the character's history instead). */
+  loreRestorable: z.boolean(),
   /** NULL until the runner reserves; then held → settled | refunded. `refunded`
    *  is the API "saying so" — the design's refund-on-total-failure is a visible
    *  state, not a silent ledger event. */

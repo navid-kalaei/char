@@ -1,6 +1,13 @@
 // PATCH /api/creator/builds/[ref]/look — edit the portrait look line. Editable
-// while the first render is queued and any time after; edits apply to the NEXT
-// batch (wireframe §04 — the in-flight batch keeps the line it started with).
+// while the first render is queued and any time after (wireframe §04: "picking
+// an avatar and editing the look line stay live"), deliberately NOT blocked by
+// the build's exclusive write.
+//
+// DESIGN-DEVIATION: §04 says edits apply to the NEXT batch; a runner reads the
+// look when it leases, so an edit that lands in the seconds between the tap and
+// the lease (or before a rate-limit reschedule finishes the batch) reaches the
+// in-flight one. Snapshotting the line onto the batch row would cost a column
+// and a migration to make a user's own just-typed edit apply slightly later.
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
