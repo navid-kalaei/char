@@ -369,9 +369,6 @@ async function generateStageObject<T>(
     // headroom is the catalog's job (`reasoningReserveMultiplier`), applied to
     // the output cap below.
     const languageModel = buildModel(cred.provider, primary.model, cred.apiKey, {
-      chat_completion_source: cred.provider,
-      model: primary.model,
-      messages: [],
       reverse_proxy: cred.reverseProxy,
       proxy_password: cred.proxyPassword,
     });

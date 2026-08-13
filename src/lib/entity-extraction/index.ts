@@ -144,7 +144,7 @@ function isFakeExtractionEnabled(): boolean {
   return process.env.NODE_ENV !== "production" && truthyEnv(process.env.CHAR_FAKE_EXTRACTION);
 }
 
-interface ExtractArgs {
+export interface ExtractArgs {
   userId: string;
   characterName: string;
   userName: string;

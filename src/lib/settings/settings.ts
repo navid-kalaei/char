@@ -334,9 +334,20 @@ export async function readSettings(userId: string): Promise<AppSettings> {
   return seedProfilesForRead(userId, parseSettings(await readDoc(USER_SETTINGS_TABLE, userId)));
 }
 
+/**
+ * What writeSettings actually accepts. `connection` is merged field-by-field
+ * below (`{...current.connection, ...partial.connection}`), so a caller may send
+ * just the fields it is changing — but the old `Partial<AppSettings>` said
+ * `connection?: ConnectionSettings`, i.e. all-or-nothing. Derived from
+ * AppSettings so it can't drift from the merge it describes.
+ */
+export type SettingsPatch = Partial<Omit<AppSettings, "connection">> & {
+  connection?: Partial<ConnectionSettings>;
+};
+
 export async function writeSettings(
   userId: string,
-  partial: Partial<AppSettings>
+  partial: SettingsPatch
 ): Promise<AppSettings> {
   // Atomic read-merge-write: the advisory lock in mutateDoc serializes
   // concurrent writers (a settings save racing a recents/favorites update from

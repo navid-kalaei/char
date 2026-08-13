@@ -98,11 +98,22 @@ export interface BuildModelOptions {
   disableReasoning?: boolean;
 }
 
+/**
+ * The only part of a `GeneratePayload` that routing reads — DERIVED from it
+ * (rule 11) so the two can't drift. Taking the whole payload forced every
+ * caller (and every test) to invent a `messages` array that this function
+ * never looks at.
+ */
+export type ModelRouting = Pick<
+  GeneratePayload,
+  "reverse_proxy" | "custom_url" | "proxy_password" | "workers_ai_account_id"
+>;
+
 export function buildModel(
   source: string,
   modelId: string,
   apiKey: string | null,
-  p: GeneratePayload,
+  p: ModelRouting,
   opts?: BuildModelOptions,
 ): LanguageModel {
   const provider = getProvider(source);
