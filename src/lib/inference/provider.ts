@@ -83,7 +83,28 @@ export type { GeneratePayload };
  * unhandled sdk is a COMPILE error — never the old silent fall-through to
  * api.openai.com. An unknown source (not in the catalog) throws LOUD too.
  */
-export function buildModel(source: string, modelId: string, apiKey: string | null, p: GeneratePayload): LanguageModel {
+export interface BuildModelOptions {
+  /**
+   * Ask the provider NOT to spend reasoning tokens on this call (OpenRouter only
+   * — other SDKs ignore it).
+   *
+   * For a SHORT, schema-bound answer, a thinking model's chain of thought is
+   * billed as completion and eats the output cap before the JSON is finished.
+   * Measured 2026-08-12 on glm-5.2 with the creator's suggestion task: thinking
+   * on, 900+ completion tokens and 2 of 3 cards truncated mid-object; thinking
+   * off, 3 of 3 in ~125 tokens, cheaper AND better. Off by default — this is
+   * opt-in per call site, never a global change to how chat runs.
+   */
+  disableReasoning?: boolean;
+}
+
+export function buildModel(
+  source: string,
+  modelId: string,
+  apiKey: string | null,
+  p: GeneratePayload,
+  opts?: BuildModelOptions,
+): LanguageModel {
   const provider = getProvider(source);
   if (!provider) throw new Error(`unknown inference provider: ${source}`);
 
@@ -98,7 +119,14 @@ export function buildModel(source: string, modelId: string, apiKey: string | nul
       // billed cost rides back in providerMetadata.openrouter.usage.cost (captured
       // below). All AI SDK v3 providers now share the LanguageModelV3 spec, so the
       // historical `as unknown` cast this branch used to need is gone.
-      return createOpenRouter({ apiKey: key }).chat(modelId, { usage: { include: true } });
+      return createOpenRouter({ apiKey: key }).chat(modelId, {
+        usage: { include: true },
+        // `effort: "none"` rides along because the provider's type requires one of
+        // effort/max_tokens beside `enabled`; both halves say the same thing.
+        ...(opts?.disableReasoning
+          ? { reasoning: { enabled: false, effort: "none" as const } }
+          : {}),
+      });
     case "anthropic":
       return createAnthropic({ apiKey: key, ...(proxyUrl ? { baseURL: proxyUrl } : {}) })(modelId);
     case "openai-compat": {

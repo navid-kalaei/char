@@ -28,6 +28,7 @@
     "test:analytics-demographics": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/analytics-demographics-parity-tests.ts",
     "test:short-ids": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/short-id-url-tests.ts",
     "test:creator-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/creator-store-tests.ts",
+    "test:creator-suggest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/creator-suggest-tests.ts",
     "test:character-store": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/character-store-tests.ts",
     "test:lineage-migration": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lineage-migration-tests.ts",
     "test:entity-merge-migration": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/entity-merge-migration-tests.ts",

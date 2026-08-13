@@ -63,6 +63,23 @@ try {
     ok("prompts", "all tasks have an active prompt");
   }
 
+  // 1c. And that each active prompt's pinned MODEL exists in THIS environment's
+  // managed catalog. The per-env catalogs are sops-encrypted and edited
+  // separately from the code that pins them, so a task can ship pinned to a
+  // model the environment has never heard of — which fails per call, at run
+  // time, in production. Empty on a BYOK-only deploy (no catalog to check).
+  if (!Array.isArray(health?.prompts?.unresolved)) {
+    bad("prompt models", `health has no prompts.unresolved field — old image or broken health route?`);
+  } else if (health.prompts.unresolved.length > 0) {
+    bad(
+      "prompt models",
+      `tasks pinned to a model missing from the catalog: ${health.prompts.unresolved.join(", ")}` +
+        ` — add it with 'npm run catalog:edit -- data/char-models.<env>.enc.yaml'`,
+    );
+  } else {
+    ok("prompt models", "every active prompt's model resolves in the catalog");
+  }
+
   // 2. Discover (logged out): renders HTML and references real assets.
   const { res: home, body: homeBody } = await get("/");
   if (home.status !== 200 || !/text\/html/.test(home.headers.get("content-type") ?? "")) {

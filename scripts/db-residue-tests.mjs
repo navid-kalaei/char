@@ -53,12 +53,16 @@ const SKIP_TABLES = new Set(["account", "session", "twoFactor", "rateLimit", "pr
 
 const findings = [];
 
-// `NOT LIKE 'ip:%'` — chat_rate_hit.user_id also stores `ip:<hash>` subjects
-// for logged-out rate limiting; those reference no user by design (and user
-// ids never contain a colon, so the exclusion is safe on every column).
+// `NOT LIKE '%:%'` — some subject columns legitimately hold SYNTHETIC actors
+// that reference no user by design: `ip:<hash>` in chat_rate_hit.user_id
+// (logged-out rate limiting) and `system:prompt-sync` in
+// llm_prompt_audit.actor_user_id (the boot seed-sync's own audit trail, written
+// whenever a code-authored template changes). A real user id never contains a
+// colon, so keying the exclusion on the colon covers both — and the next
+// synthetic actor — instead of listing prefixes that drift.
 const RESIDUE_PREDICATE = (col) => `
   x."${col}" IS NOT NULL
-  AND x."${col}" NOT LIKE 'ip:%'
+  AND x."${col}" NOT LIKE '%:%'
   AND NOT EXISTS (SELECT 1 FROM "user" u WHERE u.id = x."${col}")
   AND NOT EXISTS (SELECT 1 FROM deleted_account_audit d WHERE d.id = x."${col}")`;
 

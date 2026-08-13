@@ -23,6 +23,7 @@ const SUITES = [
   ["test:short-ids", {}],
   ["test:character-store", {}],
   ["test:creator-store", {}],
+  ["test:creator-suggest", {}],
   ["test:characters-native", {}],
   ["test:character-edit", {}],
   ["test:public-library-native", {}],

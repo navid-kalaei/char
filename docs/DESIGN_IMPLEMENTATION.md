@@ -3470,3 +3470,151 @@ session's prompt-admin run is unrelated to this work.
 - ~~Does the shelf want reopening to bump an idea to the top (current behavior) or
   strict creation order?~~ **Resolved** in the re-verification pass below: strict
   creation order, per the annotation.
+
+## Creator v2 — slice 2: the suggestion dealer (2026-08-12)
+
+Design: `docs/design_handoff_character_creator/`, slides `01-spark` + `02-suggestions`,
+wireframe §01–02 (annotations win) + hi-fi §01–02. Server only — **no UI**.
+Consumes slice 1's store verbatim.
+
+### The money model (deviation from the brief — read this first)
+
+The brief asked for `llm_task_run` rows via `runTask`. **We did not use `runTask`**,
+because its metering settles unconditionally and would therefore charge for a
+near-twin the dealer drops before display — the one thing the design forbids.
+
+Instead the generation is **platform-paid** (the `image_screen` / `studio_opener`
+shape: `getActivePrompt` + `renderTemplate` + `structuredGenerateWithModel` +
+`recordInternalTaskUsage`), and the user pays a **flat `SUGGESTION_PRICE_MICRO`
+per card that survives dedupe**, reserved and settled exactly like an image.
+So "charged == dealt" is true **by construction** — a dup or a failure releases
+its reserve; there is no refund path to get wrong, and no reserve-vs-settle drift
+(invariant 4 is trivially safe: reserve == settle).
+
+The cost is traceability: these runs write **no `llm_task_run` row**. They are
+visible as `usage_event` rows (`kind: "task"`) plus the `creator_deal` row, and
+every debit carries `meta.baseCostMicro` from the generation's *real* reported
+usage, so margin analytics sees the spend exactly.
+
+### Price + model (measured, not guessed)
+
+`char-concept` — a NEW branded catalog model, **decoupled from the chat catalog**
+(`showToUsers: false`, like `char-screen`/`char-extract`): dealing is platform-paid
+batch work whose model is repinned from `/admin/prompts` without touching what
+users chat with. Backend `z-ai/glm-5.2`.
+
+**Provider reasoning is DISABLED for this task** (`buildModel(..., { disableReasoning: true })`).
+Measured 2026-08-12: with thinking ON, glm-5.2 burned 900+ completion tokens and
+truncated 2 of 3 cards mid-JSON; OFF, 3 of 3 landed in ~125 tokens, cheaper and
+better. That is a property of the TASK (a four-field pitch needs no chain of
+thought), so it lives at the call site, not in the catalog entry — the entry still
+declares `reasoning: true` + `reasoningReserveMultiplier: 3`, because the backend
+*can* reason and `check:catalog` is authoritative about that.
+
+Model bake-off on the same idea sentence (3 cards each, live): char-prime 3/3 but
+1222–1863 µUSD/card; char-saga 3/3 at 425 but visibly thinner writing (lowercase
+names, three-word hooks); char-extract 2/3 and incoherent; char-rp 0/3 (never
+produced a valid object). glm-5.2-no-reasoning won on both axes.
+
+`SUGGESTION_PRICE_MICRO = 1400` = 2× the measured 689 µUSD/card (house rule, cf.
+`image-model-pricing.md`). A full hand of 6 costs **$0.0084** — under one $0.01
+image, the proportion the design asks for. **Re-measure on any repin.**
+
+### Schema (migration `0049_productive_pandemic`, down file + checksums recorded)
+
+`creator_deal` — one batch. The row IS the queue (`studio_turn` pattern), leased
+`FOR UPDATE SKIP LOCKED`, so a fleet needs no advisory lock and a restart mid-deal
+resumes. Columns: `id`, `user_id`, `idea_id`→idea CASCADE, `status`
+(`queued|done|failed`; `queued` covers "actively dealing"), `cap`, `dealt`,
+`attempts`, `next_attempt_at`, `failure`, `created_at`, `updated_at`.
+
+The load-bearing index is **`creator_deal_live_uq`** — partial UNIQUE on
+`idea_id WHERE status='queued'`. It is not an optimization: it IS the double-tap
+guard AND the per-idea isolation that lets ideas deal in parallel without a lock.
+
+### Contracts encoded
+
+- **No promised count.** `cap` is frozen onto the deal row at enqueue from
+  `settings.creatorMaxSuggestions` (read SERVER-side — that is what makes it a
+  spend ceiling), so changing the setting mid-deal can't widen a batch.
+- **The reserve IS the affordability clamp.** Cards are reserved sequentially
+  before any provider call; a wallet covering 3 cards produces exactly 3 holds and
+  3 generations, then stops silently. No mid-batch 402, no arithmetic clamp.
+- **Dedupe before display**, by name / given name / **2+ shared tags**, normalized
+  through `tagKey()` (the app's one tag normalizer). Checked against this idea's
+  cards, its cast, and the user's library — and the taken-set is mutated as each
+  card lands, with no `await` between check and claim, so siblings in one PARALLEL
+  batch dedupe against *each other*. `dropped_dup` is recorded and never charged.
+- **Cards run in parallel, each with a distinct `ANGLES[i]` lens.** Not decoration:
+  siblings can't see each other, so identical prompts converge and dedupe throws
+  the batch away at platform cost.
+- **Live updates reuse the app's ONE pattern** — no new mechanism. `idea.dealing`
+  rides the existing `GET /api/creator/ideas/[ref]`; slice 4's client polls it with
+  `refreshInterval` returning 0 when idle (`use-studio-thread.ts`). `touchIdea` is
+  now debounced 60s, or every poll tick would reorder the shelf under the user.
+
+### API
+
+`POST /api/creator/ideas/[ref]/deal` → 202 `{ deal: {id, cap}, estimate }`;
+errors use **Shape A** (`{error, code, availableMicro?, requiredMicro?}`) —
+`insufficient_balance` 402, `already_dealing` 409, unknown ref 404. The route also
+fires the drain detached so the first card starts immediately; the worker loop
+(`CHAR_CREATOR_DEAL_INTERVAL_MS`, default 5s, `0`=off) is the restart backstop and
+runs the stale reaper. `POST /api/creator/ideas/[ref]/suggestions/[id]/skip`
+relabels (never deletes) and returns the fresh detail. **Pick needs no endpoint** —
+`startBuild` already marks it `picked` in slice 1's transaction.
+
+`estimate` (`{cap, priceMicro, maxMicro}`) ships on every creator read rather than
+from a separate endpoint, so the button's number and the enforced ceiling are read
+the same way.
+
+### Also changed (both surfaced by this work)
+
+- **`/api/health` now reports `prompts.unresolved`** — active prompts whose pinned
+  model is absent from THIS environment's catalog — and `smoke-release.mjs` fails
+  the deploy on it. The per-env catalogs are sops-encrypted and edited separately
+  from the code that pins models, so `char-concept` could otherwise ship to prod
+  pinned to a model prod has never heard of and fail per call at run time.
+  Verified by removing the model from the live catalog and watching it fire.
+- **`db-residue-tests.mjs` now excludes any `%:%` subject**, not just `ip:%`.
+  `system:prompt-sync` (the boot seed-sync's own audit actor) was being reported
+  as test residue; a real user id never contains a colon, so this covers both and
+  the next synthetic actor.
+
+### Verified
+
+`test:creator-suggest` 46/46 (new suite, wired into `ci-db-suites.mjs`;
+`creator_deal` added to `test-cleanup.mjs`), `test:creator-store` 65/65,
+vitest 551/551, `test:guards` 5/5, `test:route-guard` 142/142, `test:inference`
+189/189, `test:db-residue` clean, `check:catalog` 17/17, `tsc` + `lint` clean,
+migration rollback file present + checksums recorded. The new library-dedupe query
+EXPLAIN'd at 200k rows — index scan on `(user_id, added_at DESC)`, no seq scan.
+
+**Live acceptance** (isolated `next dev`, throwaway account, REAL provider): a
+6-card hand landed one at a time in 4.5s, `dealing` flipped true→false, the ledger
+moved exactly 6 × 1400 µUSD with `held=0` and per-card `baseCostMicro`, and the
+seeded rows wiped clean.
+
+`test:billing:invariants` — all five core properties pass (1/2/5, 3, 4). Its four
+"no OTHER wallet is drifted" sweeps fail on ONE pre-existing dev account
+(`Xsp5ES9f…`, cached 995304 vs summed 984440) whose last ledger write was
+2026-08-12 18:08, hours before this work; zero `creator_suggestion` ledger rows
+exist on it. Unrelated to this slice, but it is real local drift and worth a look.
+
+### Deploy requirement
+
+`char-concept` must be added to `data/char-models.staging.enc.yaml`
+(`npm run catalog:edit -- <file>`) and to whatever prod resolves its catalog from,
+before this ships. Note `data/char-models.yaml` is **gitignored** — the dev seed
+is local only; the committed shape lives in `data/char-models.example.yaml`.
+The smoke gate above blocks the deploy if the model is missing.
+**Not done here** — editing an encrypted, deploy-affecting file is an operator action.
+
+### Not verified / open
+
+- No browser pass — there is no UI in this slice.
+- The dedupe thresholds (given-name collision, 2-of-3 tag overlap) are a judgment
+  call, not a measurement. `dropped_dup` is the audit trail that will say whether
+  they are too aggressive; the live run dropped 0 of 6.
+- `ANGLES` has exactly 8 entries for a cap of 8. A larger cap would wrap and
+  re-use lenses (dedupe would then drop the repeats, unpaid).

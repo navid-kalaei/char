@@ -384,7 +384,18 @@ GitHub secrets, never in the repo.
      against it, and after `up` syncs it into the `char-data` volume as
      `data/char-models.yaml`, where `CHAR_MODELS_CONFIG` resolves inside the
      container. Setting `CATALOG_FILE` to a host path still overrides (the old
-     `~/char-ops/<env>/char-models.yaml` contract). No encrypted file, no
+     `~/char-ops/<env>/char-models.yaml` contract).
+     **A task pinned to a model the env's catalog lacks is a real failure mode**
+     — the per-env encrypted catalogs are edited separately from the code that
+     pins models, so adding a branded model to `data/char-models.yaml` (the dev
+     seed — **gitignored**, local only) does NOT put it in staging or prod. Add
+     it to `data/char-models.staging.enc.yaml` and to whatever prod resolves
+     (its own `.enc.yaml` or the `CATALOG_FILE` host path), or the task fails per
+     call at run time. Since 2026-08-12 the release smoke
+     blocks that: `/api/health` reports `prompts.unresolved` and
+     `scripts/smoke-release.mjs` fails the deploy on it, naming the tasks.
+     (Currently load-bearing for `char-concept`, the Character Creator's
+     suggestion writer.) No encrypted file, no
      `CATALOG_FILE`, **and** no `OPENROUTER_MANAGED_KEY` = a real BYOK-only
      deploy and the check stays a no-op; a managed key with no catalog fails
      the deploy. The image-generation catalog

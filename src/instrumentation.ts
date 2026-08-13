@@ -151,6 +151,7 @@ export async function register() {
       startReconcileLoop,
       startMemoryBackfillLoop,
       startStudioQueueLoop,
+      startCreatorDealLoop,
       startBalanceIntegrityLoop,
       startRetentionPruneLoop,
       startMarginWatchLoop,
@@ -177,6 +178,11 @@ export async function register() {
     // kick or balance re-check) and reaps 24h-stale ones. ON by default;
     // CHAR_STUDIO_QUEUE_INTERVAL_MS=0 opts out.
     startStudioQueueLoop();
+
+    // Picks up Character Creator suggestion deals after a restart and reaps
+    // stale ones (the deal route drains inline for the normal case). ON by
+    // default; CHAR_CREATOR_DEAL_INTERVAL_MS=0 opts out.
+    startCreatorDealLoop();
 
     // Daily wallet ledger-integrity backstop: does every wallet's cached balance
     // still equal SUM(its ledger)? Trust-but-verify — every debit is already

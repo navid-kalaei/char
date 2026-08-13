@@ -288,6 +288,46 @@ export function startStudioQueueLoop() {
   console.log(`[studio-queue] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
 }
 
+// Character Creator v2: drains queued suggestion deals. Same shape and same
+// reasoning as the studio queue above — the deal row IS the queue, leased FOR
+// UPDATE SKIP LOCKED, so no fleet advisory lock is needed. This loop is the
+// DURABILITY half only: the deal route fires a drain itself so the first card
+// starts immediately, and the tick is what picks a batch back up after a restart
+// (and what runs the reaper that frees an idea's live-deal slot).
+const DEFAULT_CREATOR_DEAL_INTERVAL_MS = 5_000;
+const CREATOR_REAP_EVERY = 60; // ≈ every 5 min at the default tick
+
+export function startCreatorDealLoop() {
+  const intervalMs = numEnv(
+    process.env.CHAR_CREATOR_DEAL_INTERVAL_MS,
+    DEFAULT_CREATOR_DEAL_INTERVAL_MS,
+  );
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false; // never overlap ticks — one slow batch must not stack up
+  let ticks = 0;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { runDueCreatorDeals, expireStaleDeals } = await import(
+        "./lib/characters/creator-deal"
+      );
+      ticks += 1;
+      if (ticks % CREATOR_REAP_EVERY === 1) await expireStaleDeals();
+      await runDueCreatorDeals();
+    } catch (err) {
+      console.error("[creator-deal] tick failed (will retry):", err);
+    } finally {
+      running = false;
+    }
+  };
+
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(`[creator-deal] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
+}
+
 // Catalog margin watch (audit F2, dynamic half): daily comparison of every
 // branded price against backend cost — operator-declared first, else
 // OpenRouter's LIVE published pricing — so an upstream reprice between deploys

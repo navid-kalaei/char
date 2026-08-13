@@ -1,0 +1,632 @@
+// Character Creator v2 slice 2 — "deal one hand" of suggestions.
+//
+// Design: docs/design_handoff_character_creator/, wireframe §01–02 + hi-fi §01–02.
+// Three contracts, and every structural choice here exists to make one of them
+// true rather than merely intended:
+//
+//  1. NO PROMISED COUNT. `cap` is a ceiling. Cards land one at a time as each
+//     generation returns, and near-twins are dropped BEFORE display. Nothing in
+//     this file ever tells the client how many are coming.
+//  2. CHARGED PER CARD DEALT, and dropped/failed cards are free. This is why the
+//     generation is PLATFORM-paid (the image_screen / studio_opener shape) and
+//     the user pays a FLAT `SUGGESTION_PRICE_MICRO` per card that survives
+//     dedupe: a dup releases its reserve and is never debited, so "charged ==
+//     dealt" needs no refund path to get right. Per-token metering through
+//     runTask would settle unconditionally and charge for drops.
+//  3. IDEAS DEAL IN PARALLEL and dealing outlives the tab. The `creator_deal`
+//     row IS the queue (the studio_turn pattern) — leased FOR UPDATE SKIP
+//     LOCKED, so a fleet needs no advisory lock and a restart mid-deal resumes
+//     instead of stranding the batch. Isolation between ideas is the partial
+//     unique index, not a lock.
+//
+// Isolation (fragility rule 6): every wallet call, every read and every write
+// here is scoped by the userId carried on the deal row, never by an id handed in
+// from a request.
+
+import { randomUUID } from "crypto";
+import { and, eq, lt, sql } from "drizzle-orm";
+import { db } from "@/db/index";
+import { creatorDeal } from "@/db/schema/creator";
+import {
+  getBalance,
+  recordSettleInputs,
+  releaseReserve,
+  reserveForTurn,
+  settleTurn,
+} from "@/lib/billing/wallet";
+import { quoteBaseCostMicro } from "@/lib/billing/usage-pricing";
+import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
+import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
+import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
+import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
+import { getActivePrompt } from "@/lib/prompts/prompt-store";
+import { renderTemplate } from "@/lib/prompts/task-executor";
+import { TASK_DEFS } from "@/lib/prompts/tasks";
+import { tagKey } from "@/lib/community/types";
+import { readSettings } from "@/lib/settings/settings";
+import { reportError } from "@/lib/report-error";
+import { nowMs } from "@/lib/now";
+import {
+  creatorSuggestionConceptSchema,
+  SUGGESTION_PRICE_MICRO,
+  type CreatorSuggestionCap,
+  type CreatorSuggestionConcept,
+} from "@/lib/characters/creator-schema";
+import {
+  getIdea,
+  ideaDedupeContext,
+  libraryDedupeContext,
+  recordSuggestion,
+  type DedupeSubject,
+} from "@/lib/characters/creator-store";
+import type { ModelMessage } from "ai";
+
+/** The reserve's `model` string and the ledger-meta `kind` for a dealt card.
+ *  Declared once so the writer here and any later money query can't drift
+ *  (fragility rule 3 — the IMAGE_RESERVE_MODEL_PREFIX precedent). */
+export const CREATOR_RESERVE_MODEL = "creator:suggestion";
+export const CREATOR_LEDGER_META_KIND = "creator_suggestion";
+
+/** One lease covers a whole batch's wall clock with room to spare. */
+const LEASE_MS = 5 * 60_000;
+/** A deal still queued this long after it was created never finished — the
+ *  runner died between lease and terminal write. Reaped, so the per-idea live
+ *  unique index can never stay wedged. */
+const STALE_MS = 30 * 60_000;
+const GENERATE_TIMEOUT_MS = 45_000;
+/** How many already-taken characters ride into the prompt's `avoid` list. The
+ *  full library still gates the post-hoc check — this is only what fits in a
+ *  prompt usefully (the renderer clamps it again by token budget anyway). */
+const AVOID_PROMPT_LIMIT = 40;
+
+/**
+ * One creative lens per card in a batch.
+ *
+ * Load-bearing, not decoration: the cards in a deal run in PARALLEL and cannot
+ * see each other's output, so with an identical prompt they converge and dedupe
+ * throws most of the batch away — at platform cost, since drops aren't billed.
+ * Indexed by card position, so a cap-8 deal needs at least 8 of them.
+ */
+const ANGLES: readonly string[] = [
+  "the most obvious, straight reading of the idea — the character the user probably pictured",
+  "an inversion: the same premise with the power, age, or motive flipped",
+  "a supporting figure from the edge of that world rather than its centre",
+  "an outsider who has just arrived and does not belong there yet",
+  "someone a generation older or younger than the obvious choice, with the history that implies",
+  "the antagonist of the obvious reading — someone with a reason to be in the user's way",
+  "a warmer, quieter version: the same world, a domestic or ordinary life inside it",
+  "the strangest defensible reading — lean into the uncanny or mythic edge of the premise",
+];
+
+// ── Dedupe ───────────────────────────────────────────────────────────────────
+
+/**
+ * The running "already taken" set for one deal. Names AND tag combinations,
+ * both normalized through `tagKey` — the app's one and only tag normalizer, so
+ * dedupe and every tag surface agree about what a tag IS.
+ *
+ * Mutated as each card lands, which is what makes siblings in the same parallel
+ * batch dedupe against EACH OTHER and not just against history. Safe without a
+ * lock: `claim()` never awaits between its check and its write, and Node runs
+ * one of them at a time.
+ */
+class TakenSet {
+  private readonly fullNames = new Set<string>();
+  private readonly firstNames = new Set<string>();
+  private readonly tagSets: Set<string>[] = [];
+
+  constructor(subjects: readonly DedupeSubject[]) {
+    for (const s of subjects) this.add(s.name, s.tags);
+  }
+
+  private add(name: string, tags: readonly string[]): void {
+    const tokens = name.trim().split(/\s+/).map(tagKey).filter(Boolean);
+    const full = tokens.join("");
+    // An empty/unnamed subject must never be added: "" would then match every
+    // later concept and the whole batch would drop.
+    if (full) this.fullNames.add(full);
+    const first = tokens[0];
+    if (first) this.firstNames.add(first);
+    const keys = new Set(tags.map(tagKey).filter(Boolean));
+    if (keys.size > 0) this.tagSets.push(keys);
+  }
+
+  /**
+   * Claim this concept, or report it a near-twin (wireframe §02's "name /
+   * tag-overlap check"). A twin is: the same normalized full name, the same
+   * given name, or 2+ shared tags with something already taken — two of three
+   * flavour chips matching is the same pitch wearing a different name.
+   */
+  claim(concept: CreatorSuggestionConcept): boolean {
+    const tokens = concept.name.trim().split(/\s+/).map(tagKey).filter(Boolean);
+    const full = tokens.join("");
+    if (!full) return false; // nameless concept — nothing worth dealing
+    if (this.fullNames.has(full)) return false;
+    const first = tokens[0];
+    if (first && this.firstNames.has(first)) return false;
+    const keys = new Set(concept.tags.map(tagKey).filter(Boolean));
+    if (keys.size >= 2) {
+      for (const taken of this.tagSets) {
+        let shared = 0;
+        for (const k of keys) if (taken.has(k)) shared += 1;
+        if (shared >= 2) return false;
+      }
+    }
+    this.add(concept.name, concept.tags);
+    return true;
+  }
+}
+
+/** The prompt's `avoid` block — "Name — tag, tag" lines, newest first. */
+function avoidBlock(subjects: readonly DedupeSubject[]): string {
+  return subjects
+    .filter((s) => s.name.trim().length > 0)
+    .slice(0, AVOID_PROMPT_LIMIT)
+    .map((s) => (s.tags.length > 0 ? `${s.name} — ${s.tags.join(", ")}` : s.name))
+    .join("\n");
+}
+
+// ── Generation (platform-paid) ───────────────────────────────────────────────
+
+/** Dev/test-only forced-failure and forced-collision markers, mirroring
+ *  screen.ts's FAKE_SCREEN_ERROR. Inert in production (gated on
+ *  isFakeInferenceEnabled()); they let a suite reach the drop paths without a
+ *  provider, which is the only way to assert "a dropped card is never billed". */
+export const FAKE_SUGGEST_ERROR = "FAKE_SUGGEST_ERROR";
+export const FAKE_SUGGEST_DUP = "FAKE_SUGGEST_DUP";
+export const FAKE_SUGGEST_TAGDUP = "FAKE_SUGGEST_TAGDUP";
+
+/** Deterministic fake concepts, one per angle index. */
+const FAKE_NAMES = [
+  "Maren Voss",
+  "Ilya Petrov",
+  "Edda Skarsvag",
+  "Tobias Renn",
+  "Sunniva Aalto",
+  "Casimir Bly",
+  "Odile Ferrant",
+  "Grigor Haas",
+] as const;
+
+function fakeConcept(index: number, idea: string): CreatorSuggestionConcept | null {
+  if (idea.includes(FAKE_SUGGEST_ERROR)) return null;
+  // Same name for every card ⇒ card 1 deals, the rest drop as name twins.
+  const name = idea.includes(FAKE_SUGGEST_DUP)
+    ? FAKE_NAMES[0]
+    : (FAKE_NAMES[index % FAKE_NAMES.length] ?? `Fake ${index}`);
+  // Distinct names but one tag set ⇒ the tag-overlap branch instead.
+  const tags = idea.includes(FAKE_SUGGEST_TAGDUP)
+    ? ["melancholy", "coastal-gothic"]
+    : [`angle-${index}`, `flavour-${index}`];
+  return {
+    name: name ?? `Fake ${index}`,
+    hook: `fake hook ${index}`,
+    blurb: `fake blurb ${index}`,
+    tags,
+  };
+}
+
+/**
+ * One generated card: the concept, plus what it actually COST the platform.
+ *
+ * The cost rides back with the concept on purpose. A debit with no
+ * `meta.baseCostMicro` type-checks and inserts cleanly but is invisible to
+ * margin analytics (`margin-sql.ts`), so the number must come from the same call
+ * that spent the money — where the provider's reported cost is in hand — rather
+ * than from a second, separately-failable catalog lookup.
+ */
+interface GeneratedCard {
+  concept: CreatorSuggestionConcept;
+  baseCostMicro: number;
+  /** False when the base is a table estimate rather than a reported/declared
+   *  cost — stamped on the ledger so margin can tell a quote from a guess. */
+  baseCostKnown: boolean;
+}
+
+/**
+ * Generate ONE concept, or null on any failure (missing model/config, provider
+ * error, refusal, schema miss). Never throws: a failed card is silently dropped
+ * — never retried into the user's bill — and its reserve is released by the
+ * caller.
+ */
+async function generateConcept(
+  userId: string,
+  args: { idea: string; angle: string; avoid: string; index: number },
+): Promise<GeneratedCard | null> {
+  try {
+    const active = await getActivePrompt("creator_suggestion");
+    const def = TASK_DEFS.creator_suggestion;
+    const vars = def.variables.safeParse({
+      idea: args.idea,
+      angle: args.angle,
+      avoid: args.avoid,
+    });
+    if (!vars.success) return null;
+
+    if (isFakeInferenceEnabled()) {
+      console.warn("⚠ FAKE CREATOR SUGGESTION ACTIVE — no model call.");
+      const cfg = resolveFakeConfig();
+      const concept = fakeConcept(args.index, args.idea);
+      if (!concept) return null;
+      const usage = {
+        promptTokens: cfg.noUsage ? 0 : cfg.promptTokens,
+        completionTokens: cfg.noUsage ? 0 : cfg.completionTokens,
+        costUsd: cfg.noUsage ? null : cfg.costUsd,
+      };
+      recordInternalTaskUsage({
+        kind: "task",
+        userId,
+        model: active.model,
+        realModel: active.model,
+        hasProviderUsage: !cfg.noUsage,
+        ...usage,
+      });
+      const fakeBase = quoteBaseCostMicro({
+        providerCostUsd: usage.costUsd,
+        realModel: active.model,
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+      });
+      return {
+        concept,
+        baseCostMicro: fakeBase.costMicro,
+        baseCostKnown: fakeBase.priceKnown,
+      };
+    }
+
+    const model = await resolveCatalogModel(active.model);
+    if (!model) return null;
+    const cfg = await loadCharConfig();
+    if (!cfg) return null;
+    const primary = model.backends[0];
+    if (!primary) return null;
+    const cred = getCredentialFrom(cfg, primary.credential);
+
+    const rendered = renderTemplate(active.template, vars.data as Record<string, unknown>, def, model);
+    const messages: ModelMessage[] = [
+      { role: "system", content: rendered.system },
+      { role: "user", content: rendered.user },
+    ];
+    const languageModel = buildModel(
+      cred.provider,
+      primary.model,
+      cred.apiKey,
+      {
+        chat_completion_source: cred.provider,
+        model: primary.model,
+        messages: [],
+        reverse_proxy: cred.reverseProxy,
+        proxy_password: cred.proxyPassword,
+      },
+      // A character pitch is four short fields — there is nothing here worth
+      // thinking about, and a thinking model bills its chain of thought as
+      // completion and truncates the JSON before it closes (measured on
+      // glm-5.2: 2 of 3 cards lost with reasoning on, 3 of 3 without). This is
+      // a property of the TASK, not of whichever model is pinned today, so it
+      // stays here rather than in the catalog entry.
+      { disableReasoning: true },
+    );
+    const result = await structuredGenerateWithModel(languageModel, {
+      messages,
+      schema: creatorSuggestionConceptSchema,
+      schemaName: "creator_suggestion",
+      schemaDescription: "One proposed character concept: name, hook, blurb, flavour tags.",
+      maxOutputTokens: def.outputTokenCap,
+      // Warm: a batch of eight concepts from one sentence needs spread, and
+      // near-twins are dropped anyway.
+      temperature: 0.9,
+      signal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
+    });
+    // Platform-paid: this usage never touches the user's wallet. Their charge is
+    // the flat per-card price, settled by the caller only if the card survives.
+    recordInternalTaskUsage({
+      kind: "task",
+      userId,
+      model: model.id,
+      realModel: primary.model,
+      backendCost: primary.cost ?? null,
+      promptTokens: result.promptTokens,
+      completionTokens: result.completionTokens,
+      hasProviderUsage: result.hasProviderUsage,
+      costUsd: result.costUsd,
+    });
+    if (!result.object) return null;
+    const base = quoteBaseCostMicro({
+      providerCostUsd: result.costUsd,
+      backendCost: primary.cost ?? null,
+      realModel: primary.model,
+      promptTokens: result.promptTokens,
+      completionTokens: result.completionTokens,
+    });
+    return { concept: result.object, baseCostMicro: base.costMicro, baseCostKnown: base.priceKnown };
+  } catch (err) {
+    reportError("creator.deal/generate", err, { userId });
+    return null;
+  }
+}
+
+// ── Enqueue ──────────────────────────────────────────────────────────────────
+
+export type EnqueueDealResult =
+  | { ok: true; dealId: string; cap: CreatorSuggestionCap }
+  | {
+      ok: false;
+      code: "not_found" | "already_dealing" | "insufficient_balance";
+      message: string;
+      requiredMicro?: number;
+      availableMicro?: number;
+    };
+
+/**
+ * Start a batch for `ideaId`, or say why not.
+ *
+ * The cap is read from SETTINGS here, server-side, and frozen onto the row —
+ * that is what makes it a spend ceiling rather than a client hint, and it means
+ * changing the setting mid-deal can't retroactively widen a batch.
+ *
+ * Unlike the studio there is no zero-balance queue: nothing has been typed and
+ * lost, so an empty wallet is an honest 402 with a top-up, not a deferred job.
+ */
+export async function enqueueDeal(userId: string, ideaId: string): Promise<EnqueueDealResult> {
+  if (!(await getIdea(userId, ideaId))) {
+    return { ok: false, code: "not_found", message: "Idea not found." };
+  }
+  const settings = await readSettings(userId);
+  const cap = settings.creatorMaxSuggestions;
+
+  const { availableMicro } = await getBalance(userId);
+  if (availableMicro < SUGGESTION_PRICE_MICRO) {
+    return {
+      ok: false,
+      code: "insufficient_balance",
+      message: "Add credit to deal suggestions.",
+      requiredMicro: SUGGESTION_PRICE_MICRO,
+      availableMicro,
+    };
+  }
+
+  const now = nowMs();
+  const rows = await db
+    .insert(creatorDeal)
+    .values({
+      id: randomUUID(),
+      userId,
+      ideaId,
+      status: "queued",
+      cap,
+      dealt: 0,
+      attempts: 0,
+      nextAttemptAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    // The partial unique index (one queued deal per idea) IS the double-tap
+    // guard: a second tap while the first hand is still dealing inserts nothing.
+    .onConflictDoNothing()
+    .returning({ id: creatorDeal.id });
+  const row = rows[0];
+  if (!row) {
+    return { ok: false, code: "already_dealing", message: "This idea is already dealing." };
+  }
+  return { ok: true, dealId: row.id, cap };
+}
+
+// ── Queue: lease, run, reap ──────────────────────────────────────────────────
+
+interface DealRow {
+  id: string;
+  userId: string;
+  ideaId: string;
+  cap: number;
+  attempts: number;
+}
+
+/** Lease ONE due deal (fleet-safe): pushes its wake time out by the lease window
+ *  so no sibling instance — or the route's own kick — picks it up mid-run. */
+export async function leaseDueDeal(): Promise<DealRow | null> {
+  const now = nowMs();
+  const res = await db.execute<Record<string, unknown>>(sql`
+    UPDATE ${creatorDeal} SET next_attempt_at = ${now + LEASE_MS}, attempts = attempts + 1
+    WHERE id = (
+      SELECT id FROM ${creatorDeal}
+      WHERE status = 'queued' AND next_attempt_at <= ${now}
+      ORDER BY next_attempt_at
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id
+  `);
+  const raw = res.rows[0];
+  if (!raw) return null;
+  // Raw SQL returns snake_case; re-read through drizzle for the typed row.
+  const rows = await db
+    .select()
+    .from(creatorDeal)
+    .where(eq(creatorDeal.id, String(raw.id)))
+    .limit(1);
+  const row = rows[0];
+  return row
+    ? { id: row.id, userId: row.userId, ideaId: row.ideaId, cap: row.cap, attempts: row.attempts }
+    : null;
+}
+
+async function finishDeal(
+  deal: DealRow,
+  set: { status: "done" | "failed"; dealt: number; failure?: string | null },
+): Promise<void> {
+  await db
+    .update(creatorDeal)
+    .set({
+      status: set.status,
+      dealt: set.dealt,
+      failure: set.failure ?? null,
+      nextAttemptAt: null,
+      updatedAt: nowMs(),
+    })
+    .where(and(eq(creatorDeal.userId, deal.userId), eq(creatorDeal.id, deal.id)));
+}
+
+type CardOutcome = "dealt" | "dropped" | "failed";
+
+/**
+ * One card, end to end: hold the money, write the concept, then either keep the
+ * hold (dealt) or give it back (dropped / failed). Never throws.
+ *
+ * The reserve is taken by the CALLER before generation, so an unaffordable card
+ * never reaches a provider.
+ */
+async function runCard(
+  deal: DealRow,
+  reserveId: string,
+  args: { idea: string; index: number; avoid: string; taken: TakenSet },
+): Promise<CardOutcome> {
+  const angle = ANGLES[args.index % ANGLES.length] ?? ANGLES[0] ?? "a fresh reading of the idea";
+  const card = await generateConcept(deal.userId, {
+    idea: args.idea,
+    angle,
+    avoid: args.avoid,
+    index: args.index,
+  });
+  if (!card) {
+    await releaseReserve(deal.userId, reserveId).catch(() => {});
+    return "failed";
+  }
+  const { concept } = card;
+
+  // Claim-then-persist, with no await between the check and the claim, so two
+  // siblings resolving in the same tick can't both take the same name.
+  if (!args.taken.claim(concept)) {
+    // Recorded, never shown, never charged — the dedupe audit trail (slice 1's
+    // `dropped_dup`).
+    await recordSuggestion(deal.userId, deal.ideaId, { ...concept, status: "dropped_dup" });
+    await releaseReserve(deal.userId, reserveId).catch(() => {});
+    return "dropped";
+  }
+
+  const suggestionId = await recordSuggestion(deal.userId, deal.ideaId, {
+    ...concept,
+    status: "dealt",
+  });
+  if (!suggestionId) {
+    // The idea vanished under us (deleted mid-deal) — nothing was shown, so
+    // nothing is charged.
+    await releaseReserve(deal.userId, reserveId).catch(() => {});
+    return "failed";
+  }
+
+  // `baseCostMicro` is not optional in practice: without it this spend is
+  // invisible to margin analytics even though the row inserts cleanly.
+  const meta = {
+    kind: CREATOR_LEDGER_META_KIND,
+    dealId: deal.id,
+    suggestionId,
+    baseCostMicro: card.baseCostMicro,
+    baseCostEstimated: !card.baseCostKnown,
+  };
+  // Anchor BEFORE debiting: if the settle is lost, reconcileUnsettledReserves
+  // finishes it at the right price instead of abandoning it. The awaited order
+  // here is load-bearing (see wallet.ts + images/generate.ts).
+  await recordSettleInputs({
+    userId: deal.userId,
+    reserveId,
+    actualCostMicro: SUGGESTION_PRICE_MICRO,
+    meta,
+  }).catch((e) => console.warn("[creator] settle-anchor write failed (swallowed):", e));
+  await settleTurn({
+    userId: deal.userId,
+    reserveId,
+    actualCostMicro: SUGGESTION_PRICE_MICRO,
+    meta,
+  }).catch((e) => reportError("creator.deal/settle", e, { userId: deal.userId }));
+  return "dealt";
+}
+
+/**
+ * Run one leased deal to completion. Never throws — a deal always reaches a
+ * terminal status, because `status='queued'` is what the client polls on and
+ * what the per-idea unique index keys on.
+ */
+export async function runDeal(deal: DealRow): Promise<void> {
+  let dealt = 0;
+  try {
+    const idea = await getIdea(deal.userId, deal.ideaId);
+    if (!idea) {
+      // Idea deleted under us; the row is about to cascade away anyway.
+      await finishDeal(deal, { status: "failed", dealt: 0, failure: "idea_gone" });
+      return;
+    }
+
+    const [ideaSubjects, librarySubjects] = await Promise.all([
+      ideaDedupeContext(deal.userId, deal.ideaId),
+      libraryDedupeContext(deal.userId),
+    ]);
+    // The idea's own cast first: those are the names the user is looking at
+    // right now, so they are the ones worth spending prompt budget on.
+    const subjects = [...ideaSubjects, ...librarySubjects];
+    const taken = new TakenSet(subjects);
+    const avoid = avoidBlock(subjects);
+
+    // Reserve first, sequentially: the reserve IS the affordability clamp, so a
+    // wallet that covers three cards produces exactly three holds and three
+    // generations — never a provider call that can't be paid for, and never a
+    // silent mid-batch 402.
+    const reserveIds: string[] = [];
+    for (let i = 0; i < deal.cap; i++) {
+      const reservation = await reserveForTurn({
+        userId: deal.userId,
+        maxCostMicro: SUGGESTION_PRICE_MICRO,
+        priceKnown: true,
+        model: CREATOR_RESERVE_MODEL,
+      });
+      if (!reservation.ok) break;
+      reserveIds.push(reservation.reserveId);
+    }
+    if (reserveIds.length === 0) {
+      await finishDeal(deal, { status: "failed", dealt: 0, failure: "insufficient_balance" });
+      return;
+    }
+
+    // Cards run in PARALLEL, each with its own angle; they land in the
+    // suggestions table one at a time, as each returns.
+    const outcomes = await Promise.all(
+      reserveIds.map((reserveId, index) =>
+        runCard(deal, reserveId, { idea: idea.text, index, avoid, taken }),
+      ),
+    );
+    dealt = outcomes.filter((o) => o === "dealt").length;
+    // Zero dealt is a legitimate hand (every card a near-twin) — `done`, not a
+    // failure. `failed` is reserved for "we could not deal at all".
+    await finishDeal(deal, {
+      status: dealt > 0 || outcomes.some((o) => o === "dropped") ? "done" : "failed",
+      dealt,
+      failure: dealt === 0 && !outcomes.some((o) => o === "dropped") ? "generation_failed" : null,
+    });
+  } catch (err) {
+    reportError("creator.deal/run", err, { userId: deal.userId });
+    await finishDeal(deal, { status: "failed", dealt, failure: "generation_failed" }).catch(
+      () => {},
+    );
+  }
+}
+
+/** Lease and run at most one due deal. Called by the background loop AND fired
+ *  detached from the deal route, so the first card starts immediately instead of
+ *  waiting for a tick. Double-firing is safe: SKIP LOCKED plus the pushed-out
+ *  lease mean the two can never run the same row. */
+export async function runDueCreatorDeals(): Promise<boolean> {
+  const deal = await leaseDueDeal();
+  if (!deal) return false;
+  await runDeal(deal);
+  return true;
+}
+
+/** The reaper: a deal left queued past STALE_MS lost its runner (a restart
+ *  between lease and terminal write). Failing it frees the idea's live slot. */
+export async function expireStaleDeals(): Promise<number> {
+  const now = nowMs();
+  const res = await db
+    .update(creatorDeal)
+    .set({ status: "failed", failure: "stale", nextAttemptAt: null, updatedAt: now })
+    .where(and(eq(creatorDeal.status, "queued"), lt(creatorDeal.createdAt, now - STALE_MS)));
+  return res.rowCount ?? 0;
+}
