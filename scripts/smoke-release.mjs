@@ -53,6 +53,16 @@ try {
     ok("health", `db ok, version ${health.version}`);
   }
 
+  // 1b. Prompt store completeness: every registered LLM task must have an active
+  // prompt (boot syncPrompts seeds them; an aborted sync = features 503 on use).
+  if (!Array.isArray(health?.prompts?.missing)) {
+    bad("prompts", `health has no prompts.missing field — old image or broken health route?`);
+  } else if (health.prompts.missing.length > 0) {
+    bad("prompts", `tasks with no active prompt: ${health.prompts.missing.join(", ")}`);
+  } else {
+    ok("prompts", "all tasks have an active prompt");
+  }
+
   // 2. Discover (logged out): renders HTML and references real assets.
   const { res: home, body: homeBody } = await get("/");
   if (home.status !== 200 || !/text\/html/.test(home.headers.get("content-type") ?? "")) {
