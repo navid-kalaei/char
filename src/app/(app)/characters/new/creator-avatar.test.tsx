@@ -21,8 +21,12 @@ const apiSend = vi.fn();
 /** key → { data, error } for whatever `useApiQuery` is asked for. */
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
 
+// Creator v2 (slice 4) derives the screen from the URL, and the full editor
+// these cases exercise is now the `?blank` side door — so that is where they
+// mount it. Everything below is unchanged: the editor itself did not move.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams("blank=1"),
 }));
 
 vi.mock("@/lib/api-client", async (importOriginal) => {

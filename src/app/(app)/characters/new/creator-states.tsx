@@ -1,0 +1,125 @@
+"use client";
+
+// The bits Spark and Suggestions BOTH need: the read keys, the ✦ price span, and
+// the one refusal-to-notice mapping. Two screens spend money the same way, so
+// they refuse the same way too — a second copy is how one of them quietly loses
+// the balance gate.
+//
+// Colour law (design README): green ✦ = price, amber = "you can't do this yet"
+// (insufficient balance, rate brake), red = the failure moment.
+
+import { ApiError } from "@/lib/api-client";
+import { assertNever } from "@/lib/utils";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
+import { usdFromMicro } from "@/components/images/price";
+import { GenerationFailed, InsufficientBalance } from "@/components/images/image-states";
+
+/** The shelf read — a literal shared by the screen that renders it and every
+ *  action that has to refresh it (shared-key discipline). */
+export const CREATOR_IDEAS_KEY = "/api/creator/ideas";
+
+export function creatorIdeaKey(ref: string): string {
+  return `/api/creator/ideas/${encodeURIComponent(ref)}`;
+}
+
+export function creatorBuildKey(ref: string): string {
+  return `/api/creator/builds/${encodeURIComponent(ref)}`;
+}
+
+/**
+ * The ✦ figure, always green, always derived from the live estimate — every ✦
+ * number in the mocks is a placeholder for one of these (design README).
+ */
+export function Price({ micro }: { micro: number }) {
+  return (
+    <span className="font-mono font-bold text-success">✦ {usdFromMicro(micro)}</span>
+  );
+}
+
+/**
+ * A refused tap. `insufficient` and `rate` are the two the creator's money gates
+ * actually produce; anything else is a failure with a retry. Never a full-page
+ * error and never a swallowed empty state — whatever already landed stays on
+ * screen behind this (fragility rules 7 + 13).
+ */
+export type CreatorNotice =
+  | { kind: "insufficient"; count: number; priceMicro: number; noun: string }
+  | { kind: "rate"; retryAfterSec: number }
+  | { kind: "failed"; message: string };
+
+/** Map a thrown api-client error onto the notice the screen shows.
+ *
+ *  `count × priceMicro` must be the server's OWN `requiredMicro`, not the
+ *  optimistic ceiling: dealing refuses only when the wallet cannot cover ONE
+ *  card (the reserve-per-card loop silently deals fewer), while building is
+ *  all-or-nothing across the selection. Quoting the cap on a deal would tell the
+ *  user to top up ~6× what the tap actually needs. */
+export function creatorNotice(
+  err: unknown,
+  press: { count: number; priceMicro: number; noun: string },
+): CreatorNotice {
+  if (err instanceof ApiError) {
+    if (err.status === 402) return { kind: "insufficient", ...press };
+    if (err.status === 429) {
+      const parsed = RateLimitedBodySchema.safeParse(err.body);
+      return { kind: "rate", retryAfterSec: parsed.success ? parsed.data.retryAfterSec : 60 };
+    }
+    if (err.message) return { kind: "failed", message: err.message };
+  }
+  return { kind: "failed", message: "Couldn't reach the server — nothing was charged." };
+}
+
+/** Round a Retry-After into the sentence a person reads. */
+function waitLabel(sec: number): string {
+  if (sec < 90) return `${Math.max(1, Math.round(sec))} seconds`;
+  const mins = Math.round(sec / 60);
+  return mins < 60 ? `${mins} minutes` : `${Math.round(mins / 60)} hours`;
+}
+
+export function CreatorNoticeView({
+  notice,
+  onRetry,
+  onDismiss,
+}: {
+  notice: CreatorNotice;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  // The shared balance key — same read, same schema as every other money
+  // surface, so a top-up in another tab lands here too.
+  const { data: balance } = useApiQuery("/api/billing/balance", BalanceResponseSchema, {
+    revalidateOnFocus: false,
+  });
+
+  switch (notice.kind) {
+    case "insufficient":
+      return (
+        <InsufficientBalance
+          count={notice.count}
+          priceMicro={notice.priceMicro}
+          noun={notice.noun}
+          availableMicro={balance?.availableMicro ?? null}
+        />
+      );
+    case "rate":
+      return (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2.5 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2.5 text-xs text-warning"
+        >
+          <span className="min-w-40 flex-1 leading-relaxed">
+            That&rsquo;s a lot of characters at once — try again in{" "}
+            <strong className="font-mono font-bold">{waitLabel(notice.retryAfterSec)}</strong>.
+            Nothing was charged.
+          </span>
+        </div>
+      );
+    case "failed":
+      return (
+        <GenerationFailed message={notice.message} onRetry={onRetry} onDismiss={onDismiss} />
+      );
+    default:
+      return assertNever(notice);
+  }
+}

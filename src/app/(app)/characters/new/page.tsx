@@ -13,16 +13,10 @@ export default function NewCharacterPage() {
         <WalletChip />
       </div>
 
-      <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-8">
-        <header className="mb-6 space-y-1">
-          <h1 className="text-3xl font-semibold tracking-tight">New character</h1>
-          <p className="text-sm text-muted-foreground">
-            Describe what you want and let AI draft it, or fill in the form yourself.
-            Only a name is required.
-          </p>
-        </header>
-        <CharacterCreator />
-      </div>
+      {/* Each screen owns its own card: Creator v2's Spark/Suggestions panels are
+          a narrow 760px column (design §01/§02), while the full editor stays the
+          wide two-column form it has always been. */}
+      <CharacterCreator />
     </main>
   );
 }

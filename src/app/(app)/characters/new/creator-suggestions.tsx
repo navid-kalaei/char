@@ -1,0 +1,345 @@
+"use client";
+
+// SUGGESTIONS (design §02) — every build starts here; pick one or several.
+//
+// The annotations that shape this screen:
+//   • no promised count — cards stream in as the dealer writes them (it persists
+//     one row per card), near-twins are dropped silently and never charged, so
+//     any number on the grid would be a lie sometimes;
+//   • the bar counts YOUR picks — the one number the system fully controls;
+//   • selected cards NEVER move when more land (they are keyed by id and the
+//     dealer only appends);
+//   • skipped-not-picked is kept as data (the pick-rate signal), recorded when
+//     the user commits to a build.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { mutate as globalMutate } from "swr";
+import { ApiError, apiSend } from "@/lib/api-client";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import {
+  creatorBuildAcceptedWireSchema,
+  creatorDealAcceptedWireSchema,
+  creatorIdeaDetailWireSchema,
+  type CreatorSuggestionWire,
+} from "@/lib/characters/creator-schema";
+import {
+  CREATOR_IDEAS_KEY,
+  CreatorNoticeView,
+  Price,
+  creatorIdeaKey,
+  creatorNotice,
+  type CreatorNotice,
+} from "./creator-states";
+
+/** Poll cadence while a hand is being dealt — the app's one live-update pattern. */
+const POLL_MS = 3_000;
+
+/**
+ * The bar's leading words. Pure and exported so the money copy is unit-tested
+ * rather than eyeballed: one pick names the character (it must never feel like
+ * batch tooling), several count them, none is the disabled state.
+ */
+export function buildBarLead(names: string[]): string {
+  if (names.length === 0) return "Build characters";
+  const [first] = names;
+  return names.length === 1 && first ? `Build ${first}` : `Build ${names.length} characters`;
+}
+
+export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
+  const router = useRouter();
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<CreatorNotice | null>(null);
+
+  const aborts = useRef(new Set<AbortController>());
+  useEffect(() => {
+    const set = aborts.current;
+    return () => set.forEach((c) => c.abort());
+  }, []);
+
+  const { data, error, mutate } = useApiQuery(creatorIdeaKey(ideaRef), creatorIdeaDetailWireSchema, {
+    revalidateOnFocus: false,
+    refreshInterval: (latest) => (latest?.idea.dealing ? POLL_MS : 0),
+  });
+
+  const withAbort = useCallback(async <T,>(run: (signal: AbortSignal) => Promise<T>) => {
+    const controller = new AbortController();
+    aborts.current.add(controller);
+    try {
+      return await run(controller.signal);
+    } finally {
+      aborts.current.delete(controller);
+    }
+  }, []);
+
+  const idea = data?.idea;
+  const estimate = data?.estimate;
+  const buildMicro = estimate?.buildPriceMicro ?? 0;
+  // A picked suggestion is already a character (it lives in the cast); a skipped
+  // one is out of the deck for now. The deck is what is still undecided.
+  const deck = (data?.suggestions ?? []).filter((s) => s.status === "dealt");
+  const pickedCards = deck.filter((s) => picked.has(s.id));
+
+  function toggle(id: string) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  async function dealMore() {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await withAbort((signal) =>
+        apiSend(
+          "POST",
+          `${creatorIdeaKey(ideaRef)}/deal`,
+          undefined,
+          creatorDealAcceptedWireSchema,
+          { signal },
+        ),
+      );
+      void mutate();
+    } catch (err) {
+      // A hand already in flight is not a failure — more cards are coming.
+      if (err instanceof ApiError && err.status === 409) void mutate();
+      // Dealing 402s only when the wallet can't cover ONE card (it deals fewer
+      // rather than refusing), so that — not the cap — is what to quote.
+      else setNotice(creatorNotice(err, { count: 1, priceMicro: estimate?.priceMicro ?? 0, noun: "suggestion" }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Fire the builds, then route. The character rows exist the moment this
+   *  returns (the server early-creates them), so the Build sheet has an address
+   *  before anything has been written. */
+  async function build(picks: { suggestionIds: string[] } | { asWritten: true }) {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    const count = "asWritten" in picks ? 1 : picks.suggestionIds.length;
+    try {
+      const res = await withAbort((signal) =>
+        apiSend(
+          "POST",
+          `${creatorIdeaKey(ideaRef)}/build`,
+          picks,
+          creatorBuildAcceptedWireSchema,
+          { signal },
+        ),
+      );
+      recordSkips("asWritten" in picks ? [] : picks.suggestionIds);
+      void mutate();
+      // The shelf's rollups just changed (a build started) — same shared key,
+      // so Spark shows "⏳ building" the moment the user goes back.
+      void globalMutate(CREATOR_IDEAS_KEY);
+      const first = res.builds[0];
+      router.push(
+        res.builds.length === 1 && first
+          ? `/characters/new?build=${encodeURIComponent(first.characterRef)}`
+          : `/characters/new?idea=${encodeURIComponent(ideaRef)}&view=cast`,
+      );
+    } catch (err) {
+      // Building IS all-or-nothing across the selection — quote the whole press.
+      setNotice(creatorNotice(err, { count, priceMicro: buildMicro, noun: "character" }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * "Skipped suggestions aren't shown again this session; they're kept as data."
+   * Recorded at the moment the user COMMITS to a build — that is when passing
+   * over a card means something. Deliberately not on "edit idea": a skip hides
+   * the card for the server's session window, so recording one every time the
+   * user steps back would empty a deck they are still browsing.
+   *
+   * Detached on purpose: it is bookkeeping, and the user is already navigating.
+   */
+  function recordSkips(pickedIds: string[]) {
+    const chosen = new Set(pickedIds);
+    for (const card of deck) {
+      if (chosen.has(card.id)) continue;
+      void apiSend(
+        "POST",
+        `${creatorIdeaKey(ideaRef)}/suggestions/${encodeURIComponent(card.id)}/skip`,
+      ).catch(() => {});
+    }
+  }
+
+  if (!data) {
+    return error ? (
+      <p role="alert" className="text-sm text-muted-foreground">
+        Couldn&rsquo;t load this idea — nothing was lost.{" "}
+        <Link href="/characters/new" className="text-primary hover:underline">
+          Back to your ideas
+        </Link>
+      </p>
+    ) : (
+      <p className="text-sm text-muted-foreground">Loading…</p>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <h1 className="text-xl font-bold tracking-tight">
+            Suggestions for your idea — pick the ones you want
+          </h1>
+          <span className="font-mono text-[11px] text-muted-foreground">
+            {idea?.text ? <>&ldquo;{idea.text}&rdquo;</> : <em>pure inspiration — no words</em>}{" "}
+            <Link
+              href={`/characters/new?idea=${encodeURIComponent(ideaRef)}&edit=1`}
+              className="underline decoration-border underline-offset-[3px] hover:text-foreground"
+            >
+              edit idea
+            </Link>
+          </span>
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void dealMore()}
+          className="shrink-0 whitespace-nowrap rounded-[9px] border bg-card px-3.5 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
+        >
+          ＋ more · est. <Price micro={(estimate?.priceMicro ?? 0) * (estimate?.cap ?? 0)} />
+        </button>
+      </div>
+
+      {notice ? (
+        <CreatorNoticeView
+          notice={notice}
+          onRetry={() => void dealMore()}
+          onDismiss={() => setNotice(null)}
+        />
+      ) : null}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        {deck.map((card) => (
+          <SuggestionCard
+            key={card.id}
+            card={card}
+            selected={picked.has(card.id)}
+            onToggle={() => toggle(card.id)}
+          />
+        ))}
+        {idea?.dealing ? <WritingCard /> : null}
+        {!deck.length && !idea?.dealing ? (
+          <p className="text-sm text-muted-foreground sm:col-span-2">
+            No suggestions on this idea right now — deal a hand with ＋ more.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void build({ asWritten: true })}
+          className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
+        >
+          ← none of these — build my idea as written · est. <Price micro={buildMicro} />
+        </button>
+        <Button
+          type="button"
+          disabled={busy || pickedCards.length === 0}
+          onClick={() => void build({ suggestionIds: pickedCards.map((c) => c.id) })}
+          className="ml-auto h-auto rounded-[11px] px-6 py-3 text-sm font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
+        >
+          {/* ONE inline child: the Button is a flex container, and whitespace-only
+              text nodes between flex items collapse. */}
+          <span>
+            {buildBarLead(pickedCards.map((c) => c.name))}
+            {pickedCards.length ? (
+              <>
+                {" "}
+                · est. <Price micro={buildMicro * pickedCards.length} /> →
+              </>
+            ) : null}
+          </span>
+        </Button>
+      </div>
+
+      <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
+        cards land one by one; near-twins are dropped silently and never charged; ＋ more keeps
+        dealing
+      </span>
+    </div>
+  );
+}
+
+function SuggestionCard({
+  card,
+  selected,
+  onToggle,
+}: {
+  card: CreatorSuggestionWire;
+  selected: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={selected}
+      className={cn(
+        "relative flex flex-col gap-2 rounded-xl border p-4 text-left transition-colors",
+        selected
+          ? "border-[1.5px] border-primary bg-primary/[0.07] shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]"
+          : "bg-card hover:bg-accent/40",
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "absolute right-3 top-3 flex size-[21px] items-center justify-center rounded-[7px] text-[11px]",
+          selected
+            ? "bg-primary text-primary-foreground"
+            : "border-[1.5px] border-border bg-card",
+        )}
+      >
+        {selected ? "✓" : ""}
+      </span>
+      <span className="pr-8 text-[15.5px] font-bold">{card.name}</span>
+      <span className="text-xs italic text-muted-foreground">{card.hook}</span>
+      <span className="text-[12.5px] leading-relaxed text-foreground/80">{card.blurb}</span>
+      <span className="flex flex-wrap gap-1.5">
+        {card.tags.map((tag) => (
+          <span
+            key={tag}
+            className="rounded-full border bg-card px-2.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+          >
+            {tag}
+          </span>
+        ))}
+      </span>
+    </button>
+  );
+}
+
+/** One card mid-write. There is never a promised count, so exactly one of these
+ *  shows while the dealer is live — it says "another is coming", not "four are". */
+function WritingCard() {
+  return (
+    <div
+      aria-label="another suggestion writing"
+      className="flex flex-col gap-2.5 rounded-xl border border-dashed bg-card/40 p-4"
+    >
+      <span className="font-mono text-[10px] text-muted-foreground">
+        another suggestion writing…
+      </span>
+      <span className="h-2.5 w-2/5 animate-pulse rounded bg-muted-foreground/25" />
+      <span className="h-2.5 w-[85%] animate-pulse rounded bg-muted-foreground/20 [animation-delay:150ms]" />
+      <span className="h-2.5 w-3/5 animate-pulse rounded bg-muted-foreground/20 [animation-delay:300ms]" />
+    </div>
+  );
+}

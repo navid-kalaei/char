@@ -1,0 +1,185 @@
+// The Suggestions screen's two load-bearing behaviours (Creator v2 §02):
+//
+//   • The bar's number is the one number the system fully controls — it counts
+//     YOUR picks and prices them from the SERVER estimate. Zero is disabled, one
+//     names the character, N counts them. A wrong figure here is a wrong charge.
+//   • Cards stream in while the deal runs, and a selected card must survive the
+//     arrival of its siblings — the whole screen re-renders from one polled
+//     payload, so "selection never moves" is a claim worth pinning down.
+//
+// Also covers what leaving the screen records: picking two of three builds those
+// two and SKIPS the third (the pick-rate signal), never the other way round.
+
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CreatorSuggestions, buildBarLead } from "./creator-suggestions";
+
+const apiSend = vi.fn();
+const push = vi.fn();
+let responses: Record<string, { data?: unknown; error?: Error }> = {};
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: (url: string) => push(url) }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiSend: (...args: unknown[]) => apiSend(...args) };
+});
+
+vi.mock("@/lib/hooks/use-api-query", () => ({
+  useApiQuery: (key: string | null) => {
+    const r = key ? responses[key] : undefined;
+    return { data: r?.data, error: r?.error, isLoading: false, mutate: vi.fn() };
+  },
+}));
+
+const IDEA_REF = "idea-abc";
+const KEY = `/api/creator/ideas/${IDEA_REF}`;
+/** The live constants, not copies — the point is that the screen prices from
+ *  the server's estimate, whatever it currently is. */
+const PRICE = 1_400;
+const BUILD_PRICE = 34_000;
+
+function card(id: string, name: string) {
+  return {
+    id,
+    name,
+    hook: `${name} hook`,
+    blurb: `${name} blurb`,
+    tags: ["a"],
+    status: "dealt" as const,
+    characterRef: null,
+  };
+}
+
+function wire(
+  suggestions: ReturnType<typeof card>[],
+  opts: { dealing?: boolean } = {},
+) {
+  responses[KEY] = {
+    data: {
+      idea: {
+        ref: IDEA_REF,
+        text: "a melancholy lighthouse keeper",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        suggestionCounts: {},
+        buildCounts: {},
+        castCount: 0,
+        castAvatars: [],
+        dealing: opts.dealing ?? false,
+      },
+      suggestions,
+      cast: [],
+      estimate: { cap: 6, priceMicro: PRICE, maxMicro: PRICE * 6, buildPriceMicro: BUILD_PRICE },
+    },
+  };
+  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+}
+
+const bar = () => screen.getByRole("button", { name: /^build/i });
+
+beforeEach(() => {
+  apiSend.mockReset();
+  push.mockReset();
+  responses = {};
+});
+
+describe("the bar counts your picks, honestly", () => {
+  it("is disabled with nothing picked, and quotes no price", () => {
+    wire([card("s1", "Maren"), card("s2", "Ilya")]);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(bar()).toBeDisabled();
+    expect(bar()).not.toHaveTextContent("✦");
+  });
+
+  it("names the character at one pick and prices one build", () => {
+    wire([card("s1", "Maren"), card("s2", "Ilya")]);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByText("Maren"));
+    expect(bar()).toBeEnabled();
+    expect(bar()).toHaveTextContent(/Build Maren/);
+    expect(bar()).toHaveTextContent("$0.034");
+  });
+
+  it("counts them at several picks and multiplies the price", () => {
+    wire([card("s1", "Maren"), card("s2", "Ilya")]);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByText("Maren"));
+    fireEvent.click(screen.getByText("Ilya"));
+    expect(bar()).toHaveTextContent(/Build 2 characters/);
+    expect(bar()).toHaveTextContent("$0.068");
+  });
+
+  it("labels every count without ever promising a name it doesn't have", () => {
+    expect(buildBarLead([])).toBe("Build characters");
+    expect(buildBarLead(["Maren"])).toBe("Build Maren");
+    expect(buildBarLead(["Maren", "Ilya"])).toBe("Build 2 characters");
+  });
+});
+
+describe("cards stream in", () => {
+  it("shows exactly one writing card while dealing, and none once the hand is done", () => {
+    wire([card("s1", "Maren")], { dealing: true });
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(screen.getAllByLabelText(/another suggestion writing/i)).toHaveLength(1);
+
+    wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(screen.queryByLabelText(/another suggestion writing/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps a selected card selected when a sibling lands", () => {
+    wire([card("s1", "Maren")], { dealing: true });
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByText("Maren"));
+    expect(bar()).toHaveTextContent(/Build Maren/);
+
+    // The poll returns a bigger hand — the pick must not be lost or re-counted.
+    wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(bar()).toHaveTextContent(/Build Maren/);
+    expect(bar()).toHaveTextContent("$0.034");
+  });
+});
+
+describe("committing to a build", () => {
+  it("builds the picks and records the rest as skipped", async () => {
+    wire([card("s1", "Maren"), card("s2", "Ilya"), card("s3", "Edda")]);
+    apiSend.mockImplementation((_m: string, url: string) =>
+      url.endsWith("/build")
+        ? Promise.resolve({ builds: [{ characterRef: "chr-1", lineageId: "lin-1" }], estimate: {} })
+        : Promise.resolve({}),
+    );
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByText("Maren"));
+    fireEvent.click(bar());
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/characters/new?build=chr-1"));
+    const calls = apiSend.mock.calls as [string, string, unknown][];
+    const build = calls.find(([, url]) => url.endsWith("/build"));
+    expect(build?.[2]).toEqual({ suggestionIds: ["s1"] });
+    const skipped = calls.filter(([, url]) => url.includes("/skip")).map(([, url]) => url);
+    expect(skipped).toEqual([`${KEY}/suggestions/s2/skip`, `${KEY}/suggestions/s3/skip`]);
+  });
+
+  it("a refused build is a state on this screen, not a lost selection", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    wire([card("s1", "Maren")]);
+    apiSend.mockRejectedValue(new ApiError(402, "Add credit to build characters."));
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByText("Maren"));
+    fireEvent.click(bar());
+
+    const notice = await screen.findByText(/nothing was charged/i);
+    expect(notice).toHaveTextContent("$0.034"); // the whole press, priced
+    expect(screen.getByRole("link", { name: /top up/i })).toHaveAttribute(
+      "href",
+      "/settings/billing",
+    );
+    expect(push).not.toHaveBeenCalled();
+    expect(bar()).toHaveTextContent(/Build Maren/); // the pick survived
+  });
+});

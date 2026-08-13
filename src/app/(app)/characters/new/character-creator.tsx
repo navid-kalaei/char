@@ -1,71 +1,65 @@
 "use client";
 
-// The creator orchestrator: the four-screen state machine from the design, plus the
-// create submit.
+// The creator orchestrator. Creator v2 (slice 4) makes the SCREEN A FUNCTION OF
+// THE URL instead of component state, so reload, back/forward and the design's
+// two deep links all fall out for free and nothing has to be restored by hand:
 //
-// What is REAL here: the character create/update (unchanged multipart contracts),
-// the six per-field wands, the lorebook persistence, and the AVATAR IMAGES — the
-// metered image pipeline via `AvatarGenerationModal`. Generation must root in an
-// owned lineage (§10.2), so the first generation EARLY-CREATES the character from
-// the draft (no avatar) and the final Create becomes a PUT update. Abandoning the
-// creator after that point simply leaves the avatar-less character in the library.
-// What is still MOCKED: the whole-character generation, the nominee batch, and the
-// lore proposals — all isolated in `@/lib/characters/creator-mock`.
+//   /characters/new                        → Spark (§01)
+//   /characters/new?idea=<ref>             → Suggestions (§02)
+//   /characters/new?idea=<ref>&edit=1      → Spark, sentence prefilled
+//   /characters/new?idea=<ref>&view=cast   → Cast (§05b — interim, slice 6)
+//   /characters/new?build=<characterRef>   → Build (§03 — interim, slice 5)
+//   /characters/new?blank                  → this file's full editor, empty
+//
+// The full editor below is unchanged and is now a SIDE DOOR only (?blank today,
+// "Fine-tune" from the Build sheet in slice 5). What is REAL in it: the character
+// create/update (unchanged multipart contracts), the six per-field wands, the
+// lorebook persistence, and the AVATAR IMAGES — the metered image pipeline via
+// `AvatarGenerationModal`. Generation must root in an owned lineage (§10.2), so
+// the first generation EARLY-CREATES the character from the draft (no avatar) and
+// the final Create becomes a PUT update.
+//
+// The v1 landing + nominee screens are gone from this machine; deleting their
+// files (and the mock module they lean on) is slice 7's cleanup.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chatUrl } from "@/lib/app-urls";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { apiSend } from "@/lib/api-client";
-import { assertNever } from "@/lib/utils";
 import {
   emptyCharacterCard,
   type CharacterCardInput,
 } from "@/lib/characters/character-card";
-import { CHARACTER_FIELDS, type CharacterFieldKey } from "@/lib/characters/character-fields";
+import { type CharacterFieldKey } from "@/lib/characters/character-fields";
 import {
-  mockDraftFromNominee,
-  mockGenerateCharacter,
-  mockGenerateNominees,
-  NOMINEE_BATCH,
   suggestedAvatarPrompt,
-  type CharacterDraft,
   type LoreDraft,
-  type Nominee,
 } from "@/lib/characters/creator-mock";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
-import { CreatorLanding } from "./creator-landing";
-import { CreatorNominees } from "./creator-nominees";
 import { CreatorReview } from "./creator-review";
+import { CreatorSpark } from "./creator-spark";
+import { CreatorSuggestions } from "./creator-suggestions";
+import { CreatorCast } from "./creator-cast";
+import { CreatorBuildPanel } from "./creator-build-panel";
 import type { AvatarCandidate } from "./avatar-rail";
 
-type Screen = "landing" | "nominees" | "review" | "created";
-
-/** How long each generated field waits before revealing, so a whole-character pass
- *  fills the form progressively (the design's "fields fill in as they arrive"). */
-const FIELD_REVEAL_MS = 420;
+/** The editor's per-field "still generating" set. Always empty now: the v1
+ *  whole-character mock that staggered field reveals is gone from this machine —
+ *  Creator v2 writes the sheet server-side (slice 5) and the full editor is a
+ *  side door onto a real, already-persisted character. */
+const NO_PENDING_FIELDS: ReadonlySet<CharacterFieldKey> = new Set();
 
 export function CharacterCreator() {
   const router = useRouter();
-  const [screen, setScreen] = useState<Screen>("landing");
+  const params = useSearchParams();
   const [form, setForm] = useState<CharacterCardInput>(() => emptyCharacterCard());
   const [dirty, setDirty] = useState(false);
 
-  // ── landing / nominee state ──
-  const [seedDescription, setSeedDescription] = useState("");
-  const [nomineeCount, setNomineeCount] = useState<number>(NOMINEE_BATCH.default);
-  const [nominees, setNominees] = useState<Nominee[]>([]);
-  const [loadingNominees, setLoadingNominees] = useState(0);
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiError, setAiError] = useState("");
-
   // ── review state ──
-  const [pendingFields, setPendingFields] = useState<ReadonlySet<CharacterFieldKey>>(
-    () => new Set(),
-  );
   const [wandBusy, setWandBusy] = useState<Record<string, boolean>>({});
   const [avatars, setAvatars] = useState<AvatarCandidate[]>([]);
   const [primaryAvatarId, setPrimaryAvatarId] = useState<string | null>(null);
@@ -89,13 +83,6 @@ export function CharacterCreator() {
     null,
   );
   const [confirmRestart, setConfirmRestart] = useState(false);
-
-  const revealTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const clearReveal = () => {
-    revealTimers.current.forEach(clearTimeout);
-    revealTimers.current = [];
-  };
-  useEffect(() => clearReveal, []);
 
   // Every object URL we mint, so unmount can revoke them all — a long session in the
   // gallery would otherwise leak a blob per generated image. Written only from event
@@ -132,84 +119,6 @@ export function CharacterCreator() {
   const setFieldBusy = useCallback((key: string, v: boolean) => {
     setWandBusy((prev) => ((prev[key] ?? false) === v ? prev : { ...prev, [key]: v }));
   }, []);
-
-  /** Write a generated draft into the form and reveal its fields one at a time. */
-  function applyDraft(draft: CharacterDraft) {
-    clearReveal();
-    setForm((prev) => ({ ...prev, ...draft }));
-    setDirty(true);
-    setPendingFields(new Set(CHARACTER_FIELDS.map((f) => f.key)));
-    setScreen("review");
-    CHARACTER_FIELDS.forEach((field, i) => {
-      revealTimers.current.push(
-        setTimeout(
-          () =>
-            setPendingFields((prev) => {
-              const next = new Set(prev);
-              next.delete(field.key);
-              return next;
-            }),
-          FIELD_REVEAL_MS * (i + 1),
-        ),
-      );
-    });
-  }
-
-  async function generateFromPanel() {
-    if (aiBusy) return;
-    setAiError("");
-    if (!seedDescription.trim() && !form.tags.length) {
-      setAiError("Write a description, or pick at least one ingredient tag.");
-      return;
-    }
-    setAiBusy(true);
-    try {
-      if (seedDescription.trim()) {
-        applyDraft(await mockGenerateCharacter(seedDescription, form.tags));
-        return;
-      }
-      setScreen("nominees");
-      setNominees([]);
-      setLoadingNominees(nomineeCount);
-      setNominees(await mockGenerateNominees(form.tags, nomineeCount));
-    } catch {
-      setAiError("Generation failed. Try again.");
-      setScreen("landing");
-    } finally {
-      setLoadingNominees(0);
-      setAiBusy(false);
-    }
-  }
-
-  async function generateMoreNominees() {
-    if (loadingNominees) return;
-    setAiError("");
-    setLoadingNominees(nomineeCount);
-    try {
-      const more = await mockGenerateNominees(
-        form.tags,
-        nomineeCount,
-        nominees.map((n) => n.name),
-      );
-      if (!more.length) setAiError("No further concepts to suggest — try different ingredients.");
-      setNominees((prev) => [...prev, ...more]);
-    } catch {
-      setAiError("Generation failed. Try again.");
-    } finally {
-      setLoadingNominees(0);
-    }
-  }
-
-  async function expandNominee(nominee: Nominee) {
-    setAiBusy(true);
-    try {
-      applyDraft(await mockDraftFromNominee(nominee, form.tags));
-    } catch {
-      setAiError("Couldn't expand that concept. Try another.");
-    } finally {
-      setAiBusy(false);
-    }
-  }
 
   function addAvatars(files: File[], forcePrimary = false) {
     const added = files.map((file, i) => ({
@@ -293,8 +202,8 @@ export function CharacterCreator() {
     addAvatars([new File([blob], "generated-avatar.png", { type: blob.type || "image/png" })]);
   }
 
+  /** Empty the editor back to a blank form. */
   function restart() {
-    clearReveal();
     objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
     objectUrls.current = [];
     setConfirmRestart(false);
@@ -302,16 +211,14 @@ export function CharacterCreator() {
     setAvatars([]);
     setPrimaryAvatarId(null);
     setLore([]);
-    setPendingFields(new Set());
-    setNominees([]);
     setSaveError(null);
+    setCreated(null);
     // An early-created character is NOT deleted on restart — like abandoning the
     // tab, it stays in the library (it may already own generated images).
     setCreatedChar(null);
     setGenerateOpen(false);
     setGenerateError("");
     setDirty(false);
-    setScreen("landing");
   }
 
   async function submit() {
@@ -359,7 +266,6 @@ export function CharacterCreator() {
         name: payload.name,
         loreNote,
       });
-      setScreen("created");
       router.refresh();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Couldn't create the character.");
@@ -389,7 +295,7 @@ export function CharacterCreator() {
           setLore(entries);
           setDirty(true);
         }}
-        pendingFields={pendingFields}
+        pendingFields={NO_PENDING_FIELDS}
         wandBusy={wandBusy}
         setFieldBusy={setFieldBusy}
         error={saveError}
@@ -415,81 +321,54 @@ export function CharacterCreator() {
     </>
   );
 
-  switch (screen) {
-    case "landing":
-      return (
-        <>
-          <CreatorLanding
-            description={seedDescription}
-            onDescriptionChange={setSeedDescription}
-            tags={form.tags}
-            onTagsChange={(t) => update("tags", t)}
-            nomineeCount={nomineeCount}
-            onNomineeCountChange={setNomineeCount}
-            busy={aiBusy}
-            error={aiError}
-            onGenerate={() => void generateFromPanel()}
-          />
-          {reviewBody()}
-        </>
-      );
-    case "nominees":
-      return (
-        <CreatorNominees
-          nominees={nominees}
-          loadingCount={loadingNominees}
-          tags={form.tags}
-          count={nomineeCount}
-          onCountChange={setNomineeCount}
-          onUse={(n) => void expandNominee(n)}
-          onGenerateMore={() => void generateMoreNominees()}
-          onEditTags={() => setScreen("landing")}
-          error={aiError}
-        />
-      );
-    case "review":
-      return (
-        <>
-          {reviewBody(
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-l-4 border-primary/30 border-l-primary bg-primary/[0.06] px-4 py-3">
-              <Wand2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">
-                  {pendingFields.size
-                    ? "Generating your character… fields fill in as they arrive"
-                    : "Draft generated — review each part, then create"}
-                </p>
-                <p className="truncate text-sm italic text-muted-foreground">
-                  {seedDescription.trim() || form.tags.join(" · ")}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setConfirmRestart(true)}
-              >
-                Start over
-              </Button>
-            </div>,
-          )}
-          <ConfirmDialog
-            open={confirmRestart}
-            title="Start over?"
-            description="This discards the generated draft, the lorebook entries, and any edits you've made. Your ingredient tags are kept."
-            confirmLabel="Discard & start over"
-            cancelLabel="Keep editing"
-            destructive
-            onConfirm={restart}
-            onCancel={() => setConfirmRestart(false)}
-          />
-        </>
-      );
-    case "created":
-      return <CreatedScreen created={created} onAnother={restart} />;
-    default:
-      return assertNever(screen);
+  // ── the screen, derived from the URL (see the header comment) ──
+  const ideaRef = params.get("idea");
+  const buildRef = params.get("build");
+  const editingIdea = params.get("edit") === "1";
+
+  if (params.has("blank")) {
+    return (
+      <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-8">
+        {created ? (
+          <CreatedScreen created={created} onAnother={restart} />
+        ) : (
+          <>
+            <header className="mb-6 space-y-1">
+              <h1 className="text-3xl font-semibold tracking-tight">New character</h1>
+              <p className="text-sm text-muted-foreground">
+                The full form — every field, nothing generated. Only a name is required.
+              </p>
+            </header>
+            {reviewBody()}
+            <ConfirmDialog
+              open={confirmRestart}
+              title="Start over?"
+              description="This discards the lorebook entries and any edits you've made. Your ingredient tags are kept."
+              confirmLabel="Discard & start over"
+              cancelLabel="Keep editing"
+              destructive
+              onConfirm={restart}
+              onCancel={() => setConfirmRestart(false)}
+            />
+          </>
+        )}
+      </div>
+    );
   }
+  // The v2 screens are one narrow card (760px in the design), centred.
+  return (
+    <div className="mx-auto w-full max-w-[760px] rounded-2xl border bg-card p-6 shadow-lg sm:px-10 sm:py-9">
+      {buildRef ? (
+        <CreatorBuildPanel characterRef={buildRef} />
+      ) : ideaRef && params.get("view") === "cast" ? (
+        <CreatorCast ideaRef={ideaRef} />
+      ) : ideaRef && !editingIdea ? (
+        <CreatorSuggestions ideaRef={ideaRef} />
+      ) : (
+        <CreatorSpark editRef={editingIdea ? ideaRef : null} />
+      )}
+    </div>
+  );
 }
 
 /**

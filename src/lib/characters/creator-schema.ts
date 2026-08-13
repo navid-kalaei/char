@@ -316,6 +316,38 @@ export const createIdeaBodySchema = z.object({
   text: z.string().trim().max(MAX_IDEA_CHARS),
 });
 
+// ── Slice 4: what the screens parse back ─────────────────────────────────────
+// The response envelopes, declared once here beside the payloads they wrap, so
+// the client validates at the boundary (fragility rule 4) instead of casting —
+// and so a route that changes its envelope breaks a type, not a render.
+
+/** GET /api/creator/ideas — the "Your ideas" shelf + the price of a deal. */
+export const creatorIdeaListWireSchema = z.object({
+  ideas: z.array(creatorIdeaWireSchema),
+  estimate: creatorDealEstimateWireSchema,
+});
+export type CreatorIdeaListWire = z.infer<typeof creatorIdeaListWireSchema>;
+
+/** POST /api/creator/ideas — the detail, plus whether this SENTENCE already
+ *  existed (an exact match reopens instead of forking a twin). */
+export const creatorIdeaCreatedWireSchema = creatorIdeaDetailWireSchema.extend({
+  reopened: z.boolean(),
+});
+
+/** POST /api/creator/ideas/[ref]/deal — 202, the batch is accepted not finished;
+ *  the cards land through the idea detail read. */
+export const creatorDealAcceptedWireSchema = z.object({
+  deal: z.object({ id: z.string(), cap: z.number() }),
+  estimate: creatorDealEstimateWireSchema,
+});
+
+/** POST /api/creator/ideas/[ref]/build — 202. Each character row already exists
+ *  (early-create), so its ref is the Build sheet's address immediately. */
+export const creatorBuildAcceptedWireSchema = z.object({
+  builds: z.array(z.object({ characterRef: z.string(), lineageId: z.string() })),
+  estimate: creatorDealEstimateWireSchema,
+});
+
 // ── Slice 3: the build pipeline ──────────────────────────────────────────────
 
 /**
