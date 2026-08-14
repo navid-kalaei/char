@@ -344,6 +344,10 @@ function bootServer() {
       // Low top-up cap so TEST 2 can exercise the 429 wall with 3 real
       // Checkout creates instead of the production default of 10.
       CHAR_TOPUP_MAX_PER_HOUR: "3",
+      // Cap /api/chat at ONE in-flight turn so TEST 7b can prove the busy-503
+      // path with three parallel requests. Every other chat turn in this suite
+      // is sequential, so a cap of 1 is invisible to them.
+      CHAR_CHAT_MAX_CONCURRENT: "1",
       // Crypto rail (TEST 9): dummy keys + the fake provider-HTTP seam make the
       // section hermetic — IPN verification, crediting, idempotency and alerts
       // all run REAL; only NOWPayments' invoice/payment HTTP is faked.
@@ -960,6 +964,51 @@ async function runTests() {
         !!debitRow && typeof debitRow.meta?.baseCostMicro === "number",
         JSON.stringify(debitRow?.meta)
       );
+
+      // TEST 7b — the per-process concurrency cap (chat-concurrency.ts). The
+      // server runs with CHAR_CHAT_MAX_CONCURRENT=1, so three turns fired at
+      // once must seat exactly ONE and refuse the rest with a clean 503 `busy`
+      // + Retry-After. `delayMs` holds the fake stream open for 2s so the
+      // overlap is real rather than a race against an instant fake.
+      console.log("\nTEST 7b — /api/chat concurrency cap (busy 503)");
+      if (!admin) {
+        skip("/api/chat concurrency cap", "CHAR_ADMIN_EMAIL / CHAR_ADMIN_PASSWORD not set (can't fund the wave)");
+      } else {
+        await admin("/api/admin/billing", json({ userId, amountUsd: 5, note: "concurrency test float" }));
+        const slow = { costUsd, promptTokens: 1500, completionTokens: 400, delayMs: 2000 };
+        const fire = async (n) => {
+          const t0 = Date.now();
+          const res = await f("/api/chat", json({ characterId, message: `concurrent ${n}`, fakeInference: slow }));
+          const body = res.status === 200 ? await res.text() : await res.json().catch(() => ({}));
+          return { status: res.status, body, retryAfter: res.headers.get("Retry-After"), ms: Date.now() - t0 };
+        };
+        const wave = await Promise.all([fire(1), fire(2), fire(3)]);
+        const seated = wave.filter((r) => r.status === 200);
+        const busy = wave.filter((r) => r.status === 503);
+        check(
+          "3 parallel turns at cap 1 → exactly one seated",
+          seated.length === 1,
+          `statuses=${wave.map((r) => r.status).join(",")}`
+        );
+        check(
+          "the other two are 503 busy with Retry-After",
+          busy.length === 2 && busy.every((r) => r.body?.code === "busy" && Number(r.retryAfter) > 0),
+          JSON.stringify(busy.map((r) => ({ code: r.body?.code, ra: r.retryAfter })))
+        );
+        // Refused BEFORE the reserve and before any provider call: a busy answer
+        // must come back immediately, not after the 2s stream it never started.
+        check(
+          "busy turns are refused before the model call (no hold, no charge)",
+          busy.every((r) => r.ms < 1500) && seated.every((r) => r.ms >= 2000),
+          `busy=${busy.map((r) => r.ms).join(",")}ms seated=${seated.map((r) => r.ms).join(",")}ms`
+        );
+        // The slot must come BACK — a leaked release turns the cap into a
+        // permanent capacity loss for the life of the process.
+        await new Promise((r) => setTimeout(r, 300));
+        const after = await f("/api/chat", json({ characterId, message: "after the wave", fakeInference: { costUsd } }));
+        await after.text().catch(() => "");
+        check("the slot is released — a later turn is seated again", after.status === 200, `status ${after.status}`);
+      }
 
       // 402 path: drive balance to ~0, a turn must be refused at the reserve gate
       // BEFORE any provider call — so it bills nothing (no debit, no ledger row).

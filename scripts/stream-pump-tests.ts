@@ -330,6 +330,56 @@ async function main() {
     check("pump #21: nothing persisted on a bodyless upstream", rec.persistCalled === false);
   }
 
+  // ── onStreamEnd: the concurrency slot comes back on EVERY exit ─────────────
+  // The route hands the chat slot (chat-concurrency.ts) to the pump and never
+  // touches it again, so a path that forgets to call this leaks a slot for the
+  // life of the process — the cap silently shrinks until every turn 503s.
+  {
+    // Normal completion, and BEFORE the client sees the close: a client that
+    // fires its next turn the instant the stream ends must find the slot free.
+    let ended = 0;
+    let endedBeforeClose = false;
+    const { hooks, rec } = makeHooks({
+      async persistReply(args) {
+        endedBeforeClose = ended === 1; // persist runs after onStreamEnd, before close
+        rec.persistCalled = true;
+        rec.persistArgs = args;
+        return { messageId: "m1", swipeId: 0 };
+      },
+    });
+    await collect(
+      pumpTurn(sseUpstream([delta("hi"), usageEvent(1, 1), DONE]), hooks, {
+        onStreamEnd: () => { ended++; },
+      })
+    );
+    await withTimeout(rec.whenMetered);
+    check("pump slot: released exactly once on a normal turn", ended === 1, `calls=${ended}`);
+    check("pump slot: released BEFORE persist + close (no race with the next turn)", endedBeforeClose);
+  }
+  {
+    // Transport error mid-stream.
+    let ended = 0;
+    const { hooks, rec } = makeHooks();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(enc.encode("data: {bad"));
+        controller.error(new Error("conn reset"));
+      },
+    });
+    await collect(pumpTurn(new Response(body), hooks, { onStreamEnd: () => { ended++; } }));
+    await withTimeout(rec.whenMetered);
+    check("pump slot: released on a transport failure", ended === 1, `calls=${ended}`);
+  }
+  {
+    // Bodyless upstream — the early return, the one path with no finally.
+    let ended = 0;
+    const { hooks } = makeHooks();
+    await collect(
+      pumpTurn(new Response(null, { status: 200 }), hooks, { onStreamEnd: () => { ended++; } })
+    );
+    check("pump slot: released on a bodyless upstream", ended === 1, `calls=${ended}`);
+  }
+
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
 }
