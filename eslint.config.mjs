@@ -63,14 +63,18 @@ export default defineConfig([
   // the net (tsconfig.json excludes it, and this block was scoped to src/**), so
   // nothing checked it at all: a suite asserting cross-user isolation could type-
   // drift against the very store it tests and still be green.
-  // Both tsconfigs are named explicitly because the project service only
-  // discovers the nearest `tsconfig.json`, which is the one that excludes scripts.
+  // ONE lint-only tsconfig covers both halves (see tsconfig.lint.json). Neither
+  // project-discovery nor a `project: [a, b]` array works well here: discovery
+  // finds only the nearest `tsconfig.json`, which is the one that EXCLUDES
+  // scripts, and an array builds a separate program per entry — each carrying
+  // its own full copy of the node_modules type universe, with src/ in both.
+  // Merging them is what cut the lint heap floor ~2176 MB → ~1664 MB.
   {
     files: ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
-        project: ["./tsconfig.json", "./tsconfig.scripts.json"],
+        project: ["./tsconfig.lint.json"],
         tsconfigRootDir: import.meta.dirname,
       },
     },

@@ -32,12 +32,19 @@ jobs:
       # Type-aware linting holds the whole program in memory and outgrew Node's
       # ~2 GB default heap on a runner: eslint died with "Ineffective
       # mark-compacts near heap limit" (exit 134), which reads as a lint FAILURE
-      # in the log but is the process being killed. Measured: OOMs at 2048,
-      # passes at 4096 with a 2.77 GB peak. Same cap, same reason, as nightly.yml.
+      # in the log but is the process being killed. Type information is ~all of
+      # the cost (without it eslint peaks at 384 MB), so the fix was to stop
+      # building TWO TypeScript programs — see tsconfig.lint.json.
+      #
+      # Measured floor (lowest --max-old-space-size that passes, bisected):
+      #   before: OOM 2048 / pass 2176      after: OOM 1536 / pass 1664  (-24%)
+      # 3072 leaves 1.85x headroom over the floor. Keep it EXPLICIT rather than
+      # relying on the default: the default tracks runner RAM, so a smaller
+      # runner silently reintroduces the OOM.
       - name: Lint
         run: npm run lint
         env:
-          NODE_OPTIONS: "--max-old-space-size=4096"
+          NODE_OPTIONS: "--max-old-space-size=3072"
       # Access-control static guard: every /api/admin/* handler uses withAdmin,
       # every API route is auth-guarded or explicitly public-allowlisted, and no
       # server file has a raw `role === "admin"` check (must use isActiveAdmin/

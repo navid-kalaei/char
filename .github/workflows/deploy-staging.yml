@@ -33,12 +33,13 @@ jobs:
       - name: Type check
         run: npm run typecheck
       # See ci.yml: type-aware linting outgrew Node's ~2 GB default heap and the
-      # OOM (exit 134) presents as a lint failure. Measured: dies at 2048, passes
-      # at 4096 with a 2.77 GB peak.
+      # OOM (exit 134) presents as a lint failure. Measured floor after the
+      # single-program change (tsconfig.lint.json): OOM 1536 / pass 1664, so
+      # 3072 is 1.85x headroom. Keep in sync with ci.yml.
       - name: Lint
         run: npm run lint
         env:
-          NODE_OPTIONS: "--max-old-space-size=4096"
+          NODE_OPTIONS: "--max-old-space-size=3072"
       - name: Route auth-guard
         run: npm run test:route-guard
 

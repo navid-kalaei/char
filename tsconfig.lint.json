@@ -1,0 +1,25 @@
+// The program ESLint's type-aware rules run against — src/ AND scripts/ in ONE
+// program. It exists only for lint; `npm run typecheck` still runs the two real
+// projects (tsconfig.json, tsconfig.scripts.json) separately.
+//
+// Why not just point ESLint at those two: a `project: [a, b]` array builds a
+// SEPARATE TypeScript program per entry, each with its own full copy of the
+// node_modules type universe (3534 + 2603 .d.ts). src/ is in both. Merging them
+// into one program cut the lint heap floor from ~2176 MB to ~1664 MB (-24%),
+// which is why the CI heap cap could come down from 4096 to 3072.
+//
+// Keep the `include` a superset of every path the type-aware block in
+// eslint.config.mjs matches — a file that is linted type-aware but missing from
+// this program is a hard "was not found by the project" parsing error, not a
+// silent skip, so drift here fails loudly.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // scripts/ suites import each other with explicit .ts extensions (they run
+    // through a transpile-only node loader). Mirrors tsconfig.scripts.json.
+    "allowImportingTsExtensions": true
+  },
+  "include": ["next-env.d.ts", "src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "st", "migrations"]
+}
