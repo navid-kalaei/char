@@ -22,7 +22,7 @@ Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
 - [x] **W1** — `/api/chat` serialises 3 independent awaits (HIGH) — **fixed 2026-08-13**
 - [x] **W3** — `remix.ts` 2N sequential queries on the Discover path (HIGH) — **fixed 2026-08-13**
 - [x] **B4** — Novita responses parsed + cast, never validated (MED) — **fixed 2026-08-13**
-- [ ] **S1** — no `idempotencyKey` on any Stripe create call (MED)
+- [x] **S1** — no `idempotencyKey` on any Stripe create call (MED) — **fixed 2026-08-13**
 - [ ] **B1** — SSR'd admin table hydration mismatch on dates (MED)
 - [ ] **B2** — server components render container TZ as local time (MED)
 - [ ] **W2** — `getSession()` starts late on 4 public pages (MED)
@@ -269,16 +269,145 @@ For `paymentIntents.create`, a client retry after a network timeout mints a
 second PaymentIntent for the same intent to pay; both are chargeable, and only
 the webhook's per-`payment_topup`-row gate stops the double credit.
 
-**Fix.** Pass `{ idempotencyKey }` as the second argument:
+### Fixed (customer) — 2026-08-13, verified against the real Stripe test API
 
-```ts
-await getStripe().customers.create({ … }, { idempotencyKey: `cust-${userId}` });
+The owner authorised live test-mode calls, so this one was measured rather than
+reasoned. **Everything below is an observed result, not a recollection.**
+
+**The bug is real, and worse than "an orphan".** Two concurrent
+`createTopupPaymentIntent` calls for a user with no `payment_customer` row
+produced **2 Stripe Customers**, and the two PaymentIntents attached to only
+**1** — so the other is orphaned in Stripe forever with nothing in the app
+pointing at it. After adding `{ idempotencyKey: `cust-${userId}` }`: **1
+customer**. Same script, before and after.
+
+**Two live-verified caveats of a 24 h key**, both now documented at the call
+site. Each needs the `payment_customer` row to vanish AND a second call inside
+24 h, so both are rare, and both fail closed:
+
+- replaying with **different params** throws `StripeIdempotencyError` (400) —
+  `"Keys for idempotent requests can only be used with the same parameters…"`;
+- a replay returns the **cached response even after the object was deleted** at
+  Stripe (`deleted:false` on a customer that no longer exists), so we would
+  store a dead id.
+
+### The doc's advice for the other two calls was WRONG
+
+> "a request-scoped id (e.g. the `payment_topup` row's `randomUUID()`, generated
+> *before* the Stripe call) collapses retries onto one object"
+
+It does not. **An idempotency key only collapses requests that REPLAY THE SAME
+KEY.** A retry is a fresh HTTP request that re-enters the handler and mints a
+fresh UUID — a different key — so two objects. Measured: two creates with freshly
+generated keys → `pi_3U47IADqi6Z2k4fa1AgwxsjO` vs `pi_3U47IBDqi6Z2k4fa3ql38yY4`.
+`cust-${userId}` works precisely *because* it is derived from stable identity,
+which is the property the advice missed.
+
+Two further facts that reshape the finding:
+
+- **stripe-node already handles its own network retries.** `RequestSender.js`
+  sends `stripe-node-retry-<uuid>` on every POST when `maxNetworkRetries > 0`
+  (default **2**, confirmed at runtime). That layer was never exposed, for any
+  of the three calls.
+- **`/api/billing/topup/intent` already has a 2 s per-user cooldown** before the
+  Stripe call (`topupCreateGate`), plus an hourly cap of 10. In-memory and
+  per-replica, so not durable — but it is what stands between a double-tap and a
+  double charge today.
+
+So the remaining exposure is narrower than "MED, money path": a retry from OUR
+caller, more than 2 s apart, on the **saved-card path only** (create + a
+server-side `confirm` = a real second charge; an abandoned Checkout Session or
+unconfirmed PI is never charged and is clutter).
+
+### Fixed (payment intent) — 2026-08-13, owner-authorised, measured live
+
+The owner asked for the client-supplied key, so it shipped. The browser mints
+**one UUID per top-up attempt**, holds it in a ref, and resends it on every
+retry of that same attempt; it is retired on success and on close, so the next
+top-up is a new attempt. Route takes it as an optional zod `uuid()`
+(`/api/billing/topup/intent`), and the key is
+
+```
+topup-${userId}-${attemptKey}-${cents}-${savedPaymentMethodId ?? "new"}
 ```
 
-`cust-${userId}` makes the customer create genuinely once-per-user. For the
-PaymentIntent and Checkout Session, a request-scoped id (e.g. the `payment_topup`
-row's `randomUUID()`, generated *before* the Stripe call rather than after)
-collapses retries onto one object.
+Every segment is load-bearing:
+
+- `userId` — namespaced, so a guessed key cannot reach another user's intent;
+- `attemptKey` — the only part that makes a *retry* a replay;
+- `cents` and the payment-method slot — because Stripe **400s** a key replayed
+  with different params (`StripeIdempotencyError`). Without them, editing the
+  amount in the open sheet and resubmitting would hard-fail on a money path
+  instead of buying the new amount. Measured: with them, the edit mints a
+  distinct intent and does not 400.
+
+**The second bug, found only by charging a real test card.** An idempotent
+create-*replay* returns the **cached create response**, so `pi.status` still
+reads `requires_confirmation` long after the intent succeeded. The old code
+then blindly re-confirmed, Stripe threw `payment_intent_unexpected_state`, and
+the catch mapped it to `CardDeclinedError` + `markTopupStatus(pi.id, "failed")`
+— a **decline shown to a user whose card had just been charged**, with the
+top-up row flipped to `failed`. (The webhook credits off the event regardless of
+row status, so no money was lost — but the user was told the opposite of the
+truth.) `isUnexpectedStateError` (`stripe.ts:51`) now re-reads the live intent
+and returns its real status.
+
+`paymentIntents.confirm` stays **deliberately unkeyed** — it is the operation
+whose *current* server-side state we need; a cached confirm response would
+re-introduce exactly the staleness above. The guard pins that too
+(`MUST_STAY_UNKEYED`), so a future "add keys everywhere" pass fails instead of
+silently undoing this.
+
+`checkout.sessions.create` was analysed and **left unkeyed on purpose**: an
+abandoned Session is never charged, so a duplicate is clutter, not money, and a
+24 h key would make a legitimate second checkout replay a stale URL.
+
+**Guard: `npm run test:stripe-idempotency`** (new, in `test:guards`). Every
+`.create` in `stripe.ts` must carry a written decision — keyed with a *pinned,
+identity-derived* key pattern, or explicitly unkeyed with a reason — plus the
+two negative decisions (`confirm` stays unkeyed; `payment_intent_unexpected_state`
+stays handled). 6 decisions total. Verified non-vacuous three ways:
+
+| Break | Result |
+|---|---|
+| drop the key (the pre-S1 state) | `customers.create — MUST pass an idempotencyKey` |
+| swap it for `randomUUID()` (this doc's own suggestion) | `not the identity-derived one this guard pins` |
+| add an undecided `setupIntents.create` | `a Stripe create with no idempotency decision recorded here` |
+
+The second row is the point: the guard rejects the fix this document originally
+recommended.
+
+**Live-fire: `npm run test:billing:idempotency`** (new,
+`scripts/billing-idempotency-livefire.mjs`) — 11 checks that drive the app's own
+`createTopupPaymentIntent` against the **real Stripe test API**, because neither
+of the two facts above (cached-replay status, `unexpected_state` on re-confirm)
+is observable through a mock. Card entry uses the named test method
+`pm_card_visa`, never a raw PAN. **Not in CI** (external dependency): it refuses
+a live key outright (exit 2) and skips loudly with no test key (exit 0) — run it
+before any prod deploy that touches the top-up path. Result: **11 passed, 0
+failed**. Both server halves were then broken deliberately:
+
+| Break | Result |
+|---|---|
+| A — drop the attempt key | `✗ 🔒 the card was charged EXACTLY ONCE — 2 charges` (+2 more) |
+| B — stop handling `unexpected_state` | `✗ the retry does NOT throw CardDeclined at a charged user — CardDeclinedError`, `✗ 🔒 …and its row was not flipped to failed — {"status":"failed"}` |
+| C1 — never retire the client key | in-sheet vitest: a second top-up replays the first attempt |
+| C2 — retire it on every send | in-sheet vitest: `retires the key once a payment goes through` fails |
+
+**Not proven.** Nothing was run in live mode. The concurrency checks race two
+calls inside one process, not across replicas. The 24 h key TTL is Stripe's
+documented behaviour, not something a two-minute test can observe. And break C3
+showed the key-clear at the top of the `confirming` effect is **redundant** with
+`resetAndClose()` as the component is wired today — it is kept as
+defence-in-depth against a future path that confirms without closing, and it is
+not independently covered by a test.
+
+Green: `typecheck` (both projects), `lint`, `test:guards` (incl. the new
+`test:stripe-idempotency`), `test:billing`, `test:billing:idempotency` (11/11).
+**Pre-existing and
+unrelated:** `test:billing:invariants` fails 4 checks on a drifted wallet
+(`Xsp5ES9…`, cached 947304 vs summed 936440) left in the dev DB — identical
+failures on stashed `main`.
 
 **Everything else in the Stripe integration checked clean** — see the clean list
 at the bottom.

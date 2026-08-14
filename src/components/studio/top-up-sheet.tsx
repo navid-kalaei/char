@@ -77,6 +77,15 @@ export function TopUpSheet({
   // Balance before payment — the poll's "has the credit landed?" baseline.
   const baselineRef = useRef<number | null>(null);
 
+  // ONE id per top-up attempt, resent on every retry of that attempt, so a
+  // double-tap or a retry after a network timeout confirms ONE PaymentIntent
+  // instead of charging the card twice. It must be minted here: a retry is a
+  // fresh request, so a server-side per-call uuid would be a new key every time
+  // and collapse nothing. Cleared on close (the only close path), so the next
+  // open is a genuinely new attempt and a repeat purchase is never swallowed.
+  const attemptKeyRef = useRef<string | null>(null);
+  const attemptKey = () => (attemptKeyRef.current ??= crypto.randomUUID());
+
   // The SAME schema every consumer of this SWR key parses with (see
   // balance-schema.test.ts) — a narrower schema would poison the shared cache.
   const { data: balance, mutate: mutateBalance } = useApiQuery(
@@ -98,6 +107,7 @@ export function TopUpSheet({
   // Every close goes through here, so re-opening always starts at the amount
   // step (no reset-on-open effect needed — the sheet stays mounted while shut).
   function resetAndClose() {
+    attemptKeyRef.current = null; // next open is a new attempt, not a retry
     setPhase({ kind: "pick" });
     setError(null);
     setBusy(false);
@@ -123,6 +133,13 @@ export function TopUpSheet({
   // ── the webhook-credit poll (rule 12: torn down on phase change/unmount) ──
   useEffect(() => {
     if (!open || phase.kind !== "confirming") return;
+    // The attempt is over the moment it reaches `confirming` — every path into
+    // this phase is a payment that went through. Retiring the key HERE (the one
+    // choke point all three entries share) means the NEXT payment is a new
+    // attempt even if the sheet is never formally closed. Without it, a stale
+    // key plus the same amount and card would replay the succeeded intent and
+    // silently swallow a genuine second purchase.
+    attemptKeyRef.current = null;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let tries = 0;
@@ -191,7 +208,7 @@ export function TopUpSheet({
       const data = await apiSend<{ clientSecret?: string | null }>(
         "POST",
         "/api/billing/topup/intent",
-        { amountUsd },
+        { amountUsd, idempotencyKey: attemptKey() },
       );
       if (!data.clientSecret) {
         setError(GENERIC_ERROR);
@@ -216,7 +233,7 @@ export function TopUpSheet({
       const data = await apiSend<{ clientSecret?: string | null; status?: string }>(
         "POST",
         "/api/billing/topup/intent",
-        { amountUsd, paymentMethodId: cardId },
+        { amountUsd, paymentMethodId: cardId, idempotencyKey: attemptKey() },
       );
       if (data.status === "succeeded" || data.status === "processing") {
         setPhase({ kind: "confirming" });

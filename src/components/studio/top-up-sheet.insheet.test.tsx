@@ -66,6 +66,7 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith("POST", "/api/billing/topup/intent", {
         amountUsd: 12,
+        idempotencyKey: expect.any(String),
       }),
     );
     expect(await screen.findByTestId("payment-element")).toBeInTheDocument();
@@ -87,6 +88,7 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
       expect(apiSend).toHaveBeenCalledWith("POST", "/api/billing/topup/intent", {
         amountUsd: 12,
         paymentMethodId: "pm_dom1",
+        idempotencyKey: expect.any(String),
       }),
     );
     // Client-side success NEVER credits — it waits on the webhook.
@@ -122,5 +124,55 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
     await waitFor(() => expect(apiGet).toHaveBeenCalledWith("/api/billing/payment-methods"));
     expect(screen.getByRole("button", { name: /^pay \$12$/i })).toBeEnabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // ── the attempt key (audit S1) ──────────────────────────────────────────────
+  // The client is the ONLY place that can mint an id stable across a retry: a
+  // retry is a fresh HTTP request, so a server-side per-call uuid is a new key
+  // every time and collapses nothing. Verified live against Stripe — without
+  // this the card is charged TWICE on a double-tap
+  // (scripts/billing-idempotency-livefire.mjs).
+  // `.at()` not `[i]!` — noUncheckedIndexedAccess is on and a `!` would hide
+  // the day a call simply never happened (rule 9).
+  const keyOf = (i: number): string | undefined =>
+    (apiSend.mock.calls.at(i)?.[2] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+
+  it("sends a uuid attempt key, and RESENDS THE SAME ONE on a retry", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    apiSend.mockRejectedValueOnce(new ApiError(502, "network blip", "provider"));
+    apiSend.mockResolvedValueOnce({ clientSecret: "pi_dom_secret_x" });
+    sheet();
+
+    fireEvent.click(screen.getByRole("button", { name: /^pay \$12$/i }));
+    await screen.findByText(/network blip/i);
+    fireEvent.click(screen.getByRole("button", { name: /^pay \$12$/i }));
+    await waitFor(() => expect(apiSend).toHaveBeenCalledTimes(2));
+
+    const first = keyOf(0);
+    const second = keyOf(1);
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+    // THE assertion: a retry must be the same attempt, or Stripe mints a
+    // second intent and the user is charged twice.
+    expect(second).toBe(first);
+  });
+
+  it("retires the key once a payment goes through, so the next one is a NEW attempt", async () => {
+    savedCards = [{ id: "pm_dom1", brand: "visa", last4: "4242", expMonth: 4, expYear: 2030 }];
+    apiSend.mockResolvedValue({ status: "succeeded", clientSecret: null });
+    sheet();
+
+    fireEvent.click(await screen.findByRole("button", { name: /visa ·· 4242/i }));
+    // Entering "confirming" is what retires the key — every success path passes
+    // through it, so the sheet need never be formally closed.
+    await screen.findByText(/confirming your payment/i);
+    const paid = keyOf(0);
+
+    fireEvent.click(screen.getByRole("button", { name: /close/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /visa ·· 4242/i }));
+    await waitFor(() => expect(apiSend).toHaveBeenCalledTimes(2));
+
+    // A genuine repeat purchase must NOT be collapsed into the one already paid.
+    expect(paid).toBeTruthy();
+    expect(keyOf(1)).not.toBe(paid);
   });
 });

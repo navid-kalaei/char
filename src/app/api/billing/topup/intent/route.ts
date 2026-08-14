@@ -23,6 +23,15 @@ const BodySchema = z.object({
   // (looked up from the session's payment_customer row) — Stripe rejects any
   // other id, so a foreign/guessed pm fails cleanly with no charge.
   paymentMethodId: z.string().regex(/^pm_[A-Za-z0-9_]+$/).max(200).optional(),
+  // One id per top-up ATTEMPT, minted by the client and resent on every retry of
+  // that attempt — the only token that is stable across a retry, since a retry
+  // is a fresh request. It becomes part of a Stripe idempotency key, so the
+  // shape is pinned to a uuid: bounded length (keys cap at 255 chars) and no
+  // room for a caller to smuggle structure into the key. Namespacing by the
+  // SESSION userId happens server-side, so this can never address another
+  // account's intent. Optional — a stale browser bundle must degrade to the old
+  // behaviour, never 400 on a money path.
+  idempotencyKey: z.string().uuid().optional(),
 });
 
 /**
@@ -84,6 +93,7 @@ export async function POST(req: Request) {
       email,
       amountMicro,
       savedPaymentMethodId: parsed.data.paymentMethodId,
+      attemptKey: parsed.data.idempotencyKey,
     });
     return NextResponse.json({ clientSecret, status });
   } catch (err) {

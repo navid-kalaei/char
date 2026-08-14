@@ -44,6 +44,14 @@ function isPermanentStripeError(err: unknown): boolean {
   }
   return false;
 }
+/** Stripe's "this object has already moved past that transition" refusal — the
+ * one 4xx that must NOT be read as a decline, because it can mean the payment
+ * already SUCCEEDED. `payment_intent_unexpected_state` is a documented code, not
+ * a message match. */
+function isUnexpectedStateError(err: unknown): boolean {
+  return (err as { code?: string })?.code === "payment_intent_unexpected_state";
+}
+
 function stripeErrCode(err: unknown): string {
   const e = err as { code?: string; type?: string; statusCode?: number };
   return e?.code ?? e?.type ?? String(e?.statusCode ?? "unknown");
@@ -95,10 +103,24 @@ async function getOrCreateStripeCustomer(
 ): Promise<string> {
   const existing = await storedCustomer(userId);
   if (existing) return existing;
-  const customer = await getStripe().customers.create({
-    email: email ?? undefined,
-    metadata: { userId },
-  });
+  // Read-then-create with no lock: two concurrent top-up taps both see no stored
+  // customer and both create one, orphaning the loser in Stripe FOREVER (audit
+  // S1 — reproduced against the real test API: 2 customers, 1 orphan). The DB
+  // side was already defended (onConflictDoNothing + re-read); this defends
+  // Stripe's. Derived from userId, so it is genuinely once-per-user rather than
+  // once-per-request — a fresh per-request uuid would collapse nothing.
+  //
+  // Two documented consequences of a 24 h key (both verified live):
+  //  • Replaying with DIFFERENT params throws StripeIdempotencyError (400). To
+  //    reach that, this user's payment_customer row must vanish AND their email
+  //    change inside 24 h. It fails closed — no charge, no orphan.
+  //  • A replay returns the CACHED response even if the customer was deleted at
+  //    Stripe meanwhile, so we would store a dead id. Same precondition; the
+  //    next charge fails cleanly rather than hitting a stranger's customer.
+  const customer = await getStripe().customers.create(
+    { email: email ?? undefined, metadata: { userId } },
+    { idempotencyKey: `cust-${userId}` },
+  );
   await db
     .insert(paymentCustomer)
     .values({ userId, provider: PROVIDER, customerRef: customer.id })
@@ -221,6 +243,14 @@ export async function createTopupPaymentIntent(args: {
   email: string | null;
   amountMicro: number;
   savedPaymentMethodId?: string;
+  /**
+   * Client-minted id for ONE top-up attempt, resent on every retry of that
+   * attempt. It has to come from the client: a retry is a fresh HTTP request, so
+   * a key generated server-side per call is a NEW key and collapses nothing
+   * (measured against the live API — two fresh keys produced two intents).
+   * Absent = today's behaviour, so a stale browser bundle degrades, never 400s.
+   */
+  attemptKey?: string;
 }): Promise<{ clientSecret: string | null; status: string }> {
   const cents = Math.round(args.amountMicro / MICRO_PER_CENT);
   const creditMicro = cents * MICRO_PER_CENT;
@@ -230,6 +260,18 @@ export async function createTopupPaymentIntent(args: {
   }
   const stripe = getStripe();
   const customer = await getOrCreateStripeCustomer(args.userId, args.email);
+
+  // Namespaced by userId, so one account can never replay another's key. It also
+  // carries the two request params that vary, because Stripe 400s
+  // (StripeIdempotencyError) when a key is replayed with DIFFERENT parameters —
+  // verified live. A user who edits the amount, or switches card, must get a new
+  // intent rather than a hard error on a money path.
+  const idem = args.attemptKey
+    ? {
+        idempotencyKey:
+          `topup-${args.userId}-${args.attemptKey}-${cents}-${args.savedPaymentMethodId ?? "new"}`,
+      }
+    : undefined;
 
   let pi: Stripe.PaymentIntent;
   try {
@@ -251,7 +293,8 @@ export async function createTopupPaymentIntent(args: {
             customer,
             setup_future_usage: "off_session",
             metadata: { userId: args.userId },
-          }
+          },
+      idem
     );
   } catch (err) {
     // A foreign/unknown payment_method id fails HERE (Stripe refuses to attach
@@ -280,10 +323,28 @@ export async function createTopupPaymentIntent(args: {
   }
 
   // One-tap path: confirm server-side with the saved card.
+  //
+  // DELIBERATELY NOT idempotency-keyed, unlike the create above. A keyed confirm
+  // would replay its CACHED response — e.g. a stale `requires_action` for an
+  // intent that has since succeeded — and the client would run handleNextAction
+  // against a finished payment. Unkeyed, a second confirm instead throws
+  // `payment_intent_unexpected_state`, which is a fact we can act on.
   try {
     const confirmed = await stripe.paymentIntents.confirm(pi.id);
     return { clientSecret: confirmed.client_secret, status: confirmed.status };
   } catch (err) {
+    // An idempotent create-replay hands back the CACHED create response, so
+    // `pi.status` can still read `requires_confirmation` while the real intent
+    // already succeeded (verified live: replay says requires_confirmation,
+    // retrieve says succeeded). Confirming then fails with
+    // `payment_intent_unexpected_state` — "you cannot confirm this PaymentIntent
+    // because it has already succeeded". That is NOT a decline: the money has
+    // moved. Treating it as one told a CHARGED user their card was refused and
+    // flipped their row to "failed". Read the live intent and report ITS state.
+    if (isUnexpectedStateError(err)) {
+      const live = await stripe.paymentIntents.retrieve(pi.id);
+      return { clientSecret: live.client_secret, status: live.status };
+    }
     await markTopupStatus(pi.id, "failed");
     if (isPermanentStripeError(err)) {
       logPaymentError("topup-intent-confirm", "card_declined", err);
