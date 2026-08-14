@@ -29,9 +29,11 @@ import { characterEditorUrl } from "@/lib/app-urls";
 import { alias } from "drizzle-orm/pg-core";
 import {
   db,
+  characterCard,
   characterLineage,
   characterRemix,
   publishedCharacter,
+  publishedCharacterVersion,
 } from "@/db/index";
 import {
   addPointer,
@@ -168,35 +170,63 @@ export interface RemixSource {
   url: string;
 }
 
-/** One provenance edge as the queries below read it, before resolution. */
-interface RemixEdge {
+/** The parent catalog row, joined for its creator. LEFT, and unfiltered by
+ *  liveness: provenance outlives the publication it points at. */
+const parentCatalog = alias(publishedCharacter, "parent_catalog");
+
+/**
+ * The frozen bytes an edge points at, resolved IN the edge query rather than by
+ * two lookups per row — Discover asks for the whole live catalog at once, and a
+ * per-row `getVersionCardId` + `getCard` made that 2N round-trips.
+ *
+ * Both joins are INNER, which is the same drop the per-row resolver did: an edge
+ * whose version row or card can't be resolved is not a source anyone can render.
+ * Neither carries a liveness predicate (the old call passed `includeRemoved`):
+ * a tombstoned original still has to name itself in a chain (§1.3), even though
+ * its own page is a stub. Both are PK lookups — `(public_id, seq)` and `card_id`.
+ */
+const pinnedVersion = and(
+  eq(publishedCharacterVersion.publicId, characterRemix.sourcePublicId),
+  eq(publishedCharacterVersion.seq, characterRemix.sourceVersionSeq),
+);
+const pinnedCard = eq(characterCard.cardId, publishedCharacterVersion.cardId);
+
+/** The provenance columns both edge queries select — one shape in, one source
+ *  out (rule 3: the two used to spell the resolution separately). */
+const edgeColumns = {
+  sourcePublicId: characterRemix.sourcePublicId,
+  seq: characterRemix.sourceVersionSeq,
+  at: characterRemix.at,
+  sourceUserId: parentCatalog.sourceUserId,
+  cardId: characterCard.cardId,
+  card: characterCard.card,
+  avatarHash: characterCard.avatarHash,
+};
+
+/** One joined edge row → its display fields. Pure; `card` is jsonb, so it goes
+ *  through `parseStoredCard` (rule 4) and a card we can't parse is dropped. */
+function toRemixSource(row: {
   sourcePublicId: string;
   seq: number;
   at: number;
   sourceUserId: string | null;
-}
-
-/** Resolve an edge down to the frozen card's display fields. Reads the version
- *  row REGARDLESS of liveness: a tombstoned original still has to render its
- *  name in a chain (§1.3), even though its own page is a stub. */
-async function resolveEdge(edge: RemixEdge): Promise<RemixSource | null> {
-  const cardId = await getVersionCardId(edge.sourcePublicId, edge.seq, { includeRemoved: true });
-  if (!cardId) return null;
-  const record = await getCard(cardId);
-  const name = record ? parseStoredCard(record.card)?.name : null;
+  cardId: string;
+  card: unknown;
+  avatarHash: string | null;
+}): RemixSource | null {
+  const name = parseStoredCard(row.card)?.name;
   if (!name) return null;
   return {
-    ...edge,
+    sourcePublicId: row.sourcePublicId,
+    seq: row.seq,
+    at: row.at,
+    sourceUserId: row.sourceUserId,
     name,
-    avatarHash: record?.avatarHash ?? null,
-    cardId,
-    url: characterUrl(edge.sourcePublicId, name),
+    avatarHash: row.avatarHash,
+    cardId: row.cardId,
+    url: characterUrl(row.sourcePublicId, name),
   };
 }
-
-/** The parent catalog row, joined for its creator. LEFT, and unfiltered by
- *  liveness: provenance outlives the publication it points at. */
-const parentCatalog = alias(publishedCharacter, "parent_catalog");
 
 /**
  * The remix provenance of one of the caller's OWN lineages — scoped through
@@ -208,20 +238,16 @@ export async function remixSourceForLineage(
   lineageId: string,
 ): Promise<RemixSource | null> {
   const rows = await db
-    .select({
-      sourcePublicId: characterRemix.sourcePublicId,
-      seq: characterRemix.sourceVersionSeq,
-      at: characterRemix.at,
-      sourceUserId: parentCatalog.sourceUserId,
-    })
+    .select(edgeColumns)
     .from(characterRemix)
     .innerJoin(characterLineage, eq(characterLineage.id, characterRemix.lineageId))
+    .innerJoin(publishedCharacterVersion, pinnedVersion)
+    .innerJoin(characterCard, pinnedCard)
     .leftJoin(parentCatalog, eq(parentCatalog.publicId, characterRemix.sourcePublicId))
     .where(and(eq(characterRemix.lineageId, lineageId), eq(characterLineage.userId, userId)))
     .limit(1);
   const row = rows[0];
-  if (!row) return null;
-  return resolveEdge(row);
+  return row ? toRemixSource(row) : null;
 }
 
 /**
@@ -238,25 +264,23 @@ export async function remixSourcesFor(
   const unique = [...new Set(publicIds)].filter(Boolean);
   if (unique.length === 0) return new Map();
   const rows = await db
-    .select({
-      child: publishedCharacter.publicId,
-      sourcePublicId: characterRemix.sourcePublicId,
-      seq: characterRemix.sourceVersionSeq,
-      at: characterRemix.at,
-      sourceUserId: parentCatalog.sourceUserId,
-    })
+    .select({ child: publishedCharacter.publicId, ...edgeColumns })
     .from(characterRemix)
     .innerJoin(
       publishedCharacter,
       eq(publishedCharacter.sourceLineageId, characterRemix.lineageId),
     )
+    .innerJoin(publishedCharacterVersion, pinnedVersion)
+    .innerJoin(characterCard, pinnedCard)
     .leftJoin(parentCatalog, eq(parentCatalog.publicId, characterRemix.sourcePublicId))
     // ONE array param (`= ANY($1::text[])`), never `inArray`: Discover passes the
     // whole live catalog, and n placeholders hard-fail past ~4.5k (profiles.ts).
     .where(sql`${publishedCharacter.publicId} = ANY(${sql.param(unique)}::text[])`);
+  // Pure assembly — the frozen name/avatar rode along on each row, so this is the
+  // WHOLE query count for a Discover-sized batch (js-index-maps).
   const out = new Map<string, RemixSource>();
   for (const r of rows) {
-    const source = await resolveEdge(r);
+    const source = toRemixSource(r);
     if (source) out.set(r.child, source);
   }
   return out;

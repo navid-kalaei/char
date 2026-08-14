@@ -18,7 +18,10 @@
 //     carrying the downstream aggregate;
 //   - the badge + lineage chain on `/c/[id]`, logged out;
 //   - cross-user isolation: a foreign lineage can't be renamed or published, and
-//     a remix lands in the remixer's library only.
+//     a remix lands in the remixer's library only;
+//   - the BATCHED provenance resolver Discover calls (§9), driven directly:
+//     per-child keying, the pinned seq, and a tombstoned original still naming
+//     itself. Runs under ts-register so it can import remix.ts.
 //
 //   npm run test:character-remix
 //
@@ -307,7 +310,7 @@ async function currentCard(pool, lineageId) {
   ).rows[0]?.current_card_id;
 }
 
-async function run(pool) {
+async function run(pool, remix_) {
   console.log(`\nCharacter remix (Epic H) — ${BASE}\n`);
 
   const origin = await makeUser(pool, ORIGIN_EMAIL, "Yuki", { handle: ORIGIN_HANDLE });
@@ -570,6 +573,7 @@ async function run(pool) {
     await seedGeneratedImage(pool, thirdId, g.body.lineageId, gAvatar);
     const gPub = await publish(third, g.body.lineageId);
     check("…and published", gPub.status === 200, `got ${gPub.status} ${gPub.body.error ?? ""}`);
+    globalThis.__grandchild = gPub.body.publicId;
 
     // Chats give the family a number to aggregate.
     await pool.query(
@@ -709,6 +713,86 @@ async function run(pool) {
     check("🔒 remixing never writes a lineage into the ORIGINAL creator's library", stray === 0);
   }
 
+  // ── 9. The batched provenance resolver (audit W3) ─────────────────────────
+  // Discover asks for the WHOLE live catalog in one call, so `remixSourcesFor`
+  // resolves the frozen name/avatar in the same query as the edge rows. Driven
+  // directly rather than through HTML, because Discover STACKS a remix under its
+  // parent's card — the badge for a second child never renders as its own tile.
+  //
+  // The fixture is what makes this non-vacuous: two of the three children are
+  // remixes of the SAME original at DIFFERENT pinned versions (seq 1 and seq 2,
+  // which carry different names), and the third is a remix of a remix. A join
+  // that drops `seq`, or a map keyed by the source instead of the child, cannot
+  // pass all four name assertions at once.
+  console.log("\n9. Batched provenance (W3)");
+  {
+    const child = globalThis.__remixPublicId;
+    const sibling = globalThis.__thirdRemix.publicId;
+    const grandchild = globalThis.__grandchild;
+    // Duplicates + an unknown id: the batch dedupes and never invents a row.
+    const map = await remix_.remixSourcesFor([
+      child, sibling, grandchild, ORIGINAL_ID, child, "nosuchpublicid",
+    ]);
+    check("the batch resolves every remix in ONE call", map.size === 3, `size ${map.size}`);
+    check("…and never the non-remix original", !map.has(ORIGINAL_ID));
+
+    const a = map.get(child);
+    check(
+      "the v1 remix names its source AT v1, not the original's current name",
+      a?.sourcePublicId === ORIGINAL_ID && a?.seq === 1 && a?.name === ORIGINAL_NAME,
+      JSON.stringify(a),
+    );
+    const b = map.get(sibling);
+    check(
+      "…while its SIBLING, pinned to v2 of the same original, names v2 — in the same batch",
+      b?.sourcePublicId === ORIGINAL_ID && b?.seq === 2 && b?.name === `${ORIGINAL_NAME} Reborn`,
+      JSON.stringify(b),
+    );
+    const c = map.get(grandchild);
+    check(
+      "…and the grandchild is keyed to ITS parent, not to the origin",
+      c?.sourcePublicId === child && c?.name === `Seraphine ${RUN}`,
+      JSON.stringify(c),
+    );
+    check(
+      "each source carries the frozen card + its creator (the badge's two halves)",
+      a?.cardId === `charmix${RUN}astrid` &&
+        b?.cardId === `charmix${RUN}astridv2` &&
+        a?.sourceUserId === originId &&
+        a?.url.startsWith(`/c/${ORIGINAL_ID}`),
+      JSON.stringify(a),
+    );
+
+    // §1.3: the resolver reads the version row REGARDLESS of liveness. A liveness
+    // predicate creeping into the join would empty the badge on every remix of a
+    // tombstoned original — silently, since the map would just be smaller.
+    await pool.query(
+      `UPDATE published_character SET removed_at = $2, removed_kind = 'author' WHERE public_id = $1`,
+      [ORIGINAL_ID, Date.now()],
+    );
+    const dead = await remix_.remixSourcesFor([child, sibling, grandchild]);
+    check(
+      "🔒 a tombstoned original still resolves for BOTH its children (§1.3)",
+      dead.get(child)?.name === ORIGINAL_NAME &&
+        dead.get(sibling)?.name === `${ORIGINAL_NAME} Reborn` &&
+        dead.get(child)?.sourceUserId === originId,
+      JSON.stringify([...dead.values()].map((s) => s.name)),
+    );
+    await pool.query(
+      `UPDATE published_character SET removed_at = NULL, removed_kind = NULL WHERE public_id = $1`,
+      [ORIGINAL_ID],
+    );
+
+    check("an empty batch queries nothing", (await remix_.remixSourcesFor([])).size === 0);
+    // The userId-scoped single read runs the same joins — isolation still holds.
+    const mine = await remix_.remixSourceForLineage(remixerId, remixLineage);
+    check("the private per-lineage read resolves the same source", mine?.name === ORIGINAL_NAME, JSON.stringify(mine));
+    check(
+      "🔒 …and null for another account's lineage",
+      (await remix_.remixSourceForLineage(thirdId, remixLineage)) === null,
+    );
+  }
+
   console.log(`\n${pass} passed, ${fail} failed\n`);
 }
 
@@ -745,10 +829,16 @@ if (!EXTERNAL) {
   }
 }
 
+// The batched provenance resolver, imported AFTER env load (its db client reads
+// DATABASE_URL at module init) — §9 drives it directly, because Discover's
+// stacking hides a second remix badge from the HTML. ts-register resolves the
+// `@/` alias + .ts.
+const remix_ = await import("@/lib/community/remix");
+
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
 let code = 0;
 try {
-  await run(pool);
+  await run(pool, remix_);
   code = fail > 0 ? 1 : 0;
 } catch (err) {
   console.error("\nsuite crashed:", err);

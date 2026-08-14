@@ -20,7 +20,7 @@ Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
 
 - [x] **B3** — `creator-build.ts` claim loop strands rows in `picked` (HIGH) — **fixed 2026-08-13**
 - [x] **W1** — `/api/chat` serialises 3 independent awaits (HIGH) — **fixed 2026-08-13**
-- [ ] **W3** — `remix.ts` 2N sequential queries on the Discover path (HIGH)
+- [x] **W3** — `remix.ts` 2N sequential queries on the Discover path (HIGH) — **fixed 2026-08-13**
 - [ ] **B4** — Novita responses parsed + cast, never validated (MED)
 - [ ] **S1** — no `idempotencyKey` on any Stripe create call (MED)
 - [ ] **B1** — SSR'd admin table hydration mismatch on dates (MED)
@@ -342,12 +342,71 @@ for (const r of rows) {
 That's **2N sequential round-trips** on a function the code itself documents as
 being called with "the whole live catalog" from Discover.
 
-**Fix.** Batch both halves the way the first query already is, build a `Map`,
-and the loop becomes pure assembly (`js-index-maps`):
+### Fixed — 2026-08-13
 
-1. one batched `getVersionCardId` over all `(publicId, seq)` pairs,
-2. one batched `getCard` over the resulting cardIds,
-3. synchronous assembly.
+**The doc's advice was one query too many.** It proposed three round-trips (batch
+the version ids, batch the cards, assemble). But the `(public_id, seq)` pair the
+version lookup needs is a COLUMN of the row already being fetched — so both
+halves are joins, not second queries. `remix.ts:188` adds them to the existing
+statement:
+
+```
+inner join published_character_version on (pcv.public_id = cr.source_public_id
+                                       and pcv.seq       = cr.source_version_seq)
+inner join character_card              on cc.card_id     = pcv.card_id
+```
+
+**1 + 2N queries → 1.** `resolveEdge` is gone; the loop is pure assembly through
+a new pure `toRemixSource` (`card` is jsonb, so it still goes through
+`parseStoredCard` — rule 4). `remixSourceForLineage` runs the same two joins, so
+the resolution is spelled ONCE (rule 3): `pinnedVersion` / `pinnedCard` /
+`edgeColumns` are shared constants, not a second hand-written copy.
+
+**Semantics preserved deliberately.** Both joins are INNER, which is the same
+drop the per-row resolver did (`if (!cardId) return null`). Neither carries a
+liveness predicate — the old call passed `includeRemoved: true`, because a
+tombstoned original must keep naming itself in a chain (§1.3). A liveness filter
+creeping into either join would fail silently: the map would just be smaller.
+
+**EXPLAINed at scale** (rule 14 — `db:explain` clones ONE table, so a 4-table
+fixture was built by hand: 200k catalog rows, 40k remixes, 200k version rows,
+200k cards, all indexes cloned). Both new joins are index scans on their PKs
+(`published_character_version_public_id_seq_pk`, `character_card_pkey`). Cost of
+adding them: **+0.1 ms at a 500-id batch, +10 ms at 5000**, against the ~1000
+sequential single-row round-trips they replace. Two honest caveats: the
+per-row lookups measured 0.017 ms + 0.013 ms of *server* time each, so the real
+saving is round-trip latency, which this fixture cannot measure; and the plan
+carries a **pre-existing** `Seq Scan on character_remix` (the planner hash-joins
+the whole 40k-row table rather than probing `character_remix_pkey` per id) —
+present in the OLD shape too, unchanged by this fix, and worth its own look if
+the remix table grows.
+
+**Guard: `test:character-remix` §9**, which drives `remixSourcesFor` DIRECTLY
+rather than through HTML — Discover STACKS a remix under its parent's card, so a
+second child's badge never renders as its own tile and the batch path has no
+honest HTML surface. The suite now runs under `ts-register` (the pattern
+`community-removal-tests.mjs` already uses) so it can import `remix.ts`.
+
+The fixture is what makes it non-vacuous: two of the three children are remixes
+of the **same** original at **different** pinned versions (seq 1 → `Astrid N`,
+seq 2 → `Astrid N Reborn`), and the third is a remix of a remix. Verified by
+breaking the code three ways and re-running:
+
+| Break | Result |
+|---|---|
+| version join forgets `seq` (pins v1 always) | 4 fail — the sibling names v1 |
+| `isNull(parentCatalog.removedAt)` added to the where | the §1.3 tombstone check fails |
+| map keyed by `sourcePublicId` instead of `child` | 13 fail |
+
+Green: `typecheck`, `lint`, `test:guards`, `test:character-remix` (63),
+`test:character-publish` (108).
+
+**Not proven.** No before/after latency was taken against a real network hop —
+the win is 2N round-trips removed, reasoned from the plan, not profiled. The
+`lineageAncestors` chain walk is still one query per hop and was left alone: it
+is depth-capped at 12, each hop genuinely depends on the previous one, and real
+chains are one or two long. `test:db-residue` fails on this machine, from
+`charlore-*` / `reroll-repro-user` rows that predate this change.
 
 ---
 
