@@ -24,7 +24,7 @@ Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
 - [x] **B4** — Novita responses parsed + cast, never validated (MED) — **fixed 2026-08-13**
 - [x] **S1** — no `idempotencyKey` on any Stripe create call (MED) — **fixed 2026-08-13**
 - [x] **B1** — SSR'd admin table hydration mismatch on dates (MED) — **fixed 2026-08-14, 3 more sites than the finding named**
-- [ ] **B2** — server components render container TZ as local time (MED)
+- [x] **B2** — server components render container TZ as local time (MED) — **fixed 2026-08-14**
 - [ ] **W2** — `getSession()` starts late on 4 public pages (MED)
 - [ ] **W4** — `lorebooks.ts` per-id ownership query, redundant (MED)
 - [ ] **D2** — one `next/dynamic` across 200 client components (MED)
@@ -220,6 +220,8 @@ Green: `typecheck` (both projects), `lint`.
 **Files:**
 - `src/app/(app)/admin/users/[userId]/page.tsx:53`
 - `src/app/(app)/admin/users/[userId]/user-activity.tsx:27`
+- `src/app/(app)/admin/analytics/charts.tsx:41` (found during B1 — also a server
+  component, so it belongs to this finding)
 
 Both are server components (no `"use client"`) calling
 `toLocaleDateString(undefined, …)` / `toLocaleString(undefined, …)`. There is no
@@ -228,10 +230,57 @@ silently and permanently the container's UTC clock, labelled as a plain local
 time. An admin reading a user's last-active timestamp is off by their UTC offset
 with nothing on screen saying so.
 
-**Fix.** Either pass the timestamp to a small client component that formats after
-mount (the `useIsClient` pattern already in the repo), or state the zone
-explicitly — `timeZone: "UTC"` plus a visible `UTC` suffix — so the number is at
-least honest.
+### Fixed — 2026-08-14, measured with the server in Asia/Tokyo
+
+Took the second option: **`timeZone: "UTC"`, plus a visible marker wherever the
+value is actionable.** The bug in "silently wrong" is the *silence* — a client
+boundary in three server pages to show the admin's own zone is a bigger diff for
+a nicety, and it re-creates B1's two-render problem. The upgrade path is written
+into the code as a `ponytail:` comment, not lost here.
+
+An exhaustive sweep (`toLocale*` in every file under `src/app` + `src/components`
+without `"use client"`) found **exactly three** date sites — the two named, plus
+`admin/analytics/charts.tsx:41`, which this finding did not list.
+
+| Site | Treatment |
+|---|---|
+| `admin/users/[userId]/page.tsx:53` `fmtDate` | pinned; `<Field label="Joined (UTC)">`, `"Last seen (UTC)"`, and `until … UTC` on the ban expiry |
+| `admin/users/[userId]/user-activity.tsx:27` `fmtWhen` | pinned + `timeZoneName: "short"` — it shows a time of day, so the error was a whole UTC offset, not a day boundary. Renders `Aug 3, 06:12 p.m. UTC` in a 10px chip; four extra characters |
+| `admin/analytics/charts.tsx:41` `fmtAgo` | pinned, no marker — it is the >30-day coarse fallback (`"Jul 3"`) where a suffix is noise |
+
+**Measured.** A throwaway dev server on :3002 with `TZ=Asia/Tokyo
+NEXT_DIST_DIR=.next-b2` (+9 from UTC, so both the hour and the calendar day
+move), against a user whose `createdAt` is `2026-08-03T22:39:04Z`:
+
+| State | `fmtWhen` chip | `fmtDate` |
+|---|---|---|
+| pins removed (break test) | `Aug 4, 03:12 a.m.` — no zone shown | `Aug 4, 2026` |
+| fixed | `Aug 3, 06:12 p.m. UTC` | `Aug 3, 2026` |
+
+The break is worth reading twice: the *label* stayed `"Joined (UTC)"` while the
+value silently rendered Tokyo. A label is not the fix — the pin is.
+
+Server components have no hydration error to trip over, so unlike B1 there is no
+console signal at all; the SSR HTML is the whole output, which is why plain
+`curl` was enough to measure this and why nothing would ever have reported it in
+production.
+
+**Not proven / not done.**
+
+- **`fmtAgo` was not exercised.** Its `toLocale` branch only fires past 30 days
+  and the dev data is all within the last fortnight. Pinned by inspection.
+- **Locale is still the container's** for these three files — `undefined` as the
+  locale argument is unchanged. That is cosmetic, not wrong data: with a named
+  month (`month: "short"`) there is no ambiguity, only `Aug 3` vs `3. Aug.`
+  styling. The same is true of the server-rendered numerics
+  (`page.tsx:188–189`, `charts.tsx:17`, `public-header.tsx:39`) — grouping
+  separators only. `char-count.tsx` already pins its own.
+- **Postgres buckets days in its own session zone**, a separate axis from Node's.
+  Checked in dev only: `SHOW TimeZone` → `Etc/UTC`, so the `date_trunc('day', …)`
+  labels and these renders now agree. Prod's setting was not inspected.
+- No automated test. The check is the reproducible recipe above.
+
+Green: `typecheck` (both projects), `lint`, `test:guards`.
 
 ---
 

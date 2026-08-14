@@ -47,6 +47,17 @@ interface SessionRow {
   activeSessions: number;
 }
 
+/**
+ * UTC, pinned and labelled. This is a server component, so there is no second
+ * render to mismatch against (that is B1's problem) — an omitted `timeZone`
+ * silently resolves to the CONTAINER's, which prod never sets, and the reader
+ * has no way to tell the number isn't theirs. Every caller of this either sits
+ * under a "(UTC)" field label or spells the zone out inline.
+ *
+ * ponytail: pinned rather than converted. Rendering the ADMIN's own zone needs a
+ * client boundary that formats after mount (the `useIsClient` pattern); worth it
+ * if reading these ever gets annoying, but honesty is the actual bug here.
+ */
 function fmtDate(d: string | Date | null): string {
   if (!d) return "—";
   try {
@@ -54,6 +65,7 @@ function fmtDate(d: string | Date | null): string {
       year: "numeric",
       month: "short",
       day: "numeric",
+      timeZone: "UTC",
     });
   } catch {
     return String(d);
@@ -181,7 +193,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         <Field label="Role">{user.role === "admin" ? "Admin" : "User"}</Field>
         <Field label="Email verified">{user.emailVerified ? "Yes" : "No"}</Field>
-        <Field label="Joined">{fmtDate(user.createdAt)}</Field>
+        <Field label="Joined (UTC)">{fmtDate(user.createdAt)}</Field>
         <Field label="Age">{age != null ? `${age}` : "Not provided"}</Field>
         <Field label="Gender">{gender ?? "Not provided"}</Field>
         <Field label="Chats">{doc.chatCount}</Field>
@@ -203,7 +215,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
                 fmtRelative(user.lastActiveAt)
               )}
             </Field>
-            <Field label="Last seen">{fmtDate(session.lastSeenAt)}</Field>
+            <Field label="Last seen (UTC)">{fmtDate(session.lastSeenAt)}</Field>
             <Field label="Device">{describeAgent(session.userAgent)}</Field>
             <Field label="IP">{session.ipAddress ?? "—"}</Field>
             <Field label="Active sessions">{session.activeSessions}</Field>
@@ -227,7 +239,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
           <h3 className="text-sm font-medium text-destructive">Banned</h3>
           <p className="mt-1 text-sm text-muted-foreground">
             {user.banReason || "No reason recorded"} ·{" "}
-            {user.banExpires ? `until ${fmtDate(user.banExpires)}` : "permanent"}
+            {user.banExpires ? `until ${fmtDate(user.banExpires)} UTC` : "permanent"}
           </p>
         </div>
       )}

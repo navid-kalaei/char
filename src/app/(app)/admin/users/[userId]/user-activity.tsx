@@ -22,6 +22,14 @@ import {
 
 const ALL_TIME: Range = { from: null, to: null };
 
+/**
+ * UTC, pinned and spelled out. Server component, so there is no hydration
+ * mismatch to catch this (that is B1) — an omitted `timeZone` just silently
+ * renders the CONTAINER's clock as if it were the reader's, and this one shows
+ * a time of day, so the error is a whole UTC offset rather than a day boundary.
+ * `timeZoneName: "short"` is what makes it honest; it costs four characters.
+ * Same call as `fmtDate` on the detail page next door.
+ */
 function fmtWhen(ms: number): string {
   try {
     return new Date(ms).toLocaleString(undefined, {
@@ -29,6 +37,8 @@ function fmtWhen(ms: number): string {
       day: "numeric",
       hour: "2-digit",
       minute: "2-digit",
+      timeZone: "UTC",
+      timeZoneName: "short",
     });
   } catch {
     return "";

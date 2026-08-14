@@ -38,7 +38,15 @@ function fmtAgo(ms: number): string {
   const d = Math.floor(h / 24);
   if (d < 30) return `${d}d ago`;
   try {
-    return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    // UTC-pinned: server component, so an omitted `timeZone` silently renders
+    // the container's clock. No visible marker here — this branch is a >30-day
+    // coarse label ("Jul 3") where a suffix would be noise, and the day boundary
+    // now at least agrees with the UTC-bucketed rows it labels.
+    return new Date(ms).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
   } catch {
     return `${d}d ago`;
   }
