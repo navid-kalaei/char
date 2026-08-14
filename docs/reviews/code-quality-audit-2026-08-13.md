@@ -27,16 +27,16 @@ Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
 - [x] **B2** — server components render container TZ as local time (MED) — **fixed 2026-08-14**
 - [x] **W2** — `getSession()` starts late on 4 public pages (MED) — **fixed 2026-08-14; the doc's diff was unsafe as written**
 - [x] **W4** — `lorebooks.ts` per-id ownership query, redundant (MED) — **fixed 2026-08-14; surfaced [L1](#l1--createlorebook--updatelorebook-link-character-ids-they-never-verify) below**
-- [ ] **L1** — `createLorebook`/`updateLorebook` link character ids they never verify (LOW) — *found while fixing W4*
+- [x] **L1** — `createLorebook`/`updateLorebook` link character ids they never verify (LOW) — *found while fixing W4* — **fixed 2026-08-14**
 - [ ] **D2** — one `next/dynamic` across 200 client components (MED)
-- [ ] **X2** — no rate limit / concurrency cap on the 4 LLM-spend routes (MED)
-- [ ] **W5** — `published-images.ts` sequential blob purge (LOW)
-- [ ] **D1** — `usehooks-ts` barrel not in `optimizePackageImports` (LOW)
+- [x] **X2** — no rate limit / concurrency cap on the 4 LLM-spend routes (MED) — **fixed 2026-08-14; the "no rate limit" half was WRONG (all four are limited one layer down) — the concurrency cap was the real gap**
+- [x] **W5** — `published-images.ts` sequential blob purge (LOW) — **fixed 2026-08-14**
+- [x] **D1** — `usehooks-ts` barrel not in `optimizePackageImports` (LOW) — **fixed 2026-08-14, config accepted by Next (unmeasured)**
 - [ ] **X1** — god components vs. the repo's own rule (LOW)
-- [ ] **X3** — dev OOM guard is dead under Turbopack (LOW)
-- [ ] **m1** — `key={i}` on an editable controlled list (LOW)
+- [x] **X3** — dev OOM guard is dead under Turbopack (LOW) — **fixed 2026-08-14 (comment only)**
+- [x] **m1** — `key={i}` on an editable controlled list (LOW) — **fixed 2026-08-14, reproduced in a real browser both ways**
 - [ ] **m2** — 55 bare `db.select()` (LOW)
-- [ ] **m3** — 3 grid `<img>` without `loading="lazy"` (LOW)
+- [x] **m3** — 3 grid `<img>` without `loading="lazy"` (LOW) — **fixed 2026-08-14**
 
 ---
 
@@ -930,6 +930,11 @@ allowed to throw, so a slow R2 just extends the removal.
 **Fix.** `await Promise.allSettled(unique.map(deleteBlobIfUnreferenced));` —
 preserves the never-throws contract.
 
+### Fixed — 2026-08-14
+
+As written (wrapped in a lambda so the array index isn't passed as a second arg).
+A slow R2 now widens the removal instead of lengthening it.
+
 ---
 
 # Bundle
@@ -964,6 +969,13 @@ experimental: {
 
 Zero call sites change. (`lucide-react`, imported in 61 client files, is already
 covered by Next's default list — no action needed.)
+
+### Fixed — 2026-08-14 (config accepted, effect UNMEASURED)
+
+Added to `experimental` in `next.config.mjs`; a dev boot lists it under
+"Experiments" with no "Unrecognized key" warning, so Next took it. The bundle
+delta was **not** measured — the finding didn't measure one either. If it matters,
+measure before and after rather than trusting the flag.
 
 ---
 
@@ -1049,6 +1061,70 @@ constraint. If it ships as a new env knob, fragility rule 2 applies (`numEnv`,
 not `Number(process.env.X)`) and the `secrets-ship-with-validation` convention
 means a `check:env` rule alongside it.
 
+### The headline was WRONG — all four routes ARE rate limited
+
+The scan grepped for a limiter import **in the route file**. All four call theirs
+one layer down, where every other gate for that flow lives:
+
+| Route | Limiter | Bucket |
+|---|---|---|
+| `/api/chat` | `prepare-chat-turn.ts:152` → `checkChatRateLimit` | `chat` (30/min, 2000/day; 2FA-satisfied admins exempt) |
+| `/api/tasks/generate` | `task-executor.ts:289` → `checkTaskRateLimit` | `llm_task` |
+| `/api/characters/[id]/sections/[key]/reroll` | same executor (`rerollSection` → `runTask`) | `llm_task` |
+| `/api/studio/turns/[turnId]/images` | `generateStudioTurnImage` → `generateImage` | `image_generate` **+ the image semaphore** |
+
+So the studio route was never unguarded — it inherits the image cap the finding
+holds up as the good example. The finding's own *Fix* paragraph is the part that
+was real: no route had a **concurrency** cap, and concurrency, not rate, is what
+the box's memory pays for.
+
+### Fixed — 2026-08-14, verified live against a running server
+
+Shipped as the missing cap, not a second rate limiter:
+
+- **`src/lib/slot-pool.ts`** — the counter, extracted from
+  `images/concurrency.ts` rather than copied (rule 3). Release is idempotent,
+  `cap <= 0` disables, and the cap is re-read on every acquire so a knob change
+  needs no restart. `images/concurrency.ts` now uses it; behaviour and API
+  unchanged.
+- **`src/lib/inference/chat-concurrency.ts`** — `CHAR_CHAT_MAX_CONCURRENT`
+  (`numEnv`, default **64**), `Retry-After: 10`. Per-PROCESS, like the image cap.
+  64 is deliberately generous and, unlike the image cap's 16, **not** backed by a
+  measured per-turn footprint — a turn is serial per user, so it means 64 people
+  mid-generation; lower it after watching real RSS.
+- **`src/app/api/chat/route.ts`** — the turn body became `runTurn()`, wrapped by
+  a `POST` that takes the slot FIRST (before the reserve, so a refused turn
+  leaves no wallet hold) and releases it in a `finally` for every non-streaming
+  exit. A streaming turn hands the slot to the pump via `claimSlot()`.
+- **`src/lib/inference/pump.ts`** — new `onStreamEnd` option, called once on
+  every termination path (normal, transport error, bodyless upstream, client
+  disconnect) and **before** persist + close: releasing after close would race a
+  client that starts its next turn the instant the stream ends.
+
+Not a `check:env` rule: this is a tuning knob, not a credential, and it follows
+the precedent of `CHAR_IMAGE_MAX_CONCURRENT` — documented in
+`.env.production.example`, forwarded in `docker-compose.prod.yml` (the
+`env-contract` vitest guard fails if it is documented but not forwarded).
+
+**Tests.** `src/lib/slot-pool.test.ts` (pool semantics incl. the
+double-release-frees-one case and the `numEnv` garbage-value fallback);
+`npm run test:pump` (+4: `onStreamEnd` fires exactly once on all three exit
+paths, and before persist); `npm run test:billing` TEST 7b (HTTP, nightly —
+server booted at cap 1, three parallel turns).
+
+**Measured, not argued.** A live probe against `next dev` with
+`CHAR_CHAT_MAX_CONCURRENT=1`, `CHAR_FAKE_INFERENCE=1` and a 2 s fake stream:
+
+```
+wave: [{s:503, ms:103, code:"busy"}, {s:503, ms:114, code:"busy"}, {s:200, ms:2376}]
+```
+
+Exactly one seated; the other two refused in ~110 ms — i.e. before the model
+call, so no reserve and no charge — with `Retry-After`. A turn after the wave was
+seated again (streaming release), and a turn after a 400 was too (the
+early-return release). The probe was a scratch script, not a committed suite;
+what it proves is covered in CI by the three suites above.
+
 ---
 
 ## X3 — The dev OOM guard is dead code under Turbopack
@@ -1065,6 +1141,12 @@ Not a bug today (the OOM was webpack's). It becomes one the moment someone reads
 the comment and believes the guard is active.
 
 **Fix.** One sentence in the comment: *applies only to `next dev --webpack`.*
+
+### Fixed — 2026-08-14
+
+The comment now opens with the scope (Turbopack is the default; the hook is never
+called without `--webpack`), so the guard can't be misread as live. Code
+unchanged — it is still correct for anyone who falls back to webpack.
 
 ---
 
@@ -1101,6 +1183,29 @@ the requested ids scoped by `userId`, short count → 404. Then add the
 cross-user rejection to `test:character-lorebook` beside the existing checks.
 Consider a `character_id` foreign key as the data-layer backstop.
 
+### Fixed — 2026-08-14
+
+`assertOwnedCharacters()` (`lorebooks.ts`) is the mirror of the book-side check
+W4 introduced: one bounded `inArray` over `character_lineage` scoped by
+`userId`, short count → `LorebookError(404)`. Called by `createLorebook`
+**before the insert** (a rejected link must not leave a half-created book) and by
+`updateLorebook` before the update. No FK added — the check is at the same layer
+as every other ownership rule in this file, and a constraint would not know
+*whose* character it is anyway.
+
+**The test fixture had to invert.** `test:character-lorebook` used the L1 hole
+itself to produce the cross-user junction row it needed for W4's
+"A's lore edit does NOT delete B's row" check. That row is no longer reachable
+through the API, so it is now planted with direct SQL — the delete's ownership
+scope is defence in depth and must not rot just because the write that reached it
+is closed. Added beside it: both mutations reject a foreign character id, neither
+writes a row, and a positive control (A can still pre-link A's own character), so
+the guard can't degrade into a blanket refusal. **44 passed.**
+
+`test:lorebook-store` used synthetic ids (`"charA"`) that no longer validate; it
+now creates real characters via `createCharacterCard`. **14 passed.**
+`test:lorebooks`, `test:creator-build`, `test:short-ids` unaffected.
+
 ---
 
 # Minor
@@ -1116,6 +1221,34 @@ offset and IME composition all jump to the wrong row.
 
 **Fix.** Give each greeting a stable id when it's added, key on that. (Other
 `key={i}` sites in the repo are read-only lists — fine as-is.)
+
+### Fixed — 2026-08-14, reproduced in a real browser both ways
+
+The wire shape stays a bare `string[]` (that's what the card stores), so the ids
+live in the component: `useState` seeded from the current rows, realigned during
+render when `greetings` is replaced from outside (form load, revert) or grown by
+Add, and spliced explicitly on remove — dropping the *trailing* id would hand the
+removed row's key to a survivor, which is the bug itself.
+
+**Measured** against the real editor (`/characters/<id>/edit`, seeded character
+with three greetings). Each textarea was tagged with a `data-probe` attribute and
+a caret set at offset 4 in row 3, then row 1 was removed:
+
+| | surviving rows after removing #1 |
+|---|---|
+| `key={i}` (before) | `[{probe:0, "BRAVO two", sel:9}, {probe:1, "CHARLIE three", sel:13}]` |
+| stable ids (after) | `[{probe:1, "BRAVO two", sel:0}, {probe:2, "CHARLIE three", sel:4}]` |
+
+Before, the DOM node that had held "ALPHA one" (`probe:0`) is reused to render
+"BRAVO two" and the caret is gone — that re-binding IS the focus/cursor/IME jump.
+After, each surviving row keeps its own node and row 3 keeps its caret at 4.
+Add-then-remove-middle also holds: a new row takes a fresh id, and removing the
+middle row leaves the other three nodes untouched. No console errors.
+
+**One sibling left alone:** `admin/prompts/[task]/prompt-detail-view.tsx:259`
+(fallback models) is also an editable removable list on `key={i}`, but its rows
+are `<Select>`s — no caret, no composition, and the value is controlled, so the
+symptom is at most a focus ring moving. Not worth the state.
 
 ## m2 — Fifty-five bare `db.select()` calls
 
@@ -1137,6 +1270,8 @@ Not worth a sweep — fix opportunistically, and prefer explicit columns in new 
 The sibling grids in `chat/[id]/gallery-panel.tsx:259` and
 `chat/[id]/chat-header.tsx:153` already set it. **No CLS risk** — every `<img>`
 in the repo sits in an explicitly sized container. Purely the off-screen fetch.
+
+**Fixed — 2026-08-14.** All three now match their siblings.
 
 ---
 
