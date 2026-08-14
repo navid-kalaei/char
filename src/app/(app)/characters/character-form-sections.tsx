@@ -245,6 +245,23 @@ export function GreetingsSection({
   greetings: string[];
   onChange: (greetings: string[]) => void;
 }) {
+  // Row identity. The wire shape is a bare `string[]` (that's what the card
+  // stores), so the keys live here instead: with `key={i}`, removing greeting #1
+  // of 3 re-binds every surviving textarea to a DIFFERENT DOM node — focus,
+  // cursor position, scroll offset and IME composition all jump a row. Values
+  // stay correct (they're controlled), which is why it looks fine until you type.
+  const [ids, setIds] = useState<string[]>(() => greetings.map(() => crypto.randomUUID()));
+  // Realign when `greetings` is replaced from OUTSIDE (form load, revert) or
+  // grown by Add — new rows get fresh ids, surviving rows keep theirs. Removal
+  // does NOT come through here: dropping the trailing id would hand the removed
+  // row's key to a survivor, which is the exact bug above.
+  if (ids.length !== greetings.length) {
+    setIds(greetings.map((_, i) => ids[i] ?? crypto.randomUUID()));
+  }
+  const removeAt = (i: number) => {
+    setIds(ids.filter((_, idx) => idx !== i));
+    onChange(greetings.filter((_, idx) => idx !== i));
+  };
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -270,7 +287,7 @@ export function GreetingsSection({
       ) : (
         <div className="space-y-3">
           {greetings.map((greeting, i) => (
-            <div key={i} className="flex gap-2">
+            <div key={ids[i] ?? i} className="flex gap-2">
               <Textarea
                 value={greeting}
                 onChange={(e) => onChange(greetings.map((g, idx) => (idx === i ? e.target.value : g)))}
@@ -282,7 +299,7 @@ export function GreetingsSection({
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => onChange(greetings.filter((_, idx) => idx !== i))}
+                onClick={() => removeAt(i)}
                 aria-label={`Remove greeting ${i + 1}`}
               >
                 Remove
