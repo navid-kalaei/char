@@ -26,7 +26,9 @@ const SEAMS = [
   "nonStreamNativeGenerate",
   "streamNativeGenerate",
   "structuredGenerateWithModel",
-  "novitaRender",
+  // The provider-agnostic image seam. `providers/*` modules are NOT listed:
+  // they are unreachable except through it, which PROVIDER_DIR below enforces.
+  "renderImage",
 ];
 
 // Files that DEFINE the seams (or re-export them) — not spend sites.
@@ -34,8 +36,17 @@ const DEFINITION_FILES = new Set([
   "src/lib/inference/index.ts",
   "src/lib/inference/provider.ts",
   "src/lib/inference/chat-inference.ts", // wraps the seam for the chat route (metered there — see ALLOWLIST rationale)
-  "src/lib/images/novita.ts",
+  "src/lib/images/render.ts",
 ]);
+
+// ── The image seam is a CHOKE POINT, not a suggestion ────────────────────────
+// `render.ts` owns the 90 s wall clock, the CHAR_FAKE_IMAGE seam (no network, no
+// spend in tests) and the provider switch. A module that imported a provider
+// directly would bypass all three — which is exactly the state this replaced:
+// generate.ts called novitaRender by name and the promised dispatcher did not
+// exist. One importer, enforced, or the seam rots back into a comment.
+const PROVIDER_DIR = "src/lib/images/providers/";
+const PROVIDER_IMPORTER = "src/lib/images/render.ts";
 
 // Sanctioned metering/recording references — at least one must appear in a
 // spend site. (recordInternalTaskUsage wraps recordUsage; settle*/debit are
@@ -79,6 +90,24 @@ function walk(dir, out = []) {
 let pass = 0;
 let fail = 0;
 const failures = [];
+
+// Nothing but the seam may reach an image provider module.
+const providerImports = [];
+for (const file of walk(SRC_DIR)) {
+  const norm = file.split(path.sep).join("/");
+  if (norm === PROVIDER_IMPORTER || norm.startsWith(PROVIDER_DIR)) continue;
+  if (/from\s+["']@\/lib\/images\/providers\//.test(readFileSync(file, "utf8"))) {
+    providerImports.push(norm);
+  }
+}
+if (providerImports.length === 0) {
+  pass++;
+} else {
+  fail++;
+  for (const f of providerImports) {
+    failures.push(`${f} (imports an image provider directly — go through renderImage in ${PROVIDER_IMPORTER})`);
+  }
+}
 
 for (const file of walk(SRC_DIR)) {
   const norm = file.split(path.sep).join("/");

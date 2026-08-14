@@ -48,7 +48,7 @@ line).
 
 ## Current state (verified facts)
 
-- The provider client is txt2img-only: src/lib/images/novita.ts
+- The provider client is txt2img-only: src/lib/images/providers/novita.ts
   (novitaTxt2Img → /v3/async/txt2img, poll /v3/async/task-result, 90s wall
   clock, image_num 1). NovitaRender has no image input field.
 - generateImage(userId, input) in src/lib/images/generate.ts is the ONE
@@ -76,7 +76,7 @@ line).
 
 ## Scope
 
-1. Provider: add img2img to novita.ts (Novita's async img2img endpoint;
+1. Provider: add img2img to providers/novita.ts (Novita's async img2img endpoint;
    same 90s wall clock and polling). Extend the catalog's imageBackendSchema
    params only if a knob is genuinely needed (denoising strength with a sane
    fixed default beats a per-model field — decide in the plan). The catalog

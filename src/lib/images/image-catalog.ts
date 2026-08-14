@@ -27,10 +27,17 @@ import type { PublicImageModel } from "@/lib/validators";
 // doc and the YAML seed file — fragility rule 4; the TS types derive from it,
 // rule 11) -------------------------------------------------------------------
 
+/** The image providers that exist. Closed union, never a stringly
+ *  fall-through: adding an id here makes the render seam's switch
+ *  (`images/render.ts`) a COMPILE error until the new case is written, which is
+ *  the whole open/closed guarantee — `generate.ts` is never edited to add one.
+ *  (Naming the seam function here would trip the spend guard's substring scan —
+ *  scripts/spend-guard-tests.mjs — which is working as intended.) */
+export const IMAGE_PROVIDERS = ["novita"] as const;
+export type ImageProvider = (typeof IMAGE_PROVIDERS)[number];
+
 const imageBackendSchema = z.object({
-  /** Closed union — a new image provider is a new variant + assertNever branch
-   *  in novita.ts's caller, never a stringly fall-through. */
-  provider: z.literal("novita"),
+  provider: z.enum(IMAGE_PROVIDERS),
   /** Name of an entry in the (encrypted) credentials block. */
   credential: z.string().min(1),
   /** The real upstream model_name — never reaches the browser. */

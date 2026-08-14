@@ -51,7 +51,8 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
      (intent route → real test-mode confirm → real signed delivery → credit).
 3. **Referencing (↪ Ref) (SHIPPED 2026-08-11)** — Novita img2img
    (`/v3/async/img2img`, base64 init + fixed `IMG2IMG_STRENGTH = 0.65` — a
-   constant in `novita.ts`, deliberately NOT a per-model catalog knob) + the
+   constant in `images/render.ts` — it rides ON the render request, deliberately
+   NOT a per-model catalog knob) + the
    single-ref chip flow (studio-internal images only — never uploads; hard
    product line). Key mechanics:
    - **`referenceImageId` is the ONLY new client-sent field** (turn POST body,

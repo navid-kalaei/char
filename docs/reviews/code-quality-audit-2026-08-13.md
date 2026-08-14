@@ -21,7 +21,7 @@ Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
 - [x] **B3** — `creator-build.ts` claim loop strands rows in `picked` (HIGH) — **fixed 2026-08-13**
 - [x] **W1** — `/api/chat` serialises 3 independent awaits (HIGH) — **fixed 2026-08-13**
 - [x] **W3** — `remix.ts` 2N sequential queries on the Discover path (HIGH) — **fixed 2026-08-13**
-- [ ] **B4** — Novita responses parsed + cast, never validated (MED)
+- [x] **B4** — Novita responses parsed + cast, never validated (MED) — **fixed 2026-08-13**
 - [ ] **S1** — no `idempotencyKey` on any Stripe create call (MED)
 - [ ] **B1** — SSR'd admin table hydration mismatch on dates (MED)
 - [ ] **B2** — server components render container TZ as local time (MED)
@@ -158,7 +158,7 @@ least honest.
 ## B4 — Novita responses are parsed and cast, never validated
 
 **Severity: MEDIUM — paid path**
-**File: `src/lib/images/novita.ts:117, 130`**
+**File: `src/lib/images/novita.ts:117, 130`** (now `src/lib/images/providers/novita.ts`)
 
 ```ts
 const taskId = (JSON.parse(submitText) as { task_id?: string }).task_id;
@@ -176,9 +176,72 @@ Violates **fragility rule 4** (zod `safeParse` at *every* external boundary,
 provider responses included — never `as T` a raw shape) and **rule 10** (the cast
 makes `tsc` green over a value nothing has checked).
 
-**Fix.** Two small zod schemas, `safeParse` on both, throw the existing
-`Novita submit …` / `Novita task-result …` error with the body slice on failure.
-Same shape as the response handling in `src/lib/billing/nowpayments.ts`.
+### Fixed — 2026-08-13
+
+Shipped inside a larger change the owner asked for in the same breath — an
+**open/closed provider seam**, because the file was being rewritten anyway and
+B4's schemas would otherwise have been written twice. The two are separable in
+the diff: B4 is `parseBody` + the two schemas; everything else is the seam.
+
+**B4 proper.** `providers/novita.ts` now routes both bodies through one
+`parseBody(schema, text, what)`: `JSON.parse` in a `try`, then `safeParse`. Both
+failure modes throw inside the existing `Novita …` vocabulary with a 300-char
+body slice, so `upstream-error.ts` classifies them and a CDN interstitial can no
+longer escape as a bare `SyntaxError` on a path that already reserved credit.
+The `as T` casts are gone (rules 4 + 10).
+
+**The seam** (not an audit finding — owner request, "how do I not be locked into
+Novita"):
+
+- `src/lib/images/render.ts` is new and is the ONLY module `generate.ts` calls.
+  It owns the 90 s wall clock (handed down as a deadline), `IMG2IMG_STRENGTH`,
+  the whole `CHAR_FAKE_IMAGE` seam, and a `switch (provider)` ending in
+  `assertNever`.
+- `novita.ts` → `providers/novita.ts`, wire protocol only. It takes the deadline
+  and reads `init.strength` off the request instead of importing a constant —
+  which also removes what would have been a runtime import cycle.
+- `image-catalog.ts`'s `z.literal("novita")` → `z.enum(IMAGE_PROVIDERS)`. Adding
+  an id there is now a **compile error** at the switch until the case is written.
+  This replaces a comment that promised exactly this dispatcher while
+  `generate.ts` called `novitaRender` by name and no dispatcher existed.
+
+**Two guards, both verified by breaking the code:**
+
+| Guard | Break | Result |
+|---|---|---|
+| `assertNever` in the switch | add `"fal"` to `IMAGE_PROVIDERS` | `tsc`: `'"fal"' is not assignable to 'never'` |
+| `spend-guard-tests.mjs` (new `PROVIDER_DIR` rule: only `render.ts` may import `providers/*`) | import `novitaRender` in `generate.ts` | 1 failing, named |
+
+The import rule is what stops the seam rotting back into a comment: a provider
+reached directly would bypass the wall clock, the fake seam **and** the spend
+guard. It fired immediately on a false positive — a comment in
+`image-catalog.ts` containing the seam's name — which is the substring scan
+working as designed; the comment was reworded.
+
+**B4's own test: `src/lib/images/providers/novita.test.ts`** (6 cases, under
+`npm test`). It stubs `fetch` and drives the real submit → poll → download path
+rather than exporting internals. Verified non-vacuous, and the two halves are
+independently load-bearing:
+
+| Break | Result |
+|---|---|
+| revert `parseBody` to `JSON.parse(text) as T` | 4 of 6 fail |
+| keep the `try`, drop only the `safeParse` | 1 fails (the missing-`task_id` case) |
+
+Two cases exist to catch the opposite mistake — a schema too strict to accept a
+real success, and one that stops reading the provider's documented failure
+`reason`. Both would break every generation silently.
+
+Green: `typecheck`, `lint`, `test:guards`, `npm test` (565), `test:images` (168),
+`test:studio` (131), `test:creator-build` (115).
+
+**Not proven.** No call was made against real Novita — every test runs on a
+stubbed `fetch` or `CHAR_FAKE_IMAGE`, so the schemas are asserted against the
+shapes the old code already assumed, not against a freshly captured live
+response. If Novita's success body carries a field this rejects, it fails
+closed (a refunded `generation_failed`), not open. The seam has exactly one
+implementation, so "adding a provider is additive" is proven by the compile
+error, not by a second provider actually existing.
 
 ---
 

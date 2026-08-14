@@ -62,7 +62,7 @@ roster's 832×1216 output):
 
 | step | held | source |
 | --- | --- | --- |
-| provider download | ~1.86 MiB | `new Uint8Array(await dl.arrayBuffer())` in `novita.ts` |
+| provider download | ~1.86 MiB | `new Uint8Array(await dl.arrayBuffer())` in `providers/novita.ts` |
 | screen call — base64 | +~2.47 MiB | the image part is base64-encoded into the request body (how every OpenAI-compatible provider accepts images) |
 | screen call — JSON body | +~2.47 MiB | the serialized request string |
 | **peak** | **~7–9 MiB** | held for the life of the request |

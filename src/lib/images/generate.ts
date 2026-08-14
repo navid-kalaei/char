@@ -39,7 +39,9 @@ import {
   reserveForTurn,
   settleTurn,
 } from "@/lib/billing/wallet";
-import { novitaRender, IMG2IMG_STRENGTH } from "@/lib/images/novita";
+// The provider-agnostic seam. `generate.ts` must never name a provider — adding
+// one is a catalog id + a `providers/*` module + a case in renderImage's switch.
+import { renderImage, IMG2IMG_STRENGTH } from "@/lib/images/render";
 import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
 import { screenGeneratedImage } from "@/lib/images/screen";
 import { getBlob, putBlob } from "@/lib/images/blobs";
@@ -277,13 +279,15 @@ export async function generateImage(
     const seed = input.seed ?? -1;
     const dims = reference?.dims ?? renderDims(model.backend.params, input.orientation);
     const apiKey = await imageCredentialKey(model);
-    let init: { imageBase64: string } | undefined;
+    let init: { imageBase64: string; strength: number } | undefined;
     if (reference) {
       const refBytes = await getBlob(reference.hash);
       if (!refBytes) throw new Error(`reference blob missing: ${reference.hash}`);
-      init = { imageBase64: Buffer.from(refBytes).toString("base64") };
+      // The strength rides ON the request, so the number the provider sends is
+      // the number the provenance row below records — one value, not two.
+      init = { imageBase64: Buffer.from(refBytes).toString("base64"), strength: IMG2IMG_STRENGTH };
     }
-    const bytes = await novitaRender(apiKey, {
+    const bytes = await renderImage(model.backend.provider, apiKey, {
       checkpoint: model.backend.checkpoint,
       prompt: positive,
       negative,
