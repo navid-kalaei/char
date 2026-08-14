@@ -29,21 +29,36 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const { wipeUsers } = await import("./test-support.ts");
   const lb = await import("../src/lib/lorebooks/lorebooks.ts");
+  const { createCharacterCard } = await import("../src/lib/characters/characters.ts");
+  const { emptyCharacterCard } = await import("../src/lib/characters/character-card.ts");
 
   const userA = "lbUserA00";
   const userB = "lbUserB00";
   await wipeUsers(pgPool, [userA, userB]);
 
+  // REAL characters, not synthetic ids: create/updateLorebook now verify that
+  // every characterIds entry is a lineage the caller owns (L1), so a made-up id
+  // is a 404 here exactly as it is for a hostile caller.
+  async function makeChar(userId: string, name: string): Promise<string> {
+    const card = emptyCharacterCard();
+    card.name = name;
+    card.firstMessage = "hi";
+    const avatar = new File([Buffer.from("AV")], "a.png", { type: "image/png" });
+    return (await createCharacterCard(userId, card, avatar)).lineageId;
+  }
+  const charA = await makeChar(userA, "Char A");
+  const charB = await makeChar(userA, "Char B");
+
   console.log("\nLorebook store — CRUD + relations");
 
   // Create a book bound to charA, add an entry.
-  const book = await lb.createLorebook(userA, { name: "World", description: "d", characterIds: ["charA"] });
-  check("createLorebook returns an id + linked character", !!book.id && book.characterIds.includes("charA"));
+  const book = await lb.createLorebook(userA, { name: "World", description: "d", characterIds: [charA] });
+  check("createLorebook returns an id + linked character", !!book.id && book.characterIds.includes(charA));
   const entry = await lb.addEntry(userA, book.id, { keys: ["dragon"], content: "Dragons are real." });
   check("addEntry returns an entry id", typeof entry.id === "string");
 
   let got = await lb.getLorebook(userA, book.id);
-  check("getLorebook assembles entry + characterIds", got?.entries.length === 1 && got.entries[0]?.keys.includes("dragon") === true && got.characterIds.includes("charA"));
+  check("getLorebook assembles entry + characterIds", got?.entries.length === 1 && got.entries[0]?.keys.includes("dragon") === true && got.characterIds.includes(charA));
 
   // Update the entry.
   await lb.updateEntry(userA, book.id, entry.id, { content: "Dragons breathe fire." });
@@ -51,14 +66,14 @@ async function main() {
   check("updateEntry persists", got?.entries[0]?.content === "Dragons breathe fire.");
 
   // Character routing.
-  let forA = await lb.lorebooksForCharacter(userA, "charA");
-  let forB = await lb.lorebooksForCharacter(userA, "charB");
+  let forA = await lb.lorebooksForCharacter(userA, charA);
+  let forB = await lb.lorebooksForCharacter(userA, charB);
   check("lorebooksForCharacter matches the linked char", forA.some((b) => b.id === book.id) && !forB.some((b) => b.id === book.id));
 
   // Re-point the link to charB via updateLorebook.
-  await lb.updateLorebook(userA, book.id, { characterIds: ["charB"] });
-  forA = await lb.lorebooksForCharacter(userA, "charA");
-  forB = await lb.lorebooksForCharacter(userA, "charB");
+  await lb.updateLorebook(userA, book.id, { characterIds: [charB] });
+  forA = await lb.lorebooksForCharacter(userA, charA);
+  forB = await lb.lorebooksForCharacter(userA, charB);
   check("updateLorebook replaces character links", !forA.some((b) => b.id === book.id) && forB.some((b) => b.id === book.id));
 
   // Globally-enabled book shows for any character.

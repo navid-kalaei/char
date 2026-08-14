@@ -40,6 +40,7 @@ async function main() {
   const { createCharacterCard, getCharacter } = await import("../src/lib/characters/characters.ts");
   const {
     createLorebook,
+    updateLorebook,
     addEntry,
     lorebookIdsForCharacter,
     setLorebookLinksForCharacter,
@@ -126,13 +127,49 @@ async function main() {
   await setLorebookLinksForCharacter(USER_A, charA, []);
   check("B's link survives A's churn", (await lorebookIdsForCharacter(USER_B, charB))[0] === bookB.id);
 
+  // L1 (fixed): createLorebook/updateLorebook used to take `characterIds`
+  // straight from the request, so B could land a junction row pointing at A's
+  // character. Both now verify ownership of every id first — a foreign lineage
+  // is a 404, and the book is not created.
+  let createRejected = false;
+  try {
+    await createLorebook(USER_B, { name: "B's book, A's character", characterIds: [charA] });
+  } catch (err) {
+    createRejected = err instanceof LorebookError && err.status === 404;
+  }
+  check("createLorebook rejects a character id the caller doesn't own", createRejected);
+  const bookB2 = await createLorebook(USER_B, { name: "B's second book" });
+  let updateRejected = false;
+  try {
+    await updateLorebook(USER_B, bookB2.id, { characterIds: [charA] });
+  } catch (err) {
+    updateRejected = err instanceof LorebookError && err.status === 404;
+  }
+  check("updateLorebook rejects a character id the caller doesn't own", updateRejected);
+  check(
+    "no junction row from ANY of B's books points at A's character",
+    (await pgPool.query(
+      `SELECT 1 FROM lorebook_character lc JOIN lorebook l ON l.id = lc.lorebook_id
+        WHERE lc.character_id = $1 AND l.user_id = $2`,
+      [charA, USER_B]
+    )).rowCount === 0
+  );
+  // Positive control: the check must reject only FOREIGN ids, not linking at all.
+  const preLinked = await createLorebook(USER_A, { name: "A's pre-linked book", characterIds: [charA] });
+  check("A can still pre-link A's OWN character", preLinked.characterIds[0] === charA);
+  await setLorebookLinksForCharacter(USER_A, charA, []); // back to the state below
+
   // The delete inside setLorebookLinksForCharacter is scoped to books THIS user
   // owns. Nothing covered that until now: removing the scope left all 37 checks
   // green, because no test ever produced a junction row pointing at ANOTHER
-  // user's book. This makes that state — reachable today, see the audit's L1:
-  // createLorebook takes characterIds straight from the request and never checks
-  // that the caller owns them — and then asserts A's edit leaves it alone.
-  const crossBook = await createLorebook(USER_B, { name: "B's book, A's character", characterIds: [charA] });
+  // user's book. That state is no longer reachable through the API (above), so
+  // plant it DIRECTLY — the scope is defence in depth, and it must not rot just
+  // because the write that used to reach it is closed.
+  const crossBook = await createLorebook(USER_B, { name: "B's book, A's character" });
+  await pgPool.query("INSERT INTO lorebook_character (lorebook_id, character_id) VALUES ($1, $2)", [
+    crossBook.id,
+    charA,
+  ]);
   const crossLinked = async () =>
     (await pgPool.query("SELECT 1 FROM lorebook_character WHERE lorebook_id = $1 AND character_id = $2", [
       crossBook.id,

@@ -17,7 +17,7 @@ import { and, asc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
-import { db, lorebook, lorebookCharacter, lorebookEntry } from "@/db/index";
+import { characterLineage, db, lorebook, lorebookCharacter, lorebookEntry } from "@/db/index";
 
 export {
   mergePersonaLorebook,
@@ -150,6 +150,30 @@ async function ownedBook(userId: string, id: string): Promise<LorebookRow> {
   return rows[0];
 }
 
+/**
+ * Ownership for the character side of the junction — the mirror of the check
+ * `setLorebookLinksForCharacter` does on the book side, in ONE bounded query.
+ *
+ * `lorebook_character.character_id` is a LINEAGE id and the table carries a
+ * foreign key on `lorebook_id` only, so without this a caller could hand
+ * `createLorebook`/`updateLorebook` someone else's character id and land a
+ * junction row in that user's namespace. Nothing leaks — both read paths
+ * (`lorebooksForCharacter`, `lorebookIdsForCharacter`) join through
+ * `lorebook.userId = $viewer`, so the book is never injected into, or shown on,
+ * the other user's character — but it is a cross-user write, and it is the
+ * reason the delete in `setLorebookLinksForCharacter` must stay ownership-scoped.
+ * A foreign or unknown id simply doesn't come back, so a short count is the 404.
+ */
+async function assertOwnedCharacters(userId: string, characterIds: string[]): Promise<void> {
+  const wanted = [...new Set(characterIds)];
+  if (wanted.length === 0) return;
+  const owned = await db
+    .select({ id: characterLineage.id })
+    .from(characterLineage)
+    .where(and(eq(characterLineage.userId, userId), inArray(characterLineage.id, wanted)));
+  if (owned.length !== wanted.length) throw new LorebookError(404, "Character not found");
+}
+
 async function setCharacterLinks(lorebookId: string, characterIds: string[]): Promise<void> {
   await db.delete(lorebookCharacter).where(eq(lorebookCharacter.lorebookId, lorebookId));
   if (characterIds.length === 0) return;
@@ -237,6 +261,8 @@ export async function createLorebook(userId: string, input: LorebookInput): Prom
   const id = randomUUID();
   const shortId = newPublicId();
   const characterIds = Array.isArray(input.characterIds) ? [...input.characterIds] : [];
+  // Before the insert: a rejected link must not leave a half-created book behind.
+  await assertOwnedCharacters(userId, characterIds);
   await db.insert(lorebook).values({
     id,
     shortId,
@@ -269,6 +295,8 @@ export async function updateLorebook(
   const existing = await ownedBook(userId, id);
   const name = input.name?.trim() ?? existing.name;
   if (!name) throw new LorebookError(400, "Lorebook name is required");
+  // Before the update, for the same reason as in createLorebook.
+  if (Array.isArray(input.characterIds)) await assertOwnedCharacters(userId, input.characterIds);
   await db
     .update(lorebook)
     .set({
