@@ -79,7 +79,7 @@ export interface AdminUser {
   online: boolean;
 }
 
-function fmtDate(iso: string | Date): string {
+function dateText(iso: string | Date): string {
   try {
     return new Date(iso).toLocaleDateString(undefined, {
       year: "numeric",
@@ -92,14 +92,31 @@ function fmtDate(iso: string | Date): string {
 }
 
 /** Coarse "x ago" for last-active; falls back to a date past a day. */
-function fmtRelative(d: string | Date): string {
+function relativeText(d: string | Date): string {
   const ms = Date.now() - new Date(d).getTime();
   if (ms < 60_000) return "just now";
   const min = Math.floor(ms / 60_000);
   if (min < 60) return `${min}m ago`;
   const hr = Math.floor(min / 60);
   if (hr < 24) return `${hr}h ago`;
-  return fmtDate(d);
+  return dateText(d);
+}
+
+/**
+ * Both renderers hand back a `suppressHydrationWarning` span rather than a bare
+ * string, so every call site is guarded by construction. This table is a client
+ * component fed by the server page, so it renders twice, and `undefined` as a
+ * locale resolves to the CONTAINER on the server pass and the BROWSER on
+ * hydration — prod sets neither TZ nor LANG, so Node falls back to UTC/en-US.
+ * `relativeText` additionally reads two different clocks. Same call as `ago()`
+ * in admin/billing/payment-rails.tsx.
+ */
+function fmtDate(iso: string | Date) {
+  return <span suppressHydrationWarning>{dateText(iso)}</span>;
+}
+
+function fmtRelative(d: string | Date) {
+  return <span suppressHydrationWarning>{relativeText(d)}</span>;
 }
 
 // Same heuristic as the account page's session list — coarse browser family only.

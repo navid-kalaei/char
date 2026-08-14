@@ -253,7 +253,10 @@ export function CodesPanel({
                     <td className="px-4 py-2 text-right tabular-nums">
                       {c.redeemedCount} / {c.maxRedemptions ?? "∞"}
                     </td>
-                    <td className="px-4 py-2 text-muted-foreground">{fmtDate(c.expiresAt)}</td>
+                    {/* Seeded from the server page, so this renders twice — see redemptions-panel. */}
+                    <td className="px-4 py-2 text-muted-foreground" suppressHydrationWarning>
+                      {fmtDate(c.expiresAt)}
+                    </td>
                     <td className="px-4 py-2 text-right">
                       <Button
                         type="button"

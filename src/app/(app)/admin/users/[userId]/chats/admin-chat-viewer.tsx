@@ -84,7 +84,18 @@ function SwitchSeparator({ from, to, durationMs, messages }: Omit<Segment, "befo
   );
 }
 
-function fmtDateTime(ms: number): string {
+/**
+ * Returns a `suppressHydrationWarning` span, not a string, so all three call
+ * sites are guarded by construction: `chats` comes straight from the server
+ * page, so `undefined` as a locale resolves to the CONTAINER on the server pass
+ * and the BROWSER on hydration. Same call as `ago()` in
+ * admin/billing/payment-rails.tsx.
+ */
+function fmtDateTime(ms: number) {
+  return <span suppressHydrationWarning>{dateTimeText(ms)}</span>;
+}
+
+function dateTimeText(ms: number): string {
   try {
     return new Date(ms).toLocaleString(undefined, {
       year: "numeric",

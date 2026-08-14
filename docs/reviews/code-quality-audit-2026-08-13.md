@@ -23,7 +23,7 @@ Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
 - [x] **W3** — `remix.ts` 2N sequential queries on the Discover path (HIGH) — **fixed 2026-08-13**
 - [x] **B4** — Novita responses parsed + cast, never validated (MED) — **fixed 2026-08-13**
 - [x] **S1** — no `idempotencyKey` on any Stripe create call (MED) — **fixed 2026-08-13**
-- [ ] **B1** — SSR'd admin table hydration mismatch on dates (MED)
+- [x] **B1** — SSR'd admin table hydration mismatch on dates (MED) — **fixed 2026-08-14, 3 more sites than the finding named**
 - [ ] **B2** — server components render container TZ as local time (MED)
 - [ ] **W2** — `getSession()` starts late on 4 public pages (MED)
 - [ ] **W4** — `lorebooks.ts` per-id ownership query, redundant (MED)
@@ -125,12 +125,92 @@ This is the only place the guard is missing — the codebase has 10
 neighbouring `admin/billing/payment-rails.tsx:22` and
 `admin/promo/[id]/campaign-detail.tsx`.
 
-**Fix.** Wrap the two cells in `suppressHydrationWarning`, matching
-`payment-rails.tsx:22`.
+### Fixed — 2026-08-14, reproduced in a real browser before and after
 
-**Not affected** (checked): `settings/billing/billing-form.tsx:305`,
-`settings/billing/topup-offers.tsx:26`, `admin/billing/admin-billing.tsx:545` —
-all read their data via `useApiQuery`/SWR, so nothing renders on the server pass.
+**Two corrections to the finding above.**
+
+1. *"With `TZ=UTC` in production"* — **there is no `TZ` anywhere in the app's
+   production config.** The only hit in the repo is
+   `docker-compose.langfuse.yml:183`, a different stack.
+   `docker-compose.prod.yml`, the `Dockerfile` and `.env.production.example` set
+   neither `TZ` nor `LANG`/`LC_ALL`. The conclusion survives for a different
+   reason — `node:24-bookworm-slim` has no `/etc/localtime`, so Node falls back
+   to UTC on its own — but the **locale** half is the bigger one and is
+   unconditional: with no `LANG` and full ICU, the server resolves `undefined`
+   to its own default on *every* row, not just rows near midnight.
+2. The finding treats this as a locale/zone problem. `fmtRelative` also reads
+   **`Date.now()`**, so it mismatches with an identical zone *and* an identical
+   locale — the server's clock at render and the browser's at hydration are
+   minutes apart on a cold page. That is the same reason `ago()` in
+   `payment-rails.tsx` is wrapped.
+
+**The one-file scope was wrong.** The finding checked three neighbours and
+declared this "the only place the guard is missing". Auditing every SSR-fed
+formatter found **three more live sites**, and the browser pass found a fourth
+the date-shaped search could never have found:
+
+| Site | Verdict |
+|---|---|
+| `admin/admin-users-table.tsx` `fmtDate` ×4, `fmtRelative` ×2 | the finding; fixed |
+| `admin/users/[userId]/chats/admin-chat-viewer.tsx` `fmtDateTime` ×3 | `chats` comes straight from the async page; fixed |
+| `admin/promo/[id]/codes-panel.tsx:256` | `codes` seeded from the server page via `campaign-detail`; fixed. Its sibling `redemptions-panel.tsx:118` was **already** wrapped, which is what makes this one an oversight rather than a judgement call |
+| `admin/admin-user-cells.tsx:56` `TokensCell` `title` | **not a date** — `sent.toLocaleString()` renders `3.276` vs `3,276`. Found only by the browser pass |
+
+`fmtDate`/`fmtRelative`/`fmtDateTime` now **return a
+`<span suppressHydrationWarning>` instead of a string**, so all nine call sites
+are guarded by construction and a tenth cannot be added unguarded. `TokensCell`
+is fixed differently — `toLocaleString("en-US")`, pinning the locale as
+`char-count.tsx:30` already does — because a tooltip's thousands separator has
+no reason to vary, and pinning removes the mismatch instead of hiding it.
+
+**Measured, not reasoned.** A throwaway dev server on :3001 with
+`LC_ALL=de-DE NEXT_DIST_DIR=.next-b1`, driven by an English browser, makes the
+mismatch deterministic on every row instead of only near midnight. The server
+HTML really does carry `10. Aug. 2026`.
+
+| State | Result |
+|---|---|
+| before (guard removed again as a break test) | `Uncaught Error: Hydration failed because the server rendered text didn't match the client` → `admin-users-table.tsx:325`, `+ Aug 12, 2026` / `- 12. Aug. 2026` |
+| after | three `/admin` renders, **zero** hydration errors, zero browser-forwarded errors |
+
+The `TokensCell` diff (`+ title="3,276 sent…"` / `- title="3.276 sent…"`) is
+what the *fixed* date build still reported — it is how that fourth site was
+found at all.
+
+**Not proven / not done.**
+
+- **No automated test.** Hydration is not observable from vitest without
+  rendering the whole table under a router mock, and a static guard here is
+  either brittle (line-anchored) or vacuous (the `toLocale` call now sits in a
+  helper, nowhere near the `suppressHydrationWarning` a grep would look for).
+  The check is the reproducible browse recipe above; it is worth re-running
+  when this table changes.
+- `suppressHydrationWarning` silences the warning and **keeps the server text**,
+  so an admin briefly sees the container's rendering. That is the trade
+  `payment-rails.tsx` already made; the alternative (`useIsClient`, also in the
+  repo) costs a placeholder frame.
+- `/` (Discover, signed in) was spot-checked clean, so `discordOnline` and the
+  other `toLocaleString()` numerics are client-fetched. Every other page is
+  unchecked — the sweep covered SSR-fed *date* formatters plus whatever the two
+  browse passes happened to render.
+- `admin-users-table`'s `relativeText` duplicates `formatRelativeTime`
+  (`src/lib/relative-time.ts`) against rule 3, but their contracts differ (a
+  year-bearing date past a day vs month/day past a week), so collapsing them
+  would change what an admin sees. Left alone deliberately.
+
+**Not affected** (checked — all fetch after mount, so nothing renders on the
+server pass): `settings/billing/billing-form.tsx:305`,
+`settings/billing/topup-offers.tsx:26`, `admin/billing/admin-billing.tsx:545`,
+`admin/billing/risk-review.tsx:26`, `components/usage/usage-table.tsx:34`,
+`components/images/image-library.tsx:348`,
+`characters/character-history.tsx:216`, `import/chat-import-panel.tsx:42`,
+`settings/account/account-form.tsx:60`.
+
+**Belongs to B2, not here:** `admin/analytics/charts.tsx:41` is a server
+component (no `"use client"`), so it is a third file for that finding, which
+currently lists two.
+
+Green: `typecheck` (both projects), `lint`.
 
 ---
 

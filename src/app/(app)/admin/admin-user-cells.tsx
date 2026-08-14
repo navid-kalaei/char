@@ -53,7 +53,11 @@ export function TokensCell({
     );
   }
   return (
-    <span title={`${sent.toLocaleString()} sent · ${received.toLocaleString()} received`}>
+    // Locale pinned (as in char-count.tsx): this renders on the server pass too,
+    // where the grouping separator is the CONTAINER's, and "3.276" vs "3,276"
+    // is a hydration mismatch. A tooltip's thousands separator has no reason to
+    // vary, so pin it rather than suppress the warning.
+    <span title={`${sent.toLocaleString("en-US")} sent · ${received.toLocaleString("en-US")} received`}>
       <span className="text-muted-foreground">↑</span>
       {fmtTokens(sent)} <span className="text-muted-foreground">↓</span>
       {fmtTokens(received)}
