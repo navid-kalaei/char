@@ -26,7 +26,8 @@ Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
 - [x] **B1** — SSR'd admin table hydration mismatch on dates (MED) — **fixed 2026-08-14, 3 more sites than the finding named**
 - [x] **B2** — server components render container TZ as local time (MED) — **fixed 2026-08-14**
 - [x] **W2** — `getSession()` starts late on 4 public pages (MED) — **fixed 2026-08-14; the doc's diff was unsafe as written**
-- [ ] **W4** — `lorebooks.ts` per-id ownership query, redundant (MED)
+- [x] **W4** — `lorebooks.ts` per-id ownership query, redundant (MED) — **fixed 2026-08-14; surfaced [L1](#l1--createlorebook--updatelorebook-link-character-ids-they-never-verify) below**
+- [ ] **L1** — `createLorebook`/`updateLorebook` link character ids they never verify (LOW) — *found while fixing W4*
 - [ ] **D2** — one `next/dynamic` across 200 client components (MED)
 - [ ] **X2** — no rate limit / concurrency cap on the 4 LLM-spend routes (MED)
 - [ ] **W5** — `published-images.ts` sequential blob purge (LOW)
@@ -842,6 +843,74 @@ if (missing) throw new LorebookError(404, "Lorebook not found");
 N queries become zero extra. Keep the 404 semantics identical — `ownedBook`
 throws `LorebookError(404)` today and callers depend on it.
 
+### Fixed — 2026-08-14
+
+Took the fix one rung further than the advice above. The doc says "move the
+`ownedIds` query up and check membership against it" — but that query fetches
+**every book the user owns**, and its only consumer is a `DELETE` that already
+narrows to one character's handful of rows. So:
+
+- **ownership** is one query over the *wanted* ids only
+  (`WHERE user_id = $1 AND id IN (…)`), and a short row count is the 404 — the
+  same `LorebookError(404, "Lorebook not found")` the loop threw, because callers
+  depend on it. `wanted` is the editor's selection, a handful, so `inArray` is
+  correct here: the list is bounded by the UI, not by data.
+- **the delete** keeps its ownership scoping but takes it from an
+  **owned-parent subquery** (the CLAUDE.md rule-6 shape for a child table)
+  instead of a fetched id list.
+
+Net: N+1 sequential selects plus a whole-library read become **one** bounded
+query, and the delete stops depending on the size of the user's library at all.
+
+**Run, not just typechecked** (rule 15). Generated SQL:
+
+```sql
+select "id" from "lorebook" where ("lorebook"."user_id" = $1 and "lorebook"."id" in ($2, $3, $4))
+
+delete from "lorebook_character"
+ where ("lorebook_character"."character_id" = $1
+        and "lorebook_character"."lorebook_id" in (select "id" from "lorebook" where "lorebook"."user_id" = $2))
+```
+
+**EXPLAINed at 200 k rows** on a hand-built two-table fixture with the real
+indexes (`db:explain` clones only one table, so it cannot do this shape):
+
+| Query | Plan |
+|---|---|
+| ownership | `BitmapAnd` of `lorebook_user_idx` + `lorebook_pkey` — 0.061 ms |
+| delete | `Bitmap Index Scan on lorebook_character_pkey (character_id = …)` → 5 rows, then a **Memoized PK lookup** per row for the subquery — 0.048 ms |
+
+No sequential scan in either. The subquery never materialises: the PK prefix
+`character_id` narrows first, and ownership becomes a per-row index probe.
+
+**Verified `npm run test:character-lorebook`, 40 passed.** Break-tested:
+
+| Break | Result |
+|---|---|
+| drop the ownership 404 | `✗ B cannot attach A's book (404)` |
+| drop the delete's owned-parent scoping | **passed 37/37 — a coverage hole, see below** |
+
+**The second break exposed an untested defence, now covered.** Removing the
+delete's ownership scoping left every existing check green, because no test ever
+produced a junction row pointing at *another* user's book. Three checks were
+added to §6 of the suite to build that state and assert A's edit leaves it
+alone; the same break now fails with
+`✗ A's lore edit does NOT delete B's junction row` (39/40).
+
+**Not proven / not done.**
+
+- The timings above are a local Postgres on a synthetic fixture, not production.
+  What the EXPLAIN establishes is the *plan shape* (no seq scan, no
+  library-sized read), which is the durable claim; the millisecond numbers are
+  not.
+- `ownedBook` is unchanged and still used by the other lorebook mutations; only
+  this function stopped calling it in a loop.
+- **L1 below was found, not fixed** — it is a separate defect and gets its own
+  pass.
+
+Green: `typecheck` (both projects), `lint`, `test:guards`,
+`test:character-lorebook` (40), `test:lorebooks` (10), `test:lorebook-store` (14).
+
 ---
 
 ## W5 — Blob purge deletes one hash at a time
@@ -996,6 +1065,41 @@ Not a bug today (the OOM was webpack's). It becomes one the moment someone reads
 the comment and believes the guard is active.
 
 **Fix.** One sentence in the comment: *applies only to `next dev --webpack`.*
+
+---
+
+## L1 — `createLorebook` / `updateLorebook` link character ids they never verify
+
+**Severity: LOW — no data leak, but an unvalidated cross-user write**
+**File: `src/lib/lorebooks/lorebooks.ts:250` and `:281`**
+*Found 2026-08-14 while fixing W4, by break-testing the defence W4 preserves.*
+
+Both mutations hand `input.characterIds` straight to `setCharacterLinks`, which
+inserts `(lorebook_id, character_id)` rows. **Neither checks that the caller owns
+those characters**, and `lorebook_character` has a foreign key on `lorebook_id`
+only — nothing on `character_id`. Every other write in this file is
+`userId`-scoped; these two are the exception.
+
+So user B can create a lorebook with `characterIds: [<A's characterId>]` and
+land a junction row pointing at A's character. Reachable through the normal API;
+the W4 test suite now does exactly this as a fixture.
+
+**What it is NOT.** Both read paths — `lorebooksForCharacter` (the inference
+path) and `lorebookIdsForCharacter` (the editor) — join through
+`lorebook.userId = $viewer`, so **B's book is never injected into A's chat and
+never shown to A**. Verified: `A never sees B's book on A's character` passes.
+There is no content leak and no oracle; B learns nothing from the write.
+
+What it does buy B is a junk row in A's namespace, and it is the reason
+`setLorebookLinksForCharacter`'s delete must stay ownership-scoped — without
+that scope, A's own lore edit would silently delete B's row (W4's second break).
+The defence works; the write that makes it necessary shouldn't be possible.
+
+**Fix.** Validate ownership of `characterIds` in both mutations before linking,
+the way `setLorebookLinksForCharacter` now validates book ids — one query over
+the requested ids scoped by `userId`, short count → 404. Then add the
+cross-user rejection to `test:character-lorebook` beside the existing checks.
+Consider a `character_id` foreign key as the data-layer backstop.
 
 ---
 

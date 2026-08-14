@@ -433,22 +433,33 @@ export async function setLorebookLinksForCharacter(
   lorebookIds: string[]
 ): Promise<void> {
   const wanted = [...new Set(lorebookIds)];
-  for (const id of wanted) await ownedBook(userId, id); // 404s any unowned id
-  const owned = await db
-    .select({ id: lorebook.id })
-    .from(lorebook)
-    .where(eq(lorebook.userId, userId));
-  const ownedIds = owned.map((o) => o.id);
-  if (ownedIds.length > 0) {
-    await db
-      .delete(lorebookCharacter)
-      .where(
-        and(
-          eq(lorebookCharacter.characterId, characterId),
-          inArray(lorebookCharacter.lorebookId, ownedIds)
-        )
-      );
+  // Ownership for the WHOLE set in one query. A foreign or unknown id simply
+  // doesn't come back, so a short count is the 404 — same error `ownedBook`
+  // throws, which callers depend on. (Was a sequential `ownedBook` per id whose
+  // rows were then thrown away.) `wanted` is the editor's selection: a handful,
+  // so inArray is right here — the id list is bounded by the UI, not by data.
+  if (wanted.length > 0) {
+    const owned = await db
+      .select({ id: lorebook.id })
+      .from(lorebook)
+      .where(and(eq(lorebook.userId, userId), inArray(lorebook.id, wanted)));
+    if (owned.length !== wanted.length) throw new LorebookError(404, "Lorebook not found");
   }
+  // Still only this user's links (a shared id must never let one user disturb
+  // another's), but scoped by an owned-parent SUBQUERY — the CLAUDE.md rule-6
+  // shape for a child table — instead of first fetching every book the user
+  // owns just to build an id list. The PK is (character_id, lorebook_id), so
+  // `characterId` alone already narrows this to a character's few rows; the
+  // subquery only filters them.
+  await db.delete(lorebookCharacter).where(
+    and(
+      eq(lorebookCharacter.characterId, characterId),
+      inArray(
+        lorebookCharacter.lorebookId,
+        db.select({ id: lorebook.id }).from(lorebook).where(eq(lorebook.userId, userId)),
+      ),
+    ),
+  );
   if (wanted.length > 0) {
     await db
       .insert(lorebookCharacter)

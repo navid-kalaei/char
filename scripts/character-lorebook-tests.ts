@@ -126,6 +126,24 @@ async function main() {
   await setLorebookLinksForCharacter(USER_A, charA, []);
   check("B's link survives A's churn", (await lorebookIdsForCharacter(USER_B, charB))[0] === bookB.id);
 
+  // The delete inside setLorebookLinksForCharacter is scoped to books THIS user
+  // owns. Nothing covered that until now: removing the scope left all 37 checks
+  // green, because no test ever produced a junction row pointing at ANOTHER
+  // user's book. This makes that state — reachable today, see the audit's L1:
+  // createLorebook takes characterIds straight from the request and never checks
+  // that the caller owns them — and then asserts A's edit leaves it alone.
+  const crossBook = await createLorebook(USER_B, { name: "B's book, A's character", characterIds: [charA] });
+  const crossLinked = async () =>
+    (await pgPool.query("SELECT 1 FROM lorebook_character WHERE lorebook_id = $1 AND character_id = $2", [
+      crossBook.id,
+      charA,
+    ])).rowCount === 1;
+  check("cross-user junction row exists to begin with (fixture sanity)", await crossLinked());
+  check("A never sees B's book on A's character", (await lorebookIdsForCharacter(USER_A, charA)).length === 0);
+  await setLorebookLinksForCharacter(USER_A, charA, [bookA.id]);
+  await setLorebookLinksForCharacter(USER_A, charA, []);
+  check("A's lore edit does NOT delete B's junction row", await crossLinked());
+
   // ── 7. importCharacterBook — ingest an embedded card book ─────────────────
   // Fresh user/character so the ingest is isolated from A's churn above.
   const charC = (await createCharacterCard(USER_A, card("Cira"), avatar())).lineageId;
