@@ -29,8 +29,15 @@ jobs:
         run: npx drizzle-kit check
       - name: Type check
         run: npm run typecheck
+      # Type-aware linting holds the whole program in memory and outgrew Node's
+      # ~2 GB default heap on a runner: eslint died with "Ineffective
+      # mark-compacts near heap limit" (exit 134), which reads as a lint FAILURE
+      # in the log but is the process being killed. Measured: OOMs at 2048,
+      # passes at 4096 with a 2.77 GB peak. Same cap, same reason, as nightly.yml.
       - name: Lint
         run: npm run lint
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
       # Access-control static guard: every /api/admin/* handler uses withAdmin,
       # every API route is auth-guarded or explicitly public-allowlisted, and no
       # server file has a raw `role === "admin"` check (must use isActiveAdmin/
