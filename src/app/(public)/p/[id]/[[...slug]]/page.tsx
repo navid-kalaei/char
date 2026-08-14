@@ -3,7 +3,7 @@ import { personaEditorUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { cache } from "react";
 import { notFound, permanentRedirect } from "next/navigation";
-import { getSession } from "@/lib/auth/current-user";
+import { prefetchSession } from "@/lib/auth/current-user";
 import {
   getPublishedPersona,
   getVersionContent,
@@ -109,6 +109,9 @@ function versionAvatarPath(publicId: string, seq: number): string {
 }
 
 export default async function PersonaPage(props: PageProps) {
+  // Started here, awaited at the Promise.all below — it depends on none of the
+  // resolves in between and used to wait behind all of them.
+  const sessionPending = prefetchSession();
   const { id, slug } = await props.params;
   const persona = await resolvePersona(id);
   if (!persona) notFound();
@@ -151,7 +154,7 @@ export default async function PersonaPage(props: PageProps) {
   const [versions, creators, session] = await Promise.all([
     listVersionMeta(persona.publicId),
     attributionUsers(persona.sourceUserId ? [persona.sourceUserId] : []),
-    getSession(),
+    sessionPending,
   ]);
 
   // Same variant mapping as Discover (§3.1/§5): missing or banned → deleted;

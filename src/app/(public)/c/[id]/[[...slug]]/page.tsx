@@ -3,7 +3,7 @@ import { characterEditorUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { cache } from "react";
 import { notFound, permanentRedirect } from "next/navigation";
-import { getSession } from "@/lib/auth/current-user";
+import { prefetchSession } from "@/lib/auth/current-user";
 import {
   getPublishedCharacterRow,
   listCharacterVersions,
@@ -193,6 +193,9 @@ const DATE_FORMAT_FULL = new Intl.DateTimeFormat("en-US", {
 const NUMBER_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
 
 export default async function CharacterPage(props: PageProps) {
+  // Started here, awaited at the Promise.all below — it depends on neither
+  // resolve in between and used to wait behind both of them.
+  const sessionPending = prefetchSession();
   const { id, slug } = await props.params;
   const row = await resolveCharacter(id);
   // An admin-ARCHIVED row 404s rather than rendering a stub: unpublishing
@@ -222,7 +225,7 @@ export default async function CharacterPage(props: PageProps) {
   const [versions, creators, session] = await Promise.all([
     listCharacterVersions(row.publicId),
     attributionUsers([row.sourceUserId]),
-    getSession(),
+    sessionPending,
   ]);
   const viewerId = session?.user?.id ?? null;
 

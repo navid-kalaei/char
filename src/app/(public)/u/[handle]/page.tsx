@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getSession } from "@/lib/auth/current-user";
+import { prefetchSession } from "@/lib/auth/current-user";
 import { checkHandle } from "@/lib/community/validators";
 import { getPublicProfile, profileCounts, type PublicProfile } from "@/lib/community/profiles";
 import { listPublishedForUser } from "@/lib/community/published-personas";
@@ -111,11 +111,14 @@ function Stat({
 }
 
 export default async function ProfilePage(props: PageProps) {
+  // Started here, awaited below — it depends on neither the params nor the
+  // profile lookup, and used to run strictly after both.
+  const sessionPending = prefetchSession();
   const { handle } = await props.params;
   const profile = await resolveProfile(handle);
   if (!profile) notFound();
 
-  const session = await getSession();
+  const session = await sessionPending;
   const isOwn = session?.user?.id === profile.id;
   // Slices 3a/4a replaced the personas/chats zeros with the real published
   // lists (the seam each content slice fills — see profileCounts). The chats

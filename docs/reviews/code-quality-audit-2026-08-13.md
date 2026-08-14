@@ -25,7 +25,7 @@ Suggested order: **B3 → W1 → W3 → B4 → S1 → the rest.**
 - [x] **S1** — no `idempotencyKey` on any Stripe create call (MED) — **fixed 2026-08-13**
 - [x] **B1** — SSR'd admin table hydration mismatch on dates (MED) — **fixed 2026-08-14, 3 more sites than the finding named**
 - [x] **B2** — server components render container TZ as local time (MED) — **fixed 2026-08-14**
-- [ ] **W2** — `getSession()` starts late on 4 public pages (MED)
+- [x] **W2** — `getSession()` starts late on 4 public pages (MED) — **fixed 2026-08-14; the doc's diff was unsafe as written**
 - [ ] **W4** — `lorebooks.ts` per-id ownership query, redundant (MED)
 - [ ] **D2** — one `next/dynamic` across 200 client components (MED)
 - [ ] **X2** — no rate limit / concurrency cap on the 4 LLM-spend routes (MED)
@@ -638,10 +638,96 @@ const [versions, creators, session] = await Promise.all([…, …, sessionP]);
 
 One line moved, one round-trip removed, on four pages.
 
-**Also in this file (minor):** `:269` and `:1405` do
-`recordView(…, await viewContext(viewerId))` *inside* a `Promise.all` array —
-the array literal blocks on `viewContext` before `recordView` is even called.
-Hoist the `viewContext` promise.
+### Fixed — 2026-08-14
+
+**The diff above is unsafe as written, and the reason is measured, not argued.**
+`getSession()` is deliberately not `cache()`d (`current-user.ts:28` — a memo that
+bleeds across requests would hand one user another's session) and it is
+explicitly allowed to REJECT: the ban gate's DB read "propagates like any other
+infrastructure failure — never fail-open". Meanwhile every one of these four
+pages has exits between the hoist point and the await:
+
+| Page | Exits in between |
+|---|---|
+| `c/[id]` | two `notFound()`, the tombstone `return`, and the canonical-slug `permanentRedirect()` — **which fires on every non-canonical shared link**, i.e. the normal case |
+| `p/[id]` | four `notFound()`, the tombstone `return`, a slug redirect |
+| `s/[id]` | `notFound()`, the tombstone `return`, a slug redirect |
+| `u/[handle]` | one `notFound()` |
+
+Start the promise at the top and take any of those exits, and it is left
+floating. So the hoist ships as a named helper rather than a bare call:
+
+```ts
+export function prefetchSession(): ReturnType<typeof getSession> {
+  const pending = getSession();
+  pending.catch(() => {});   // the whole reason this is a function
+  return pending;
+}
+```
+
+`.catch` attaches a handler without swallowing anything — the returned promise
+still rejects when awaited, on the paths that actually use the value. All four
+pages now read `const sessionPending = prefetchSession();` as their first
+statement and await it where the value is first needed (in the existing
+`Promise.all` for `c`/`p`/`s`; before the fan-out for `u`).
+
+**What the floating rejection actually costs — measured, because the guess was
+wrong.** A temporary seam made `prefetchSession` reject, and the exit paths were
+driven on a dev server:
+
+| | `/c/…/wrong-slug` | `/c/<tombstoned>` | log |
+|---|---|---|---|
+| `.catch` present | 308 | 200 | clean |
+| `.catch` removed | 308 | 200 | `⨯ unhandledRejection: Error: …` **once per request** |
+
+So it is **not** a crash — Next installs its own `unhandledRejection` handler and
+the server stayed up, serving correctly. What the guard buys is that a session
+read failing during a redirect does not raise a phantom error that
+`report-error.ts` would ship to Sentry as a page failure that did not happen.
+Smaller than "the server dies", still worth one line.
+
+**Verified end to end** with the fix in place — every page and every exit shape,
+0 `unhandledRejection` in the log:
+
+```
+/c/<id>/wrong-slug 308   /c/<id> 308   /c/<tombstoned> 200
+/u/<handle> 200   /u/no-such-handle 404   /p/<junk> 404   /s/<junk> 404
+```
+
+**The "minor" note about `viewContext` is wrong — deliberately not done.**
+`recordView(…, await viewContext(viewerId))` inside a `Promise.all` array does
+block the array literal, but `viewContext` (`community/views.ts:68`) is
+`await headers()` plus two synchronous reads. `headers()` resolves out of
+request-scoped async storage; it is not I/O. The cost of the inline await is one
+microtask before `recordView` starts, not a round-trip. Hoisting it would be
+churn on three lines for no measurable win.
+
+**Guard: `npm run test:session-prefetch`** (new, in `test:guards`). Three of the
+four ways to undo this are invisible to `tsc` *and* to a passing page render:
+
+| Break | Result |
+|---|---|
+| drop the `.catch` | `MUST attach a rejection handler to the started promise` |
+| make the helper `async` + `await` (still typechecks, still returns a Promise, silently serial again) | `must NOT await… restores exactly the serialisation W2 removed` |
+| a page goes back to an inline `getSession()` | `calls getSession() directly. That is the serial read W2 removed` |
+| a page hand-rolls `const x = getSession()` without the helper | `hand-rolled unguarded hoist; call prefetchSession() so it carries the .catch` |
+
+All four verified to fail, then restored (7 invariants upheld). A *new* public
+page is not required to prefetch — many have no exits to worry about — but the
+last check stops one from hand-rolling the unguarded version.
+
+**Not proven / not done.**
+
+- **The win is not benchmarked.** `getSession` is 1–2 DB round-trips (the Better
+  Auth session read, then the ban PK lookup) now overlapping the page's own
+  resolves instead of following them. Reasoned from the call graph; no
+  before/after timing was taken, and dev-server numbers would not be meaningful.
+- Verification pitfall worth recording: `: > logfile` while the server holds the
+  fd leaves NUL padding, and `grep -c` then silently returns nothing rather than
+  `0`. The first Case B run read as "no unhandled rejection" for that reason
+  alone. Re-run against a fresh log, or `tr -d '\0'` first.
+
+Green: `typecheck` (both projects), `lint`, `test:guards`.
 
 ---
 

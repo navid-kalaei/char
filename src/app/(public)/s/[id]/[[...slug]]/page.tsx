@@ -4,7 +4,7 @@ import { cache } from "react";
 import { notFound, permanentRedirect } from "next/navigation";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, publishedCharacter } from "@/db/index";
-import { getSession } from "@/lib/auth/current-user";
+import { prefetchSession } from "@/lib/auth/current-user";
 import {
   getPublishedChat,
   listPublishedChatMessages,
@@ -96,6 +96,9 @@ const DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
 });
 
 export default async function PublishedChatPage(props: PageProps) {
+  // Started here, awaited at the Promise.all below — it depends on none of the
+  // resolves in between and used to wait behind all of them.
+  const sessionPending = prefetchSession();
   const { id, slug } = await props.params;
   const chat = await resolveChat(id);
   if (!chat) notFound();
@@ -119,7 +122,7 @@ export default async function PublishedChatPage(props: PageProps) {
 
   const [messages, session, personaParent, personaVersion, catalogRows, continuations] = await Promise.all([
     listPublishedChatMessages(chat.publicId),
-    getSession(),
+    sessionPending,
     getPublishedPersona(chat.personaPublicId),
     getVersionContent(chat.personaPublicId, chat.personaVersionSeq),
     // The character chip's avatar rides the LIVE catalog entry (the frozen name

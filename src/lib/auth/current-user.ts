@@ -60,6 +60,27 @@ export async function getSession() {
   return session;
 }
 
+/**
+ * `getSession()` STARTED, not awaited — for a page that needs the session late
+ * but can begin resolving it immediately (the public share-link pages: c/, u/,
+ * p/, s/). Await the returned promise where the value is first used.
+ *
+ * The `.catch` is the whole reason this is a function rather than a bare call.
+ * Those pages all have exits between the start and the await — `notFound()`, a
+ * tombstone `return`, the canonical-slug `permanentRedirect()` that fires on
+ * every non-canonical shared link — and on any of them the promise is left
+ * floating. `getSession` is explicitly allowed to REJECT (the ban gate's DB read
+ * never fails open), so without a handler attached a rejected session read on an
+ * exit path becomes an unhandled rejection. Attaching one here does not swallow
+ * anything: the returned promise still rejects when awaited, on the paths that
+ * actually use the value.
+ */
+export function prefetchSession(): ReturnType<typeof getSession> {
+  const pending = getSession();
+  pending.catch(() => {});
+  return pending;
+}
+
 export async function getUserId(): Promise<string | null> {
   return (await getSession())?.user?.id ?? null;
 }
