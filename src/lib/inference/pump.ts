@@ -69,6 +69,15 @@ export interface PumpOptions {
    * pump forwards it verbatim — building it (and the trim policy) stays in the
    * route, keeping this file provider/DB-agnostic. */
   notice?: string;
+  /** Called ONCE when the model's stream is over — the release half of a
+   *  resource the route held for the stream's duration (today: the chat
+   *  concurrency slot, chat-concurrency.ts). Runs on every termination path,
+   *  including a bodyless upstream and a client disconnect.
+   *
+   *  Deliberately BEFORE persist + close, not after: what the slot bounds is the
+   *  streaming phase, which is over here, and releasing after close would race a
+   *  client that starts its next turn the instant the stream ends. */
+  onStreamEnd?: () => void;
 }
 
 /**
@@ -93,6 +102,7 @@ export function pumpTurn(
       // release the wallet hold via meterTurn (the empty/no-output path), close.
       // Do NOT drop the `!` back in.
       if (!upstream.body) {
+        options.onStreamEnd?.();
         const friendly = hooks.classifyTransportError(new Error("upstream response had no body"));
         try {
           controller.enqueue(encoder.encode(encodeError(friendly.code, friendly.message)));
@@ -157,6 +167,9 @@ export function pumpTurn(
         const friendly = hooks.classifyTransportError(err);
         emit(encodeError(friendly.code, friendly.message));
       } finally {
+        // The model is done streaming — hand back whatever the route held for
+        // that phase before the (slower) persist + close work below.
+        options.onStreamEnd?.();
         const durationMs = Date.now() - streamStart;
         // Cleanup the finished reply (cut where the model starts writing the
         // user's turn, strip leaked labels, drop a dangling half-sentence).

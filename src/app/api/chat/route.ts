@@ -30,6 +30,7 @@ import {
 } from "@/lib/billing/usage-pricing";
 import { releaseReserve } from "@/lib/billing/wallet";
 import { resolveUpstream } from "@/lib/inference/chat-inference";
+import { acquireChatSlot, CHAT_BUSY_RETRY_AFTER_SEC } from "@/lib/inference/chat-concurrency";
 import { reserveTurn, settleMeteredTurn } from "@/lib/billing/chat-billing";
 import { pumpTurn, type PumpResult } from "@/lib/inference/pump";
 import { encodeNotice, type TrimSource } from "@/lib/inference/protocol";
@@ -66,7 +67,17 @@ const NEAR_LIMIT_WARN_RATIO = 0.9;
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const POST = withUser(async (req, _ctx, userId) => {
+/**
+ * One chat turn. Wrapped by the concurrency guard below (`POST`), which owns the
+ * slot: `claimSlot()` hands it to the pump for the streaming phase, and every
+ * other exit from here — early return, 400/402/502, a throw — releases it in the
+ * wrapper's finally. Nothing in this function needs to think about it.
+ */
+async function runTurn(
+  req: Request,
+  userId: string,
+  claimSlot: () => () => void
+): Promise<Response> {
   // Parse, authorise, and load the turn — every can-fail precondition
   // (validation, rate limit, dry-run/NSFW/managed gates, chat ownership,
   // swipe/continue guards) returns its own response from here.
@@ -576,6 +587,12 @@ export const POST = withUser(async (req, _ctx, userId) => {
       ? encodeNotice({ model: settings.connection.model, trimmed: trimmedSources })
       : "";
 
+  // From here the PUMP owns the concurrency slot: it is released the moment the
+  // model's stream ends (onStreamEnd), on every termination path including a
+  // client disconnect. Claimed synchronously, before the Response is returned,
+  // so the wrapper's finally can never free it out from under the stream.
+  const releaseSlot = claimSlot();
+
   const stream = pumpTurn(upstream, {
     // Cleanup the finished reply: cut where the model starts writing the user's
     // turn, strip leaked speaker labels, drop a dangling half-sentence. Fall back
@@ -650,7 +667,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
       });
       if (cleaned) scheduleMemoryMaintenance();
     },
-  }, { notice: truncationNotice });
+  }, { notice: truncationNotice, onStreamEnd: releaseSlot });
 
   return new Response(stream, {
     headers: {
@@ -659,4 +676,35 @@ export const POST = withUser(async (req, _ctx, userId) => {
       "X-Accel-Buffering": "no",
     },
   });
+}
+
+export const POST = withUser(async (req, _ctx, userId) => {
+  // Per-process cap on concurrent turns (chat-concurrency.ts). The wallet
+  // reserve bounds what a burst COSTS and the per-user limiter bounds how OFTEN
+  // one account starts a turn; neither bounds how many streams are open at once,
+  // which is what the box's memory actually pays for. Taken FIRST — before the
+  // reserve, before any provider call — so a refused turn leaves no hold behind.
+  const release = acquireChatSlot();
+  if (!release) {
+    return NextResponse.json(
+      {
+        error: "The server is busy right now — try again in a moment.",
+        code: "busy",
+        retryAfterSec: CHAT_BUSY_RETRY_AFTER_SEC,
+      },
+      { status: 503, headers: { "Retry-After": String(CHAT_BUSY_RETRY_AFTER_SEC) } }
+    );
+  }
+  let pumpOwnsSlot = false;
+  try {
+    return await runTurn(req, userId, () => {
+      pumpOwnsSlot = true;
+      return release;
+    });
+  } finally {
+    // Every exit that does NOT stream — validation, rate limit, dry-run, 402,
+    // an unreachable backend, a throw — ends the turn right here. Only a claimed
+    // slot outlives this function, and the pump always releases it.
+    if (!pumpOwnsSlot) release();
+  }
 });

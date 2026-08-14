@@ -37,6 +37,12 @@ export interface FakeInferenceConfig {
   failFirst: number;
   /** HTTP status for the failed attempts (default 503 — a failover-worthy 5xx). */
   failStatus: number;
+  /** Hold the synthetic CHAT stream open this long before the first delta, so a
+   *  fake turn occupies a concurrency slot the way a real one does (the image
+   *  pipeline's load tests have the same knob). 0 = instant, the default.
+   *  Honoured by fakeChatStreamResponse only — the summary/screen fakes are
+   *  non-streaming and ignore it. */
+  delayMs: number;
 }
 
 /** Per-request override (from the gated chat request body) — all fields optional. */
@@ -51,7 +57,12 @@ const DEFAULTS: FakeInferenceConfig = {
     "*(fake-inference reply)* This is a synthetic response used to test billing — no real model was called.",
   failFirst: 0,
   failStatus: 503,
+  delayMs: 0,
 };
+
+/** Ceiling on the fake stream delay — a typo'd `delayms=600000` would pin a
+ *  concurrency slot for the whole run instead of a few seconds. */
+const MAX_FAKE_DELAY_MS = 60_000;
 
 /** Hard ceiling on a fake cost so a typo can't write a wild ledger entry. */
 const MAX_FAKE_COST_USD = 5;
@@ -106,6 +117,8 @@ function parseEnvConfig(raw: string | undefined): FakeInferenceOverride {
       out.failFirst = Number(val);
     } else if (key === "failstatus") {
       out.failStatus = Number(val);
+    } else if (key === "delayms") {
+      out.delayMs = Number(val);
     }
   }
   return out;
@@ -134,6 +147,10 @@ export function resolveFakeConfig(override?: FakeInferenceOverride): FakeInferen
       typeof merged.failStatus === "number" && Number.isFinite(merged.failStatus)
         ? Math.min(599, Math.max(400, Math.floor(merged.failStatus)))
         : DEFAULTS.failStatus,
+    delayMs:
+      typeof merged.delayMs === "number" && Number.isFinite(merged.delayMs)
+        ? Math.min(MAX_FAKE_DELAY_MS, Math.max(0, Math.floor(merged.delayMs)))
+        : DEFAULTS.delayMs,
   };
 }
 
@@ -180,7 +197,10 @@ export function fakeChatStreamResponse(cfg: FakeInferenceConfig, attemptIndex = 
   // Split the reply into a few deltas so the streaming/assembly path is exercised.
   const words = cfg.reply.split(/(\s+)/).filter((w) => w.length > 0);
   const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
+    async start(controller) {
+      // Hold the stream open like a real generation does, so load-shaped tests
+      // (the concurrency cap) can overlap turns instead of racing an instant fake.
+      if (cfg.delayMs > 0) await new Promise((r) => setTimeout(r, cfg.delayMs));
       for (const w of words) {
         const chunk = { choices: [{ delta: { content: w } }] };
         controller.enqueue(enc.encode(`data: ${JSON.stringify(chunk)}\n\n`));

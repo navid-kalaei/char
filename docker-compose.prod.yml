@@ -322,6 +322,7 @@ services:
       CHAR_CREATOR_BUILD_INTERVAL_MS: ${CHAR_CREATOR_BUILD_INTERVAL_MS:-5000}
       CHAR_IMAGE_FAILURE_ALERT_THRESHOLD: ${CHAR_IMAGE_FAILURE_ALERT_THRESHOLD:-5}
       CHAR_IMAGE_MAX_CONCURRENT: ${CHAR_IMAGE_MAX_CONCURRENT:-16}
+      CHAR_CHAT_MAX_CONCURRENT: ${CHAR_CHAT_MAX_CONCURRENT:-64}
       CHAR_RETENTION_INTERVAL_MS: ${CHAR_RETENTION_INTERVAL_MS:-86400000}
       # Generated-image bytes → Cloudflare R2 (community §3.3). All four required
       # for image generation; with any blank the app has NO usable image store in
