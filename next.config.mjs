@@ -45,9 +45,21 @@ const nextConfig = {
   // the middleware→proxy rename this repo already follows in src/proxy.ts.)
   experimental: {
     proxyClientMaxBodySize: "24mb",
+
+    // `usehooks-ts` is a barrel: importing one hook pulls the whole library into
+    // the client chunk. 17 client files do exactly that (useIsClient,
+    // useLocalStorage, useMediaQuery, useSessionStorage). Unlike lucide-react it
+    // is NOT in Next's built-in optimizePackageImports list, so it needs naming
+    // here. Zero call sites change.
+    optimizePackageImports: ["usehooks-ts"],
   },
 
-  // Dev-server heap guard. `next dev --webpack` OOM'd at ~6.7GB on 2026-08-03,
+  // Dev-server heap guard — APPLIES ONLY TO `next dev --webpack`. Next 16 runs
+  // `next dev` on Turbopack by default and never calls this hook without that
+  // flag, so on `npm run dev` (no flag) nothing below is in effect. Kept for the
+  // day someone falls back to webpack; do not read it as a live guard.
+  //
+  // `next dev --webpack` OOM'd at ~6.7GB on 2026-08-03,
   // dying inside webpack's PackFileCacheStrategy (the crash stack was a zlib
   // inflate callback pushing chunks into an array — its gzipped `.pack.gz`
   // cache being rehydrated).

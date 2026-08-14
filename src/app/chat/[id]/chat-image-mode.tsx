@@ -787,7 +787,7 @@ function ImageResultCard({
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
                 is an authorizing route, not an optimizable static asset. */}
-            <img src={img.url} alt="" className="h-full w-full object-cover" />
+            <img src={img.url} alt="" loading="lazy" className="h-full w-full object-cover" />
           </button>
         ))}
         {Array.from({ length: pending }, (_, i) => (

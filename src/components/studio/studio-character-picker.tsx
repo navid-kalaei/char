@@ -112,7 +112,7 @@ export function StudioCharacterPicker({
                         className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2 text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
-                        <img src={c.avatarPath} alt="" className="h-7 w-7 flex-none rounded-full border object-cover" />
+                        <img src={c.avatarPath} alt="" loading="lazy" className="h-7 w-7 flex-none rounded-full border object-cover" />
                         <span className="min-w-0 flex-1 truncate">{c.name}</span>
                       </Link>
                     ))

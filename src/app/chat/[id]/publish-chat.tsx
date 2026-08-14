@@ -693,7 +693,7 @@ function PreviewAvatar({
       {name.slice(0, 1).toUpperCase()}
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <img src={src} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
       ) : null}
     </span>
   );

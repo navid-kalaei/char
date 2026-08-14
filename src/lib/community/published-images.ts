@@ -428,7 +428,10 @@ export async function purgeRemovedImages(hashes: string[]): Promise<string[]> {
   const unique = [...new Set(hashes)];
   if (unique.length === 0) return [];
   const urls = await purgeImageCache(unique);
-  for (const hash of unique) await deleteBlobIfUnreferenced(hash);
+  // allSettled, not a sequential loop: a moderation cascade over a large gallery
+  // is one reference-count query + one R2 delete PER HASH, and this function may
+  // never throw — so a slow R2 has to widen, not lengthen, the removal.
+  await Promise.allSettled(unique.map((hash) => deleteBlobIfUnreferenced(hash)));
   return urls;
 }
 
