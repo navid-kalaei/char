@@ -7,6 +7,7 @@
 // 01 (Spark), 02 (Suggestions), 05b (Cast).
 
 import { z } from "zod";
+import { CharacterCardInputSchema } from "@/lib/characters/character-card";
 
 /**
  * Guard-rail ceiling on an idea sentence, in characters. Not a product limit —
@@ -442,6 +443,13 @@ export type CreatorPortraitBatchWire = z.infer<typeof creatorPortraitBatchWireSc
  */
 export const creatorBuildDetailWireSchema = z.object({
   characterRef: z.string(),
+  /** Internal lineage id — the ✎ edit path needs it (`PUT /api/characters/[id]`
+   *  takes the UUID) and so does the candidate list
+   *  (`GET /api/images?characterLineageId=…`). Owner-scoped read, so exposing
+   *  it is the `creatorBuildAcceptedWireSchema` precedent, not a leak. */
+  lineageId: z.string(),
+  /** Current card snapshot — the `baseCardId` the next ✎ commit must send. */
+  cardId: z.string(),
   ideaRef: z.string(),
   /** The verbatim idea — the stage strip's "your idea: «…»" caption. */
   ideaText: z.string(),
@@ -471,7 +479,36 @@ export const creatorBuildDetailWireSchema = z.object({
     alternateGreetings: z.array(z.string()),
     messageExample: z.string(),
     avatarUrl: z.string().nullable(),
+    /** The chosen-candidate predicate: a rail image is the avatar iff its hash
+     *  equals this (the §10.3 byte copy preserves the hash). */
+    avatarHash: z.string().nullable(),
   }),
+  /**
+   * The FULL card body (`characterToCardInput` of the current snapshot).
+   * `updateCharacterCard` REPLACES the card from the payload, so a one-field ✎
+   * commit must round-trip everything — including fields the sheet never shows
+   * (creator's notes / idea stamp, depth prompt, sampling). There is no GET
+   * route for it; this read is the sheet's only source.
+   */
+  cardInput: CharacterCardInputSchema,
+  /** The build's lore hand as removable rows (§03) — the entries the pipeline
+   *  wrote, addressed by their REAL lorebook rows (✕/✎ hit
+   *  `/api/lorebooks/[bookId]/entries/[entryId]`). Null until lore lands.
+   *  Deliberately filtered to the build's own entry ids: the sheet shows the
+   *  hand, the lore page shows the whole book. */
+  lore: z
+    .object({
+      bookId: z.string(),
+      entries: z.array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          keys: z.array(z.string()),
+          content: z.string(),
+        }),
+      ),
+    })
+    .nullable(),
   estimate: z.object({
     /** Price of one "↻ 2 more" tap (PORTRAIT_BATCH_SIZE renders at the build's
      *  pinned image model price) — the ✦ figure IN the button. */
@@ -479,3 +516,10 @@ export const creatorBuildDetailWireSchema = z.object({
   }),
 });
 export type CreatorBuildDetailWire = z.infer<typeof creatorBuildDetailWireSchema>;
+
+/** POST /api/characters/[id]/sections/[key]/reroll — the fresh detail rides the
+ *  response so the sheet swaps content in place with no extra poll. */
+export const creatorSectionRerollWireSchema = z.object({
+  ok: z.literal(true),
+  detail: creatorBuildDetailWireSchema,
+});
