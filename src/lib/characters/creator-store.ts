@@ -40,6 +40,7 @@ import {
   type CreatorBuildSections,
   type CreatorBuildStatus,
   type CreatorCastMemberWire,
+  type CreatorChargeState,
   type CreatorIdeaDetailWire,
   type CreatorIdeaWire,
   type CreatorSuggestionStatus,
@@ -493,9 +494,17 @@ export async function listCast(
       // bytes); reading it here keeps the cast from duplicating it into a
       // creator-owned column that would go stale on the next edit.
       name: sql<string | null>`${characterCard.card}->>'name'`,
+      // The 05b cell's italic line. Same reason as `name`: the card is the only
+      // place it lives (`data.extensions.identity`, written by the Identity
+      // stage), so reading it here keeps the cast from caching a copy that goes
+      // stale the moment the user ✎-edits the hook.
+      hook: sql<
+        string | null
+      >`${characterCard.card}->'data'->'extensions'->'identity'->>'hook'`,
       avatarHash: characterCard.avatarHash,
       status: creatorBuild.status,
       sections: creatorBuild.sections,
+      charge: creatorBuild.charge,
       suggestionId: creatorBuild.suggestionId,
       createdAt: creatorBuild.createdAt,
     })
@@ -513,12 +522,43 @@ export async function listCast(
     // A build that hasn't written Identity yet has no name — the sheet shows its
     // placeholder, so "" is honest where a fake name would not be.
     name: r.name ?? "",
+    hook: r.hook ?? "",
     avatarHash: r.avatarHash ?? null,
     status: r.status,
     sections: buildSectionsSchema.parse(r.sections),
+    charge: r.charge,
     suggestionId: r.suggestionId,
     createdAt: r.createdAt,
   }));
+}
+
+/**
+ * Every UNFINISHED build the user owns, keyed by lineage id — the library's
+ * pending/DRAFT overlay (§05b: "My characters is the one place every in-flight
+ * build is visible … no separate jobs queue").
+ *
+ * Only `draft` rows: a finished build is just a character, and the grid already
+ * renders it. The two columns are exactly what `buildIsWriting` needs, so the
+ * library, the cast grid and the sheet all answer "still building?" the same
+ * way. Owner-scoped (rule 6) and index-backed by `creator_build_user_idx`.
+ */
+export async function listDraftBuilds(
+  userId: string,
+): Promise<Map<string, { sections: CreatorBuildSections; charge: CreatorChargeState | null }>> {
+  const rows = await db
+    .select({
+      lineageId: creatorBuild.lineageId,
+      sections: creatorBuild.sections,
+      charge: creatorBuild.charge,
+    })
+    .from(creatorBuild)
+    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.status, "draft")));
+  return new Map(
+    rows.map((r) => [
+      r.lineageId,
+      { sections: buildSectionsSchema.parse(r.sections), charge: r.charge },
+    ]),
+  );
 }
 
 /** Everything the Suggestions + Cast screens read for one idea, in one call. */
