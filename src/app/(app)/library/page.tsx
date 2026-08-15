@@ -7,6 +7,9 @@ import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
+import { listDraftBuilds, listIdeas } from "@/lib/characters/creator-store";
+import { buildIsWriting, type CreatorIdeaWire } from "@/lib/characters/creator-schema";
+import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
 import { chatUrl } from "@/lib/app-urls";
 import { previewFor } from "@/lib/chat/chat-preview";
 import { applyTemplating } from "@/lib/prompts/templating";
@@ -20,6 +23,66 @@ import { Button } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * The creator's IDEA rows (design §05b): "the library shows an idea row
+ * ('Lighthouse cast · 3 · ＋ more') alongside single characters".
+ *
+ * The idea is the shelf — every character remembers the sentence it came from
+ * (its lineage root), so this is a group-by, not new state. Both doors are plain
+ * links into the creator: "open cast" is the §05b grid, "＋ more" is the idea's
+ * Suggestions screen, where the priced Build bar already lives. No money is
+ * spent from this page.
+ */
+function IdeaRows({ ideas }: { ideas: CreatorIdeaWire[] }) {
+  if (ideas.length === 0) return null;
+  return (
+    <section className="mb-8">
+      <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        Your casts
+      </h2>
+      <ul className="flex flex-col gap-2.5">
+        {ideas.map((idea) => {
+          const building = idea.buildCounts.draft ?? 0;
+          return (
+            <li
+              key={idea.ref}
+              className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-3.5 py-2.5"
+            >
+              <span className="min-w-40 flex-1 text-[12.5px] text-foreground/85">
+                {idea.text ? (
+                  <>&ldquo;{idea.text}&rdquo;</>
+                ) : (
+                  <span className="italic text-muted-foreground">pure inspiration — no words</span>
+                )}
+              </span>
+              {building > 0 ? (
+                <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-warning">
+                  ⏳ {building} building
+                </span>
+              ) : null}
+              <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
+                cast · {idea.castCount}
+              </span>
+              <Link
+                href={`/characters/new?idea=${encodeURIComponent(idea.ref)}&view=cast`}
+                className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
+              >
+                open cast
+              </Link>
+              <Link
+                href={`/characters/new?idea=${encodeURIComponent(idea.ref)}`}
+                className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
+              >
+                ＋ more
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 // /library is the user's personal roster: everything they own — created,
 // imported, and saved-from-public — in one grid. Discover (`/`) is for
@@ -37,17 +100,35 @@ export default async function LibraryPage() {
   // would offer admin powers to an admin who has not satisfied 2FA, which is the
   // exact hole the helper exists to close.
   const isAdmin = isActiveAdmin(session.user);
-  const [characters, personaStore, resumeChatMap, allChats, publishedIds, communityPublished] =
-    await Promise.all([
-      listCharacters(userId),
-      listPersonas(userId),
-      getResumeChatMap(userId),
-      listChats(userId),
-      isAdmin ? listPublishedSourceIds(userId) : Promise.resolve(new Set<string>()),
-      // Community publish state (slice 5a) — for EVERY user, not just admins:
-      // publishing a character is a user-facing action now. Keyed by lineage id.
-      livePublishedByLineage(userId),
-    ]);
+  const [
+    characters,
+    personaStore,
+    resumeChatMap,
+    allChats,
+    publishedIds,
+    communityPublished,
+    draftBuilds,
+    ideas,
+  ] = await Promise.all([
+    listCharacters(userId),
+    listPersonas(userId),
+    getResumeChatMap(userId),
+    listChats(userId),
+    isAdmin ? listPublishedSourceIds(userId) : Promise.resolve(new Set<string>()),
+    // Community publish state (slice 5a) — for EVERY user, not just admins:
+    // publishing a character is a user-facing action now. Keyed by lineage id.
+    livePublishedByLineage(userId),
+    // Creator v2 §05b: "My characters is the ONE place every in-flight build is
+    // visible … no separate jobs queue." A build early-creates its character, so
+    // the row is already in the grid below — these two reads are what let the
+    // cell say so instead of rendering a half-written character as a finished
+    // one. Keyed by lineage id / listed newest idea first.
+    listDraftBuilds(userId),
+    listIdeas(userId),
+  ]);
+  // An idea with a real CAST gets its own row ("Lighthouse cast · 3 · ＋ more");
+  // a one-character idea is just that character, already in the grid.
+  const castIdeas = ideas.filter((i) => i.castCount >= 2);
   const publisher = {
     name: session.user.name || "You",
     handle: session.user.handle ?? null,
@@ -138,7 +219,8 @@ export default async function LibraryPage() {
       ) : (
         <>
           <ContinueStrip rows={continueRows} />
-          {continueRows.length > 0 ? (
+          <IdeaRows ideas={castIdeas} />
+          {continueRows.length > 0 || castIdeas.length > 0 ? (
             <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               All characters
             </h2>
@@ -146,9 +228,16 @@ export default async function LibraryPage() {
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {owned.map((c) => {
             const resumeChatId = resumeChatMap[c.id] ?? null;
-            const href = resumeChatId
-              ? chatUrl(c.shortId ?? c.id, chatShortById.get(resumeChatId) ?? resumeChatId)
-              : chatUrl(c.shortId ?? c.id);
+            // An unfinished creator build: the card is the build's face in the
+            // grid, so it goes to the Build sheet rather than into a chat with
+            // a character that is still being written.
+            const build = draftBuilds.get(c.id);
+            const writing = build ? buildIsWriting(build.sections, build.charge) : false;
+            const href = build
+              ? `/characters/new?build=${encodeURIComponent(c.shortId ?? c.id)}`
+              : resumeChatId
+                ? chatUrl(c.shortId ?? c.id, chatShortById.get(resumeChatId) ?? resumeChatId)
+                : chatUrl(c.shortId ?? c.id);
             const realCount = realChatCounts.get(c.id) ?? 0;
             // The live publication, if any — drives both the user's publish
             // state and (for admins) the Feature toggle's target + state.
@@ -198,20 +287,40 @@ export default async function LibraryPage() {
                 </div>
                 <Link href={href} className="group block h-full focus-visible:outline-hidden">
                   <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
-                    <CharacterPortrait
-                      src={c.avatarPath}
-                      name={c.name}
-                      fallback={c.name.slice(0, 2).toUpperCase()}
-                      className="aspect-3/4 w-full"
-                      reserveActionSlot
-                    />
+                    {/* The portrait is the LAST stage, so a card can be well
+                        past half-written and still have nothing to show —
+                        shimmer + the stage word rather than a broken frame. */}
+                    {build && build.sections.portrait?.state !== "done" ? (
+                      <div className="flex aspect-3/4 w-full animate-pulse items-center justify-center border-b bg-muted">
+                        <span className="px-3 text-center font-mono text-[10.5px] text-warning">
+                          {writing ? `⏳ ${buildStageWord(build.sections) ?? "writing"}…` : "· draft"}
+                        </span>
+                      </div>
+                    ) : (
+                      <CharacterPortrait
+                        src={c.avatarPath}
+                        name={c.name}
+                        fallback={c.name.slice(0, 2).toUpperCase()}
+                        className="aspect-3/4 w-full"
+                        reserveActionSlot
+                      />
+                    )}
                     <CardHeader className="gap-0.5 pb-2 pt-4">
-                      <CardTitle className="truncate text-lg">{c.name}</CardTitle>
+                      <CardTitle className="truncate text-lg">
+                        {c.name || "New character"}
+                      </CardTitle>
                       <CardDescription className="text-xs">
-                        {realCount === 0
-                          ? "No chats yet"
-                          : `${realCount} chat${realCount === 1 ? "" : "s"}`}
+                        {build ? (
+                          <span className={writing ? "text-warning" : "text-muted-foreground"}>
+                            {writing ? "still building…" : "DRAFT — open to finish"}
+                          </span>
+                        ) : realCount === 0 ? (
+                          "No chats yet"
+                        ) : (
+                          `${realCount} chat${realCount === 1 ? "" : "s"}`
+                        )}
                       </CardDescription>
+                      {build ? <BuildStageStrip sections={build.sections} /> : null}
                     </CardHeader>
                     <CardContent className="flex-1 space-y-3 pt-0">
                       {blurb ? (
