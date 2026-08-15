@@ -4729,3 +4729,137 @@ tables to one.
 - Ready's mobile layout stacks (portrait above the name) rather than §07's
   "portrait slot inline beside the name", and its Start chat is not yet the
   sticky bottom bar §07 asks for. Mobile is slice 7.
+
+---
+
+## Creator v2 — slice 7: mobile, the ledger cut list, dead code (2026-08-15)
+
+Design refs: `docs/design_handoff_character_creator/` slides `07-mobile.png` +
+`08-ledger.png`, wireframe §07. Closes the seven-prompt program in
+`docs/design_handoff_character_creator/PROMPTS.md`.
+
+Run as part of a **full-program conformance audit** of slices 1-6, so this entry
+covers slice 7's own scope plus what that audit found. The audit's method was
+deliberately different from the suites': two throwaway accounts driving the real
+HTTP stack against a dev server with **real inference and real money**, because
+`CHAR_FAKE_*` proves code paths and not payloads (see the fake-seams note in
+slice 3).
+
+### The one real defect: builds were failing about half the time
+
+`generateStageObject` had no retry. Measured live against the pinned
+`char-prime` (aion-2.0) on 2026-08-15, a stage returns no usable object roughly
+**1 call in 9** — sometimes truncated by the reasoning budget, sometimes a
+schema miss, sometimes a 36-token non-answer. That is survivable for the DEALER
+(a lost card shrinks the hand and is never billed) and fatal for a build: one
+miss marks the section failed and `break sequential` abandons every stage after
+it.
+
+Measured before the fix, 18 real stage calls: identity 6/8 · personality 2/3 ·
+lore 2/3 · description/story/voice 3/3 → **P(all six land in one pass) ≈ 44 %**.
+A full real build through the API failed at stage 1 and delivered nothing.
+
+Fix: `STAGE_ATTEMPTS = 3` inside `generateStageObject`, which now wraps a
+`generateStageOnce`. Retries are PLATFORM-paid exactly like the first attempt —
+the user pays the flat build price once — so this trades a little COGS for the
+difference between a sheet that writes itself and one that stalls. Three
+attempts take the per-stage miss rate to ~0.1 %.
+
+**Verified live after the fix: 3 of 3 real builds landed all seven sections**,
+all `charge=settled`, all `status=ready`. Spend ✦0.109 = 5 × ✦0.0014 +
+3 × ✦0.034, matching the ledger exactly.
+
+Only the pipeline retries. A section REROLL still runs through `runTask`, where
+the user is metered per token and a silent retry would spend their money twice.
+
+`BUILD_LEASE_MS` 10 → 15 min to cover the realistic worst case with retries
+(stages land in 9-17 s). Deliberately NOT the pathological all-timeouts ceiling
+(~18 min): the lease is also how long a crashed build waits before a human can
+retry it.
+
+### Mobile (§07)
+
+- **Suggestions**: the Build bar is now `sticky` on a phone and the card scrolls
+  under it; ordinary flow again from `sm` up. The "cards land one by one…"
+  caption moved above the bar so the bar is the last thing in the card.
+- **Build**: same treatment for the Start-chat bar. This required **removing
+  `overflow-hidden` from the sheet's card** — it would have made that card the
+  scroll container and silently turned the bar static. The two children with
+  their own background (`rounded-t-2xl` stage strip, `rounded-b-2xl` bottom bar)
+  round their own outer corners instead; desktop verified unchanged.
+- Both bars reuse the shape `character-form.tsx`'s save bar already uses:
+  `bottom-[calc(64px+env(safe-area-inset-bottom))]`, i.e. parked above AppNav's
+  mobile tab bar and safe-area aware. Verified at 390 px: `position: sticky`
+  with the bar's bottom edge exactly 64 px off the viewport floor.
+- Already conformant, left alone: single-column Suggestions (`sm:grid-cols-2`),
+  2-col Cast (`grid-cols-2 sm:grid-cols-3 lg:grid-cols-4`), the Build rail
+  collapsing under the sheet (`md:grid`), and ≥44 px targets
+  (`pointer-coarse:min-h-11` across all seven creator files).
+
+### The §08 cut list — verified, then deleted
+
+Every cut confirmed real before removing the code:
+
+- `creator-landing.tsx`, `creator-nominees.tsx`, `stepper.tsx` — deleted. knip
+  had been flagging all three as unreferenced; it now reports **zero** dangling
+  creator files.
+- `creator-mock.ts` pruned to what the surviving full editor actually uses:
+  `LoreDraft`, `mockProposeLore`, `suggestedAvatarPrompt`. Gone with the screens
+  that consumed them: `CharacterDraft`, `Nominee`, `NOMINEE_BATCH`,
+  `NOMINEE_POOL`, `NOIR`, `mockGenerateCharacter`, `mockGenerateNominees`,
+  `mockDraftFromNominee`, `draftFromNominee`.
+- `AvatarGenerationModal` is NOT creator-flow code and stays: it mounts only
+  inside `reviewBody()` (the full editor / `?blank` side door), and is also used
+  by `profile-avatar.tsx`, `character-publish-flow.tsx` and `avatar-rail.tsx`.
+  §08's "no avatar generation modal in the creator flow" is satisfied as written.
+- No hard-coded hex in any creator v2 file; every ✦ figure resolves from the
+  pricing catalog.
+
+### Price-before-spend hole closed
+
+`getBuildDetail` returned `portraitBatchMicro: 0` when the image catalog could
+not resolve a model, so "↻ 2 more" rendered **"✦ $0.00"** — a button advertising
+free work that the tap then refused with a 503. It is `number | null` now; the
+rail disarms the button and reads "price unavailable" instead. Fragility 7/13: a
+failed load is its own state, never the free/empty one.
+
+Also removed: two `TEMP-DIAG` `console.error` calls left in `creator-build.ts`
+from slice 5's debugging, one of which dumped a raw provider error object beside
+the sanitized `reportError`. The no-object case now `console.warn`s with the
+token counts, which is the signal that distinguishes a truncation (raise the cap
+or the reasoning multiplier) from a refusal.
+
+### What the audit found CLEAN
+
+Worth recording so it is not re-audited:
+
+- **No IDOR.** All 12 creator endpoints 401 anonymous; all 11 owner-scoped paths
+  404 for a second account holding the first's *real* refs (idea, deal, build,
+  skip, build detail, look, portrait, reroll, retry, restore). The foreign
+  `PATCH …/look` never mutated the line, the foreign account was never charged,
+  and the owner's own read still 200s afterwards.
+- **Money.** `charged == dealt` exactly (5 debits / 5 cards at the flat price),
+  the dropped-dup card unbilled, `maxMicro == price × cap`, and
+  refund-on-total-failure works — the build that failed at stage 1 settled to
+  `charge=refunded` with zero build debits.
+- Every route uses `withUser` + an owner-scoped resolver + zod; `test:route-guard`
+  and `test:spend-guard` cover the creator with **no** allowlist exemption.
+- Erasure and the shared test sweep both carry all five creator tables; a full
+  probe run purged to zero rows.
+
+### Open questions
+
+- **Ready's mobile layout still stacks** (portrait above the name) rather than
+  §07's "portrait beside name/badge", and the Build sheet's portrait rail
+  collapses BELOW the sheet rather than sitting inline beside the name. Both are
+  the honest reading of "no right rail" but not the slide's arrangement;
+  restructuring would mean hoisting a second portrait into the identity block,
+  which duplicates the rail. Left for the designer to call.
+- The slice-5 hole is still open: a build whose portrait is stranded
+  (`portrait: running`, `next_attempt_at = NULL`) is never re-leased.
+- `npm run test:billing:invariants` fails locally on **four** assertions, all
+  from one pre-existing drifted dev wallet (cached 3,894,784 vs ledger
+  3,883,920). It scans every wallet in the shared dev DB and asserts zero drift
+  instance-wide, so any dev account with a stale cached balance fails it; CI's
+  fresh DB passes. Unrelated to this work — but the drift is real and wants a
+  repair pass.
