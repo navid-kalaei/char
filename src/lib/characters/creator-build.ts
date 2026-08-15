@@ -1754,8 +1754,26 @@ export async function getBuildDetail(
 
   const model = await batchModel(userId, build);
   const latest = batchRows[0];
+
+  // The lore hand as rows: the build's own entries, resolved against the real
+  // book (a row the user ✕-deleted on the lore page simply drops out).
+  let lore: CreatorBuildDetailWire["lore"] = null;
+  if (build.loreBookId && build.loreEntryIds && build.loreEntryIds.length > 0) {
+    const book = await getLorebook(userId, build.loreBookId);
+    if (book) {
+      const byId = new Map(book.entries.map((e) => [e.id, e]));
+      const entries = build.loreEntryIds.flatMap((id) => {
+        const e = byId.get(id);
+        return e ? [{ id: e.id, title: e.title, keys: e.keys, content: e.content }] : [];
+      });
+      lore = { bookId: build.loreBookId, entries };
+    }
+  }
+
   return {
     characterRef: lineage.shortId,
+    lineageId,
+    cardId: character.cardId,
     ideaRef: idea.shortId,
     ideaText: idea.text,
     status: build.status,
@@ -1779,7 +1797,10 @@ export async function getBuildDetail(
       alternateGreetings: character.alternateGreetings,
       messageExample: character.messageExample ?? "",
       avatarUrl: character.avatarHash ? character.avatarPath : null,
+      avatarHash: character.avatarHash ?? null,
     },
+    cardInput: characterToCardInput(character),
+    lore,
     estimate: {
       portraitBatchMicro: model ? model.priceMicroPerImage * PORTRAIT_BATCH_SIZE : 0,
     },

@@ -330,6 +330,25 @@ async function main() {
   check("wire: detail carries the idea + look + card", Boolean(detail1 && detail1.ideaText === IDEA && detail1.look && detail1.character.name === "Maren Voss"));
   check("wire: portrait batch estimate is size × price", detail1?.estimate.portraitBatchMicro === IMG_PRICE * schema.PORTRAIT_BATCH_SIZE);
   check("wire: build estimate rides the deal estimate", (await store.readDealEstimate(USER_A)).buildPriceMicro === PRICE);
+  // Slice 5 wire extensions: the ✎ edit path needs lineageId + the CAS base,
+  // and the whole card must ride along (PUT replaces the card, so a one-field
+  // commit round-trips this). The rail needs the avatar hash; the Lore card
+  // needs the build's hand as addressable rows.
+  check("wire: lineageId + current cardId ride the detail", detail1?.lineageId === b1.lineageId && typeof detail1?.cardId === "string" && detail1.cardId.length > 0);
+  check(
+    "wire: cardInput is the FULL card (fields the sheet never shows included)",
+    detail1?.cardInput.description === detail1?.character.description &&
+      typeof detail1?.cardInput.creatorNotes === "string" &&
+      detail1.cardInput.creatorNotes.includes(IDEA),
+  );
+  check("wire: avatarHash matches the applied first portrait", typeof detail1?.character.avatarHash === "string" && detail1.character.avatarHash.length > 0);
+  check(
+    "wire: lore hand rides as addressable rows",
+    Boolean(detail1?.lore && detail1.lore.bookId && detail1.lore.entries.length >= 1 && detail1.lore.entries.every((e) => e.id && e.title && e.keys.length >= 1)),
+    JSON.stringify(detail1?.lore),
+  );
+  const wireParse = schema.creatorBuildDetailWireSchema.safeParse(JSON.parse(JSON.stringify(detail1)));
+  check("wire: detail round-trips its own schema", wireParse.success, wireParse.success ? "" : String(wireParse.error));
 
   // --- 2. a WATCHED build suppresses its notification ------------------------
   const sug2 = await store.recordSuggestion(USER_A, ideaA.id, {

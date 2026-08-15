@@ -4325,3 +4325,219 @@ pass's user id appears in none of it.
   decide. If the Cast grid (slice 6) wants to surface it, it has the row.
 - The interim Build panel shows `charge === "refunded"` as a green "you were not
   charged" line. Slice 5 owns where that really belongs.
+
+## Creator v2 — slice 5: the Build sheet + portrait rail (2026-08-15)
+
+Design: `docs/design_handoff_character_creator/`, slides `03-build` + `04-portrait`,
+wireframe §03–04 (annotations win) + hi-fi §03–04 source. This replaces the body
+of slice 4's interim Build panel with the real sheet: a character sheet that
+writes itself, per-section ✎ edit-in-place and violet ↻ reroll, lore rows, voice
+with swipeable greetings, and the portrait candidate rail. The URL
+(`?build=<characterRef>`) and the poll target are unchanged, exactly as slice 4
+promised. Desktop-first; mobile polish is still slice 7 (this pass only fixed an
+outright page-level overflow, below). Scope guard held: the edit page is
+untouched (`test:character-edit`, 36/36).
+
+### The one backend change: the wire the sheet needs
+
+Everything else was already shipped by slice 3. `creatorBuildDetailWireSchema`
+gained five fields, all of them read-only projections `getBuildDetail` already
+had in hand:
+
+| Field | Why the sheet cannot work without it |
+| --- | --- |
+| `lineageId` | `PUT /api/characters/[id]` takes the UUID, and `GET /api/images?characterLineageId=` does too. The wire only had the shortId. |
+| `cardId` | the `baseCardId` every ✎ commit must send (CAS). |
+| `cardInput` | **the whole card.** `updateCharacterCard` REPLACES the card from the payload, so a one-field ✎ commit that sent only its own field would wipe every field the sheet never shows. |
+| `character.avatarHash` | the chosen-candidate predicate on the rail (`hash === avatarHash`). |
+| `lore` | §03's removable rows need real, addressable lorebook entries; `loreRestorable` was a boolean only. Filtered to the build's own `lore_entry_ids`: the sheet shows the build's hand, the lore page shows the whole book. |
+
+Candidate images still ride the existing `/api/images` list rather than being
+duplicated into this payload — slice 3's decision, unchanged.
+
+### What shipped
+
+- **`use-build-sheet.ts`** — the one stateful hook: three SWR reads, every
+  mutation, the pre-reroll stash, the abort-set cleanup. Two rules live here.
+  (1) **Exactly one build detail is ever polled** — the active tab's. Polling
+  the detail IS the watch heartbeat (it stamps `watched_at`), so fetching a
+  sibling's detail would silently kill that sibling's `build_ready`
+  notification; tab chips come from the idea read instead, which suppresses
+  nothing. (2) **Every mutation path ends in a `mutateDetail(...)`** — the poll
+  interval is a function of the cached detail, so a 202 that changes server
+  state without touching the cache freezes the sheet mid-build.
+- **`creator-build-panel.tsx`** — the orchestrator: tab strip (1 = none, 2–4 =
+  tabs with live state chips, 5+ = a link to the Cast grid), stage strip, the
+  refunded-charge home, the bottom bar, and newest-landed autoscroll via
+  `container.scrollTo` on the sheet's own scroll container (never
+  `scrollIntoView`, which drags the page). The first payload only seeds the
+  diff, so a reloaded half-built sheet does not jump.
+- **`build-identity-block.tsx`** · **`build-section-card.tsx`** ·
+  **`build-lore-card.tsx`** · **`build-voice-card.tsx`** ·
+  **`build-portrait-rail.tsx`** — the four card costumes and the rail, each
+  rendering all of queued / writing / done / failed.
+- **`components/ui/swipe-pill.tsx`** — chat's ‹ n/m › pager lifted out of
+  `message-row.tsx` and re-imported there, so the greetings pager is the same
+  control in a bounded costume ("one implementation, two costumes", §06).
+- **The router threshold** — `creator-suggestions.tsx` sent *anything ≥ 2* to
+  the Cast grid; §03 wants 2–4 as tabs on the sheet, so it is now `<= 4`.
+
+### Four things the browser pass found that tests did not
+
+The vitest suite mocks `useApiQuery`/`apiSend`, so none of these could surface
+there. All four were found driving the real thing and are fixed:
+
+1. **A silently dead ↻ button.** The server refuses a reroll while ANY section
+   is running — the still-rendering portrait included (`hasFreshRunning` covers
+   all seven; the *edit* gate `buildHasExclusiveWrite` covers only the text
+   ones, deliberately, since a reroll and the portrait's avatar-apply both write
+   the card). The client swallowed that 409 on the theory that "the refetched
+   truth explains itself" — but the truth is invisible in the sheet, so the tap
+   just did nothing. 409s from reroll/retry/restore now surface the server's own
+   sentence. The ONE 409 still kept quiet is the portrait's `batch_in_flight`,
+   because the button already reads "rendering 2… ~15s".
+2. **The look line clipped.** An `<input>` cannot wrap, and the real look line
+   is three lines wide in a 270px rail (the hi-fi wraps it). It is a `textarea`
+   sized from the text now, Enter commits.
+3. **A page-level horizontal scroll at 375px** — three tabs at 463px pushed the
+   body sideways. The strip scrolls inside itself now (§03's "never scrolling
+   tabs" is about the 5+ case routing to Cast, not a phone-width strip of two to
+   four).
+4. **A poll that never idles.** Inherited from the interim panel: a section that
+   is `null` counted as "still coming" forever, so a refunded/abandoned build
+   polled at 3s until the tab closed. It now only counts as moving while the
+   charge is `null`/`held`.
+
+### Deviations (with rationale)
+
+- **"Restore previous" for prose sections is a client-session stash**, not a
+  durable one. `listCharacterHistory` is metadata-only (cardId/version/name/
+  label — no field values) and revert is whole-card, so a field-scoped restore
+  cannot be rebuilt from history without also reverting its siblings. The stash
+  is captured at reroll-fire and PUT back through the same edit path, and
+  restore swaps it, so it toggles. Durable, whole-card restore stays in the full
+  editor's History; lore keeps its server-side `prev_lore` restore, which
+  survives a reload (`loreRestorable`).
+- **A second consecutive `edit_conflict` shows a small explicit save button**,
+  bending §03's "commits on blur, no save button". The first conflict rebases
+  the one-field patch onto the refetched card and retries silently; if that
+  loses too, the alternatives are discarding what the user typed or retrying
+  forever. Silent data loss is the worse sin.
+- **Shimmer is `animate-pulse`**, not the hi-fi's moving gradient — inherited
+  from slice 4, still the repo's skeleton idiom.
+- **The `~20s` / `~15s` figures are static mock copy.** There is no ETA source;
+  they read as the rough promises the design intends, with amber carrying the
+  real "in flight" signal.
+- **Lore's queued promise says 4–8 entries**, following the hi-fi and slice 3's
+  recorded resolution, not the wireframe's 2–4.
+
+### Verified
+
+`npm run typecheck` + `npm run lint` clean · `npm run test:guards` 52/52 ·
+`npm test` 588/588 (68 files), including 14 new cases in
+`creator-build-panel.test.tsx` (tab rule at 1/2–4/5+, Start-chat gating,
+blur-commit payload shape, single-section reroll + restore, free retry, the
+portrait button's armed/disabled/priced states) · `npm run test:creator-build`
+120/120 with eight new wire assertions (the five new fields, plus the detail
+round-tripping its own schema) · `npm run test:character-edit` 36/36 and
+`npm run test:character-store` 28/28 (the edit page and the store are untouched).
+
+**Live acceptance** (isolated `next dev` on :3007 with its own
+`NEXT_DIST_DIR`, throwaway file-source char roster, `CHAR_FAKE_INFERENCE` +
+`CHAR_FAKE_IMAGE`, real DB, real metering, real routes — no provider spend):
+picked two suggestions and pressed Build; the router landed on the sheet with a
+**tab strip** (the change under test) and both characters assembled. ✎ on
+Description committed on blur — the description changed, the card snapshot
+advanced, and `creatorNotes` (which the sheet never renders) survived, which is
+the whole reason `cardInput` crosses the wire. ↻ on Personality replaced **only**
+Personality — the edited Description, the scenario, name, tags and first message
+were byte-identical after — and ⋯ → "restore previous" put the old text back.
+A seeded failed section rendered the inline "couldn't write this — ↻ retry" and
+the retry recovered it with the wallet unmoved (free). The portrait rail showed
+the included render as the avatar (blue border + ✓ avatar chip), "↻ 2 more ·
+✦ $0.005" priced from the server estimate, disabled to "rendering 2… ~15s"
+while the batch ran, then re-armed with two new candidates that did **not**
+steal the avatar; tapping one switched it and advanced the card snapshot.
+Reopening a resumable DRAFT showed Start chat **disabled** with Voice queued,
+and — with no reload — the open page flipped to "✓ Voice & greeting" with Start
+chat **enabled** the moment Voice landed. That flip produced **no** notification
+row (the sheet's own polling had stamped `watched_at` 32s earlier), while the
+same build's earlier unwatched flip did: suppression verified end to end through
+the real UI.
+
+**Seeded and removed:** one idea (`SLICE5PASS …`), two suggestions, three
+builds/characters, their four-entry lorebooks, and five generated images. All
+deleted afterwards through `deleteCharacterCard` / `deleteLorebook` plus the
+creator rows; the account is back to `ideas 0, builds 0, suggestions 0,
+build_ready notifications 0`, and its only remaining characters/images predate
+this session (2026-07-31 → 08-12). The dev wallet keeps a $5 admin credit and
+the pass's debits (append-only ledger).
+
+### Second pass: closing what the first pass never exercised
+
+The first browser pass proved the happy paths but left eleven code paths
+untouched by any check, because the fake pipeline finishes a build in about a
+second and the fixture text is short. An audit found them; all are now closed.
+
+**Twelve more cases** in `creator-build-panel.test.tsx` (26 total): the Voice
+editor's index→field mapping (both directions) and its pager clamp when a
+reroll shrinks the list; Identity's block-level blur (commits once with
+name+tags+identity, and does NOT commit while focus moves between its own
+fields); the lore row ✕ (DELETE) and ✎ (PUT with comma-split keys); the reroll
+409 surfacing the server's reason; the edit-conflict rebase-retry and its
+second-conflict save affordance; the no-editing-while-writing rule; and the
+"read all · N chars" clamp. The Voice mapping test was **mutation-checked** —
+flipping `i === idx - 1` to `i === idx` in the component makes exactly that
+test fail, so it has teeth rather than passing vacuously.
+
+**A second browser pass** covered what only a live server can show, by freezing
+a build mid-write in the DB (`story` running, `lore`/`voice` pending, no lease)
+instead of racing the pipeline:
+
+- the **writing state** renders as slide 03 does — one amber "· writing…" label
+  on Story alone, partial text, two shimmer bars, dashed low-opacity promises
+  for the queued sections below;
+- **no ✎ or ↻ anywhere** while the pipeline holds the card (0 of each), and
+  nine ✎ buttons reappear the moment the sections land;
+- **autoscroll** moved the sheet's own container from `scrollTop` 0 → 352 as
+  the last section landed, with the page itself unmoved;
+- the **look line** committed on blur and persisted (`PATCH …/look`), and the
+  edited text is what the "tweak the look" side door then carries into the
+  Image Studio prompt box;
+- **open full editor** lands on `/characters/<ref>/edit` with the character
+  loaded, unchanged by this slice;
+- the **5+ rule** live: a five-member cast renders no tabs, just
+  "view all 5 in the cast →", with no page overflow.
+
+Seeded and removed again: one idea, five builds/characters, their lorebooks and
+images — all purged, leaving the account at `ideas 0, builds 0, suggestions 0,
+lorebooks 0, build_ready 0` with only the characters/images that predate this
+work.
+
+### Open questions
+
+- **A server restart mid-portrait strands the section.** The first portrait runs
+  detached; if the process dies while it is `running`, `quiesce()` has already
+  set `next_attempt_at = NULL`, so the build is never leased again and the
+  orphan-recovery inside the pass never runs. `expireStalePortraitBatches`
+  reaps *batches*, not the included first render. Two builds hit this when this
+  pass restarted its server. Harmless in the UI (the sheet keeps showing
+  "⏳ rendering"), but it is a stuck row a deploy could create.
+- **The library shows no DRAFT label yet** — slice 6 owns library integration,
+  so a resumable draft is reachable only by its `?build=` URL today.
+- **The fake identity fixture names every character "Maren Voss"**, so a
+  multi-tab pass cannot tell the tabs apart by name. Worth varying per build in
+  the fake seam when slice 6 exercises the Cast grid.
+- Pre-existing, unrelated: `scripts/character-lorebook-tests.ts` tears down with
+  `wipeUsers` instead of the shared `wipeTestFootprint`, leaving lorebook rows
+  behind (`npm run test:db-residue` flags 11 from 2026-08-14 locally). CI runs a
+  fresh database, so it is not blocking.
+- **A file can go binary without anyone noticing.** `build-identity-block.tsx`
+  shipped with two literal NUL bytes inside what read on screen as
+  `tags.join(" ")`; `tsc`, ESLint and the tests were all green, because the code
+  was valid — but git classified the file as binary and rendered every diff as
+  "Binary files differ", which would have made it unreviewable forever. Caught
+  by the committing pass, not by any check we run. The comparison is now an
+  explicit element-wise one (no separator, no ambiguity if a tag ever contains
+  it). A `grep -rlP '\x00' src/ scripts/` in the guards would catch the next
+  one for about a second of CI.

@@ -4,8 +4,6 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import {
-  ChevronLeft,
-  ChevronRight,
   CircleDot,
   CircleDashed,
   Eye,
@@ -15,6 +13,7 @@ import {
   StepForward,
   Trash2,
 } from "lucide-react";
+import { SwipePill } from "@/components/ui/swipe-pill";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -64,38 +63,18 @@ function useSwipeGesture(swipe: SwipeControl | undefined, disabled: boolean) {
   };
 }
 
-/** The persistent ‹ n / m › pill (last character reply only). */
-function SwipePill({ swipe, disabled }: { swipe: SwipeControl; disabled: boolean }) {
+/** The persistent ‹ n / m › pill (last character reply only) — the shared
+ *  pager, with chat's "past the newest generates" next button. */
+function ReplySwipePill({ swipe, disabled }: { swipe: SwipeControl; disabled: boolean }) {
   return (
-    <div
-      className="flex items-center rounded-full border text-muted-foreground"
-      data-testid="swipe-controls"
-    >
-      <IconButton
-        aria-label="Previous version"
-        title="Previous version"
-        onClick={swipe.onPrev}
-        disabled={disabled || swipe.idx === 0}
-        className="h-7 w-7 rounded-full pointer-coarse:h-11 pointer-coarse:w-11"
-      >
-        <ChevronLeft className="h-3.5 w-3.5" />
-      </IconButton>
-      <span
-        className="min-w-8 px-0.5 text-center text-[11px] tabular-nums text-foreground/80"
-        data-testid="swipe-counter"
-      >
-        {swipe.idx + 1} / {swipe.count}
-      </span>
-      <IconButton
-        aria-label="Next version"
-        title="Next version (past the newest generates a new reply)"
-        onClick={swipe.onNext}
-        disabled={disabled}
-        className="h-7 w-7 rounded-full pointer-coarse:h-11 pointer-coarse:w-11"
-      >
-        <ChevronRight className="h-3.5 w-3.5" />
-      </IconButton>
-    </div>
+    <SwipePill
+      idx={swipe.idx}
+      count={swipe.count}
+      onPrev={swipe.onPrev}
+      onNext={swipe.onNext}
+      disabled={disabled}
+      nextTitle="Next version (past the newest generates a new reply)"
+    />
   );
 }
 
@@ -448,7 +427,7 @@ export function MessageRow({
         )}
         {!editing ? (
           <div className="mt-1.5 flex min-h-7 flex-wrap items-center gap-2">
-            {swipe ? <SwipePill swipe={swipe} disabled={disabled} /> : null}
+            {swipe ? <ReplySwipePill swipe={swipe} disabled={disabled} /> : null}
             {onRegenerate ? (
               <IconButton
                 aria-label="Regenerate"
