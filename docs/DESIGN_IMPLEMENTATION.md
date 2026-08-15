@@ -4491,3 +4491,12 @@ the pass's debits (append-only ledger).
   `wipeUsers` instead of the shared `wipeTestFootprint`, leaving lorebook rows
   behind (`npm run test:db-residue` flags 11 from 2026-08-14 locally). CI runs a
   fresh database, so it is not blocking.
+- **A file can go binary without anyone noticing.** `build-identity-block.tsx`
+  shipped with two literal NUL bytes inside what read on screen as
+  `tags.join(" ")`; `tsc`, ESLint and the tests were all green, because the code
+  was valid — but git classified the file as binary and rendered every diff as
+  "Binary files differ", which would have made it unreviewable forever. Caught
+  by the committing pass, not by any check we run. The comparison is now an
+  explicit element-wise one (no separator, no ambiguity if a tag ever contains
+  it). A `grep -rlP '\x00' src/ scripts/` in the guards would catch the next
+  one for about a second of CI.
