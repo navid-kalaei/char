@@ -226,6 +226,17 @@ async function main() {
     "early-create: the hook rides the identity extension",
     draftChar?.identity?.hook === "she thinks you're the storm that finally answered back",
   );
+  // Slice 6 (§05b): the cast cell's italic line reads that SAME extension out
+  // of the card JSON — the one assertion that catches the jsonb path going
+  // wrong, since a bad path returns null and renders as a silently blank line.
+  const castHook = (await store.listCast(USER_A, ideaA.id)).find(
+    (m) => m.characterRef === b1.characterRef,
+  );
+  check(
+    "cast: the wire hook is the card's hook, verbatim",
+    castHook?.hook === draftChar?.identity?.hook,
+    JSON.stringify({ wire: castHook?.hook, card: draftChar?.identity?.hook }),
+  );
   const draftBuild = await store.getBuild(USER_A, b1.lineageId);
   check("early-create: build row is a resumable DRAFT", draftBuild?.status === "draft");
   check(
@@ -347,6 +358,10 @@ async function main() {
     Boolean(detail1?.lore && detail1.lore.bookId && detail1.lore.entries.length >= 1 && detail1.lore.entries.every((e) => e.id && e.title && e.keys.length >= 1)),
     JSON.stringify(detail1?.lore),
   );
+  // Slice 6 (§05): the Ready card's "Publish…" door. A never-published
+  // character resolves to null so the flow opens as a FIRST publish — the one
+  // thing the irreversibility screen must not get wrong.
+  check("wire: an unpublished character has no publication", detail1?.published === null);
   const wireParse = schema.creatorBuildDetailWireSchema.safeParse(JSON.parse(JSON.stringify(detail1)));
   check("wire: detail round-trips its own schema", wireParse.success, wireParse.success ? "" : String(wireParse.error));
 

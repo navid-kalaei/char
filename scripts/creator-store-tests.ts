@@ -228,6 +228,19 @@ async function main() {
     cast.map((c) => c.name).sort().join("|") === "Ilya Petrov|Maren Voss|The Lantern-Warden"
   );
   check("cast: refs are the humane short id", cast.every((c) => /^[a-z0-9]{12}$/.test(c.characterRef)));
+  // Slice 6 (§05b): the cell's italic line and the half of `buildIsWriting`
+  // that separates "still being written" from an abandoned DRAFT. The hook is
+  // read out of the CARD (data.extensions.identity), never cached creator-side,
+  // so a ✎ edit to it can never leave the grid showing the old one.
+  check(
+    "cast: the hook rides from the card's identity extension",
+    cast.every((c) => typeof c.hook === "string"),
+    JSON.stringify(cast.map((c) => [c.name, c.hook])),
+  );
+  check(
+    "cast: the charge state rides, so writing vs abandoned is answerable",
+    cast.every((c) => c.charge === null || schema.CREATOR_CHARGE_STATES.includes(c.charge)),
+  );
   check("cast: portrait-less member reports a null avatar", cast.some((c) => c.avatarHash === null));
   check(
     "cast: the as-written build has no suggestion",
@@ -274,6 +287,21 @@ async function main() {
   );
   check("shelf: an untouched idea rolls up to zero", shelf.find((i) => i.ref === other.idea.shortId)?.castCount === 0);
   check("isolation: B's shelf holds only B's idea", (await store.listIdeas(USER_B)).length === 1);
+
+  // --- the library's pending overlay (slice 6, §05b) -------------------------
+  // "My characters is the ONE place every in-flight build is visible" — the
+  // character rows are already in the grid (a build early-creates them), so the
+  // library needs exactly this: which lineages are still unfinished.
+  const drafts = await store.listDraftBuilds(USER_A);
+  check("library: only UNFINISHED builds are listed", drafts.size === 2);
+  check("library: the ready build is absent — it is just a character now", !drafts.has(linMaren));
+  check(
+    "library: each row carries what buildIsWriting needs",
+    [...drafts.values()].every(
+      (d) => typeof d.sections === "object" && (d.charge === null || typeof d.charge === "string"),
+    ),
+  );
+  check("isolation: B sees none of A's drafts", (await store.listDraftBuilds(USER_B)).size === 0);
 
   const detail = await store.getIdeaDetail(USER_A, first.idea.id);
   check("detail: one call returns idea + suggestions + cast", detail?.cast.length === 3 && detail.suggestions.length === 2);

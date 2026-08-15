@@ -36,8 +36,8 @@ import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
   Price,
-  creatorIdeaKey,
   creatorNotice,
+  dealIdea,
   type CreatorNotice,
 } from "./creator-states";
 
@@ -143,21 +143,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
   /** Deal a hand for `ref` and open its Suggestions screen. A deal already in
    *  flight (409) is a SUCCESS — cards are on their way. */
   async function dealAndOpen(ref: string, alreadyDealing: boolean) {
-    if (!alreadyDealing) {
-      try {
-        await withAbort((signal) =>
-          apiSend(
-            "POST",
-            `${creatorIdeaKey(ref)}/deal`,
-            undefined,
-            creatorDealAcceptedWireSchema,
-            { signal },
-          ),
-        );
-      } catch (err) {
-        if (!(err instanceof ApiError && err.status === 409)) throw err;
-      }
-    }
+    if (!alreadyDealing) await withAbort((signal) => dealIdea(ref, signal));
     void mutate();
     router.push(`/characters/new?idea=${encodeURIComponent(ref)}`);
   }

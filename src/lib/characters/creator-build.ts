@@ -96,7 +96,9 @@ import {
   type CreatorStoryResult,
   type CreatorVoiceResult,
 } from "@/lib/characters/creator-schema";
+import { publishedStateForLineage } from "@/lib/characters/published-catalog";
 import { notify } from "@/lib/community/notifications";
+import { characterUrl } from "@/lib/community/urls";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { numEnv } from "@/lib/env-flags";
 import { readSettings } from "@/lib/settings/settings";
@@ -160,23 +162,31 @@ const WATCH_DEBOUNCE_MS = 10_000;
  *  suite flips it between drains; inert in production (fake-flag gated). */
 export const FAKE_BUILD_FAIL_ENV = "CHAR_FAKE_BUILD_FAIL";
 
-function fakeStageResult(task: LlmTask): unknown | null {
+function fakeStageResult(task: LlmTask, vars: Record<string, string>): unknown | null {
   const failing = (process.env[FAKE_BUILD_FAIL_ENV] ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
   const failFor = (section: CreatorBuildSection): boolean => failing.includes(section);
   switch (task) {
-    case "creator_build_identity":
+    case "creator_build_identity": {
+      // ECHO the pitched name/hook when the build came from a suggestion —
+      // which is exactly what the real template is told to do ("KEEP that name
+      // and sharpen the rest"). A hard-coded fixture named every member of a
+      // cast the same thing, so the §05b grid, the tab strip and the library's
+      // pending cards were all unverifiable in a fake pass (slice 5's open
+      // question). `conceptBlock` writes "Name — hook" on its first line.
+      const [pitchName, pitchHook] = (vars.concept ?? "").split("\n")[0]?.split(" — ") ?? [];
       return failFor("identity")
         ? null
         : {
-            name: "Maren Voss",
+            name: pitchName?.trim() || "Maren Voss",
             age: "34",
             pronouns: "she/her",
-            hook: "she thinks you're the storm that finally answered back",
+            hook: pitchHook?.trim() || "she thinks you're the storm that finally answered back",
             tags: ["melancholy", "coastal-gothic", "slow-burn"],
           };
+    }
     case "creator_build_description":
       return failFor("description")
         ? null
@@ -325,7 +335,7 @@ async function generateStageObject<T>(
     if (isFakeInferenceEnabled()) {
       console.warn(`⚠ FAKE CREATOR BUILD STAGE (${task}) — no model call.`);
       const cfg = resolveFakeConfig();
-      const raw = fakeStageResult(task);
+      const raw = fakeStageResult(task, vars);
       const object = raw === null ? null : schema.safeParse(raw);
       const usage = {
         promptTokens: cfg.noUsage ? 0 : cfg.promptTokens,
@@ -1726,10 +1736,14 @@ export async function getBuildDetail(
 ): Promise<CreatorBuildDetailWire | null> {
   const build = await readBuildRow(userId, lineageId);
   if (!build) return null;
-  const [idea, character, lineage, batchRows] = await Promise.all([
+  const [idea, character, lineage, live, batchRows] = await Promise.all([
     getIdea(userId, build.ideaId),
     getCharacter(userId, lineageId),
     getLineage(userId, lineageId),
+    // §05's "Publish…" door: whether this lineage is ALREADY live decides
+    // whether the flow opens as a first publish or as version N. Owner-scoped
+    // single-row read — the same one the library ⋯ menu drives itself from.
+    publishedStateForLineage(userId, lineageId),
     db
       .select()
       .from(creatorPortraitBatch)
@@ -1801,6 +1815,17 @@ export async function getBuildDetail(
     },
     cardInput: characterToCardInput(character),
     lore,
+    // A REMOVED publication is not a live one: moderation removal is permanent
+    // (community §5), so the door must open as a first publish again rather
+    // than offering to ship "version N" of something that can never return.
+    published:
+      live && !live.removed
+        ? {
+            url: characterUrl(live.publicId),
+            nextSeq: live.currentSeq + 1,
+            allowImageGeneration: live.allowImageGeneration,
+          }
+        : null,
     estimate: {
       portraitBatchMicro: model ? model.priceMicroPerImage * PORTRAIT_BATCH_SIZE : 0,
     },

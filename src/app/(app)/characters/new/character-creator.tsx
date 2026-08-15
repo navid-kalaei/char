@@ -7,12 +7,13 @@
 //   /characters/new                        → Spark (§01)
 //   /characters/new?idea=<ref>             → Suggestions (§02)
 //   /characters/new?idea=<ref>&edit=1      → Spark, sentence prefilled
-//   /characters/new?idea=<ref>&view=cast   → Cast (§05b — interim, slice 6)
-//   /characters/new?build=<characterRef>   → Build (§03 — interim, slice 5)
+//   /characters/new?idea=<ref>&view=cast   → Cast (§05b)
+//   /characters/new?build=<characterRef>   → Build (§03/§04), or READY (§05)
+//                                            once the build lands — same URL
 //   /characters/new?blank                  → this file's full editor, empty
 //
-// The full editor below is unchanged and is now a SIDE DOOR only (?blank today,
-// "Fine-tune" from the Build sheet in slice 5). What is REAL in it: the character
+// The full editor below is unchanged and is now a SIDE DOOR only (?blank, and
+// "Fine-tune in full editor" from Ready). What is REAL in it: the character
 // create/update (unchanged multipart contracts), the six per-field wands, the
 // lorebook persistence, and the AVATAR IMAGES — the metered image pipeline via
 // `AvatarGenerationModal`. Generation must root in an owned lineage (§10.2), so
@@ -53,7 +54,15 @@ import type { AvatarCandidate } from "./avatar-rail";
  *  side door onto a real, already-persisted character. */
 const NO_PENDING_FIELDS: ReadonlySet<CharacterFieldKey> = new Set();
 
-export function CharacterCreator() {
+export function CharacterCreator({
+  viewer,
+}: {
+  /** Server-resolved facts about who is looking, forwarded to the Build sheet's
+   *  §05 Ready card: `name`/`handle` attribute its "Publish…" side door,
+   *  `personaName` substitutes {{user}} in the first message. Nothing else on
+   *  this screen reads them. */
+  viewer: { name: string; handle: string | null; personaName: string };
+}) {
   const router = useRouter();
   const params = useSearchParams();
   const [form, setForm] = useState<CharacterCardInput>(() => emptyCharacterCard());
@@ -361,7 +370,7 @@ export function CharacterCreator() {
   if (buildRef) {
     return (
       <div className="mx-auto w-full max-w-[1000px]">
-        <CreatorBuildPanel key={buildRef} characterRef={buildRef} />
+        <CreatorBuildPanel key={buildRef} characterRef={buildRef} viewer={viewer} />
       </div>
     );
   }

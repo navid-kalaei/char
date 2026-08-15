@@ -10,8 +10,13 @@
 // Tabs at 2–4 parallel builds (5+ links to the Cast grid — never scrolling
 // tabs); ONLY the active tab's detail is polled (the watch heartbeat), so
 // sibling chips derive from the idea read.
+//
+// Slice 6: when the build lands, the sheet BECOMES §05's Ready card — same
+// screen, same URL, no "Create" button anywhere. The workbench is still one tap
+// away behind "change portrait", which is where the rail and the per-section
+// ✎/↻ live.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -19,6 +24,7 @@ import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
   CREATOR_BUILD_SECTIONS,
+  CREATOR_STAGE_LABEL,
   type CreatorBuildDetailWire,
   type CreatorBuildSection,
   type CreatorCastMemberWire,
@@ -30,22 +36,24 @@ import { BuildSectionCard } from "./build-section-card";
 import { BuildLoreCard } from "./build-lore-card";
 import { BuildVoiceCard } from "./build-voice-card";
 import { BuildPortraitRail } from "./build-portrait-rail";
+import { BuildReady } from "./build-ready";
 
-/** The user-facing stage names — no pipeline vocabulary on screen. */
-const STAGE_LABEL: Record<CreatorBuildSection, string> = {
-  identity: "Identity",
-  description: "Description",
-  personality: "Personality",
-  story: "Story",
-  lore: "Lore",
-  voice: "Voice & greeting",
-  portrait: "Portrait",
-};
-
-export function CreatorBuildPanel({ characterRef }: { characterRef: string }) {
+export function CreatorBuildPanel({
+  characterRef,
+  viewer,
+}: {
+  characterRef: string;
+  /** Who is looking — resolved on the server page. Only §05's Ready card reads
+   *  it (publish attribution + the {{user}} substitution in the first message). */
+  viewer: { name: string; handle: string | null; personaName: string };
+}) {
   const router = useRouter();
   const sheet = useBuildSheet(characterRef);
   const { detail } = sheet;
+  // Ready is the resting state of a landed build; "change portrait" opens the
+  // workbench back up. Local, not a URL param: a reload should land on the
+  // finish line again, which is exactly what this gives.
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   // Newest-landed autoscroll on the sheet's OWN scroll container (§03:
   // "newest section auto-scrolls into view"; scrollTo, never scrollIntoView —
@@ -94,7 +102,11 @@ export function CreatorBuildPanel({ characterRef }: { characterRef: string }) {
   const ready = detail.status === "ready";
   const c = detail.character;
   const cast = [...sheet.cast].sort((a, b) => a.createdAt - b.createdAt);
-  const showTabs = cast.length >= 2 && cast.length <= 4;
+  const onReady = ready && !sheetOpen;
+  // Tabs are the WORKBENCH's zoom level. On Ready the §05b cast strip under the
+  // card is the design's answer for a multi-character build, and showing both
+  // would name every sibling twice on one screen.
+  const showTabs = !onReady && cast.length >= 2 && cast.length <= 4;
 
   const noticeFor = (section: CreatorBuildSection) =>
     sheet.notice?.section === section ? (
@@ -142,6 +154,17 @@ export function CreatorBuildPanel({ characterRef }: { characterRef: string }) {
       ) : null}
 
       <div className="overflow-hidden rounded-2xl border bg-card shadow-lg">
+        {onReady ? (
+          <div className="p-5 sm:p-7">
+            <BuildReady
+              detail={detail}
+              cast={cast}
+              viewer={viewer}
+              onChangePortrait={() => setSheetOpen(true)}
+            />
+          </div>
+        ) : (
+          <>
         {/* Stage strip — plain language, zero pipeline vocabulary. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-muted/30 px-5 py-2.5">
           {CREATOR_BUILD_SECTIONS.map((key) => {
@@ -159,7 +182,7 @@ export function CreatorBuildPanel({ characterRef }: { characterRef: string }) {
                 )}
               >
                 {writing ? "⏳" : state === "done" ? "✓" : state === "failed" ? "!" : "·"}{" "}
-                {STAGE_LABEL[key]}
+                {CREATOR_STAGE_LABEL[key]}
               </span>
             );
           })}
@@ -309,6 +332,16 @@ export function CreatorBuildPanel({ characterRef }: { characterRef: string }) {
           <span className="font-mono text-[10px] text-muted-foreground">
             enables when Voice lands — a still-rendering portrait never blocks chat
           </span>
+          {/* Only once there IS a finish line to go back to. */}
+          {ready ? (
+            <button
+              type="button"
+              onClick={() => setSheetOpen(false)}
+              className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+            >
+              ← back to {c.name || "the finish line"}
+            </button>
+          ) : null}
           <Link
             href={characterEditorUrl(characterRef)}
             className="ml-auto text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
@@ -316,6 +349,8 @@ export function CreatorBuildPanel({ characterRef }: { characterRef: string }) {
             open full editor
           </Link>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

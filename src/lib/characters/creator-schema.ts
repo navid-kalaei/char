@@ -183,6 +183,22 @@ export const CREATOR_BUILD_SECTIONS = [
 ] as const;
 export type CreatorBuildSection = (typeof CREATOR_BUILD_SECTIONS)[number];
 
+/**
+ * The user-facing stage names — the ONE place the sheet's stage strip, the cast
+ * cell's "⏳ story…" and the library's pending card read their vocabulary from.
+ * Plain language only: no pipeline words on screen (design §06 / the §08
+ * ledger's "pipeline vocabulary — internal only").
+ */
+export const CREATOR_STAGE_LABEL: Record<CreatorBuildSection, string> = {
+  identity: "Identity",
+  description: "Description",
+  personality: "Personality",
+  story: "Story",
+  lore: "Lore",
+  voice: "Voice & greeting",
+  portrait: "Portrait",
+};
+
 export const CREATOR_SECTION_STATES = ["pending", "running", "done", "failed"] as const;
 export type CreatorSectionState = (typeof CREATOR_SECTION_STATES)[number];
 
@@ -245,17 +261,52 @@ export const creatorSuggestionConceptSchema = z.object({
 });
 export type CreatorSuggestionConcept = z.infer<typeof creatorSuggestionConceptSchema>;
 
+/**
+ * Is this build's pipeline still writing?
+ *
+ * TRUE while any TEXT section is pending/running, or has not started at all on
+ * a pass that may yet run it (`charge` null/held). The ONE predicate behind
+ * three surfaces that must agree: the sheet hiding ✎/↻ while the pipeline holds
+ * the card, the cast cell reading "still building…", and the library's pending
+ * card. `draft` alone cannot decide it — slice 1's contract makes `draft` mean
+ * "building OR abandoned", and an abandoned build must read DRAFT rather than
+ * spin forever. The portrait is excluded deliberately: it never blocks chat and
+ * finishes in the background.
+ *
+ * Pure, so the server projections and the client screens share one answer.
+ */
+export function buildIsWriting(
+  sections: CreatorBuildSections,
+  charge: CreatorChargeState | null,
+): boolean {
+  return CREATOR_BUILD_SECTIONS.some((key) => {
+    if (key === "portrait") return false;
+    const s = sections[key]?.state;
+    return (
+      s === "pending" ||
+      s === "running" ||
+      (s == null && (charge == null || charge === "held"))
+    );
+  });
+}
+
 /** One built (or building) character in an idea's cast — the 05b grid cell. */
 export const creatorCastMemberWireSchema = z.object({
   /** The character's humane ref (`character_lineage.short_id`) — what `chatUrl`
    *  and the editor URL take. The internal lineage id never crosses the wire. */
   characterRef: z.string(),
   name: z.string(),
+  /** The italic you↔character angle under the name on the 05b card. Empty until
+   *  Identity lands (the cell shows its stage word instead). */
+  hook: z.string(),
   /** `character_card.avatar_hash`, or null while the portrait is still rendering
    *  (a card is tappable the moment Voice lands — the portrait never blocks). */
   avatarHash: z.string().nullable(),
   status: z.enum(CREATOR_BUILD_STATUSES),
   sections: buildSectionsSchema,
+  /** Charge lifecycle — with `sections`, the other half of `buildIsWriting`:
+   *  it is what separates a build still being written from an abandoned DRAFT. */
+  charge: z.enum(CREATOR_CHARGE_STATES).nullable(),
   /** The suggestion this was built from — null for "build my idea as written". */
   suggestionId: z.string().nullable(),
   createdAt: z.number(),
@@ -507,6 +558,23 @@ export const creatorBuildDetailWireSchema = z.object({
           content: z.string(),
         }),
       ),
+    })
+    .nullable(),
+  /**
+   * This lineage's live community publication, or null when it has never been
+   * published — §05's quiet "Publish…" side door. The flow's copy is about
+   * irreversibility ("publishing as version N", "anyone can remix this"), so it
+   * must not open as a FIRST publish on a character that already has one; a
+   * ready sheet stays reachable by its `?build=` URL long after a publish.
+   */
+  published: z
+    .object({
+      /** The public page (`/c/[id]`) — the door reads "Published ↗" once live. */
+      url: z.string(),
+      /** What the next publish would be numbered: currentSeq + 1. */
+      nextSeq: z.number(),
+      /** Sticky studio opt-in — the flow's checkbox default on a republish. */
+      allowImageGeneration: z.boolean(),
     })
     .nullable(),
   estimate: z.object({

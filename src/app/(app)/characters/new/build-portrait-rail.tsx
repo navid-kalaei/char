@@ -17,8 +17,9 @@ import { Price } from "./creator-states";
 import { phaseOf, SectionFailed } from "./build-section-card";
 
 /** "Her/His/Their look" from the identity's free-text pronouns — mock copy
- *  made real; anything unparseable reads as Their. */
-function possessive(pronouns: string): string {
+ *  made real; anything unparseable reads as Their. Shared with §05's Ready card
+ *  ("her first message"), which asks the identical question of the same field. */
+export function possessive(pronouns: string): string {
   const p = pronouns.trim().toLowerCase();
   if (p.startsWith("she")) return "Her";
   if (p.startsWith("he")) return "His";

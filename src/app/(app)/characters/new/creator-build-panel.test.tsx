@@ -43,6 +43,9 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 const REF = "chr-maren";
+/** Resolved on the server page in the real app; the panel only forwards it to
+ *  §05's Ready card (publish attribution + the {{user}} substitution). */
+const VIEWER = { name: "You", handle: null, personaName: "Nav" };
 const LINEAGE = "lin-1";
 const BUILD_KEY = `/api/creator/builds/${REF}`;
 const IDEA_KEY = "/api/creator/ideas/idea-1";
@@ -114,12 +117,39 @@ function castMember(ref: string, name: string, status: "draft" | "ready", sectio
   return {
     characterRef: ref,
     name,
+    hook: `${name} owes the storms a debt`,
     avatarHash: null,
     status,
     sections,
+    charge: "settled" as const,
     suggestionId: null,
     createdAt: ref.length, // stable, distinct
   };
+}
+
+/**
+ * Slice 6: a LANDED build rests on §05's Ready card, so the workbench — the
+ * sections, the rail, every ✎/↻ — now sits one tap behind "change portrait".
+ * These suites are about the workbench, so they open it; on a still-building
+ * fixture the sheet is already the screen and the click is a no-op.
+ */
+function renderSheet() {
+  const out = render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+  openWorkbench();
+  return {
+    ...out,
+    // A rerender keeps the component instance (and therefore the already-open
+    // workbench), so this is the same call with the same guard.
+    rerenderSheet: () => {
+      out.rerender(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+      openWorkbench();
+    },
+  };
+}
+
+function openWorkbench() {
+  const toWorkbench = screen.queryByRole("button", { name: "change portrait" });
+  if (toWorkbench) fireEvent.click(toWorkbench);
 }
 
 function wire(detail: Record<string, unknown>, cast: ReturnType<typeof castMember>[] = []) {
@@ -175,7 +205,7 @@ beforeEach(() => {
 describe("the tab rule", () => {
   it("shows no strip for a single build", () => {
     wire(detailWire(), [castMember(REF, "Maren Voss", "ready")]);
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   });
 
@@ -184,7 +214,7 @@ describe("the tab rule", () => {
       castMember(REF, "Maren Voss", "draft", { ...allDone(), story: sec("running") }),
       castMember("chr-ilya", "Ilya Petrov", "ready"),
     ]);
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     const tabs = screen.getAllByRole("tab");
     expect(tabs).toHaveLength(2);
     const active = tabs.find((t) => t.getAttribute("aria-selected") === "true");
@@ -201,7 +231,7 @@ describe("the tab rule", () => {
       detailWire(),
       ["a", "b", "c", "d", "e"].map((s, i) => castMember(i === 0 ? REF : `chr-${s}`, s, "ready")),
     );
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /view all 5 in the cast/i })).toHaveAttribute(
       "href",
@@ -213,13 +243,13 @@ describe("the tab rule", () => {
 describe("Start chat gates on Voice, not the portrait", () => {
   it("is disabled while the build is a draft", () => {
     wire(detailWire({ status: "draft", sections: { ...allDone(), voice: sec("running") } }));
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     expect(screen.getByRole("button", { name: /start chat/i })).toBeDisabled();
   });
 
   it("enables on ready even while the portrait is still rendering", () => {
     wire(detailWire({ sections: { ...allDone(), portrait: sec("running") } }));
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     expect(screen.getByRole("button", { name: /start chat/i })).toBeEnabled();
   });
 });
@@ -227,7 +257,7 @@ describe("Start chat gates on Voice, not the portrait", () => {
 describe("✎ edit in place", () => {
   it("commits on blur with the FULL payload + baseCardId", async () => {
     wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
     const editor = screen.getByRole("textbox", { name: "Edit Description" });
     fireEvent.change(editor, { target: { value: "A sharper description." } });
@@ -249,7 +279,7 @@ describe("✎ edit in place", () => {
 
   it("an unchanged draft commits nothing", async () => {
     wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Edit Personality" }));
     fireEvent.blur(screen.getByRole("textbox", { name: "Edit Personality" }));
     await waitFor(() =>
@@ -270,7 +300,7 @@ describe("↻ reroll — one section only, old version restorable", () => {
           })
         : Promise.resolve({}),
     );
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Reroll Personality" }));
 
     expect(apiSend).toHaveBeenCalledWith(
@@ -309,7 +339,7 @@ describe("↻ reroll — one section only, old version restorable", () => {
 describe("a failed section retries free, inline", () => {
   it("shows the inline failure and posts the free retry", async () => {
     wire(detailWire({ status: "draft", sections: { ...allDone(), story: sec("failed") } }));
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     const alert = screen.getByText(/couldn.t write this/i).closest("p") as HTMLElement;
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
     await waitFor(() =>
@@ -327,7 +357,7 @@ describe("a failed section retries free, inline", () => {
 describe("the portrait rail", () => {
   it("arms the priced tap from the server estimate", () => {
     wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     const button = screen.getByRole("button", { name: /2 more/i });
     expect(button).toBeEnabled();
     expect(button).toHaveTextContent("$0.02"); // BATCH_MICRO, never a hardcoded figure
@@ -335,14 +365,14 @@ describe("the portrait rail", () => {
 
   it("reads as state, not a dead control, while a batch renders", () => {
     wire(detailWire({ portraitBatch: { status: "queued", requested: 2, delivered: 0 } }));
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     const button = screen.getByRole("button", { name: /rendering 2/i });
     expect(button).toBeDisabled();
   });
 
   it("stays disarmed until the included portrait lands", () => {
     wire(detailWire({ status: "draft", sections: { ...allDone(), portrait: sec("running") } }));
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     expect(screen.getByRole("button", { name: /2 more/i })).toBeDisabled();
     expect(screen.getByText(/rendering — included/i)).toBeInTheDocument();
   });
@@ -350,7 +380,7 @@ describe("the portrait rail", () => {
   it("marks the chosen candidate and posts the avatar switch on tap", async () => {
     wire(detailWire());
     responses[IMAGES_KEY] = { data: { images: [image("img-1", "hash-1"), image("img-2", "hash-2")] } };
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     expect(screen.getByRole("button", { name: "Current avatar" })).toHaveTextContent("✓ avatar");
     fireEvent.click(screen.getAllByRole("button", { name: "Make this the avatar" })[0] as HTMLElement);
     await waitFor(() =>
@@ -368,7 +398,7 @@ describe("the portrait rail", () => {
 describe("the refunded build says so", () => {
   it("shows the not-charged line only when the charge was released", () => {
     wire(detailWire({ status: "draft", charge: "refunded", sections: { ...allDone(), story: sec("failed") } }));
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     expect(screen.getByText(/you were not charged/i)).toBeInTheDocument();
   });
 });
@@ -385,7 +415,7 @@ function putPayload(nth = 0): Record<string, unknown> {
 describe("Voice ✎ writes the greeting you are LOOKING at", () => {
   it("index 0 edits the first message and leaves the alternates alone", async () => {
     wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: /^Edit Voice/ }));
     const editor = screen.getByRole("textbox", { name: "Edit first message" });
     fireEvent.change(editor, { target: { value: "A NEW OPENER." } });
@@ -404,7 +434,7 @@ describe("Voice ✎ writes the greeting you are LOOKING at", () => {
         cardInput: { ...detailWire().cardInput, alternateGreetings: ["ALT ONE", "ALT TWO"] },
       }),
     );
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Next greeting" }));
     fireEvent.click(screen.getByRole("button", { name: /^Edit Voice/ }));
     const editor = screen.getByRole("textbox", { name: "Edit greeting 2" });
@@ -424,14 +454,14 @@ describe("Voice ✎ writes the greeting you are LOOKING at", () => {
         character: { ...detailWire().character, alternateGreetings: ["a", "b", "c"] },
       }),
     );
-    const { rerender } = render(<CreatorBuildPanel characterRef={REF} />);
+    const { rerenderSheet } = renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Next greeting" }));
     fireEvent.click(screen.getByRole("button", { name: "Next greeting" }));
     fireEvent.click(screen.getByRole("button", { name: "Next greeting" }));
     expect(screen.getByTestId("swipe-counter")).toHaveTextContent("4 / 4");
 
     wire(detailWire({ character: { ...detailWire().character, alternateGreetings: ["a"] } }));
-    rerender(<CreatorBuildPanel characterRef={REF} />);
+    rerenderSheet();
     expect(screen.getByTestId("swipe-counter")).toHaveTextContent("2 / 2");
   });
 });
@@ -439,7 +469,7 @@ describe("Voice ✎ writes the greeting you are LOOKING at", () => {
 describe("Identity ✎ commits once, for the whole block", () => {
   it("sends name, tags and the identity trio together", async () => {
     wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Edit Identity" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Maren Vossen" },
@@ -453,7 +483,7 @@ describe("Identity ✎ commits once, for the whole block", () => {
 
   it("does NOT commit while focus moves between fields inside the block", () => {
     wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Edit Identity" }));
     const name = screen.getByRole("textbox", { name: "Name" });
     fireEvent.change(name, { target: { value: "Maren Vossen" } });
@@ -466,7 +496,7 @@ describe("Identity ✎ commits once, for the whole block", () => {
 describe("Lore rows are removable and editable in place", () => {
   it("✕ deletes the real lorebook entry", async () => {
     wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Remove lore entry Vess Point" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith(
@@ -481,7 +511,7 @@ describe("Lore rows are removable and editable in place", () => {
 
   it("✎ commits the row with its trigger keys split on commas", async () => {
     wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Edit lore entry Vess Point" }));
     const keys = screen.getByRole("textbox", { name: /Trigger keys/ });
     expect(keys).toHaveValue("vess, light"); // joined for display
@@ -508,7 +538,7 @@ describe("a refused tap always says something", () => {
     apiSend.mockRejectedValue(
       new ApiError(409, "The build is still writing — reroll after it lands.", "build_busy"),
     );
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Reroll Personality" }));
     // Swallowing this 409 is what made the button look dead in the browser.
     expect(await screen.findByText(/still writing/i)).toBeInTheDocument();
@@ -522,7 +552,7 @@ describe("an edit conflict never loses what you typed", () => {
     apiSend
       .mockRejectedValueOnce(new ApiError(409, "Changed elsewhere.", "edit_conflict"))
       .mockResolvedValueOnce({});
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
     const editor = screen.getByRole("textbox", { name: "Edit Description" });
     fireEvent.change(editor, { target: { value: "Second try wins." } });
@@ -541,7 +571,7 @@ describe("an edit conflict never loses what you typed", () => {
     const { ApiError } = await import("@/lib/api-client");
     wire(detailWire());
     apiSend.mockRejectedValue(new ApiError(409, "Changed elsewhere.", "edit_conflict"));
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
     const editor = screen.getByRole("textbox", { name: "Edit Description" });
     fireEvent.change(editor, { target: { value: "Please do not lose me." } });
@@ -558,7 +588,7 @@ describe("an edit conflict never loses what you typed", () => {
 describe("the pipeline owns the card while it writes", () => {
   it("offers no ✎ or ↻ on a landed section while another is still writing", () => {
     wire(detailWire({ status: "draft", sections: { ...allDone(), voice: sec("running") } }));
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     expect(screen.queryByRole("button", { name: "Edit Description" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reroll Description" })).not.toBeInTheDocument();
   });
@@ -568,9 +598,129 @@ describe("long prose clamps behind an expander", () => {
   it("counts the characters and toggles", () => {
     const long = "x".repeat(1_900);
     wire(detailWire({ character: { ...detailWire().character, description: long } }));
-    render(<CreatorBuildPanel characterRef={REF} />);
+    renderSheet();
     const expander = screen.getByRole("button", { name: "read all · 1,900 chars" });
     fireEvent.click(expander);
     expect(screen.getByRole("button", { name: "collapse" })).toBeInTheDocument();
+  });
+});
+
+// ── Slice 6: READY (§05) — Build's end state on the same screen ──────────────
+
+describe("Ready — chat is the finish line", () => {
+  it("rests on the Ready card once the build lands, with NO Create button", () => {
+    wire(detailWire());
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByText("✓ saved to your library")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
+    expect(
+      screen.getByText("she thinks you're the storm that finally answered back"),
+    ).toBeInTheDocument();
+    // The first message, in the chat room's own treatment.
+    expect(screen.getByText("The radio crackles.")).toBeInTheDocument();
+    // The character has existed since Build start — nothing is ever submitted.
+    expect(screen.queryByRole("button", { name: /^create/i })).not.toBeInTheDocument();
+    // The workbench is gone until asked for.
+    expect(screen.queryByRole("button", { name: "Edit Description" })).not.toBeInTheDocument();
+  });
+
+  it("carries exactly one strong action, into a fresh chat", () => {
+    wire(detailWire());
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    const chat = screen.getAllByRole("link", { name: /start chat/i });
+    expect(chat).toHaveLength(1);
+    expect(chat[0]).toHaveAttribute("href", `/chat/${REF}`);
+  });
+
+  it("opens its side doors on the surfaces that already exist", () => {
+    wire(detailWire());
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByRole("link", { name: /fine-tune in full editor/i })).toHaveAttribute(
+      "href",
+      `/characters/${REF}/edit`,
+    );
+    // One lore entry in the fixture — the count is the door's own label.
+    expect(screen.getByRole("link", { name: "Lore · 1 entry" })).toHaveAttribute(
+      "href",
+      `/characters/${REF}/lore`,
+    );
+  });
+
+  it("never offers a FIRST publish on a character that is already live", () => {
+    wire(detailWire());
+    const { unmount } = render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByRole("button", { name: "Publish…" })).toBeInTheDocument();
+    unmount();
+
+    wire(
+      detailWire({
+        published: { url: "/c/abc", nextSeq: 3, allowImageGeneration: true },
+      }),
+    );
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByRole("button", { name: "Publish update…" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /view public page/i })).toHaveAttribute(
+      "href",
+      "/c/abc",
+    );
+  });
+
+  it("keeps the workbench one tap away, and lets it close again", () => {
+    wire(detailWire());
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    fireEvent.click(screen.getByRole("button", { name: "change portrait" }));
+    expect(screen.getByRole("button", { name: "Edit Description" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /back to Maren Voss/i }));
+    expect(screen.getByText("✓ saved to your library")).toBeInTheDocument();
+  });
+
+  it("shows the cast strip only when the build had siblings", () => {
+    wire(detailWire(), [castMember(REF, "Maren Voss", "ready")]);
+    const { unmount } = render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.queryByText(/the rest of this cast/i)).not.toBeInTheDocument();
+    unmount();
+
+    wire(detailWire(), [
+      castMember(REF, "Maren Voss", "ready"),
+      castMember("chr-ilya", "Ilya Petrov", "draft", { ...allDone(), story: sec("running") }),
+    ]);
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByText(/the rest of this cast · 2/i)).toBeInTheDocument();
+    // The sibling is present as its own cell, still building — chatting with
+    // one character never hides the rest.
+    expect(screen.getByText("Ilya Petrov")).toBeInTheDocument();
+    expect(screen.getByText("still building…")).toBeInTheDocument();
+  });
+
+  it("says the portrait is still coming rather than showing a broken frame", () => {
+    wire(
+      detailWire({
+        sections: { ...allDone(), portrait: sec("running") },
+        character: { ...detailWire().character, avatarUrl: null, avatarHash: null },
+      }),
+    );
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByText(/rendering — included/i)).toBeInTheDocument();
+    // …and it still does not block chat.
+    expect(screen.getByRole("link", { name: /start chat/i })).toHaveAttribute(
+      "href",
+      `/chat/${REF}`,
+    );
+  });
+});
+
+describe("the first message is shown the way chat shows it", () => {
+  it("substitutes {{user}} with the active persona, like the chat room", () => {
+    wire(
+      detailWire({
+        character: {
+          ...detailWire().character,
+          firstMessage: 'The lamp room smells of salt. "Third visit this week, {{user}}."',
+        },
+      }),
+    );
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByText(/Third visit this week, Nav\./)).toBeInTheDocument();
+    expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
   });
 });
