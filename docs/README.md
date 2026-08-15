@@ -92,6 +92,8 @@ auto-triggered by the `/feature` Claude Code skill.
 - [test-db-hygiene.md](operations/test-db-hygiene.md) — test-suite cleanup convention: the ONE `wipeTestFootprint()` sweep every suite calls, and the `test:db-residue` guard that fails CI when a suite leaks rows
 - [memory-cost-and-combined-pass.md](operations/memory-cost-and-combined-pass.md) — owner's guide to memory-maintenance COGS: the `/admin/analytics` cost cards, the co-gated summariser+extractor, and the optional combined-pass (`memoryCombinedPass`, OFF) + its A/B test
 - [image-model-pricing.md](operations/image-model-pricing.md) — image roster pricing: the **sell = 2× measured Novita cost** rule, the empirical measurement method (Novita publishes no price for the legacy checkpoint API), and the re-measure runbook
+- [price-drift.md](operations/price-drift.md) — what happens when a provider reprices under a fixed sell price: the 2026-08-14 glm-5.2 incident, the four guard layers (admin write / `check:catalog` / daily `margin-watch` sweep / per-debit anomaly), the alarm runbook, and the open decisions
+- [glm-5.2-provider-benchmark.md](operations/glm-5.2-provider-benchmark.md) — one-off survey of every OpenRouter host serving `z-ai/glm-5.2`: price, live discount volatility, uptime, and measured latency; price and latency turned out uncorrelated
 - [postgres-major-upgrade.md](operations/postgres-major-upgrade.md) — major-version Postgres upgrade procedure
 - [langfuse-local-dev.md](operations/langfuse-local-dev.md) — run the local self-hosted Langfuse stack for dev (`npm run langfuse:up`), env setup, ports, `test:langfuse`, troubleshooting (the derived-trace platform; prod is Phase 2)
 

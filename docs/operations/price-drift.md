@@ -1,0 +1,314 @@
+# Price drift — when a provider reprices under us
+
+> **Status: open, unassigned.** Written 2026-08-14 after the first real
+> occurrence (§1). Nothing here is scheduled work; this is the note to resume
+> from. The decisions that need an owner are collected in §7.
+
+Our **cost** floats (a provider changes its price whenever it likes) and our
+**price** is a hand-set constant in the repo. Those two facts guarantee drift.
+This document is what that means, what already protects us, what the gaps are,
+and what to do the next time the alarm goes off.
+
+Related: [`image-model-pricing.md`](image-model-pricing.md) (the Novita/image
+half, measured rather than published), [`billing-open-gaps.md`](billing-open-gaps.md)
+(§O1 — does anomaly alerting reach a human), and
+[`../architecture/billing-reserve-and-reasoning.md`](../architecture/billing-reserve-and-reasoning.md).
+
+---
+
+## 1. The incident that prompted this (2026-08-14)
+
+CI went red on `main` at 17:56 UTC. The failing step was
+`node scripts/check-catalog.mjs data/char-models.example.yaml`:
+
+```
+✗ "char-concept" branded price (in $1/M, out $6.3/M) is BELOW backend cost for
+  [z-ai/glm-5.2 (OpenRouter pricing: in $1.19/M, out $3.74/M)]
+```
+
+- **No commit caused it.** Zero files under `data/` changed in the seven commits
+  pushed that afternoon, and the identical file passed at 13:23 the same day.
+- **The input to the check moved.** `check-catalog.mjs` reads OpenRouter's live
+  `/models` pricing, so a third party can turn the build red with no push.
+- **The old number was right when written.** Back-solving from the measurement in
+  `creator-schema.ts:89` ($0.000688/card at 546 prompt + 113 completion tokens,
+  2026-08-12) against the *unchanged* output price of $3.74/M puts glm-5.2's
+  input price then at ≈$0.50/M. Branded $1.00 was exactly the 2× house rule.
+  z-ai raised input roughly 2.4× ($0.50 → $1.19) inside two days.
+- **Impact was small and bounded.** `char-concept` is internal (Character Creator
+  suggestion writer, `showToUsers: false`); users pay a flat
+  `SUGGESTION_PRICE_MICRO` = 1,400µ per surviving card, not these token rates. At
+  ~546 input tokens/card the unpriced overrun is ≈$0.0001/card — real margin per
+  card fell from ~2× to ~1.85×, never below 1×. **Nothing was sold at a loss.**
+
+### The lesson that is NOT "add more headroom"
+
+The obvious reading — "price with a bigger buffer" — does not survive contact
+with the numbers. We *had* the full 2× buffer and it was cleared in one step,
+because the upstream move (+138%) was larger than the buffer. No practical
+multiplier survives that. What limits damage is **how fast we hear about it** and
+**how cheaply we can repin the backend**, not the size of the margin.
+
+---
+
+## 2. Why the price is a constant (and should stay one)
+
+Auto-repricing off live provider costs is the tempting fix and the wrong one:
+
+- What users are charged would change silently whenever a provider moves, which
+  is a billing-trust problem, not an engineering win.
+- The flat per-action prices (`SUGGESTION_PRICE_MICRO`,
+  `CREATOR_BUILD_PRICE_MICRO`, `priceMicroPerImage`) are product prices, quoted
+  in the UI before the user commits. They cannot float mid-flow.
+- Drift is the *signal we want*. A provider doubling its price is information
+  about whether that backend is still the right pick — automation would hide it.
+
+So the guards' job is not to keep price and cost in sync. It is to **tell us the
+moment they diverge**, and hand the decision (raise price / repin backend /
+accept thinner margin) to a human.
+
+---
+
+## 3. Where the fixed numbers live
+
+| Number | Where | Set by |
+|---|---|---|
+| Branded token rates per catalog model | `data/char-models.{example,prod,staging}.enc.yaml` → imported into `char_catalog` (Postgres, source of truth) | hand-edited, or `/admin/prompts`-adjacent catalog admin |
+| Backend `cost:` block (optional, per backend) | same catalog files | hand-declared; omitted → live OpenRouter pricing is used instead |
+| Flat suggestion price | `src/lib/characters/creator-schema.ts:96` (`SUGGESTION_PRICE_MICRO = 1_400`) | derived from a real measured deal, 2026-08-12 |
+| Flat build price | `src/lib/characters/creator-schema.ts:143` (`CREATOR_BUILD_PRICE_MICRO = 34_000`) | same method |
+| Image price per render | `priceMicroPerImage` in the image catalog | measured Novita cost × 2 — see `image-model-pricing.md` |
+
+**Note the asymmetry.** For OpenRouter-backed text models the *cost* is
+discoverable live, so drift is detectable automatically. For Novita images there
+is no published price feed at all — the cost is only known by re-measuring, so
+image drift is **invisible to every guard below** and surfaces only as a
+negative-margin anomaly per debit, or not at all.
+
+---
+
+## 4. What already protects us
+
+Four layers, in order of when they fire:
+
+1. **Admin write-time** — `mutateCatalog` → `assertPriceCoversDeclaredCosts`
+   (`char-catalog.ts`) rejects a price below a backend's *declared* cost.
+   Deterministic, but only sees `cost:` blocks, not live pricing.
+2. **CI / deploy** — `npm run check:catalog` (`scripts/check-catalog.mjs`), run in
+   the `static` CI job and by `deploy.sh`. Compares each model's branded price
+   against declared cost, else **live OpenRouter pricing**. Fails the build.
+   *Only guards the committed YAML, and only when something is pushed or
+   deployed.*
+3. **Daily sweep** — `runCatalogMarginSweep()` (`src/lib/billing/margin-watch.ts`),
+   scheduled in `instrumentation-node.ts` (default every 24 h, first run ~3 min
+   after boot, fleet-locked; `CHAR_MARGIN_WATCH_INTERVAL_MS=0` disables). Same
+   live comparison but against the **LIVE (DB) catalog**, so an upstream reprice
+   *between deploys* surfaces within a day as a `catalog-margin-risk` payment
+   anomaly. **This is the layer that matters in production.**
+4. **Per-debit backstop** — the `negative-margin` payment anomaly in `wallet.ts`,
+   fired after the fact when a charge lands below its own recorded COGS.
+
+All alerts route through `alertPaymentAnomaly()` (`report-error.ts:65`): a
+container `console.error` always, plus a Sentry/GlitchTip event tagged
+`kind=payment_anomaly` when a DSN is configured.
+
+### What is actually true on production today (checked 2026-08-14)
+
+The layers above are code. Whether they *reach you* is a separate question, and
+this is the honest state of it:
+
+| | Status | How it was checked |
+|---|---|---|
+| Daily sweep enabled | ✅ on | `CHAR_MARGIN_WATCH_INTERVAL_MS` is absent from `.env.production.enc`, so the 24 h default applies (`=0` would disable it) |
+| Sentry/GlitchTip DSN configured | ⚠️ name present, value unverified | `SENTRY_DSN=` appears in `.env.production.enc` (SOPS keeps names in plaintext); the value was not decrypted |
+| Discord billing channel | ⚠️ name present, value unverified | `DISCORD_BILLING_WEBHOOK_URL=` appears in the same file, but `billing-open-gaps.md` still lists getting it *into* the prod env as an open checkbox — it may be blank |
+| An alert has ever reached a human | ❌ never confirmed | this is `billing-open-gaps.md` §O1 |
+
+**So the realistic failure mode is not "no detection".** It is an alert firing
+into a container log and a GlitchTip project nobody watches, while production
+keeps selling at the old price until a person happens to notice. The loss window
+is bounded by *attention*, not by any guard.
+
+### Verify the alert path (do this before trusting any of the above)
+
+Nothing else in this document matters until one real alert is observed
+end-to-end. The sweep is read-only and never throws, so this is safe to run
+against production:
+
+```bash
+# On the prod host, inside the app container (node with the app's env loaded):
+#   fires the real code path — no fake events, no DB writes.
+node -e '
+  const { runCatalogMarginSweep } = require("./dist/lib/billing/margin-watch");
+  runCatalogMarginSweep().then(r => console.log(JSON.stringify(r)));
+'
+```
+
+Expected: a `MarginSweepResult` on stdout. If `risks` is non-empty you should
+ALSO see, within seconds:
+
+1. `[payment-anomaly] catalog-margin-risk {…}` in `docker logs`, and
+2. an event tagged `kind=payment_anomaly` in GlitchTip, and
+3. whatever notification rule that project has — **this is the step that has
+   never been proven**.
+
+If `risks` is empty (nothing is currently underwater), the alert path is still
+untested. To prove it without waiting for a real reprice, temporarily set one
+catalog model's `inputPerMillion` below its backend cost via the admin catalog
+editor, run the sweep, watch for the alert, then revert. Do it on **staging**
+first; on prod, revert immediately — the per-debit `negative-margin` backstop
+would otherwise fire on every real turn that model serves.
+
+### The comparison rule, exactly
+
+`findMarginRisks()` and `check-catalog.mjs` both flag a (model, backend) pair when
+
+```
+priceIn < costIn || priceOut < costOut
+```
+
+Per leg, and only at **break-even** — not at the 2× house rule. So a model can
+fall from 2× to 1.01× margin with no alert at all; the guards only speak when a
+leg goes underwater. That is a deliberate floor, but it means the guards are a
+*loss* detector, not a *margin* detector. See §7.
+
+---
+
+## 5. Runbook — the alarm just fired
+
+**Symptom A: CI `static` job fails on "Catalog template check".**
+The committed template is now underwater. Read the `✗` line for the model,
+backend and both price pairs.
+
+**Symptom B: a `catalog-margin-risk` anomaly in GlitchTip / the container log.**
+Same condition, but against the live production catalog — this one is costing
+money right now.
+
+Then:
+
+1. **Confirm it is a reprice, not an edit.** `git log -p -- data/` around the
+   window. If nothing changed on our side, the provider moved.
+2. **Size the bleed before reacting.** Underwater on the *input* leg of an
+   internal, low-volume model is a rounding error; underwater on a user-facing
+   chat model is not. Multiply the overrun by realistic token volume for that
+   model before deciding anything.
+3. **Pick one:**
+   - **Raise the branded price** in the catalog (restores the 2× rule; for
+     internal models this is bookkeeping only and invisible to users).
+   - **Repin the backend.** `char-concept` and every other internal task model
+     are repinnable from `/admin/prompts` without touching the chat catalog —
+     that decoupling exists for exactly this. A backend that doubled its price
+     may simply no longer be the value pick.
+   - **Declare an explicit `cost:` block** for that backend if you want the
+     deterministic layer-1 guard instead of live lookup (trade-off: a declared
+     cost goes stale silently — it is a pin, not a truth).
+4. **Re-measure the flat price if the model feeds one.**
+   `creator-schema.ts:94` says to re-measure whenever the task is repinned; an
+   upstream reprice is the same event by a different route. A ~20% cost move does
+   not move `SUGGESTION_PRICE_MICRO`, but three of them do.
+5. **Apply to every environment.** The example template, `prod` and `staging`
+   catalogs are separate encrypted files — fixing one does not fix the others
+   (`npm run catalog:edit -- data/char-models.<env>.enc.yaml`).
+
+---
+
+## 6. Known gaps
+
+- **G1 — The margin alert may reach nobody.** Layer 3 is the only thing standing
+  between an upstream reprice and a month of quiet bleed, and whether its
+  GlitchTip event actually emails a human is untested. This is the same item as
+  `billing-open-gaps.md` §O1 and it is the highest-value fix in this document.
+- **G2 — Guards detect loss, not margin erosion.** Break-even is the only
+  threshold (§4). Everything between "2× as intended" and "1.00×" is silent.
+- **G3 — Image pricing has no live feed.** Novita publishes no pricing API, so
+  §4's layers 2 and 3 are blind to it. Only a manual re-measure
+  (`image-model-pricing.md` §"Re-measure runbook", ~10 min, ~$0.05) can detect
+  drift there.
+- **G4 — Flat per-action prices are anchored to one-off measurements.**
+  `SUGGESTION_PRICE_MICRO` and `CREATOR_BUILD_PRICE_MICRO` were each derived from
+  a single dated run. Nothing re-checks them, and nothing links a repin of the
+  underlying task model to a re-measure of the price it implies.
+- **G5 — CI red is indistinguishable from "we broke something".** An upstream
+  reprice blocks every merge to `main` until a human edits a price, and the
+  failure looks identical to a code regression. There is no "known pricing drift"
+  state.
+- **G6 — No history.** We keep no record of what a backend cost last week, so
+  "did this creep or jump?" can only be answered by back-solving from an old
+  measurement comment, which is how §1 was reconstructed.
+- **G7 — The guards check ONE published price; OpenRouter routing is dynamic.**
+  We pin the backend *model id* (`z-ai/glm-5.2`) in the catalog, but we send no
+  provider-routing options — `provider.ts:133` is
+  `createOpenRouter(...).chat(modelId, { usage: { include: true } })`, with no
+  `provider.order` and no `allow_fallbacks: false`. OpenRouter therefore chooses
+  which upstream host serves each request by its own rules, and a model id can
+  have several hosts at different prices. Both `check-catalog.mjs` and
+  `margin-watch` compare against the single figure in `/models`, which is a point
+  estimate of a spread.
+
+  Two consequences, pulling opposite ways:
+  - The guards can cry wolf (routing may land on a cheaper host than the
+    published price) **or** miss a real loss (a pricier host than published).
+  - It barely matters for the actual money, because `usage: { include: true }`
+    makes OpenRouter return the **truly billed cost** per call, and the billing
+    path prefers that provider-reported figure over any estimate. What we charge
+    is settled against real cost; the catalog rates are bookkeeping and guard
+    input only.
+
+  Open question: was the 2026-08-14 alarm even a real per-request cost increase,
+  or a change in the published headline for a model whose routing still lands
+  cheaper? Answerable from `usage_event` rows for `char-concept` before and after
+  — provider-reported cost per call is recorded there. Worth checking before
+  repricing on the strength of a published number.
+
+  A one-off survey of every OpenRouter host serving `z-ai/glm-5.2` (price,
+  discount, uptime, and measured latency) is in
+  [`glm-5.2-provider-benchmark.md`](glm-5.2-provider-benchmark.md) — it found
+  price and latency are uncorrelated (a 12× latency spread within the single
+  $1.40/M list-price tier), and caught a host's `pricing.discount` changing
+  mid-session, a live example of this doc's thesis.
+
+---
+
+## 7. Decisions waiting on an owner
+
+Resume here.
+
+1. **Fix G1 first, and prove it.** Run the alert-path verification in §4 and
+   confirm a `catalog-margin-risk` lands somewhere a human actually reads.
+   Everything else in this doc is worth less than this one check — the code that
+   detects a reprice already runs daily on prod; what has never been shown is
+   that anyone hears it.
+2. **Add a warning band?** A `--warn-below <multiplier>` in `check-catalog.mjs`
+   and a second anomaly scope (`catalog-margin-thin`) at, say, <1.5× would turn
+   G2 from silent into noisy-but-known. Counter-argument: the §1 jump skipped the
+   band entirely, so this buys early warning for *creep*, not for *jumps*.
+   Decide whether creep is a real risk for our backends.
+3. **Should an upstream reprice block `main`?** Options: keep it blocking
+   (honest, occasionally annoying); downgrade the live-pricing comparison to a
+   warning in CI and rely on the daily sweep for enforcement; or split the check
+   so declared-cost violations fail and live-pricing violations warn. G5 is the
+   cost of the status quo.
+4. **Record cost history?** A tiny append-only table (or a nightly JSON artifact)
+   of observed backend prices would answer G6 and make the "creep vs jump"
+   question mechanical rather than archaeological.
+5. **Link repins to re-measurement.** Anything that changes a task's pinned model
+   should prompt for the flat-price re-measure (G4) — a checklist line in the
+   admin UI, or a test that fails when a task's model changes without its price
+   constant being touched.
+
+---
+
+## 8. The immediate follow-up from §1
+
+- [ ] Raise `char-concept` `inputPerMillion` from `1.00` to ~`2.40` in
+      `data/char-models.example.yaml:203` (restores 2× against $1.19/M) — this is
+      what unblocks CI on `main`.
+- [ ] Check whether `data/char-models.prod.enc.yaml` and
+      `char-models.staging.enc.yaml` pin the same backend at the same price; if
+      so, production is currently running at ~1.85× on that model.
+- [ ] Decide whether glm-5.2 is still the right pin for `creator_deal` at its new
+      price, or whether the 2026-08-12 bake-off should be re-run.
+- [ ] **Before repricing on a published number, check what we were actually
+      billed** (G7): compare provider-reported cost on `usage_event` rows for
+      `char-concept` either side of 2026-08-14. If the real per-call cost didn't
+      move, the headline did and the catalog edit is cosmetic.
