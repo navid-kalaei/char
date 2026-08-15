@@ -105,7 +105,7 @@ afterEach(() => {
 
 describe("creator avatar generation — the early-create gate", () => {
   it("blocks generation without a name instead of creating a nameless character", () => {
-    render(<CharacterCreator />);
+    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
     clickGenerateAvatar();
     expect(screen.getByRole("alert")).toHaveTextContent(/name your character first/i);
     expect(apiSend).not.toHaveBeenCalled();
@@ -114,7 +114,7 @@ describe("creator avatar generation — the early-create gate", () => {
   it("first Generate click creates the character (no avatar) and opens the modal", async () => {
     wireHappyModal();
     routeApiSend(() => Promise.resolve({ ...IMAGE, explicit: false, verdict: "allow" }));
-    render(<CharacterCreator />);
+    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
 
@@ -133,7 +133,7 @@ describe("creator avatar generation — the early-create gate", () => {
 
   it("a failed early-create is a visible state, and the modal stays closed", async () => {
     apiSend.mockRejectedValue(new ApiError(502, "Failed to create the character. Try again."));
-    render(<CharacterCreator />);
+    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     await waitFor(() =>
@@ -147,7 +147,7 @@ describe("creator avatar generation — money & safety states (rule 13)", () => 
   it("402 shows the price vs the balance and a top-up path — inside the creator", async () => {
     wireHappyModal();
     routeApiSend(() => Promise.reject(new ApiError(402, "Add credit to generate images.")));
-    render(<CharacterCreator />);
+    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     fireEvent.click(await screen.findByRole("button", { name: /generate — \$0\.02/i }));
@@ -166,7 +166,7 @@ describe("creator avatar generation — money & safety states (rule 13)", () => 
     routeApiSend(() =>
       Promise.reject(new ApiError(422, "Try describing the character without the injury.")),
     );
-    render(<CharacterCreator />);
+    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     fireEvent.click(await screen.findByRole("button", { name: /generate — \$0\.02/i }));
@@ -189,7 +189,7 @@ describe("creator avatar generation — apply and save", () => {
       blob: () => Promise.resolve(new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" })),
     } as unknown as Response);
 
-    render(<CharacterCreator />);
+    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     fireEvent.click(await screen.findByRole("button", { name: /generate — \$0\.02/i }));
@@ -215,7 +215,7 @@ describe("creator avatar generation — apply and save", () => {
     routeApiSend(() => Promise.resolve({ ...IMAGE, explicit: false, verdict: "allow" }));
     vi.mocked(fetch).mockResolvedValue({ ok: false, status: 500 } as unknown as Response);
 
-    render(<CharacterCreator />);
+    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     fireEvent.click(await screen.findByRole("button", { name: /generate — \$0\.02/i }));
@@ -227,7 +227,7 @@ describe("creator avatar generation — apply and save", () => {
 
   it("with no generation, Create stays the original POST (no baseCardId)", async () => {
     apiSend.mockResolvedValue({ characterId: LINEAGE, cardId: "card-1" });
-    render(<CharacterCreator />);
+    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
     nameCharacter("Solo");
     fireEvent.click(screen.getByRole("button", { name: /^create character$/i }));
     await screen.findByText(/solo is alive/i);
