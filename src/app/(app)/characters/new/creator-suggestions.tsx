@@ -142,8 +142,10 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       // so Spark shows "⏳ building" the moment the user goes back.
       void globalMutate(CREATOR_IDEAS_KEY);
       const first = res.builds[0];
+      // §03: 1-4 builds land on the Build sheet (2-4 as tabs); 5+ opens the
+      // Cast grid instead — never scrolling tabs.
       router.push(
-        res.builds.length === 1 && first
+        res.builds.length <= 4 && first
           ? `/characters/new?build=${encodeURIComponent(first.characterRef)}`
           : `/characters/new?idea=${encodeURIComponent(ideaRef)}&view=cast`,
       );

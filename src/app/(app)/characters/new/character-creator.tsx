@@ -355,12 +355,20 @@ export function CharacterCreator() {
       </div>
     );
   }
+  // The Build sheet is the one WIDE v2 surface (main column + 270px portrait
+  // rail, §03); it owns its own card chrome (tab strip sits on the card edge).
+  // `key` remounts on tab switch so drafts/stashes never leak across characters.
+  if (buildRef) {
+    return (
+      <div className="mx-auto w-full max-w-[1000px]">
+        <CreatorBuildPanel key={buildRef} characterRef={buildRef} />
+      </div>
+    );
+  }
   // The v2 screens are one narrow card (760px in the design), centred.
   return (
     <div className="mx-auto w-full max-w-[760px] rounded-2xl border bg-card p-6 shadow-lg sm:px-10 sm:py-9">
-      {buildRef ? (
-        <CreatorBuildPanel characterRef={buildRef} />
-      ) : ideaRef && params.get("view") === "cast" ? (
+      {ideaRef && params.get("view") === "cast" ? (
         <CreatorCast ideaRef={ideaRef} />
       ) : ideaRef && !editingIdea ? (
         <CreatorSuggestions ideaRef={ideaRef} />

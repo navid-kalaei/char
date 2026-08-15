@@ -1,27 +1,35 @@
 "use client";
 
-// INTERIM Build screen (design §03 is slice 5's). This is deliberately the
-// smallest honest render of the build: the stage strip in plain language and the
-// one finish line. It exists so slice 4's bar has somewhere true to route — the
-// URL (`/characters/new?build=<characterRef>`) and the poll target are the parts
-// meant to survive; slice 5 replaces the body with the real sheet.
+// The Build sheet (design §03/§04) — char-gen's live tracker re-costumed as a
+// character sheet writing itself. A render of PERSISTED state plus a live
+// tail: reload (or a return from the library) resumes with no client state to
+// restore. The URL (`/characters/new?build=<characterRef>`) and the poll
+// target are slice 4's surviving contract; the state machinery lives in
+// `use-build-sheet.ts`.
 //
-// The sheet is a render of PERSISTED state plus a live tail, so a reload (or a
-// return from the library) resumes with no client state to restore.
+// Tabs at 2–4 parallel builds (5+ links to the Cast grid — never scrolling
+// tabs); ONLY the active tab's detail is polled (the watch heartbeat), so
+// sibling chips derive from the idea read.
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
   CREATOR_BUILD_SECTIONS,
-  creatorBuildDetailWireSchema,
+  type CreatorBuildDetailWire,
   type CreatorBuildSection,
+  type CreatorCastMemberWire,
 } from "@/lib/characters/creator-schema";
-import { creatorBuildKey } from "./creator-states";
-
-const POLL_MS = 3_000;
+import { CreatorNoticeView } from "./creator-states";
+import { useBuildSheet } from "./use-build-sheet";
+import { BuildIdentityBlock } from "./build-identity-block";
+import { BuildSectionCard } from "./build-section-card";
+import { BuildLoreCard } from "./build-lore-card";
+import { BuildVoiceCard } from "./build-voice-card";
+import { BuildPortraitRail } from "./build-portrait-rail";
 
 /** The user-facing stage names — no pipeline vocabulary on screen. */
 const STAGE_LABEL: Record<CreatorBuildSection, string> = {
@@ -35,19 +43,43 @@ const STAGE_LABEL: Record<CreatorBuildSection, string> = {
 };
 
 export function CreatorBuildPanel({ characterRef }: { characterRef: string }) {
-  const { data, error } = useApiQuery(creatorBuildKey(characterRef), creatorBuildDetailWireSchema, {
-    revalidateOnFocus: false,
-    refreshInterval: (latest) => {
-      if (!latest) return POLL_MS;
-      const states = CREATOR_BUILD_SECTIONS.map((key) => latest.sections[key]?.state);
-      // Nothing started yet, or something is still moving — including a portrait
-      // that keeps rendering after the character is already chattable.
-      return states.some((s) => s == null || s === "pending" || s === "running") ? POLL_MS : 0;
-    },
-  });
+  const router = useRouter();
+  const sheet = useBuildSheet(characterRef);
+  const { detail } = sheet;
 
-  if (!data) {
-    return error ? (
+  // Newest-landed autoscroll on the sheet's OWN scroll container (§03:
+  // "newest section auto-scrolls into view"; scrollTo, never scrollIntoView —
+  // that would drag the page). First data only seeds the diff: a reloaded
+  // half-built sheet must not jump.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const prevStates = useRef<Partial<Record<CreatorBuildSection, string | undefined>> | null>(null);
+  useEffect(() => {
+    if (!detail) return;
+    const cur: Partial<Record<CreatorBuildSection, string | undefined>> = {};
+    for (const key of CREATOR_BUILD_SECTIONS) cur[key] = detail.sections[key]?.state;
+    const prev = prevStates.current;
+    prevStates.current = cur;
+    if (!prev) return;
+    // Never yank the viewport out from under an open editor.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) return;
+    let landed: CreatorBuildSection | null = null;
+    for (const key of CREATOR_BUILD_SECTIONS) {
+      if (key === "portrait") continue;
+      if (cur[key] === "done" && prev[key] !== "done") landed = key;
+    }
+    const container = scrollRef.current;
+    const el =
+      container && landed
+        ? container.querySelector<HTMLElement>(`[data-build-section="${landed}"]`)
+        : null;
+    if (container && el) {
+      container.scrollTo({ top: Math.max(0, el.offsetTop - 16), behavior: "smooth" });
+    }
+  }, [detail]);
+
+  if (!detail) {
+    return sheet.detailError ? (
       <p role="alert" className="text-sm text-muted-foreground">
         Couldn&rsquo;t load this build — it is still running on the server.{" "}
         <Link href="/library" className="text-primary hover:underline">
@@ -59,64 +91,282 @@ export function CreatorBuildPanel({ characterRef }: { characterRef: string }) {
     );
   }
 
-  const ready = data.status === "ready";
+  const ready = detail.status === "ready";
+  const c = detail.character;
+  const cast = [...sheet.cast].sort((a, b) => a.createdAt - b.createdAt);
+  const showTabs = cast.length >= 2 && cast.length <= 4;
+
+  const noticeFor = (section: CreatorBuildSection) =>
+    sheet.notice?.section === section ? (
+      <CreatorNoticeView
+        notice={sheet.notice.body}
+        onRetry={sheet.notice.retry}
+        onDismiss={sheet.dismissNotice}
+      />
+    ) : null;
+
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-[26px] font-bold leading-tight tracking-tight">
-          {ready ? `${data.character.name} is ready` : `Building ${data.character.name}…`}
-        </h1>
-        {data.character.hook ? (
-          <p className="text-sm italic text-muted-foreground">{data.character.hook}</p>
-        ) : null}
-        <p className="font-mono text-[10.5px] text-muted-foreground">
-          your idea: &laquo;{data.ideaText || "pure inspiration"}&raquo;
-        </p>
-      </div>
-
-      <ul className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {CREATOR_BUILD_SECTIONS.map((key) => {
-          const state = data.sections[key]?.state;
-          return (
-            <li
-              key={key}
-              className={cn(
-                "font-mono text-[11px]",
-                state === "done" && "text-success",
-                state === "running" && "font-bold text-warning",
-                state === "failed" && "text-destructive",
-                (state == null || state === "pending") && "text-muted-foreground",
-              )}
-            >
-              {state === "done" ? "✓" : state === "running" ? "⏳" : state === "failed" ? "!" : "·"}{" "}
-              {STAGE_LABEL[key]}
-            </li>
-          );
-        })}
-      </ul>
-
-      {data.charge === "refunded" ? (
-        <p role="status" className="text-sm text-success">
-          Nothing could be written this time — you were not charged.
-        </p>
+    <div className="flex flex-col">
+      {/* The strip scrolls INSIDE itself on a narrow screen — the page body
+          must never scroll sideways. (§03's "never scrolling tabs" is about the
+          5+ case, which routes to the Cast grid below, not about a phone-width
+          strip of two to four.) */}
+      {showTabs ? (
+        <div
+          role="tablist"
+          aria-label="Characters building"
+          className="flex items-end gap-1 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {cast.map((member) => (
+            <BuildTab
+              key={member.characterRef}
+              member={member}
+              active={member.characterRef === characterRef}
+              detail={member.characterRef === characterRef ? detail : null}
+              onSelect={() =>
+                router.replace(`/characters/new?build=${encodeURIComponent(member.characterRef)}`)
+              }
+            />
+          ))}
+        </div>
+      ) : null}
+      {cast.length > 4 ? (
+        <div className="px-2 pb-1.5">
+          <Link
+            href={`/characters/new?idea=${encodeURIComponent(detail.ideaRef)}&view=cast`}
+            className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+          >
+            view all {cast.length} in the cast →
+          </Link>
+        </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-4">
-        <Link href={ready ? chatUrl(characterRef) : "#"} tabIndex={ready ? undefined : -1}>
-          <Button type="button" size="lg" disabled={!ready}>
-            Start chat →
-          </Button>
-        </Link>
-        <Link
-          href={characterEditorUrl(characterRef)}
-          className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
-        >
-          open full editor
-        </Link>
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-lg">
+        {/* Stage strip — plain language, zero pipeline vocabulary. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-muted/30 px-5 py-2.5">
+          {CREATOR_BUILD_SECTIONS.map((key) => {
+            const state = detail.sections[key]?.state;
+            const writing = state === "running" || sheet.busySection === key;
+            return (
+              <span
+                key={key}
+                className={cn(
+                  "font-mono text-[11px]",
+                  writing && "font-bold text-warning",
+                  !writing && state === "done" && "text-success",
+                  !writing && state === "failed" && "text-destructive",
+                  !writing && (state == null || state === "pending") && "text-muted-foreground",
+                )}
+              >
+                {writing ? "⏳" : state === "done" ? "✓" : state === "failed" ? "!" : "·"}{" "}
+                {STAGE_LABEL[key]}
+              </span>
+            );
+          })}
+          <span className="ml-auto max-w-[45%] truncate font-mono text-[10px] text-muted-foreground">
+            ~20s · your idea: &laquo;{detail.ideaText || "pure inspiration"}&raquo;
+          </span>
+        </div>
+
+        <div className="md:grid md:grid-cols-[minmax(0,1fr)_270px]">
+          {/* The sheet — its own scroll container (autoscroll target). */}
+          <div
+            ref={scrollRef}
+            className="relative flex flex-col gap-4 p-5 sm:p-6 md:max-h-[calc(100dvh-280px)] md:min-h-[420px] md:overflow-y-auto"
+          >
+            {detail.charge === "refunded" ? (
+              <div
+                role="status"
+                className="rounded-lg border border-warning/35 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed"
+              >
+                <span className="text-warning">Nothing could be written this time.</span>{" "}
+                <span className="font-medium text-success">You were not charged.</span>{" "}
+                <span className="text-muted-foreground">
+                  Retrying a section below runs the build again — it re-reserves the flat price.
+                </span>
+              </div>
+            ) : null}
+
+            <BuildIdentityBlock
+              state={detail.sections.identity?.state}
+              name={c.name}
+              age={c.age}
+              pronouns={c.pronouns}
+              hook={c.hook}
+              tags={c.tags}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "identity"}
+              hasStash={sheet.hasStash("identity")}
+              notice={noticeFor("identity")}
+              onCommit={(patch) => sheet.saveCard("identity", patch)}
+              onReroll={() => sheet.reroll("identity")}
+              onRetry={() => sheet.retrySection("identity")}
+              onRestore={() => sheet.restoreSection("identity")}
+            />
+
+            <BuildSectionCard
+              title="Description"
+              promise="queued — who they are on the page: what you'd notice, what they do, what they carry"
+              state={detail.sections.description?.state}
+              text={c.description}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "description"}
+              hasStash={sheet.hasStash("description")}
+              notice={noticeFor("description")}
+              onCommit={(text) => sheet.saveCard("description", { description: text })}
+              onReroll={() => sheet.reroll("description")}
+              onRetry={() => sheet.retrySection("description")}
+              onRestore={() => sheet.restoreSection("description")}
+              dataSection="description"
+            />
+
+            <BuildSectionCard
+              title="Personality"
+              promise="queued — how they talk, what they want, what they hide"
+              state={detail.sections.personality?.state}
+              text={c.personality}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "personality"}
+              hasStash={sheet.hasStash("personality")}
+              notice={noticeFor("personality")}
+              onCommit={(text) => sheet.saveCard("personality", { personality: text })}
+              onReroll={() => sheet.reroll("personality")}
+              onRetry={() => sheet.retrySection("personality")}
+              onRestore={() => sheet.restoreSection("personality")}
+              dataSection="personality"
+            />
+
+            <BuildSectionCard
+              title="Story & scenario"
+              promise="queued — the scenario you meet them in, grown from your idea"
+              state={detail.sections.story?.state}
+              text={c.scenario}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "story"}
+              hasStash={sheet.hasStash("story")}
+              notice={noticeFor("story")}
+              onCommit={(text) => sheet.saveCard("story", { scenario: text })}
+              onReroll={() => sheet.reroll("story")}
+              onRetry={() => sheet.retrySection("story")}
+              onRestore={() => sheet.restoreSection("story")}
+              dataSection="story"
+            />
+
+            <BuildLoreCard
+              state={detail.sections.lore?.state}
+              lore={detail.lore}
+              loreRestorable={detail.loreRestorable}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "lore"}
+              notice={noticeFor("lore")}
+              onReroll={() => sheet.reroll("lore")}
+              onRetry={() => sheet.retrySection("lore")}
+              onRestore={sheet.restoreLore}
+              onSaveEntry={sheet.saveLoreEntry}
+              onDeleteEntry={sheet.deleteLoreEntry}
+              dataSection="lore"
+            />
+
+            <BuildVoiceCard
+              state={detail.sections.voice?.state}
+              firstMessage={c.firstMessage}
+              alternateGreetings={c.alternateGreetings}
+              messageExample={c.messageExample}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "voice"}
+              hasStash={sheet.hasStash("voice")}
+              notice={noticeFor("voice")}
+              onCommit={(patch) => sheet.saveCard("voice", patch)}
+              onReroll={() => sheet.reroll("voice")}
+              onRetry={() => sheet.retrySection("voice")}
+              onRestore={() => sheet.restoreSection("voice")}
+              dataSection="voice"
+            />
+          </div>
+
+          <div className="border-t p-5 md:border-l md:border-t-0">
+            <BuildPortraitRail
+              detail={detail}
+              images={sheet.images}
+              orderingPortraits={sheet.orderingPortraits}
+              busyRetry={sheet.busySection === "portrait"}
+              notice={noticeFor("portrait")}
+              onSaveLook={sheet.saveLook}
+              onOrder={sheet.orderPortraits}
+              onChoose={sheet.chooseAvatar}
+              onRetry={() => sheet.retrySection("portrait")}
+            />
+          </div>
+        </div>
+
+        {/* Bottom bar — Start chat gates on Voice, never on the portrait. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-muted/20 px-5 py-4">
+          <Link href={ready ? chatUrl(characterRef) : "#"} tabIndex={ready ? undefined : -1}>
+            <Button type="button" size="lg" disabled={!ready}>
+              Start chat →
+            </Button>
+          </Link>
+          <span className="font-mono text-[10px] text-muted-foreground">
+            enables when Voice lands — a still-rendering portrait never blocks chat
+          </span>
+          <Link
+            href={characterEditorUrl(characterRef)}
+            className="ml-auto text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+          >
+            open full editor
+          </Link>
+        </div>
       </div>
-      <p className="font-mono text-[10px] text-muted-foreground">
-        enables when Voice lands — a still-rendering portrait never blocks chat
-      </p>
     </div>
+  );
+}
+
+/** One character tab: name + live state chip. Active = top blue inset bar;
+ *  the active chip reads the (fresher) detail, siblings read the idea's cast. */
+function BuildTab({
+  member,
+  active,
+  detail,
+  onSelect,
+}: {
+  member: CreatorCastMemberWire;
+  active: boolean;
+  detail: CreatorBuildDetailWire | null;
+  onSelect: () => void;
+}) {
+  const status = detail?.status ?? member.status;
+  const sections = detail?.sections ?? member.sections;
+  let chip: React.ReactNode;
+  if (status === "ready") {
+    chip = <span className="text-success">✓ ready</span>;
+  } else {
+    const moving =
+      CREATOR_BUILD_SECTIONS.find((k) => sections[k]?.state === "running") ??
+      CREATOR_BUILD_SECTIONS.find((k) => sections[k]?.state === "pending");
+    const failed = CREATOR_BUILD_SECTIONS.find((k) => sections[k]?.state === "failed");
+    chip = moving ? (
+      <span className="text-warning">⏳ {moving}</span>
+    ) : failed ? (
+      <span className="text-destructive">! {failed}</span>
+    ) : (
+      <span className="text-muted-foreground">· draft</span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onSelect}
+      className={cn(
+        "flex shrink-0 items-center gap-2 px-3 py-2 text-[12.5px] sm:px-4 pointer-coarse:min-h-11",
+        active
+          ? "rounded-t-[10px] border border-b-0 bg-card font-semibold shadow-[inset_0_2px_0_hsl(var(--primary))]"
+          : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <span className="max-w-24 truncate sm:max-w-36">{member.name || "New character"}</span>
+      <span className="font-mono text-[10px]">{chip}</span>
+    </button>
   );
 }

@@ -1,0 +1,561 @@
+"use client";
+
+// Creator v2 §03/§04 — the Build sheet's one stateful hook. The components are
+// renders of what this returns; every mutation lives here so the cache
+// discipline has a single home:
+//
+//  • EXACTLY ONE build detail is ever polled — the active tab's. Polling the
+//    detail IS the watch heartbeat (it stamps `watched_at`, suppressing the
+//    build_ready notification), so fetching a sibling's detail would silently
+//    kill that sibling's notification. Tab chips come from the IDEA read,
+//    which suppresses nothing.
+//  • Every mutation path ends in a `mutateDetail(...)`: the poll interval is a
+//    function of the cached detail, so a mutation that changes server state
+//    without touching the cache freezes the poll mid-build (the 202 retry is
+//    the canonical trap).
+//  • ✎ commits round-trip the FULL card (`cardInput` from the wire) with the
+//    wire's `cardId` as baseCardId — `updateCharacterCard` replaces the card,
+//    and a one-field payload would wipe every field the sheet doesn't show.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { z } from "zod";
+import { ApiError, apiSend } from "@/lib/api-client";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { imageListKey } from "@/components/images/image-library";
+import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
+import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
+import {
+  CREATOR_BUILD_SECTIONS,
+  creatorBuildDetailWireSchema,
+  creatorIdeaDetailWireSchema,
+  creatorSectionRerollWireSchema,
+  type CreatorBuildDetailWire,
+  type CreatorBuildSection,
+  type CreatorCastMemberWire,
+} from "@/lib/characters/creator-schema";
+import { creatorBuildKey, creatorIdeaKey, creatorNotice, type CreatorNotice } from "./creator-states";
+
+/** Poll cadence while the build moves — must stay well under the server's 20s
+ *  watch window or the sheet stops counting as "watching". */
+const POLL_MS = 3_000;
+
+/** How long after mount sibling tabs keep polling the idea read. A sibling
+ *  build finishes in ~a minute; a DRAFT older than this is abandoned, and
+ *  polling it forever would tail an idle row (the creator-spark bound). */
+const SIBLING_TAIL_MS = 3 * 60_000;
+
+/** Sections whose ✎ edits a slice of the character card. Lore edits address
+ *  real lorebook rows instead; portrait has no text at all. */
+export const EDITABLE_SECTIONS = ["identity", "description", "personality", "story", "voice"] as const;
+export type EditableSection = (typeof EDITABLE_SECTIONS)[number];
+
+export type RerollableSection = EditableSection | "lore";
+
+export type SaveOutcome =
+  | { ok: true }
+  | { ok: false; reason: "conflict" | "building" | "failed"; message: string };
+
+/** A notice anchored to the section whose tap it refused, carrying the exact
+ *  tap to re-fire — "retry" on an entry-save failure must never re-buy a
+ *  reroll. */
+export interface SectionNotice {
+  section: CreatorBuildSection;
+  body: CreatorNotice;
+  retry: () => void;
+}
+
+/** The slice of the card each editable section owns — the ✎ commit patches
+ *  exactly this over the full cardInput, and the pre-reroll stash captures it. */
+function sliceOf(
+  section: EditableSection,
+  card: CharacterCardInputRaw,
+): Partial<CharacterCardInputRaw> {
+  switch (section) {
+    case "identity":
+      return { name: card.name, tags: card.tags, identity: card.identity };
+    case "description":
+      return { description: card.description };
+    case "personality":
+      return { personality: card.personality };
+    case "story":
+      return { scenario: card.scenario };
+    case "voice":
+      return {
+        firstMessage: card.firstMessage,
+        alternateGreetings: card.alternateGreetings,
+        messageExample: card.messageExample,
+      };
+  }
+}
+
+/** 402 bodies ship the server's own requiredMicro — quote that, never a guess. */
+const moneyBodySchema = z.object({ requiredMicro: z.number().optional() });
+
+function requiredMicroOf(err: unknown, fallback: number): number {
+  if (err instanceof ApiError) {
+    const parsed = moneyBodySchema.safeParse(err.body);
+    if (parsed.success && parsed.data.requiredMicro != null) return parsed.data.requiredMicro;
+  }
+  return fallback;
+}
+
+const TEXT_SECTIONS = CREATOR_BUILD_SECTIONS.filter((s) => s !== "portrait");
+
+export interface BuildSheet {
+  detail: CreatorBuildDetailWire | undefined;
+  detailError: Error | undefined;
+  /** The idea's cast, for the tab strip (empty until the idea read lands). */
+  cast: CreatorCastMemberWire[];
+  /** Every render for this character, newest first (the portrait rail). */
+  images: GeneratedImageView[];
+  /** The section a reroll/retry currently occupies — busy THAT section only. */
+  busySection: CreatorBuildSection | null;
+  /** A card PUT is in flight (commits are serialized). */
+  saving: boolean;
+  /** A portrait-batch order is in flight (the tap itself, not the render). */
+  orderingPortraits: boolean;
+  notice: SectionNotice | null;
+  dismissNotice: () => void;
+  /** The pipeline holds exclusive write — hide every ✎/↻ (server enforces
+   *  the same via 409 build_in_progress; this is the honest affordance). */
+  pipelineWriting: boolean;
+  canEdit: boolean;
+  hasStash: (section: EditableSection) => boolean;
+  saveCard: (section: EditableSection, patch: Partial<CharacterCardInputRaw>) => Promise<SaveOutcome>;
+  reroll: (section: RerollableSection) => void;
+  retrySection: (section: CreatorBuildSection) => void;
+  restoreSection: (section: EditableSection) => void;
+  restoreLore: () => void;
+  saveLook: (look: string) => Promise<void>;
+  orderPortraits: () => void;
+  chooseAvatar: (imageId: string) => void;
+  saveLoreEntry: (entryId: string, patch: { title: string; keys: string[]; content: string }) => Promise<void>;
+  deleteLoreEntry: (entryId: string) => Promise<void>;
+}
+
+export function useBuildSheet(characterRef: string): BuildSheet {
+  const [busySection, setBusySection] = useState<CreatorBuildSection | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [orderingPortraits, setOrderingPortraits] = useState(false);
+  const [notice, setNotice] = useState<SectionNotice | null>(null);
+
+  const aborts = useRef(new Set<AbortController>());
+  useEffect(() => {
+    const set = aborts.current;
+    return () => set.forEach((c) => c.abort());
+  }, []);
+
+  const withAbort = useCallback(async <T,>(run: (signal: AbortSignal) => Promise<T>) => {
+    const controller = new AbortController();
+    aborts.current.add(controller);
+    try {
+      return await run(controller.signal);
+    } finally {
+      aborts.current.delete(controller);
+    }
+  }, []);
+
+  const {
+    data: detail,
+    error: detailError,
+    mutate: mutateDetail,
+  } = useApiQuery(creatorBuildKey(characterRef), creatorBuildDetailWireSchema, {
+    revalidateOnFocus: false,
+    refreshInterval: (latest) => {
+      if (!latest) return POLL_MS;
+      const moving = CREATOR_BUILD_SECTIONS.some((key) => {
+        const s = latest.sections[key]?.state;
+        if (s === "pending" || s === "running") return true;
+        // Never started: still coming only while the pass may yet run it — a
+        // refunded/abandoned build must go idle, not poll forever.
+        return s == null && (latest.charge == null || latest.charge === "held");
+      });
+      return moving || latest.portraitBatch?.status === "queued" ? POLL_MS : 0;
+    },
+  });
+
+  // Latest detail for commit-time reads: a blur handler must build its payload
+  // from the freshest cardId/cardInput, not from its render closure.
+  const detailRef = useRef<CreatorBuildDetailWire | undefined>(detail);
+  useEffect(() => {
+    detailRef.current = detail;
+  }, [detail]);
+
+  // Tab strip data — the idea read, which does NOT stamp any watch state.
+  const mountedAt = useRef(Date.now());
+  const { data: ideaDetail } = useApiQuery(
+    detail ? creatorIdeaKey(detail.ideaRef) : null,
+    creatorIdeaDetailWireSchema,
+    {
+      revalidateOnFocus: false,
+      refreshInterval: (latest) => {
+        if (!latest) return 0;
+        const siblingBuilding = latest.cast.some(
+          (m) => m.characterRef !== characterRef && m.status === "draft",
+        );
+        return siblingBuilding && Date.now() - mountedAt.current < SIBLING_TAIL_MS ? POLL_MS : 0;
+      },
+    },
+  );
+
+  // Candidate images ride the existing library list (slice-3 decision) — no
+  // interval of its own; the detail poll is the newness signal (effect below).
+  const imagesKey = detail ? imageListKey({ kind: "character", lineageId: detail.lineageId }) : null;
+  const { data: imageList, mutate: mutateImages } = useApiQuery(imagesKey, ImageListResponseSchema, {
+    revalidateOnFocus: false,
+  });
+  const delivered = detail?.portraitBatch?.delivered;
+  const portraitState = detail?.sections.portrait?.state;
+  const avatarHash = detail?.character.avatarHash;
+  useEffect(() => {
+    if (imagesKey) void mutateImages();
+  }, [imagesKey, delivered, portraitState, avatarHash, mutateImages]);
+
+  // Pre-reroll stash: the old slice, captured at fire time, PUT back on
+  // "restore previous". Session-scoped by design — the history API is
+  // metadata-only, so the durable trail stays in the full editor's History.
+  const stashRef = useRef<Partial<Record<EditableSection, Partial<CharacterCardInputRaw>>>>({});
+
+  const savingRef = useRef(false);
+
+  async function saveCard(
+    section: EditableSection,
+    patch: Partial<CharacterCardInputRaw>,
+  ): Promise<SaveOutcome> {
+    if (savingRef.current) {
+      return { ok: false, reason: "failed", message: "Another save is still running." };
+    }
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      // One rebase-and-retry on a CAS miss: something (a landing section, an
+      // avatar pick) moved the card under us; the one-field patch reapplies
+      // cleanly onto the fresh cardInput.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const d = detailRef.current;
+        if (!d) return { ok: false, reason: "failed", message: "The build hasn't loaded yet." };
+        const fd = new FormData();
+        fd.append("payload", JSON.stringify({ ...d.cardInput, ...patch }));
+        fd.append("baseCardId", d.cardId);
+        try {
+          await withAbort((signal) =>
+            apiSend("PUT", `/api/characters/${encodeURIComponent(d.lineageId)}`, fd, undefined, {
+              signal,
+            }),
+          );
+          await mutateDetail();
+          return { ok: true };
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 409) {
+            if (err.code === "build_in_progress") {
+              return {
+                ok: false,
+                reason: "building",
+                message: "Still writing — your text is kept; save again once this section lands.",
+              };
+            }
+            await mutateDetail();
+            if (attempt === 0) continue;
+            return {
+              ok: false,
+              reason: "conflict",
+              message: "This character changed elsewhere — save again to keep your version.",
+            };
+          }
+          const message = err instanceof Error && err.message ? err.message : "Couldn't save.";
+          return { ok: false, reason: "failed", message };
+        }
+      }
+      return { ok: false, reason: "failed", message: "Couldn't save." };
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  function reroll(section: RerollableSection): void {
+    const d = detailRef.current;
+    if (!d || busySection) return;
+    // Stash the outgoing version first (lore restores server-side instead).
+    if (section !== "lore") stashRef.current[section] = sliceOf(section, d.cardInput);
+    setBusySection(section);
+    setNotice(null);
+    void (async () => {
+      try {
+        const res = await withAbort((signal) =>
+          apiSend(
+            "POST",
+            `/api/characters/${encodeURIComponent(d.characterRef)}/sections/${section}/reroll`,
+            undefined,
+            creatorSectionRerollWireSchema,
+            { signal },
+          ),
+        );
+        // Populate, don't refetch: SWR discards any poll dispatched before
+        // this, so the old section can't repaint over the fresh one.
+        await mutateDetail(res.detail, { revalidate: false });
+      } catch (err) {
+        // A 409 here is `build_busy` — the server refuses a reroll while ANY
+        // section is running, the still-rendering portrait included (both a
+        // reroll and the portrait's avatar-apply write the card). The state
+        // that explains it is invisible in the sheet, so SAY it: swallowing
+        // this made the tap look like a dead button. Refetch too, in case the
+        // truth already moved on.
+        if (err instanceof ApiError && err.status === 409) void mutateDetail();
+        setNotice({
+          section,
+          retry: () => reroll(section),
+          body: creatorNotice(err, {
+            count: 1,
+            priceMicro: requiredMicroOf(err, 0),
+            noun: "reroll",
+          }),
+        });
+      } finally {
+        setBusySection(null);
+      }
+    })();
+  }
+
+  function retrySection(section: CreatorBuildSection): void {
+    const d = detailRef.current;
+    if (!d || busySection) return;
+    setBusySection(section);
+    setNotice(null);
+    void (async () => {
+      try {
+        await withAbort((signal) =>
+          apiSend(
+            "POST",
+            `/api/characters/${encodeURIComponent(d.characterRef)}/sections/${section}/retry`,
+            undefined,
+            undefined,
+            { signal },
+          ),
+        );
+      } catch (err) {
+        // Same as reroll: `build_busy` is invisible in the sheet, so say it
+        // rather than leaving a tap that does nothing.
+        setNotice({
+          section,
+          retry: () => retrySection(section),
+          body: creatorNotice(err, {
+            count: 1,
+            priceMicro: requiredMicroOf(err, 0),
+            noun: "retry",
+          }),
+        });
+      } finally {
+        // ALWAYS refresh: the 202 changed server state the poll predicate
+        // reads from cache — skip this and the sheet freezes mid-build.
+        void mutateDetail();
+        setBusySection(null);
+      }
+    })();
+  }
+
+  function restoreSection(section: EditableSection): void {
+    const stash = stashRef.current[section];
+    const d = detailRef.current;
+    if (!stash || !d) return;
+    const current = sliceOf(section, d.cardInput);
+    void saveCard(section, stash).then((out) => {
+      // Swap: restoring keeps the replaced version restorable — a toggle.
+      if (out.ok) stashRef.current[section] = current;
+    });
+  }
+
+  function restoreLore(): void {
+    const d = detailRef.current;
+    if (!d || busySection) return;
+    setBusySection("lore");
+    void (async () => {
+      try {
+        await withAbort((signal) =>
+          apiSend(
+            "POST",
+            `/api/characters/${encodeURIComponent(d.characterRef)}/sections/lore/restore`,
+            undefined,
+            undefined,
+            { signal },
+          ),
+        );
+      } catch (err) {
+        setNotice({
+          section: "lore",
+          retry: () => restoreLore(),
+          body: creatorNotice(err, { count: 1, priceMicro: 0, noun: "restore" }),
+        });
+      } finally {
+        void mutateDetail();
+        setBusySection(null);
+      }
+    })();
+  }
+
+  async function saveLook(look: string): Promise<void> {
+    const d = detailRef.current;
+    if (!d || look === (d.look ?? "")) return;
+    try {
+      await withAbort((signal) =>
+        apiSend("PATCH", `${creatorBuildKey(characterRef)}/look`, { look }, undefined, { signal }),
+      );
+      void mutateDetail();
+    } catch (err) {
+      setNotice({
+        section: "portrait",
+        retry: () => void saveLook(look),
+        body: creatorNotice(err, { count: 1, priceMicro: 0, noun: "look" }),
+      });
+    }
+  }
+
+  function orderPortraits(): void {
+    const d = detailRef.current;
+    if (!d || orderingPortraits) return;
+    setOrderingPortraits(true);
+    setNotice(null);
+    void (async () => {
+      try {
+        await withAbort((signal) =>
+          apiSend("POST", `${creatorBuildKey(characterRef)}/portrait`, undefined, undefined, {
+            signal,
+          }),
+        );
+        await mutateDetail();
+      } catch (err) {
+        // The ONE 409 that stays quiet: `batch_in_flight` means the render the
+        // user asked for is already happening, and the button itself says so
+        // ("rendering 2… ~15s"). A notice would be noise, not news.
+        if (err instanceof ApiError && err.status === 409) void mutateDetail();
+        else
+          setNotice({
+            section: "portrait",
+            retry: () => orderPortraits(),
+            body: creatorNotice(err, {
+              count: 1,
+              priceMicro: requiredMicroOf(err, d.estimate.portraitBatchMicro),
+              noun: "portrait batch",
+            }),
+          });
+      } finally {
+        setOrderingPortraits(false);
+      }
+    })();
+  }
+
+  function chooseAvatar(imageId: string): void {
+    const d = detailRef.current;
+    if (!d) return;
+    void (async () => {
+      try {
+        await withAbort((signal) =>
+          apiSend(
+            "POST",
+            `/api/images/${encodeURIComponent(imageId)}/avatar`,
+            { characterLineageId: d.lineageId },
+            undefined,
+            { signal },
+          ),
+        );
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 409)) {
+          setNotice({
+            section: "portrait",
+            retry: () => chooseAvatar(imageId),
+            body: creatorNotice(err, { count: 1, priceMicro: 0, noun: "avatar" }),
+          });
+        }
+      }
+      // Always: setting the avatar writes a NEW card snapshot — the wire's
+      // cardId is stale the moment this returns.
+      await mutateDetail();
+      void mutateImages();
+    })();
+  }
+
+  async function saveLoreEntry(
+    entryId: string,
+    patch: { title: string; keys: string[]; content: string },
+  ): Promise<void> {
+    const lore = detailRef.current?.lore;
+    if (!lore) return;
+    try {
+      await withAbort((signal) =>
+        apiSend(
+          "PUT",
+          `/api/lorebooks/${encodeURIComponent(lore.bookId)}/entries/${encodeURIComponent(entryId)}`,
+          patch,
+          undefined,
+          { signal },
+        ),
+      );
+    } catch (err) {
+      setNotice({
+        section: "lore",
+        retry: () => void saveLoreEntry(entryId, patch),
+        body: creatorNotice(err, { count: 1, priceMicro: 0, noun: "entry" }),
+      });
+    }
+    void mutateDetail();
+  }
+
+  async function deleteLoreEntry(entryId: string): Promise<void> {
+    const lore = detailRef.current?.lore;
+    if (!lore) return;
+    try {
+      await withAbort((signal) =>
+        apiSend(
+          "DELETE",
+          `/api/lorebooks/${encodeURIComponent(lore.bookId)}/entries/${encodeURIComponent(entryId)}`,
+          undefined,
+          undefined,
+          { signal },
+        ),
+      );
+    } catch (err) {
+      setNotice({
+        section: "lore",
+        retry: () => void deleteLoreEntry(entryId),
+        body: creatorNotice(err, { count: 1, priceMicro: 0, noun: "entry" }),
+      });
+    }
+    void mutateDetail();
+  }
+
+  const pipelineWriting =
+    !!detail &&
+    TEXT_SECTIONS.some((key) => {
+      const s = detail.sections[key]?.state;
+      return (
+        s === "pending" ||
+        s === "running" ||
+        (s == null && (detail.charge == null || detail.charge === "held"))
+      );
+    });
+
+  return {
+    detail,
+    detailError,
+    cast: ideaDetail?.cast ?? [],
+    images: imageList?.images ?? [],
+    busySection,
+    saving,
+    orderingPortraits,
+    notice,
+    dismissNotice: () => setNotice(null),
+    pipelineWriting,
+    canEdit: !pipelineWriting && busySection == null && !saving,
+    hasStash: (section) => stashRef.current[section] != null,
+    saveCard,
+    reroll,
+    retrySection,
+    restoreSection,
+    restoreLore,
+    saveLook,
+    orderPortraits,
+    chooseAvatar,
+    saveLoreEntry,
+    deleteLoreEntry,
+  };
+}

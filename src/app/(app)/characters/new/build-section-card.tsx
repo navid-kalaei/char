@@ -1,0 +1,309 @@
+"use client";
+
+// One Build-sheet section card (design §03) — the generic prose costume used by
+// Description / Personality / Story & scenario, and the shared chrome (label
+// row, hover ✎/↻/⋯, queued/writing/failed states) the lore and voice cards
+// compose. "Read, don't fill": prose until the ✎ tap, editor until blur.
+
+import { useRef, useState } from "react";
+import { Pencil, RefreshCw, Undo2, MoreHorizontal } from "lucide-react";
+import { IconButton } from "@/components/ui/icon-button";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import type { SaveOutcome } from "./use-build-sheet";
+
+/** Chars past which landed prose clamps behind "read all · N chars". */
+const CLAMP_CHARS = 700;
+
+/** The hi-fi `.ico` treatment — 26px bordered square, 40px on coarse pointers
+ *  (≥44px targets rule; the row's gap makes up the difference). */
+export const ICO_CLASS =
+  "size-[26px] rounded-[7px] border bg-card text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-10";
+/** Violet = AI generation, everywhere (colour law). */
+export const ICO_VIOLET_CLASS =
+  "size-[26px] rounded-[7px] border border-remix/40 bg-remix/10 text-[12px] text-remix hover:bg-remix/20 hover:text-remix pointer-coarse:size-10";
+
+export type SectionPhase = "queued" | "writing" | "done" | "failed";
+
+export function phaseOf(state: string | undefined): SectionPhase {
+  if (state === "done") return "done";
+  if (state === "failed") return "failed";
+  if (state === "running") return "writing";
+  return "queued";
+}
+
+/** The amber writing shimmer — the repo's `animate-pulse` idiom (recorded
+ *  slice-4 deviation from the hi-fi's gradient keyframe). */
+export function ShimmerLines() {
+  return (
+    <div aria-hidden className="flex flex-col gap-2 pt-1">
+      <span className="h-2.5 w-[88%] animate-pulse rounded bg-muted-foreground/20" />
+      <span className="h-2.5 w-2/5 animate-pulse rounded bg-muted-foreground/20 [animation-delay:150ms]" />
+    </div>
+  );
+}
+
+/** Label row: uppercase title + state suffix + the hover-revealed controls. */
+export function SectionChrome({
+  title,
+  phase,
+  busy,
+  canEdit,
+  hasRestore,
+  restoreLabel = "restore previous",
+  onEdit,
+  onReroll,
+  onRestore,
+}: {
+  title: string;
+  phase: SectionPhase;
+  busy: boolean;
+  canEdit: boolean;
+  hasRestore: boolean;
+  restoreLabel?: string;
+  onEdit?: () => void;
+  onReroll: () => void;
+  onRestore: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const showControls = phase === "done" && canEdit && !busy;
+  return (
+    <div className="flex min-h-[26px] items-center gap-2">
+      <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+        {title}
+        {phase === "writing" || busy ? (
+          <span className="ml-1.5 normal-case tracking-normal text-warning">· writing…</span>
+        ) : null}
+      </span>
+      {showControls ? (
+        <span className="ml-auto flex items-center gap-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+          {onEdit ? (
+            <IconButton aria-label={`Edit ${title}`} title="Edit in place" className={ICO_CLASS} onClick={onEdit}>
+              <Pencil className="h-3 w-3" />
+            </IconButton>
+          ) : null}
+          <IconButton
+            aria-label={`Reroll ${title}`}
+            title="Reroll this section only"
+            className={ICO_VIOLET_CLASS}
+            onClick={onReroll}
+          >
+            <RefreshCw className="h-3 w-3" />
+          </IconButton>
+          {hasRestore ? (
+            <span className="relative">
+              <IconButton
+                aria-label={`More for ${title}`}
+                aria-expanded={menuOpen}
+                className={ICO_CLASS}
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                <MoreHorizontal className="h-3 w-3" />
+              </IconButton>
+              {menuOpen ? (
+                <span className="absolute right-0 top-full z-10 mt-1 block rounded-lg border bg-popover p-1 shadow-lg">
+                  <button
+                    type="button"
+                    className="flex w-max items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11.5px] hover:bg-accent pointer-coarse:min-h-11"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onRestore();
+                    }}
+                  >
+                    <Undo2 className="h-3 w-3" /> {restoreLabel}
+                  </button>
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** The inline failure state: never a full-page error, always one-tap retry. */
+export function SectionFailed({ onRetry, busy }: { onRetry: () => void; busy: boolean }) {
+  return (
+    <p role="alert" className="flex items-center gap-2 text-[12.5px] text-destructive">
+      couldn&rsquo;t write this —{" "}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onRetry}
+        className="inline-flex items-center gap-1 rounded-md border border-remix/40 bg-remix/10 px-2 py-1 font-medium text-remix hover:bg-remix/20 disabled:opacity-50 pointer-coarse:min-h-11"
+      >
+        <RefreshCw className={cn("h-3 w-3", busy && "animate-spin")} /> retry
+      </button>
+      <span className="font-mono text-[10px] text-muted-foreground">free — the build price covers it</span>
+    </p>
+  );
+}
+
+/** The card shell: solid when landed, dashed + faded while queued.
+ *  `dataSection` tags the element for the panel's newest-landed autoscroll
+ *  (queried by attribute — no ref plumbing through three layers). */
+export function SectionShell({
+  phase,
+  children,
+  dataSection,
+}: {
+  phase: SectionPhase;
+  children: React.ReactNode;
+  dataSection?: string;
+}) {
+  return (
+    <div
+      data-build-section={dataSection}
+      className={cn(
+        "group flex flex-col gap-2 rounded-[11px] border p-3.5",
+        phase === "queued" ? "border-dashed opacity-60" : "bg-card",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A prose section (Description / Personality / Story & scenario).
+ * ✎ swaps the prose for a textarea; blur commits through the card PUT.
+ */
+export function BuildSectionCard({
+  title,
+  promise,
+  state,
+  text,
+  canEdit,
+  busy,
+  hasStash,
+  notice,
+  onCommit,
+  onReroll,
+  onRetry,
+  onRestore,
+  dataSection,
+}: {
+  title: string;
+  /** The queued card's one-line plain-language promise (mock copy). */
+  promise: string;
+  state: string | undefined;
+  text: string;
+  canEdit: boolean;
+  busy: boolean;
+  hasStash: boolean;
+  /** Section-scoped refusal (402/429), rendered inside the card. */
+  notice?: React.ReactNode;
+  onCommit: (text: string) => Promise<SaveOutcome>;
+  onReroll: () => void;
+  onRetry: () => void;
+  onRestore: () => void;
+  dataSection?: string;
+}) {
+  const phase = phaseOf(state);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [issue, setIssue] = useState<{ reason: string; message: string } | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const committing = useRef(false);
+
+  async function commit() {
+    if (draft == null || committing.current) return;
+    if (draft === text) {
+      setDraft(null);
+      setIssue(null);
+      return;
+    }
+    committing.current = true;
+    const out = await onCommit(draft);
+    committing.current = false;
+    if (out.ok) {
+      setDraft(null);
+      setIssue(null);
+    } else {
+      setIssue(out);
+    }
+  }
+
+  const clamped = !expanded && text.length > CLAMP_CHARS;
+
+  return (
+    <SectionShell phase={phase} dataSection={dataSection}>
+      <SectionChrome
+        title={title}
+        phase={phase}
+        busy={busy}
+        canEdit={canEdit && draft == null}
+        hasRestore={hasStash}
+        onEdit={() => {
+          setDraft(text);
+          setIssue(null);
+        }}
+        onReroll={onReroll}
+        onRestore={onRestore}
+      />
+
+      {phase === "queued" ? (
+        <p className="text-[12px] leading-relaxed text-muted-foreground">{promise}</p>
+      ) : phase === "failed" ? (
+        <SectionFailed onRetry={onRetry} busy={busy} />
+      ) : draft != null ? (
+        <div className="flex flex-col gap-1.5">
+          <Textarea
+            autoFocus
+            value={draft}
+            rows={Math.min(16, Math.max(5, Math.ceil(draft.length / 90)))}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => void commit()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setDraft(null);
+                setIssue(null);
+              }
+            }}
+            className="text-[12.5px] leading-relaxed"
+            aria-label={`Edit ${title}`}
+          />
+          {issue ? (
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-[11px] text-warning">
+              {issue.message}
+              {issue.reason === "conflict" ? (
+                <button
+                  type="button"
+                  className="rounded-md border px-2 py-0.5 font-medium hover:bg-accent pointer-coarse:min-h-11"
+                  onClick={() => void commit()}
+                >
+                  save
+                </button>
+              ) : null}
+            </p>
+          ) : (
+            <p className="font-mono text-[10px] text-muted-foreground">commits when you click away · Esc cancels</p>
+          )}
+        </div>
+      ) : (
+        <>
+          <p
+            className={cn(
+              "whitespace-pre-wrap text-[12.5px] leading-[1.65] text-foreground/85",
+              clamped && "line-clamp-6",
+              (phase === "writing" || busy) && text && "opacity-70",
+            )}
+          >
+            {text}
+          </p>
+          {phase === "writing" || busy ? <ShimmerLines /> : null}
+          {text.length > CLAMP_CHARS && phase === "done" ? (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+            >
+              {expanded ? "collapse" : `read all · ${text.length.toLocaleString("en-US")} chars`}
+            </button>
+          ) : null}
+        </>
+      )}
+      {notice}
+    </SectionShell>
+  );
+}
