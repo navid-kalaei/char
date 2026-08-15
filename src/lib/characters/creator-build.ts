@@ -1102,6 +1102,26 @@ export async function runBuild(build: BuildRow): Promise<void> {
     reportError("creator.build/run", err, { userId, lineageId });
     await settleOrRelease(userId, lineageId, build, money, sections).catch(() => {});
   } finally {
+    // Anything still `running` when the pass ends belongs to NO live writer —
+    // this pass held the lease, and it is over. Left alone that section strands
+    // the whole build: `buildIsWriting` reads `running` as "still writing"
+    // forever (the sheet, the cast cell and the library pending card all spin),
+    // while `retryBuildSection` only accepts a FAILED section, so there is no
+    // way out and `quiesce` below is about to remove the wake time that would
+    // have re-leased it.
+    //
+    // Reachable whenever an exception lands between `mark(running)` and the
+    // terminal mark: a rejected card write inside `serialized(...)` throws out
+    // of `runTextStage`, and `runFirstPortrait`'s caller `.catch` swallows the
+    // same shape for the portrait. Demoting here is the ONE place that covers
+    // every section rather than a guard per stage.
+    for (const s of CREATOR_BUILD_SECTIONS) {
+      if (sections[s]?.state !== "running") continue;
+      await mergeSection(userId, lineageId, s, {
+        state: "failed",
+        error: "interrupted",
+      }).catch(() => {});
+    }
     await quiesce(userId, lineageId).catch(() => {});
   }
 }
