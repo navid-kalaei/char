@@ -8,9 +8,10 @@
 // Colour law (design README): green ✦ = price, amber = "you can't do this yet"
 // (insufficient balance, rate brake), red = the failure moment.
 
-import { ApiError } from "@/lib/api-client";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { assertNever } from "@/lib/utils";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { creatorDealAcceptedWireSchema } from "@/lib/characters/creator-schema";
 import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
 import { usdFromMicro } from "@/components/images/price";
 import { GenerationFailed, InsufficientBalance } from "@/components/images/image-states";
@@ -25,6 +26,30 @@ export function creatorIdeaKey(ref: string): string {
 
 export function creatorBuildKey(ref: string): string {
   return `/api/creator/builds/${encodeURIComponent(ref)}`;
+}
+
+/**
+ * Deal a hand of suggestions for one idea. THE spend path behind every "＋
+ * more" in the product — Spark's shelf row (§01) and the Cast grid's dashed
+ * card (§05b) — because two buttons that take the same money must take it the
+ * same way, 409 included.
+ *
+ * A 409 is a SUCCESS: it means a deal is already in flight for this idea (the
+ * `creator_deal_live_uq` invariant), so cards are on their way and the caller
+ * should open the screen exactly as if it had started one.
+ */
+export async function dealIdea(ref: string, signal?: AbortSignal): Promise<void> {
+  try {
+    await apiSend(
+      "POST",
+      `${creatorIdeaKey(ref)}/deal`,
+      undefined,
+      creatorDealAcceptedWireSchema,
+      signal ? { signal } : undefined,
+    );
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 409)) throw err;
+  }
 }
 
 /**

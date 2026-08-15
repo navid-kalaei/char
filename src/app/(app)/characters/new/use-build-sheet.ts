@@ -25,6 +25,7 @@ import { imageListKey } from "@/components/images/image-library";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
 import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
 import {
+  buildIsWriting,
   CREATOR_BUILD_SECTIONS,
   creatorBuildDetailWireSchema,
   creatorIdeaDetailWireSchema,
@@ -98,8 +99,6 @@ function requiredMicroOf(err: unknown, fallback: number): number {
   }
   return fallback;
 }
-
-const TEXT_SECTIONS = CREATOR_BUILD_SECTIONS.filter((s) => s !== "portrait");
 
 export interface BuildSheet {
   detail: CreatorBuildDetailWire | undefined;
@@ -523,16 +522,10 @@ export function useBuildSheet(characterRef: string): BuildSheet {
     void mutateDetail();
   }
 
-  const pipelineWriting =
-    !!detail &&
-    TEXT_SECTIONS.some((key) => {
-      const s = detail.sections[key]?.state;
-      return (
-        s === "pending" ||
-        s === "running" ||
-        (s == null && (detail.charge == null || detail.charge === "held"))
-      );
-    });
+  // The ONE predicate (creator-schema) — the same answer the cast cell and the
+  // library's pending card give, so the three surfaces can never disagree about
+  // whether the pipeline still holds this card.
+  const pipelineWriting = !!detail && buildIsWriting(detail.sections, detail.charge);
 
   return {
     detail,
