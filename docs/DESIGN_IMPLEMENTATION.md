@@ -4541,3 +4541,191 @@ work.
   explicit element-wise one (no separator, no ambiguity if a tag ever contains
   it). A `grep -rlP '\x00' src/ scripts/` in the guards would catch the next
   one for about a second of CI.
+
+## Creator v2 — slice 6: Ready, the Cast grid & the library shelf (2026-08-15)
+
+Design: `docs/design_handoff_character_creator/`, slides `05-ready` + `05b-cast`
+(+ `06-power-user-seams` as the relocation checklist), wireframe §05–06
+annotations. The finish line and the shelf: the Build sheet gains an END STATE,
+the interim cast list becomes the real grid, and **My characters becomes the one
+place every in-flight build is visible** — "no separate jobs queue". Backend was
+already complete; the only server work is three read-only projections.
+
+### Ready is the same screen, not a new one
+
+`?build=<characterRef>` is unchanged. When `status` flips to `ready` the sheet
+BECOMES §05's card — portrait + "change portrait", the green "✓ saved to your
+library" chip, name + italic hook, the first message in real chat treatment, ONE
+blue "Start chat →", and the quiet side doors. There is no "Create" button
+anywhere, because there is nothing left to submit: the character has existed
+since Build start.
+
+The workbench (sections, rail, every ✎/↻) is one tap behind **"change
+portrait"**, and the sheet's bottom bar grows a "← back to «name»" to close it
+again. Local state, not a URL param — a reload should land on the finish line,
+which is exactly what that gives. Tabs are the workbench's zoom level, so Ready
+hides them: the §05b cast strip under the card is the design's answer for a
+multi-character build, and rendering both would name every sibling twice.
+
+`MessageContent` (the chat room's own component) renders the first message, so
+italic narration and amber dialogue are the shipped ones rather than a
+re-implementation.
+
+### The Cast grid (§05b)
+
+`creator-cast.tsx` is now the 4-column grid: ready cells carry a portrait, name,
+italic hook and the one blue "Chat →"; the card BODY is a stretched link to that
+character's Build sheet (edit/reroll live one tap deeper — the lazy 90% never
+find them). Still-building cells render a dashed portrait slot with the stage
+word, the ✓✓⏳·· strip and a disabled "still building…" that is STATE, not a dead
+control. The last cell is the dashed violet "＋ more suggestions on this idea"
+card with the green "free to look" and the dedupe caption, dealing through the
+SAME `dealIdea` path Spark's shelf row uses and routing to Suggestions, where
+picking is priced.
+
+### The library integration
+
+A build early-creates its character, so an in-flight build was ALREADY in the
+grid — as a half-written character pretending to be a finished one. Two reads
+(`listDraftBuilds` + the existing `listIdeas`) turn that into the truth: a
+pending card shimmers with its stage word, says "still building…" and carries the
+✓✓⏳·· strip, and its tap goes to the Build sheet instead of into a chat with
+someone who has no voice yet. An abandoned build reads **DRAFT — open to
+finish**. Above the grid, "Your casts" lists each idea with ≥2 characters
+("«idea» · ⏳ 1 building · cast · 5 · open cast · ＋ more").
+
+### What crossed the wire (three read-only projections)
+
+| Field | Why |
+| --- | --- |
+| `castMember.hook` | the §05b cell's italic line. Read from the CARD (`data.extensions.identity`), never cached creator-side, so a ✎ edit can't leave the grid showing the old one. |
+| `castMember.charge` | with `sections`, the other half of `buildIsWriting` — `status: "draft"` alone cannot separate "being written" from "abandoned". |
+| `detail.published` | §05's "Publish…" door. A ready sheet stays reachable by URL long after a publish, and the flow's copy is about irreversibility — opening it as a FIRST publish on a live character misstates the one thing that modal exists to make understood. A moderation-REMOVED publication counts as none. |
+
+Three things became single-sourced rather than copied: **`buildIsWriting`**
+(creator-schema — the sheet's ✎/↻ gate, the cast cell and the library card now
+give one answer), **`CREATOR_STAGE_LABEL`** (moved out of the panel so a server
+component can read it), and **`dealIdea`** (creator-states — two buttons that
+spend the same money now take it the same way, 409-is-success included).
+`BuildStageStrip` deliberately has no `"use client"`: the cast grid renders it in
+the browser while /library renders the same cell on the server.
+
+### Two defects the browser pass found
+
+1. **Ready showed a raw `{{user}}`.** The chat room substitutes it with the
+   ACTIVE PERSONA's name; the card was rendering the card text verbatim, so the
+   one line the whole screen exists to sell read `"Third visit this week,
+   {{user}}."`. The page now resolves the persona server-side and passes a
+   `viewer` down; the card templates exactly as chat does.
+2. **The Cast headline repeated the whole idea twice.** The design writes a
+   one-word label ("your lighthouse cast"), which needs a keyword extractor and
+   a guess at what an idea is "about". `castLabel()` takes a word-boundary head
+   instead — verbatim, no model — and the full sentence stays underneath.
+
+### Deviations (with rationale)
+
+- **No "exports as Chara Card v3 · PNG" chip.** There is no character export
+  route in this codebase (import exists; export does not), so the chip would be
+  a promise the product cannot keep. The slot shows the lore count instead. Add
+  the chip WITH the export, not before it.
+- **"Your «a melancholy lighthouse…» cast · 3"**, not "Your lighthouse cast · 3"
+  (above).
+- **The Cast's "＋ more" routes to Suggestions rather than dealing in place.**
+  The cards need a priced Build bar to be picked from, and that bar already
+  exists on §02; duplicating it into the grid would be a second money surface.
+- **Idea rows appear at castCount ≥ 2.** A one-character idea IS that character,
+  already in the grid; a row for it would be noise.
+- **The stage caption says "writing their story"**, never "her". The cast read
+  carries no pronouns, and guessing them from a name is exactly the mistake this
+  codebase refuses to make.
+
+### The fake seam now varies per build (slice 5's open question, closed)
+
+`fakeStageResult` hard-coded "Maren Voss", so every member of a fake-built cast
+had the same name — which made the §05b grid, the tab strip and the library's
+pending cards unverifiable in a fake pass. The identity fixture now ECHOES the
+pitched name/hook out of `vars.concept`, which is what the real template is told
+to do ("KEEP that name and sharpen the rest").
+
+### Verified
+
+`npm run typecheck` + `npm run lint` clean · `npm test` 620/620 (69 files),
+including 12 new cases in `creator-cast.test.tsx` (the cell's two strong-action
+rules, chattable-the-moment-Voice-lands, still-building vs abandoned DRAFT, the
+＋ more deal + its 409-is-success + its 402 refusal, `buildIsWriting`'s three
+branches, and the strip's glyph counts) and 8 new in `creator-build-panel.test.tsx`
+(Ready's chips/name/hook/first-message, exactly one Start chat and where it
+points, the side-door hrefs, first-publish vs version N, the workbench toggle
+round-trip, the cast strip only for siblings, the portrait-still-rendering line,
+and the `{{user}}` substitution). `test:creator-store` 80/80 (+5: the cast wire's
+hook/charge, `listDraftBuilds` and its isolation), `test:creator-build` 122/122
+(+2: the cast hook equals the card's hook — **mutation-checked**, breaking the
+jsonb path fails exactly that assertion — and the unpublished detail's null
+publication), `test:creator-suggest` 59/59, `test:public-library-native` 35/35,
+`test:character-edit` 36/36, `test:guards` 52/52 + route-guard 149/149.
+`npm run db:explain -- --table creator_build --rows 200000` on the library's new
+query: **index scan** (`creator_build_user_idx`), 0.018 ms.
+
+**Live acceptance** (isolated `next dev` on :3013 with its own `NEXT_DIST_DIR`,
+`CHAR_FAKE_INFERENCE` + `CHAR_FAKE_IMAGE`, real DB, real metering, real routes):
+a single build **ended on Ready** with the portrait, both chips, the amber/italic
+first message and one blue CTA · **a 5-pick Build landed straight on the Cast
+grid**, all five cells in the still-building costume ("⏳ identity…", ⏳·····,
+"writing their identity", disabled button), and the grid **flipped to five
+"Chat →" cells live, with no reload** · from a two-character cast with one
+sibling frozen mid-write, "Chat →" opened `/chat/<ref>` on the ready one, and
+after resuming the sibling its **inbox row appeared — "«Aurel Sandoz» is ready"
+linking to `/chat/cssjj8xtz37i`** · /library showed the "Your casts" rows
+(`⏳ 1 building · cast · 5 · open cast · ＋ more`), a pending card (shimmer +
+"⏳ story…" + "still building…" + ✓✓✓⏳··) linking to `?build=…`, and an
+abandoned build labelled "DRAFT — open to finish" with "waiting to start".
+
+**Slide 06 sweep** — every relocated capability reached live: `?blank` renders
+the full form with all six wands, the Advanced block (system prompt,
+post-history, creativity, metadata) and Creator's notes, none of which appear on
+Build or Ready · "Lore · 4 entries" → the character's lore page · "Fine-tune in
+full editor" → `/characters/<ref>/edit` · "tweak the look →" → the
+character-rooted image Studio **with the look line already in the prompt box** ·
+"Publish…" → the existing community flow, correctly attributed
+("published as Nav QA · @navqastep2") and correctly numbered ("This becomes
+version 1") · History & versions lists **7 snapshots** (one per build stage) with
+Use/Chat → on each · Import is on the nav and the library's empty state,
+untouched. No page-level horizontal scroll at 375px on Ready, the Cast grid or
+/library.
+
+**Seeded and removed:** four ideas (`SLICE6…`/`SLICE6ROUTE…`), 15 suggestions,
+15 builds/characters, their lorebooks, their generated portraits and the one chat
+opened from a cast card — all deleted through `deleteCharacterCard` /
+`deleteLorebook`; the account is back to `ideas 0, builds 0, suggestions 0,
+lorebooks 0, notifications 0` with only the two characters, two chats and two
+images that predate this session. The wallet ledger rows were KEPT (append-only
+by design; the metering ran for real).
+
+### Drive-by fix, out of scope
+
+`scripts/character-lorebook-tests.ts` wiped its users on the way IN but never on
+the way OUT, so every run left its characters, lorebooks and chats behind — the
+backlog `npm run test:db-residue` has been reporting since slice 2. (Slice 5
+guessed it used the wrong helper; `wipeUsers` IS the shared sweep, the call was
+just missing at the end.) Adding the teardown drops the residue report from six
+tables to one.
+
+### Open questions
+
+- The one remaining residue row set is `chat_rate_hit` keyed `ip:<hash>` — the
+  anonymous rate-limit bucket, where `user_id` is not a user id at all, so the
+  check is arguably reporting a false positive there. Plus one
+  `reroll-repro-user` row from 2026-08-13. Both predate this work.
+- **The dev database is shared by every dev server.** A leftover `next-server`
+  from slice 5's pass on :3007 kept running its own creator-build worker, so
+  roughly half of this pass's builds were written by OLDER code — which is what
+  made the fake-fixture fix look intermittent for an hour. Draining the queue
+  in-process (`runDueCreatorBuilds` in the seed script, with the fake seams set
+  BEFORE the imports) is the reliable way to hold a verification pass.
+- **A build whose portrait is stranded** (slice 5's known "server restart mid-
+  portrait" hole) was hit again here: the seed process exits while the detached
+  first render is in flight, leaving `portrait: running` with
+  `next_attempt_at = NULL`. Still nothing re-leases it.
+- Ready's mobile layout stacks (portrait above the name) rather than §07's
+  "portrait slot inline beside the name", and its Start chat is not yet the
+  sticky bottom bar §07 asks for. Mobile is slice 7.
