@@ -1,31 +1,18 @@
-// ponytail: MOCK generators for the character creator's remaining AI affordances.
+// ponytail: what is LEFT of the creator's mock swap point.
 //
-// THIS IS THE SWAP POINT. Every `mock*` export stands in for a managed LLM task we
-// have not built yet, returning the shape its real counterpart will return, so
-// wiring the real flow is a one-line change at the call site and nothing in the UI
-// has to move. Still mocked: whole-character generation, nominees, lore proposals.
-// NOT mocked (real, metered): the six per-field wands (`/api/tasks/generate`) and
-// the avatar images (`/api/images/generate` via `AvatarGenerationModal`).
+// Creator v2 replaced the mocked whole-character generation and the nominee deal
+// with REAL managed tasks (`creator-deal.ts`, `creator-build.ts`), and slice 7
+// deleted the screens that consumed them. What remains serves the FULL EDITOR
+// side door (`/characters/new?blank` and the "Fine-tune" door off the Build
+// sheet), which Creator v2 deliberately left standing:
 //
-// Deliberately NOT here: metering, entitlement, persistence. Nothing in this file
-// touches money or the database, which is why the creator can ship before the
-// backing tasks exist. `suggestedAvatarPrompt` is not a mock — it seeds the real
-// generation modal's prompt field for free (no metered derivation on open).
-
-import type { CharacterCardInput } from "@/lib/characters/character-card";
-import type { CharacterFieldKey } from "@/lib/characters/character-fields";
-
-/** The generated half of a character — exactly the fields a real
- *  `generate_character` task would fill. */
-export type CharacterDraft = Pick<CharacterCardInput, "name"> &
-  Record<CharacterFieldKey, string>;
-
-/** One proposed character concept, before any fields are written. */
-export interface Nominee {
-  id: string;
-  name: string;
-  tagline: string;
-}
+//   • `mockProposeLore` — still the swap point: a lorebook-proposal task that
+//     does not exist yet. The build pipeline writes lore through the real
+//     `creator_build_lore` task, so this is only the manual editor's affordance.
+//   • `suggestedAvatarPrompt` — NOT a mock. It seeds the real generation modal's
+//     prompt field for free (no metered derivation just to open a dialog).
+//
+// Deliberately NOT here: metering, entitlement, persistence.
 
 /** A proposed lorebook entry, shaped like the `LorebookEntryInput` we POST. */
 export interface LoreDraft {
@@ -35,10 +22,6 @@ export interface LoreDraft {
   content: string;
 }
 
-/** Batch-size bounds the stepper clamps to. Named, and shared with the copy that
- *  advertises them, so the hint and the control can't disagree (fragility rule 3). */
-export const NOMINEE_BATCH = { min: 2, max: 8, default: 4 } as const;
-
 /** Perceptible latency, so the skeleton and streaming states are actually
  *  reachable while developing against the mock. */
 const LATENCY_MS = 900;
@@ -46,80 +29,6 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let seq = 0;
 const nextId = () => `mock-${(seq += 1)}`;
-
-const NOIR: CharacterDraft = {
-  name: "Mack Halloran",
-  description:
-    "{{char}} is a world-weary private detective working the rain-slicked streets of 1947 Los Angeles. Trench coat two sizes too big, an office above a 24-hour laundromat, and a reputation for taking the cases nobody else will touch. Beneath the cynicism he keeps a battered notebook of poems he'd sooner burn than show anyone.",
-  personality: "cynical, observant, dry wit, stubborn, secretly sentimental",
-  scenario:
-    "{{user}} walks into Mack's cramped office at midnight with a case the police already closed — and a name Mack hoped he'd never hear again.",
-  firstMessage:
-    '*He doesn\'t look up from the typewriter. One key, struck twice.* "Door was open for a reason. Sit. Talk. And make it worth the coffee I\'m not offering."',
-  messageExample:
-    '<START>\n{{user}}: Why did you take my case?\n{{char}}: "Rent, mostly." *He shrugs.* "And the poetry doesn\'t pay."',
-};
-
-const NOMINEE_POOL: readonly Omit<Nominee, "id">[] = [
-  { name: "Kessandra Vane", tagline: "exiled war-mage posing as a tavern healer, one bad night from being recognized" },
-  { name: "Thorne Ashgrave", tagline: "disgraced knight-captain who now hunts the monsters his old order created" },
-  { name: "Mira Duskwalker", tagline: "a thief-turned-oracle who lies about what she really sees in the smoke" },
-  { name: "Cassian Rook", tagline: "the kingdom's executioner, quietly building a list of names he refuses to add to" },
-  { name: "Isolde Fenn", tagline: "a cartographer of places that no longer exist — some of which she erased herself" },
-  { name: "Bram Hollowell", tagline: "gravedigger who charges extra to keep what the dead whisper to him" },
-  { name: "Seren Vale", tagline: "court poison-taster who has grown immune, curious, and very patient" },
-  { name: "Ezra Thistledown", tagline: "retired adventurer running an inn where old enemies keep checking in" },
-];
-
-/** Stands in for a `generate_character` task: a description (and/or tags) in, every
- *  generated field out. */
-export async function mockGenerateCharacter(
-  description: string,
-  tags: readonly string[],
-): Promise<CharacterDraft> {
-  await delay(LATENCY_MS);
-  const fallback = NOMINEE_POOL[0];
-  if (!description.trim() && tags.length && fallback) return draftFromNominee(fallback, tags);
-  return NOIR;
-}
-
-/** Stands in for a `generate_nominees` task: N concepts to choose between. */
-export async function mockGenerateNominees(
-  _tags: readonly string[],
-  count: number,
-  exclude: readonly string[] = [],
-): Promise<Nominee[]> {
-  await delay(LATENCY_MS);
-  return NOMINEE_POOL.filter((n) => !exclude.includes(n.name))
-    .slice(0, count)
-    .map((n) => ({ ...n, id: nextId() }));
-}
-
-/** Expand a chosen nominee into a full draft. */
-export async function mockDraftFromNominee(
-  nominee: Nominee,
-  tags: readonly string[],
-): Promise<CharacterDraft> {
-  await delay(LATENCY_MS);
-  return draftFromNominee(nominee, tags);
-}
-
-function draftFromNominee(
-  nominee: Omit<Nominee, "id">,
-  tags: readonly string[],
-): CharacterDraft {
-  const flavour = tags.length ? ` Known around the ${tags[0]?.toLowerCase()} circles.` : "";
-  return {
-    name: nominee.name,
-    description: `{{char}} is ${nominee.tagline}. Years on the road have taught them to read a room before speaking and to sit facing the door. They carry more history than luggage, and none of it is settled.${flavour}`,
-    personality: "guarded, sharp-tongued, quietly protective, allergic to gratitude",
-    scenario: `{{user}} arrives at nightfall carrying trouble that {{char}} recognizes on sight — the kind that once carried their name.`,
-    firstMessage:
-      '*A measured glance, head to boots and back.* "Whatever you\'re selling, the price is the truth. Sit down and start with the part you rehearsed leaving out."',
-    messageExample:
-      '<START>\n{{user}}: I was told you could help me.\n{{char}}: "Told by whom?" *A dry half-smile.* "Never mind. They were right. That\'s the annoying part."',
-  };
-}
 
 /** Stands in for a lorebook-proposal task. `exclude` keeps a second "Propose more"
  *  from re-suggesting entries the user already has. */
