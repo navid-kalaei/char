@@ -242,6 +242,12 @@ async function main() {
   check("B cannot resolve A's chat (route → 404, no lore leak)", (await readChatById(USER_B, chatD.id)) === null);
 
   console.log(`\n${pass} passed, ${fail} failed`);
+  // Teardown, not just setup: wiping only on the way IN leaves this suite's
+  // characters, lorebooks and chats in the database until the NEXT run, which
+  // is what `npm run test:db-residue` has been reporting (it fails on rows
+  // referencing users that are neither alive nor product-tombstoned).
+  // docs/operations/test-db-hygiene.md.
+  await wipeUsers(pgPool, USERS).catch(() => {});
   await pgPool.end().catch(() => {});
   if (fail > 0) process.exit(1);
 }
