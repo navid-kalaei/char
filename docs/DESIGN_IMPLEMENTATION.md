@@ -4847,19 +4847,77 @@ Worth recording so it is not re-audited:
 - Erasure and the shared test sweep both carry all five creator tables; a full
   probe run purged to zero rows.
 
+### Round 2 — the rest of §07, and the paths only fake tests had seen
+
+Everything the first pass left open is closed below. The method again was a
+REAL-provider, real-money exercise, because the whole point is that the fake
+seams could not have caught any of it.
+
+**The stranding hole is fixed at its root, and it was wider than reported.**
+Slice 5 logged it as a portrait problem. It is general: ANY exception landing
+between `mark(section, "running")` and the terminal mark strands that section —
+a rejected card write inside `serialized(...)` throws out of `runTextStage`, and
+`runFirstPortrait`'s caller `.catch` swallows the same shape. A stranded section
+is not merely stuck, it is unrecoverable by the user: `buildIsWriting` reads
+`running` as "still writing" forever (sheet, cast cell and library card all
+spin), `retryBuildSection` only accepts a FAILED section, and `quiesce` has
+already removed the wake time that would have re-leased it. `runBuild`'s
+`finally` now demotes any section still `running` to `failed` before quiescing —
+ONE place covering every section rather than a guard per stage. Verified by
+forcing a stale `running` mark on a live build and watching it resolve.
+
+**§07's portrait placement, implemented rather than deferred.** Slide 07 puts
+the portrait beside the name on both Build and Ready.
+- `BuildIdentityBlock` takes an optional `media` slot rendered `md:hidden`
+  beside the name; the panel passes a new `BuildPortraitThumb`. It is read-only
+  on purpose — a glance at the CURRENT avatar, not a second picker. The real
+  rail (candidates, look line, "↻ 2 more") still renders below the sections, so
+  nothing is unreachable and no state is duplicated.
+- Ready is a row at every width (`flex-row`, portrait `w-1/3 sm:w-2/5` capped at
+  200px), side doors centre under the CTA on a phone, and the "side doors" tag
+  hides below `sm`.
+
+**Price re-measured, and the earlier worry was wrong.** The audit predicted the
+retry would push COGS up ~12% and erode the 2× margin to ~1.84×. Measured
+2026-08-15 over three `asWritten` builds (22 LLM calls, $0.044478 total):
+**14,826 µUSD LLM + 1,250 µUSD portrait = 16,076 µUSD per build**, so the
+unchanged ✦0.034 is **2.11× measured cost** — above policy, not below. Retries
+did not move the number materially. `CREATOR_BUILD_PRICE_MICRO` stays at 34,000.
+
+**The dev wallet drift is repaired.** `nav-qa-step2` had a cached balance
+10,864 µUSD ahead of its ledger. The ledger is the source of truth and
+`balance_micro` is the derived cache, so the cache was set to the ledger sum;
+`verifyAllBalanceInvariants` now reports 0 drifted of 7.
+
+### Verified live this round (31 + 7 assertions, real provider)
+
+- **Section reroll** — the only creator path that runs through `runTask` with
+  per-token USER metering rather than the flat platform-paid price. Changes its
+  own section, leaves siblings untouched, writes an `llm_task_run` row, and is
+  billed separately from the build.
+- **Lore reroll → "restore previous" → the original hand comes back**, and a
+  restore aimed at a prose section is a clean 400 (prose restores through card
+  history, which the reroll does append to).
+- **✎ edit commit** persists, and a STALE `baseCardId` is a 409 rather than a
+  silent clobber.
+- **Look-line edit** by the owner persists.
+- **Portrait batch**: price disclosed before the tap, 202, a second tap while
+  rendering is a 409 (the double-spend guard), exactly 2 new renders delivered,
+  and the batch never changes the avatar on its own — tapping a candidate does.
+- **Draft resume**: a build knocked back to `voice: pending` is re-leased,
+  finishes, flips to ready, and costs NOTHING extra (its charge was already
+  settled; the ledger length is unchanged).
+- **Notifications**: the build whose sheet was polled throughout was suppressed;
+  the sibling nobody looked at produced its `build_ready` row.
+- **The failure path, in a browser**: with `CHAR_FAKE_BUILD_FAIL=story`, the
+  stage strip shows `! Story` with Lore/Voice still muted-queued, the story card
+  reads "couldn't write this — ↻ retry · free — the build price covers it"
+  inline (never a full-page error), everything already landed stays, and Start
+  chat stays disabled. Restarting without the knob and clicking ↻ landed story,
+  then Lore and Voice, flipped the build to ready, and the wallet did not move.
+
 ### Open questions
 
-- **Ready's mobile layout still stacks** (portrait above the name) rather than
-  §07's "portrait beside name/badge", and the Build sheet's portrait rail
-  collapses BELOW the sheet rather than sitting inline beside the name. Both are
-  the honest reading of "no right rail" but not the slide's arrangement;
-  restructuring would mean hoisting a second portrait into the identity block,
-  which duplicates the rail. Left for the designer to call.
-- The slice-5 hole is still open: a build whose portrait is stranded
-  (`portrait: running`, `next_attempt_at = NULL`) is never re-leased.
-- `npm run test:billing:invariants` fails locally on **four** assertions, all
-  from one pre-existing drifted dev wallet (cached 3,894,784 vs ledger
-  3,883,920). It scans every wallet in the shared dev DB and asserts zero drift
-  instance-wide, so any dev account with a stale cached balance fails it; CI's
-  fresh DB passes. Unrelated to this work — but the drift is real and wants a
-  repair pass.
+- Nothing outstanding from the audit. The remaining known-unknowns are the
+  measurement sample sizes: the ~1-in-9 per-stage miss rate is n=18, and the
+  post-fix "all seven sections landed" result is n=6 real builds (3 + 3).
