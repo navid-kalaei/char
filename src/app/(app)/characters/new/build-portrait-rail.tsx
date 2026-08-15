@@ -52,7 +52,11 @@ export function BuildPortraitRail({
   const batchQueued = batch?.status === "queued";
   const inFlight = batchQueued ? Math.max(0, batch.requested - batch.delivered) : 0;
   const firstRendering = phase === "queued" || phase === "writing";
-  const armed = phase === "done" && !batchQueued && !orderingPortraits;
+  // An unpriced batch is an unarmed one: the server 503s the tap when it can't
+  // resolve an image model, so the button must not invite it (and must never
+  // stand in for the missing price with a free-looking "✦ $0.00").
+  const batchMicro = detail.estimate.portraitBatchMicro;
+  const armed = phase === "done" && !batchQueued && !orderingPortraits && batchMicro !== null;
 
   return (
     <aside className="flex flex-col gap-3" aria-label="Portrait">
@@ -133,9 +137,11 @@ export function BuildPortraitRail({
           <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-warning">
             <RefreshCw className="h-3 w-3 animate-spin" /> rendering 2… ~15s
           </span>
+        ) : batchMicro === null ? (
+          <span className="font-mono text-[11.5px]">↻ 2 more · price unavailable</span>
         ) : (
           <span>
-            ↻ 2 more · <Price micro={detail.estimate.portraitBatchMicro} />
+            ↻ 2 more · <Price micro={batchMicro} />
           </span>
         )}
       </button>
