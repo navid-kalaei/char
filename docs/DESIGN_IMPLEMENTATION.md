@@ -4473,6 +4473,47 @@ build_ready notifications 0`, and its only remaining characters/images predate
 this session (2026-07-31 → 08-12). The dev wallet keeps a $5 admin credit and
 the pass's debits (append-only ledger).
 
+### Second pass: closing what the first pass never exercised
+
+The first browser pass proved the happy paths but left eleven code paths
+untouched by any check, because the fake pipeline finishes a build in about a
+second and the fixture text is short. An audit found them; all are now closed.
+
+**Twelve more cases** in `creator-build-panel.test.tsx` (26 total): the Voice
+editor's index→field mapping (both directions) and its pager clamp when a
+reroll shrinks the list; Identity's block-level blur (commits once with
+name+tags+identity, and does NOT commit while focus moves between its own
+fields); the lore row ✕ (DELETE) and ✎ (PUT with comma-split keys); the reroll
+409 surfacing the server's reason; the edit-conflict rebase-retry and its
+second-conflict save affordance; the no-editing-while-writing rule; and the
+"read all · N chars" clamp. The Voice mapping test was **mutation-checked** —
+flipping `i === idx - 1` to `i === idx` in the component makes exactly that
+test fail, so it has teeth rather than passing vacuously.
+
+**A second browser pass** covered what only a live server can show, by freezing
+a build mid-write in the DB (`story` running, `lore`/`voice` pending, no lease)
+instead of racing the pipeline:
+
+- the **writing state** renders as slide 03 does — one amber "· writing…" label
+  on Story alone, partial text, two shimmer bars, dashed low-opacity promises
+  for the queued sections below;
+- **no ✎ or ↻ anywhere** while the pipeline holds the card (0 of each), and
+  nine ✎ buttons reappear the moment the sections land;
+- **autoscroll** moved the sheet's own container from `scrollTop` 0 → 352 as
+  the last section landed, with the page itself unmoved;
+- the **look line** committed on blur and persisted (`PATCH …/look`), and the
+  edited text is what the "tweak the look" side door then carries into the
+  Image Studio prompt box;
+- **open full editor** lands on `/characters/<ref>/edit` with the character
+  loaded, unchanged by this slice;
+- the **5+ rule** live: a five-member cast renders no tabs, just
+  "view all 5 in the cast →", with no page overflow.
+
+Seeded and removed again: one idea, five builds/characters, their lorebooks and
+images — all purged, leaving the account at `ideas 0, builds 0, suggestions 0,
+lorebooks 0, build_ready 0` with only the characters/images that predate this
+work.
+
 ### Open questions
 
 - **A server restart mid-portrait strands the section.** The first portrait runs
