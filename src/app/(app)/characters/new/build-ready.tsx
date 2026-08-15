@@ -54,8 +54,10 @@ export function BuildReady({
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-6 sm:flex-row sm:gap-6">
-        <div className="flex w-full max-w-[200px] flex-none flex-col gap-2 self-start">
+      {/* §07: the portrait sits BESIDE the name/badge on a phone too — a row at
+          every width, only the portrait's share of it changes. */}
+      <div className="flex flex-row gap-4 sm:gap-6">
+        <div className="flex w-1/3 max-w-[200px] flex-none flex-col gap-2 self-start sm:w-2/5">
           {c.avatarUrl ? (
             <CharacterPortrait
               src={c.avatarUrl}
@@ -129,7 +131,9 @@ export function BuildReady({
             </Button>
           </Link>
 
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+          {/* §07: side doors centre under the CTA on a phone, left-aligned from
+              `sm` up (where the "side doors" tag can sit on the right). */}
+          <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-2 sm:justify-start">
             <Link href={characterEditorUrl(detail.characterRef)} className={SIDE_DOOR}>
               Fine-tune in full editor
             </Link>
@@ -149,7 +153,7 @@ export function BuildReady({
                 view public page ↗
               </a>
             ) : null}
-            <span className="ml-auto rounded-[5px] border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-muted-foreground">
+            <span className="hidden rounded-[5px] border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-muted-foreground sm:ml-auto sm:inline">
               side doors
             </span>
           </div>

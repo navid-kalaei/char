@@ -35,7 +35,7 @@ import { BuildIdentityBlock } from "./build-identity-block";
 import { BuildSectionCard } from "./build-section-card";
 import { BuildLoreCard } from "./build-lore-card";
 import { BuildVoiceCard } from "./build-voice-card";
-import { BuildPortraitRail } from "./build-portrait-rail";
+import { BuildPortraitRail, BuildPortraitThumb } from "./build-portrait-rail";
 import { BuildReady } from "./build-ready";
 
 export function CreatorBuildPanel({
@@ -229,6 +229,7 @@ export function CreatorBuildPanel({
               onReroll={() => sheet.reroll("identity")}
               onRetry={() => sheet.retrySection("identity")}
               onRestore={() => sheet.restoreSection("identity")}
+              media={<BuildPortraitThumb detail={detail} />}
             />
 
             <BuildSectionCard

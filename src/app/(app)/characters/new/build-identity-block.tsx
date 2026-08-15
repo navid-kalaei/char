@@ -32,6 +32,7 @@ export function BuildIdentityBlock({
   busy,
   hasStash,
   notice,
+  media,
   onCommit,
   onReroll,
   onRetry,
@@ -47,6 +48,8 @@ export function BuildIdentityBlock({
   busy: boolean;
   hasStash: boolean;
   notice?: React.ReactNode;
+  /** §07: the compact portrait shown beside the name on a phone only. */
+  media?: React.ReactNode;
   onCommit: (patch: Partial<CharacterCardInputRaw>) => Promise<SaveOutcome>;
   onReroll: () => void;
   onRetry: () => void;
@@ -190,15 +193,23 @@ export function BuildIdentityBlock({
         onReroll={onReroll}
         onRestore={onRestore}
       />
-      <h1 className="text-[26px] font-bold leading-tight tracking-tight">
-        {name}
-        {age || pronouns ? (
-          <span className="ml-2 align-middle text-sm font-normal text-muted-foreground">
-            {[age, pronouns].filter(Boolean).join(" · ")}
-          </span>
-        ) : null}
-      </h1>
-      {hook ? <p className="text-sm italic text-muted-foreground">{hook}</p> : null}
+      {/* §07 mobile: the portrait rides BESIDE the name (the right rail is gone
+          below `md`, so without this the first thing on a phone is a wall of
+          text). `media` is null on desktop — the rail owns the portrait there. */}
+      <div className="flex flex-row items-start gap-3.5">
+        {media ? <div className="w-[86px] flex-none md:hidden">{media}</div> : null}
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <h1 className="text-[26px] font-bold leading-tight tracking-tight">
+            {name}
+            {age || pronouns ? (
+              <span className="ml-2 align-middle text-sm font-normal text-muted-foreground">
+                {[age, pronouns].filter(Boolean).join(" · ")}
+              </span>
+            ) : null}
+          </h1>
+          {hook ? <p className="text-sm italic text-muted-foreground">{hook}</p> : null}
+        </div>
+      </div>
       <div className={cn("flex flex-wrap items-center gap-1.5", tags.length || canEdit ? "pt-1" : "")}>
         {tags.map((tag) => (
           <span
