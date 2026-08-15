@@ -12,6 +12,10 @@
 //   • The portrait button prices the tap from the server estimate, disables
 //     while a batch is in flight, and tapping a candidate posts the avatar
 //     switch.
+//
+// The second block of cases below closes the paths the first browser pass
+// never exercised — most importantly the Voice editor's index→field mapping,
+// where an off-by-one silently overwrites the WRONG greeting.
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -366,5 +370,207 @@ describe("the refunded build says so", () => {
     wire(detailWire({ status: "draft", charge: "refunded", sections: { ...allDone(), story: sec("failed") } }));
     render(<CreatorBuildPanel characterRef={REF} />);
     expect(screen.getByText(/you were not charged/i)).toBeInTheDocument();
+  });
+});
+
+// ── the paths the first browser pass left unexercised ────────────────────────
+
+/** The full card payload of the Nth PUT (the ✎ commit path). */
+function putPayload(nth = 0): Record<string, unknown> {
+  const puts = (apiSend.mock.calls as [string, string, FormData?][]).filter(([m]) => m === "PUT");
+  const fd = puts[nth]?.[2];
+  return JSON.parse(String(fd?.get("payload"))) as Record<string, unknown>;
+}
+
+describe("Voice ✎ writes the greeting you are LOOKING at", () => {
+  it("index 0 edits the first message and leaves the alternates alone", async () => {
+    wire(detailWire());
+    render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Edit Voice/ }));
+    const editor = screen.getByRole("textbox", { name: "Edit first message" });
+    fireEvent.change(editor, { target: { value: "A NEW OPENER." } });
+    fireEvent.focusOut(editor);
+
+    await waitFor(() => expect(putPayload().firstMessage).toBe("A NEW OPENER."));
+    expect(putPayload().alternateGreetings).toEqual(["You again?"]);
+  });
+
+  it("index 1 edits alternateGreetings[0] and leaves the first message alone", async () => {
+    // Two alternates, so a mapping that is off by one lands on the wrong row
+    // instead of harmlessly out of range.
+    wire(
+      detailWire({
+        character: { ...detailWire().character, alternateGreetings: ["ALT ONE", "ALT TWO"] },
+        cardInput: { ...detailWire().cardInput, alternateGreetings: ["ALT ONE", "ALT TWO"] },
+      }),
+    );
+    render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: "Next greeting" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Edit Voice/ }));
+    const editor = screen.getByRole("textbox", { name: "Edit greeting 2" });
+    expect(editor).toHaveValue("ALT ONE"); // the one on screen, not the first message
+    fireEvent.change(editor, { target: { value: "ALT ONE, EDITED" } });
+    fireEvent.focusOut(editor);
+
+    await waitFor(() =>
+      expect(putPayload().alternateGreetings).toEqual(["ALT ONE, EDITED", "ALT TWO"]),
+    );
+    expect(putPayload().firstMessage).toBe("The radio crackles.");
+  });
+
+  it("clamps the pager when a reroll shrinks the greeting list", () => {
+    wire(
+      detailWire({
+        character: { ...detailWire().character, alternateGreetings: ["a", "b", "c"] },
+      }),
+    );
+    const { rerender } = render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: "Next greeting" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next greeting" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next greeting" }));
+    expect(screen.getByTestId("swipe-counter")).toHaveTextContent("4 / 4");
+
+    wire(detailWire({ character: { ...detailWire().character, alternateGreetings: ["a"] } }));
+    rerender(<CreatorBuildPanel characterRef={REF} />);
+    expect(screen.getByTestId("swipe-counter")).toHaveTextContent("2 / 2");
+  });
+});
+
+describe("Identity ✎ commits once, for the whole block", () => {
+  it("sends name, tags and the identity trio together", async () => {
+    wire(detailWire());
+    render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Identity" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "Maren Vossen" },
+    });
+    fireEvent.focusOut(screen.getByRole("textbox", { name: "Name" }));
+
+    await waitFor(() => expect(putPayload().name).toBe("Maren Vossen"));
+    expect(putPayload().identity).toMatchObject({ age: "34", pronouns: "she/her" });
+    expect(putPayload().tags).toEqual(["melancholy"]);
+  });
+
+  it("does NOT commit while focus moves between fields inside the block", () => {
+    wire(detailWire());
+    render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Identity" }));
+    const name = screen.getByRole("textbox", { name: "Name" });
+    fireEvent.change(name, { target: { value: "Maren Vossen" } });
+    // Tab from Name to Age: relatedTarget is still inside the block.
+    fireEvent.focusOut(name, { relatedTarget: screen.getByRole("textbox", { name: "Age" }) });
+    expect(apiSend).not.toHaveBeenCalled();
+  });
+});
+
+describe("Lore rows are removable and editable in place", () => {
+  it("✕ deletes the real lorebook entry", async () => {
+    wire(detailWire());
+    render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove lore entry Vess Point" }));
+    await waitFor(() =>
+      expect(apiSend).toHaveBeenCalledWith(
+        "DELETE",
+        "/api/lorebooks/book-1/entries/e1",
+        undefined,
+        undefined,
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("✎ commits the row with its trigger keys split on commas", async () => {
+    wire(detailWire());
+    render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit lore entry Vess Point" }));
+    const keys = screen.getByRole("textbox", { name: /Trigger keys/ });
+    expect(keys).toHaveValue("vess, light"); // joined for display
+    fireEvent.change(keys, { target: { value: "vess,  light , lamp" } });
+    fireEvent.focusOut(keys);
+
+    await waitFor(() => {
+      const put = (apiSend.mock.calls as [string, string, unknown][]).find(
+        ([m, url]) => m === "PUT" && url.includes("/entries/"),
+      );
+      expect(put?.[2]).toEqual({
+        title: "Vess Point",
+        keys: ["vess", "light", "lamp"],
+        content: "The light.",
+      });
+    });
+  });
+});
+
+describe("a refused tap always says something", () => {
+  it("surfaces the server's reason when a reroll is refused mid-build", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    wire(detailWire());
+    apiSend.mockRejectedValue(
+      new ApiError(409, "The build is still writing — reroll after it lands.", "build_busy"),
+    );
+    render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reroll Personality" }));
+    // Swallowing this 409 is what made the button look dead in the browser.
+    expect(await screen.findByText(/still writing/i)).toBeInTheDocument();
+  });
+});
+
+describe("an edit conflict never loses what you typed", () => {
+  it("rebases onto the fresh card and retries once, silently", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    wire(detailWire());
+    apiSend
+      .mockRejectedValueOnce(new ApiError(409, "Changed elsewhere.", "edit_conflict"))
+      .mockResolvedValueOnce({});
+    render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
+    const editor = screen.getByRole("textbox", { name: "Edit Description" });
+    fireEvent.change(editor, { target: { value: "Second try wins." } });
+    fireEvent.blur(editor);
+
+    await waitFor(() =>
+      expect((apiSend.mock.calls as unknown[][]).filter((c) => c[0] === "PUT")).toHaveLength(2),
+    );
+    // Editor closed = the retry landed; nothing was lost and nothing was asked.
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Edit Description" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("keeps the draft and offers an explicit save when the retry also conflicts", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    wire(detailWire());
+    apiSend.mockRejectedValue(new ApiError(409, "Changed elsewhere.", "edit_conflict"));
+    render(<CreatorBuildPanel characterRef={REF} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
+    const editor = screen.getByRole("textbox", { name: "Edit Description" });
+    fireEvent.change(editor, { target: { value: "Please do not lose me." } });
+    fireEvent.blur(editor);
+
+    expect(await screen.findByText(/changed elsewhere/i)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Edit Description" })).toHaveValue(
+      "Please do not lose me.",
+    );
+    expect(screen.getByRole("button", { name: "save" })).toBeInTheDocument();
+  });
+});
+
+describe("the pipeline owns the card while it writes", () => {
+  it("offers no ✎ or ↻ on a landed section while another is still writing", () => {
+    wire(detailWire({ status: "draft", sections: { ...allDone(), voice: sec("running") } }));
+    render(<CreatorBuildPanel characterRef={REF} />);
+    expect(screen.queryByRole("button", { name: "Edit Description" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reroll Description" })).not.toBeInTheDocument();
+  });
+});
+
+describe("long prose clamps behind an expander", () => {
+  it("counts the characters and toggles", () => {
+    const long = "x".repeat(1_900);
+    wire(detailWire({ character: { ...detailWire().character, description: long } }));
+    render(<CreatorBuildPanel characterRef={REF} />);
+    const expander = screen.getByRole("button", { name: "read all · 1,900 chars" });
+    fireEvent.click(expander);
+    expect(screen.getByRole("button", { name: "collapse" })).toBeInTheDocument();
   });
 });
