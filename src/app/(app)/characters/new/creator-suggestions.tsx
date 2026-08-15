@@ -242,7 +242,18 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+      <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
+        cards land one by one; near-twins are dropped silently and never charged; ＋ more keeps
+        dealing
+      </span>
+
+      {/* §07: on a phone the Build bar STICKS to the bottom and the card scrolls
+          under it — the deck can be long and the bar is the whole point of the
+          screen. Same shape the character form's save bar already uses: parked
+          above AppNav's mobile tab bar, safe-area aware, and plain flow again
+          from `sm` up. The `-mx-6 px-6` bleed matches this card's own padding
+          (character-creator.tsx), so the bar spans the card edge to edge. */}
+      <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 -mx-6 flex flex-wrap items-center gap-3 border-t bg-card/95 px-6 py-3 backdrop-blur-sm sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-4 sm:backdrop-blur-none">
         <button
           type="button"
           disabled={busy}
@@ -270,11 +281,6 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
           </span>
         </Button>
       </div>
-
-      <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
-        cards land one by one; near-twins are dropped silently and never charged; ＋ more keeps
-        dealing
-      </span>
     </div>
   );
 }

@@ -113,11 +113,33 @@ import type { ModelMessage } from "ai";
 export const CREATOR_BUILD_RESERVE_MODEL = "creator:build";
 export const CREATOR_BUILD_LEDGER_META_KIND = "creator_build";
 
-/** One pass covers up to 6 sequential/parallel LLM stages (≤60 s each) plus a
- *  portrait render (≤90 s) — 10 min of lease is worst-case wall clock with
- *  room, and resetting an orphaned `running` section is only safe because no
- *  live runner can still be inside the window. */
-const BUILD_LEASE_MS = 10 * 60_000;
+/** One pass covers up to 6 sequential/parallel LLM stages (≤60 s each, now ×
+ *  `STAGE_ATTEMPTS`) plus a portrait render (≤90 s). 15 min covers the realistic
+ *  worst case with retries (measured stages land in 9-17 s), and resetting an
+ *  orphaned `running` section is only safe because no live runner can still be
+ *  inside the window. Deliberately NOT the pathological all-timeouts ceiling
+ *  (~18 min): the lease is also how long a crashed build waits before a human
+ *  can retry it, and the section-level `running` guard bounds the damage if a
+ *  second runner ever did overlap. */
+const BUILD_LEASE_MS = 15 * 60_000;
+/**
+ * How many times ONE stage may be generated before the section is marked failed.
+ *
+ * Load-bearing, not defensive. Measured live 2026-08-15 against the pinned
+ * `char-prime` (aion-2.0): a stage returns no usable object about 1 call in 9 —
+ * the model spends its budget on reasoning, or answers with something the schema
+ * rejects. That is survivable for the DEALER (a lost card just shrinks the hand
+ * and is never billed) but fatal for a build: one miss marks the section failed
+ * and `break sequential` abandons every stage after it, so ~11 % per stage
+ * compounded to a measured ~44 % chance that all six landed in one pass — i.e.
+ * most builds needed a manual retry and many delivered nothing.
+ *
+ * Retries are PLATFORM-paid, exactly like the first attempt: the user pays the
+ * flat build price once, so this trades a little COGS for the difference between
+ * a sheet that writes itself and one that stalls. Three attempts take the
+ * per-stage miss rate to ~0.1 %.
+ */
+const STAGE_ATTEMPTS = 3;
 /** Crash-resume ceiling: attempts only increment on a lease, and enqueue/retry
  *  reset them — so hitting this means the pass itself keeps dying. The runner
  *  quiesces the build (blocking section → failed) for a human retry. */
@@ -314,13 +336,39 @@ interface StageGen<T> {
 }
 
 /**
- * One PLATFORM-paid stage generation (the creator-deal shape: getActivePrompt +
+ * One PLATFORM-paid stage, retried up to `STAGE_ATTEMPTS` times before the
+ * caller marks the section failed — see that constant for the measured miss rate
+ * this exists to absorb. Only the pipeline retries: a section REROLL runs
+ * through `runTask`, where the user is metered per token and a silent retry
+ * would spend their money twice.
+ */
+async function generateStageObject<T>(
+  userId: string,
+  task: LlmTask,
+  vars: Record<string, string>,
+  schema: z.ZodType<T>,
+): Promise<StageGen<T> | null> {
+  for (let attempt = 1; attempt <= STAGE_ATTEMPTS; attempt++) {
+    const got = await generateStageOnce(userId, task, vars, schema);
+    if (got) return got;
+    if (attempt < STAGE_ATTEMPTS) {
+      // Countable against the usage_event rows the failed attempt still wrote —
+      // a retried stage costs COGS with nothing to show for it, so the rate is
+      // worth watching rather than swallowing.
+      console.warn(`[creator-build] ${task} produced nothing (attempt ${attempt}/${STAGE_ATTEMPTS}) — retrying`);
+    }
+  }
+  return null;
+}
+
+/**
+ * ONE attempt at a stage (the creator-deal shape: getActivePrompt +
  * renderTemplate + structured generation + recordInternalTaskUsage — never
  * runTask, whose settle would meter the user per-token on top of the flat
  * price). Returns null on ANY failure; never throws. The cost rides back with
  * the object so the build's one settle can carry the real summed COGS.
  */
-async function generateStageObject<T>(
+async function generateStageOnce<T>(
   userId: string,
   task: LlmTask,
   vars: Record<string, string>,
@@ -408,7 +456,13 @@ async function generateStageObject<T>(
       costUsd: result.costUsd,
     });
     if (!result.object) {
-      console.error("[creator-build] TEMP-DIAG no object:", task, "tokens", result.promptTokens, result.completionTokens);
+      // The miss `STAGE_ATTEMPTS` exists for: the platform paid for this call and
+      // got nothing back. Logged with the token counts because a completion that
+      // ran to the cap is a truncation (raise the cap / reasoning multiplier),
+      // while a short one is a refusal or a schema miss — different fixes.
+      console.warn(
+        `[creator-build] ${task} produced no object (model=${model.id}, completion=${result.completionTokens})`,
+      );
       return null;
     }
     const base = quoteBaseCostMicro({
@@ -420,7 +474,6 @@ async function generateStageObject<T>(
     });
     return { object: result.object, baseCostMicro: base.costMicro, baseCostKnown: base.priceKnown };
   } catch (err) {
-    console.error("[creator-build] TEMP-DIAG threw:", task, err);
     reportError("creator.build/generate", err, { userId, task });
     return null;
   }
@@ -1049,6 +1102,26 @@ export async function runBuild(build: BuildRow): Promise<void> {
     reportError("creator.build/run", err, { userId, lineageId });
     await settleOrRelease(userId, lineageId, build, money, sections).catch(() => {});
   } finally {
+    // Anything still `running` when the pass ends belongs to NO live writer —
+    // this pass held the lease, and it is over. Left alone that section strands
+    // the whole build: `buildIsWriting` reads `running` as "still writing"
+    // forever (the sheet, the cast cell and the library pending card all spin),
+    // while `retryBuildSection` only accepts a FAILED section, so there is no
+    // way out and `quiesce` below is about to remove the wake time that would
+    // have re-leased it.
+    //
+    // Reachable whenever an exception lands between `mark(running)` and the
+    // terminal mark: a rejected card write inside `serialized(...)` throws out
+    // of `runTextStage`, and `runFirstPortrait`'s caller `.catch` swallows the
+    // same shape for the portrait. Demoting here is the ONE place that covers
+    // every section rather than a guard per stage.
+    for (const s of CREATOR_BUILD_SECTIONS) {
+      if (sections[s]?.state !== "running") continue;
+      await mergeSection(userId, lineageId, s, {
+        state: "failed",
+        error: "interrupted",
+      }).catch(() => {});
+    }
     await quiesce(userId, lineageId).catch(() => {});
   }
 }
@@ -1827,7 +1900,12 @@ export async function getBuildDetail(
           }
         : null,
     estimate: {
-      portraitBatchMicro: model ? model.priceMicroPerImage * PORTRAIT_BATCH_SIZE : 0,
+      // NULL, never 0, when the catalog can't price a render: 0 renders as
+      // "✦ $0.00" — a button advertising free work that the tap then refuses
+      // with `model_unavailable`. "Price before spend" means the button either
+      // carries the real number or admits it doesn't have one (fragility 7/13:
+      // a failed load is its own state, never the free/empty one).
+      portraitBatchMicro: model ? model.priceMicroPerImage * PORTRAIT_BATCH_SIZE : null,
     },
   };
 }

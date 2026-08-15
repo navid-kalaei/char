@@ -579,8 +579,10 @@ export const creatorBuildDetailWireSchema = z.object({
     .nullable(),
   estimate: z.object({
     /** Price of one "↻ 2 more" tap (PORTRAIT_BATCH_SIZE renders at the build's
-     *  pinned image model price) — the ✦ figure IN the button. */
-    portraitBatchMicro: z.number(),
+     *  pinned image model price) — the ✦ figure IN the button. NULL when the
+     *  catalog can't price a render: the button then disarms and says so
+     *  instead of rendering an unloaded price as "✦ $0.00". */
+    portraitBatchMicro: z.number().nullable(),
   }),
 });
 export type CreatorBuildDetailWire = z.infer<typeof creatorBuildDetailWireSchema>;

@@ -16,6 +16,35 @@ import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
 import { Price } from "./creator-states";
 import { phaseOf, SectionFailed } from "./build-section-card";
 
+/**
+ * §07: the compact portrait that rides beside the name on a phone, where the
+ * right rail is gone. Read-only on purpose — it is a glance at the CURRENT
+ * avatar, not a second picker; the real rail (candidates, look line, "↻ 2 more")
+ * still renders below the sections, so nothing is unreachable and no state is
+ * duplicated. Mirrors the rail's own three states so the two can't disagree.
+ */
+export function BuildPortraitThumb({ detail }: { detail: CreatorBuildDetailWire }) {
+  const phase = phaseOf(detail.sections.portrait?.state);
+  const src = detail.character.avatarUrl;
+  if (src) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route
+      <img
+        src={src}
+        alt=""
+        className="aspect-[3/4] w-full rounded-[11px] border object-cover"
+      />
+    );
+  }
+  return (
+    <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[11px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)] p-1.5 text-center">
+      <span className="font-mono text-[9px] leading-tight text-warning">
+        {phase === "failed" ? "!" : phase === "done" ? "" : "⏳ ~15s"}
+      </span>
+    </div>
+  );
+}
+
 /** "Her/His/Their look" from the identity's free-text pronouns — mock copy
  *  made real; anything unparseable reads as Their. Shared with §05's Ready card
  *  ("her first message"), which asks the identical question of the same field. */
@@ -52,7 +81,11 @@ export function BuildPortraitRail({
   const batchQueued = batch?.status === "queued";
   const inFlight = batchQueued ? Math.max(0, batch.requested - batch.delivered) : 0;
   const firstRendering = phase === "queued" || phase === "writing";
-  const armed = phase === "done" && !batchQueued && !orderingPortraits;
+  // An unpriced batch is an unarmed one: the server 503s the tap when it can't
+  // resolve an image model, so the button must not invite it (and must never
+  // stand in for the missing price with a free-looking "✦ $0.00").
+  const batchMicro = detail.estimate.portraitBatchMicro;
+  const armed = phase === "done" && !batchQueued && !orderingPortraits && batchMicro !== null;
 
   return (
     <aside className="flex flex-col gap-3" aria-label="Portrait">
@@ -133,9 +166,11 @@ export function BuildPortraitRail({
           <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-warning">
             <RefreshCw className="h-3 w-3 animate-spin" /> rendering 2… ~15s
           </span>
+        ) : batchMicro === null ? (
+          <span className="font-mono text-[11.5px]">↻ 2 more · price unavailable</span>
         ) : (
           <span>
-            ↻ 2 more · <Price micro={detail.estimate.portraitBatchMicro} />
+            ↻ 2 more · <Price micro={batchMicro} />
           </span>
         )}
       </button>

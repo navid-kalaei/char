@@ -433,7 +433,10 @@ export function useBuildSheet(characterRef: string): BuildSheet {
             retry: () => orderPortraits(),
             body: creatorNotice(err, {
               count: 1,
-              priceMicro: requiredMicroOf(err, d.estimate.portraitBatchMicro),
+              // The server's own `requiredMicro` wins; the local estimate is
+              // only the fallback, and `?? 0` here is safe because a null price
+              // means the button was never armed to produce this error.
+              priceMicro: requiredMicroOf(err, d.estimate.portraitBatchMicro ?? 0),
               noun: "portrait batch",
             }),
           });

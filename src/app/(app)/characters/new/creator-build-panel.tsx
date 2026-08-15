@@ -35,7 +35,7 @@ import { BuildIdentityBlock } from "./build-identity-block";
 import { BuildSectionCard } from "./build-section-card";
 import { BuildLoreCard } from "./build-lore-card";
 import { BuildVoiceCard } from "./build-voice-card";
-import { BuildPortraitRail } from "./build-portrait-rail";
+import { BuildPortraitRail, BuildPortraitThumb } from "./build-portrait-rail";
 import { BuildReady } from "./build-ready";
 
 export function CreatorBuildPanel({
@@ -153,7 +153,11 @@ export function CreatorBuildPanel({
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-2xl border bg-card shadow-lg">
+      {/* NO `overflow-hidden` here, deliberately: it would make this card the
+          scroll container for the sticky Start-chat bar below and quietly turn
+          the bar static on mobile. The two children with their own background
+          round their own outer corners instead. */}
+      <div className="rounded-2xl border bg-card shadow-lg">
         {onReady ? (
           <div className="p-5 sm:p-7">
             <BuildReady
@@ -166,7 +170,7 @@ export function CreatorBuildPanel({
         ) : (
           <>
         {/* Stage strip — plain language, zero pipeline vocabulary. */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-muted/30 px-5 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-t-2xl border-b bg-muted/30 px-5 py-2.5">
           {CREATOR_BUILD_SECTIONS.map((key) => {
             const state = detail.sections[key]?.state;
             const writing = state === "running" || sheet.busySection === key;
@@ -225,6 +229,7 @@ export function CreatorBuildPanel({
               onReroll={() => sheet.reroll("identity")}
               onRetry={() => sheet.retrySection("identity")}
               onRestore={() => sheet.restoreSection("identity")}
+              media={<BuildPortraitThumb detail={detail} />}
             />
 
             <BuildSectionCard
@@ -322,8 +327,12 @@ export function CreatorBuildPanel({
           </div>
         </div>
 
-        {/* Bottom bar — Start chat gates on Voice, never on the portrait. */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-muted/20 px-5 py-4">
+        {/* Bottom bar — Start chat gates on Voice, never on the portrait.
+            §07: sticky on a phone (the sheet is tall and this is the exit),
+            parked above AppNav's mobile tab bar and safe-area aware; ordinary
+            flow again from `sm` up. Opaque, not `/20`, while sticky — sheet
+            content scrolls UNDER it and must not read through. */}
+        <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t bg-card/95 px-5 py-4 backdrop-blur-sm sm:static sm:bg-muted/20 sm:backdrop-blur-none">
           <Link href={ready ? chatUrl(characterRef) : "#"} tabIndex={ready ? undefined : -1}>
             <Button type="button" size="lg" disabled={!ready}>
               Start chat →
