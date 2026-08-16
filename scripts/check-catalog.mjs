@@ -149,6 +149,29 @@ try {
 }
 
 const credentials = (cfg && cfg.credentials) || {};
+
+// A scaffolded catalog must not be deployable. An unfilled key is NOT caught by
+// anything below: the live-pricing fetch just fails, and every check that needs
+// it degrades to "unverifiable backend" — i.e. a placeholder credential would
+// sail through as warnings and ship a catalog whose every managed call 401s at
+// run time. Mirrors check-env.mjs's CHANGE_ME rule (CLAUDE.md: a new credential
+// config ships WITH its pre-deploy validation), and runs BEFORE the network so
+// the failure is deterministic and offline-reproducible.
+const PLACEHOLDER = /CHANGE_ME|REPLACE_ME|<[^>]+>|^\s*$|^(x{3,}|\.{3,})$/i;
+const unfilled = Object.entries(credentials)
+  .filter(([, c]) => c && typeof c.apiKey === "string" && PLACEHOLDER.test(c.apiKey))
+  .map(([name]) => name);
+if (unfilled.length > 0) {
+  // NOT `path`: deploy.sh and the preflights invoke this through `sops
+  // exec-file`, so `path` is a temp file like /var/folders/.../tmp-file — a
+  // useless thing to tell someone to edit. Name the real, editable artifact.
+  console.error(
+    `✗ credential(s) still hold a placeholder apiKey: ${unfilled.join(", ")} — fill them with ` +
+      `'npm run catalog:edit -- data/char-models.<env>.enc.yaml'. Every managed call would 401 at run time.`
+  );
+  process.exit(1);
+}
+
 const catalog = (cfg && Array.isArray(cfg.catalog) && cfg.catalog) || [];
 if (catalog.length === 0) {
   console.log(`⊘ ${path} has no catalog models — nothing to check.`);
