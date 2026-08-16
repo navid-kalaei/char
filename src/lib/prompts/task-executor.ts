@@ -54,7 +54,7 @@ import {
   providerTimeoutMsFor,
   type CharModel,
 } from "@/lib/billing/char-catalog";
-import { recordSettleInputs, releaseReserve, reserveForTurn, settleTurn } from "@/lib/billing/wallet";
+import { cogsFromQuote, recordSettleInputs, releaseReserve, reserveForTurn, settleTurn } from "@/lib/billing/wallet";
 import { MICRO_PER_USD, quoteBaseCostMicro, quoteFromTokensPriceMicro, quoteMaxFromPriceMicro } from "@/lib/billing/usage-pricing";
 import { recordUsage } from "@/lib/billing/usage-log";
 import { MANAGED_SOURCE } from "@/lib/connection/providers";
@@ -514,9 +514,8 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       task,
       model: served.modelId,
       promptId: active.id,
-      baseCostMicro: base.costMicro,
-      baseCostEstimated: !base.priceKnown,
     };
+    const cogs = cogsFromQuote(base.costMicro, base.priceKnown);
     // Durable settle anchor FIRST (audit F4, chat-billing's load-bearing ordering):
     // if the awaited settle below fails, reconcileUnsettledReserves finishes the
     // turn exactly from these values instead of releasing the hold uncharged.
@@ -524,12 +523,14 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       userId,
       reserveId,
       actualCostMicro: costMicro,
+      cogs,
       meta: settleMeta,
     }).catch((e) => console.warn("[llm-task] settle-anchor write failed (swallowed):", e));
     await settleTurn({
       userId,
       reserveId,
       actualCostMicro: costMicro,
+      cogs,
       meta: settleMeta,
     }).catch((e) => logUpstreamError("llm-task/settle", null, e));
     // Usage row (G3): wand-task inference lands in usage_event like every other

@@ -73,6 +73,8 @@ async function main() {
     reserveForTurn, settleTurn, releaseReserve,
     getBalance, verifyBalanceInvariant, verifyAllBalanceInvariants,
   } = await import("../src/lib/billing/wallet.ts");
+  // Ledger-invariant mechanics — no provider spend behind these debits.
+  const NO_COGS = { kind: "none", reason: "invariant property-test debit" } as const;
   const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro, quoteMaxMicro, quoteFromTokensMicro } =
     await import("../src/lib/billing/usage-pricing.ts");
 
@@ -122,7 +124,7 @@ async function main() {
               const seen = applied.has(key);
               let res: { applied: boolean };
               if (op.kind === "credit") res = await credit({ userId: USER, amountMicro: amt, source: "prop", refId });
-              else if (op.kind === "debit") res = await debit({ userId: USER, amountMicro: amt, source: "prop", refId });
+              else if (op.kind === "debit") res = await debit({ userId: USER, amountMicro: amt, source: "prop", refId, cogs: NO_COGS });
               else res = await adjust({ userId: USER, amountMicro: amt, kind: "adjustment", source: "prop", refId });
 
               if (seen) {
@@ -151,10 +153,10 @@ async function main() {
                 must(taken, "settle: spliced an empty slot from a non-empty list");
                 const { id, maxCost } = taken;
                 const actual = Math.floor((maxCost * op.pct) / 100); // <= maxCost (inv4 at row level)
-                const s1 = await settleTurn({ userId: USER, reserveId: id, actualCostMicro: actual });
+                const s1 = await settleTurn({ userId: USER, reserveId: id, actualCostMicro: actual, cogs: NO_COGS });
                 must(s1.debited === actual > 0, `settle debited=${s1.debited} for actual=${actual}`);
                 if (actual > 0) model -= actual;
-                const s2 = await settleTurn({ userId: USER, reserveId: id, actualCostMicro: actual });
+                const s2 = await settleTurn({ userId: USER, reserveId: id, actualCostMicro: actual, cogs: NO_COGS });
                 must(s2.debited === false, `inv5: re-settle should be a no-op`);
               }
             } else if (op.kind === "release") {

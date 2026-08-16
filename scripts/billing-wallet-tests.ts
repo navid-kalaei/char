@@ -66,8 +66,12 @@ async function main() {
 
   const {
     reserveForTurn, settleTurn, releaseReserve, clawbackForCharge, getBalance, adjust, debit,
-    markClawbackReviewed, verifyBalanceInvariant,
+    markClawbackReviewed, verifyBalanceInvariant, cogsFromQuote,
   } = await import("../src/lib/billing/wallet.ts");
+  // These wallet-mechanics cases charge without any provider call behind them —
+  // the honest DebitCogs is "none", which also keeps them out of the priced
+  // subset the margin suites assert on.
+  const NO_COGS = { kind: "none", reason: "wallet-mechanics test debit" } as const;
   const {
     getNegativeWallets, getClawbackEvents, getRiskCounts,
   } = await import("../src/lib/billing/wallet-analytics.ts");
@@ -102,11 +106,11 @@ async function main() {
     // Simulate the lazy sweep expiring the hold mid-flight.
     await pool.query("UPDATE wallet_reserve SET status='expired' WHERE id=$1", [reserveId]);
 
-    const s1 = await settleTurn({ userId: USER, reserveId, actualCostMicro: 80_000 });
+    const s1 = await settleTurn({ userId: USER, reserveId, actualCostMicro: 80_000, cogs: NO_COGS });
     check("settle debits a SWEPT reserve (was a no-op before the fix)", s1.debited === true);
     check("balance debited by exactly $0.08", (await bal()) === 920_000, `${await bal()}µ`);
 
-    const s2 = await settleTurn({ userId: USER, reserveId, actualCostMicro: 80_000 });
+    const s2 = await settleTurn({ userId: USER, reserveId, actualCostMicro: 80_000, cogs: NO_COGS });
     check("re-settle is idempotent (no double-debit)", s2.debited === false);
     check("balance unchanged after replay", (await bal()) === 920_000, `${await bal()}µ`);
 
@@ -115,7 +119,7 @@ async function main() {
     const r2 = await reserveForTurn({ userId: USER, maxCostMicro: 100_000, priceKnown: true, model: "gpt-4o-mini", chatId: "c" });
     const r2id = r2.ok ? r2.reserveId : "";
     await releaseReserve(USER, r2id);
-    const s3 = await settleTurn({ userId: USER, reserveId: r2id, actualCostMicro: 50_000 });
+    const s3 = await settleTurn({ userId: USER, reserveId: r2id, actualCostMicro: 50_000, cogs: NO_COGS });
     check("settle after release does NOT debit", s3.debited === false);
     check("balance still $0.92", (await bal()) === 920_000, `${await bal()}µ`);
 
@@ -342,7 +346,7 @@ async function main() {
         // Clawback and settle race for the wallet lock.
         await Promise.all([
           clawbackForCharge({ userId: USER2, chargeId: `ch_conc_${i}`, cumulativeClawMicro: C, kind: "chargeback", source: "stripe", refId: `cevt_${i}` }),
-          settleTurn({ userId: USER2, reserveId, actualCostMicro: A }),
+          settleTurn({ userId: USER2, reserveId, actualCostMicro: A, cogs: NO_COGS }),
         ]);
         const got = await bal2(USER2);
         const want = B - C - A;
@@ -365,7 +369,7 @@ async function main() {
       const res2 = await reserveForTurn({ userId: USER2, maxCostMicro: R0, priceKnown: true, model: "gpt-4o-mini", chatId: "cb2" });
       const rid2 = res2.ok ? res2.reserveId : "";
       await clawbackForCharge({ userId: USER2, chargeId: "ch_conc_neg", cumulativeClawMicro: 200_000, kind: "chargeback", source: "stripe", refId: "cevt_neg" });
-      await settleTurn({ userId: USER2, reserveId: rid2, actualCostMicro: 80_000 });
+      await settleTurn({ userId: USER2, reserveId: rid2, actualCostMicro: 80_000, cogs: NO_COGS });
       const negBal = await bal2(USER2);
       check("clawback+settle on thin balance → negative, bounded", negBal === 100_000 - 200_000 - 80_000, `${negBal}µ`);
       check("invariant holds even when negative", (await verifyBalanceInvariant(USER2)).ok);
@@ -386,7 +390,7 @@ async function main() {
       await adjust({ userId: USER3, amountMicro: 1_000_000, kind: "adjustment", source: "test", refId: "sum-seed" });
       check("seed balance = $1.00", (await bal2(USER3)) === 1_000_000, `${await bal2(USER3)}µ`);
 
-      const d1 = await debit({ userId: USER3, amountMicro: 50_000, source: "summary", refId: "sum-1", meta: { chatId: "c" } });
+      const d1 = await debit({ userId: USER3, amountMicro: 50_000, source: "summary", refId: "sum-1", cogs: NO_COGS, meta: { chatId: "c" } });
       check("reserve-less debit applied", d1.applied === true && d1.balanceMicro === 950_000, `${d1.balanceMicro}µ`);
       check("balance dropped by exactly $0.05", (await bal2(USER3)) === 950_000, `${await bal2(USER3)}µ`);
       const row = await ledgerRow("summary", "sum-1");
@@ -394,14 +398,14 @@ async function main() {
       check("invariant holds after reserve-less debit", (await verifyBalanceInvariant(USER3)).ok);
 
       // Idempotency: replaying (source, refId) is a no-op.
-      const d2 = await debit({ userId: USER3, amountMicro: 50_000, source: "summary", refId: "sum-1" });
+      const d2 = await debit({ userId: USER3, amountMicro: 50_000, source: "summary", refId: "sum-1", cogs: NO_COGS });
       check("replay same (source, refId) → not applied", d2.applied === false);
       check("balance unchanged after replay", (await bal2(USER3)) === 950_000, `${await bal2(USER3)}µ`);
 
       // Concurrency: N debits with DISTINCT refIds all apply (no lost updates).
       const N = 8, AMT = 10_000;
       const distinct = await Promise.all(
-        Array.from({ length: N }, (_, i) => debit({ userId: USER3, amountMicro: AMT, source: "summary", refId: `sum-conc-${i}` }))
+        Array.from({ length: N }, (_, i) => debit({ userId: USER3, amountMicro: AMT, source: "summary", refId: `sum-conc-${i}`, cogs: NO_COGS }))
       );
       check(`all ${N} distinct-refId debits applied`, distinct.every((d) => d.applied), `${distinct.filter((d) => d.applied).length}/${N}`);
       check("balance dropped by exactly N×$0.01 (no lost updates)", (await bal2(USER3)) === 950_000 - N * AMT, `${await bal2(USER3)}µ`);
@@ -410,7 +414,7 @@ async function main() {
       // Concurrency: N debits with the SAME refId → exactly one applies.
       const before = await bal2(USER3);
       const same = await Promise.all(
-        Array.from({ length: N }, () => debit({ userId: USER3, amountMicro: AMT, source: "summary", refId: "sum-same" }))
+        Array.from({ length: N }, () => debit({ userId: USER3, amountMicro: AMT, source: "summary", refId: "sum-same", cogs: NO_COGS }))
       );
       check("exactly one of N same-refId debits applied", same.filter((d) => d.applied).length === 1, `${same.filter((d) => d.applied).length} applied`);
       check("balance dropped by exactly one $0.01 (idempotent under race)", (await bal2(USER3)) === before - AMT, `${await bal2(USER3)}µ`);
@@ -433,7 +437,7 @@ async function main() {
       try {
         await adjust({ userId: USER4, amountMicro: 300_000, kind: "adjustment", source: "test", refId: "neg-seed" });
         // (a) balance-reducing but STAYS positive (300k → 200k) → must NOT alert.
-        await debit({ userId: USER4, amountMicro: 100_000, source: "summary", refId: "neg-pos", meta: { chatId: "c" } });
+        await debit({ userId: USER4, amountMicro: 100_000, source: "summary", refId: "neg-pos", cogs: NO_COGS, meta: { chatId: "c" } });
         // (b) chargeback CROSSES into negative (200k → −300k) → alert, crossedZero:true.
         await clawbackForCharge({ userId: USER4, chargeId: "ch_negalert", cumulativeClawMicro: 500_000, kind: "chargeback", source: "stripe", refId: "evt_negalert" });
         // (c) further negative adjust while ALREADY negative → alert, crossedZero:false.
@@ -483,12 +487,13 @@ async function main() {
           amountMicro: 5_000,
           source: "extraction",
           refId,
+          // The union IS the field under test now: cogsFromQuote maps
+          // priceKnown → measured/estimated, and the seam writes the legacy keys.
+          cogs: cogsFromQuote(base.costMicro, base.priceKnown),
           meta: {
             kind: "extraction",
             model: "char-fast",
             realModel,
-            baseCostMicro: base.costMicro,
-            baseCostEstimated: !base.priceKnown, // ← the field under test
             commissionPercent: 0,
           },
         });
@@ -522,6 +527,81 @@ async function main() {
       check("baseCostEstimated stored as JSON boolean 'false' (round-trip typed)", rawJson.rows[0]?.v === "false", rawJson.rows[0]?.v);
     }
 
+    // ── P3: the DebitCogs union at the debit seam ─────────────────────────────
+    // One case per variant, asserted against Postgres — the type proves a producer
+    // CHOSE, this proves the choice lands as the legacy wire keys the SQL reads:
+    //   measured/estimated → baseCostMicro + baseCostEstimated (byte-for-byte the
+    //                        shape every historical row and aggregate expects)
+    //   none              → NO baseCostMicro, a `cogsNone` reason, and excluded
+    //                        from pricedDebitPredicateSql — the one property that
+    //                        keeps the analytics predicate and the type aligned.
+    console.log("\nP3 — DebitCogs variants at the debit seam");
+    {
+      const { pricedDebitPredicateSql } = await import("../src/lib/billing/margin-sql.ts");
+      await adjust({ userId: USER6, amountMicro: 1_000_000, kind: "adjustment", source: "test", refId: "cogs-seed" });
+      const metaOf = async (refId: string): Promise<Record<string, unknown> | null> =>
+        (await pool.query<{ meta: Record<string, unknown> }>(
+          `SELECT meta FROM wallet_ledger WHERE user_id=$1 AND ref_id=$2`, [USER6, refId]
+        )).rows[0]?.meta ?? null;
+      /** Is this row inside the subset EVERY margin aggregate filters on? Runs the
+       *  real predicate string, not a hand-copy of it. */
+      const priced = async (refId: string): Promise<boolean> =>
+        (await pool.query<{ n: string }>(
+          `SELECT COUNT(*) AS n FROM wallet_ledger
+            WHERE user_id=$1 AND ref_id=$2 AND ${pricedDebitPredicateSql()}`, [USER6, refId]
+        )).rows[0]?.n === "1";
+
+      // (a) measured
+      const m = await debit({
+        userId: USER6, amountMicro: 9_000, source: "inference", refId: "cogs-measured",
+        cogs: { kind: "measured", baseCostMicro: 4_000 }, meta: { kind: "chat", model: "char-x" },
+      });
+      const mMeta = await metaOf("cogs-measured");
+      check("measured debit applied", m.applied === true);
+      check("measured → baseCostMicro + baseCostEstimated:false (the legacy wire keys)",
+        mMeta?.baseCostMicro === 4_000 && mMeta?.baseCostEstimated === false && mMeta?.model === "char-x",
+        JSON.stringify(mMeta));
+      check("measured is INSIDE the priced-debit subset", await priced("cogs-measured"));
+
+      // (b) estimated — same keys, the flag flips.
+      await debit({
+        userId: USER6, amountMicro: 9_000, source: "inference", refId: "cogs-estimated",
+        cogs: { kind: "estimated", baseCostMicro: 4_000 }, meta: { kind: "chat", model: "char-x" },
+      });
+      const eMeta = await metaOf("cogs-estimated");
+      check("estimated → baseCostMicro + baseCostEstimated:true",
+        eMeta?.baseCostMicro === 4_000 && eMeta?.baseCostEstimated === true, JSON.stringify(eMeta));
+      check("estimated is INSIDE the priced-debit subset", await priced("cogs-estimated"));
+
+      // (c) none — inserts cleanly, records WHY, and stays out of the subset.
+      const n = await debit({
+        userId: USER6, amountMicro: 9_000, source: "inference", refId: "cogs-none",
+        cogs: { kind: "none", reason: "no measured cost for this model" }, meta: { kind: "chat" },
+      });
+      const nMeta = await metaOf("cogs-none");
+      check("none debit still inserts cleanly (the charge is real)", n.applied === true);
+      check("none → no baseCostMicro, a cogsNone reason instead",
+        nMeta !== null && !("baseCostMicro" in nMeta) && nMeta.cogsNone === "no measured cost for this model",
+        JSON.stringify(nMeta));
+      check("none is EXCLUDED from the priced-debit subset", (await priced("cogs-none")) === false);
+
+      // (d) the runtime assertion: a "none" that smuggles baseCostMicro in via
+      // meta would be counted as priced with a free COGS leg — must THROW, and
+      // must not leave a row behind.
+      let threw = "";
+      try {
+        await debit({
+          userId: USER6, amountMicro: 9_000, source: "inference", refId: "cogs-smuggled",
+          cogs: { kind: "none", reason: "smuggler" },
+          meta: { baseCostMicro: 1_234 },
+        });
+      } catch (e) {
+        threw = e instanceof Error ? e.message : String(e);
+      }
+      check('a "none" carrying baseCostMicro in meta throws', threw.includes("baseCostMicro"), threw || "(no throw)");
+      check("…and wrote no ledger row", (await metaOf("cogs-smuggled")) === null);
+    }
+
     // ── Negative-margin anomaly alert (applyLedger, audit F2) ──────────────────
     // A debit whose recorded provider COGS (meta.baseCostMicro) EXCEEDS the charge
     // means char paid upstream more than it billed — must emit
@@ -539,17 +619,17 @@ async function main() {
         // (a) charge 5000µ, COGS 8000µ → NEGATIVE margin → alert.
         await debit({
           userId: USER5, amountMicro: 5_000, source: "inference", refId: "nm-loss",
-          meta: { baseCostMicro: 8_000, baseCostEstimated: false },
+          cogs: { kind: "measured", baseCostMicro: 8_000 },
         });
         // (b) charge 5000µ, COGS 2000µ → healthy margin → no alert.
         await debit({
           userId: USER5, amountMicro: 5_000, source: "inference", refId: "nm-healthy",
-          meta: { baseCostMicro: 2_000, baseCostEstimated: false },
+          cogs: { kind: "measured", baseCostMicro: 2_000 },
         });
         // (c) charge 5000µ, COGS 5000µ → break-even → no alert (only NEGATIVE alerts).
         await debit({
           userId: USER5, amountMicro: 5_000, source: "inference", refId: "nm-even",
-          meta: { baseCostMicro: 5_000, baseCostEstimated: true },
+          cogs: { kind: "estimated", baseCostMicro: 5_000 },
         });
         // Fire-and-forget (lazy import + .then) — let it resolve.
         await new Promise((r) => setTimeout(r, 600));

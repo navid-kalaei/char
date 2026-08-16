@@ -38,6 +38,7 @@ import {
   releaseReserve,
   reserveForTurn,
   settleTurn,
+  type DebitCogs,
 } from "@/lib/billing/wallet";
 // The provider-agnostic seam. `generate.ts` must never name a provider — adding
 // one is a catalog id + a `providers/*` module + a case in renderImage's switch.
@@ -386,20 +387,28 @@ export async function generateImage(
         kind: IMAGE_LEDGER_META_KIND,
         imageId: id,
         modelId: model.id,
-        ...(model.costMicroPerImage != null
-          ? { baseCostMicro: model.costMicroPerImage, baseCostEstimated: false }
-          : {}),
       };
+      // Plan R4: this used to be a conditional SPREAD — a null `costMicroPerImage`
+      // dropped the whole spend out of both margin legs silently, on the one
+      // product with no published price feed. Now it is a stated choice, and the
+      // catalog rejects a live model with no measured cost (image-catalog.ts), so
+      // the "none" branch should be unreachable outside a dev fallback roster.
+      const cogs: DebitCogs =
+        model.costMicroPerImage != null
+          ? { kind: "measured", baseCostMicro: model.costMicroPerImage }
+          : { kind: "none", reason: `image model ${model.id} declares no costMicroPerImage` };
       await recordSettleInputs({
         userId,
         reserveId,
         actualCostMicro: model.priceMicroPerImage,
+        cogs,
         meta: settleMeta,
       }).catch((e) => console.warn("[images] settle-anchor write failed (swallowed):", e));
       await settleTurn({
         userId,
         reserveId,
         actualCostMicro: model.priceMicroPerImage,
+        cogs,
         meta: settleMeta,
       }).catch((e) => logUpstreamError("images.generate/settle", null, e));
     }

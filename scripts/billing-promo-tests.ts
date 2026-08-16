@@ -69,6 +69,8 @@ async function main() {
 
   const { credit, debit, adjust, getBalance, clawbackPromoGrant, verifyBalanceInvariant } =
     await import("../src/lib/billing/wallet.ts");
+  // Promo-accounting mechanics — no provider spend behind these debits.
+  const NO_COGS = { kind: "none", reason: "promo accounting test debit" } as const;
   const { redeemCode, applyTopupBonus, bonusRedemptionsForProviderTx, sweepPromoGrants, activePromoGrants, activeBonusOffers } =
     await import("../src/lib/billing/promo/promo.ts");
   const { createCampaign, updateCampaign, generateCodes, setCodeDisabled, campaignStats, listCodes, listRedemptions } =
@@ -269,10 +271,10 @@ async function main() {
     );
     const soonGrant = grantRows.rows.find((r) => r.campaign_id === campSoon)?.id ?? "";
     const laterGrant = grantRows.rows.find((r) => r.campaign_id === campLater)?.id ?? "";
-    await debit({ userId: FIFO_USER, amountMicro: 300_000, source: "test", refId: "fifo-spend-1" });
+    await debit({ userId: FIFO_USER, amountMicro: 300_000, source: "test", refId: "fifo-spend-1", cogs: NO_COGS });
     check("debit eats the SOONEST-expiring grant first", (await remaining(soonGrant)) === 200_000, `${await remaining(soonGrant)}µ`);
     check("later grant untouched", (await remaining(laterGrant)) === 500_000);
-    await debit({ userId: FIFO_USER, amountMicro: 400_000, source: "test", refId: "fifo-spend-2" });
+    await debit({ userId: FIFO_USER, amountMicro: 400_000, source: "test", refId: "fifo-spend-2", cogs: NO_COGS });
     check("overflow rolls into the next grant", (await remaining(soonGrant)) === 0 && (await remaining(laterGrant)) === 300_000);
     // Debits alone preserve remaining ≤ balance (promo-first spend order)…
     const fifoBal = await bal(FIFO_USER);
@@ -312,10 +314,10 @@ async function main() {
       await pool.query<{ id: string }>("SELECT id FROM promo_redemption WHERE user_id=$1", [STAMP_USER])
     ).rows[0]?.id ?? "";
     await credit({ userId: STAMP_USER, amountMicro: 1_000_000, source: "test", refId: "stamp-topup" });
-    await debit({ userId: STAMP_USER, amountMicro: 500_000, source: "test", refId: "stamp-partial" });
+    await debit({ userId: STAMP_USER, amountMicro: 500_000, source: "test", refId: "stamp-partial", cogs: NO_COGS });
     check("a partly-cash debit stamps only the promo half", (await promoFunded("stamp-partial")) === 300_000, String(await promoFunded("stamp-partial")));
     check("the grant is now exhausted", (await remaining(stampGrant)) === 0);
-    await debit({ userId: STAMP_USER, amountMicro: 200_000, source: "test", refId: "stamp-cash" });
+    await debit({ userId: STAMP_USER, amountMicro: 200_000, source: "test", refId: "stamp-cash", cogs: NO_COGS });
     check(
       "a cash-only debit carries NO stamp (absent reads as 0 everywhere)",
       (await promoFunded("stamp-cash")) === null,
@@ -333,10 +335,10 @@ async function main() {
         "SELECT id FROM promo_redemption WHERE user_id=$1 AND remaining_micro > 0", [STAMP_USER]
       )
     ).rows[0]?.id ?? "";
-    await debit({ userId: STAMP_USER, amountMicro: 100_000, source: "test", refId: "replay-1" });
+    await debit({ userId: STAMP_USER, amountMicro: 100_000, source: "test", refId: "replay-1", cogs: NO_COGS });
     const afterFirst = await remaining(replayGrant);
     const balAfterFirst = await bal(STAMP_USER);
-    await debit({ userId: STAMP_USER, amountMicro: 100_000, source: "test", refId: "replay-1" });
+    await debit({ userId: STAMP_USER, amountMicro: 100_000, source: "test", refId: "replay-1", cogs: NO_COGS });
     check("a replayed debit does NOT re-consume promo", (await remaining(replayGrant)) === afterFirst, `${afterFirst} → ${await remaining(replayGrant)}`);
     check("a replayed debit does NOT move the balance", (await bal(STAMP_USER)) === balAfterFirst);
     check("the replay leaves exactly one ledger row, stamped once", (await promoFunded("replay-1")) === 100_000, String(await promoFunded("replay-1")));

@@ -24,7 +24,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -498,6 +498,27 @@ async function testImageCatalog(): Promise<void> {
   check("resolveImageModel: enabled model resolves", (await resolveImageModel("imgtest")) !== null);
   check("resolveImageModel: DISABLED model resolves as absent", (await resolveImageModel("imgoff")) === null);
   check("resolveImageModel: unknown model resolves as absent", (await resolveImageModel("nope")) === null);
+
+  // R4/N7 — a LIVE image model with no measured `costMicroPerImage` debits with
+  // DebitCogs "none" and vanishes from both legs of every margin guard. The write
+  // path must refuse it. `imgoff` above is the counter-case: it also declares no
+  // cost and is accepted, because it is disabled.
+  const goodYaml = readFileSync(IMG_YAML, "utf-8");
+  writeFileSync(IMG_YAML, goodYaml.replace(`    costMicroPerImage: ${COST}\n`, ""));
+  let rejected = "";
+  try {
+    await reimportImageCatalogFromFile();
+  } catch (e) {
+    rejected = e instanceof Error ? e.message : String(e);
+  }
+  check(
+    "🔒 seeding a LIVE model with no costMicroPerImage is REFUSED (margin blind spot)",
+    rejected.includes("costMicroPerImage") && rejected.includes("imgtest"),
+    rejected || "(no throw — the roster was accepted)",
+  );
+  writeFileSync(IMG_YAML, goodYaml);
+  await reimportImageCatalogFromFile();
+  check("…and the good roster re-imports cleanly after", (await resolveImageModel("imgtest")) !== null);
 }
 
 // ── D. Prompt-registry tasks (slice 2b — llm_prompt store) ───────────────────

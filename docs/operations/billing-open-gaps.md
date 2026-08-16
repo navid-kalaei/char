@@ -116,14 +116,27 @@ defaults). Remaining operator config, none blocking the deploy:
   debit row carries no funding marker, so it can't be applied per model/product.
   Fix: `consumePromoRemaining` already computes the promo-funded portion — stamp
   it onto the debit meta instead of discarding it.
-- **P5 — Image COGS is recorded conditionally.** `images/generate.ts:389` spreads
-  `baseCostMicro` only when `model.costMicroPerImage != null`; a null field means
-  the row inserts cleanly and is excluded from **both** legs of
-  `pricedDebitPredicateSql` — invisible to margin analytics and to the
-  negative-margin anomaly. Nothing asserts that live image models have a measured
-  cost. Fix: the `DebitCogs` union (plan P3) or a `check:catalog` assertion
-  (plan R4). Compounds P1 above: images have no live price feed *and* can drop
-  out of the guard silently.
+- **P5 — ~~Image COGS is recorded conditionally~~ — CLOSED 2026-08-16.**
+  Was: `images/generate.ts` spread `baseCostMicro` only when
+  `model.costMicroPerImage != null`, so a null field inserted a clean row that
+  fell out of **both** legs of `pricedDebitPredicateSql` — invisible to margin
+  analytics and to the negative-margin anomaly — and nothing asserted that live
+  image models had a measured cost. Fixed on both ends (margin-integrity-plan
+  P3 + R4/N7):
+  1. **The debit seam requires a `DebitCogs`** (`billing/wallet.ts`) —
+     `measured` / `estimated` / `none` + reason, on `settleTurn`, `debit` and
+     `recordSettleInputs`. Omission is now a compile error, so the image call
+     site had to CHOOSE; the stored wire keys (`baseCostMicro`,
+     `baseCostEstimated`) are unchanged and byte-identical for every priced
+     debit. A `"none"` that smuggles `baseCostMicro` through `meta` throws.
+  2. **The image catalog refuses an unmeasured live model** —
+     `assertLiveCostsMeasured` on seed + `--force` reimport (both on the deploy
+     path); `validateConfig` warns on every load so an existing doc still boots.
+  Residual: a **disabled** model may still carry no cost (it bills nothing), and
+  the `"none"` variant remains legal by design — it is now a stated, auditable
+  choice (`meta.cogsNone`) rather than silence. P1 above is unaffected: images
+  still have no live price feed, so the measured figure is only as fresh as the
+  last re-measure (`docs/operations/image-model-pricing.md`).
 
 ## Billing
 

@@ -632,7 +632,7 @@ async function main() {
     );
     await billed2; // re-run's debit attempt fully settled (a no-op on the same refId)
     // Deterministic idempotency proof: a direct debit on the same refId is an awaited no-op.
-    const dup = await walletDebit({ userId: userA, amountMicro: 500, source: "extraction", refId, meta: {} });
+    const dup = await walletDebit({ userId: userA, amountMicro: 500, source: "extraction", refId, cogs: { kind: "none", reason: "idempotency probe, no provider call" } });
     check("BILLING: a second debit on the same refId is a no-op (idempotent)", dup.applied === false);
     exDebits = (await getLedger(userA)).filter((r) => r.source === "extraction" && r.refId === refId);
     check("BILLING: still exactly one extraction debit — the window is not double-charged", exDebits.length === 1);

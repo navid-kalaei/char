@@ -12,20 +12,9 @@
 // amounts are negative for debits, hence the leading `-`); cost is that recorded
 // COGS; margin is the difference over the SAME rows.
 //
-// NOTE — meta.baseCostMicro is a CONVENTION, not a constraint. The five debit
-// producers (chat-billing → settleTurn, chat-summarisation → debit,
-// entity-extraction → debit, prompts/task-executor → settleTurn, and
-// reconcileUnsettledReserves replaying the persisted settle_meta) each set it by
-// hand; the DB check constraint only requires meta be a JSON object. IMAGE debits
-// set it CONDITIONALLY — images/generate.ts spreads `baseCostMicro` only when the
-// image model's `costMicroPerImage` is non-null, so a null config field silently
-// drops that spend out of BOTH legs (consistently, but invisibly). That is the
-// one product with no published price feed, so "images omit it" and "images set
-// it" are equally misleading; see docs/operations/ai-spend-tracking.md and
-// margin-integrity-plan.md R4. A future producer that omits it
-// type-checks and inserts cleanly — margin stays coherent but that spend is
-// silently invisible to margin analytics. Making it structurally required at the
-// debit seam is a separate, open item.
+// Who writes the key: `DebitCogs` in ./wallet — the REQUIRED union every debit
+// entry point takes (plan P3). A producer cannot stay silent about its COGS, so
+// this predicate's subset is now a type-enforced property, not a convention.
 //
 // Also home to the real-money top-up source list (topupsMicroSql), derived from
 // the payment-provider registry — same one-definition discipline.
@@ -44,6 +33,12 @@ export type LedgerAlias = "" | "l.";
  * so the runtime negative-margin guard (wallet.ts applyLedger) reads the SAME key
  * these aggregates filter on — one literal, no drift. */
 export const BASE_COST_KEY = "baseCostMicro";
+
+/** The meta key marking that `baseCostMicro` is a substring-table ESTIMATE
+ * rather than a provider-reported/operator-declared figure. Written in exactly
+ * ONE place (`DebitCogs` → `cogsMeta` in ./wallet) and read here-adjacent by the
+ * realized-margin sweep and the negative-margin alert — one literal, no drift. */
+export const BASE_COST_ESTIMATED_KEY = "baseCostEstimated";
 
 /** The meta key holding the promo-funded portion (µUSD) of a debit — how much of
  * what the wallet was charged came from a giveaway grant rather than cash (plan

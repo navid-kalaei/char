@@ -21,7 +21,7 @@ import {
 } from "@/lib/prompts/context-budget";
 import { countTokens } from "@/lib/prompts/tokenizer";
 import { takeSliceWithinBudget } from "@/lib/prompts/token-clamp";
-import { debit as debitWallet } from "@/lib/billing/wallet";
+import { cogsFromQuote, debit as debitWallet } from "@/lib/billing/wallet";
 import type { AppSettings } from "@/lib/settings/settings";
 import { summariseSlice } from "@/lib/memory/summariser";
 import { logUpstreamError } from "@/lib/inference/upstream-error";
@@ -258,13 +258,12 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
         // drain turn, so the second and later chunks would look like a duplicate debit and
         // silently go unbilled. foldTo is distinct per chunk and still idempotent per point.
         refId: `${chat.id}:${foldTo}`,
+        cogs: cogsFromQuote(sumBase.costMicro, sumBase.priceKnown),
         meta: {
           kind: "summary",
           model: charModel.id,
           realModel,
           characterId,
-          baseCostMicro: sumBase.costMicro,
-          baseCostEstimated: !sumBase.priceKnown,
           commissionPercent: 0,
         },
         // Reserve-less + small + idempotent on (source, refId), so a lost
