@@ -74,6 +74,7 @@
     "check:catalog": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs",
     "catalog:edit": "sops",
     "catalog:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/catalog-seed.ts",
+    "catalog:reprice": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/catalog-reprice.ts",
     "prompts:sync": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompts-sync.ts",
     "prompts:export": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompts-export.ts",
     "image-catalog:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-catalog-seed.ts",
