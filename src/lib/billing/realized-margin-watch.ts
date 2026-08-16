@@ -28,11 +28,14 @@ import { sql } from "drizzle-orm";
 // strip-only script loader honours neither a bare alias nor a dir import.
 import { db } from "@/db/index";
 import {
+  breakerDisableModel,
   loadCharConfig,
+  type BreakerTrip,
   type CharConfig,
   type CharModel,
 } from "@/lib/billing/char-catalog";
 import {
+  BREAKER_LOSS_FLOOR_MICRO_PER_DAY,
   MARGIN_FLOOR,
   MARGIN_TARGET,
   MARGIN_WARN,
@@ -362,6 +365,95 @@ export function remedyFor(
   return parts.join(" — ");
 }
 
+// ── The breaker (R2 — decided AUTO-TRIP, plan §6.7) ─────────────────────────
+//
+// Every other guard in this plan terminates in a Discord message, so total loss
+// is `detection_time + human_response_time` and the second term is unbounded —
+// a correct alert delivered Friday night still bleeds all weekend. This is the
+// half that ACTS: a proven-underwater user-facing chat model is flipped to
+// `enabled: false`, which is not a repricing (nobody's bill changes; the model
+// simply stops being offered) and so does not touch the "never auto-reprice"
+// policy.
+//
+// The whole risk here is that the breaker BECOMES the outage, so the guardrails
+// below (plan N2) are the safety envelope and every one of them is required.
+// Anything failing any of them is alert-only — which is still the full P1 alert
+// with the binding reason attached, never silence.
+
+/** Why a risk did NOT auto-trip — carried on the alert so "the breaker looked at
+ *  this and stood down, because X" is visible rather than inferred. */
+export type BreakerHold =
+  | "not-a-proven-7d-loss"
+  | "flat-price-product-no-model-key"
+  | "no-readable-catalog"
+  | "not-a-catalog-model"
+  | "already-disabled"
+  | "internal-model-repin-at-/admin/prompts"
+  | "is-the-default-model"
+  | "is-the-extraction-model"
+  | "cogs-partly-estimated"
+  | "below-the-$5/day-loss-floor";
+
+export type BreakerDecision =
+  | { action: "trip"; modelId: string; stat: MarginWindowStat }
+  | { action: "hold"; reason: BreakerHold };
+
+/**
+ * Should this risk auto-disable its model? Pure — the catalog is passed in — so
+ * every guardrail is a unit test with no DB and no catalog write.
+ *
+ * ALL conditions must hold. In order:
+ *  1. **The 7-day leg is below the floor and over the volume floor.** The 1-day
+ *     leg alerts (R3's step-change detector) but never TRIPS: one bad day is a
+ *     Discord message, and an outage-grade automatic action wants the stable leg.
+ *  2. **It maps to a catalog model.** Creator/build debits carry no model key
+ *     (N8), so a losing flat-price product cannot be mapped to a catalog entry
+ *     mechanically — alert + the re-measure runbook is the whole response there.
+ *  3. **It is user-facing** (`showToUsers`). Internal pins are where auto-disable
+ *     does maximum damage for minimum saving: killing the publish_screen pin
+ *     takes publishing down platform-wide (it is fail-closed by design), the
+ *     screen pin kills image generation. Those repin at /admin/prompts.
+ *  4. **It is neither the default nor the extraction pin.** `validateConfig`
+ *     rejects disabling either, so this is also the case the write path would
+ *     throw on — we catch that too, but not reaching it is better than recovering.
+ *  5. **The COGS is not estimated.** Strictly zero estimated debits: a trip is
+ *     the one action we cannot take back cheaply, so it may not rest on a
+ *     substring-table guess. One estimated row makes the group alert-only.
+ *  6. **The absolute bleed clears $5/day** (BREAKER_LOSS_FLOOR_MICRO_PER_DAY, the
+ *     owner's number in margin-policy.ts). A 0.9× ratio on $0.40 of weekly
+ *     volume is a message, not an outage.
+ */
+export function breakerDecision(risk: RealizedMarginRisk, cfg: CharConfig | null): BreakerDecision {
+  const stat = risk.windows.find((w) => w.window === "7d");
+  if (!stat || !stat.eligible || !(stat.ratio < MARGIN_FLOOR))
+    return { action: "hold", reason: "not-a-proven-7d-loss" };
+  if (risk.model == null) return { action: "hold", reason: "flat-price-product-no-model-key" };
+  if (!cfg) return { action: "hold", reason: "no-readable-catalog" };
+  const model = cfg.catalog.find((m) => m.id === risk.model);
+  if (!model) return { action: "hold", reason: "not-a-catalog-model" };
+  // Already off: nothing to trip. This is ALSO what stops a second sweep from
+  // re-tripping (and re-alerting) a model the first one took down — the 7-day
+  // window keeps reporting the loss for a week after the model stops serving.
+  if (!model.enabled) return { action: "hold", reason: "already-disabled" };
+  if (!model.showToUsers) return { action: "hold", reason: "internal-model-repin-at-/admin/prompts" };
+  if (model.id === cfg.defaultModelId) return { action: "hold", reason: "is-the-default-model" };
+  if (model.id === cfg.extractionModelId) return { action: "hold", reason: "is-the-extraction-model" };
+  if (stat.estimatedFraction > 0) return { action: "hold", reason: "cogs-partly-estimated" };
+  if (stat.lossMicroPerDay <= BREAKER_LOSS_FLOOR_MICRO_PER_DAY)
+    return { action: "hold", reason: "below-the-$5/day-loss-floor" };
+  return { action: "trip", modelId: model.id, stat };
+}
+
+/** The durable record's evidence line — what an admin reads a week later when
+ *  deciding whether the model may come back. */
+export function breakerWhy(risk: RealizedMarginRisk, stat: MarginWindowStat): string {
+  return (
+    `realized margin ${stat.ratio.toFixed(2)}× over 7d (floor ${MARGIN_FLOOR}×) on ${risk.group}: ` +
+    `revenue ${usd(stat.revenueMicro)} vs COGS ${usd(stat.costMicro)} across ${stat.debits} debit(s), ` +
+    `losing ${usd(stat.lossMicroPerDay)}/day`
+  );
+}
+
 // ── Unresolved tracking (R6) ────────────────────────────────────────────────
 //
 // How long each group has been below the floor, so the weekly heartbeat can say
@@ -390,6 +482,8 @@ export interface RealizedMarginSweepResult {
   /** (product, model) groups seen over the 7-day window. */
   groups: number;
   risks: RealizedMarginRisk[];
+  /** Catalog model ids the breaker auto-disabled on THIS run (R2). */
+  tripped: string[];
 }
 
 /**
@@ -403,7 +497,7 @@ export async function runRealizedMarginSweep(): Promise<RealizedMarginSweepResul
     const groups = rows.filter((r) => r.window === "7d").length;
     if (risks.length === 0) {
       trackUnresolved(risks, nowMs());
-      return { groups, risks };
+      return { groups, risks, tripped: [] };
     }
 
     // Only pay for the catalog + a live pricing fetch when something is actually
@@ -429,15 +523,22 @@ export async function runRealizedMarginSweep(): Promise<RealizedMarginSweepResul
     }
     const models = cfg?.catalog ?? [];
 
+    const tripped: string[] = [];
     for (const risk of risks) {
       risk.remedy = remedyFor(risk, cfg, models, pricing);
       const stat = risk.driver;
       const week = risk.windows.find((w) => w.window === "7d");
+      // R2 runs BEFORE the group's alert so the alert can report what the
+      // breaker actually did (or the reason it stood down) rather than leaving a
+      // human to guess whether the model is still serving.
+      const breaker = await applyBreaker(risk, cfg, tripped);
+      if (breaker === "tripped" && risk.model != null) tripped.push(risk.model);
       alertPaymentAnomaly(SCOPE[risk.severity], {
         // Ordered so the head of the (truncated) Discord JSON blob is the part a
         // human acts on.
         group: risk.group,
         remedy: risk.remedy,
+        breaker,
         product: risk.product,
         model: risk.model,
         window: stat.window,
@@ -458,11 +559,70 @@ export async function runRealizedMarginSweep(): Promise<RealizedMarginSweepResul
       `[realized-margin] ${risks.length} group(s) below policy — see realized-margin-* anomalies`
     );
     trackUnresolved(risks, nowMs());
-    return { groups, risks };
+    return { groups, risks, tripped };
   } catch (err) {
     console.error("[realized-margin] sweep failed (will retry next tick):", err);
-    return { groups: 0, risks: [] };
+    return { groups: 0, risks: [], tripped: [] };
   }
+}
+
+/** What the breaker did with one risk: trip it, or the reason it stood down.
+ *  `trip-failed` is the degraded path — it WANTED to trip and the catalog write
+ *  refused. Never throws: the alert is the point, the trip is the bonus. */
+async function applyBreaker(
+  risk: RealizedMarginRisk,
+  cfg: CharConfig | null,
+  alreadyTripped: string[]
+): Promise<BreakerHold | "tripped" | "trip-failed"> {
+  const decision = breakerDecision(risk, cfg);
+  if (decision.action === "hold") return decision.reason;
+  // `cfg` was read ONCE for the whole run, so its `enabled` flags are stale for
+  // anything this run already took down — and one model can be underwater under
+  // two products (chat + summary). Without this, the second group re-trips it
+  // and posts a second "went dark" alert for a model that is already dark.
+  if (alreadyTripped.includes(decision.modelId)) return "already-disabled";
+  const { modelId, stat } = decision;
+  const trip: BreakerTrip = {
+    at: new Date(nowMs()).toISOString(),
+    ratio: round2(stat.ratio) ?? 0,
+    why: breakerWhy(risk, stat),
+  };
+  try {
+    await breakerDisableModel(modelId, trip);
+  } catch (err) {
+    // The one case the guardrails above are supposed to have excluded — a
+    // racing admin edit that made this the default/extraction pin between the
+    // sweep's catalog read and its write, or any other validation refusal.
+    // Degrade to alert-only, LOUDLY: "wanted to trip, could not" is a different
+    // operational state from "tripped" and from "held".
+    alertPaymentAnomaly("margin-breaker-failed", {
+      model: modelId,
+      group: risk.group,
+      error: err instanceof Error ? err.message : String(err),
+      why: trip.why,
+      action: `AUTOMATIC DISABLE FAILED — disable "${modelId}" by hand at /admin/char-models, or fix what the catalog rejected`,
+    });
+    return "trip-failed";
+  }
+  // Its OWN scope, so the N1 throttle can never let a flood of
+  // realized-margin-loss posts suppress the one message that says a model just
+  // went dark (the dedup key is per (scope, model)).
+  alertPaymentAnomaly("margin-breaker-tripped", {
+    model: modelId,
+    group: risk.group,
+    action: `AUTO-DISABLED — "${modelId}" is no longer offered. Re-enable at /admin/char-models AFTER repricing or repinning it (that button also clears this trip record).`,
+    why: trip.why,
+    ratio: trip.ratio,
+    floor: MARGIN_FLOOR,
+    lossMicroPerDay: Math.round(stat.lossMicroPerDay),
+    lossFloorMicroPerDay: BREAKER_LOSS_FLOOR_MICRO_PER_DAY,
+    revenueMicro: stat.revenueMicro,
+    costMicro: stat.costMicro,
+    debits: stat.debits,
+    remedy: risk.remedy,
+  });
+  console.error(`[realized-margin] BREAKER TRIPPED — disabled "${modelId}": ${trip.why}`);
+  return "tripped";
 }
 
 /** Infinity (a zero-cost group) is not a number a payload should carry — null

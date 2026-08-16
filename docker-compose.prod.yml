@@ -263,6 +263,7 @@ services:
       # Same empty-string trap → same explicit default
       # (DEFAULT_REALIZED_MARGIN_INTERVAL_MS). =0 turns it off. Read-only.
       CHAR_REALIZED_MARGIN_INTERVAL_MS: ${CHAR_REALIZED_MARGIN_INTERVAL_MS:-86400000}
+      CHAR_PLATFORM_COGS_SPIKE_X: ${CHAR_PLATFORM_COGS_SPIKE_X:-3}
       # Payment-pattern watch — hourly sweep (stuck top-ups / velocity /
       # clawback rate) + burst-counter thresholds. Same empty-string trap: the
       # explicit defaults mirror payment-watch.ts (an empty threshold would

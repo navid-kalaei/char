@@ -29,6 +29,21 @@ async function main() {
         ? "\x1b[32m✓\x1b[0m catalog:seed --force — DB catalog OVERWRITTEN from YAML seed file."
         : `\x1b[33m⊘\x1b[0m catalog:seed --force — nothing imported (${r.reason}).`
     );
+    // A force-seed clobbers ADMIN state, and that includes a tripped R2 breaker:
+    // the YAML has no idea a model was auto-disabled for losing money, so this
+    // silently puts a still-underwater model back on the menu. Re-run the sweep
+    // right now rather than waiting up to a day for the daily tick — the cheaper
+    // of the plan's two options (N2), and it needs no seed-side knowledge of the
+    // breaker at all.
+    if (r.imported) {
+      const { runRealizedMarginSweep } = await import("../src/lib/billing/realized-margin-watch.ts");
+      const sweep = await runRealizedMarginSweep();
+      console.log(
+        sweep.tripped.length > 0
+          ? `\x1b[31m●\x1b[0m margin breaker re-tripped after the seed: ${sweep.tripped.join(", ")} (still underwater — disabled again).`
+          : `  margin sweep after seed: ${sweep.groups} group(s), ${sweep.risks.length} below policy, nothing re-tripped.`
+      );
+    }
   } else {
     const r = await seedCatalogIfAbsent();
     console.log(
