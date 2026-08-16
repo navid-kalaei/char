@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  breakerDecision,
+  breakerWhy,
   findRealizedMarginRisks,
   marginGroupKey,
   remedyFor,
@@ -7,7 +9,12 @@ import {
   type MarginWindow,
   type RealizedMarginRisk,
 } from "@/lib/billing/realized-margin-watch";
-import { MARGIN_FLOOR, MARGIN_WARN, MIN_ALERT_VOLUME_MICRO } from "@/lib/billing/margin-policy";
+import {
+  BREAKER_LOSS_FLOOR_MICRO_PER_DAY,
+  MARGIN_FLOOR,
+  MARGIN_WARN,
+  MIN_ALERT_VOLUME_MICRO,
+} from "@/lib/billing/margin-policy";
 import type { CharConfig, CharModel } from "@/lib/billing/char-catalog";
 
 // Threshold logic only — the aggregation SQL is EXECUTED against real Postgres
@@ -300,5 +307,131 @@ describe("threshold boundaries", () => {
     // double-counted as the worse state.
     expect(only([row({ window: "7d", ratio: MARGIN_FLOOR })]).severity).toBe("thin");
     expect(findRealizedMarginRisks([row({ window: "7d", ratio: MARGIN_WARN })])).toEqual([]);
+  });
+});
+
+// The N2 guardrails are the breaker's blast-radius bound — without them the
+// breaker IS the outage. Every one of them is a required condition, so each case
+// below is "everything holds EXCEPT one thing" and must come back a hold.
+describe("the R2 breaker's guardrails (N2)", () => {
+  const model = (over: Partial<CharModel> = {}): CharModel => ({
+    id: "char-glm",
+    name: "GLM",
+    description: "",
+    enabled: true,
+    showToUsers: true,
+    price: { inputPerMillion: 1, outputPerMillion: 6.3 },
+    backends: [{ credential: "or", model: "z-ai/glm-5.2", priority: 1 }],
+    ...over,
+  });
+  const config = (over: Partial<CharConfig> = {}): CharConfig => ({
+    credentials: { or: { name: "or", provider: "openrouter", apiKey: "k" } },
+    catalog: [model()],
+    ...over,
+  });
+  /** A 7-day loss deep and large enough to clear BOTH floors: $100 of COGS
+   *  returning $50 over a week = $7.14/day of bleed, over the $5/day floor. */
+  const underwater = (over: Partial<MarginGroupRow> = {}): MarginGroupRow[] => [
+    row({ window: "7d", costMicro: $(100), revenueMicro: $(50), ...over }),
+  ];
+  const decide = (rows: MarginGroupRow[], cfg: CharConfig | null) =>
+    breakerDecision(only(rows), cfg);
+
+  it("trips a proven-underwater, user-facing, non-pinned catalog model", () => {
+    expect(decide(underwater(), config())).toMatchObject({ action: "trip", modelId: "char-glm" });
+  });
+
+  it("holds when the model is the DEFAULT — validateConfig would reject the disable", () => {
+    expect(decide(underwater(), config({ defaultModelId: "char-glm" }))).toEqual({
+      action: "hold",
+      reason: "is-the-default-model",
+    });
+  });
+
+  it("holds when the model is the EXTRACTION pin", () => {
+    expect(decide(underwater(), config({ extractionModelId: "char-glm" }))).toEqual({
+      action: "hold",
+      reason: "is-the-extraction-model",
+    });
+  });
+
+  it("holds on an INTERNAL model and points at the repin path instead", () => {
+    // Killing an internal pin takes a whole platform-wide surface down
+    // (publish_screen is fail-closed by design) to save fractions of a cent.
+    const decision = decide(underwater(), config({ catalog: [model({ showToUsers: false })] }));
+    expect(decision).toEqual({ action: "hold", reason: "internal-model-repin-at-/admin/prompts" });
+  });
+
+  it("holds when ANY of the COGS is estimated — a trip may not rest on a guess", () => {
+    expect(decide(underwater({ estimatedDebits: 1 }), config())).toEqual({
+      action: "hold",
+      reason: "cogs-partly-estimated",
+    });
+  });
+
+  it("holds under the $5/day absolute-loss floor, however bad the ratio", () => {
+    // 0.5× — as underwater as the tripping case — but only $4/day of bleed.
+    const rows = underwater({ costMicro: $(56), revenueMicro: $(28) });
+    expect(only(rows).driver.lossMicroPerDay).toBeLessThan(BREAKER_LOSS_FLOOR_MICRO_PER_DAY);
+    expect(decide(rows, config())).toEqual({ action: "hold", reason: "below-the-$5/day-loss-floor" });
+    // …and the floor is the policy constant, not a literal that drifted.
+    expect(BREAKER_LOSS_FLOOR_MICRO_PER_DAY).toBe($(5));
+  });
+
+  it("holds on a flat-price product — creator/build debits carry no model key (N8)", () => {
+    expect(decide(underwater({ model: null, product: "creator_build" }), config())).toEqual({
+      action: "hold",
+      reason: "flat-price-product-no-model-key",
+    });
+  });
+
+  it("holds when the catalog can't be read — no catalog, no evidence, no action", () => {
+    expect(decide(underwater(), null)).toEqual({ action: "hold", reason: "no-readable-catalog" });
+  });
+
+  it("holds on a group that maps to nothing in the catalog", () => {
+    expect(decide(underwater({ model: "char-gone" }), config())).toEqual({
+      action: "hold",
+      reason: "not-a-catalog-model",
+    });
+  });
+
+  it("does not re-trip a model it already disabled — the 7d window stays red for a week", () => {
+    expect(decide(underwater(), config({ catalog: [model({ enabled: false })] }))).toEqual({
+      action: "hold",
+      reason: "already-disabled",
+    });
+  });
+
+  it("never trips off the 1-DAY leg alone — one bad day is a message, not an outage", () => {
+    const rows = [
+      row({ window: "7d", costMicro: $(100), revenueMicro: $(300) }), // healthy week
+      row({ window: "1d", costMicro: $(100), revenueMicro: $(50) }), // terrible day
+    ];
+    expect(only(rows).severity).toBe("loss"); // it still ALERTS…
+    expect(decide(rows, config())).toEqual({ action: "hold", reason: "not-a-proven-7d-loss" }); // …but never trips
+  });
+
+  it("never trips a merely-thin group", () => {
+    expect(decide([row({ window: "7d", ratio: 1.2 })], config())).toEqual({
+      action: "hold",
+      reason: "not-a-proven-7d-loss",
+    });
+  });
+
+  it("never trips below the volume floor, however negative the ratio", () => {
+    const rows = [row({ window: "7d", costMicro: MIN_ALERT_VOLUME_MICRO - 1, revenueMicro: 0 })];
+    expect(findRealizedMarginRisks(rows)).toEqual([]);
+  });
+
+  it("records who/when/why/ratio, so a week later an admin can read the case", () => {
+    const risk = only(underwater());
+    const stat = risk.windows[0];
+    if (!stat) throw new Error("fixture has no 7d window");
+    const why = breakerWhy(risk, stat);
+    expect(why).toContain("0.50×");
+    expect(why).toContain("$50.00"); // revenue
+    expect(why).toContain("$100.00"); // COGS
+    expect(why).toContain("/day");
   });
 });

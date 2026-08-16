@@ -48,6 +48,7 @@
     "test:billing:reserve": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-reserve-estimate-tests.ts",
     "test:billing:promo": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-promo-tests.ts",
     "test:billing:margin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-realized-margin-tests.ts",
+    "test:billing:breaker": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-margin-breaker-tests.ts",
     "test:billing:idempotency": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-idempotency-livefire.mjs",
     "test:billing:livefire": "node scripts/billing-livefire-promo.mjs",
     "test:chat-credit-gate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/chat-credit-gate-tests.ts",
