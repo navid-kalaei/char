@@ -30,6 +30,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
 
 ensureDatabaseUrl();
 
@@ -39,8 +40,12 @@ ensureDatabaseUrl();
 // image-catalog module captures CHAR_IMAGE_MODELS_CONFIG at load. The same path
 // goes into the booted server's env; the DB doc is snapshotted and restored in
 // cleanup so a dev database's real roster survives the run.
-const PRICE = 20_000; // µUSD — the temp roster's per-image price
+// The roster's per-image price and declared COGS. PRICE is DERIVED from COST at
+// the house margin rather than hand-set: `assertLiveCostsMeasured` now refuses a
+// catalog selling under MARGIN_TARGET, so a hardcoded pair silently becomes an
+// invalid fixture the day the house rule moves (it did, 2× → 3×, 2026-08-16).
 const COST = 10_000; // µUSD — the roster's declared per-image COGS (audit G2)
+const PRICE = Math.ceil(COST * MARGIN_TARGET); // µUSD
 const IMG_YAML = path.join(mkdtempSync(path.join(tmpdir(), "char-imgcat-")), "image-models.yaml");
 writeFileSync(
   IMG_YAML,

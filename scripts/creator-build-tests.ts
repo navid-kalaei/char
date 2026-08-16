@@ -32,6 +32,7 @@ import path from "node:path";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
 ensureDatabaseUrl();
 // Must be set before the modules that read them are imported. The tiny fake
 // cost keeps 6 stages + a portrait under the flat price, so the negative-margin
@@ -45,8 +46,11 @@ process.env.CHAR_FAKE_IMAGE = "1";
 // through the env BEFORE the dynamic imports, DB doc snapshotted and restored
 // so a dev database's real roster survives the run. `tier: standard` matters:
 // the build picks its portrait model via the user's (default standard) tier.
-const IMG_PRICE = 20_000;
+// DERIVED from the house margin, not hand-set: `assertLiveCostsMeasured` refuses
+// an image catalog selling under MARGIN_TARGET, so a hardcoded price/cost pair
+// becomes an invalid fixture the day the rule moves (it did, 2× → 3×, 2026-08-16).
 const IMG_COST = 10_000;
+const IMG_PRICE = Math.ceil(IMG_COST * MARGIN_TARGET);
 const IMG_YAML = path.join(mkdtempSync(path.join(tmpdir(), "char-buildcat-")), "image-models.yaml");
 writeFileSync(
   IMG_YAML,

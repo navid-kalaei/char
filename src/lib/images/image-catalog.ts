@@ -20,6 +20,9 @@ import path from "path";
 import yaml from "js-yaml";
 import { z } from "zod";
 import { numEnv } from "@/lib/env-flags";
+// The ONE house-margin knob. Imported rather than re-typed so raising it moves
+// images with the token catalogs (fragility rule 3).
+import { MARGIN_TARGET } from "@/lib/billing/margin-policy";
 import { decryptString, encryptString } from "@/lib/crypto/secret-box";
 import type { PublicImageModel } from "@/lib/validators";
 
@@ -180,14 +183,37 @@ export function liveModelsMissingCost(cfg: ImageCatalogConfig): string[] {
   return cfg.catalog.filter((m) => m.enabled && m.costMicroPerImage == null).map((m) => m.id);
 }
 
+/** Enabled image models priced under the house margin, as `id (actual×)`.
+ *
+ * Images were the ONE product where the house rule lived only in prose
+ * (`image-model-pricing.md`: "sell = 2× measured Novita cost") — nothing read
+ * `MARGIN_TARGET`, so when the owner raised it to 3× on 2026-08-16 every image
+ * model would have quietly stayed at 2× while the token catalogs moved. A
+ * policy constant that half the products ignore is not a policy. Pure; exported
+ * for the catalog test. */
+export function liveModelsUnderTarget(cfg: ImageCatalogConfig): string[] {
+  return cfg.catalog
+    .filter((m) => m.enabled && m.costMicroPerImage != null && m.costMicroPerImage > 0)
+    .map((m) => ({ id: m.id, ratio: m.priceMicroPerImage / (m.costMicroPerImage ?? 1) }))
+    // Tolerance for the round-UP step: a price rounded up to a tidy figure can
+    // land a hair under target on an awkward cost, and that is not a violation.
+    .filter(({ ratio }) => ratio < MARGIN_TARGET - 0.005)
+    .map(({ id, ratio }) => `${id} (${ratio.toFixed(2)}×)`);
+}
+
 /** REJECT half of the above: refuse to WRITE a catalog whose live models can't
- * be margin-watched. Runs on seed + `--force` reimport (both on the deploy
- * path), never on a read. */
+ * be margin-watched, or that sells under the house margin. Runs on seed +
+ * `--force` reimport (both on the deploy path), never on a read. */
 function assertLiveCostsMeasured(cfg: ImageCatalogConfig): ImageCatalogConfig {
   const missing = liveModelsMissingCost(cfg);
   if (missing.length)
     throw new Error(
       `Invalid image catalog: enabled model(s) ${missing.join(", ")} have no costMicroPerImage — image spend would be invisible to every margin guard (margin-integrity-plan R4). Measure it (docs/operations/image-model-pricing.md) or disable the model.`
+    );
+  const under = liveModelsUnderTarget(cfg);
+  if (under.length)
+    throw new Error(
+      `Invalid image catalog: enabled model(s) ${under.join(", ")} sell below the ${MARGIN_TARGET}× house margin (MARGIN_TARGET, src/lib/billing/margin-policy.ts). Raise priceMicroPerImage to ceil(costMicroPerImage × ${MARGIN_TARGET}) or disable the model.`
     );
   return cfg;
 }
