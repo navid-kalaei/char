@@ -35,7 +35,10 @@ const NEG_USER = "promo-test-negexpiry";
 const BONUS_USER = "promo-test-bonus";
 const BONUS_USER2 = "promo-test-bonus-2";
 const SWEEP_USER = "promo-test-sweep";
-const ALL_USERS = [ADMIN, RED1, RED2, ...RACERS, FIFO_USER, EXP_USER, NEG_USER, BONUS_USER, BONUS_USER2, SWEEP_USER];
+/** Owns the R1 promo-funded-stamp cases: they spend a grant to exhaustion, which
+ *  would break FIFO_USER's own later grant assertions. */
+const STAMP_USER = "promo-test-stamp";
+const ALL_USERS = [ADMIN, RED1, RED2, ...RACERS, FIFO_USER, EXP_USER, NEG_USER, BONUS_USER, BONUS_USER2, SWEEP_USER, STAMP_USER];
 
 let pass = 0;
 let fail = 0;
@@ -279,6 +282,64 @@ async function main() {
     // balance) cap (tested below) is what absorbs that, by design.
     await adjust({ userId: FIFO_USER, amountMicro: -100_000, kind: "chargeback", source: "test", refId: "fifo-cb" });
     check("chargeback does NOT decrement remaining", (await remaining(laterGrant)) === 300_000);
+
+    // ── R1/N9: the promo-funded stamp on the debit row ───────────────────────
+    // revenueMicroSql filters on WHAT the wallet was charged and says nothing
+    // about HOW that wallet was funded, so during a campaign the realized-margin
+    // sweep would read 2.0×-healthy on turns that brought in $0 cash. The debit
+    // now records its own funding split.
+    console.log("\nPromo-funded stamp (R1)");
+    const promoFunded = async (refId: string): Promise<number | null> => {
+      const r = await pool.query<{ v: string | null }>(
+        "SELECT meta->>'promoFundedMicro' AS v FROM wallet_ledger WHERE source='test' AND ref_id=$1",
+        [refId]
+      );
+      const v = r.rows[0]?.v;
+      return v == null ? null : Number(v);
+    };
+    check("a fully promo-funded debit stamps its whole amount", (await promoFunded("fifo-spend-1")) === 300_000, String(await promoFunded("fifo-spend-1")));
+    check(
+      "a debit spanning TWO grants stamps the total consumed across both",
+      (await promoFunded("fifo-spend-2")) === 400_000,
+      String(await promoFunded("fifo-spend-2"))
+    );
+    // The partial and replay cases run on their OWN user: FIFO_USER's grant
+    // state is asserted again further down (activePromoGrants), so spending it
+    // out here would break a test that has nothing to do with the stamp.
+    const campStamp = await makeCampaign("redemption_code", { amountMicro: 300_000, expiresDays: 30 });
+    await redeemCode(STAMP_USER, await makeCode(campStamp));
+    const stampGrant = (
+      await pool.query<{ id: string }>("SELECT id FROM promo_redemption WHERE user_id=$1", [STAMP_USER])
+    ).rows[0]?.id ?? "";
+    await credit({ userId: STAMP_USER, amountMicro: 1_000_000, source: "test", refId: "stamp-topup" });
+    await debit({ userId: STAMP_USER, amountMicro: 500_000, source: "test", refId: "stamp-partial" });
+    check("a partly-cash debit stamps only the promo half", (await promoFunded("stamp-partial")) === 300_000, String(await promoFunded("stamp-partial")));
+    check("the grant is now exhausted", (await remaining(stampGrant)) === 0);
+    await debit({ userId: STAMP_USER, amountMicro: 200_000, source: "test", refId: "stamp-cash" });
+    check(
+      "a cash-only debit carries NO stamp (absent reads as 0 everywhere)",
+      (await promoFunded("stamp-cash")) === null,
+      String(await promoFunded("stamp-cash"))
+    );
+
+    // The ordering trap (N9): applyLedger inserts FIRST and only consumes promo
+    // when the insert applied, which is what makes a replayed (source, refId)
+    // debit a no-op. Consuming before the insert — the "obvious" way to pass the
+    // value in via opts.meta — would double-spend the grant on every replay.
+    const campReplay = await makeCampaign("redemption_code", { amountMicro: 400_000, expiresDays: 30 });
+    await redeemCode(STAMP_USER, await makeCode(campReplay));
+    const replayGrant = (
+      await pool.query<{ id: string }>(
+        "SELECT id FROM promo_redemption WHERE user_id=$1 AND remaining_micro > 0", [STAMP_USER]
+      )
+    ).rows[0]?.id ?? "";
+    await debit({ userId: STAMP_USER, amountMicro: 100_000, source: "test", refId: "replay-1" });
+    const afterFirst = await remaining(replayGrant);
+    const balAfterFirst = await bal(STAMP_USER);
+    await debit({ userId: STAMP_USER, amountMicro: 100_000, source: "test", refId: "replay-1" });
+    check("a replayed debit does NOT re-consume promo", (await remaining(replayGrant)) === afterFirst, `${afterFirst} → ${await remaining(replayGrant)}`);
+    check("a replayed debit does NOT move the balance", (await bal(STAMP_USER)) === balAfterFirst);
+    check("the replay leaves exactly one ledger row, stamped once", (await promoFunded("replay-1")) === 100_000, String(await promoFunded("replay-1")));
 
     // ── Expiry clawback ──────────────────────────────────────────────────────
     console.log("\nExpiry clawback");

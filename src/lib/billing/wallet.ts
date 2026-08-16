@@ -34,7 +34,7 @@ import { RESERVE_TTL_INTERVAL, resolveReconcileWindow } from "@/lib/billing/timi
 // PROMO_SOURCE: the ledger source for all promo money movement; promo grants
 // carry per-grant expiry accounting (promo_redemption.remaining_micro) that
 // applyLedger maintains on every spend — see consumePromoRemaining below.
-import { BASE_COST_KEY, PROMO_SOURCE } from "@/lib/billing/margin-sql";
+import { BASE_COST_KEY, PROMO_FUNDED_KEY, PROMO_SOURCE } from "@/lib/billing/margin-sql";
 
 // Drizzle transaction handle — the query-builder surface scoped to the open
 // transaction. Derived from db.transaction's callback so we don't depend on
@@ -128,9 +128,12 @@ async function withWalletLock<T>(
  * The expiry sweep then claws back only what remains. Runs on plain debits only:
  * promo-source rows (expiry/clawback) carry their own grant accounting, and
  * refunds/chargebacks reverse PURCHASED money, never promo.
- * Cost: one indexed SELECT per debit over a user's handful of grant rows. */
-async function consumePromoRemaining(tx: Tx, userId: string, spentMicro: number): Promise<void> {
-  if (spentMicro <= 0) return;
+ * Cost: one indexed SELECT per debit over a user's handful of grant rows.
+ *
+ * Returns the µUSD actually taken from promo grants — the funding split the
+ * ledger row records (see the stamp in applyLedger, plan R1). */
+async function consumePromoRemaining(tx: Tx, userId: string, spentMicro: number): Promise<number> {
+  if (spentMicro <= 0) return 0;
   const { rows } = await tx.execute<{ id: string; remaining_micro: string }>(
     sql`SELECT id, remaining_micro FROM promo_redemption
          WHERE user_id = ${userId} AND remaining_micro > 0
@@ -147,6 +150,7 @@ async function consumePromoRemaining(tx: Tx, userId: string, spentMicro: number)
     );
     left -= take;
   }
+  return spentMicro - left;
 }
 
 /** Insert one ledger entry and bump the balance cache, INSIDE an existing locked
@@ -190,8 +194,29 @@ async function applyLedger(
     .set({ balanceMicro: newBalance, updatedAt: sql`now()` })
     .where(eq(walletTable.userId, userId));
   // Promo-first spend accounting (same tx — atomic with the debit).
+  //
+  // The ORDERING here is load-bearing and must not be "tidied" (plan N9): the
+  // insert runs FIRST and this block only runs when it actually applied, which
+  // is what makes promo consumption idempotent — a replayed (source, refId)
+  // debit returns above and never re-consumes a grant. Moving the consume ahead
+  // of the insert to pass its result in via opts.meta would double-consume promo
+  // on every replay. So the funding split is stamped onto the row we just
+  // inserted, by id, in this same transaction instead.
   if (kind === LEDGER_KIND.DEBIT && opts.source !== PROMO_SOURCE) {
-    await consumePromoRemaining(tx, userId, -amountMicro);
+    const promoFundedMicro = await consumePromoRemaining(tx, userId, -amountMicro);
+    if (promoFundedMicro > 0) {
+      // Only stamped when promo actually funded part of the debit: the absent
+      // key and 0 mean the same thing to every reader (`COALESCE(…, 0)`), and
+      // skipping the UPDATE keeps the common cash-funded debit at one write.
+      const rowId = inserted[0]?.id;
+      if (rowId) {
+        await tx.execute(
+          sql`UPDATE wallet_ledger
+                 SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object(${PROMO_FUNDED_KEY}::text, ${promoFundedMicro}::bigint)
+               WHERE id = ${rowId}`
+        );
+      }
+    }
   }
   // Money-anomaly alert: a balance-reducing event that left the wallet in the RED
   // (crossed into negative, or pushed an already-negative wallet deeper). The
