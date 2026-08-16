@@ -401,8 +401,13 @@ export function startMarginWatchLoop() {
       );
       if (!rows[0]?.got) return;
       try {
-        const { runCatalogMarginSweep } = await import("./lib/billing/margin-watch");
-        await runCatalogMarginSweep();
+        const { runCatalogMarginSweep, maybePostMarginHeartbeat } = await import(
+          "./lib/billing/margin-watch"
+        );
+        const res = await runCatalogMarginSweep();
+        // Weekly heartbeat rides THIS tick (no second scheduler): a channel that
+        // only ever speaks on failure is indistinguishable from a dead channel.
+        await maybePostMarginHeartbeat(res);
       } finally {
         await client.query("SELECT pg_advisory_unlock($1)", [MARGIN_WATCH_LOCK_KEY]).catch(() => {});
       }
@@ -420,6 +425,69 @@ export function startMarginWatchLoop() {
   timer.unref?.();
   console.log(
     `[margin-watch] enabled — every ${Math.round(intervalMs / 1000)}s (first sweep in ${MARGIN_WATCH_WARMUP_MS / 1000}s)`
+  );
+}
+
+// Realized-margin watch (billing/realized-margin-watch.ts, plan P1): the daily
+// sweep over what we ACTUALLY billed and ACTUALLY paid, per (product, model),
+// on a 7-day and a 1-day window. The catalog watch above compares a hand-set
+// price against a published headline; this one compares the ledger against
+// itself. Distinct advisory-lock key; same fleet coordination.
+export const REALIZED_MARGIN_LOCK_KEY = 4915_2034;
+const DEFAULT_REALIZED_MARGIN_INTERVAL_MS = 86_400_000; // 24h
+const REALIZED_MARGIN_WARMUP_MS = 360_000; // first sweep ~6 min after boot
+
+/**
+ * In-process realized-margin sweep. ON by default; set
+ * CHAR_REALIZED_MARGIN_INTERVAL_MS=0 to disable. Daily by default (the cadence
+ * IS the "re-alert while still underwater" mechanism — plan R6/N5), first sweep
+ * ~6 min after boot so it lands after the catalog watch rather than beside it.
+ * The sweep is read-only and never throws.
+ */
+export function startRealizedMarginLoop() {
+  const intervalMs = numEnv(
+    process.env.CHAR_REALIZED_MARGIN_INTERVAL_MS,
+    DEFAULT_REALIZED_MARGIN_INTERVAL_MS
+  );
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    const { pgPool } = await import("./lib/auth/db");
+    const client = await pgPool.connect();
+    try {
+      const { rows } = await client.query<{ got: boolean }>(
+        "SELECT pg_try_advisory_lock($1) AS got",
+        [REALIZED_MARGIN_LOCK_KEY]
+      );
+      if (!rows[0]?.got) return;
+      try {
+        const { runRealizedMarginSweep } = await import("./lib/billing/realized-margin-watch");
+        const res = await runRealizedMarginSweep();
+        console.log(
+          `[realized-margin] swept ${res.groups} group(s) — ${res.risks.length} below policy`
+        );
+      } finally {
+        await client
+          .query("SELECT pg_advisory_unlock($1)", [REALIZED_MARGIN_LOCK_KEY])
+          .catch(() => {});
+      }
+    } catch (err) {
+      console.error("[realized-margin] tick failed (will retry next tick):", err);
+    } finally {
+      client.release();
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), REALIZED_MARGIN_WARMUP_MS);
+  warmup.unref?.();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(
+    `[realized-margin] enabled — every ${Math.round(intervalMs / 1000)}s (first sweep in ${REALIZED_MARGIN_WARMUP_MS / 1000}s)`
   );
 }
 

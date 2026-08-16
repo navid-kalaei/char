@@ -71,12 +71,15 @@ PROJECT="$(envval COMPOSE_PROJECT_NAME)"
 GIT_SHA="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 export GIT_SHA   # compose interpolates it into the image tags + build arg
 
-echo "==> 2/8 Validating env file (check:env + live Stripe preflight)"
+echo "==> 2/8 Validating env file (check:env + live Stripe/Discord preflights)"
 node scripts/check-env.mjs "$ENV_FILE"
 # Live half: the key authenticates, mode matches CHAR_ENV, and the webhook
 # endpoint subscribes to every handled event. Blocks only on PROVEN misconfig;
 # a Stripe outage warns and lets the deploy through.
 node scripts/stripe-preflight.mjs "$ENV_FILE"
+# Same semantics for the money-alert channel: a POSTed ping proves the webhook
+# still exists (401/403/404 = deleted/rotated → block); a Discord outage warns.
+node scripts/discord-preflight.mjs "$ENV_FILE"
 
 echo "==> 3/8 Validating managed model catalog — reasoning reserves (check:catalog)"
 # Hand the catalog check the managed key for AUTHORITATIVE OpenRouter detection.

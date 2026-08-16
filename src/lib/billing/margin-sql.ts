@@ -17,9 +17,12 @@
 // entity-extraction → debit, prompts/task-executor → settleTurn, and
 // reconcileUnsettledReserves replaying the persisted settle_meta) each set it by
 // hand; the DB check constraint only requires meta be a JSON object. IMAGE debits
-// still omit it (fixed per-image price; COGS is the static measured Novita cost,
-// not per-call) — excluded from BOTH legs consistently, see
-// docs/operations/ai-spend-tracking.md. A future producer that omits it
+// set it CONDITIONALLY — images/generate.ts spreads `baseCostMicro` only when the
+// image model's `costMicroPerImage` is non-null, so a null config field silently
+// drops that spend out of BOTH legs (consistently, but invisibly). That is the
+// one product with no published price feed, so "images omit it" and "images set
+// it" are equally misleading; see docs/operations/ai-spend-tracking.md and
+// margin-integrity-plan.md R4. A future producer that omits it
 // type-checks and inserts cleanly — margin stays coherent but that spend is
 // silently invisible to margin analytics. Making it structurally required at the
 // debit seam is a separate, open item.
@@ -42,6 +45,13 @@ export type LedgerAlias = "" | "l.";
  * these aggregates filter on — one literal, no drift. */
 export const BASE_COST_KEY = "baseCostMicro";
 
+/** The meta key holding the promo-funded portion (µUSD) of a debit — how much of
+ * what the wallet was charged came from a giveaway grant rather than cash (plan
+ * R1). Stamped by applyLedger, read by the realized-margin sweep; ONE literal so
+ * the writer and the aggregate cannot drift. Rows predating the stamp carry no
+ * key and read as fully cash-funded, which the 1-/7-day windows age out. */
+export const PROMO_FUNDED_KEY = "promoFundedMicro";
+
 /**
  * The row subset all four money aggregates share: an inference debit that
  * recorded its provider cost. Both the revenue and the cost leg MUST filter on
@@ -59,6 +69,15 @@ export function revenueMicroSql(alias: LedgerAlias = ""): string {
 /** Provider COGS over the priced-debit subset (µUSD, positive). */
 export function costMicroSql(alias: LedgerAlias = ""): string {
   return `COALESCE( SUM((${alias}meta->>'${BASE_COST_KEY}')::bigint) FILTER (WHERE ${pricedDebitPredicateSql(alias)}), 0)`;
+}
+
+/** Promo-funded revenue over the priced-debit subset (µUSD, positive) — the
+ * giveaway share of what the revenue leg counts. Reported, never enforced on:
+ * the BLENDED ratio drives alerts (plan N3), because a promo-funded turn still
+ * debits the wallet at the branded price, so blended is what detects a provider
+ * reprice mid-campaign. Cash-funded margin = (revenue − this) / cost. */
+export function promoFundedMicroSql(alias: LedgerAlias = ""): string {
+  return `COALESCE( SUM((${alias}meta->>'${PROMO_FUNDED_KEY}')::bigint) FILTER (WHERE ${pricedDebitPredicateSql(alias)}), 0)`;
 }
 
 /** Gross margin = revenue − cost, over the SAME priced-debit subset (µUSD). */

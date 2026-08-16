@@ -156,6 +156,7 @@ export async function register() {
       startBalanceIntegrityLoop,
       startRetentionPruneLoop,
       startMarginWatchLoop,
+      startRealizedMarginLoop,
       startPaymentWatchLoop,
       startNowpaymentsReconcileLoop,
       startProviderSnapshotLoop,
@@ -207,6 +208,12 @@ export async function register() {
     // a catalog-margin-risk anomaly instead of waiting for the next
     // check:catalog. ON by default; CHAR_MARGIN_WATCH_INTERVAL_MS=0 opts out.
     startMarginWatchLoop();
+
+    // Daily realized-margin sweep: what we actually billed vs what we actually
+    // paid, per (product, model), over a 7-day and a 1-day window — so erosion
+    // between 2× and 1× stops being invisible and a step change surfaces in
+    // ~24h. ON by default; CHAR_REALIZED_MARGIN_INTERVAL_MS=0 opts out.
+    startRealizedMarginLoop();
 
     // Hourly payment-pattern watch: stuck top-ups (webhook never arrived),
     // top-up velocity (card-testing), clawback rate (the account-termination

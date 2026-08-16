@@ -258,6 +258,11 @@ services:
       # trap as above, so same explicit default (DEFAULT_MARGIN_WATCH_INTERVAL_MS).
       # =0 turns it off. Read-only; a pricing-fetch failure only skips the live half.
       CHAR_MARGIN_WATCH_INTERVAL_MS: ${CHAR_MARGIN_WATCH_INTERVAL_MS:-86400000}
+      # Realized-margin watch — daily sweep over the LEDGER (billed vs paid, per
+      # product/model, 7d + 1d windows), raising `realized-margin-thin`/`-loss`.
+      # Same empty-string trap → same explicit default
+      # (DEFAULT_REALIZED_MARGIN_INTERVAL_MS). =0 turns it off. Read-only.
+      CHAR_REALIZED_MARGIN_INTERVAL_MS: ${CHAR_REALIZED_MARGIN_INTERVAL_MS:-86400000}
       # Payment-pattern watch — hourly sweep (stuck top-ups / velocity /
       # clawback rate) + burst-counter thresholds. Same empty-string trap: the
       # explicit defaults mirror payment-watch.ts (an empty threshold would

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { alertPaymentAnomaly, discordAnomalyMessage } from "@/lib/report-error";
+import { alertPaymentAnomaly, discordAnomalyMessage, resetAlertThrottle } from "@/lib/report-error";
 
 // The Discord channel of alertPaymentAnomaly: fires exactly when
 // DISCORD_BILLING_WEBHOOK_URL is set; the message leads with a compact facts
@@ -81,6 +81,7 @@ describe("discordAnomalyMessage rendering", () => {
 
 describe("alertPaymentAnomaly → Discord", () => {
   beforeEach(() => {
+    resetAlertThrottle();
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
   afterEach(() => {
@@ -119,5 +120,80 @@ describe("alertPaymentAnomaly → Discord", () => {
     });
     vi.stubEnv("DISCORD_BILLING_WEBHOOK_URL", HOOK);
     expect(() => alertPaymentAnomaly("test-scope", {})).not.toThrow();
+  });
+});
+
+// N1: without a throttle, one underwater model with traffic fires per DEBIT,
+// floods the webhook into Discord's rate limit, and every OTHER alert is
+// silently dropped during the exact incident the channel exists for.
+describe("alertPaymentAnomaly throttle (N1)", () => {
+  let logged: string[];
+  beforeEach(() => {
+    resetAlertThrottle();
+    logged = [];
+    vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => {
+      logged.push(a.map((x) => String(x)).join(" "));
+    });
+    vi.stubEnv("DISCORD_BILLING_WEBHOOK_URL", HOOK);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  const posts = (m: ReturnType<typeof vi.fn>) =>
+    m.mock.calls.map((c) => JSON.parse(String((c[1] as { body?: string }).body)) as { content: string });
+
+  it("posts once per (scope, key) and keeps the console log lossless", () => {
+    const fetchMock = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("fetch", fetchMock);
+    for (let i = 0; i < 5; i++) {
+      alertPaymentAnomaly("negative-margin", { model: "char-mini", refId: `turn-${i}` });
+    }
+    expect(fetchMock).toHaveBeenCalledOnce();
+    // The lossless record is unthrottled: every occurrence is in the container log.
+    expect(logged.filter((l) => l.includes("negative-margin"))).toHaveLength(5);
+  });
+
+  it("does not let one problem suppress a different one", () => {
+    const fetchMock = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("fetch", fetchMock);
+    // Same scope, different model — two distinct problems.
+    alertPaymentAnomaly("negative-margin", { model: "char-mini" });
+    alertPaymentAnomaly("negative-margin", { model: "char-max" });
+    // Different scope entirely (a breaker trip must never be eaten by a margin flood).
+    alertPaymentAnomaly("wallet-went-negative", { userId: "u-1" });
+    alertPaymentAnomaly("wallet-went-negative", { userId: "u-2" });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    // ...but a repeat of one of them still collapses.
+    alertPaymentAnomaly("wallet-went-negative", { userId: "u-1" });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("carries the suppressed count on the next allowed post", () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("fetch", fetchMock);
+    for (let i = 0; i < 4; i++) alertPaymentAnomaly("negative-margin", { model: "char-mini" });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(11 * 60_000); // past the ~10 min window
+    alertPaymentAnomaly("negative-margin", { model: "char-mini" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const second = posts(fetchMock)[1]?.content ?? "";
+    expect(second).toContain("+3 suppressed");
+    expect(second).toContain('"suppressedCount":3');
+    // ...and the count resets after it has been reported.
+    vi.advanceTimersByTime(11 * 60_000);
+    alertPaymentAnomaly("negative-margin", { model: "char-mini" });
+    expect(posts(fetchMock)[2]?.content ?? "").not.toContain("suppressed");
+  });
+
+  it("never throws on a hostile payload (the throttle must not break the money path)", () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(undefined));
+    const circular: Record<string, unknown> = { model: { toString: null } };
+    circular.self = circular;
+    expect(() => alertPaymentAnomaly("negative-margin", circular)).not.toThrow();
   });
 });

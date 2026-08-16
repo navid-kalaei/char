@@ -9,6 +9,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { nowMs } from "@/lib/now";
+import { sweepMap } from "@/lib/utils";
 
 // An error reporter is called from catch blocks and best-effort paths, so it must
 // itself NEVER throw — otherwise it converts a handled failure into an unhandled
@@ -57,6 +59,87 @@ export function reportError(
   }
 }
 
+// ── Alert throttle (margin-integrity-plan N1) ────────────────────────────────
+// alertPaymentAnomaly used to post unconditionally, and the per-debit
+// `negative-margin` anomaly fires once per DEBIT — so one traffic-bearing model
+// going underwater floods the webhook into Discord's rate limit, where the
+// POST's swallowed failure makes a dropped 429 indistinguishable from delivery.
+// Every OTHER alert then vanishes during the exact incident the channel exists
+// for. At most one Discord + one Sentry event per (scope, dedup key) per window;
+// the next allowed post carries `suppressedCount` so the volume stays visible.
+// `console.error` is NEVER throttled — the container log is the lossless record.
+const ALERT_THROTTLE_MS = 10 * 60_000;
+/** Live-key bound: the default key is per-refId, i.e. unbounded input. */
+const ALERT_THROTTLE_MAX_KEYS = 500;
+const alertThrottle = new Map<string, { until: number; suppressed: number }>();
+
+/** The dedup key is derived PER SCOPE so two distinct problems never suppress
+ * each other: a margin anomaly repeats per model, wallet-went-negative per user,
+ * anything else per its own event ref (which is already unique, so it throttles
+ * only true duplicates). */
+function dedupKey(scope: string, detail: Record<string, unknown>): string {
+  const s = (v: unknown): string | null =>
+    typeof v === "string" || typeof v === "number" ? String(v) : null;
+  // Covers negative-margin, catalog-margin-risk, margin-watch-blind and the
+  // realized-margin-* sweeps — the model is the axis worth keeping distinct for
+  // all of them, falling back to the realized sweep's `group` (product|model)
+  // because creator/flat-price debits carry NO model key at all (plan N8) and
+  // would otherwise all collapse onto one throttle slot.
+  const per = scope.includes("margin")
+    ? (s(detail.model) ?? s(detail.modelId) ?? s(detail.group))
+    : scope === "wallet-went-negative"
+      ? s(detail.userId)
+      : s(detail.refId);
+  return `${scope}|${per ?? "-"}`;
+}
+
+/** Consume one slot for (scope, key): `null` = suppressed, otherwise the number
+ * of posts dropped since the last allowed one. Never throws — a broken throttle
+ * must let the alert through, never silence it. */
+function throttleAlert(scope: string, detail: Record<string, unknown>): number | null {
+  try {
+    const key = dedupKey(scope, detail);
+    const now = nowMs();
+    const hit = alertThrottle.get(key);
+    if (hit && hit.until > now) {
+      hit.suppressed += 1;
+      return null;
+    }
+    alertThrottle.set(key, { until: now + ALERT_THROTTLE_MS, suppressed: 0 });
+    sweepMap(alertThrottle, ALERT_THROTTLE_MAX_KEYS, (v) => v.until <= now);
+    return hit?.suppressed ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Test-only: drop all throttle state so one suite's keys can't silence the
+ * next one's. Not called by app code. */
+export function resetAlertThrottle(): void {
+  alertThrottle.clear();
+}
+
+/** Fire-and-forget POST to the billing Discord channel — the ONE Discord seam
+ * (the margin heartbeat reuses it rather than opening a second channel). No-ops
+ * unless DISCORD_BILLING_WEBHOOK_URL is set; never throws. The webhook URL is a
+ * SECRET (anyone holding it can post to the channel) — SOPS custody like the
+ * other keys. */
+export function postDiscordBilling(content: string): void {
+  try {
+    const hook = process.env.DISCORD_BILLING_WEBHOOK_URL;
+    if (!hook) return;
+    void fetch(hook, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      // Discord rejects content over 2000 chars outright — a truncated alert
+      // beats a 400 nobody sees.
+      body: JSON.stringify({ content: content.slice(0, 1990) }),
+    }).catch(() => {});
+  } catch {
+    /* never let alerting break the money path */
+  }
+}
+
 /** Alert on a MONEY anomaly that must never pass silently — a clawback that
  * can't resolve its user, a non-USD event, a settle that exceeded its reserve.
  * Tagged `kind:payment_anomaly` so the error backend can route/alert on it.
@@ -74,31 +157,30 @@ export function alertPaymentAnomaly(
   } catch {
     /* ignore */
   }
-  // AND push to Sentry/GlitchTip when a DSN is configured (→ email/Slack alerts).
+  // The PUSH channels below are throttled per (scope, dedup key) so a flood
+  // can't take the channel down for every other alert; the log above is not.
+  const suppressed = throttleAlert(scope, detail);
+  if (suppressed === null) return;
+  const payload = suppressed > 0 ? { ...detail, suppressedCount: suppressed } : detail;
+  // Push to Sentry/GlitchTip when a DSN is configured (→ email/Slack alerts).
   // No-ops without a DSN; scrubbed by Sentry.init's beforeSend.
   try {
     Sentry.captureMessage(`payment-anomaly:${scope}`, {
       level: "error",
       tags: { scope, kind: "payment_anomaly" },
-      extra: detail,
+      extra: payload,
     });
   } catch {
     /* never let alerting break the money path */
   }
   // AND push to a Discord channel when DISCORD_BILLING_WEBHOOK_URL is set — a
   // money alert must reach a human even if the error backend is down/unset.
-  // Fire-and-forget; the payload is the same ids/amounts-only detail as the
-  // console path (never secrets). The webhook URL itself is a secret (anyone
-  // holding it can post to the channel) — SOPS custody like the other keys.
+  // Same ids/amounts-only payload as the console path (never secrets). RENDERING
+  // is inside the guard too: discordAnomalyMessage JSON.stringifies the payload,
+  // which throws on a circular/unserialisable detail — outside a try that would
+  // turn a handled money anomaly into an unhandled exception.
   try {
-    const hook = process.env.DISCORD_BILLING_WEBHOOK_URL;
-    if (hook) {
-      void fetch(hook, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content: discordAnomalyMessage(scope, detail) }),
-      }).catch(() => {});
-    }
+    postDiscordBilling(discordAnomalyMessage(scope, payload));
   } catch {
     /* never let alerting break the money path */
   }
@@ -136,6 +218,11 @@ export function discordAnomalyMessage(
   if (ref) facts.push(`ref \`${ref}\``);
   if (Array.isArray(detail.ips) && detail.ips.length > 0) {
     facts.push(`ip ${detail.ips.map((x) => String(x)).join(", ")}`);
+  }
+  // Stamped by the throttle: how many identical alerts were dropped while this
+  // (scope, key) was cooling down — the flood stays visible as a number.
+  if (typeof detail.suppressedCount === "number" && detail.suppressedCount > 0) {
+    facts.push(`+${detail.suppressedCount} suppressed`);
   }
   if (facts.length > 0) lines.push(facts.join(" · "));
   if (typeof detail.adminUrl === "string") lines.push(detail.adminUrl);
