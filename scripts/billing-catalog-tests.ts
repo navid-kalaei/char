@@ -507,9 +507,28 @@ catalog:
       pricingUnavailable: true,
       unavailableStreak: 4,
       lastSuccessAt: null,
+      unresolved: { ran: true, groups: 3, oldestDays: 6 },
     });
     check("heartbeat reports an unreadable debit count as unavailable, never 0", beat.includes("priced debits 7d: unavailable") && !beat.includes("0 priced debits"), beat);
     check("heartbeat surfaces a failing pricing fetch", beat.includes("pricing fetch FAILING (4"), beat);
+    // R6: an alert nobody acted on resurfaces in the routine weekly message.
+    check("heartbeat carries the unresolved below-floor count + age", beat.includes("3 group(s) still below floor, oldest 6d"), beat);
+    const beatUnknown = mw.marginHeartbeatMessage({
+      checked: 7,
+      worst,
+      pricedDebits7d: 0,
+      pricingUnavailable: false,
+      unavailableStreak: 0,
+      lastSuccessAt: null,
+      unresolved: { ran: false, groups: 0, oldestDays: null },
+    });
+    // Fragility rule 7: "the realized sweep hasn't reported" must NEVER render
+    // as the reassuring "0 groups below floor".
+    check(
+      "heartbeat says UNKNOWN when the realized sweep hasn't reported, not 0",
+      beatUnknown.includes("unknown (realized sweep hasn't reported yet)") && !beatUnknown.includes("0 groups below floor"),
+      beatUnknown
+    );
   }
 
   rmSync(cfgPath, { force: true });
