@@ -110,6 +110,32 @@ catalog:
           cost:
             inputPerMillion: 0.05
             outputPerMillion: 0.08
+    # Character Creator suggestion writer. Internal: users pay a flat
+    # SUGGESTION_PRICE_MICRO per surviving card, never these token rates — but
+    # `creator_suggestion` is PINNED to this id (src/lib/prompts/tasks.ts), so an
+    # environment without it fails that task at run time and reds the release
+    # smoke ("prompt models — tasks pinned to a model missing from the catalog").
+    # Added 2026-08-16 to match dev; declared cost is the conservative 2026-08-12
+    # measurement, deliberately NOT the (currently lower) live rate.
+    - id: char-concept
+      name: Char Concept
+      description: Internal — Character Creator suggestion writer (not user-facing).
+      enabled: true
+      showToUsers: false
+      price:
+        inputPerMillion: 1
+        outputPerMillion: 6.3
+      contextWindow: 204800
+      structuredOutput: true
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      backends:
+        - credential: or-primary
+          model: z-ai/glm-5.2
+          priority: 1
+          cost:
+            inputPerMillion: 0.5
+            outputPerMillion: 3.15
 sops:
     age:
         - enc: |
@@ -122,6 +148,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-07T20:21:28Z"
-    mac: ENC[AES256_GCM,data:5LHLQ4hM485gVVWpmwsacInsNtGcgUw9r+sBsAq/at2lECfFkldNaTLHcxinD7J2xhrHF4gnF7G0m31y+l8u3+UeMqxRO8M+ppFKrqAC0mVsPQsruj4Q2RtPmn8c0M52xn4g7vSB3UzdsHamRYueC+fWSZWE2X6/xOs87HzMvoo=,iv:kU6QtyJIeRPGoJpPEnSZ6Ram3guBuFJYBrGkH7M15PU=,tag:9kwYljuew0KLAylkS89NcA==,type:str]
+    lastmodified: "2026-08-16T19:15:31Z"
+    mac: ENC[AES256_GCM,data:6BQ+A76GdVJMyqW9L0T6e+q28LWXdOKUj4lSjbR/J0fbrQQW02zj1/rBE5hbFknUNLBajCyqKJuqLset0BveRv6DGGyFjk9BmK6a6AzT3ht9PKerNC6aQopDwqo2+mdWgwD7D51Ds+B9rbIvtTz4rndJVoSMvz5WEj7YVchqBMw=,iv:BJS5I2KcsT/+WeADaV2+0svQ/yYvuqBVndMgQJKhZwo=,tag:rwiqE2joy8gHKoCA8GWOPQ==,type:str]
     version: 3.13.3
