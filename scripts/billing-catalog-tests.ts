@@ -457,6 +457,59 @@ catalog:
     check("declared cost WINS over live pricing (no risk when declared is cheap)", declared.length === 0, JSON.stringify(declared));
     const unknown = findMarginRisks(cfg, [model({ backends: [{ credential: "or-primary", model: "vendor/unlisted", priority: 1 }] })], pricing);
     check("unverifiable backend (no cost, not in pricing map) is skipped", unknown.length === 0, JSON.stringify(unknown));
+
+    // ── N6: detector death — a pricing fetch that fails forever reads exactly
+    // like "no risks found". The streak is what tells the two apart.
+    const mw = await import("../src/lib/billing/margin-watch.ts");
+    // alertPaymentAnomaly ALWAYS console.errors (the unthrottled lossless leg),
+    // so counting log lines observes the alert without stubbing the module.
+    const realErr = console.error;
+    let blind = 0;
+    console.error = (...a: unknown[]) => {
+      if (String(a[0] ?? "").includes("margin-watch-blind")) blind += 1;
+    };
+    try {
+      mw.resetMarginWatchHealth();
+      mw.noteSweepHealth(true);
+      mw.noteSweepHealth(true);
+      const twoBlind = blind;
+      const streak2 = mw.getMarginWatchHealth().unavailableStreak;
+      mw.noteSweepHealth(true);
+      const threeBlind = blind;
+      mw.noteSweepHealth(false);
+      const healed = mw.getMarginWatchHealth();
+      mw.noteSweepHealth(true);
+      mw.noteSweepHealth(true);
+      const afterHeal = blind;
+      console.error = realErr;
+      check("blind streak below the threshold does NOT alert", twoBlind === 0, String(twoBlind));
+      check("streak counts up", streak2 === 2, String(streak2));
+      check("3rd consecutive blind sweep alerts margin-watch-blind", threeBlind === 1, String(threeBlind));
+      check("a successful fetch clears the streak and stamps last-success", healed.unavailableStreak === 0 && healed.lastSuccessAt != null, JSON.stringify(healed));
+      check("a cleared streak must re-reach the threshold (no instant re-alert)", afterHeal === 1, String(afterHeal));
+    } finally {
+      console.error = realErr;
+      mw.resetMarginWatchHealth();
+    }
+
+    // Worst-ratio + heartbeat rendering (the weekly "the channel is alive" message).
+    const worst = mw.worstPriceCostRatio(
+      cfg,
+      [model({}), model({ id: "sweep-m2", price: { inputPerMillion: 4, outputPerMillion: 4 } })],
+      pricing
+    );
+    // model → in 1/0.5 = 2×, out 1/2 = 0.5× (the thinnest leg anywhere).
+    check("worst ratio is the thinnest LEG of the thinnest pair", worst?.modelId === "sweep-m" && worst?.ratio === 0.5, JSON.stringify(worst));
+    const beat = mw.marginHeartbeatMessage({
+      checked: 7,
+      worst,
+      pricedDebits7d: null,
+      pricingUnavailable: true,
+      unavailableStreak: 4,
+      lastSuccessAt: null,
+    });
+    check("heartbeat reports an unreadable debit count as unavailable, never 0", beat.includes("priced debits 7d: unavailable") && !beat.includes("0 priced debits"), beat);
+    check("heartbeat surfaces a failing pricing fetch", beat.includes("pricing fetch FAILING (4"), beat);
   }
 
   rmSync(cfgPath, { force: true });

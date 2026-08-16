@@ -14,8 +14,14 @@
 // Fetch failure is logged and skipped — layers 1/2 still hold, and a flaky
 // network must never page anyone about pricing it couldn't read.
 
+import { sql } from "drizzle-orm";
+// Relative-safe alias + explicit /index, matching payment-watch.ts: the
+// strip-only script loader honours neither a bare alias nor a dir import.
+import { db } from "@/db/index";
 import { loadCharConfig, getCredentialFrom, type CharModel, type CharConfig } from "@/lib/billing/char-catalog";
-import { alertPaymentAnomaly } from "@/lib/report-error";
+import { pricedDebitPredicateSql } from "@/lib/billing/margin-sql";
+import { alertPaymentAnomaly, postDiscordBilling } from "@/lib/report-error";
+import { nowMs, MS_PER_DAY } from "@/lib/now";
 
 export interface BackendPricing {
   /** USD per 1M prompt tokens. */
@@ -67,11 +73,40 @@ export async function fetchOpenRouterPricing(apiKey?: string): Promise<Map<strin
   return map;
 }
 
+/** The cost side of one (model, backend) pair: operator-declared `cost` first
+ * (deterministic), else the live pricing map for an openrouter backend; neither
+ * → null (unverifiable, skipped by every caller). ONE resolution shared by the
+ * risk scan and the heartbeat's worst-ratio, so the two can't disagree. */
+function resolveBackendCost(
+  cfg: CharConfig,
+  backend: CharModel["backends"][number],
+  pricing: Map<string, BackendPricing>
+): { costIn: number; costOut: number; source: string } | null {
+  if (backend.cost) {
+    return {
+      costIn: backend.cost.inputPerMillion,
+      costOut: backend.cost.outputPerMillion,
+      source: "declared cost",
+    };
+  }
+  let provider: string | null = null;
+  try {
+    provider = getCredentialFrom(cfg, backend.credential).provider;
+  } catch {
+    provider = null;
+  }
+  const live = provider === "openrouter" ? pricing.get(backend.model) : undefined;
+  if (!live) return null;
+  return {
+    costIn: live.inputPerMillion,
+    costOut: live.outputPerMillion,
+    source: "openrouter pricing",
+  };
+}
+
 /**
  * Pure comparison: every (model, backend) pair whose branded price sits below
- * the backend's cost on either leg. Cost source per backend: operator-declared
- * `cost` first (deterministic), else the live pricing map for an openrouter
- * backend; neither → skipped (unverifiable).
+ * the backend's cost on either leg.
  */
 export function findMarginRisks(
   cfg: CharConfig,
@@ -83,36 +118,17 @@ export function findMarginRisks(
     const priceIn = m.price.inputPerMillion;
     const priceOut = m.price.outputPerMillion;
     for (const b of m.backends) {
-      let costIn: number | null = null;
-      let costOut: number | null = null;
-      let source = "declared cost";
-      if (b.cost) {
-        costIn = b.cost.inputPerMillion;
-        costOut = b.cost.outputPerMillion;
-      } else {
-        let provider: string | null = null;
-        try {
-          provider = getCredentialFrom(cfg, b.credential).provider;
-        } catch {
-          provider = null;
-        }
-        const live = provider === "openrouter" ? pricing.get(b.model) : undefined;
-        if (live) {
-          costIn = live.inputPerMillion;
-          costOut = live.outputPerMillion;
-          source = "openrouter pricing";
-        }
-      }
-      if (costIn == null || costOut == null) continue;
-      if (priceIn < costIn || priceOut < costOut) {
+      const cost = resolveBackendCost(cfg, b, pricing);
+      if (!cost) continue;
+      if (priceIn < cost.costIn || priceOut < cost.costOut) {
         risks.push({
           modelId: m.id,
           backendModel: b.model,
-          source,
+          source: cost.source,
           priceIn,
           priceOut,
-          costIn,
-          costOut,
+          costIn: cost.costIn,
+          costOut: cost.costOut,
         });
       }
     }
@@ -120,20 +136,67 @@ export function findMarginRisks(
   return risks;
 }
 
+/** The thinnest margin anywhere in the catalog: min(price/cost) across both
+ * legs of every verifiable (model, backend) pair. This is the number the weekly
+ * heartbeat carries — a guard that only ever says "no risks" cannot tell
+ * "healthy" from "eroding to 1.01×". Null when nothing was verifiable. */
+export function worstPriceCostRatio(
+  cfg: CharConfig,
+  models: CharModel[],
+  pricing: Map<string, BackendPricing>
+): { modelId: string; backendModel: string; ratio: number } | null {
+  let worst: { modelId: string; backendModel: string; ratio: number } | null = null;
+  for (const m of models) {
+    for (const b of m.backends) {
+      const cost = resolveBackendCost(cfg, b, pricing);
+      if (!cost) continue;
+      // A zero-cost leg (a free backend) is not a margin signal — skip it
+      // rather than reporting Infinity as the "worst".
+      const legs = [
+        cost.costIn > 0 ? m.price.inputPerMillion / cost.costIn : null,
+        cost.costOut > 0 ? m.price.outputPerMillion / cost.costOut : null,
+      ].filter((r): r is number => r != null);
+      if (legs.length === 0) continue;
+      const ratio = Math.min(...legs);
+      if (!worst || ratio < worst.ratio) worst = { modelId: m.id, backendModel: b.model, ratio };
+    }
+  }
+  return worst;
+}
+
 export interface MarginSweepResult {
   checked: number;
   risks: MarginRisk[];
   /** True when the live pricing fetch failed (only declared costs compared). */
   pricingUnavailable: boolean;
+  /** Thinnest margin in the catalog this run; null when nothing was verifiable. */
+  worst: { modelId: string; backendModel: string; ratio: number } | null;
+}
+
+// ── Detector health (margin-integrity-plan N6) ───────────────────────────────
+// `pricingUnavailable` was returned and watched by nobody: a pricing fetch that
+// fails every day (API shape change, revoked key) leaves the live-pricing layer
+// silently blind FOREVER, which reads exactly like "no risks found". Count the
+// consecutive blind sweeps and alert once the streak proves it isn't a flake.
+const BLIND_SWEEPS_BEFORE_ALERT = 3;
+const health = { lastSuccessAt: null as number | null, unavailableStreak: 0 };
+
+/** Live pricing-fetch health — last sweep that actually read prices, and how
+ * many consecutive sweeps have been blind. In-process (it resets on restart,
+ * which is honest: a fresh process HAS no streak yet). */
+export function getMarginWatchHealth(): { lastSuccessAt: number | null; unavailableStreak: number } {
+  return { ...health };
 }
 
 /** One margin sweep over the LIVE catalog. Alerts one `catalog-margin-risk`
  * anomaly per losing (model, backend) pair — the payload IS the repricing
- * evidence. Read-only; never throws. */
+ * evidence — plus `margin-watch-blind` once the pricing fetch has failed
+ * BLIND_SWEEPS_BEFORE_ALERT times running. Read-only; never throws. */
 export async function runCatalogMarginSweep(): Promise<MarginSweepResult> {
   try {
     const cfg = await loadCharConfig();
-    if (!cfg || cfg.catalog.length === 0) return { checked: 0, risks: [], pricingUnavailable: false };
+    if (!cfg || cfg.catalog.length === 0)
+      return { checked: 0, risks: [], pricingUnavailable: false, worst: null };
     const anyOpenRouter = cfg.catalog.some((m) =>
       m.backends.some((b) => {
         try {
@@ -152,9 +215,132 @@ export async function runCatalogMarginSweep(): Promise<MarginSweepResult> {
     if (risks.length > 0) {
       console.error(`[margin-watch] ${risks.length} model/backend pair(s) priced BELOW cost — see catalog-margin-risk anomalies`);
     }
-    return { checked: cfg.catalog.length, risks, pricingUnavailable: anyOpenRouter && pricing.size === 0 };
+    const pricingUnavailable = anyOpenRouter && pricing.size === 0;
+    noteSweepHealth(pricingUnavailable);
+    return {
+      checked: cfg.catalog.length,
+      risks,
+      pricingUnavailable,
+      worst: worstPriceCostRatio(cfg, cfg.catalog, pricing),
+    };
   } catch (err) {
     console.error("[margin-watch] sweep failed (will retry next tick):", err);
-    return { checked: 0, risks: [], pricingUnavailable: true };
+    noteSweepHealth(true);
+    return { checked: 0, risks: [], pricingUnavailable: true, worst: null };
+  }
+}
+
+/** Record one sweep's pricing-fetch outcome and alert once the blind streak
+ * reaches the threshold. Exported for tests (the streak is the whole point of
+ * N6 and is otherwise only reachable through three real sweeps). */
+export function noteSweepHealth(pricingUnavailable: boolean): void {
+  if (!pricingUnavailable) {
+    health.lastSuccessAt = nowMs();
+    health.unavailableStreak = 0;
+    return;
+  }
+  health.unavailableStreak += 1;
+  if (health.unavailableStreak < BLIND_SWEEPS_BEFORE_ALERT) return;
+  // Once per streak-crossing sweep; the 10-min alert throttle collapses a
+  // restart loop, and the daily cadence gives the "still blind" re-alert.
+  alertPaymentAnomaly("margin-watch-blind", {
+    consecutiveUnavailableSweeps: health.unavailableStreak,
+    lastSuccessAt: health.lastSuccessAt ? new Date(health.lastSuccessAt).toISOString() : null,
+    detail: "OpenRouter pricing fetch keeps failing — the live-pricing margin layer is blind",
+  });
+}
+
+/** Test-only: forget the pricing-fetch health so one case's streak can't leak
+ * into the next. Not called by app code. */
+export function resetMarginWatchHealth(): void {
+  health.lastSuccessAt = null;
+  health.unavailableStreak = 0;
+}
+
+// ── Weekly heartbeat (margin-integrity-plan P0.3) ────────────────────────────
+// "An alert that fires on nothing but failure is indistinguishable from a broken
+// alert" (§3 principle 3). One routine Discord message proves the channel is
+// still alive and carries the numbers a silent week cannot: how many models were
+// compared, the thinnest margin anywhere, priced-debit volume, and the sweep's
+// own health.
+const HEARTBEAT_EVERY_MS = 7 * MS_PER_DAY;
+// ponytail: in-process cadence — a restart re-arms it, so a deploy day gets one
+// extra heartbeat. That is the cheap direction to be wrong in (a duplicate is
+// noise; a missed one is the failure mode this exists to catch), and it doubles
+// as proof the channel survived the deploy. Persist a last-sent timestamp only
+// if the duplicates ever annoy.
+let lastHeartbeatAt = 0;
+
+export interface MarginHeartbeat {
+  checked: number;
+  worst: { modelId: string; backendModel: string; ratio: number } | null;
+  /** null = the count query FAILED — never rendered as 0 (a "$0/no data" read of
+   * an outage is the bug fragility-audit rule 7 exists for). */
+  pricedDebits7d: number | null;
+  pricingUnavailable: boolean;
+  unavailableStreak: number;
+  lastSuccessAt: number | null;
+}
+
+/** Render the heartbeat — pure, exported for tests. */
+export function marginHeartbeatMessage(h: MarginHeartbeat): string {
+  const env = process.env.CHAR_ENV || "dev";
+  const worst = h.worst
+    ? `worst ratio ${h.worst.ratio.toFixed(2)}× (${h.worst.modelId} → ${h.worst.backendModel})`
+    : "worst ratio n/a (no comparable backend)";
+  const debits =
+    h.pricedDebits7d == null ? "priced debits 7d: unavailable" : `${h.pricedDebits7d} priced debits in 7d`;
+  const fetchState = h.pricingUnavailable
+    ? `⚠️ pricing fetch FAILING (${h.unavailableStreak} sweep(s) running)`
+    : "pricing fetch OK";
+  const since = h.lastSuccessAt ? new Date(h.lastSuccessAt).toISOString() : "never this process";
+  return [
+    `📊 **[${env}] margin watch heartbeat**`,
+    `${h.checked} model(s) checked · ${worst} · ${debits}`,
+    `${fetchState} · last successful pricing read: ${since}`,
+  ].join("\n");
+}
+
+/** Count of priced debit rows in the trailing 7 days — the "is anything even
+ * selling?" number. Null on failure (see MarginHeartbeat.pricedDebits7d). */
+async function countPricedDebits7d(): Promise<number | null> {
+  try {
+    // ponytail: seq scan by design — no index covers (kind, meta ?, created_at).
+    // Measured with `db:explain --rows 200000`: 17 ms. It runs once a WEEK; a
+    // partial index only becomes worth it an order of magnitude past that.
+    const { rows } = await db.execute<{ n: string }>(
+      sql`SELECT COUNT(*) AS n FROM wallet_ledger
+           WHERE ${sql.raw(pricedDebitPredicateSql())}
+             AND created_at > now() - make_interval(days => 7)`
+    );
+    const n = Number(rows[0]?.n);
+    return Number.isFinite(n) ? n : null;
+  } catch (err) {
+    console.error("[margin-watch] priced-debit count failed (heartbeat will say so):", err);
+    return null;
+  }
+}
+
+/** Post the weekly heartbeat if one is due. Called by the margin-watch tick
+ * with that run's sweep result, so it costs one COUNT query a week and no
+ * second scheduler. Returns whether it posted. Never throws. */
+export async function maybePostMarginHeartbeat(sweep: MarginSweepResult): Promise<boolean> {
+  try {
+    const now = nowMs();
+    if (now - lastHeartbeatAt < HEARTBEAT_EVERY_MS) return false;
+    lastHeartbeatAt = now;
+    const h: MarginHeartbeat = {
+      checked: sweep.checked,
+      worst: sweep.worst,
+      pricedDebits7d: await countPricedDebits7d(),
+      pricingUnavailable: sweep.pricingUnavailable,
+      ...getMarginWatchHealth(),
+    };
+    postDiscordBilling(marginHeartbeatMessage(h));
+    console.log(`[margin-watch] heartbeat posted — ${h.checked} model(s) checked`);
+    return true;
+  } catch (err) {
+    console.error("[margin-watch] heartbeat failed (will retry next tick):", err);
+    return false;
   }
 }

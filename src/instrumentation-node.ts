@@ -401,8 +401,13 @@ export function startMarginWatchLoop() {
       );
       if (!rows[0]?.got) return;
       try {
-        const { runCatalogMarginSweep } = await import("./lib/billing/margin-watch");
-        await runCatalogMarginSweep();
+        const { runCatalogMarginSweep, maybePostMarginHeartbeat } = await import(
+          "./lib/billing/margin-watch"
+        );
+        const res = await runCatalogMarginSweep();
+        // Weekly heartbeat rides THIS tick (no second scheduler): a channel that
+        // only ever speaks on failure is indistinguishable from a dead channel.
+        await maybePostMarginHeartbeat(res);
       } finally {
         await client.query("SELECT pg_advisory_unlock($1)", [MARGIN_WATCH_LOCK_KEY]).catch(() => {});
       }
