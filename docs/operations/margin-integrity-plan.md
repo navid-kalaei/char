@@ -320,6 +320,23 @@ deploy (same principle as P4).
 
 ### P1 — The realized-margin sweep  *(G2, G4, G7, and G3 only with P3/R4 · the core change)*
 
+> **Status 2026-08-16: SHIPPED** (branch `margin-integrity`), together with P2,
+> R1/N9, R3, R8 and R6's heartbeat line. `src/lib/billing/realized-margin-watch.ts`
+> + `src/lib/billing/margin-policy.ts`; suites `test:billing:margin` (DB) and the
+> two vitest files. **Measured time-to-detect** (the number R3 asked this
+> document to write down): a step change large enough to drop the 1-day ratio
+> below a threshold is caught within **one sweep of the day it happens** (≤ ~24 h
+> of sweep latency); slow erosion is caught on the 7-day leg. Two things
+> deliberately NOT built here: the R2 breaker (the sweep only reports), and any
+> netting of refund rows (N10).
+>
+> One behaviour worth knowing operationally: the catalog read and the OpenRouter
+> pricing fetch are isolated in their own try/catch. If either fails the alert
+> still fires, carrying the re-measure runbook instead of a suggested price. This
+> was found by running the sweep in an environment with no `CHAR_SECRETS_KEY`,
+> where the throw had been swallowing the entire sweep — three underwater groups
+> and zero alerts.
+
 **Problem.** Nothing watches actual margin. The per-debit `negative-margin`
 anomaly is per-row and break-even-only, so a product sliding from 2× to 1.01×
 across thousands of rows is completely silent, and one that goes underwater
@@ -406,6 +423,13 @@ healthy, below-volume-floor, all-estimated. Plus one live run against dev.
 ---
 
 ### P2 — Single-source the margin policy  *(supports P1)*
+
+> **Status 2026-08-16: SHIPPED.** `src/lib/billing/margin-policy.ts` (pure — no
+> db import, mirrors `timing.ts`) + `margin-policy.test.ts`. Consumed by P1's
+> sweep today; `check-catalog.mjs --warn-below` (P4) and the R2 breaker are still
+> to come and must import from here rather than re-type a threshold — the
+> drift-guard test scans the sweep's source for a bare `1.5`/`2.0` and should be
+> extended to each new consumer.
 
 **Problem.** The "2× house rule" exists only in prose across three documents.
 Guards hard-code break-even. There is no single place that states what margin we
@@ -1032,21 +1056,47 @@ do it now.
       pins (catch the `mutateCatalog` validation throw → alert-only);
       absolute-loss floor **$5/day** beside the ratio; re-run the sweep after
       any `catalog:seed --force`
-- [ ] `margin-policy.ts` constants + drift-guard test (**R5**: set `MARGIN_WARN`
-      above 1.0× by the payment-fee bite, not at break-even)
-- [ ] `suggestedPriceMicro()` in `margin-policy.ts` (the §5a formula: round-up
+- [x] `margin-policy.ts` constants + drift-guard test (**R5**: set `MARGIN_WARN`
+      above 1.0× by the payment-fee bite, not at break-even) — **done
+      2026-08-16**: `MARGIN_TARGET`/`MARGIN_WARN`/`MARGIN_FLOOR`,
+      `MIN_ALERT_VOLUME_MICRO` ($1/window) and
+      `BREAKER_LOSS_FLOOR_MICRO_PER_DAY` ($5/day, for R2), pure (no db import,
+      mirrors `timing.ts`); `margin-policy.test.ts` pins the values, the
+      ordering, and scans the sweep's source so a bare `1.5`/`2.0` can't
+      reappear at a consumer
+- [x] `suggestedPriceMicro()` in `margin-policy.ts` (the §5a formula: round-up
       2× list rate); sweep alerts carry the suggested price + cheapest
-      alternative backend
-- [ ] `realized-margin-watch.ts` sweep + pure-function vitest — grouping per
+      alternative backend — **done 2026-08-16** (`remedyFor()`; declared cost
+      wins over live pricing via the SAME `resolveBackendCost` the catalog
+      watch uses; flat-price products get the re-measure runbook instead)
+- [x] `realized-margin-watch.ts` sweep + pure-function vitest — grouping per
       **N8** (`COALESCE(meta->>'kind','chat')` / `COALESCE(meta->>'model',
       meta->>'modelId')`); alert once per sweep run per **N5**; blended ratio
-      drives, cash ratio reports per **N3**
-- [ ] **R1** — stamp the promo-funded portion on the debit meta via a same-tx
+      drives, cash ratio reports per **N3** — **done 2026-08-16**. Daily
+      advisory-locked loop (`CHAR_REALIZED_MARGIN_INTERVAL_MS`, warmup 6 min).
+      At most ONE risk per group, so N5 needs no bookkeeping and there is no
+      alerted-once set. `npm run test:billing:margin` EXECUTES the aggregation
+      against Postgres (rule 15) and is wired into the CI DB suite list.
+      Note: `alertPaymentAnomaly`'s throttle key gained a `group` fallback —
+      creator/flat rows carry no model, so they all shared one throttle slot.
+- [x] **R1** — stamp the promo-funded portion on the debit meta via a same-tx
       UPDATE of the inserted row (**N9** — never by reordering
-      `consumePromoRemaining`); report cash-funded margin
-- [ ] **R3** — 1-day leg alongside the 7-day; alert on divergence; write the
-      expected time-to-detect into §4 P1
-- [ ] **R8** — volume floor on `max(revenue, cost)`, not revenue
+      `consumePromoRemaining`); report cash-funded margin — **done 2026-08-16**
+      (`PROMO_FUNDED_KEY` in `margin-sql.ts`; the UPDATE is skipped when nothing
+      promo-funded, so absent and 0 read identically; replay coverage in
+      `test:billing:promo`)
+- [x] **R3** — 1-day leg alongside the 7-day; alert on divergence; write the
+      expected time-to-detect into §4 P1 — **done 2026-08-16**: both windows run
+      the same SQL and are judged against the same thresholds with their OWN
+      volume floor; the group reports whichever breaches worse. Expected
+      time-to-detect: **≤ ~1 day** for a step change big enough to push the
+      1-day ratio under a threshold (vs ~3 days to `MARGIN_WARN` / ~5–6 to
+      `MARGIN_FLOOR` on the 7-day leg alone), plus up to 24 h of sweep latency.
+      Deliberately NOT alerted: a 1d-below-7d divergence where both legs stay
+      above `MARGIN_WARN` — that is a shape, not yet a money problem (§3
+      principle 4).
+- [x] **R8** — volume floor on `max(revenue, cost)`, not revenue — **done
+      2026-08-16**
 - [ ] `DebitCogs` union required at the debit seam; retire the three warning comments
 - [ ] **R4** — interim if P3 slips: assert every live image model has a
       non-null `costMicroPerImage` — at the image catalog's seed + boot load
@@ -1054,9 +1104,17 @@ do it now.
       reads only char-models)
 - [ ] **P8** — daily platform-COGS aggregate alarm over `usage_event` + ledger
       (billing-open-gaps §O2), fees-aware threshold per R5
-- [ ] Fix the stale `margin-sql.ts:20` comment — say image debits set it
-      **conditionally** (R4), not simply that they set it
-- [ ] **R6** — re-alert while unresolved; unresolved count in the heartbeat
+- [x] Fix the stale `margin-sql.ts:20` comment — say image debits set it
+      **conditionally** (R4), not simply that they set it — **done 2026-08-16**
+- [x] **R6** — re-alert while unresolved; unresolved count in the heartbeat —
+      **done 2026-08-16**: the daily cadence IS the re-alert (no alerted-once
+      set anywhere), and the sweep pushes its still-below-floor summary into
+      `noteUnresolvedBelowFloor` so the weekly heartbeat carries *"N group(s)
+      still below floor, oldest Xd"*. Before the realized sweep has reported in
+      a process the heartbeat says **unknown**, never a reassuring 0
+      (fragility rule 7). In-process, like the rest of the heartbeat's state —
+      a multi-instance fleet would report "unknown" on an instance that never
+      ran the sweep.
 - [ ] Split `check-catalog.mjs` exit codes; add `--warn-below`
 - [ ] Pin `provider.order` in `provider.ts:133`; record the served host
 - [ ] Cost-history table on the existing daily fetch
