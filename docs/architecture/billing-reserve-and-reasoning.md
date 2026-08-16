@@ -204,8 +204,10 @@ settle` on every run, charge always exact.
   (chat settle, summariser, extraction, wand tasks, images, reconcile replay).
   Three static/periodic layers back it up: `mutateCatalog` **rejects** an admin
   edit that prices a model below a backend's declared cost (save-time, offline);
-  `npm run check:catalog` fails the deploy on declared **or**
-  OpenRouter-published cost (§6); and the **daily margin watch**
+  `npm run check:catalog` fails the deploy on a **declared** cost violation and
+  reports an OpenRouter-published one as a loud non-blocking warning (§6 —
+  margin-integrity-plan.md P4: a third party must not be able to block a deploy;
+  live-pricing enforcement is the sweep's job); and the **daily margin watch**
   (`margin-watch.ts`, ON by default, `CHAR_MARGIN_WATCH_INTERVAL_MS=0` opts out)
   re-compares the LIVE (DB) catalog against OpenRouter's live pricing and fires
   **`catalog-margin-risk`** per losing model/backend pair — an upstream reprice

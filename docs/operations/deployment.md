@@ -746,9 +746,11 @@ aborts before deploying if any check fails):
 
 It runs `check:env` (step 1) and `check:catalog` (step 2 — fails if a reasoning
 model is missing `reasoningReserveMultiplier`, if a `structuredOutput: true` model
-has an OpenRouter backend that doesn't actually support structured output, or if a
-declared `contextWindow` exceeds a backend's real limit (§11.18); see §8),
-then only on success runs:
+has an OpenRouter backend that doesn't actually support structured output, if a
+declared `contextWindow` exceeds a backend's real limit (§11.18), or if a price is
+below a **declared** backend cost. A price below only OpenRouter's **live**
+pricing warns loudly and lets the deploy through — see §8), then only on success
+runs:
 
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
@@ -1176,7 +1178,8 @@ OPENROUTER_MANAGED_KEY=sk-or-… npm run check:catalog   # or: node scripts/chec
 ```
 
 It reads `data/char-models.yaml`, queries OpenRouter's model metadata, and **fails
-with exit 1** on any of four problems:
+with exit 1** on any of four problems (problem 4 is split — see it for which half
+blocks and which only warns):
 
 1. **Reasoning reserve** — a model *detected or flagged* (`reasoning: true`) is missing
    `reasoningReserveMultiplier`. It also **warns** when a backend looks like a reasoning
@@ -1195,10 +1198,21 @@ with exit 1** on any of four problems:
    non-blocking warning next to the field; **this deploy check is the enforcement.**
 4. **Negative margin (audit F2)** — a branded `price` **below** a backend's cost on
    either leg (per-1M input or output): every turn that backend serves loses money.
-   Cost source per backend: operator-declared `backends[].cost` first, else
-   OpenRouter's published pricing; a backend with neither only warns. Runtime
-   backstop: the `negative-margin` payment anomaly (`wallet.ts` `applyLedger`)
-   fires on the first losing debit.
+   **Only a violation of a cost WE DECLARED (`backends[].cost`) exits 1**
+   (margin-integrity-plan.md P4). A violation found only against OpenRouter's
+   **LIVE** published pricing prints a loud `⚠️ MARGIN:` line (and a GitHub
+   `::warning::` annotation in CI) and **exits 0** — a vendor's pricing page must
+   not be able to block a deploy or turn `main` red with no commit, which is
+   exactly what happened 2026-08-14. Live-pricing enforcement is the **daily
+   in-app sweep's** job (`margin-watch.ts` → `catalog-margin-risk`), which is
+   where `price-drift.md` §4 says the real protection lives. A backend with
+   neither cost source only warns. Runtime backstop: the `negative-margin`
+   payment anomaly (`wallet.ts` `applyLedger`) fires on the first losing debit.
+   The same non-blocking channel reports **thin** margin — a positive ratio below
+   `MARGIN_WARN` (`src/lib/billing/margin-policy.ts`, currently 1.5×), tunable
+   per run with `--warn-below=<x>` (`0` turns the band off). Honest about what
+   that buys: the 2026-08-14 jump was +138% and cleared the band in one step, so
+   the band catches price **creep**, not jumps.
 
 With the key it's authoritative; without it (or if the API is unreachable) reasoning falls
 back to a static name list, and the structured-output/context-window checks warn instead of

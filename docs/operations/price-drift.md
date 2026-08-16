@@ -106,9 +106,13 @@ Four layers, in order of when they fire:
    Deterministic, but only sees `cost:` blocks, not live pricing.
 2. **CI / deploy** — `npm run check:catalog` (`scripts/check-catalog.mjs`), run in
    the `static` CI job and by `deploy.sh`. Compares each model's branded price
-   against declared cost, else **live OpenRouter pricing**. Fails the build.
+   against declared cost, else **live OpenRouter pricing**. Since 2026-08-16 (P4)
+   it **fails the build only on the DECLARED-cost half**; a live-pricing
+   violation, and a thin-but-positive margin under `--warn-below`, are loud
+   non-blocking warnings (`⚠️ MARGIN:` + a GitHub `::warning::` annotation).
    *Only guards the committed YAML, and only when something is pushed or
-   deployed.*
+   deployed.* Live-pricing enforcement is layer 3's job — which is why moving it
+   there cost nothing.
 3. **Daily sweep** — `runCatalogMarginSweep()` (`src/lib/billing/margin-watch.ts`),
    scheduled in `instrumentation-node.ts` (default every 24 h, first run ~3 min
    after boot, fleet-locked; `CHAR_MARGIN_WATCH_INTERVAL_MS=0` disables). Same
@@ -304,11 +308,12 @@ choosing a lever, not running an investigation. Plan P1/P2 own this
   "did this creep or jump?" can only be answered by back-solving from an old
   measurement comment, which is how §1 was reconstructed.
 - **G7 — The guards check ONE published price; OpenRouter routing is dynamic.**
-  We pin the backend *model id* (`z-ai/glm-5.2`) in the catalog, but we send no
-  provider-routing options — `provider.ts:133` is
+  *(NARROWED 2026-08-16 by plan P5 — see the note after this item.)*
+  We pin the backend *model id* (`z-ai/glm-5.2`) in the catalog, but we sent no
+  provider-routing options — `provider.ts:133` was
   `createOpenRouter(...).chat(modelId, { usage: { include: true } })`, with no
-  `provider.order` and no `allow_fallbacks: false`. OpenRouter therefore chooses
-  which upstream host serves each request by its own rules, and a model id can
+  `provider.order` and no `allow_fallbacks: false`. OpenRouter therefore chose
+  which upstream host served each request by its own rules, and a model id can
   have several hosts at different prices. Both `check-catalog.mjs` and
   `margin-watch` compare against the single figure in `/models`, which is a point
   estimate of a spread.
@@ -334,6 +339,22 @@ choosing a lever, not running an investigation. Plan P1/P2 own this
   price and latency are uncorrelated (a 12× latency spread within the single
   $1.40/M list-price tier), and caught a host's `pricing.discount` changing
   mid-session, a live example of this doc's thesis.
+
+  > **NARROWED 2026-08-16 (plan P5).** `MANAGED_PROVIDER_ORDER = ["deepinfra",
+  > "decart"]` with `allow_fallbacks: true` now rides every **managed** call
+  > (`BuildModelOptions.managed`; a BYOK user's own OpenRouter key is
+  > deliberately left unpinned — their routing is not ours to constrain).
+  > Verified live: three managed calls all served by DeepInfra, three unpinned
+  > ones by Together/Baidu/Baidu. The published figure the guards compare against
+  > is therefore no longer a point estimate of a ~30-host spread; it is the
+  > price of the host we asked for. **What remains** is the fallback: `true` is
+  > correct for availability, so the pin is a preference, not a guarantee. That
+  > residual is now *observable* rather than silent — the serving host comes back
+  > in `providerMetadata.openrouter.provider` and is recorded as
+  > `servedHost` on the chat settle meta, so "we quietly ran on the fallback for
+  > three weeks" is a query, not a discovery. (The pin was taken for **latency**,
+  > not price: cost self-corrects through provider-reported billing and the
+  > realized-margin sweep, response time does not.)
 
 Three more, found 2026-08-15 while reviewing the response plan
 ([`margin-plan-review.md`](margin-plan-review.md)). These are gaps in the
@@ -375,6 +396,25 @@ Resume here.
 > was then reviewed in [`margin-plan-review.md`](margin-plan-review.md), which
 > added G8–G10 above and items R1–R8. **Start from the plan's §7 sequencing**,
 > not from this list — it is kept below for the reasoning behind each decision.
+>
+> **SHIPPED 2026-08-16 — 2, 3, 4 and 5 are now code**, so read the list below as
+> the rationale, not as work:
+> - **2 → G2 closed** by `--warn-below` (defaults to `MARGIN_WARN`, single-sourced
+>   from `src/lib/billing/margin-policy.ts`) plus the realized sweep's own thin
+>   band. The creep-not-jumps caveat below survived the build and is written into
+>   the script header — it is a real limitation, not a solved one.
+> - **3 → G5 closed** the split way: `check-catalog.mjs` exits 1 only on a
+>   **declared**-cost violation; a live-pricing one is a loud annotated warning at
+>   exit 0. No third party can block `main` or a deploy again.
+> - **4 → G6 closed** by `provider_price_history` (migration 0052), written from
+>   the daily sweep's existing `/models` fetch and pruned at a year.
+> - **5 → G4 residual closed** by `src/lib/prompts/task-model-pins.test.ts`, which
+>   fails on a repin and names the stale price constant. It guards the committed
+>   seed pin only; a repin at `/admin/prompts` still needs the human.
+>
+> **1 (G1) is still the open one** — the code half shipped, but nobody has yet
+> watched an alert reach a human on prod, and it remains worth more than
+> everything above.
 
 1. **Fix G1 first, and prove it.** Run the alert-path verification in §4 and
    confirm a `catalog-margin-risk` lands somewhere a human actually reads.
