@@ -467,7 +467,18 @@ export function startRealizedMarginLoop() {
         const { runRealizedMarginSweep } = await import("./lib/billing/realized-margin-watch");
         const res = await runRealizedMarginSweep();
         console.log(
-          `[realized-margin] swept ${res.groups} group(s) — ${res.risks.length} below policy`
+          `[realized-margin] swept ${res.groups} group(s) — ${res.risks.length} below policy` +
+            (res.tripped.length > 0 ? ` — BREAKER disabled ${res.tripped.join(", ")}` : "")
+        );
+        // P8 rides this same daily tick and the same advisory lock: it is the
+        // other half of the same question (what did we pay providers today), it
+        // wants the same cadence, and a second loop would be a second lock key,
+        // a second warmup and a second env knob for one query.
+        const { runPlatformCogsSweep } = await import("./lib/billing/platform-cogs-watch");
+        const cogs = await runPlatformCogsSweep();
+        console.log(
+          `[platform-cogs] ${cogs.buckets.length} day-bucket(s)` +
+            (cogs.spike ? ` — SPIKE ${cogs.spike.multiple}× the median` : "")
         );
       } finally {
         await client
