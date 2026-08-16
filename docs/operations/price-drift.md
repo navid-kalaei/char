@@ -67,6 +67,16 @@ So the guards' job is not to keep price and cost in sync. It is to **tell us the
 moment they diverge**, and hand the decision (raise price / repin backend /
 accept thinner margin) to a human.
 
+> **One distinction this section did not draw** (added 2026-08-15,
+> [`margin-plan-review.md`](margin-plan-review.md) R2). "Never auto-reprice" is
+> about **what a user is charged**. It does not settle whether a model proven to
+> be underwater should keep being *offered*. Auto-**disabling** a losing model
+> changes nobody's bill — it stops selling the thing until a human decides — and
+> is consistent with every argument above. Without something in that slot, total
+> loss is `detection_time + human_response_time` and only the first term is
+> designed for: a correct alert delivered Saturday night still bleeds until
+> Monday. See G8.
+
 ---
 
 ## 3. Where the fixed numbers live
@@ -192,13 +202,18 @@ Then:
    internal, low-volume model is a rounding error; underwater on a user-facing
    chat model is not. Multiply the overrun by realistic token volume for that
    model before deciding anything.
-3. **Pick one:**
-   - **Raise the branded price** in the catalog (restores the 2× rule; for
-     internal models this is bookkeeping only and invisible to users).
+3. **Pick one — in THIS order** (the ladder; repricing is the third rung, not
+   the first — see §5a for the formula and why):
    - **Repin the backend.** `char-concept` and every other internal task model
      are repinnable from `/admin/prompts` without touching the chat catalog —
      that decoupling exists for exactly this. A backend that doubled its price
-     may simply no longer be the value pick.
+     may simply no longer be the value pick — a model id spans ~30 hosts and
+     the benchmark found many at the same list price. Zero user impact.
+   - **Raise the branded price** to the §5a formula's number (restores the 2×
+     rule; for internal models this is bookkeeping only and invisible to
+     users — apply it mechanically, there is nothing to deliberate).
+   - **Retire the model** if the formula's price is unsellable — running thin
+     "temporarily" is how a loss becomes a policy.
    - **Declare an explicit `cost:` block** for that backend if you want the
      deterministic layer-1 guard instead of live lookup (trade-off: a declared
      cost goes stale silently — it is a pin, not a truth).
@@ -209,6 +224,59 @@ Then:
 5. **Apply to every environment.** The example template, `prod` and `staging`
    catalogs are separate encrypted files — fixing one does not fix the others
    (`npm run catalog:edit -- data/char-models.<env>.enc.yaml`).
+
+### 5a. The repricing formula — what number to actually set
+
+Added 2026-08-16, answering the question §5 left open: the alert fired, repin
+was considered and rejected — what is the logical price?
+
+```
+new_price_leg = round_UP_to_a_tidy_step( MARGIN_TARGET × list_rate_leg(pinned backend) )
+```
+
+i.e. **2× the pinned host's UNDISCOUNTED list rate, per leg, rounded up** (to a
+dime for $/M token rates). This is what §8 already did by instinct: cost
+$1.19/M → 2 × 1.19 = 2.38 → **$2.40**. Three choices inside it, each
+deliberate:
+
+1. **List rate, not realized discounted cost.** Not a contradiction of
+   "measure, don't predict": the realized ledger cost *validates* (it tells
+   you what you actually pay, and rung 0 of §5 uses it to confirm the move was
+   real), but the price is *set* against the stable worst case — discounts are
+   the single most volatile component (the benchmark watched 47.1% → 0%
+   mid-session), and a price must hold for weeks. Realized discounts then
+   accrue as margin upside. (Practical corollary: OpenRouter reports ONE
+   scalar `usage.cost` per call — a per-leg split can't be derived from the
+   measurement anyway.)
+2. **Round up, never to nearest.** The rounding error is our margin, not the
+   user's.
+3. **Hysteresis, not tracking.** Reprice only when measured margin breaches
+   `MARGIN_WARN` (1.5×); when repricing, reset to `MARGIN_TARGET` (2.0×).
+   Inside the band the price does NOT move. A thermostat, not a tracker —
+   this is what makes "never auto-reprice" (§2) livable: interventions stay
+   rare, chunky, and explainable instead of chasing every discount flip. A
+   cost *drop* triggers nothing (cutting price is a competitive decision, not
+   a safety one).
+
+Floor: never below ~1.2× — the fees-adjusted break-even (`MARGIN_WARN`
+rationale, plan R5). If 2× the new cost is unsellable against the market,
+retire the model (§5 rung 3); do not run it thin.
+
+Per surface:
+
+| Surface | Formula input | Note |
+|---|---|---|
+| Token catalog models | 2 × pinned backend's list rate, per leg | Internal (`showToUsers: false`): apply mechanically — the price is bookkeeping. User-facing: the formula is the default AND the floor; competition may argue higher, never below the fees floor. A large user-visible raise deserves a notice. |
+| Flat prices (`SUGGESTION_PRICE_MICRO`, `CREATOR_BUILD_PRICE_MICRO`) | 2 × re-measured per-action cost at a HIGH percentile of token usage | Not the mean — token counts vary per action; the runbook measurement is the input |
+| Images (`priceMicroPerImage`) | 2 × (measured render + screen) cost | The screen is part of all-in COGS (plan N4) — "the 2× covers the screen" stays true only if it is in the multiplicand |
+
+**Because the number is mechanical, the alert should carry it** — the sweep
+holds every input (catalog price, live `/models` rates, the other configured
+backends) at the moment it alerts. Payload: the suggested per-leg price AND
+the cheapest alternative backend, e.g. *"suggested: in $2.40/M (2× deepinfra
+list $1.19) — or repin: novita lists $0.55"*. The admin's job collapses to
+choosing a lever, not running an investigation. Plan P1/P2 own this
+(`margin-integrity-plan.md` §4).
 
 ---
 
@@ -267,11 +335,46 @@ Then:
   $1.40/M list-price tier), and caught a host's `pricing.discount` changing
   mid-session, a live example of this doc's thesis.
 
+Three more, found 2026-08-15 while reviewing the response plan
+([`margin-plan-review.md`](margin-plan-review.md)). These are gaps in the
+*response*, not in detection — G1–G7 are all about noticing, and none of them
+is about stopping or about what "margin" even counts.
+
+- **G8 — Nothing bounds the loss once we notice.** Every guard here and every
+  item in [`margin-integrity-plan.md`](margin-integrity-plan.md) terminates in a
+  message to a human. Total loss is therefore `detection_time +
+  human_response_time`, and the second term is unbounded, unmeasured, and
+  undesigned — a correct alert on a Friday night bleeds all weekend. A circuit
+  breaker that *disables* a proven-underwater model (never one that *reprices*
+  it — see §2) is the missing half. Plan item **R2**.
+- **G9 — Promo-funded spend counts as full revenue in every margin figure.**
+  `revenueMicroSql` (`margin-sql.ts:55`) filters on what the wallet was charged
+  and says nothing about how it was funded, while `wallet.ts:193` spends promo
+  credit first on every debit. During a campaign the margin dashboards and the
+  planned sweep all read a healthy 2× on turns that brought in **$0 cash** and
+  cost real money. The platform-level split exists
+  (`topupsMicroSql` / `promoGrantedMicroSql`) but the debit row carries no
+  funding marker, so it cannot be applied per model or per product. Plan item
+  **R1**.
+- **G10 — "Margin" here means COGS margin only.** Stripe fees (~2.9% + 30¢ —
+  ≈4.4% on the $2 minimum top-up), refunds, chargebacks/EFW auto-refunds, promo
+  grants (G9), and fixed infrastructure are all outside every number in this
+  document. A model at 1.5× can still be a net loss, and break-even is really
+  *above* 1.0×. Plan item **R5**; the aggregate half is
+  `billing-open-gaps.md` §O2.
+
 ---
 
 ## 7. Decisions waiting on an owner
 
 Resume here.
+
+> **These five were answered 2026-08-15** in
+> [`margin-integrity-plan.md`](margin-integrity-plan.md): 1 → P0, 2 → P2/P4,
+> 3 → P4 (split the check: declared FAIL, live WARN), 4 → P6, 5 → P7. That plan
+> was then reviewed in [`margin-plan-review.md`](margin-plan-review.md), which
+> added G8–G10 above and items R1–R8. **Start from the plan's §7 sequencing**,
+> not from this list — it is kept below for the reasoning behind each decision.
 
 1. **Fix G1 first, and prove it.** Run the alert-path verification in §4 and
    confirm a `catalog-margin-risk` lands somewhere a human actually reads.

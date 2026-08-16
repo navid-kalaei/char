@@ -52,7 +52,9 @@ repo checkout on the server, with `.env.production` already filled in.
 ```bash
 git pull
 # One gated command — deploy.sh runs the whole ordered sequence:
-#   1/8 decrypt env (.enc via sops, transient)   2/8 check:env   3/8 check:catalog
+#   1/8 decrypt env (.enc via sops, transient)
+#   2/8 check:env + LIVE preflights (Stripe, Discord billing channel — each blocks
+#       only on a PROVEN misconfig; a vendor outage warns)   3/8 check:catalog
 #   4/8 PRE-MIGRATION BACKUP (unconditional — no skip flag; a backup failure aborts)
 #   5/8 MIGRATION REHEARSAL — restores the backup just taken into a scratch DB and
 #       runs the new migrator image against it; a migration that would fail on
@@ -583,7 +585,7 @@ webhook URLs use your real domain in place of `char.chat`.
 | **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
 | **Product analytics** | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` (build) | build | [posthog.com](https://posthog.com) → Project API Key. Blank = analytics never load. |
 | **Error monitoring** (self-hosted GlitchTip) | `SENTRY_DSN` (runtime) **+** `NEXT_PUBLIC_SENTRY_DSN` (build, optional) | both | Bring up the GlitchTip overlay and copy a project DSN — see [§8 Error monitoring](#error-monitoring-glitchtip) below. Both blank = reporting off (errors go to container logs only). Server DSN alone = server errors only; add the public client DSN for browser errors too. |
-| **Billing alerts → Discord** | `DISCORD_BILLING_WEBHOOK_URL` (runtime, SECRET) | runtime | Discord channel → Settings → Integrations → Webhooks → copy URL. Every `payment-anomaly` (wallet drift, clawbacks, Stripe smells, payment-watch pattern detectors) posts a facts line + admin deep link + JSON payload. Blank = channel off (log + GlitchTip still fire). `npm run check:env` warns on a malformed URL. Payment-watch tuning knobs (`CHAR_PAYMENT_WATCH_INTERVAL_MS`, `CHAR_PAYWATCH_*`, `CHAR_TOPUP_MAX_PER_HOUR`) are optional with safe defaults — see `.env.production.example` + billing doc §6. |
+| **Billing alerts → Discord** | `DISCORD_BILLING_WEBHOOK_URL` (runtime, SECRET) | runtime | Discord channel → Settings → Integrations → Webhooks → copy URL. Every `payment-anomaly` (wallet drift, clawbacks, Stripe smells, payment-watch pattern detectors) posts a facts line + admin deep link + JSON payload. **REQUIRED in production** (`CHAR_ENV=production`): it is the only PUSH path an alert takes to a human, so `npm run check:env` **errors** on a blank *or* malformed value there — and `npm run check:discord` (`scripts/discord-preflight.mjs`, run by `deploy.sh` step 2/8) POSTs a real ping: 401/403/404 = deleted/rotated webhook → **blocks the deploy**; 429/5xx/network → warns and continues. Optional on staging/dev (blank = channel off; log + GlitchTip still fire). The channel also receives a **weekly margin heartbeat** (models checked, worst price/cost ratio, priced-debit volume, pricing-fetch health) from the margin-watch loop, so a dead channel is noticed between incidents rather than during one. Payment-watch tuning knobs (`CHAR_PAYMENT_WATCH_INTERVAL_MS`, `CHAR_PAYWATCH_*`, `CHAR_TOPUP_MAX_PER_HOUR`) are optional with safe defaults — see `.env.production.example` + billing doc §6. |
 
 > LLM model defaults (default model, completion source, temperature, context
 > budget, etc.) are **not required** here — they have code defaults and are

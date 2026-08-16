@@ -106,6 +106,24 @@ defaults). Remaining operator config, none blocking the deploy:
 - **P3 — Task reserve is sized on the primary model's price** — a pricier
   fallback can settle above its hold. Bounded to one turn;
   `settle-exceeds-reserve` alerts. Accepted residual.
+- **P4 — Promo-funded spend counts as full revenue in every margin figure**
+  *(2026-08-15, `margin-plan-review.md` R1 / `price-drift.md` G9)*.
+  `revenueMicroSql` (`margin-sql.ts:55`) filters on what the wallet was charged,
+  never on how it was funded, while `wallet.ts:193` spends promo credit first on
+  every debit. During a campaign `/admin/analytics` and the planned realized-margin
+  sweep both read a healthy ~2× on turns that brought in **$0 cash**. The split
+  exists at platform level (`topupsMicroSql` / `promoGrantedMicroSql`) but the
+  debit row carries no funding marker, so it can't be applied per model/product.
+  Fix: `consumePromoRemaining` already computes the promo-funded portion — stamp
+  it onto the debit meta instead of discarding it.
+- **P5 — Image COGS is recorded conditionally.** `images/generate.ts:389` spreads
+  `baseCostMicro` only when `model.costMicroPerImage != null`; a null field means
+  the row inserts cleanly and is excluded from **both** legs of
+  `pricedDebitPredicateSql` — invisible to margin analytics and to the
+  negative-margin anomaly. Nothing asserts that live image models have a measured
+  cost. Fix: the `DebitCogs` union (plan P3) or a `check:catalog` assertion
+  (plan R4). Compounds P1 above: images have no live price feed *and* can drop
+  out of the guard silently.
 
 ## Billing
 
@@ -126,14 +144,59 @@ defaults). Remaining operator config, none blocking the deploy:
 - **O1 — Confirm anomalies reach a human.** *Largely closed 2026-08-09:*
   `alertPaymentAnomaly` now posts every anomaly to Discord code-side
   (`DISCORD_BILLING_WEBHOOK_URL`, facts line + admin deep link + JSON payload;
-  live-verified end-to-end in dev). Remaining: set the env in prod (see the
-  operator-actions section above) and optionally add the GlitchTip email rule
-  as a second channel.
+  live-verified end-to-end in dev). *Hardened 2026-08-16 (plan P0):* the webhook
+  is now **required in a `CHAR_ENV=production` env file** — `check:env` errors on
+  a blank or malformed value instead of passing quietly — and `deploy.sh` runs
+  `scripts/discord-preflight.mjs`, which POSTs a ping and BLOCKS the deploy on a
+  401/403/404 (deleted/rotated webhook), warning only when Discord itself is
+  unreachable. A **weekly heartbeat** from the margin-watch loop
+  (`marginHeartbeatMessage`) proves the channel is alive between incidents.
+  Remaining: the value is still unverified in the prod env, and the end-to-end
+  prod observation (`price-drift.md` §4) has not been run — that is the one
+  half no code change can close. Optional: the GlitchTip email rule as a
+  second channel.
 - **O2 — No aggregate spend alarm.** All guards are per-event; nothing says
   "the platform spent 3× its normal daily COGS today." Per-user rate limits and
   the extraction circuit-breaker bound most runaways, but a daily-COGS
   threshold alert (one query over `usage_event` on the existing daily-loop
   pattern) would catch the class of bug no per-event guard sees.
+  *(2026-08-15: this is also the natural home for a **fees-aware** number —
+  every margin figure we have is COGS-only and ignores Stripe's ~2.9% + 30¢,
+  refunds, chargebacks and promo grants. `margin-plan-review.md` R5,
+  `price-drift.md` G10.)*
+  *(2026-08-16: promoted to a plan item — `margin-integrity-plan.md` **P8**
+  (finding N4). It is the ONLY watcher platform-paid COGS has: screens and
+  the studio opener live in `usage_event`, not the ledger, so the
+  realized-margin sweep can never see them, and the image price's 2× markup
+  covers a screen cost the sweep's cost leg doesn't record.)*
+- **O7 — Every margin guard detects; none of them acts.** From `price-drift.md`
+  §4 layers 1–4 through every item in `margin-integrity-plan.md`, the terminal
+  action is a message to a human. Total loss is `detection_time +
+  human_response_time` and the second term is unbounded — an alert delivered
+  Friday night bleeds all weekend. Note the distinction the "never auto-reprice"
+  policy does *not* settle: auto-**disabling** a proven-underwater model changes
+  nobody's bill. Fix: the R2 circuit breaker (reusing the per-chat
+  extraction-breaker pattern). `price-drift.md` G8.
+  - Related: alerts prove **delivery, never receipt** — no acknowledgment, no
+    escalation, and the planned "alert once per (scope, group) per process" means
+    one unnoticed message on a long-lived process is a permanently missed alert.
+    Fix: re-alert while unresolved + an unresolved count in the weekly heartbeat
+    (`margin-plan-review.md` R6).
+- **O8 — ~~The alert path has no throttle~~ CLOSED 2026-08-16** (plan P0/N1).
+  `alertPaymentAnomaly` now throttles its PUSH channels (Discord + Sentry) to
+  one post per (scope, dedup key) per 10 min, in-process; the next allowed post
+  carries `suppressedCount` (on the facts line and in the JSON) so the flood
+  stays visible as a number, and `console.error` stays **unthrottled** — the
+  container log remains the lossless record. The dedup key is derived per scope
+  so distinct problems never suppress each other: margin scopes key on the
+  model, `wallet-went-negative` on the user, everything else on its own refId.
+  (`negative-margin` now stamps `model` on its payload — without it every
+  underwater turn was a distinct refId and the flood would have passed straight
+  through.) *Still true and NOT fixed:* the Discord POST's `.catch(() => {})`
+  means a 429/5xx is still indistinguishable from delivery at the call site —
+  the throttle makes hitting the rate limit far less likely rather than making
+  the failure visible. Detecting a dropped POST needs the response status, which
+  is what the weekly heartbeat covers from the other side.
 - **O3 — spend-guard's seam list is enumerable.** `test:spend-guard` watches
   the four named provider seams (`nonStreamNativeGenerate`,
   `streamNativeGenerate`, `structuredGenerateWithModel`, `novitaTxt2Img`); a
