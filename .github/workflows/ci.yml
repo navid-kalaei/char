@@ -64,8 +64,14 @@ jobs:
       # Validates the EXAMPLE catalog template (schema + reasoning-reserve usage).
       # The live data/char-models.yaml has real keys and isn't in CI — its
       # authoritative gate is `npm run check:catalog` at deploy (scripts/deploy.sh).
+      # Only the job's EXIT CODE is read, and since margin-integrity-plan.md P4
+      # that code is deliberately blind to OpenRouter's live pricing: a vendor
+      # reprice is a `::warning::` annotation (visible in the job summary), never
+      # a red build, because a third party must not be able to stop us shipping.
+      # A price below a cost WE declared still fails. Live-pricing enforcement is
+      # the daily in-app sweep's job (src/lib/billing/margin-watch.ts).
       - name: Catalog template check
-        run: node scripts/check-catalog.mjs data/char-models.example.yaml
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs data/char-models.example.yaml
       # Every NEXT_PUBLIC_* must be wired example ↔ Dockerfile ARG ↔ compose
       # build arg, or it's silently empty in prod bundles.
       - name: NEXT_PUBLIC wiring

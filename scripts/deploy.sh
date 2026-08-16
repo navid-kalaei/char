@@ -117,7 +117,7 @@ if [ -f "$ENC_IMAGE_CATALOG" ]; then
 fi
 CHAR_ENV="$CHAR_ENV" \
   OPENROUTER_MANAGED_KEY="$(envval OPENROUTER_MANAGED_KEY)" \
-  node scripts/check-catalog.mjs "$CATALOG_FILE"
+  node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs "$CATALOG_FILE"
 
 DC="docker compose --env-file $ENV_FILE -f $COMPOSE_FILE${PROJECT:+ -p $PROJECT}"
 

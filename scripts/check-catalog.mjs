@@ -26,17 +26,37 @@
 // backends (failover means the smallest one may serve the turn). Authoritative for
 // openrouter backends only; an unknown/private backend WARNs, never fails.
 //
-// Fourth job (2026-08-05, audit F2): FAIL the deploy if a model's branded `price`
-// is BELOW a backend's real cost on either leg (input or output, per 1M tokens) —
-// a mispriced model loses money on EVERY turn it serves, silently. Cost source per
-// backend: operator-declared `backends[].cost` (deterministic), else OpenRouter's
-// published pricing (authoritative, from the same /models fetch); an unverifiable
-// backend WARNs, never fails. Any backend counts — failover means any of them can
-// serve the turn. Runtime twin: the `negative-margin` payment anomaly
-// (src/lib/billing/wallet.ts applyLedger) catches what this static check can't.
+// Fourth job (2026-08-05, audit F2): report when a model's branded `price` is
+// BELOW a backend's real cost on either leg (input or output, per 1M tokens) — a
+// mispriced model loses money on EVERY turn it serves, silently. Any backend
+// counts — failover means any of them can serve the turn. Runtime twin: the
+// `negative-margin` payment anomaly (src/lib/billing/wallet.ts applyLedger)
+// catches what this static check can't.
+//
+// The margin check is SPLIT BY COST SOURCE (margin-integrity-plan.md P4 /
+// price-drift.md §7 item 3), because the two sources have different authority:
+//   • operator-declared `backends[].cost`  → ERROR, exit 1. Deterministic and
+//     OURS: a price below a cost we declared is our own bug, and it is the same
+//     rule mutateCatalog enforces on admin writes.
+//   • OpenRouter's LIVE published pricing  → loud annotated WARN, exit 0. A
+//     third party moved. Blocking `main`/a deploy on a vendor's pricing page is
+//     an availability problem with a supply-chain shape — any OpenRouter host
+//     could unilaterally stop us shipping a security fix. Enforcement for live
+//     drift belongs to the DAILY sweep (src/lib/billing/margin-watch.ts +
+//     realized-margin-watch.ts), which is where price-drift.md §4 already says
+//     the real protection lives. That is exactly what happened 2026-08-14: z-ai
+//     raised a price and `main` went red with no commit.
+//   • neither source available            → WARN (unverifiable), unchanged.
+// Thin-but-positive margin is reported too (`--warn-below`, default MARGIN_WARN
+// from src/lib/billing/margin-policy.ts). Honest about what that buys: the
+// 2026-08-14 jump was +138% and cleared the band in ONE step, so the band
+// catches CREEP, not JUMPS.
 //
 // Usage:
-//   node scripts/check-catalog.mjs [path]      (default: $CHAR_MODELS_CONFIG or data/char-models.yaml)
+//   node scripts/check-catalog.mjs [path] [--warn-below=<x>]
+//     path          default: $CHAR_MODELS_CONFIG or data/char-models.yaml
+//     --warn-below  ratio under which a positive margin is still reported;
+//                   default MARGIN_WARN, `0` turns the erosion band off.
 //
 // Reasoning detection:
 //   • PRIMARY — OpenRouter /api/v1/models metadata: a model whose
@@ -52,15 +72,47 @@
 //   ERROR (detected OR flagged); a detected-but-unflagged model is a WARN (set the
 //   flag so the boot backstop covers it).
 //
-// Read-only. Exit 1 if any ERROR (reasoning backend without a >1 multiplier).
+// Read-only. Exit 1 if any ERROR (reasoning backend without a >1 multiplier, a
+// mis-flagged structuredOutput, a contextWindow above a backend's real limit, or
+// a price below a DECLARED cost). A live-pricing violation never exits non-zero.
 // Exits 0 (nothing to check) when no catalog file exists — BYOK-only deploys.
 import { readFileSync } from "node:fs";
+import { register } from "node:module";
 import yaml from "js-yaml";
+
+// MARGIN_WARN is single-sourced from the app's margin policy (fragility rule 3 —
+// the "2× house rule" used to live only in prose while every guard hard-coded
+// break-even). Loading app TS from a .mjs needs the same resolve hook the
+// `--import ./scripts/ts-register.mjs` runners use; register() only affects
+// resolutions AFTER it runs, hence the dynamic import. Callers pass
+// --disable-warning=MODULE_TYPELESS_PACKAGE_JSON like every other TS-loading
+// script here.
+register("./ts-resolve-hook.mjs", import.meta.url);
+const { MARGIN_WARN } = await import("../src/lib/billing/margin-policy.ts");
+
+const args = process.argv.slice(2);
+const warnBelowArg = args.find((a) => a.startsWith("--warn-below"));
+// `--warn-below=1.5` or `--warn-below 1.5`. A non-numeric value falls back to
+// the policy default rather than NaN-disabling the band (fragility rule 2's
+// numEnv reasoning, applied to argv).
+const warnBelowRaw = warnBelowArg?.includes("=")
+  ? warnBelowArg.split("=")[1]
+  : warnBelowArg
+    ? args[args.indexOf(warnBelowArg) + 1]
+    : undefined;
+const parsedWarnBelow = Number(warnBelowRaw);
+const WARN_BELOW =
+  warnBelowRaw !== undefined && Number.isFinite(parsedWarnBelow) && parsedWarnBelow >= 0
+    ? parsedWarnBelow
+    : MARGIN_WARN;
 
 // `||` not `??`: deploy.sh passes CHAR_MODELS_CONFIG through unconditionally, so
 // an env file that doesn't set it hands us "" — which is present-but-empty, and
 // would resolve to readFileSync("") → the "no catalog" skip below.
-const path = process.argv[2] || process.env.CHAR_MODELS_CONFIG || "data/char-models.yaml";
+const path =
+  args.find((a) => !a.startsWith("--") && a !== warnBelowRaw) ||
+  process.env.CHAR_MODELS_CONFIG ||
+  "data/char-models.yaml";
 
 let raw;
 try {
@@ -170,6 +222,11 @@ async function loadOpenRouterMeta() {
 const errors = [];
 const warns = [];
 const oks = [];
+// The LOUD warn bucket (P4): a real, verified margin problem that a third party
+// caused. Rendered separately from the ordinary ⚠ noise and emitted as a GitHub
+// Actions annotation when running in CI, so "not a build failure" doesn't mean
+// "invisible". Never affects the exit code.
+const marginWarns = [];
 
 async function main() {
   console.log(`\nValidating managed catalog: ${path}`);
@@ -327,20 +384,24 @@ async function main() {
         `"${id}" has no usable price (inputPerMillion/outputPerMillion) — cannot margin-check it.`
       );
     } else {
-      const losing = [];
+      // Losing backends are bucketed BY COST SOURCE: declared → our bug (error),
+      // live OpenRouter pricing → a vendor moved (loud warn). See the header.
+      const losingDeclared = [];
+      const losingLive = [];
+      const thin = [];
       let verifiable = 0;
       for (const b of backends) {
         const cred = credentials[b?.credential];
         const bm = b?.model ?? "";
         let costIn = Number(b?.cost?.inputPerMillion);
         let costOut = Number(b?.cost?.outputPerMillion);
-        let src = "declared cost";
+        let declared = true;
         if (!Number.isFinite(costIn) || !Number.isFinite(costOut)) {
           const meta = cred?.provider === "openrouter" && or.ok ? or.map.get(bm) : undefined;
           if (meta && meta.promptPerMillion != null && meta.completionPerMillion != null) {
             costIn = meta.promptPerMillion;
             costOut = meta.completionPerMillion;
-            src = "OpenRouter pricing";
+            declared = false;
           } else {
             warns.push(
               `"${id}" backend "${bm}" — no declared cost and no OpenRouter pricing; cannot verify the branded price covers this backend's cost.`
@@ -349,17 +410,44 @@ async function main() {
           }
         }
         verifiable++;
+        const src = declared ? "declared cost" : "OpenRouter pricing";
+        const detail = `${bm} (${src}: in $${costIn}/M, out $${costOut}/M)`;
         if (priceIn < costIn || priceOut < costOut) {
-          losing.push(`${bm} (${src}: in $${costIn}/M, out $${costOut}/M)`);
+          (declared ? losingDeclared : losingLive).push(detail);
+          continue;
         }
-      }
-      if (losing.length > 0) {
-        errors.push(
-          `"${id}" branded price (in $${priceIn}/M, out $${priceOut}/M) is BELOW backend cost for [${losing.join(
-            "; "
-          )}] — every turn that backend serves LOSES money. Raise the price or fix the backend cost. Runtime backstop: the negative-margin payment anomaly (wallet.ts).`
+        // Erosion band: still profitable, but under the house warn multiple. A
+        // zero-cost leg (free backend) is not a margin signal — skip it rather
+        // than reporting Infinity, matching worstPriceCostRatio in margin-watch.
+        if (WARN_BELOW <= 0) continue;
+        const legs = [costIn > 0 ? priceIn / costIn : null, costOut > 0 ? priceOut / costOut : null].filter(
+          (r) => r != null
         );
-      } else if (verifiable > 0) {
+        if (legs.length === 0) continue;
+        const ratio = Math.min(...legs);
+        if (ratio < WARN_BELOW) thin.push(`${detail} → ${ratio.toFixed(2)}×`);
+      }
+      if (losingDeclared.length > 0) {
+        errors.push(
+          `"${id}" branded price (in $${priceIn}/M, out $${priceOut}/M) is BELOW a DECLARED backend cost for [${losingDeclared.join(
+            "; "
+          )}] — every turn that backend serves LOSES money, and the cost is one WE wrote down. Raise the price or fix the backend cost. Runtime backstop: the negative-margin payment anomaly (wallet.ts).`
+        );
+      }
+      if (losingLive.length > 0) {
+        marginWarns.push(
+          `"${id}" branded price (in $${priceIn}/M, out $${priceOut}/M) is BELOW LIVE OpenRouter pricing for [${losingLive.join(
+            "; "
+          )}] — an upstream reprice, not a code regression, so this does NOT fail the build (P4). Reprice at /admin/char-models or pin a cheaper backend; the daily margin sweep enforces this in production.`
+        );
+      }
+      if (thin.length > 0) {
+        marginWarns.push(
+          `"${id}" margin is THIN (under the ${WARN_BELOW}× house warn band) on [${thin.join(
+            "; "
+          )}] — still profitable, so this does not fail the build. Note: the band catches price CREEP, not a single jump.`
+        );
+      } else if (verifiable > 0 && losingDeclared.length === 0 && losingLive.length === 0) {
         oks.push(
           `"${id}" — branded price clears cost on ${verifiable}/${backends.length} verifiable backend(s).`
         );
@@ -369,15 +457,26 @@ async function main() {
 
   for (const o of oks) console.log(`  ✓ ${o}`);
   for (const w of warns) console.log(`  ⚠ ${w}`);
+  for (const w of marginWarns) {
+    console.log(`  ⚠️ MARGIN: ${w}`);
+    // GitHub renders ::warning:: in the job summary and next to the step, so a
+    // non-blocking margin finding is still visible without reading the log.
+    if (process.env.GITHUB_ACTIONS) console.log(`::warning title=Catalog margin::${w}`);
+  }
   for (const e of errors) console.log(`  ✗ ${e}`);
 
   if (errors.length) {
     console.error(
-      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve, structuredOutput capability, contextWindow vs backend limit, and/or branded price below backend cost).`
+      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve, structuredOutput capability, contextWindow vs backend limit, and/or branded price below a DECLARED backend cost).`
     );
     process.exit(1);
   }
-  console.log(`\n✓ catalog OK — ${oks.length} check(s) passed, ${warns.length} warning(s).`);
+  const margin = marginWarns.length
+    ? `, ${marginWarns.length} MARGIN warning(s) (live-pricing/erosion — non-blocking by design, the daily sweep enforces)`
+    : "";
+  console.log(
+    `\n✓ catalog OK — ${oks.length} check(s) passed, ${warns.length} warning(s)${margin}.`
+  );
   process.exit(0);
 }
 

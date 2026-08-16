@@ -45,7 +45,11 @@ step("drizzle-kit check", "npx", ["drizzle-kit", "check"]);
 step("typecheck (src + scripts)", "npm", ["run", "typecheck"]);
 step("lint", "npm", ["run", "lint"]);
 step("route-guard", "npm", ["run", "test:route-guard"]);
-step("catalog template", "node", ["scripts/check-catalog.mjs", "data/char-models.example.yaml"]);
+step("catalog template", "node", [
+  "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+  "scripts/check-catalog.mjs",
+  "data/char-models.example.yaml",
+]);
 step("NEXT_PUBLIC wiring", "npm", ["run", "check:nextpublic"]);
 
 // ── unit ─────────────────────────────────────────────────────────────────────
