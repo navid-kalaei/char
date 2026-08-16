@@ -58,6 +58,7 @@
     "discord:activate": "node scripts/discord-activate.mjs",
     "check:env": "node scripts/check-env.mjs",
     "check:stripe": "node scripts/stripe-preflight.mjs",
+    "check:discord": "node scripts/discord-preflight.mjs",
     "staging:smoke-user": "node scripts/staging-smoke-user.mjs",
     "check:nextpublic": "node scripts/check-nextpublic-wiring.mjs",
     "check:design-tokens": "node scripts/check-design-tokens.mjs",

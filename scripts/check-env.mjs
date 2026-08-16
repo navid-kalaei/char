@@ -201,11 +201,24 @@ if (set("OPENROUTER_MANAGED_KEY") && !set("STRIPE_SECRET_KEY"))
 if (set("NOWPAYMENTS_API_KEY") !== set("NOWPAYMENTS_IPN_SECRET"))
   E(`NOWPAYMENTS_API_KEY and NOWPAYMENTS_IPN_SECRET must be set together — with only one, crypto top-ups can never credit`);
 else if (set("NOWPAYMENTS_API_KEY")) OK(`NOWPayments keys set`);
-if (set("DISCORD_BILLING_WEBHOOK_URL")) {
-  if (!/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(env.DISCORD_BILLING_WEBHOOK_URL))
-    W(`DISCORD_BILLING_WEBHOOK_URL doesn't look like a Discord webhook URL — payment-anomaly Discord alerts will silently no-op`);
-  else OK(`Discord billing-alerts channel set`);
-} else W(`DISCORD_BILLING_WEBHOOK_URL blank — payment anomalies go to log + GlitchTip only (no Discord)`);
+// The billing Discord channel is the only PUSH path a money alert takes to a
+// human — the container log and GlitchTip are both pull. Absent used to be
+// silent while a typo only warned, which is the inversion: the dangerous state
+// passed quietly. In production BOTH are errors. Staging/dev stay optional
+// (staging is deliberately unset or pointed at a muted channel).
+// Full-string shape, not a prefix: a truncated paste or a trailing comment is
+// exactly the kind of "configured but dead" this is here to catch.
+const BILLING_HOOK_RE = /^https:\/\/(discord|discordapp)\.com\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{50,}$/;
+const hookFatal = charEnv === "production" ? E : W;
+if (!set("DISCORD_BILLING_WEBHOOK_URL")) {
+  hookFatal(
+    `DISCORD_BILLING_WEBHOOK_URL blank — every payment anomaly (margin risk, clawback, wallet drift) would reach NOBODY: log + GlitchTip are pull-only. Create a channel webhook and set it (npm run env:edit).`
+  );
+} else if (!BILLING_HOOK_RE.test(env.DISCORD_BILLING_WEBHOOK_URL)) {
+  hookFatal(
+    `DISCORD_BILLING_WEBHOOK_URL is not a full Discord webhook URL (https://discord.com/api/webhooks/<id>/<token>) — payment-anomaly alerts would silently no-op`
+  );
+} else OK(`Discord billing-alerts channel set`);
 
 // ── Per-user inference rate limit (optional; defaults 30/min, 2000/day) ───────
 // The creator's dealing bucket rides along: a non-integer there falls back to the
