@@ -34,7 +34,13 @@ import { RESERVE_TTL_INTERVAL, resolveReconcileWindow } from "@/lib/billing/timi
 // PROMO_SOURCE: the ledger source for all promo money movement; promo grants
 // carry per-grant expiry accounting (promo_redemption.remaining_micro) that
 // applyLedger maintains on every spend — see consumePromoRemaining below.
-import { BASE_COST_KEY, PROMO_FUNDED_KEY, PROMO_SOURCE } from "@/lib/billing/margin-sql";
+import {
+  BASE_COST_ESTIMATED_KEY,
+  BASE_COST_KEY,
+  PROMO_FUNDED_KEY,
+  PROMO_SOURCE,
+} from "@/lib/billing/margin-sql";
+import { assertNever } from "@/lib/utils";
 
 // Drizzle transaction handle — the query-builder surface scoped to the open
 // transaction. Derived from db.transaction's callback so we don't depend on
@@ -66,6 +72,69 @@ const LEDGER_KIND = {
   CHARGEBACK: "chargeback",
   ADJUSTMENT: "adjustment",
 } as const satisfies Record<string, LedgerKind>;
+
+/**
+ * What a debit says about its provider COGS — a REQUIRED argument at every debit
+ * entry point (`settleTurn` / `debit` / `recordSettleInputs`). `baseCostMicro`
+ * used to be a convention that three hand-written comments begged future
+ * producers to honour; a producer that forgot it type-checked, inserted cleanly,
+ * and vanished from BOTH legs of every margin guard at once (margin-sql.ts's
+ * priced-debit subset). The union makes SILENCE impossible instead: you must say
+ * measured, estimated, or none-with-a-reason, and `tsc` fails if you say
+ * nothing. Plan: docs/operations/margin-integrity-plan.md §4 P3.
+ *
+ * The STORED wire shape is deliberately unchanged — `cogsMeta` below merges a
+ * priced variant into the same `baseCostMicro` + `baseCostEstimated` keys every
+ * SQL aggregate and every historical row already depends on.
+ */
+export type DebitCogs =
+  /** Provider-reported or operator-declared — a real figure. */
+  | { kind: "measured"; baseCostMicro: number }
+  /** The substring price-table's guess (usage-pricing `priceKnown: false`). */
+  | { kind: "estimated"; baseCostMicro: number }
+  /** Deliberately cost-free / cost-unknown, justified in one line at the call
+   *  site. Stays OUT of the priced subset — that is the point, and it is now a
+   *  stated choice on the row (`cogsNone`) rather than an absence. */
+  | { kind: "none"; reason: string };
+
+/** The meta key recording WHY a debit carries no COGS. Never read by the money
+ * aggregates (a "none" row is outside the priced subset by construction) — it
+ * exists so the omission is auditable in the row itself. */
+const COGS_NONE_KEY = "cogsNone";
+
+/** The two-field result of `quoteBaseCostMicro` (and the same costMicro/known
+ * pair creator rows carry) as the union — the ONE place that decision is made,
+ * so "priceKnown false ⇒ estimated" can't be spelled differently per producer. */
+export function cogsFromQuote(baseCostMicro: number, priceKnown: boolean): DebitCogs {
+  return priceKnown ? { kind: "measured", baseCostMicro } : { kind: "estimated", baseCostMicro };
+}
+
+/** Merge a producer's `meta` with its COGS declaration into the stored row
+ * shape. The ONLY writer of `baseCostMicro` / `baseCostEstimated` in the app. */
+function cogsMeta(
+  meta: Record<string, unknown> | null | undefined,
+  cogs: DebitCogs
+): Record<string, unknown> {
+  const base = { ...(meta ?? {}) };
+  switch (cogs.kind) {
+    case "measured":
+      return { ...base, [BASE_COST_KEY]: cogs.baseCostMicro, [BASE_COST_ESTIMATED_KEY]: false };
+    case "estimated":
+      return { ...base, [BASE_COST_KEY]: cogs.baseCostMicro, [BASE_COST_ESTIMATED_KEY]: true };
+    case "none":
+      // The runtime half of the guarantee: the analytics predicate keys on the
+      // PRESENCE of baseCostMicro, so a "none" row that smuggled the key in via
+      // meta would be counted as priced with no cost — revenue with a free
+      // COGS leg, i.e. margin overstated. Loud, not silent.
+      if (BASE_COST_KEY in base)
+        throw new Error(
+          `wallet: DebitCogs "none" (${cogs.reason}) carries ${BASE_COST_KEY} in meta — declare it measured/estimated instead`
+        );
+      return { ...base, [COGS_NONE_KEY]: cogs.reason };
+    default:
+      return assertNever(cogs);
+  }
+}
 
 export interface LedgerEntry {
   id: string;
@@ -268,7 +337,10 @@ async function applyLedger(
           refId: opts.refId ?? null,
           chargedMicro,
           baseCostMicro,
-          baseCostEstimated: typeof opts.meta?.baseCostEstimated === "boolean" ? opts.meta.baseCostEstimated : null,
+          baseCostEstimated:
+            typeof opts.meta?.[BASE_COST_ESTIMATED_KEY] === "boolean"
+              ? opts.meta[BASE_COST_ESTIMATED_KEY]
+              : null,
           marginMicro: chargedMicro - baseCostMicro,
         })
       )
@@ -477,9 +549,28 @@ export async function settleTurn(args: {
   userId: string;
   reserveId: string;
   actualCostMicro: number;
+  /** REQUIRED — see DebitCogs. Merged into the stored meta below. */
+  cogs: DebitCogs;
   meta?: Record<string, unknown> | null;
 }): Promise<{ debited: boolean }> {
-  const { userId, reserveId, actualCostMicro, meta = null } = args;
+  return settleWithMeta(args.userId, args.reserveId, args.actualCostMicro, cogsMeta(args.meta, args.cogs));
+}
+
+/**
+ * The settle body, taking meta that ALREADY carries its COGS keys. Exists for
+ * the reconcile replay (below), which reads `settle_meta` back out of Postgres:
+ * that value was produced by `cogsMeta` at `recordSettleInputs` time, so it is
+ * already a typed declaration — re-deriving a `DebitCogs` from it would mean
+ * re-parsing our own output and could only ever disagree with what the anchor
+ * recorded. Replay is therefore exempt from the union BY CONSTRUCTION, not by
+ * omission; the row's COGS was chosen at record time, in a compile-checked seam.
+ */
+async function settleWithMeta(
+  userId: string,
+  reserveId: string,
+  actualCostMicro: number,
+  meta: Record<string, unknown> | null
+): Promise<{ debited: boolean }> {
   return withWalletLock(userId, async (tx, balanceMicro) => {
     const upd = await tx
       .update(walletReserve)
@@ -535,9 +626,13 @@ export async function recordSettleInputs(args: {
   userId: string;
   reserveId: string;
   actualCostMicro: number;
+  /** REQUIRED — see DebitCogs. The anchor stores the SAME merged meta the debit
+   *  would, which is exactly why the replay path can trust it verbatim. */
+  cogs: DebitCogs;
   meta?: Record<string, unknown> | null;
 }): Promise<void> {
-  const { userId, reserveId, meta = null } = args;
+  const { userId, reserveId } = args;
+  const meta = cogsMeta(args.meta, args.cogs);
   const cost = Math.max(0, Math.round(args.actualCostMicro));
   await db
     .update(walletReserve)
@@ -613,12 +708,11 @@ export async function reconcileUnsettledReserves(
   for (const r of rows) {
     if (r.actual_cost_micro != null) {
       const cost = Number(r.actual_cost_micro);
-      const { debited } = await settleTurn({
-        userId: r.user_id,
-        reserveId: r.id,
-        actualCostMicro: cost,
-        meta: r.settle_meta,
-      });
+      // REPLAY, not a new decision: `settle_meta` was written by cogsMeta at
+      // recordSettleInputs time, so its COGS keys are already a typed
+      // declaration. Passed through verbatim via settleWithMeta — see the note
+      // there for why this path is exempt from DebitCogs by construction.
+      const { debited } = await settleWithMeta(r.user_id, r.id, cost, r.settle_meta);
       if (debited) {
         reconciled++;
         debitedMicro += cost;
@@ -663,9 +757,12 @@ export async function debit(args: {
   amountMicro: number;
   source: string;
   refId: string;
+  /** REQUIRED — see DebitCogs. */
+  cogs: DebitCogs;
   meta?: Record<string, unknown> | null;
 }): Promise<{ applied: boolean; balanceMicro: number }> {
-  const { userId, source, refId, meta = null } = args;
+  const { userId, source, refId } = args;
+  const meta = cogsMeta(args.meta, args.cogs);
   const cost = Math.max(0, Math.round(args.amountMicro));
   return withWalletLock(userId, async (tx, balanceMicro) => {
     if (cost === 0) return { applied: false, balanceMicro };

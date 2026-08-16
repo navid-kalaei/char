@@ -116,6 +116,8 @@ async function main() {
 
   const { reserveForTurn, settleTurn, releaseReserve, getBalance, adjust, verifyBalanceInvariant } =
     await import("../src/lib/billing/wallet.ts");
+  // Routing/idempotency mechanics — no provider spend behind these debits.
+  const NO_COGS = { kind: "none", reason: "routing test settle" } as const;
   const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro } = await import("../src/lib/billing/usage-pricing.ts");
   const { resolveCatalogModel } = await import("../src/lib/billing/char-catalog.ts");
   const { isFakeInferenceEnabled, resolveFakeConfig, fakeChatStreamResponse } = await import(
@@ -210,9 +212,9 @@ async function main() {
       usage.promptTokens,
       usage.completionTokens
     ).costMicro;
-    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, meta: { model: charModel!.id } });
+    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, cogs: NO_COGS, meta: { model: charModel!.id } });
     // Replay settle — must be idempotent (no double-charge).
-    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, meta: { model: charModel!.id } });
+    await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, cogs: NO_COGS, meta: { model: charModel!.id } });
     return { ok: true as const, attempts, chargedMicro: actualMicro, served, reserveId };
   }
 

@@ -58,6 +58,8 @@ async function main() {
     reserveForTurn, settleTurn, recordSettleInputs, reconcileUnsettledReserves,
     adjust, getBalance, verifyBalanceInvariant,
   } = await import("../src/lib/billing/wallet.ts");
+  // Reserve/sweep mechanics — no provider spend behind these settles.
+  const NO_COGS = { kind: "none", reason: "reconcile test settle" } as const;
   // Tables are owned by the boot-time migrator (migrations own the schema).
 
   const cleanup = async () => {
@@ -86,7 +88,7 @@ async function main() {
     console.log("\nLeaked turn (anchor recorded, settle never debited) → reconciled");
     {
       const id = await reserve();
-      await recordSettleInputs({ userId: USER, reserveId: id, actualCostMicro: 80_000, meta: { model: "m" } });
+      await recordSettleInputs({ userId: USER, reserveId: id, actualCostMicro: 80_000, cogs: NO_COGS, meta: { model: "m" } });
       await age(id, 30); // older than the 15m grace
       const r = await reconcileUnsettledReserves({ graceMinutes: 15, abandonMinutes: 60 });
       check("reconciled === 1", r.reconciled === 1, JSON.stringify(r));
@@ -105,7 +107,7 @@ async function main() {
     console.log("\nExpired (TTL-swept) hold with anchor still reconciles");
     {
       const id = await reserve();
-      await recordSettleInputs({ userId: USER, reserveId: id, actualCostMicro: 20_000, meta: null });
+      await recordSettleInputs({ userId: USER, reserveId: id, actualCostMicro: 20_000, cogs: NO_COGS });
       await pool.query("UPDATE wallet_reserve SET status='expired' WHERE id=$1", [id]);
       await age(id, 30);
       const r = await reconcileUnsettledReserves({ graceMinutes: 15, abandonMinutes: 60 });
@@ -117,8 +119,8 @@ async function main() {
     console.log("\nReal in-process settle already ran → not re-charged");
     {
       const id = await reserve();
-      await recordSettleInputs({ userId: USER, reserveId: id, actualCostMicro: 50_000, meta: null });
-      await settleTurn({ userId: USER, reserveId: id, actualCostMicro: 50_000 }); // the happy path
+      await recordSettleInputs({ userId: USER, reserveId: id, actualCostMicro: 50_000, cogs: NO_COGS });
+      await settleTurn({ userId: USER, reserveId: id, actualCostMicro: 50_000, cogs: NO_COGS }); // the happy path
       check("balance after real settle = $0.85", (await bal()) === 850_000, `${await bal()}µ`);
       await age(id, 30);
       const r = await reconcileUnsettledReserves({ graceMinutes: 15, abandonMinutes: 60 });
@@ -155,7 +157,7 @@ async function main() {
     console.log("\nFresh hold inside the grace window → never swept");
     {
       const id = await reserve();
-      await recordSettleInputs({ userId: USER, reserveId: id, actualCostMicro: 70_000, meta: null });
+      await recordSettleInputs({ userId: USER, reserveId: id, actualCostMicro: 70_000, cogs: NO_COGS });
       // created_at is ~now → inside the 15m grace.
       const r = await reconcileUnsettledReserves({ graceMinutes: 15, abandonMinutes: 60 });
       check("fresh in-flight turn not swept out from under itself", r.scanned === 0, JSON.stringify(r));
