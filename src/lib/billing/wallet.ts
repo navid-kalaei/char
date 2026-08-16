@@ -229,6 +229,16 @@ async function applyLedger(
       .then((m) =>
         m.alertPaymentAnomaly("negative-margin", {
           userId,
+          // The alert throttle keys THIS scope on the model (report-error.ts):
+          // without it every underwater turn is a distinct refId and the flood
+          // the throttle exists to stop passes straight through. `model` is the
+          // branded catalog id everywhere except images, which write `modelId`.
+          model:
+            typeof opts.meta?.model === "string"
+              ? opts.meta.model
+              : typeof opts.meta?.modelId === "string"
+                ? opts.meta.modelId
+                : null,
           source: opts.source ?? null,
           refId: opts.refId ?? null,
           chargedMicro,
