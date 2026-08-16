@@ -141,7 +141,7 @@ priced debit rows, and every debit producer writes into that subset:
 | Prompt tasks | `prompts/task-executor.ts:517` | ✅ |
 | Creator suggestion | `creator-deal.ts:590` | ✅ |
 | Creator build | `creator-build.ts:909` | ✅ |
-| Images | `images/generate.ts:390` | ⚠️ only when `costMicroPerImage != null` |
+| Images | `images/generate.ts` | ✅ since P3 — an explicit `measured`, or a `none` the catalog now refuses to configure |
 
 **That table is the whole argument.** Realized margin per model, per product,
 per day is a `GROUP BY` away — `marginMicroSql()` already exists and
@@ -163,7 +163,7 @@ measurement is there; nothing *watches* it.
 | Gap | Closed by realized margin? |
 |---|---|
 | G2 — erosion invisible between 2× and 1× | ✅ ratio is a continuous number; pick any threshold |
-| G3 — images have no price feed | ⚠️ **only once P3 lands** — see the correction below |
+| G3 — images have no price feed | ✅ since 2026-08-16 (P3 + R4 both shipped) — see the correction below |
 | G4 — flat prices anchored to one dated run | ✅ measured continuously instead of once |
 | G7 — headline ≠ routed price | ✅ ledger holds the actually-billed cost |
 | G6 — no cost history | ➖ partly: margin history, not per-host price history |
@@ -183,6 +183,14 @@ caveat below.
 > measured cost, and nothing checks that today. Either promote **P3** (which
 > makes the silence structurally impossible) or add the `check:catalog`
 > assertion in **R4**.
+>
+> **RESOLVED 2026-08-16 — both, not either.** P3 shipped (`DebitCogs` is a
+> required argument at the debit seam, so the image call site must state
+> `measured` or `none`-with-a-reason) *and* the catalog now refuses to seed an
+> **enabled** image model with no `costMicroPerImage`. The `"none"` branch in
+> `images/generate.ts` is therefore unreachable outside a dev fallback roster.
+> See the §8 checklist entries for the exact split of warn-on-load vs
+> throw-on-write.
 
 ### The exposure map (checked in code, 2026-08-15)
 
@@ -473,6 +481,8 @@ exactly one answer, in code, forever.
 ---
 
 ### P3 — Make COGS structurally required at the debit seam  *(the architecture change)*
+
+> **SHIPPED 2026-08-16.** Details + what was verified: §8 checklist.
 
 **Problem.** `meta.baseCostMicro` is a convention. `margin-sql.ts:15` says so
 outright. Three call sites carry comments pleading with future authors:
@@ -782,6 +792,8 @@ when the volume floor is tuned from real data (§6.1).
 ---
 
 ### R4 — Close G3 for real: image COGS is conditional  *(promotes P3)*
+
+> **SHIPPED 2026-08-16** — via P3 *and* the catalog assertion. Details: §8 checklist.
 
 See the correction in §1. `images/generate.ts:389` spreads `baseCostMicro` only
 when `costMicroPerImage != null`; a null field silently removes that spend from
@@ -1124,11 +1136,39 @@ do it now.
       principle 4).
 - [x] **R8** — volume floor on `max(revenue, cost)`, not revenue — **done
       2026-08-16**
-- [ ] `DebitCogs` union required at the debit seam; retire the three warning comments
-- [ ] **R4** — interim if P3 slips: assert every live image model has a
-      non-null `costMicroPerImage` — at the image catalog's seed + boot load
-      (**N7**: no image-catalog check script exists today; `check:catalog`
-      reads only char-models)
+- [x] `DebitCogs` union required at the debit seam; retire the three warning
+      comments — **done 2026-08-16**. `settleTurn` / `debit` /
+      `recordSettleInputs` all take a REQUIRED `cogs: DebitCogs`
+      (`measured` | `estimated` | `none` + reason); one private `cogsMeta` is now
+      the ONLY writer of `baseCostMicro` + `baseCostEstimated`, so the stored row
+      shape is unchanged and every historical row and SQL aggregate still reads.
+      All seven producers updated; `cogsFromQuote(costMicro, priceKnown)` is the
+      single place "priceKnown false ⇒ estimated" is decided. `assertNever` on
+      the union. The **reconcile replay is exempt by construction** and says so
+      in code: `settleTurn` is a thin wrapper over an internal `settleWithMeta`,
+      and `reconcileUnsettledReserves` calls that directly — the `settle_meta` it
+      replays was produced by `cogsMeta` at `recordSettleInputs` time, so
+      re-deriving a `DebitCogs` from it could only ever disagree with what the
+      anchor recorded. Runtime assertion: a `"none"` carrying `baseCostMicro` in
+      `meta` THROWS (that row would otherwise count as priced with a free cost
+      leg — margin overstated). Byte-identity proven by running the real
+      `settleMeteredTurn` on the dev DB before and after the change across all
+      three COGS sources (provider-reported / operator-declared / table
+      estimate): `settle_meta` and `wallet_ledger.meta` diffed IDENTICAL. Seam
+      coverage in `npm run test:billing:wallet` (one case per variant, incl. the
+      `"none"` row's exclusion from `pricedDebitPredicateSql` run as real SQL).
+- [x] **R4** — assert every live image model has a non-null `costMicroPerImage`
+      — **done 2026-08-16 via P3 plus the catalog assertion**. `images/generate.ts`
+      now CHOOSES (`measured` when `costMicroPerImage != null`, else an explicit
+      `{kind:"none", reason}`) — the silent conditional spread is gone. **N7**'s
+      homeless assertion landed in `images/image-catalog.ts`, split the way
+      char-catalog splits `assertPriceCoversDeclaredCosts`: `validateConfig`
+      WARNS on every load (including the boot-time DB read, so a replica that
+      only reads is still loud), and `assertLiveCostsMeasured` THROWS on the two
+      WRITE paths — `seedImageCatalogIfAbsent` and `reimportImageCatalogFromFile`
+      — both of which the deploy path runs. An existing doc therefore keeps
+      booting; only a new roster is refused. Disabled models are exempt (they
+      bill nothing). Covered in `npm run test:images`.
 - [x] **P8** — daily platform-COGS aggregate alarm over `usage_event` + ledger
       (billing-open-gaps §O2), fees-aware threshold per R5 — **done 2026-08-16**
       (`platform-cogs-watch.ts`): one UNION query per trailing **24h bucket**

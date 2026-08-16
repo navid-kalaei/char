@@ -119,3 +119,10 @@ charged surfaces either way.
 - Every debit that records COGS uses the `baseCostMicro` meta key from
   `margin-sql.ts` (`BASE_COST_KEY`) — that key drives margin analytics AND the
   `negative-margin` anomaly.
+- **Recording it is no longer optional** (2026-08-16, margin-integrity-plan P3):
+  `settleTurn` / `debit` / `recordSettleInputs` all take a REQUIRED `DebitCogs`
+  (`billing/wallet.ts`) — `measured` / `estimated` / `none` + a reason. The seam
+  writes the same two wire keys it always did; what changed is that a producer
+  can no longer stay silent, and a `"none"` row is a stated choice (`cogsNone`)
+  rather than an absence. Every live image model must also declare a measured
+  `costMicroPerImage` — the image catalog refuses to seed one that doesn't.
