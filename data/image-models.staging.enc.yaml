@@ -26,7 +26,7 @@
 # method + table: docs/operations/image-model-pricing.md — re-measure there
 # before changing either number.
 credentials:
-    novita: ENC[AES256_GCM,data:2x8y4aTNaohEhqrwWZcumcEBEyAJtEtOXnQ2YdFrU6f2ykhFGzvCtt9/wrfgBA==,iv:MOpy2dWcl+jVfc1/L1Q0Bpbk6AIvb85j+3f6BGc7Ffk=,tag:/x0ecCvHdeWbANW8bt5anQ==,type:str]
+    novita: ENC[AES256_GCM,data:fPAdI0xNeSd3msg/5XtNQ5Xjpxyxc1U3ZiQLVSaza/j+QV/NqZyb4TLjvUWFEA==,iv:kfEyt3EkDws037hjXe8M3r/Y+14mOc4GW5Gb5DvqB+M=,tag:54jnOfdWoXIB2TnnA+vEhQ==,type:str]
 catalog:
     # ── Pony family — booru prompts, score_* vocabulary, explicit-capable ───────
     - id: realistic
@@ -34,7 +34,7 @@ catalog:
       hintTag: photorealistic
       enabled: true
       # $0.01/image = 2× the measured $0.005 Novita charge (image-model-pricing.md).
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -61,7 +61,7 @@ catalog:
       name: Realistic Soft
       hintTag: photorealistic, warm
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -81,7 +81,7 @@ catalog:
       name: Glamour
       hintTag: photorealistic, beauty
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -101,7 +101,7 @@ catalog:
       name: Fantasy
       hintTag: painterly, fantasy
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -121,7 +121,7 @@ catalog:
       name: Stylized
       hintTag: semi-realistic
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -141,7 +141,7 @@ catalog:
       name: Anime Bold
       hintTag: anime, high contrast
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -161,7 +161,7 @@ catalog:
       name: Anime Detailed
       hintTag: anime, illustration
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -181,7 +181,7 @@ catalog:
       name: Anime Adult
       hintTag: anime, explicit
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -204,7 +204,7 @@ catalog:
       name: Anime
       hintTag: anime
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -225,7 +225,7 @@ catalog:
       name: Anime Soft
       hintTag: anime, pastel
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -245,7 +245,7 @@ catalog:
       name: Anime Ink
       hintTag: anime, inked
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -265,7 +265,7 @@ catalog:
       name: Anthro
       hintTag: anthro, furry
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: true
@@ -287,7 +287,7 @@ catalog:
       name: Anime Classic
       hintTag: anime, cel-shaded
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
       explicitCapable: false
@@ -308,7 +308,7 @@ catalog:
       name: Cinematic
       hintTag: photorealistic, cinematic
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: prose
       explicitCapable: false
@@ -327,7 +327,7 @@ catalog:
       name: Photo
       hintTag: photorealistic, candid
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: prose
       explicitCapable: false
@@ -346,7 +346,7 @@ catalog:
       name: Natural
       hintTag: photorealistic, unretouched
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: prose
       explicitCapable: true
@@ -365,7 +365,7 @@ catalog:
       name: Intimate
       hintTag: photorealistic, explicit
       enabled: true
-      priceMicroPerImage: 10000
+      priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: prose
       explicitCapable: true
@@ -391,7 +391,7 @@ catalog:
       hintTag: photorealistic, fast
       enabled: true
       # $0.0025/image = 2× the measured $0.00125 Novita charge (8-image batch).
-      priceMicroPerImage: 2500
+      priceMicroPerImage: 3750
       costMicroPerImage: 1250
       promptFormat: prose
       explicitCapable: false
@@ -412,14 +412,14 @@ sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA4dFRPbnFFK3JmTHo5eUQ5
-            eXl4QlpsSVJOT2U2SkV4Sm45V0VXWnRHbERFCkxUUnR3NVRTVm85VjB2TW5PY1VQ
-            Q2s1N09YMi82SCs2NUtDOWxxaVZZaXcKLS0tIEtDd2RoTithU2pyVUtMSzcvSnFu
-            SEdhK2UzMWptb2diMTIvck8rTURVcHMKZyMzLqyV8SthnwqCi3WsFvocL/hN8aNc
-            IARg8LpjecjUuz1Jng6WCL+TUwtYjCLqtOdHOnbAV/4VZQNiKYi29A==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBTd3pTdE9nZUVlL1k2emIr
+            MmQ0RndJaVVDNS9iVjZEUzhWcXVGdlJwWGg4CldNZW9KUDBNckhORm1Wd2VEN3RG
+            QmdDOTR2b3BzelZucC9udlVGa01LR00KLS0tIEpYU2d0dEMzZlpJQ2FHZEppTUZV
+            c2wwRFNMN1k4eDlaVHIxTEdWUUtITXMKHIXu+aj4aqw4oEVa+GNSXpjML0C7YMQD
+            qhhQFNmYnBAwRzGYoPUCTUUeOtv411zq73ENqr9Le5DGIA4Kl8PMqw==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-11T07:11:25Z"
-    mac: ENC[AES256_GCM,data:bWGNeR1ZXtleJPb4Mew0lVk9sDhDRc0N/eC0ilUiVqUw6qHjRQDqUKxdzihNepZpLiA4fHllyml48B6do3JEDa4YCek322aVlLMf4UlPxWtXCZnj0Ui4PcXEbSTCTBjAAfUxYJPGGMgNsbKIK/Pl7U3Uslz3GaawpAeM3zrP8h8=,iv:mxkz6QpMOtCFVtPaaPmy32LCkK8XpdGO9ohOBXJqA40=,tag:9sX4Ux/OKoo5UiEnTw7GhA==,type:str]
+    lastmodified: "2026-08-16T19:45:53Z"
+    mac: ENC[AES256_GCM,data:MP3zVhPV8zXnsGNK7gIWFXRpEVIhuO/UJQqeFR0WSK6yohCj1HRZ/z08uNVhvBAcusYWqxkvxfUxW1Ap2CjwCbvDIeZ+7xtxHNa9SCjBtMe7Y9H0TGV3mj33GFPdTT6BT90R0tBhJrvsWkPABsLsnEvuzdBrFSHDQ9XmT1mMSx4=,iv:bv6SUCmMK9ZC5k5rC+yDUXqEDPbvEgcMj9cGblrd3jM=,tag:cnEQDvlV/RmLQ4GFPnaDVg==,type:str]
     version: 3.13.3

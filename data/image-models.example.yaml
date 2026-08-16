@@ -37,7 +37,7 @@ catalog:
     hintTag: photorealistic   # the ONLY routing hint users see ("best for anime", …)
     enabled: true             # disabled models resolve as absent (503 to callers)
     # $0.02/image (µUSD), ~2–3× the est. $0.006–0.01 COGS (owner call 2026-07-26).
-    priceMicroPerImage: 20000 # user price per image, µUSD (ALL-IN — markup included)
+    priceMicroPerImage: 24000 # user price per image, µUSD (ALL-IN — markup included)
     costMicroPerImage: 8000   # optional operator-declared COGS, µUSD (margin analytics only)
     promptFormat: booru       # booru | prose — branches the prompt-derivation task
     explicitCapable: true     # FLUX-class models refuse hardcore; UX + screen hint
@@ -66,7 +66,7 @@ catalog:
     name: Realistic Soft
     hintTag: photorealistic, warm
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 24000
     costMicroPerImage: 8000
     promptFormat: booru
     explicitCapable: true
@@ -82,7 +82,7 @@ catalog:
     name: Glamour
     hintTag: photorealistic, beauty
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 24000
     costMicroPerImage: 8000
     promptFormat: booru
     explicitCapable: true
@@ -98,7 +98,7 @@ catalog:
     name: Fantasy
     hintTag: painterly, fantasy
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 24000
     costMicroPerImage: 8000
     promptFormat: booru
     explicitCapable: true
@@ -114,7 +114,7 @@ catalog:
     name: Stylized
     hintTag: semi-realistic
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 24000
     costMicroPerImage: 8000
     promptFormat: booru
     explicitCapable: true
@@ -130,7 +130,7 @@ catalog:
     name: Anime Bold
     hintTag: anime, high contrast
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 24000
     costMicroPerImage: 8000
     promptFormat: booru
     explicitCapable: true
@@ -146,7 +146,7 @@ catalog:
     name: Anime Detailed
     hintTag: anime, illustration
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 24000
     costMicroPerImage: 8000
     promptFormat: booru
     explicitCapable: true
@@ -162,7 +162,7 @@ catalog:
     name: Anime Adult
     hintTag: anime, explicit
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 24000
     costMicroPerImage: 8000
     promptFormat: booru
     explicitCapable: true
@@ -181,7 +181,7 @@ catalog:
     name: Anime
     hintTag: anime
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 22500
     costMicroPerImage: 7500
     promptFormat: booru
     explicitCapable: true
@@ -203,7 +203,7 @@ catalog:
     name: Anime Soft
     hintTag: anime, pastel
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 22500
     costMicroPerImage: 7500
     promptFormat: booru
     explicitCapable: true
@@ -219,7 +219,7 @@ catalog:
     name: Anime Ink
     hintTag: anime, inked
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 22500
     costMicroPerImage: 7500
     promptFormat: booru
     explicitCapable: true
@@ -235,7 +235,7 @@ catalog:
     name: Anthro
     hintTag: anthro, furry
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 22500
     costMicroPerImage: 7500
     promptFormat: booru
     explicitCapable: true
@@ -253,7 +253,7 @@ catalog:
     name: Anime Classic
     hintTag: anime, cel-shaded
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 21000
     costMicroPerImage: 7000
     promptFormat: booru
     explicitCapable: false
@@ -275,7 +275,7 @@ catalog:
     name: Cinematic
     hintTag: photorealistic, cinematic
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 22500
     costMicroPerImage: 7500
     promptFormat: prose
     explicitCapable: false
@@ -295,7 +295,7 @@ catalog:
     name: Photo
     hintTag: photorealistic, candid
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 22500
     costMicroPerImage: 7500
     promptFormat: prose
     explicitCapable: false
@@ -310,7 +310,7 @@ catalog:
     name: Natural
     hintTag: photorealistic, unretouched
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 22500
     costMicroPerImage: 7500
     promptFormat: prose
     explicitCapable: true
@@ -325,7 +325,7 @@ catalog:
     name: Intimate
     hintTag: photorealistic, explicit
     enabled: true
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 22500
     costMicroPerImage: 7500
     promptFormat: prose
     explicitCapable: true
@@ -344,7 +344,7 @@ catalog:
     name: Quick
     hintTag: photorealistic, fast
     enabled: true
-    priceMicroPerImage: 10000
+    priceMicroPerImage: 4500
     costMicroPerImage: 1500
     promptFormat: prose
     explicitCapable: false

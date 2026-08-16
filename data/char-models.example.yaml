@@ -48,8 +48,8 @@ catalog:
     enabled: true
     showToUsers: true
     price:
-      inputPerMillion: 0.50
-      outputPerMillion: 1.50
+      inputPerMillion: 0.5
+      outputPerMillion: 1.8
     contextWindow: 128000
     # OPTIONAL. Opt this model into the memory extractor's STRUCTURED-OUTPUT path
     # (a strict JSON schema instead of prompt-and-parse — malformed output becomes
@@ -97,8 +97,8 @@ catalog:
     enabled: true
     showToUsers: true
     price:
-      inputPerMillion: 3.0
-      outputPerMillion: 15.0
+      inputPerMillion: 9
+      outputPerMillion: 45
     contextWindow: 200000
     # Same backend as char-smart, so the same reasoning-reserve rule applies
     # (see the boot-gate note on char-smart below).
@@ -117,8 +117,8 @@ catalog:
     enabled: true
     showToUsers: true
     price:
-      inputPerMillion: 3.0
-      outputPerMillion: 15.0
+      inputPerMillion: 9
+      outputPerMillion: 45
     # OPTIONAL (Item 13). EXPLICIT "this is a reasoning model" flag. The BOOT gate
     # (instrumentation.ts) refuses to start when a model with `reasoning: true`
     # lacks a `reasoningReserveMultiplier > 1` — a can't-forget backstop that keys
@@ -149,8 +149,8 @@ catalog:
     enabled: true
     showToUsers: false
     price:
-      inputPerMillion: 0.10
-      outputPerMillion: 0.30
+      inputPerMillion: 0.2
+      outputPerMillion: 0.3
     # Mistral Small 3 (2501) is a 32k-context model; extraction windows are
     # input-budgeted + chunked, so the smaller window just means smaller chunks.
     contextWindow: 32768
@@ -175,8 +175,8 @@ catalog:
     # ~2× backend cost (house rule). Keep price ≥ the backend's real per-1M rates
     # on BOTH legs or `npm run check:catalog` fails the deploy (negative margin).
     price:
-      inputPerMillion: 0.50
-      outputPerMillion: 1.50
+      inputPerMillion: 0.8
+      outputPerMillion: 2.3
     contextWindow: 32768
     structuredOutput: true
     backends:
@@ -200,8 +200,8 @@ catalog:
     # FLAT per-card figure (SUGGESTION_PRICE_MICRO), not these token rates —
     # these only bound internal accounting/margin.
     price:
-      inputPerMillion: 1.00
-      outputPerMillion: 6.30
+      inputPerMillion: 1
+      outputPerMillion: 6.3
     contextWindow: 204800
     structuredOutput: true
     # GLM-5.2 IS a reasoning backend, so declare it (check:catalog is

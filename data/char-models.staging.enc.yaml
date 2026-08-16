@@ -3,25 +3,25 @@
 # hot-reload within a few seconds). Field docs: data/char-models.example.yaml.
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:xmKVT+lpjaDJEQ==,iv:P6qsSO7JSCiRIRflUVYVgAeh5wRtcYCUFiP096+cJaU=,tag:k+w7SGjOaQ4jel2RFYPxPQ==,type:str]
-        apiKey: ENC[AES256_GCM,data:UUtEDizzXLx9icSc4S8eK5sDdN4efu8NmKYdYmJN5McT0sxOBKFOR7OcYQ6Dx299DgNZ3MtyBPTjFobO12Lc8xwBJZzufoz+lg==,iv:4eI/NnVVYjJmdZFIT5P5HeSY855Px+0FLrC1SCcMdbY=,tag:fdQET2kasA/M1W056iXQUA==,type:str]
+        provider: ENC[AES256_GCM,data:o4OfbPJ+sxdhdw==,iv:CO8CAntyItdqIW/UB5vkxlSDkC5Dm8oqPuVENXj68BU=,tag:/ENZDIEkqHpapydkCN7lhA==,type:str]
+        apiKey: ENC[AES256_GCM,data:OWssG7AsTQG327YRq/GleVoZ6cizWS4Iu9dyHhAYWK1pMIgkEQSmX67ZDvrN02OqA9g8pJBrP5hI9meEcuNzItj2AOC5/Rriyw==,iv:BL8fdhpTsc5L8YZd4NbZkbOBLvsbyOufiy6m12AEffY=,tag:+4c5T/WO/mRE5qIzcaZY/g==,type:str]
     or-secondary:
-        provider: ENC[AES256_GCM,data:YjKPdFhhLZClyg==,iv:14i0IkrcuRtNvsjYUEZo96WqUy/eSxBAQbg2Ufe34Ko=,tag:pim0CR+400NUn7Ce4gpy0w==,type:str]
-        apiKey: ENC[AES256_GCM,data:3GD40pdgH4odDEf857o1apMbfUu0wG9ejYSEgDTlZKH5pTGeJAdrdF9pQSOrJuQMBmum8B1mXQomE8oEi6xRebrf4HXFfX4mUg==,iv:8dzJKOhOw7Zr8h11LHdLrs7ItsZbmuV4nK1sKKKIJoM=,tag:hpAJ3pLqZ5fKVSG5DLCtcA==,type:str]
+        provider: ENC[AES256_GCM,data:cIKKGjnsrt0uPg==,iv:Eq1oQNXUAc10+uF5BY+WEtjttYWEAfq4gtUiEPJkxCc=,tag:ajMgASJvBY2hOLRIN1rHZA==,type:str]
+        apiKey: ENC[AES256_GCM,data:+yZqVxRw9rKZT7+1rfTs02Tm/WXBfU5ZQAiXwD1fjdQ4J2uJj+o+JD0RmblLVxMrfsLyyvMhQAzod5o2dczE5vq5CA48dchZPQ==,iv:F8NbbuxhPHVw9+2GeVtQAswQCFHUC8B/Uv2fbnd3GtY=,tag:xG+c6NAyO7NZn2O/QU7kyA==,type:str]
     openai-main:
-        provider: ENC[AES256_GCM,data:W53SAXGLWP12KA==,iv:re3N3hU/tEEqhg481ga8RaSg5N1lg9mZS28+nZpBFa0=,tag:w1qRF2BibXziVdO0nVBF1w==,type:str]
-        apiKey: ENC[AES256_GCM,data:A2zMUnNg20gfxq6P5vuAljTSRjJ8YsMQyvP6gAH3045iEXInVi2CenKEJX5J1JL5t4klknhrAqJDrdkeF5J8eg1ZCrf/n82DyQ==,iv:7CDLXE8GL0a8Xj9VQ/4fhyE0JhqEOCkRL7QhehGo9A0=,tag:3c4LBcMUtbTsNAD7TiPZKw==,type:str]
+        provider: ENC[AES256_GCM,data:D/3nNmBK1KBZQw==,iv:w+ud3L75+ztyxtornZopFWM33Wn4n3PfPRDS7qDp3P8=,tag:A4/glkvo48Z5HE+HqKqxrg==,type:str]
+        apiKey: ENC[AES256_GCM,data:672lIDp1ULJNBf4DE1qi9WbfdqJJ0Z53YnwnIeo2pswSiFwPwHlmeRd8D1HmSNgKOWkuEpQTl4Y39TWl/m0kvrIYgvVmeh2HBg==,iv:fXLvVydOti37Nsh8oMDCIb4yK98Edl0zKQclOqL4K3A=,tag:WlWeHAL3HQdLvubjKxNPDg==,type:str]
 defaultModelId: char-prime
 extractionModelId: char-extract
 catalog:
     - id: char-prime
-      name: Char Prime
-      description: Our flagship — sharp reasoning and richly coherent storytelling for the most demanding scenes.
+      name: Aion 2.0
+      description: Runs on aion-labs/aion-2.0.
       enabled: true
       showToUsers: true
       price:
-        inputPerMillion: 1.2
-        outputPerMillion: 2.4
+        inputPerMillion: 2.4
+        outputPerMillion: 4.8
       contextWindow: 131072
       reasoning: true
       reasoningReserveMultiplier: 3
@@ -33,13 +33,13 @@ catalog:
           model: aion-labs/aion-2.0
           priority: 1
     - id: char-rp
-      name: Char Roleplay
-      description: Purpose-built for character roleplay — stays in voice, leans into the scene, and never breaks character.
+      name: Aion RP Llama 3.1 8B
+      description: Runs on aion-labs/aion-rp-llama-3.1-8b. Built with Llama.
       enabled: true
       showToUsers: true
       price:
-        inputPerMillion: 1
-        outputPerMillion: 2
+        inputPerMillion: 2.4
+        outputPerMillion: 4.8
       contextWindow: 32768
       defaultSampling:
         temperature: 1
@@ -49,13 +49,13 @@ catalog:
           model: aion-labs/aion-rp-llama-3.1-8b
           priority: 1
     - id: char-saga
-      name: Char Saga
-      description: A 70B storyteller tuned for immersive long-form roleplay — vivid prose and strong character consistency across long threads.
+      name: Euryale L3.3 70B
+      description: Runs on sao10k/l3.3-euryale-70b. Built with Llama.
       enabled: true
       showToUsers: true
       price:
-        inputPerMillion: 1
-        outputPerMillion: 1.5
+        inputPerMillion: 2
+        outputPerMillion: 2.3
       contextWindow: 131072
       defaultSampling:
         temperature: 1
@@ -65,16 +65,16 @@ catalog:
           model: sao10k/l3.3-euryale-70b
           priority: 1
     - id: char-screen
-      name: Char Screen
-      description: Internal — vision model for the image-generation content screen (not user-facing).
+      name: Qwen2.5 VL 72B Instruct
+      description: Runs on qwen/qwen2.5-vl-72b-instruct.
       enabled: true
       showToUsers: false
       # Priced at ~2× backend cost (house rule, cf. image-model-pricing.md).
       # Backend real cost 2026-08-05 (OpenRouter): in $0.25/M, out $0.75/M — the
       # old 0.3/0.3 sat BELOW output cost (audit F2's first live catch).
       price:
-        inputPerMillion: 0.5
-        outputPerMillion: 1.5
+        inputPerMillion: 0.8
+        outputPerMillion: 2.3
       contextWindow: 32768
       structuredOutput: true
       backends:
@@ -86,12 +86,12 @@ catalog:
           model: qwen/qwen2.5-vl-72b-instruct
           priority: 1
     - id: char-extract
-      name: Char Extract
-      description: Internal — dedicated memory-extraction model (not user-facing).
+      name: Mistral Small 24B Instruct
+      description: Runs on mistralai/mistral-small-24b-instruct-2501.
       enabled: true
       showToUsers: false
       price:
-        inputPerMillion: 0.1
+        inputPerMillion: 0.2
         outputPerMillion: 0.3
       # Mistral Small 3 (2501) is a 32k-context model (nemo was 128k). Extraction
       # windows are input-budgeted + chunked (Concern 9), so the smaller window just
@@ -118,13 +118,13 @@ catalog:
     # Added 2026-08-16 to match dev; declared cost is the conservative 2026-08-12
     # measurement, deliberately NOT the (currently lower) live rate.
     - id: char-concept
-      name: Char Concept
-      description: Internal — Character Creator suggestion writer (not user-facing).
+      name: GLM 5.2
+      description: Runs on z-ai/glm-5.2.
       enabled: true
       showToUsers: false
       price:
-        inputPerMillion: 1
-        outputPerMillion: 6.3
+        inputPerMillion: 1.5
+        outputPerMillion: 9.5
       contextWindow: 204800
       structuredOutput: true
       reasoning: true
@@ -140,14 +140,14 @@ sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA0VFZGS1NxaFhJb0FOTnR0
-            b0JGOU4yS0RET0xwalo1eTN4UG01YlRpVldjClREZExMRjBoVXVrQWpLcDI0ZFNz
-            anZ4QkxlMUdjQlZzbHFPS2puRHJEVm8KLS0tIFgvTHpMOWEzRUtmZGU2bDRpUFBE
-            eWFEZkFaVzhMZERueXdMWGQvOVRQeG8K6k/kwpz0QaM2GTwg8NKKZnAOOMBowiC1
-            dUwv5TW9+gr98sv+3DFnhtIEryCgSzEA4Pqq5buqOm+efvwZqzUaCQ==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB6Z092T1VMejJqL3o3SUh4
+            MzVzWm9hOVUzMHBYZ2lyWitteEk3L0VnaXpRCnF2ZWhwQVNMdVVNcWlMVXFKTUxC
+            UHBIN2VZd1RmY1M1YVl3QjBveWF3N3MKLS0tIDVUTHBiWWUxVHhEY0k2QldjbmNF
+            MUhJU0N2Q0l3SVlqWE1KL2lBU2RGRTgKiI10Zo8dJGmqDy0Y/oIo29AWqt7FvkpS
+            99UG8nPQ+LFyiAYuyVOn+RmAXibGgzYAyV+3tt/tTIak4XYqaQ5q0Q==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-16T19:15:31Z"
-    mac: ENC[AES256_GCM,data:6BQ+A76GdVJMyqW9L0T6e+q28LWXdOKUj4lSjbR/J0fbrQQW02zj1/rBE5hbFknUNLBajCyqKJuqLset0BveRv6DGGyFjk9BmK6a6AzT3ht9PKerNC6aQopDwqo2+mdWgwD7D51Ds+B9rbIvtTz4rndJVoSMvz5WEj7YVchqBMw=,iv:BJS5I2KcsT/+WeADaV2+0svQ/yYvuqBVndMgQJKhZwo=,tag:rwiqE2joy8gHKoCA8GWOPQ==,type:str]
+    lastmodified: "2026-08-16T19:45:11Z"
+    mac: ENC[AES256_GCM,data:OpUe3Z7uxp8JDPAEVx6gIPN4mZseSnagLBeRUwlY4Cxw0ADQRKgKCK2YLVzO0NgZeM0rRjf3ECnvFvdbzv9JDdB3FmtmN1nk+PxTq8q+aAgvCr1DrLsk8han+E5vU6mwB6I+H+1kRXRBjOjOHeBXB3VjB8p6vOCgNlzSVWZIi3s=,iv:NVR2E4DSWMxKpR64F2q9TZw7ojS1q/KLyQ2NPNIkA1o=,tag:pfMCrIiS0h2lAwHm58Gqrg==,type:str]
     version: 3.13.3
