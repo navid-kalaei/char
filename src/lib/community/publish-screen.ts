@@ -133,10 +133,13 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
       : { role: "user", content: rendered.user },
   ];
 
-  const languageModel = buildModel(cred.provider, primary.model, cred.apiKey, {
-    reverse_proxy: cred.reverseProxy,
-    proxy_password: cred.proxyPassword,
-  });
+  const languageModel = buildModel(
+    cred.provider,
+    primary.model,
+    cred.apiKey,
+    { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
+    { managed: true }, // catalog credential → P5 routing pin
+  );
   const result = await structuredGenerateWithModel(languageModel, {
     messages,
     schema: publishScreenResultSchema,

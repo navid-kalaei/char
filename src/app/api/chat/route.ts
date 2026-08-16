@@ -506,6 +506,7 @@ async function runTurn(
         completionTokens,
         providerCostUsd: args.providerUsage?.costUsd ?? null,
         servedBackend,
+        servedHost: args.providerUsage?.servedHost ?? null,
         chatId: chatIdForPersist,
         characterId,
       });
@@ -522,6 +523,7 @@ async function runTurn(
         completionTokens: 0,
         providerCostUsd: null,
         servedBackend: null,
+        servedHost: null,
         chatId: chatIdForPersist,
         characterId,
       });

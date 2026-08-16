@@ -311,8 +311,9 @@ async function generateConcept(
       // completion and truncates the JSON before it closes (measured on
       // glm-5.2: 2 of 3 cards lost with reasoning on, 3 of 3 without). This is
       // a property of the TASK, not of whichever model is pinned today, so it
-      // stays here rather than in the catalog entry.
-      { disableReasoning: true },
+      // stays here rather than in the catalog entry. `managed` is separate: this
+      // is the catalog credential, so it takes the P5 routing pin.
+      { disableReasoning: true, managed: true },
     );
     const result = await structuredGenerateWithModel(languageModel, {
       messages,

@@ -100,8 +100,20 @@ function valueExpr(col) {
   else if (/int|numeric|double|real|decimal|serial/.test(t)) expr = g;
   else expr = "NULL";
   // The primary key must stay unique; never null it, never randomize it
-  // (gen_random_uuid() for a uuid PK is unique by construction).
-  if (col.is_pk) return /uuid/.test(t) ? "gen_random_uuid()" : `('${col.column_name}'||${g})`;
+  // (gen_random_uuid() for a uuid PK is unique by construction). The expression
+  // must also TYPECHECK against the column: the text-concat default is only
+  // valid for a text-ish PK — a date/timestamp or numeric PK column rejects it
+  // ("is of type date but expression is of type text"), which used to make the
+  // whole table un-EXPLAINable. provider_price_history keys on (date, text).
+  if (col.is_pk) {
+    if (/uuid/.test(t)) return "gen_random_uuid()";
+    // Walk BACKWARDS from today so a retention/prune query sees a realistic
+    // spread of old and new rows instead of 200k rows all dated now().
+    if (/timestamp|time/.test(t)) return `(now() - (${g} || ' seconds')::interval)`;
+    if (/date/.test(t)) return `(current_date - ${g})`;
+    if (/int|numeric|double|real|decimal|serial/.test(t)) return g;
+    return `('${col.column_name}'||${g})`;
+  }
   if (col.is_nullable === "YES" && nullFrac > 0) {
     const every = Math.max(2, Math.round(1 / Math.min(nullFrac, 0.99)));
     return `CASE WHEN ${g} % ${every} = 0 THEN NULL ELSE ${expr} END`;

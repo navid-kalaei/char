@@ -554,6 +554,10 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   let conn: ConnectionSettings;
   let apiKey: string | null;
   let genModel: string;
+  // Managed iff this runs on the catalog credential — the P5 routing pin rides
+  // ONLY on that branch (a BYOK extraction uses the user's own OpenRouter key
+  // and must stay unpinned). One flag for all five generate calls below.
+  const managed = args.charModel != null;
   if (args.charModel) {
     const cfg = await loadCharConfig();
     if (!cfg) throw new Error("Char catalog not configured");
@@ -588,6 +592,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
         schemaName: STRUCTURED_COMBINED_SCHEMA_NAME,
         schemaDescription: STRUCTURED_COMBINED_SCHEMA_DESCRIPTION,
         signal: AbortSignal.timeout(EXTRACTION_TIMEOUT_MS),
+        managed,
       });
       const entityObj = sg.object
         ? { status: sg.object.status, entities: sg.object.entities, scene: sg.object.scene }
@@ -612,7 +617,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     } catch (err) {
       // gap-3 — see the plain branch below. finishFromResponse is combined-aware.
       path = reportStructuredFallback(err, args, combined);
-      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS)));
+      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS), { managed }));
     }
   }
 
@@ -632,6 +637,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
         schemaName: STRUCTURED_SCHEMA_NAME,
         schemaDescription: STRUCTURED_SCHEMA_DESCRIPTION,
         signal: AbortSignal.timeout(EXTRACTION_TIMEOUT_MS),
+        managed,
       });
       // Concern 5 — a truncated structured generation surfaces as object=null +
       // finishReason "length"; the partial JSON is on sg.text (NoObjectGeneratedError
@@ -654,11 +660,11 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       });
     } catch (err) {
       path = reportStructuredFallback(err, args, combined);
-      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS)));
+      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS), { managed }));
     }
   }
 
-  return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS)));
+  return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS), { managed }));
 }
 
 export interface MaybeExtractArgs {

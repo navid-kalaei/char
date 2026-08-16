@@ -706,7 +706,9 @@ async function callModel(
     // #8: abort a hung provider inside the wall-clock budget — the throw lands in
     // the chain loop's catch, so the run fails over (or fails loud, releasing the
     // reserve) instead of pinning the request on a dead socket.
-    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(timeoutMs));
+    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(timeoutMs), {
+      managed: true, // catalog credential → P5 routing pin
+    });
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => "");

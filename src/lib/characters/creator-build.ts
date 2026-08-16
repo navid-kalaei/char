@@ -428,10 +428,15 @@ async function generateStageOnce<T>(
     // mandatory for this endpoint", measured live 2026-08-12). Reasoning
     // headroom is the catalog's job (`reasoningReserveMultiplier`), applied to
     // the output cap below.
-    const languageModel = buildModel(cred.provider, primary.model, cred.apiKey, {
-      reverse_proxy: cred.reverseProxy,
-      proxy_password: cred.proxyPassword,
-    });
+    const languageModel = buildModel(
+      cred.provider,
+      primary.model,
+      cred.apiKey,
+      { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
+      // NO disableReasoning (see above); `managed` is the catalog credential →
+      // P5 routing pin.
+      { managed: true },
+    );
     const result = await structuredGenerateWithModel(languageModel, {
       messages,
       schema,

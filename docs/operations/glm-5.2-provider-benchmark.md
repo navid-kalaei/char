@@ -100,12 +100,27 @@ makes it more exposed to the same volatility as Finding 1.
 (47.1% → 0%); its effective price may already be back near the $1.40/M list
 rate.
 
-**To act on this**: pin explicit routing in `provider.ts:133`
-(`createOpenRouter(...).chat(modelId, { usage: { include: true }, provider:
-{ order: ["deepinfra", "decart"], allow_fallbacks: true } })`). This also
-closes G7 in `price-drift.md` — without an explicit order, OpenRouter
-chooses the host and the catalog's guard comparisons are against an
-unpinned, moving target.
+**Acted on 2026-08-16** (margin-integrity-plan.md P5). `MANAGED_PROVIDER_ORDER
+= ["deepinfra", "decart"]` with `allow_fallbacks: true` lives in
+`src/lib/inference/provider.ts` and is applied in the openrouter branch of
+`buildModel` — but **only when `BuildModelOptions.managed` is set**, i.e. only
+for calls on our own catalog credential. `provider.ts` also serves BYOK users,
+and pinning a user's own OpenRouter key to two hosts is not ours to do (it could
+make their key fail on a model those hosts don't serve, or move their spend
+without their say). Verified live on dev: three managed calls → DeepInfra every
+time; three unpinned ones on the same key → Together, Baidu, Baidu.
+
+This narrows (does not close) G7 in `price-drift.md`: `allow_fallbacks: true`
+keeps the pin a preference. The residual is made observable instead —
+OpenRouter returns the serving host in
+`providerMetadata.openrouter.provider` (confirmed in
+@openrouter/ai-sdk-provider v2.9.1's dist, both stream and non-stream paths),
+and it is recorded as `servedHost` on the chat settle meta beside `realModel`.
+
+**The reason we took the pin is latency, not price.** Cost self-corrects — we
+charge off `usage: { include: true }`'s provider-reported figure and the
+realized-margin sweep catches an expensive host. Finding 2's 12× spread at an
+identical price does not self-correct and no guard would ever have reported it.
 
 ## Caveats
 

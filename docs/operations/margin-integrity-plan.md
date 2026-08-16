@@ -2,12 +2,13 @@
 
 > **Status: partly SHIPPED (2026-08-16).** The §6 decisions were answered by the
 > owner 2026-08-16 (§6.3 uniform target, §6.6 NO to cost-plus, §6.7 AUTO-trip
-> breaker with a $5/day loss floor). Landed since: **P0, P1, P2, R1, R3, R5, R6,
-> R7, R8** and now **R2** (the circuit breaker — the first guard here that ACTS)
-> and **P8** (the platform-COGS spike alarm). P0's code half shipped; its one
-> irreducibly-manual half (observe an alert reach a human ON PROD) has not been
-> run. Still open: P3–P7, R4, and the fees-aware number R5 asked for. See the §8
-> checklist for the per-item state.
+> breaker with a $5/day loss floor). Landed: **P0 (code half), P1, P2, P3, P4,
+> P5, P6, P7, P8, R1–R8**. P0's one irreducibly-manual half (observe an alert
+> reach a human ON PROD) has not been run. Still open: **that P0 operator step**,
+> the fees-aware number R5 asked for (§O2's other half), and the three §6
+> questions that are answerable only from real data (§6.4 from `usage_event`,
+> §6.8 from `payment_topup`, and the §6.1 volume-floor tuning). Every code item
+> in §4 is now shipped. See the §8 checklist for the per-item state.
 > Written 2026-08-15 as the answer to
 > [`price-drift.md`](price-drift.md) §7 ("decisions waiting on an owner") and
 > [`glm-5.2-provider-benchmark.md`](glm-5.2-provider-benchmark.md). Nothing here
@@ -1194,10 +1195,71 @@ do it now.
       (fragility rule 7). In-process, like the rest of the heartbeat's state —
       a multi-instance fleet would report "unknown" on an instance that never
       ran the sweep.
-- [ ] Split `check-catalog.mjs` exit codes; add `--warn-below`
-- [ ] Pin `provider.order` in `provider.ts:133`; record the served host
-- [ ] Cost-history table on the existing daily fetch
-- [ ] Repin → re-measure drift-guard test
+- [x] **P4** — Split `check-catalog.mjs` exit codes; add `--warn-below` — **done
+      2026-08-16**. A price below a **declared** `backends[].cost` still exits 1
+      (ours, deterministic, the same rule `mutateCatalog` enforces). A price
+      below only **live OpenRouter pricing** prints `⚠️ MARGIN:` + a GitHub
+      `::warning::` annotation and exits **0** — a vendor cannot block `main` or
+      a deploy any more; the daily sweep owns live enforcement. `--warn-below`
+      defaults to `MARGIN_WARN`, **single-sourced** from `margin-policy.ts`: the
+      script now `register()`s `ts-resolve-hook.mjs` and dynamically imports the
+      real module, so there is no duplicated literal and no drift-guard needed
+      (the four invocation sites gained
+      `--disable-warning=MODULE_TYPELESS_PACKAGE_JSON`, matching every other
+      TS-loading script here). `--warn-below=0` turns the erosion band off. The
+      band catches **creep, not jumps** — the 2026-08-14 +138% step cleared it in
+      one move; that limitation is written into the script header and
+      deployment.md §8.
+- [x] **P5** — Pin `provider.order` (managed only); record the served host —
+      **done 2026-08-16**. `MANAGED_PROVIDER_ORDER = ["deepinfra","decart"]` with
+      `allow_fallbacks: true`, applied in `buildModel`'s openrouter branch behind
+      a new **`BuildModelOptions.managed`** opt-in threaded through
+      `streamNativeGenerate` / `nonStreamNativeGenerate` / `structuredGenerate`
+      and set at the eleven catalog-credential call sites (chat, summariser,
+      task executor, extraction, and the five direct `buildModel` screens/creator
+      paths). **BYOK is deliberately NOT pinned** — `provider.ts` serves a user's
+      own OpenRouter key too, and constraining their routing is not ours to do.
+      Verified live on dev: three managed calls → `DeepInfra` every time; three
+      BYOK-shaped calls on the same key → `Together`, `Baidu`, `Baidu`.
+      The serving host **is** in `providerMetadata` (`openrouter.provider`,
+      confirmed in @openrouter/ai-sdk-provider v2.9.1's own dist on both the
+      streaming and non-streaming paths), so it is captured: `ProviderUsage.
+      servedHost` → the SSE `usage.provider` field → `settleMeta.servedHost`
+      beside `realModel` on the CHAT settle. **Scope, honestly:** only the chat
+      settle carries it. The non-stream producers (summariser, task executor,
+      extraction) and the structured screens take the PIN but do not yet record
+      the host — they are low-volume and platform-paid, and threading it through
+      three more usage parsers bought nothing this slice.
+- [x] **P6** — Cost-history table on the existing daily fetch — **done
+      2026-08-16**. `provider_price_history (observed_at date, model_id,
+      input_per_m_micro, output_per_m_micro)`, PK `(observed_at, model_id)` so
+      "one row per model per day" is a database fact and a same-day re-run is a
+      no-op that never rewrites history. Written by `recordPriceHistory()` from
+      `runCatalogMarginSweep`'s **existing** `/models` fetch — no new fetch, no
+      new scheduler, no new lock — and only for the ~10 backends our catalog
+      references, not the ~400 OpenRouter lists. Pruned at
+      `PRICE_HISTORY_RETENTION_DAYS` (365) on the same tick. Migration 0052 +
+      its `down/` inverse, applied and rolled through `db:setup` on dev.
+      **Not user-keyed, so `scripts/lib/test-cleanup.mjs` is untouched by
+      design** (nothing here references a user; `test:db-residue` has nothing to
+      find). `npm run test:billing:history` EXECUTES the writes (rule 15) and is
+      wired into the CI DB suite list — it immediately caught that
+      `current_date - ${n}` fails in Postgres when drizzle binds `n` as a
+      parameter; the shipped prune uses `make_interval(days => …)`. EXPLAINed at
+      200k rows (rule 14): Index Scan on the PK, 0.14 ms.
+- [x] **P7** — Repin → re-measure drift-guard test — **done 2026-08-16**
+      (`src/lib/prompts/task-model-pins.test.ts`): a committed snapshot of
+      task → pinned model over the whole `TASK_DEFS` registry. A changed pin
+      fails with the §"Re-measure runbook" pointer from `image-model-pricing.md`
+      and **the specific constant that just went stale** —
+      `SUGGESTION_PRICE_MICRO` for `creator_suggestion`,
+      `CREATOR_BUILD_PRICE_MICRO` for the six `creator_build_*` stages *and*
+      `image_screen` (one screen is inside the measured build cost). A task with
+      no flat price says so and points at its output cap instead. A second case
+      fails when a task is ADDED without a snapshot entry, which the value
+      comparison alone would sail past. Guards the code-shipped seed pin only —
+      a repin at `/admin/prompts` needs no deploy and no committed test can see
+      it; that door is covered by the constants' own doc comments.
 - [ ] Answer §6.4 from `usage_event` — did the real per-call cost actually move?
 - [x] **R7** — decide the cost-plus question (§6.6) in writing, either way —
       **decided 2026-08-16: NO, keep fixed branded prices** (rationale in §6.6)
