@@ -672,6 +672,21 @@ webhook URLs use your real domain in place of `char.chat`.
 > is caught within a day. `CHAR_MARGIN_WATCH_INTERVAL_MS=0` opts out. The other
 > two layers: `mutateCatalog` **rejects** an admin edit priced below a declared
 > backend cost at save time, and `check:catalog` fails the deploy (§ catalog).
+> It also posts a **weekly heartbeat** to `DISCORD_BILLING_WEBHOOK_URL` (models
+> checked, worst ratio, priced-debit volume, pricing-fetch health, and the count
+> of groups still below the margin floor) — a channel that only ever speaks on
+> failure is indistinguishable from a dead one.
+>
+> **Realized-margin watch** (margin-integrity-plan §4 P1) is the enforcement
+> half and runs on the same pattern: `startRealizedMarginLoop()` — daily, fleet
+> advisory-locked, first sweep ~6 min after boot — groups the ledger's priced
+> debits by `(meta.kind, meta.model|modelId)` over a trailing **7-day and 1-day**
+> window and alerts `realized-margin-thin` (< `MARGIN_WARN`) or
+> `realized-margin-loss` (< `MARGIN_FLOOR`), thresholds single-sourced in
+> `src/lib/billing/margin-policy.ts`. The payload carries its own remedy: the
+> suggested per-leg price (2× the pinned backend's list rate, rounded up) and the
+> cheapest alternative configured backend. Each window applies its own $1 volume
+> floor on `max(revenue, cost)`. `CHAR_REALIZED_MARGIN_INTERVAL_MS=0` opts out.
 
 ### Validate `.env.production` before building
 
