@@ -76,8 +76,9 @@ export async function fetchOpenRouterPricing(apiKey?: string): Promise<Map<strin
 /** The cost side of one (model, backend) pair: operator-declared `cost` first
  * (deterministic), else the live pricing map for an openrouter backend; neither
  * → null (unverifiable, skipped by every caller). ONE resolution shared by the
- * risk scan and the heartbeat's worst-ratio, so the two can't disagree. */
-function resolveBackendCost(
+ * risk scan, the heartbeat's worst-ratio and the realized sweep's repricing
+ * suggestion, so the three can't disagree. */
+export function resolveBackendCost(
   cfg: CharConfig,
   backend: CharModel["backends"][number],
   pricing: Map<string, BackendPricing>
@@ -257,6 +258,47 @@ export function resetMarginWatchHealth(): void {
   health.unavailableStreak = 0;
 }
 
+// ── Unresolved below-floor groups (margin-integrity-plan R6) ─────────────────
+// P0 proves a message is SENT; the heartbeat proves the channel is ALIVE;
+// neither proves a human READ one. So the weekly message carries the realized
+// sweep's still-underwater count — an alert nobody acted on resurfaces inside
+// the message designed to be routine. The realized sweep pushes its summary in
+// here (rather than the heartbeat pulling) so the dependency stays one-way:
+// realized-margin-watch → margin-watch, no import cycle.
+//
+// ponytail: in-process, like the pricing-fetch health above. Both sweeps run in
+// every instance and only the advisory lock decides who does the work, so in a
+// multi-instance fleet the heartbeat can land on an instance that never ran the
+// realized sweep — it then reports `ran: false` ("unknown"), never a false 0.
+// Persist to a table only if we ever run more than one app instance.
+const unresolvedBelowFloor = { ran: false, groups: 0, oldestSince: null as number | null };
+
+/** Record the realized sweep's still-below-floor summary for the next heartbeat.
+ * `oldestSince` is when the longest-running breach was FIRST seen (ms). */
+export function noteUnresolvedBelowFloor(groups: number, oldestSince: number | null): void {
+  unresolvedBelowFloor.ran = true;
+  unresolvedBelowFloor.groups = groups;
+  unresolvedBelowFloor.oldestSince = oldestSince;
+}
+
+/** `ran: false` = the realized sweep hasn't reported in this process yet, which
+ * is NOT the same as "nothing is underwater" (fragility rule 7). */
+export function getUnresolvedBelowFloor(): { ran: boolean; groups: number; oldestDays: number | null } {
+  const { ran, groups, oldestSince } = unresolvedBelowFloor;
+  return {
+    ran,
+    groups,
+    oldestDays: oldestSince == null ? null : Math.floor((nowMs() - oldestSince) / MS_PER_DAY),
+  };
+}
+
+/** Test-only: forget the unresolved summary between cases. */
+export function resetUnresolvedBelowFloor(): void {
+  unresolvedBelowFloor.ran = false;
+  unresolvedBelowFloor.groups = 0;
+  unresolvedBelowFloor.oldestSince = null;
+}
+
 // ── Weekly heartbeat (margin-integrity-plan P0.3) ────────────────────────────
 // "An alert that fires on nothing but failure is indistinguishable from a broken
 // alert" (§3 principle 3). One routine Discord message proves the channel is
@@ -280,6 +322,9 @@ export interface MarginHeartbeat {
   pricingUnavailable: boolean;
   unavailableStreak: number;
   lastSuccessAt: number | null;
+  /** R6: how many (product, model) groups the realized sweep still finds below
+   *  MARGIN_FLOOR, and how old the longest-running one is. */
+  unresolved: { ran: boolean; groups: number; oldestDays: number | null };
 }
 
 /** Render the heartbeat — pure, exported for tests. */
@@ -294,10 +339,17 @@ export function marginHeartbeatMessage(h: MarginHeartbeat): string {
     ? `⚠️ pricing fetch FAILING (${h.unavailableStreak} sweep(s) running)`
     : "pricing fetch OK";
   const since = h.lastSuccessAt ? new Date(h.lastSuccessAt).toISOString() : "never this process";
+  const u = h.unresolved;
+  const unresolved = !u.ran
+    ? "below-floor groups: unknown (realized sweep hasn't reported yet)"
+    : u.groups === 0
+      ? "0 groups below floor"
+      : `⚠️ ${u.groups} group(s) still below floor${u.oldestDays == null ? "" : `, oldest ${u.oldestDays}d`}`;
   return [
     `📊 **[${env}] margin watch heartbeat**`,
     `${h.checked} model(s) checked · ${worst} · ${debits}`,
     `${fetchState} · last successful pricing read: ${since}`,
+    unresolved,
   ].join("\n");
 }
 
@@ -334,6 +386,7 @@ export async function maybePostMarginHeartbeat(sweep: MarginSweepResult): Promis
       worst: sweep.worst,
       pricedDebits7d: await countPricedDebits7d(),
       pricingUnavailable: sweep.pricingUnavailable,
+      unresolved: getUnresolvedBelowFloor(),
       ...getMarginWatchHealth(),
     };
     postDiscordBilling(marginHeartbeatMessage(h));

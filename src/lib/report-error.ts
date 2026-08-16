@@ -80,10 +80,13 @@ const alertThrottle = new Map<string, { until: number; suppressed: number }>();
 function dedupKey(scope: string, detail: Record<string, unknown>): string {
   const s = (v: unknown): string | null =>
     typeof v === "string" || typeof v === "number" ? String(v) : null;
-  // Covers negative-margin, catalog-margin-risk and margin-watch-blind — the
-  // model is the axis worth keeping distinct for all three.
+  // Covers negative-margin, catalog-margin-risk, margin-watch-blind and the
+  // realized-margin-* sweeps — the model is the axis worth keeping distinct for
+  // all of them, falling back to the realized sweep's `group` (product|model)
+  // because creator/flat-price debits carry NO model key at all (plan N8) and
+  // would otherwise all collapse onto one throttle slot.
   const per = scope.includes("margin")
-    ? (s(detail.model) ?? s(detail.modelId))
+    ? (s(detail.model) ?? s(detail.modelId) ?? s(detail.group))
     : scope === "wallet-went-negative"
       ? s(detail.userId)
       : s(detail.refId);
