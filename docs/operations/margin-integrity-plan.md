@@ -53,6 +53,11 @@
 > internal products (N2), and platform-paid COGS (screens/openers) is invisible
 > to every item in this plan — new **P8** (N4).
 
+**Everything still to do — config, ops, code, tests — is collected in
+[`margin-integrity-remaining-work.md`](margin-integrity-remaining-work.md).**
+That is the working to-do list; this document stays the design and the
+rationale.
+
 Companion reading: [`margin-plan-review.md`](margin-plan-review.md) (the
 adversarial read of this plan), [`price-drift.md`](price-drift.md) (the incident
 and the gap list G1–G10), [`billing-open-gaps.md`](billing-open-gaps.md)
