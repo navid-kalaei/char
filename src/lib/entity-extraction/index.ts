@@ -56,7 +56,7 @@ import {
   SAFETY_MARGIN_EXACT,
   SAFETY_MARGIN_HEURISTIC,
 } from "@/lib/prompts/context-budget";
-import { debit as debitWallet } from "@/lib/billing/wallet";
+import { cogsFromQuote, debit as debitWallet } from "@/lib/billing/wallet";
 import { recordUsage } from "@/lib/billing/usage-log";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import {
@@ -1020,13 +1020,12 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
             amountMicro: exMicro,
             source: "extraction",
             refId, // idempotent on (source, refId)
+            cogs: cogsFromQuote(exBase.costMicro, exBase.priceKnown),
             meta: {
               kind: "extraction",
               model: usedModel.id,
               realModel,
               characterId,
-              baseCostMicro: exBase.costMicro,
-              baseCostEstimated: !exBase.priceKnown,
               commissionPercent: 0,
             },
           }).catch((e) => logUpstreamError("billing/extraction-debit", null, e))

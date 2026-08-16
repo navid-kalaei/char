@@ -43,11 +43,13 @@ import { z } from "zod";
 import { db } from "@/db/index";
 import { creatorBuild, creatorPortraitBatch, creatorSuggestion } from "@/db/schema/creator";
 import {
+  cogsFromQuote,
   getBalance,
   recordSettleInputs,
   releaseReserve,
   reserveForTurn,
   settleTurn,
+  type DebitCogs,
 } from "@/lib/billing/wallet";
 import { quoteBaseCostMicro } from "@/lib/billing/usage-pricing";
 import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
@@ -901,14 +903,19 @@ interface PassMoney {
   anchored: boolean;
 }
 
-function settleMeta(build: BuildRow, money: PassMoney) {
+function settleMeta(build: BuildRow) {
   return {
     kind: CREATOR_BUILD_LEDGER_META_KIND,
     lineageId: build.lineageId,
     ideaId: build.ideaId,
-    baseCostMicro: money.costMicro,
-    baseCostEstimated: !money.costKnown,
   };
+}
+
+/** The pass's accumulated provider spend, as the debit seam's required
+ *  declaration (`DebitCogs`). Estimated the moment any leg fell back to the
+ *  price table. */
+function settleCogs(money: PassMoney): DebitCogs {
+  return cogsFromQuote(money.costMicro, money.costKnown);
 }
 
 /**
@@ -958,7 +965,8 @@ export async function runBuild(build: BuildRow): Promise<void> {
         userId,
         reserveId: money.reserveId,
         actualCostMicro: CREATOR_BUILD_PRICE_MICRO,
-        meta: settleMeta(build, money),
+        cogs: settleCogs(money),
+        meta: settleMeta(build),
       }).catch((e) => console.warn("[creator-build] settle-anchor failed (swallowed):", e));
     }
   };
@@ -1152,17 +1160,20 @@ async function settleOrRelease(
   if (money.charge !== "held" || !money.reserveId) return;
   const landed = CREATOR_BUILD_SECTIONS.some((s) => sections[s]?.state === "done");
   if (landed) {
-    const meta = settleMeta(build, money);
+    const meta = settleMeta(build);
+    const cogs = settleCogs(money);
     await recordSettleInputs({
       userId,
       reserveId: money.reserveId,
       actualCostMicro: CREATOR_BUILD_PRICE_MICRO,
+      cogs,
       meta,
     }).catch((e) => console.warn("[creator-build] settle-anchor refresh failed (swallowed):", e));
     await settleTurn({
       userId,
       reserveId: money.reserveId,
       actualCostMicro: CREATOR_BUILD_PRICE_MICRO,
+      cogs,
       meta,
     }).catch((e) => reportError("creator.build/settle", e, { userId }));
     money.charge = "settled";

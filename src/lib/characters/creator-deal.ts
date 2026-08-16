@@ -31,6 +31,7 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { creatorDeal } from "@/db/schema/creator";
 import {
+  cogsFromQuote,
   getBalance,
   recordSettleInputs,
   releaseReserve,
@@ -220,11 +221,10 @@ function fakeConcept(index: number, idea: string): CreatorSuggestionConcept | nu
 /**
  * One generated card: the concept, plus what it actually COST the platform.
  *
- * The cost rides back with the concept on purpose. A debit with no
- * `meta.baseCostMicro` type-checks and inserts cleanly but is invisible to
- * margin analytics (`margin-sql.ts`), so the number must come from the same call
- * that spent the money — where the provider's reported cost is in hand — rather
- * than from a second, separately-failable catalog lookup.
+ * The cost rides back with the concept on purpose: the debit seam REQUIRES a
+ * `DebitCogs` (billing/wallet.ts), and the honest figure is only in hand in the
+ * call that spent the money — where the provider's reported cost is — not in a
+ * second, separately-failable catalog lookup.
  */
 interface GeneratedCard {
   concept: CreatorSuggestionConcept;
@@ -581,15 +581,13 @@ async function runCard(
     return "failed";
   }
 
-  // `baseCostMicro` is not optional in practice: without it this spend is
-  // invisible to margin analytics even though the row inserts cleanly.
+  // COGS is REQUIRED at the debit seam — see `DebitCogs` (billing/wallet.ts).
   const meta = {
     kind: CREATOR_LEDGER_META_KIND,
     dealId: deal.id,
     suggestionId,
-    baseCostMicro: card.baseCostMicro,
-    baseCostEstimated: !card.baseCostKnown,
   };
+  const cogs = cogsFromQuote(card.baseCostMicro, card.baseCostKnown);
   // Anchor BEFORE debiting: if the settle is lost, reconcileUnsettledReserves
   // finishes it at the right price instead of abandoning it. The awaited order
   // here is load-bearing (see wallet.ts + images/generate.ts).
@@ -597,12 +595,14 @@ async function runCard(
     userId: deal.userId,
     reserveId,
     actualCostMicro: SUGGESTION_PRICE_MICRO,
+    cogs,
     meta,
   }).catch((e) => console.warn("[creator] settle-anchor write failed (swallowed):", e));
   await settleTurn({
     userId: deal.userId,
     reserveId,
     actualCostMicro: SUGGESTION_PRICE_MICRO,
+    cogs,
     meta,
   }).catch((e) => reportError("creator.deal/settle", e, { userId: deal.userId }));
   // Charged, therefore counted — a card the row doesn't know about is a card a

@@ -21,6 +21,7 @@
 import { resolveCatalogModel, type CharModel } from "@/lib/billing/char-catalog";
 import { maybeNotifyLowBalance } from "@/lib/billing/notify";
 import {
+  cogsFromQuote,
   getBalance,
   recordSettleInputs,
   releaseReserve,
@@ -182,12 +183,12 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
         credential: args.servedBackend?.credential ?? null,
         chatId: args.chatId,
         characterId: args.characterId,
-        baseCostMicro: base.costMicro,
-        // Item 11: mark the base as an ESTIMATE (substring-table guess) vs a quote
-        // (provider-reported or operator-declared) so margin analytics can weight it.
-        baseCostEstimated: !base.priceKnown,
         commissionPercent: 0,
       };
+      // Item 11: mark the base as an ESTIMATE (substring-table guess) vs a quote
+      // (provider-reported or operator-declared) so margin analytics can weight
+      // it. The wallet seam merges this into the stored meta (DebitCogs).
+      const cogs = cogsFromQuote(base.costMicro, base.priceKnown);
       // Durable settle anchor FIRST (awaited): persist the actual charge +
       // meta onto the reserve row so a failed/lost debit below can be
       // finished exactly by reconcileUnsettledReserves. Best-effort — if even
@@ -196,12 +197,14 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
         userId,
         reserveId,
         actualCostMicro: actualMicro,
+        cogs,
         meta: settleMeta,
       }).catch((e) => console.warn("[billing] settle-anchor write failed (swallowed):", e));
       void settleTurn({
         userId,
         reserveId,
         actualCostMicro: actualMicro,
+        cogs,
         meta: settleMeta,
       })
         .then(() => maybeNotifyLowBalance(userId))
