@@ -13,17 +13,39 @@
 
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
-/** The house rule: sell at 2× MEASURED provider cost. Also the reset point when
- * repricing — we jump back to target, we do not creep back to the warn band
- * (price-drift.md §5a, hysteresis). */
-export const MARGIN_TARGET = 2.0;
+/**
+ * The house rule: sell at **3× MEASURED provider cost** (owner decision
+ * 2026-08-16, raised from 2×). Also the reset point when repricing — we jump
+ * back to target, we do not creep back to the warn band (price-drift.md §5a,
+ * hysteresis).
+ *
+ * **This is THE knob.** Everything that prices or judges a margin derives from
+ * it — `suggestedPriceMicro` below, the realized-margin sweep's remedy line,
+ * `check-catalog.mjs --warn-below`, and the image catalog's ratio assertion.
+ * To change the house margin, change this number and re-run:
+ *
+ *   npm run catalog:reprice -- data/char-models.staging.enc.yaml    # preview
+ *   npm run catalog:reprice -- data/char-models.staging.enc.yaml --write
+ *
+ * Nothing re-prices itself at runtime: a quoted price must hold for the user
+ * who was quoted it (price-drift.md §2), so repricing stays an operator action
+ * against a number this file owns.
+ */
+export const MARGIN_TARGET = 3.0;
 
 /** Below this, tell someone. NOT set at break-even on purpose (plan R5): Stripe
  * takes ~2.9% + 30¢, which is ≈4.4% of the $2 minimum top-up, so effective
  * break-even is ABOVE 1.0× and a floor of 1.0 would imply a safety that does
- * not exist. 1.5× leaves room for the fees, refunds and promo burn this plan
- * explicitly does not model. */
-export const MARGIN_WARN = 1.5;
+ * not exist.
+ *
+ * Held at **two thirds of MARGIN_TARGET** (2.0× against a 3× target, as 1.5×
+ * was against 2×) so the early warning stays proportional: raising the target
+ * without raising this would mean only hearing about drift after a third of the
+ * intended margin was already gone. Kept a literal rather than a computed
+ * `MARGIN_TARGET * 2/3` because it is a POLICY number an operator may want to
+ * move independently — the ordering test in margin-policy.test.ts is what keeps
+ * the two honest with each other. */
+export const MARGIN_WARN = 2.0;
 
 /** Below this we are selling under cost — unit COGS alone, before any fee. */
 export const MARGIN_FLOOR = 1.0;

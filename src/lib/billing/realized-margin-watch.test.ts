@@ -231,9 +231,10 @@ describe("the alert carries its own remedy (price-drift.md §5a)", () => {
     const models = [model([{ credential: "or", model: "z-ai/glm-5.2", priority: 1 }])];
     const pricing = new Map([["z-ai/glm-5.2", { inputPerMillion: 1.19, outputPerMillion: 3.74 }]]);
     const remedy = remedyFor(risk, cfg, models, pricing);
-    // The §5a worked example: 2 × 1.19 → $2.40; 2 × 3.74 → $7.50.
-    expect(remedy).toContain("in $2.40/M");
-    expect(remedy).toContain("out $7.50/M");
+    // The §5a worked example at the 3× house rule (raised from 2× 2026-08-16):
+    // 3 × 1.19 = 3.57 → $3.60; 3 × 3.74 = 11.22 → $11.30. Both round UP to a dime.
+    expect(remedy).toContain("in $3.60/M");
+    expect(remedy).toContain("out $11.30/M");
     // …and the catalog price it is replacing, so the size of the move is visible.
     expect(remedy).toContain("catalog is in $1/M");
   });
@@ -296,7 +297,9 @@ describe("the alert carries its own remedy (price-drift.md §5a)", () => {
     ];
     const pricing = new Map([["z-ai/glm-5.2", { inputPerMillion: 1.19, outputPerMillion: 3.74 }]]);
     const remedy = remedyFor(risk, cfg, models, pricing);
-    expect(remedy).toContain("in $1.00/M");
+    // 3 × the DECLARED $0.50 = $1.50, not 3 × the live $1.19 — the whole point
+    // of the precedence. (Was $1.00 at the old 2× target.)
+    expect(remedy).toContain("in $1.50/M");
     expect(remedy).toContain("declared cost");
   });
 });
