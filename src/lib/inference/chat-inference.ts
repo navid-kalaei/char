@@ -156,7 +156,11 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
           // Call the provider directly. The managed key lives in the catalog
           // credential (char-models.yaml). No abort signal: the route drains the
           // stream to persist the full reply even after a client disconnect.
-          resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey);
+          // `managed: true` — OUR catalog credential, so this call takes the P5
+          // routing pin. The BYOK branch below deliberately does not.
+          resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey, undefined, {
+            managed: true,
+          });
         }
       } catch (err) {
         // Transport failure (DNS/timeout/reset, or a credential that failed to

@@ -149,8 +149,10 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       maxTokens: sumCap,
       stream: false,
     });
-    // Managed key from the catalog credential, called directly.
-    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(timeoutMs));
+    // Managed key from the catalog credential, called directly → P5 routing pin.
+    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(timeoutMs), {
+      managed: true,
+    });
   } else {
     const body = buildGenerateBody(args.connection, {
       model: sumModel,

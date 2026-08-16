@@ -135,6 +135,11 @@ export interface SettleMeteredTurnArgs {
   providerCostUsd: number | null;
   /** Which catalog backend served (after failover) — for COGS attribution. */
   servedBackend: ServedBackend | null;
+  /** Which OpenRouter HOST served it (P5), when reported. `servedBackend` says
+   *  which catalog entry ran; this says which of the ~30 candidate hosts behind
+   *  that entry actually did — the two are different attribution axes, and only
+   *  this one can show a `provider.order` pin quietly falling back. */
+  servedHost: string | null;
   chatId: string;
   characterId: string;
 }
@@ -180,6 +185,10 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
       const settleMeta = {
         model: charModel.id,
         realModel,
+        // Omitted entirely when the provider didn't name a host, so an OpenRouter
+        // turn that reported one is distinguishable from a source that never can
+        // (a null would read as "we asked and got nothing" for both).
+        ...(args.servedHost ? { servedHost: args.servedHost } : {}),
         credential: args.servedBackend?.credential ?? null,
         chatId: args.chatId,
         characterId: args.characterId,

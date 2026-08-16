@@ -28,6 +28,10 @@ export interface SseDelta {
     // Reasoning/thinking tokens (subset of completion_tokens) for thinking models,
     // when the provider reports them (OpenRouter usage:{include:true}).
     completion_tokens_details?: { reasoning_tokens?: number };
+    // The OpenRouter host that actually SERVED this call (margin-integrity-plan
+    // P5). Our own synthesized SSE writes it (provider.ts); a real upstream that
+    // doesn't report one simply omits it.
+    provider?: string;
   };
   error?: { message?: string };
 }
@@ -47,6 +51,12 @@ export interface ProviderUsage {
   /** Present only when the provider reported its own billed cost (OpenRouter) —
    * the caller records that verbatim instead of estimating from the price table. */
   costUsd: number | null;
+  /** Which OpenRouter host actually served the call, when it said so (P5). We pin
+   * `provider.order` for managed traffic with `allow_fallbacks: true`, so the pin
+   * is a preference — this is what makes a silent fallback visible instead of
+   * three weeks of unattributed margin/latency. Null on every non-OpenRouter
+   * source and whenever the field is absent. */
+  servedHost: string | null;
 }
 
 /** Read the provider's usage chunk, or null if this payload isn't one. */
@@ -61,7 +71,8 @@ export function extractUsage(payload: SseDelta): ProviderUsage | null {
     typeof u.cost === "number" && Number.isFinite(u.cost) && u.cost >= 0 ? u.cost : null;
   const r = u.completion_tokens_details?.reasoning_tokens;
   const reasoningTokens = typeof r === "number" && Number.isFinite(r) && r >= 0 ? r : 0;
-  return { promptTokens: p, completionTokens: c, reasoningTokens, costUsd };
+  const host = typeof u.provider === "string" ? u.provider.trim() : "";
+  return { promptTokens: p, completionTokens: c, reasoningTokens, costUsd, servedHost: host || null };
 }
 
 function extractDeltaText(payload: SseDelta): string {

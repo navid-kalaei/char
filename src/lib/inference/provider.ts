@@ -83,7 +83,41 @@ export type { GeneratePayload };
  * unhandled sdk is a COMPILE error — never the old silent fall-through to
  * api.openai.com. An unknown source (not in the catalog) throws LOUD too.
  */
+/**
+ * OpenRouter serving hosts we pin MANAGED traffic to, in order, with fallbacks
+ * still allowed (margin-integrity-plan.md P5; evidence in
+ * docs/operations/glm-5.2-provider-benchmark.md).
+ *
+ * The benchmark argues price. The stronger argument is LATENCY: it measured a
+ * **12× spread at an identical price** (0.33s Friendli → 4.02s Venice inside the
+ * one $1.40/M tier). Cost is self-correcting — an expensive host shows up in the
+ * ledger and the realized-margin sweep catches it. Response time does not: every
+ * user's latency was a lottery draw across that spread and nothing in our
+ * billing or alerting would ever have told us. DeepInfra primary (full context,
+ * 0.68s, 99.3% uptime, and 0% discount so its price cannot move when a promotion
+ * lapses); Decart as the fast second.
+ *
+ * `allow_fallbacks: true` deliberately: a two-host pin without it is an
+ * availability risk on a 99.3%-uptime host, and a host that doesn't serve the
+ * model is simply skipped. The cost of allowing it — silently running on a
+ * fallback for weeks — is paid for by capturing the SERVING host per call (see
+ * `servedHost` on {@link ProviderUsage}).
+ *
+ * Re-measure before changing this: the benchmark is n=1 per host at one moment
+ * and says so; a real p50 needs 5–10 samples across a few hours.
+ */
+export const MANAGED_PROVIDER_ORDER = ["deepinfra", "decart"] as const;
+
 export interface BuildModelOptions {
+  /**
+   * This call runs on OUR catalog credential (managed inference), not a user's
+   * own key. Managed calls get the {@link MANAGED_PROVIDER_ORDER} routing pin;
+   * BYOK calls must NOT — a user's own OpenRouter account is theirs to route,
+   * and silently constraining it to two hosts could make their key fail on a
+   * model those hosts don't serve, or move their spend without their say.
+   * Opt-in per call site, so the default is always the safe one.
+   */
+  managed?: boolean;
   /**
    * Ask the provider NOT to spend reasoning tokens on this call (OpenRouter only
    * — other SDKs ignore it).
@@ -132,6 +166,10 @@ export function buildModel(
       // historical `as unknown` cast this branch used to need is gone.
       return createOpenRouter({ apiKey: key }).chat(modelId, {
         usage: { include: true },
+        // P5: pin the serving host — MANAGED calls only (see BuildModelOptions.managed).
+        ...(opts?.managed
+          ? { provider: { order: [...MANAGED_PROVIDER_ORDER], allow_fallbacks: true } }
+          : {}),
         // `effort: "none"` rides along because the provider's type requires one of
         // effort/max_tokens beside `enabled`; both halves say the same thing.
         ...(opts?.disableReasoning
@@ -193,14 +231,15 @@ async function* generateParts(
   connection: ConnectionSettings,
   payload: GeneratePayload,
   apiKey: string | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  opts?: BuildModelOptions
 ): AsyncGenerator<GenPart> {
   const source = payload.chat_completion_source ?? connection.source;
   const modelId = payload.model ?? connection.model;
   const isAnthropic = source === "claude";
   let model: LanguageModel;
   try {
-    model = buildModel(source, modelId, apiKey, payload);
+    model = buildModel(source, modelId, apiKey, payload, opts);
   } catch (err) {
     yield { type: "error", status: errorStatus(err), message: errorMessage(err) };
     return;
@@ -244,6 +283,12 @@ const OpenRouterUsageSchema = z
   .object({
     openrouter: z
       .object({
+        /** The host that ACTUALLY served this call (P5). Present on both the
+         *  streaming and non-streaming paths of @openrouter/ai-sdk-provider
+         *  (verified against v2.9.1 dist: `openrouterMetadata.provider`). With
+         *  `allow_fallbacks: true` the pin is a preference, so this is the only
+         *  way "we quietly ran on the fallback for three weeks" becomes visible. */
+        provider: z.string().optional(),
         usage: z
           .object({
             cost: z.number().optional(),
@@ -266,14 +311,21 @@ const OpenRouterUsageSchema = z
  *  undefined) so the streaming caller can keep its `?? sdkUsage ?? 0` precedence
  *  chain byte-identical. A shape-drift / missing metadata degrades both to
  *  null/undefined — never a throw. */
-function parseOpenRouterUsage(meta: unknown): { cost: number | null; reasoningTokens: number | undefined } {
+function parseOpenRouterUsage(meta: unknown): {
+  cost: number | null;
+  reasoningTokens: number | undefined;
+  servedHost: string | null;
+} {
   const parsed = OpenRouterUsageSchema.safeParse(meta);
-  const usage = parsed.success ? parsed.data.openrouter?.usage : undefined;
+  const or = parsed.success ? parsed.data.openrouter : undefined;
+  const usage = or?.usage;
   const rawCost = usage?.cost;
   const rawReasoning = usage?.completion_tokens_details?.reasoning_tokens;
+  const host = or?.provider?.trim();
   return {
     cost: typeof rawCost === "number" && Number.isFinite(rawCost) && rawCost >= 0 ? rawCost : null,
     reasoningTokens: typeof rawReasoning === "number" && Number.isFinite(rawReasoning) ? rawReasoning : undefined,
+    servedHost: host ? host : null,
   };
 }
 
@@ -300,7 +352,7 @@ export async function* fullStreamToParts<T extends ToolSet>(
         // spent "thinking" (billed at the output rate). Else leave null/0. The
         // safeParse (parseOpenRouterUsage) validates the nesting so a shape drift
         // degrades cost→null rather than reading a wrong value off a bad cast.
-        const { cost, reasoningTokens: orReasoning } = parseOpenRouterUsage(part.providerMetadata);
+        const { cost, reasoningTokens: orReasoning, servedHost } = parseOpenRouterUsage(part.providerMetadata);
         const reasoning =
           orReasoning ??
           (u as { reasoningTokens?: number } | undefined)?.reasoningTokens ??
@@ -311,6 +363,7 @@ export async function* fullStreamToParts<T extends ToolSet>(
           completionTokens: Number.isFinite(u?.outputTokens) ? (u.outputTokens as number) : 0,
           reasoningTokens: typeof reasoning === "number" && Number.isFinite(reasoning) && reasoning > 0 ? reasoning : 0,
           costUsd: cost,
+          servedHost,
         };
       } else if (part.type === "error") {
         yield { type: "error", status: errorStatus(part.error), message: errorMessage(part.error) };
@@ -370,6 +423,7 @@ export async function partsToSseResponse(parts: AsyncGenerator<GenPart>): Promis
                 total_tokens: part.promptTokens + part.completionTokens,
                 ...(part.reasoningTokens ? { completion_tokens_details: { reasoning_tokens: part.reasoningTokens } } : {}),
                 ...(part.costUsd !== null ? { cost: part.costUsd } : {}),
+                ...(part.servedHost !== null ? { provider: part.servedHost } : {}),
               },
             })
           );
@@ -403,9 +457,10 @@ export async function streamNativeGenerate(
   connection: ConnectionSettings,
   payload: GeneratePayload,
   apiKey: string | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  opts?: BuildModelOptions
 ): Promise<Response> {
-  return partsToSseResponse(generateParts(connection, payload, apiKey, signal));
+  return partsToSseResponse(generateParts(connection, payload, apiKey, signal, opts));
 }
 
 /**
@@ -438,6 +493,7 @@ export async function partsToJsonResponse(parts: AsyncGenerator<GenPart>): Promi
             total_tokens: usage.promptTokens + usage.completionTokens,
             ...(usage.reasoningTokens ? { completion_tokens_details: { reasoning_tokens: usage.reasoningTokens } } : {}),
             ...(usage.costUsd !== null ? { cost: usage.costUsd } : {}),
+            ...(usage.servedHost !== null ? { provider: usage.servedHost } : {}),
           },
         }
       : {}),
@@ -452,9 +508,10 @@ export async function nonStreamNativeGenerate(
   connection: ConnectionSettings,
   payload: GeneratePayload,
   apiKey: string | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  opts?: BuildModelOptions
 ): Promise<Response> {
-  return partsToJsonResponse(generateParts(connection, payload, apiKey, signal));
+  return partsToJsonResponse(generateParts(connection, payload, apiKey, signal, opts));
 }
 
 // ── Structured output (memory extractor, Concern 1) ─────────────────────────
@@ -523,7 +580,7 @@ export async function structuredGenerate<T>(
   p: GeneratePayload,
   apiKey: string | null,
   schema: z.ZodType<T>,
-  opts?: { schemaName?: string; schemaDescription?: string; signal?: AbortSignal }
+  opts?: { schemaName?: string; schemaDescription?: string; signal?: AbortSignal; managed?: boolean }
 ): Promise<StructuredGenerateResult<T>> {
   const source = p.chat_completion_source ?? connection.source;
   const modelId = p.model ?? connection.model;
@@ -533,7 +590,7 @@ export async function structuredGenerate<T>(
   // MockLanguageModelV3 with no live provider (scripts/memory-tests.ts, 1.2
   // gap-2). The structured-path analogue of fullStreamToParts' mock. `__set...`
   // is a no-op in production, so this is null there.
-  const model = __testStructuredModel ?? buildModel(source, modelId, apiKey, p);
+  const model = __testStructuredModel ?? buildModel(source, modelId, apiKey, p, { managed: opts?.managed });
   return structuredGenerateWithModel(model, {
     messages: p.messages,
     temperature: p.temperature,
