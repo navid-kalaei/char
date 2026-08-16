@@ -260,6 +260,20 @@ whole plan's thesis: if the real per-call cost never moved and only the
 published headline did, that is the argument for guarding on realized margin
 rather than published price.
 
+> **Partial answer already, 2026-08-16 — from P6's very first observation.**
+> Running the catalog sweep once on dev wrote the first `provider_price_history`
+> rows, and `z-ai/glm-5.2` now lists at **in $0.308/M · out $0.968/M**. The
+> 2026-08-14 incident was that same model's input jumping to **$1.19/M**. It has
+> since fallen ~74%, to *below* the ≈$0.50/M it sat at when `char-concept` was
+> originally priced. So the published headline moved up 2.4× and back down
+> inside 48 hours, on the model whose reprice turned CI red.
+>
+> That is the plan's thesis in one row: **the published price is volatile enough
+> that guarding on it produces false alarms**, which is exactly what P4 stopped
+> blocking `main` for and what P1 replaced with realized margin. It does not
+> fully close DQ-1 — that asks what we were *actually billed*, below — but it
+> reframes it: the burden of proof is now on the headline having meant anything.
+
 `usage_event` records provider cost in **real columns** (not JSONB): `model`
 holds the **branded** id, `cost_usd` the provider figure, `price_known` says
 whether the provider actually reported it.
@@ -419,6 +433,32 @@ Also noted in `billing-open-gaps.md` §O2.
 
 Line ~663 shows a cron using `docker compose … exec -T app`; the compose service
 is **`char`** (`docker-compose.prod.yml:76`). The command as written fails.
+
+### C10 · Margin alerts arrive in Discord with no readable summary  — size XS
+
+*Found 2026-08-16 by firing the real alerts into the real channel — invisible to
+every test, because the tests assert the payload, not the message a human reads.*
+
+`formatDiscord` (`src/lib/report-error.ts:206-220`) builds its facts line from
+`userId`, `amountUsd`/`amountMicro`, `provider`/`source`, `refId`/`eventId`/…,
+`ips` and `suppressedCount`. **No margin alert carries any of those.** So:
+
+- `catalog-margin-risk` renders its facts line as just `openrouter pricing` (the
+  `source` field) — **the model id is not in the human-readable part at all**,
+  only inside the JSON blob.
+- `realized-margin-thin` / `-loss` render an **empty** facts line: a title, then
+  a raw JSON dump.
+
+The payloads are complete and correct; the *presentation* buries the one thing a
+human needs at a glance. Fix: teach the extractor the margin shape — `model` /
+`modelId`, `group`, `ratio` vs `floor`/`warn`, and `breaker` when present, e.g.
+
+```
+🚨 **[production] payment-anomaly: realized-margin-thin**
+`char-rp` · chat · 1.25× (warn 1.5×) · breaker: not-a-proven-7d-loss
+```
+
+Worth doing before ST-3, since ST-3's whole purpose is a human reading these.
 
 ### C9 · The fee-aware `MARGIN_WARN`  — blocked on DQ-2
 
