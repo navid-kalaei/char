@@ -9,6 +9,20 @@
 > questions that are answerable only from real data (§6.4 from `usage_event`,
 > §6.8 from `payment_topup`, and the §6.1 volume-floor tuning). Every code item
 > in §4 is now shipped. See the §8 checklist for the per-item state.
+>
+> **Verification round 2026-08-16 — the delivery was re-checked adversarially,
+> nothing was untucked.** Static gates green on the branch: `npm run typecheck`,
+> `npm run lint`, `npm run test:guards`, `npm test` (687/687), every
+> `test:billing*` suite incl. `test:billing:breaker`, and `npm run ci:local`.
+> Every ticked item in §8 was traced to its code AND its test. Four things were
+> additionally proven **by execution** rather than by reading — see §8's
+> "Verified by execution" note: the breaker chain against the REAL dev catalog
+> through the admin-editor write path, the suggested price arriving on the alert
+> payload, the N1 throttle collapsing a 25-alert flood to one Discord post while
+> a distinct model and a distinct scope both got through, and P0's preflight
+> semantics against a dead webhook (404 → blocks) and an unreachable host
+> (→ warns). One deliberate deviation from the plan text is recorded in §8.
+>
 > Written 2026-08-15 as the answer to
 > [`price-drift.md`](price-drift.md) §7 ("decisions waiting on an owner") and
 > [`glm-5.2-provider-benchmark.md`](glm-5.2-provider-benchmark.md). Nothing here
@@ -38,6 +52,11 @@
 > for (N1), the R2 breaker as specified can reject its own trip or take down
 > internal products (N2), and platform-paid COGS (screens/openers) is invisible
 > to every item in this plan — new **P8** (N4).
+
+**Everything still to do — config, ops, code, tests — is collected in
+[`margin-integrity-remaining-work.md`](margin-integrity-remaining-work.md).**
+That is the working to-do list; this document stays the design and the
+rationale.
 
 Companion reading: [`margin-plan-review.md`](margin-plan-review.md) (the
 adversarial read of this plan), [`price-drift.md`](price-drift.md) (the incident
@@ -1051,7 +1070,51 @@ do it now.
 
 ## 8. Checklist
 
-- [ ] Run `runCatalogMarginSweep()` on prod; confirm the alert reaches a human
+> **Verified by execution, 2026-08-16 (verification round).** Reading code and
+> passing unit tests are two kinds of evidence; running the thing is a third,
+> and these four were run:
+>
+> 1. **The breaker chain on the REAL dev catalog** — `char-rp` under-priced
+>    through the admin-editor write path (`adminSetModelFields`), a losing 7-day
+>    window seeded in the ledger, then `runRealizedMarginSweep()`. Observed: one
+>    `realized-margin-loss` alert for the group **plus** a separate
+>    `margin-breaker-tripped` under its own scope (so an N1 flood can never
+>    suppress the "model went dark" message); `breaker: "tripped"` on the
+>    payload; `resolveCatalogModel` → null; gone from `getPublicCatalog`; a
+>    durable `breakerTrip` marker with its evidence line in the catalog doc; the
+>    internal model (`char-screen`) held with
+>    `internal-model-repin-at-/admin/prompts` and kept serving; a second sweep
+>    tripping nothing (`already-disabled`); the admin Enable button clearing the
+>    marker and restoring the model. The whole `char_catalog` doc was restored
+>    afterwards and re-read from Postgres to confirm it.
+> 2. **The suggested price reaches the alert** — the payload's `remedy` read
+>    *"suggested: in $1.60/M · out $3.20/M (2× aion-labs/aion-rp-llama-3.1-8b
+>    openrouter pricing …; catalog is in $0.1/M · out $0.1/M)"*.
+> 3. **The N1 throttle** — 25 synthetic `negative-margin` alerts for one model
+>    produced **one** Discord post; a different model on the same scope and a
+>    different scope entirely both got through in the same window; all 25 still
+>    hit `console.error` unthrottled.
+> 4. **P0's preflight semantics, fault-injected** — a well-formed but DEAD
+>    webhook passes `check-env` (correct: that is a live-only fact) and
+>    `discord-preflight.mjs` exits **1** on the 404; an unreachable host warns
+>    and exits **0**; a blank or malformed value is an ERROR once
+>    `CHAR_ENV=production` and only a warning otherwise. With the dead webhook
+>    configured, `alertPaymentAnomaly`/`postDiscordBilling` neither threw nor
+>    leaked an unhandled rejection, and three consecutive `pricingUnavailable`
+>    sweeps fired `margin-watch-blind` on the third (N6), not the second.
+>
+> **Deliberate deviation from the plan text (one).** The item below asking to
+> reword `margin-sql.ts:20` to say image debits set `baseCostMicro`
+> *conditionally* was satisfied differently: **P3 removed the conditionality**,
+> so the header now states that `DebitCogs` is the required union every debit
+> entry point takes and the predicate's subset is a type-enforced property. That
+> is the stronger true statement; "conditionally" would now itself be stale.
+>
+> The three unticked boxes below are **operator actions**, not engineering — see
+> the numbered list at the end of this section.
+
+- [ ] **OPERATOR** — Run `runCatalogMarginSweep()` on prod; confirm the alert
+      reaches a human
       *(the one P0 item code cannot close — operator step, §4 of `price-drift.md`)*
 - [x] `DISCORD_BILLING_WEBHOOK_URL` required + live preflight in `check-env.mjs`
       (block on 401/404, warn on network/5xx/429) — **done 2026-08-16**: blank
@@ -1260,7 +1323,54 @@ do it now.
       comparison alone would sail past. Guards the code-shipped seed pin only —
       a repin at `/admin/prompts` needs no deploy and no committed test can see
       it; that door is covered by the constants' own doc comments.
-- [ ] Answer §6.4 from `usage_event` — did the real per-call cost actually move?
+- [ ] **OPERATOR** — Answer §6.4 from `usage_event`: did the real per-call cost
+      actually move?
 - [x] **R7** — decide the cost-plus question (§6.6) in writing, either way —
       **decided 2026-08-16: NO, keep fixed branded prices** (rationale in §6.6)
-- [ ] Answer §6.8 from `payment_topup` — how small are top-ups really?
+- [ ] **OPERATOR** — Answer §6.8 from `payment_topup`: how small are top-ups
+      really?
+
+### Operator actions — everything left, with the exact command
+
+None of these is code. They are ordered by value; **(1) is still the single
+highest-value item in this document** (§7: "if only one thing ever gets done").
+
+1. **Prove an alert reaches a human ON PROD (G1's last half, P0).** On the prod
+   host, after a deploy that carries a real `DISCORD_BILLING_WEBHOOK_URL`:
+   ```bash
+   npm run check:discord                    # POSTs a ping; must print "✓ webhook accepted"
+   docker compose -f docker-compose.prod.yml logs char | grep -E 'realized-margin|margin-watch|payment-anomaly'
+   ```
+   Then watch the channel for the **weekly heartbeat** and confirm a human is
+   actually notified by it (channel notification settings, not just delivery).
+   Until someone has *seen* one, every other item here is worth zero.
+2. **Confirm the sweeps are running on prod.** The daily realized-margin tick
+   and the margin watch are opt-out via `CHAR_REALIZED_MARGIN_INTERVAL_MS=0` /
+   `CHAR_MARGIN_WATCH_INTERVAL_MS=0`; confirm neither is set to 0 in the prod
+   env and that the log shows a tick:
+   ```bash
+   npm run env:edit -- .env.production.enc   # inspect the two interval vars
+   ```
+3. **Answer §6.4 — was 2026-08-14 a real cost increase?** Compare
+   provider-reported cost per call on `usage_event` for `char-concept` either
+   side of the date. If the real per-call cost never moved, only the headline
+   did — the strongest possible evidence for this document's thesis.
+4. **Answer §6.8 — how small are top-ups really?** `SELECT` the amount
+   distribution from `payment_topup`. This decides whether Stripe's ~4.4% bite
+   on a $2 top-up is a rounding error or a real chunk of `MARGIN_WARN`, which is
+   the input item 5 needs.
+5. **Set the fee-aware `MARGIN_WARN` (R5 / §O2's other half).** Needs item 4.
+   Today's 1.5× is a stand-in chosen to leave room for fees, not a number
+   derived from them.
+6. **Tune the guesses from one month of real data (§6.1).**
+   `MIN_ALERT_VOLUME_MICRO` ($1/window) and the warn threshold are both starting
+   guesses in `margin-policy.ts`.
+7. **Staging live-fire of the whole path.** Deploy to staging, under-price one
+   catalog model at `/admin/char-models`, and let a real sweep trip it. The dev
+   equivalent is proven (see "Verified by execution" above); what staging adds is
+   the real scheduler, the real Discord channel, and a real multi-container boot.
+8. **Re-run `check:catalog` after any prod catalog edit** — and remember
+   `npm run catalog:seed -- --force` RE-ENABLES a breaker-tripped model (it runs
+   one sweep immediately afterwards, which re-trips it if it is still
+   underwater — but diff the DB doc against the YAML first: a force seed
+   clobbers admin edits).

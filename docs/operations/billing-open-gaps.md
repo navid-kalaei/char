@@ -106,7 +106,8 @@ defaults). Remaining operator config, none blocking the deploy:
 - **P3 — Task reserve is sized on the primary model's price** — a pricier
   fallback can settle above its hold. Bounded to one turn;
   `settle-exceeds-reserve` alerts. Accepted residual.
-- **P4 — Promo-funded spend counts as full revenue in every margin figure**
+- **P4 — ~~Promo-funded spend counts as full revenue in every margin figure~~ —
+  CLOSED for the guards 2026-08-16, open for the dashboard**
   *(2026-08-15, `margin-plan-review.md` R1 / `price-drift.md` G9)*.
   `revenueMicroSql` (`margin-sql.ts:55`) filters on what the wallet was charged,
   never on how it was funded, while `wallet.ts:193` spends promo credit first on
@@ -116,6 +117,18 @@ defaults). Remaining operator config, none blocking the deploy:
   debit row carries no funding marker, so it can't be applied per model/product.
   Fix: `consumePromoRemaining` already computes the promo-funded portion — stamp
   it onto the debit meta instead of discarding it.
+  **Shipped 2026-08-16 (plan R1, per N9):** the portion is stamped by a
+  **same-transaction UPDATE** of the row just inserted (`PROMO_FUNDED_KEY`,
+  `margin-sql.ts`) — never by reordering `consumePromoRemaining` ahead of the
+  insert, which would double-consume promo on a replayed debit (replay coverage
+  in `test:billing:promo`). The realized-margin sweep reports `cashRatio` and
+  `promoFraction` beside the blended ratio; per **N3** the **blended** ratio is
+  what drives alerts and the breaker, because the cash one inverts during every
+  campaign and would page on a healthy promo. The UPDATE is skipped when nothing
+  was promo-funded, so absent and 0 read identically.
+  *Still open:* `/admin/analytics` (`wallet-analytics.ts`) does not read the
+  marker — the dashboard still shows the blended figure, so a campaign still
+  *looks* ~2× there. The data to split it now exists on every debit.
 - **P5 — ~~Image COGS is recorded conditionally~~ — CLOSED 2026-08-16.**
   Was: `images/generate.ts` spread `baseCostMicro` only when
   `model.costMicroPerImage != null`, so a null field inserted a clean row that
@@ -222,7 +235,15 @@ defaults). Remaining operator config, none blocking the deploy:
     escalation, and the planned "alert once per (scope, group) per process" means
     one unnoticed message on a long-lived process is a permanently missed alert.
     Fix: re-alert while unresolved + an unresolved count in the weekly heartbeat
-    (`margin-plan-review.md` R6).
+    (`margin-plan-review.md` R6). **Shipped 2026-08-16:** the spec became "once
+    per sweep RUN" (N5), so the daily cadence *is* the re-alert — there is no
+    alerted-once set anywhere — and the sweep pushes its still-below-floor
+    summary into `noteUnresolvedBelowFloor`, so the weekly heartbeat carries
+    *"N group(s) still below floor, oldest Xd"*. Before the sweep has reported in
+    a process the heartbeat says **unknown**, never a reassuring 0 (fragility
+    rule 7). *Still true:* both counters are in-process, so on a multi-instance
+    fleet the heartbeat can land on an instance that never ran the sweep and
+    honestly reports "unknown"; and receipt itself is still unacknowledged.
 - **O8 — ~~The alert path has no throttle~~ CLOSED 2026-08-16** (plan P0/N1).
   `alertPaymentAnomaly` now throttles its PUSH channels (Discord + Sentry) to
   one post per (scope, dedup key) per 10 min, in-process; the next allowed post

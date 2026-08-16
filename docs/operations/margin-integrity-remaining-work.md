@@ -1,0 +1,514 @@
+# Margin integrity — everything still to do
+
+> **Status: the code half is SHIPPED and verified — and running NOWHERE.**
+> Written 2026-08-16 at the close of the verification round recorded in
+> [`margin-integrity-plan.md`](margin-integrity-plan.md) §8, then re-scoped the
+> same day against the real deployment state.
+>
+> **Staging runs `ea7a1ca69`, which predates `df6abead3` — the first margin
+> commit. Zero margin-integrity code is deployed. Production has no CI/CD and
+> has not been cut over at all.** Every green result below is a dev-or-CI fact.
+>
+> That reorders the work. The plan's "prove an alert reaches a human on prod"
+> is not the first step any more, because there is no prod; **deploying to
+> staging is**, and the prod cutover gets its own readiness checklist (§2) so
+> that when it happens it is a checklist rather than a discovery.
+>
+> That plan is the design and the rationale; **this document is the to-do
+> list** — critical path, config, code, tests, each with the exact command and
+> what "done" looks like.
+
+Companion reading: [`margin-integrity-plan.md`](margin-integrity-plan.md) (design
++ the §8 checklist), [`price-drift.md`](price-drift.md) (the incident, the gap
+list G1–G10, and the §5 alarm runbook), [`billing-open-gaps.md`](billing-open-gaps.md)
+(§O1/§O2/§O7/§O8, §P4), [`deployment.md`](deployment.md) §0,
+[`environment-replay-book.md`](environment-replay-book.md) (the prod cutover).
+
+---
+
+## 0. What is already true
+
+So nobody re-verifies it. On branch `margin-integrity` (identical tree to
+`main`), 2026-08-16:
+
+| Gate | State |
+|---|---|
+| `npm run typecheck` · `npm run lint` · `npm run test:guards` | green |
+| `npm test` (vitest) | 687/687 |
+| `npm run test:billing` + `test:billing:breaker` + `test:images` | green |
+| `npm run ci:local` | green — 39/39 DB suites, `test:db-residue` clean |
+| `npm run check:env` (staging env) | **0 errors**, 2 warnings |
+| `npm run check:env` (production env) | **2 errors** — see §2 |
+
+Proven **by execution** on the dev stack: the breaker chain against the real dev
+catalog through the admin-editor write path; the suggested price arriving on the
+alert payload; the N1 throttle collapsing a 25-alert flood to one Discord post
+while a distinct model and a distinct scope both got through; and P0's preflight
+semantics against a dead webhook (404 → blocks) and an unreachable host
+(→ warns). Details in the plan's §8 "Verified by execution".
+
+### Where the code actually runs
+
+| Environment | State | Verified how |
+|---|---|---|
+| dev | current | local |
+| **staging** | **live and healthy**, `ea7a1ca69` — **67 commits behind**, predates every margin commit | `GET https://staging.char.chat/api/health` → `{"status":"ok","db":true,"version":"ea7a1ca69b53"}` |
+| **production** | **not cut over** — no CI/CD, env file still a template | `check:env` against `.env.production.enc` → 2 errors, localhost origin, test Stripe key |
+
+**Nothing in this delivery has ever run outside a dev machine or CI.** Every
+claim about it holding up under a real scheduler, a real Discord channel, and a
+real multi-container boot is currently untested.
+
+---
+
+## 1. The critical path — staging
+
+Do these in order. ST-1 gates everything else.
+
+### ST-1 · Deploy the 67-commit backlog to staging
+
+Staging auto-deploys on push to the `staging` branch via the self-hosted
+runner. The gap spans far more than margin integrity — chat concurrency slots,
+lorebook ownership fixes, the studio slices, the creator v2 work — so treat it
+as a real release, not a fast-forward.
+
+```bash
+git checkout staging
+git merge margin-integrity          # or main — identical tree
+npm run ci:local                    # predict CI before the runner does
+git push origin staging             # this IS the deploy trigger
+```
+
+Then watch it land and confirm the new SHA is serving:
+
+```bash
+set -a; . ./.env.local; set +a      # CF Access service token
+curl -s -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
+        -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+        https://staging.char.chat/api/health
+```
+
+**Done when:** `version` in that payload is the new SHA and `db` is `true`.
+
+> Watch for migrations in the gap — the backlog includes migration `0052`
+> (`provider_price_history`) among others. `deploy.sh`'s rehearsal step runs
+> them against a restored backup first; the auto-deploy path should be watched
+> the first time after a gap this size.
+
+### ST-2 · Give staging a billing webhook
+
+**Staging currently has none.** `check:env` only *warns* about that on staging
+(it is an ERROR solely when `CHAR_ENV=production`), so nothing will complain —
+the alert channel is just silently off. Which is precisely the failure mode P0
+exists to prevent, one environment down.
+
+`DISCORD_OPS_WEBHOOK_URL` is already set on staging, so this is a second webhook
+in a second channel, not new plumbing. Keep billing and ops separate — different
+urgency, different notification settings.
+
+```bash
+npm run env:edit -- .env.staging.enc     # add DISCORD_BILLING_WEBHOOK_URL
+npm run check:discord -- .env.staging.enc  # POSTs a real ping; must print ✓
+```
+
+Every message is stamped `[staging]` by `CHAR_ENV`, so it can never be mistaken
+for a production alert.
+
+**Done when:** `check:discord` prints `✓ webhook accepted the ping` and the
+ping is visible in the channel.
+
+### ST-3 · Prove the alert path on staging
+
+*The staging stand-in for plan P0 / `price-drift.md` G1. Not a substitute for
+doing it on prod later — but it is the only place it can be proven today, and
+it de-risks the cutover.*
+
+`lastHeartbeatAt` starts at `0` (`src/lib/billing/margin-watch.ts:392`) and the
+warmup is 180 s (`src/instrumentation-node.ts:378`), so the **first**
+margin-watch tick after any boot posts a heartbeat. A restart is enough — no
+synthetic anomaly needed.
+
+On the host. **There is no `docker-compose.staging.yml`** — staging runs the
+*same* `docker-compose.prod.yml`, isolated by `COMPOSE_PROJECT_NAME=char-staging`
+(from `.env.staging.enc`) and `CHAR_HTTP_PORT=3001`. Both stacks share one
+daemon on `5.78.204.241`, so **the `-p` flag is what keeps you off production** —
+omit it and you are driving the wrong stack:
+
+```bash
+DC="docker compose -f docker-compose.prod.yml -p char-staging"
+$DC ps                       # confirm you're on staging before touching anything
+$DC restart char
+sleep 200
+$DC logs --since 10m char \
+  | grep -E 'margin-watch|realized-margin|platform-cogs|payment-anomaly'
+```
+
+Expect:
+
+```
+[margin-watch] enabled — every 86400s (first sweep in 180s)
+[margin-watch] heartbeat posted — N model(s) checked
+[realized-margin] swept N group(s) — M below policy
+[platform-cogs] N day-bucket(s)
+```
+
+Then in the channel:
+
+```
+📊 **[staging] margin watch heartbeat**
+N model(s) checked · worst ratio X.XX× (…) · N priced debits in 7d
+pricing fetch OK · last successful pricing read: …
+below-floor groups: unknown (realized sweep hasn't reported yet)
+```
+
+`below-floor groups: unknown` on the *first* heartbeat is correct, not a bug —
+the realized sweep warms up at 6 min and the heartbeat rides the 3 min tick, so
+it has not reported into the process yet (fragility rule 7: never render an
+unknown as a reassuring `0`).
+
+**Done when:** the heartbeat is in the channel **and** it pushed a notification
+to a human. Discord defaults a channel to "Only @mentions" — set it to **All
+Messages**, or every alert is silent. That last half is the entire point.
+
+### ST-4 · Breaker live-fire on staging
+
+What staging adds over the proven dev run: the **real scheduler**, the **real
+Discord channel**, and a **real multi-container boot** — the three things a dev
+script cannot fake.
+
+1. `/admin/char-models` → under-price one user-facing model that is neither the
+   default nor the extraction pin.
+2. Ensure the 7-day leg clears both floors: $1 volume (`MIN_ALERT_VOLUME_MICRO`)
+   and $5/day of loss (`BREAKER_LOSS_FLOOR_MICRO_PER_DAY`). Seed traffic or wait.
+3. Restart the container to re-arm the 6-minute warmup, or wait for the daily tick.
+4. Expect **two** messages: one `realized-margin-loss` for the group *and* a
+   separate `margin-breaker-tripped` under its own scope.
+5. Expect the model to leave the picker and managed turns on it to 503
+   `managed_model_unavailable`.
+6. Re-enable at `/admin/char-models` — that button is also the breaker reset.
+7. **Revert the price.**
+
+Staging access needs the CF Access service token in `.env.local` plus
+`npm run staging:smoke-user` for a seeded login.
+
+---
+
+## 2. Production cutover readiness
+
+*The goal stated by the owner: when prod happens, the deploy should be smooth.
+`deploy.sh` step 2/8 runs `check:env` and blocks on any ERROR, so **every error
+below is a deploy that stops**. Fix them before the cutover, not during it.*
+
+`.env.production.enc` was last touched 2026-08-09 and is still essentially the
+template. `check:env` against it today:
+
+### Blocking — 2 errors
+
+| Error | What to set |
+|---|---|
+| `CHAR_HTTP_PORT not set` — staging and prod share one host, so both would default to 3000 and collide at bind time | `CHAR_HTTP_PORT=3000` (staging already holds 3001) |
+| *(not caught by `check:env`)* `COMPOSE_PROJECT_NAME` is **blank** in the prod file while staging sets `char-staging` | set it explicitly (e.g. `char-prod`). Blank means docker derives the project from the directory name — on a host that already runs `char-staging` from the same compose file, an unnamed second stack is a foot-gun waiting for the cutover |
+| the public origin is `http://localhost:3000` — every OG card and sitemap URL would point at the deploy host's own loopback | the real prod origin, in **both** `NEXT_PUBLIC_APP_URL` and `BETTER_AUTH_URL`, `https://` |
+
+### Will not block, but ships a broken product
+
+| Warning | Why it matters at cutover |
+|---|---|
+| `STRIPE_SECRET_KEY` is `sk_test_…` | no real money can move; also `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` is blank, so the studio top-up sheet falls back to hosted Checkout |
+| `CHAR_R2_*` blank | image generation has **no usable store** — every read/write throws |
+| Cloudflare purge not configured | a moderated image stays served from the edge for up to 24 h |
+| `RESTIC_REPOSITORY` blank | off-host backups OFF — backups die with the host disk |
+| `DISCORD_OPS_WEBHOOK_URL` blank | deploy/nightly/backup/disk failures are silent |
+| Turnstile, Discord login, `CHAR_GALLERY` | deliberate launch defaults — decide, don't drift into them |
+
+### Already correct in the prod file
+
+- `CHAR_ENV=production` ✓
+- `DISCORD_BILLING_WEBHOOK_URL` is set **and passes the full-string format
+  rule** ✓ — so the margin alert channel is the one thing already configured.
+- None of `CHAR_MARGIN_WATCH_INTERVAL_MS`, `CHAR_REALIZED_MARGIN_INTERVAL_MS`,
+  `CHAR_PLATFORM_COGS_SPIKE_X` is present. **Absent = blank = ON at the 24 h
+  default**, which is the correct state. An explicit `0` would disable the
+  sweep — and for the realized one, the R2 breaker with it.
+
+### Verify without touching anything
+
+```bash
+sops exec-file --input-type dotenv --output-type dotenv \
+  .env.production.enc 'node scripts/check-env.mjs {}'
+```
+
+`sops exec-file` decrypts to a transient file and removes it — no plaintext ever
+lands on disk. **Done when this exits 0.**
+
+The full cutover (host, runner, DNS, backups, cron) is
+[`environment-replay-book.md`](environment-replay-book.md); this section is only
+its margin-integrity slice.
+
+---
+
+## 3. The two data questions
+
+Both need **real traffic**, so both are post-cutover. Staging cannot answer
+them: it runs test Stripe keys, so its `payment_topup` rows are not real
+top-ups, and its usage volume is not representative.
+
+### DQ-1 · Was 2026-08-14 a real cost increase?  *(plan §6.4)*
+
+The cheapest question on this list and the strongest possible evidence for the
+whole plan's thesis: if the real per-call cost never moved and only the
+published headline did, that is the argument for guarding on realized margin
+rather than published price.
+
+`usage_event` records provider cost in **real columns** (not JSONB): `model`
+holds the **branded** id, `cost_usd` the provider figure, `price_known` says
+whether the provider actually reported it.
+
+```bash
+docker compose -f docker-compose.prod.yml exec -T postgres psql -U char -d char -c "
+  SELECT date_trunc('day', created_at)::date       AS day,
+         COUNT(*)                                  AS calls,
+         SUM(prompt_tokens)                        AS in_tok,
+         SUM(completion_tokens)                    AS out_tok,
+         ROUND(SUM(cost_usd) / NULLIF(SUM(prompt_tokens + completion_tokens), 0) * 1e6, 4)
+                                                   AS usd_per_m_tok,
+         COUNT(*) FILTER (WHERE NOT price_known)   AS estimated_rows
+    FROM usage_event
+   WHERE model = 'char-concept'
+     AND created_at BETWEEN '2026-08-10' AND '2026-08-20'
+   GROUP BY 1 ORDER BY 1;"
+```
+
+Read `usd_per_m_tok`, not raw cost — call volume and prompt length both move, so
+only the **rate** answers the question. `estimated_rows > 0` means those days
+carry table guesses rather than provider figures; exclude them or you are
+comparing against our own estimate. Columns verified against the live schema
+2026-08-16.
+
+### DQ-2 · How small are top-ups really?  *(plan §6.8)* — blocks C9
+
+Stripe takes ~2.9% + 30¢, which is ≈4.4% of a $2 minimum top-up. This decides
+whether payment fees are a rounding error or a real bite out of `MARGIN_WARN`.
+
+**The two rails use different terminal statuses** — Stripe writes `succeeded`
+(`src/lib/billing/stripe.ts:426,541`), NOWPayments writes `finished`
+(`src/lib/billing/nowpayments.ts:502`). Filtering on `succeeded` alone silently
+drops every crypto top-up:
+
+```bash
+docker compose -f docker-compose.prod.yml exec -T postgres psql -U char -d char -c "
+  SELECT provider,
+         COUNT(*)                                            AS topups,
+         ROUND(MIN(amount_micro)  / 1e6, 2)                  AS min_usd,
+         ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY amount_micro)::numeric / 1e6, 2)
+                                                             AS median_usd,
+         ROUND(AVG(amount_micro)  / 1e6, 2)                  AS mean_usd,
+         ROUND(MAX(amount_micro)  / 1e6, 2)                  AS max_usd,
+         ROUND(SUM(amount_micro)  / 1e6, 2)                  AS total_usd
+    FROM payment_topup
+   WHERE status IN ('succeeded', 'finished')
+   GROUP BY 1 ORDER BY 1;"
+```
+
+The **median** is the number that matters — a few large top-ups drag the mean
+above the size most transactions actually are, and it is the typical transaction
+the 30¢ fixed fee punishes. Stripe's bite on a median top-up of $M is roughly
+`2.9% + 0.30/M`. Columns and statuses verified against the live schema
+2026-08-16.
+
+### DQ-3 · Tune the guesses from a month of sweep data  *(plan §6.1)*
+
+`MIN_ALERT_VOLUME_MICRO` ($1/window, `src/lib/billing/margin-policy.ts:37`) and
+the warn threshold are starting guesses. After a month of real sweeps, compare
+what fired against what should have. The floor exists for plan §3 principle 4 —
+an alert that pages on three cheap turns trains people to ignore the channel.
+
+---
+
+## 4. Configuration reference
+
+| Var | Correct value | Verified by | Notes |
+|---|---|---|---|
+| `DISCORD_BILLING_WEBHOOK_URL` | a full webhook URL | `check:env` **errors** on blank *or* malformed when `CHAR_ENV=production` (`scripts/check-env.mjs:211-221`); `check:discord` POSTs a live ping | SECRET, SOPS custody. Set on prod ✓, **missing on staging** (ST-2) |
+| `CHAR_MARGIN_WATCH_INTERVAL_MS` | **blank** (= 24 h) | `check:env`, then the boot log line | `0` = OFF |
+| `CHAR_REALIZED_MARGIN_INTERVAL_MS` | **blank** (= 24 h) | same | `0` = OFF **and disables the R2 breaker** |
+| `CHAR_PLATFORM_COGS_SPIKE_X` | **blank** (= 3×) | `check:env` | Needs ~5 days of history and a median over $1/day before it speaks |
+
+**The static/live split is deliberate.** `check:env` proves a value is *shaped*
+right; only `check:discord` proves it is *alive*. A well-formed but deleted
+webhook passes the first and fails the second — verified by fault injection.
+Preflight semantics: **401/403/404 → exit 1, blocks the deploy**;
+**429/5xx/network → warn, exit 0** (a vendor's bad minute must not block a
+deploy).
+
+Nothing new needs adding to `.env.production.example`, `deployment.md` §0, or
+`scripts/check-env.mjs` — all three were checked and are accurate.
+
+---
+
+## 5. Code still to change
+
+Ordered by value. None is blocking; all are honest residuals recorded rather
+than hidden.
+
+### C1 · `/admin/analytics` still shows blended margin during a promo  — size S
+
+The R1 marker (`PROMO_FUNDED_KEY`) is stamped on **every** debit
+(`src/lib/billing/wallet.ts:275-284`), and the realized-margin sweep reports
+`cashRatio` and `promoFraction` beside the blended ratio. But
+`src/lib/billing/wallet-analytics.ts` (the dashboard aggregates, ~lines
+273/324/347/361) never reads it — so during a campaign the dashboard still
+*looks* ~2× on turns that brought in $0 cash. The data exists on every row; only
+the read is missing.
+
+Keep blended as primary — per plan **N3** the blended ratio is what should drive
+judgement, because the cash ratio inverts during every promo. Add cash as a
+second column, never a replacement.
+
+### C2 · `servedHost` is recorded only on the chat settle  — size S
+
+P5 pinned `provider.order` for **all** managed calls
+(`src/lib/inference/provider.ts:109,171`), but the served host reaches the ledger
+only through the streaming chat path (`src/lib/billing/chat-billing.ts:191`,
+`src/app/api/chat/route.ts:509`). The summariser, task executor, entity
+extraction and the structured screens take the pin without recording the host.
+Low-volume and platform-paid, so it bought nothing in the shipping slice. Worth
+doing the first time the pin is questioned and you want evidence from more than
+one surface.
+
+### C3 · A dropped Discord POST is still indistinguishable from delivery  — size XS
+
+`src/lib/report-error.ts:131-137` is `void fetch(...).catch(() => {})` with no
+`res.ok` check, so a 429 or 5xx reads exactly like a successful post. The N1
+throttle makes *hitting* the rate limit far less likely; it does not make the
+failure visible. Compensating controls: the deploy-time `check:discord`
+preflight and the weekly heartbeat catching a dead channel from the other side.
+The fix is to read the status and `console.error` on a non-2xx — deliberately
+**not** to alert, which would recurse. Recorded in `billing-open-gaps.md` §O8.
+
+### C4 · `npm run test:billing` omits `test:billing:breaker`  — size XS
+
+`package.json:56` chains fourteen suites and skips the breaker one. CI is fine —
+`scripts/ci-db-suites.mjs:40` includes it — so this is a *local-run* footgun:
+someone touching the breaker and running `npm run test:billing` gets a green
+that proves nothing about their change.
+
+### C5 · Every alerting counter is in-process  — size M, only if the fleet grows
+
+The heartbeat cadence (`margin-watch.ts:392`), the unresolved-below-floor
+summary (`:352`), the pricing-fetch health streak, and the N1 alert throttle
+(`report-error.ts:74`) all live in module state. A restart re-arms them; on a
+multi-instance fleet the heartbeat can land on an instance that never ran the
+sweep, where it honestly reports "unknown" rather than a false `0`. Correct for
+one instance, marked `ponytail:` at each site with the upgrade path. **Do not do
+this until we actually run more than one instance.**
+
+### C6 · Refunds are not netted from the revenue leg  — accepted bias (plan N10)
+
+`revenueMicroSql` (`src/lib/billing/margin-sql.ts:59-62`) sums debit rows only.
+A refunded turn keeps counting as revenue, so margin reads slightly *better*
+than reality. Small and known; listed so nobody rediscovers it as a bug.
+
+### C7 · Image margin is overstated by its screen cost  — accepted bias
+
+The 2× image markup covers a moderation screen whose cost the sweep's cost leg
+does not record (the screen is platform-paid, in `usage_event`, not the ledger).
+Also noted in `billing-open-gaps.md` §O2.
+
+### C8 · Stale line in `deployment.md`  — size XS
+
+Line ~663 shows a cron using `docker compose … exec -T app`; the compose service
+is **`char`** (`docker-compose.prod.yml:76`). The command as written fails.
+
+### C9 · The fee-aware `MARGIN_WARN`  — blocked on DQ-2
+
+`src/lib/billing/margin-policy.ts:26`. When it changes,
+`src/lib/billing/margin-policy.test.ts:22` pins the value and will fail — update
+the pin in the same commit; that failure *is* the record of the decision.
+
+---
+
+## 6. Tests
+
+### Before handing back any change to this area
+
+```bash
+npm run typecheck            # BOTH projects — never `npx tsc --noEmit` alone
+npm run lint
+npm run test:guards
+npm test                     # vitest
+```
+
+### After touching anything billing- or margin-shaped
+
+```bash
+npm run test:billing         # the aggregate — see C4, it omits the breaker
+npm run test:billing:breaker # run explicitly until C4 lands
+npm run test:billing:margin  # the realized sweep, executed against Postgres
+npm run test:billing:promo   # R1's stamp + its replay coverage
+npm run test:billing:history # P6, executed against Postgres
+```
+
+Postgres must be up (`colima start`, then the `char-postgres` container).
+
+### Before pushing
+
+```bash
+npm run ci:local             # predicts CI; runs the single-source DB suite list
+```
+
+`scripts/ci-db-suites.mjs` **is** the list — never copy it into YAML.
+`test:db-residue` runs last and fails if any suite left rows behind.
+
+### What CI covers and what it does not
+
+| Suite | Runs |
+|---|---|
+| `test:billing:{wallet,margin,history,breaker,promo,…}` | every PR (DB job) |
+| `test:images` — **the home of R4's live-cost assertion** | **nightly only** (`scripts/ci-http-suites.mjs:37`) |
+| `test:billing:idempotency`, `test:billing:livefire` | manual / nightly — need real Stripe |
+
+R4's assertion being nightly-only matters: a PR landing an unmeasured live image
+model goes green and fails ~24 h later.
+
+### One-off recipes worth keeping
+
+- **Validate an encrypted env without decrypting to disk** —
+  `sops exec-file --input-type dotenv --output-type dotenv <file>.enc 'node scripts/check-env.mjs {}'`.
+- **Fault-inject the alert path** — point `DISCORD_BILLING_WEBHOOK_URL` at a
+  well-formed but nonexistent webhook; `alertPaymentAnomaly` must neither throw
+  nor leak an unhandled rejection; `scripts/discord-preflight.mjs` must exit 1
+  against it and exit 0 against an unreachable host.
+- **Blind-detector check** — call `noteSweepHealth(true)` three times; expect
+  `margin-watch-blind` on the **third**, not the second. Asserted in
+  `scripts/billing-catalog-tests.ts:485-487`.
+- **Breaker live-fire on a real catalog** — snapshot the whole `char_catalog`
+  doc row first and restore it in `finally`. The in-process catalog cache means a
+  raw `UPDATE` is invisible to `loadCharConfig` in the same process, so verify
+  the revert with a direct SQL read, not through the app.
+- **New query?** `npm run db:explain -- --table <t> --rows 200000 …` before it
+  ships (fragility rule 14), and **run it once** — `tsc` cannot see invalid SQL
+  in a `sql` template (rule 15).
+
+---
+
+## 7. Deliberately not doing
+
+Recorded so the next reader does not re-derive them. Full rationale in the plan's
+§5 and §6.
+
+- **Auto-repricing off live costs.** Prices are quoted before the user commits;
+  they cannot float. Drift is a signal we want to see, not smooth away.
+- **Cost-plus pricing for managed chat.** Owner decision 2026-08-16 (plan §6.6):
+  **no** — keep fixed, quotable branded prices. Revisit only if drift events get
+  frequent enough that the repricing cadence itself becomes a burden.
+- **A bigger safety buffer.** The 2026-08-14 event cleared a full 2× buffer in
+  one step. Detection speed and repin cost are the levers, not headroom.
+- **A maintained multi-host benchmark pipeline.** Re-run the survey by hand when
+  the routing pin is in question.
+- **A margin dashboard v2.** The gap was a *push* channel, not another page.
+- **Auto-tripping internal pins or flat-price products.** Creator/build debits
+  carry no model key, and disabling an internal pin takes a fail-closed product
+  down platform-wide over sub-cent losses. Alert plus the `price-drift.md` §5
+  runbook is the whole response there — which means `human_response_time` stays
+  unbounded for those, by choice.

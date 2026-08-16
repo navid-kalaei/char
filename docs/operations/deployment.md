@@ -744,7 +744,8 @@ aborts before deploying if any check fails):
 ./scripts/deploy.sh            # = npm run deploy ; uses .env.production + docker-compose.prod.yml
 ```
 
-It runs `check:env` (step 1) and `check:catalog` (step 2 — fails if a reasoning
+It runs `check:env` + the live Stripe/Discord preflights (step 2/8) and
+`check:catalog` (step 3/8 — fails if a reasoning
 model is missing `reasoningReserveMultiplier`, if a `structuredOutput: true` model
 has an OpenRouter backend that doesn't actually support structured output, if a
 declared `contextWindow` exceeds a backend's real limit (§11.18), or if a price is
@@ -1218,7 +1219,7 @@ With the key it's authoritative; without it (or if the API is unreachable) reaso
 back to a static name list, and the structured-output/context-window checks warn instead of
 failing (unverifiable backend). Exits 0 cleanly when there's no catalog (BYOK-only).
 **Run it after any catalog edit and treat a non-zero exit as a blocker.** It also
-runs automatically as step 2 of `./scripts/deploy.sh` (see §3).
+runs automatically as step 3/8 of `./scripts/deploy.sh` (see §3).
 
 > **Backstop:** the app **refuses to boot** if a catalog model flagged
 > `reasoning: true` is missing `reasoningReserveMultiplier` — the same fail-fast as a
