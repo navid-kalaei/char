@@ -158,21 +158,40 @@ const credentials = (cfg && cfg.credentials) || {};
 // config ships WITH its pre-deploy validation), and runs BEFORE the network so
 // the failure is deterministic and offline-reproducible.
 const PLACEHOLDER = /CHANGE_ME|REPLACE_ME|<[^>]+>|^\s*$|^(x{3,}|\.{3,})$/i;
+// The two catalogs name their key field differently — char is
+// `credentials.<name>.apiKey` (an object), image is `credentials.novita` (the
+// key STRING itself). The same asymmetry already bit .sops.yaml once, where a
+// field-name regex left the image key in plaintext, so handle both shapes here
+// rather than assuming the char one.
 const unfilled = Object.entries(credentials)
-  .filter(([, c]) => c && typeof c.apiKey === "string" && PLACEHOLDER.test(c.apiKey))
+  .filter(([, c]) => {
+    const key = typeof c === "string" ? c : c && typeof c.apiKey === "string" ? c.apiKey : null;
+    return key !== null && PLACEHOLDER.test(key);
+  })
   .map(([name]) => name);
 if (unfilled.length > 0) {
   // NOT `path`: deploy.sh and the preflights invoke this through `sops
   // exec-file`, so `path` is a temp file like /var/folders/.../tmp-file — a
   // useless thing to tell someone to edit. Name the real, editable artifact.
   console.error(
-    `✗ credential(s) still hold a placeholder apiKey: ${unfilled.join(", ")} — fill them with ` +
-      `'npm run catalog:edit -- data/char-models.<env>.enc.yaml'. Every managed call would 401 at run time.`
+    `✗ credential(s) still hold a placeholder key: ${unfilled.join(", ")} — fill them with ` +
+      `'npm run catalog:edit -- data/<char|image>-models.<env>.enc.yaml'. Every provider call would fail at run time.`
   );
   process.exit(1);
 }
 
 const catalog = (cfg && Array.isArray(cfg.catalog) && cfg.catalog) || [];
+
+// An IMAGE catalog shares the credentials block above but nothing below it (no
+// token legs, no OpenRouter metadata), so it stops here. Its margin ratio is
+// enforced separately and structurally, by `assertLiveCostsMeasured` on the
+// write path — this script exists for the one thing that check cannot see: a
+// key that is syntactically fine and semantically a placeholder.
+if (catalog.some((m) => m && m.priceMicroPerImage !== undefined)) {
+  console.log(`✓ image catalog OK — ${catalog.length} model(s), credentials filled.`);
+  process.exit(0);
+}
+
 if (catalog.length === 0) {
   console.log(`⊘ ${path} has no catalog models — nothing to check.`);
   process.exit(0);
