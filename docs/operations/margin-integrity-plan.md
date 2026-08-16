@@ -1,9 +1,14 @@
 # Margin integrity — the plan to stop losing money quietly
 
-> **Status: proposal, owner-decided, not yet scheduled.** The §6 decisions were
-> answered by the owner 2026-08-16 (§6.3 uniform target, §6.6 NO to cost-plus,
-> §6.7 AUTO-trip breaker with a $5/day loss floor); implementation is not
-> scheduled. Written 2026-08-15 as the answer to
+> **Status: partly SHIPPED (2026-08-16).** The §6 decisions were answered by the
+> owner 2026-08-16 (§6.3 uniform target, §6.6 NO to cost-plus, §6.7 AUTO-trip
+> breaker with a $5/day loss floor). Landed since: **P0, P1, P2, R1, R3, R5, R6,
+> R7, R8** and now **R2** (the circuit breaker — the first guard here that ACTS)
+> and **P8** (the platform-COGS spike alarm). P0's code half shipped; its one
+> irreducibly-manual half (observe an alert reach a human ON PROD) has not been
+> run. Still open: P3–P7, R4, and the fees-aware number R5 asked for. See the §8
+> checklist for the per-item state.
+> Written 2026-08-15 as the answer to
 > [`price-drift.md`](price-drift.md) §7 ("decisions waiting on an owner") and
 > [`glm-5.2-provider-benchmark.md`](glm-5.2-provider-benchmark.md). Nothing here
 > is scheduled. Read §1 and §2 first — they change what the rest of the work
@@ -1050,12 +1055,34 @@ do it now.
       (`marginHeartbeatMessage` + `noteSweepHealth` in `margin-watch.ts`, posted
       from the existing margin-watch tick; in-process cadence, so a restart
       re-arms it)
-- [ ] **R2** — circuit breaker (**decided: AUTO-TRIP**, §6.7): disable a
+- [x] **R2** — circuit breaker (**decided: AUTO-TRIP**, §6.7): disable a
       proven-underwater model + alert the trip — with the **N2** guardrails:
       auto-trip only `showToUsers` chat models, never the default/extraction
       pins (catch the `mutateCatalog` validation throw → alert-only);
       absolute-loss floor **$5/day** beside the ratio; re-run the sweep after
-      any `catalog:seed --force`
+      any `catalog:seed --force` — **done 2026-08-16**. `breakerDecision()` is
+      PURE (catalog passed in), so every guardrail is a unit test; it requires
+      ALL of: the **7-day** leg below `MARGIN_FLOOR` and over its volume floor
+      (the 1-day leg alerts per R3 but never trips — one bad day is a message,
+      not an outage), zero estimated COGS, a `showToUsers` catalog model that is
+      neither pin, and loss/day over `BREAKER_LOSS_FLOOR_MICRO_PER_DAY`.
+      Everything else is alert-only carrying the binding reason on the payload's
+      `breaker` field. The write is `breakerDisableModel` → `mutateCatalog`
+      ONLY, and it deliberately does NOT repoint `defaultModelId` the way
+      `adminSetModelEnabled` does — if this somehow IS the default,
+      `validateConfig` must throw so we degrade rather than silently repoint.
+      The durable record is a `breakerTrip {at, ratio, why}` marker on the model
+      **in the catalog doc** — not a new table: it is one row per tripped model,
+      it must be written in the SAME advisory-locked transaction as the
+      `enabled: false` it explains, and the admin view already reads that doc.
+      (No migration, therefore nothing to add to `test-cleanup.mjs` — the doc is
+      not user-keyed.) Parsed leniently so a malformed marker can never refuse a
+      catalog load. Re-enable in `/admin/char-models` clears it. `catalog:seed
+      --force` runs one sweep immediately after importing (the cheaper of the
+      two N2 options). `npm run test:billing:breaker` proves the whole chain
+      against Postgres — trip → doc written → `resolveCatalogModel` null →
+      gone from the public catalog → no double-trip → re-enable resets → seed
+      re-trips → a refused write degrades loudly without poisoning the catalog.
 - [x] `margin-policy.ts` constants + drift-guard test (**R5**: set `MARGIN_WARN`
       above 1.0× by the payment-fee bite, not at break-even) — **done
       2026-08-16**: `MARGIN_TARGET`/`MARGIN_WARN`/`MARGIN_FLOOR`,
@@ -1102,8 +1129,20 @@ do it now.
       non-null `costMicroPerImage` — at the image catalog's seed + boot load
       (**N7**: no image-catalog check script exists today; `check:catalog`
       reads only char-models)
-- [ ] **P8** — daily platform-COGS aggregate alarm over `usage_event` + ledger
-      (billing-open-gaps §O2), fees-aware threshold per R5
+- [x] **P8** — daily platform-COGS aggregate alarm over `usage_event` + ledger
+      (billing-open-gaps §O2), fees-aware threshold per R5 — **done 2026-08-16**
+      (`platform-cogs-watch.ts`): one UNION query per trailing **24h bucket**
+      (not calendar days — a partial current day hides a spike until it is
+      nearly over), alerting `platform-cogs-spike` above
+      `CHAR_PLATFORM_COGS_SPIKE_X` (default 3) × the trailing **median** (a mean
+      would let one prior spike hide the next). Rides the realized-margin tick
+      and its advisory lock — no new scheduler, lock key or warmup. Silent under
+      5 days of history or a median below `MIN_ALERT_VOLUME_MICRO`/day
+      (principle 4). The legs are kept DISJOINT by `dedup_key IS NULL` on the
+      `kind='task'` leg: the task executor's metered rows are already in the
+      ledger leg, the studio opener's are not. **The fees-aware number (R5) is
+      NOT in this**: the threshold is a relative multiple, so Stripe fees,
+      refunds and promo grants don't enter it — that half of §O2 stays open.
 - [x] Fix the stale `margin-sql.ts:20` comment — say image debits set it
       **conditionally** (R4), not simply that they set it — **done 2026-08-16**
 - [x] **R6** — re-alert while unresolved; unresolved count in the heartbeat —

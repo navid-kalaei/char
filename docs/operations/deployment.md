@@ -687,6 +687,35 @@ webhook URLs use your real domain in place of `char.chat`.
 > suggested per-leg price (2× the pinned backend's list rate, rounded up) and the
 > cheapest alternative configured backend. Each window applies its own $1 volume
 > floor on `max(revenue, cost)`. `CHAR_REALIZED_MARGIN_INTERVAL_MS=0` opts out.
+>
+> **The margin circuit breaker** (plan R2, decided AUTO-TRIP in §6.7) rides that
+> same sweep and is the one guard here that *acts* instead of alerting: a group
+> proven underwater on the **7-day** leg is auto-disabled in the catalog through
+> `mutateCatalog` (never a raw write). It trips only when ALL hold — a
+> user-facing (`showToUsers`) catalog model, **not** `defaultModelId` /
+> `extractionModelId`, COGS not estimated, and absolute bleed over **$5/day**
+> (`BREAKER_LOSS_FLOOR_MICRO_PER_DAY`). Anything else — flat-price/creator rows
+> with no model key, internal pins (repin at `/admin/prompts`), sub-$5/day losses
+> — is alert-only, with the reason on the alert payload's `breaker` field. A trip
+> posts its own `margin-breaker-tripped` anomaly (own scope, so a
+> `realized-margin-loss` flood can't throttle it away) and writes a durable
+> who/when/why record into the catalog doc, shown as **"disabled by margin
+> breaker"** in `/admin/char-models`. **To recover: fix the price or repin the
+> backend, then press Enable there** — that button is both the re-enable and the
+> reset of the trip record. If the catalog write is refused, the sweep degrades
+> to a loud `margin-breaker-failed` ("wanted to trip, could not") and the model
+> keeps serving. Note `npm run catalog:seed -- --force` re-enables a
+> breaker-tripped model (the YAML doesn't know about the trip) — the seed script
+> therefore runs one sweep immediately afterwards, which re-trips it if it is
+> still underwater.
+>
+> **Platform-COGS spike alarm** (plan P8, `billing-open-gaps` §O2) runs on the
+> same tick: total provider COGS per trailing 24h bucket — `usage_event` for the
+> platform-paid calls (screens + the studio opener, which never reach the wallet)
+> plus the ledger's priced debits — alerting `platform-cogs-spike` when the last
+> 24h exceeds `CHAR_PLATFORM_COGS_SPIKE_X` (default 3) × the trailing median.
+> It is the only watcher platform-paid spend has: revenue there is $0 by design,
+> so the realized-margin sweep can never see it.
 
 ### Validate `.env.production` before building
 

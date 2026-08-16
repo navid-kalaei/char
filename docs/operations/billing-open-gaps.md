@@ -155,28 +155,56 @@ defaults). Remaining operator config, none blocking the deploy:
   prod observation (`price-drift.md` §4) has not been run — that is the one
   half no code change can close. Optional: the GlitchTip email rule as a
   second channel.
-- **O2 — No aggregate spend alarm.** All guards are per-event; nothing says
-  "the platform spent 3× its normal daily COGS today." Per-user rate limits and
-  the extraction circuit-breaker bound most runaways, but a daily-COGS
-  threshold alert (one query over `usage_event` on the existing daily-loop
-  pattern) would catch the class of bug no per-event guard sees.
-  *(2026-08-15: this is also the natural home for a **fees-aware** number —
-  every margin figure we have is COGS-only and ignores Stripe's ~2.9% + 30¢,
-  refunds, chargebacks and promo grants. `margin-plan-review.md` R5,
-  `price-drift.md` G10.)*
-  *(2026-08-16: promoted to a plan item — `margin-integrity-plan.md` **P8**
-  (finding N4). It is the ONLY watcher platform-paid COGS has: screens and
-  the studio opener live in `usage_event`, not the ledger, so the
-  realized-margin sweep can never see them, and the image price's 2× markup
-  covers a screen cost the sweep's cost leg doesn't record.)*
-- **O7 — Every margin guard detects; none of them acts.** From `price-drift.md`
-  §4 layers 1–4 through every item in `margin-integrity-plan.md`, the terminal
-  action is a message to a human. Total loss is `detection_time +
-  human_response_time` and the second term is unbounded — an alert delivered
-  Friday night bleeds all weekend. Note the distinction the "never auto-reprice"
-  policy does *not* settle: auto-**disabling** a proven-underwater model changes
-  nobody's bill. Fix: the R2 circuit breaker (reusing the per-chat
-  extraction-breaker pattern). `price-drift.md` G8.
+- **O2 — ~~No aggregate spend alarm~~ CLOSED 2026-08-16** (plan **P8**, finding
+  N4). `src/lib/billing/platform-cogs-watch.ts` sums total provider COGS per
+  trailing **24h bucket** — `usage_event` for the platform-PAID calls plus the
+  ledger's priced debits — and fires `platform-cogs-spike` when the last 24h
+  exceeds `CHAR_PLATFORM_COGS_SPIKE_X` (default 3) × the trailing median. It
+  rides the realized-margin daily tick and its advisory lock (one query, one
+  comparison, no new scheduler). It is the ONLY watcher platform-paid COGS has:
+  screens and the studio opener live in `usage_event`, not the ledger, so the
+  realized-margin sweep can never see them (revenue is $0 by design).
+  Deliberate choices: **median, not mean** (one prior spike would otherwise hide
+  the next); **24h buckets, not calendar days** (a partial current day hides the
+  spike until it is nearly over); silent below 5 days of history or a median
+  under $1/day (3× of 30¢ is not an incident). The two legs are kept disjoint by
+  `dedup_key IS NULL` on the `kind='task'` leg — the wand/prompt task executor
+  writes a dedup key and is already counted in the ledger leg, the studio opener
+  does not; a future metered task producer that omits its dedup key would be
+  double-counted (level only — the ratio the alarm uses is unaffected).
+  *Still open:* the **fees-aware** number this was also meant to home — every
+  figure here is COGS-only and ignores Stripe's ~2.9% + 30¢, refunds,
+  chargebacks and promo grants. `MARGIN_WARN` at 1.5× is the current stand-in.
+  (`margin-plan-review.md` R5, `price-drift.md` G10.) *Also unmodelled:* the
+  image price's 2× markup covers a screen cost the realized sweep's cost leg
+  doesn't record, so image margin still reads better than it is.
+- **O7 — ~~Every margin guard detects; none of them acts~~ LARGELY CLOSED
+  2026-08-16** (plan **R2**, decided AUTO-TRIP in §6.7). The realized-margin
+  sweep now *acts*: a group proven underwater on the 7-day leg is auto-disabled
+  in the catalog through `mutateCatalog` (`breakerDisableModel`, never a raw
+  write — a write that skipped `validateConfig` would poison every catalog load
+  and turn one bad model into a platform outage). This does not touch the "never
+  auto-reprice" policy: nobody's bill changes; the model stops being offered.
+  Once disabled, `resolveCatalogModel` returns null → a managed turn 503s
+  `managed_model_unavailable` and the model leaves the picker.
+  **The N2 guardrails are the safety envelope** — ALL required, and each one is
+  a case in `realized-margin-watch.test.ts`: 7-day leg only (the 1-day leg
+  alerts but never trips), over the volume floor, COGS not estimated, maps to a
+  `showToUsers` catalog model, that model is neither `defaultModelId` nor
+  `extractionModelId`, and absolute bleed over $5/day
+  (`BREAKER_LOSS_FLOOR_MICRO_PER_DAY`). Everything else is alert-only with the
+  binding reason on the payload's `breaker` field — internal pins say
+  "repin at /admin/prompts", flat-price/creator rows say "no model key" (their
+  debits carry none, N8). A refused catalog write degrades to a loud
+  `margin-breaker-failed`. The trip is durable (a who/when/why record in the
+  catalog doc, surfaced as "disabled by margin breaker" in
+  `/admin/char-models`), distinguishes itself from an admin disable, and is
+  cleared by the admin Enable button. `catalog:seed -- --force` re-enables a
+  tripped model — so that script now runs one sweep immediately after a force
+  import, which re-trips it if it is still underwater. `price-drift.md` G8.
+  *Still true:* creator/build products and internal pins can never auto-trip
+  (unmappable / too much blast radius), so `human_response_time` remains
+  unbounded there — alert + runbook is the whole response.
   - Related: alerts prove **delivery, never receipt** — no acknowledgment, no
     escalation, and the planned "alert once per (scope, group) per process" means
     one unnoticed message on a long-lived process is a permanently missed alert.
