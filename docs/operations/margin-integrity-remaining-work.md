@@ -95,6 +95,33 @@ curl -s -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
 > them against a restored backup first; the auto-deploy path should be watched
 > the first time after a gap this size.
 
+> **⚠ A catalog change in the YAML does NOT reach an already-deployed
+> environment.** Learned the hard way on 2026-08-16: two staging deploys went
+> red for a fix that was already committed. `char_catalog` in Postgres is the
+> source of truth; `data/char-models.<env>.enc.yaml` is **seed-only**
+> (`seedCatalogIfAbsent` writes it only when the doc is ABSENT). `deploy.sh`
+> syncs the YAML into the `char-data` volume, and past first boot **nothing
+> reads it again**. Pushing a catalog change to a live environment is an
+> explicit operator step:
+>
+> ```bash
+> # 1. DIFF FIRST — a force seed clobbers admin edits, which live only in the DB
+> docker exec <env>-postgres psql -U char -d char -t -c \
+>   "SELECT jsonb_agg(m->>'id') FROM char_catalog, jsonb_array_elements(data->'catalog') m WHERE id='global';"
+> # 2. then reimport, with THAT ENV's CHAR_SECRETS_KEY
+> npm run catalog:seed -- --force
+> ```
+>
+> **Use `CHAR_SECRETS_KEY` specifically, not `BETTER_AUTH_SECRET`.** The
+> credentials block is re-encrypted on write and `secret-box` prefers
+> `CHAR_SECRETS_KEY`; seeding with the other one leaves a catalog the app cannot
+> decrypt. (A `grep -E '^(CHAR_SECRETS_KEY|BETTER_AUTH_SECRET)='` picks whichever
+> comes FIRST IN THE FILE, which is the wrong one — grep does not order by
+> pattern. That is exactly how it was got wrong.)
+>
+> Bonus: `--force` runs one realized-margin sweep immediately after importing
+> (plan N2), so this doubles as a live exercise of the R2 breaker path.
+
 ### ST-2 · Give staging a billing webhook
 
 **Staging currently has none.** `check:env` only *warns* about that on staging

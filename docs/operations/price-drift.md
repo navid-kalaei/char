@@ -190,8 +190,9 @@ would otherwise fire on every real turn that model serves.
 priceIn < costIn || priceOut < costOut
 ```
 
-Per leg, and only at **break-even** — not at the 2× house rule. So a model can
-fall from 2× to 1.01× margin with no alert at all; the guards only speak when a
+Per leg, and only at **break-even** — not at the house rule (2× when this was
+written, **3× since 2026-08-16**). So a model can
+fall from target to 1.01× margin with no alert at all; the guards only speak when a
 leg goes underwater. That is a deliberate floor, but it means the guards are a
 *loss* detector, not a *margin* detector. See §7.
 
@@ -222,7 +223,7 @@ Then:
      that decoupling exists for exactly this. A backend that doubled its price
      may simply no longer be the value pick — a model id spans ~30 hosts and
      the benchmark found many at the same list price. Zero user impact.
-   - **Raise the branded price** to the §5a formula's number (restores the 2×
+   - **Raise the branded price** to the §5a formula's number (restores the
      rule; for internal models this is bookkeeping only and invisible to
      users — apply it mechanically, there is nothing to deliberate).
    - **Retire the model** if the formula's price is unsellable — running thin
@@ -247,9 +248,11 @@ was considered and rejected — what is the logical price?
 new_price_leg = round_UP_to_a_tidy_step( MARGIN_TARGET × list_rate_leg(pinned backend) )
 ```
 
-i.e. **2× the pinned host's UNDISCOUNTED list rate, per leg, rounded up** (to a
-dime for $/M token rates). This is what §8 already did by instinct: cost
-$1.19/M → 2 × 1.19 = 2.38 → **$2.40**. Three choices inside it, each
+i.e. **`MARGIN_TARGET` × the pinned host's UNDISCOUNTED list rate, per leg,
+rounded up** (to a dime for $/M token rates). The multiplier is the constant,
+never a number typed here: it was 2× when this was written and is **3× since
+2026-08-16**, so the worked example moved with it — cost $1.19/M → 3 × 1.19 =
+3.57 → **$3.60** (it was 2 × 1.19 = 2.38 → $2.40). Three choices inside it, each
 deliberate:
 
 1. **List rate, not realized discounted cost.** Not a contradiction of
@@ -264,7 +267,10 @@ deliberate:
 2. **Round up, never to nearest.** The rounding error is our margin, not the
    user's.
 3. **Hysteresis, not tracking.** Reprice only when measured margin breaches
-   `MARGIN_WARN` (1.5×); when repricing, reset to `MARGIN_TARGET` (2.0×).
+   `MARGIN_WARN` (2.0×); when repricing, reset to `MARGIN_TARGET` (3.0×).
+   Both raised 2026-08-16 (from 1.5×/2.0×) — never hand-type either number, and
+   never hand-edit a catalog price: `npm run catalog:reprice -- <catalog> --write`
+   recomputes every leg from `MARGIN_TARGET` and the same cost resolver.
    Inside the band the price does NOT move. A thermostat, not a tracker —
    this is what makes "never auto-reprice" (§2) livable: interventions stay
    rare, chunky, and explainable instead of chasing every discount flip. A

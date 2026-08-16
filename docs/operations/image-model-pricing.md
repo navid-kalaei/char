@@ -6,11 +6,19 @@ session so the tests and research never have to be repeated — if you're about
 to reprice, add a model, or wonder "what do we actually pay per image", start
 and end here.
 
-**The pricing rule (owner call 2026-08-03): sell price = 2× the real per-image
-cost we pay Novita, per model.** The catalog (`data/image-models.yaml`, seeded
-into the `image_catalog` Postgres doc) must agree with the tables below; after
-editing the YAML run `npm run image-catalog:seed -- --force` — the DB doc is
-authoritative after first boot, so a YAML edit alone changes nothing.
+**The pricing rule: sell price = `MARGIN_TARGET` × the real per-image cost we
+pay Novita, per model.** Owner call 2026-08-03 set it at 2×; **raised to 3× on
+2026-08-16**. The multiplier is NOT a number in this document — it is
+`MARGIN_TARGET` in `src/lib/billing/margin-policy.ts`, the same constant the
+token catalogs price off, and `assertLiveCostsMeasured` now **refuses to write**
+an image catalog selling under it. Before that assertion existed the rule lived
+only in this prose, so images would have quietly stayed at 2× when the house
+margin moved.
+
+The catalog (`data/image-models.yaml`, seeded into the `image_catalog` Postgres
+doc) must agree with the tables below; after editing the YAML run
+`npm run image-catalog:seed -- --force` — the DB doc is authoritative after
+first boot, so a YAML edit alone changes nothing.
 
 ## The provider: what Novita is, and what it hides
 
@@ -67,23 +75,28 @@ Raw log (for comparing a future re-measure):
 | 4×32-step, one task | pony | 73800 → 73600 | 200 |
 | 8×6-step, one task | quick | 73600 → 73500 | 100 |
 
-## Catalog prices (sell = 2× cost)
+## Catalog prices (sell = `MARGIN_TARGET` × cost — 3× since 2026-08-16)
 
 | models | steps | `costMicroPerImage` | `priceMicroPerImage` | shown as |
 | --- | --- | --- | --- | --- |
-| `realistic`, `realistic-soft`, `glamour`, `fantasy`, `stylized`, `anime-bold`, `anime-detailed`, `anime-adult` (pony) | 32 | 5 000 | 10 000 | $0.01 / image |
-| `anime`, `anime-soft`, `anime-ink`, `anthro` (Illustrious) · `cinematic`, `photo`, `natural`, `intimate` (prose) | 30 | 5 000 | 10 000 | $0.01 / image |
-| `anime-classic` | 28 | 5 000 | 10 000 | $0.01 / image |
-| `quick` | 6 | 1 250 | 2 500 | $0.0025 / image |
+| `realistic`, `realistic-soft`, `glamour`, `fantasy`, `stylized`, `anime-bold`, `anime-detailed`, `anime-adult` (pony) | 32 | 5 000 | 15 000 | $0.015 / image |
+| `anime`, `anime-soft`, `anime-ink`, `anthro` (Illustrious) · `cinematic`, `photo`, `natural`, `intimate` (prose) | 30 | 5 000 | 15 000 | $0.015 / image |
+| `anime-classic` | 28 | 5 000 | 15 000 | $0.015 / image |
+| `quick` | 6 | 1 250 | 3 750 | $0.00375 / image |
 
-Margin at these prices is exactly 50% by construction. History: launch
-(2026-07-26) seeded a flat $0.02 (~2–3× an *estimated* $0.006–0.01 COGS that
-measurement later showed was ~40% too high); superseded by this rule.
+Margin at these prices is exactly 2/3 of the sell price by construction (3×
+cost). History: launch (2026-07-26) seeded a flat $0.02 (~2–3× an *estimated*
+$0.006–0.01 COGS that measurement later showed was ~40% too high); superseded by
+the 2× rule (2026-08-03), which was itself raised to 3× on 2026-08-16.
+**Do not hand-edit these numbers** — run
+`npm run catalog:reprice` for the token catalogs, and for images derive
+`priceMicroPerImage = ceil(costMicroPerImage × MARGIN_TARGET)`; the write-path
+assertion rejects anything below it.
 
 ## Where prices live in the code
 
 - `data/image-models.yaml` — the seed. `costMicroPerImage` = measured cost,
-  `priceMicroPerImage` = 2× it. **Seed-only**: the `image_catalog` DB doc wins
+  `priceMicroPerImage` = `ceil(cost × MARGIN_TARGET)`. **Seed-only**: the `image_catalog` DB doc wins
   after boot; publish YAML edits with `npm run image-catalog:seed -- --force`
   (replicas converge within `CHAR_IMAGE_MODELS_RELOAD_TTL_MS`, default 5 s).
 - `src/components/images/price.ts` — `usdFromMicro` renders whole-cent prices

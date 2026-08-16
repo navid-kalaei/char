@@ -194,10 +194,28 @@ $DC logs migrate 2>&1 | sed 's/^/    /' | tail -25
 
 # Sync the decrypted catalog into the char-data volume, where the app reads it
 # (CHAR_MODELS_CONFIG defaults to data/char-models.yaml under /app). After `up`
-# so compose owns volume creation/ownership; the catalog's 5s reload TTL picks
-# the file up, and the NEXT boot seeds Postgres from it (reads fall back to the
-# YAML until then, so managed inference works either way). Uses the app image
-# itself — no extra image pull on the host.
+# so compose owns volume creation/ownership. Uses the app image itself — no
+# extra image pull on the host.
+#
+# ⚠ THIS DOES NOT UPDATE AN ALREADY-SEEDED ENVIRONMENT. Postgres (char_catalog)
+# is the source of truth and the YAML is SEED-ONLY: `seedCatalogIfAbsent` writes
+# it only when the doc is ABSENT, so on every environment past its first boot
+# this sync updates a file nothing subsequently reads. (This comment used to
+# claim "the NEXT boot seeds Postgres from it (reads fall back to the YAML until
+# then)" — both halves are false once seeded, and that assumption cost two red
+# staging deploys on 2026-08-16: a committed catalog fix that never reached the
+# running app.)
+#
+# There is deliberately no auto-reimport here, because a force-seed CLOBBERS
+# admin edits made at /admin/char-models, which live only in the DB. Pushing a
+# YAML change to a live environment is therefore an explicit operator step:
+#
+#   1. diff the DB doc against the YAML first (admin edits would be lost)
+#   2. npm run catalog:seed -- --force      # with that env's CHAR_SECRETS_KEY
+#
+# and note CHAR_SECRETS_KEY specifically — the credentials block is re-encrypted
+# on write, and `secret-box` prefers CHAR_SECRETS_KEY over BETTER_AUTH_SECRET, so
+# seeding with the wrong one leaves a catalog the app cannot decrypt.
 VOL="${PROJECT:-char}_char-data"   # prod's compose project defaults to the checkout dir name "char"
 sync_into_volume() {              # $1 = decrypted tmpfile, $2 = filename inside the volume
   echo "==> Syncing catalog into volume ${VOL} (as data/$2)"
