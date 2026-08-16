@@ -365,6 +365,13 @@
       "when": 1786638294940,
       "tag": "0051_ambitious_swordsman",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1786902242962,
+      "tag": "0052_sticky_valeria_richards",
+      "breakpoints": true
     }
   ]
 }

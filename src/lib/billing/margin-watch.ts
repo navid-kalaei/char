@@ -18,8 +18,10 @@ import { sql } from "drizzle-orm";
 // Relative-safe alias + explicit /index, matching payment-watch.ts: the
 // strip-only script loader honours neither a bare alias nor a dir import.
 import { db } from "@/db/index";
+import { providerPriceHistory } from "@/db/schema/billing";
 import { loadCharConfig, getCredentialFrom, type CharModel, type CharConfig } from "@/lib/billing/char-catalog";
 import { pricedDebitPredicateSql } from "@/lib/billing/margin-sql";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { alertPaymentAnomaly, postDiscordBilling } from "@/lib/report-error";
 import { nowMs, MS_PER_DAY } from "@/lib/now";
 
@@ -71,6 +73,79 @@ export async function fetchOpenRouterPricing(apiKey?: string): Promise<Map<strin
     console.warn("[margin-watch] OpenRouter pricing fetch failed (skipping live comparison):", err);
   }
   return map;
+}
+
+// ── Cost history (margin-integrity-plan P6) ─────────────────────────────────
+// The sweep already fetches OpenRouter's whole /models payload and throws it
+// away, so "what did this backend cost last week?" was answerable only by
+// archaeology. Persist the rows it USED — the backends our catalog references,
+// ~10 a day, not the ~400 OpenRouter lists — and prune at a year on the same
+// tick. Diagnostic, not protective: it makes the next incident faster to
+// understand, it does not make one less likely.
+
+/** How long a price observation is kept. A year is what makes "creep or jump?"
+ *  mechanical: it covers a full cycle of promo discounts lapsing and returning. */
+export const PRICE_HISTORY_RETENTION_DAYS = 365;
+
+/** The backend model ids this catalog actually routes to, deduped — the "rows it
+ *  used" filter. Pure + exported so the row set is testable without a DB. */
+export function catalogBackendModels(cfg: CharConfig): string[] {
+  return [...new Set(cfg.catalog.flatMap((m) => m.backends.map((b) => b.model)))];
+}
+
+/**
+ * Append today's observed price for every catalog backend OpenRouter priced, and
+ * prune past the retention window. One row per (day, model): the PK makes that
+ * true at the database rather than by app-side dedup, so a second sweep in the
+ * same day (a restart, a manual run) is a no-op instead of a duplicate.
+ *
+ * Best-effort and never throws — a history write must not be able to break the
+ * guard it rides along with.
+ */
+export async function recordPriceHistory(
+  cfg: CharConfig,
+  pricing: Map<string, BackendPricing>
+): Promise<number> {
+  try {
+    const rows = catalogBackendModels(cfg)
+      .map((modelId) => ({ modelId, price: pricing.get(modelId) }))
+      .filter((r): r is { modelId: string; price: BackendPricing } => r.price != null);
+    if (rows.length === 0) return 0;
+    await db
+      .insert(providerPriceHistory)
+      .values(
+        rows.map((r) => ({
+          // current_date, evaluated by Postgres — the row's day must not depend
+          // on the app instance's clock/timezone.
+          observedAt: sql`current_date` as unknown as string,
+          modelId: r.modelId,
+          inputPerMMicro: Math.round(r.price.inputPerMillion * MICRO_PER_USD),
+          outputPerMMicro: Math.round(r.price.outputPerMillion * MICRO_PER_USD),
+        }))
+      )
+      // Append-only: the FIRST observation of a day stands. A same-day re-run
+      // must not silently rewrite history.
+      .onConflictDoNothing();
+    // ponytail: prune on every sweep rather than on a schedule of its own — it
+    // is a PK range scan over a table that holds ~10 rows a day. (EXPLAINed at
+    // 200k rows per fragility rule 14: Index Scan on the PK, 0.15 ms, for the
+    // selective cutoff this always is in steady state. A cutoff that matches
+    // nearly every row plans as a seq scan, which is correct for that shape and
+    // is not the shape this ever runs in.)
+    //
+    // `make_interval(days => …)`, NOT `current_date - ${n}`: drizzle interpolates
+    // the number as a BIND PARAMETER, and Postgres then refuses `date - $1`
+    // ("is of type date but expression is of type integer"). tsc cannot see that
+    // — rule 15, and test:billing:history is what caught it.
+    await db.execute(
+      sql`DELETE FROM provider_price_history
+           WHERE observed_at < current_date - make_interval(days => ${PRICE_HISTORY_RETENTION_DAYS})`
+    );
+    return rows.length;
+  } catch (err) {
+    console.warn("[margin-watch] price-history write failed (swallowed):", err);
+    return 0;
+  }
 }
 
 /** The cost side of one (model, backend) pair: operator-declared `cost` first
@@ -209,6 +284,9 @@ export async function runCatalogMarginSweep(): Promise<MarginSweepResult> {
     );
     const key = Object.values(cfg.credentials).find((c) => c.provider === "openrouter")?.apiKey;
     const pricing = anyOpenRouter ? await fetchOpenRouterPricing(key) : new Map<string, BackendPricing>();
+    // P6: persist what this ALREADY-FETCHED payload said today, then prune.
+    const recorded = await recordPriceHistory(cfg, pricing);
+    if (recorded > 0) console.log(`[margin-watch] recorded ${recorded} backend price observation(s)`);
     const risks = findMarginRisks(cfg, cfg.catalog, pricing);
     for (const r of risks) {
       alertPaymentAnomaly("catalog-margin-risk", { ...r });
