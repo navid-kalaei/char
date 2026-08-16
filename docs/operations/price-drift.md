@@ -1,8 +1,17 @@
 # Price drift — when a provider reprices under us
 
-> **Status: open, unassigned.** Written 2026-08-14 after the first real
-> occurrence (§1). Nothing here is scheduled work; this is the note to resume
-> from. The decisions that need an owner are collected in §7.
+> **Status: mostly ANSWERED (2026-08-16) — this is now the incident record and
+> the runbook, not a backlog.** Written 2026-08-14 after the first real
+> occurrence (§1). The gap list in §6 was taken up wholesale by
+> [`margin-integrity-plan.md`](margin-integrity-plan.md), whose code items all
+> shipped: **G2, G3, G4, G5, G6, G8, G9 are closed, G1 is closed on the code
+> side, G7 is narrowed (routing pinned, not eliminated) and G10 is partly
+> closed** — each carries its own note in §6. The §7 decisions were
+> answered by the owner on 2026-08-16 (see that section). **What is still open
+> is operator work, not engineering:** run the sweep once on prod and watch an
+> alert reach a human (§4 "Verify the alert path", = G1's last half), answer
+> §7's two data questions, and the fee-aware margin number (G10). §5's runbook
+> is live and unchanged — read it when the alarm fires.
 
 Our **cost** floats (a provider changes its price whenever it likes) and our
 **price** is a hand-set constant in the repo. Those two facts guarantee drift.
@@ -286,27 +295,69 @@ choosing a lever, not running an investigation. Plan P1/P2 own this
 
 ## 6. Known gaps
 
+> **Closure state (2026-08-16).** Every gap below was taken up by
+> [`margin-integrity-plan.md`](margin-integrity-plan.md) and its code half
+> shipped. Each item now carries a `→ CLOSED` / `→ OPEN` line naming what closed
+> it, so this section stays readable as the original diagnosis rather than being
+> rewritten. Only **G1's last half** (observe an alert on prod) and **G10's
+> fee-aware number** are still open, and both are operator/decision work.
+
 - **G1 — The margin alert may reach nobody.** Layer 3 is the only thing standing
   between an upstream reprice and a month of quiet bleed, and whether its
   GlitchTip event actually emails a human is untested. This is the same item as
   `billing-open-gaps.md` §O1 and it is the highest-value fix in this document.
+  > **→ CLOSED on the code side 2026-08-16** (plan **P0** + **N1** + **N6**).
+  > The webhook is REQUIRED in a `CHAR_ENV=production` env file (`check-env.mjs`
+  > errors on blank *or* malformed), `deploy.sh` step 2/8 runs
+  > `scripts/discord-preflight.mjs` which POSTs a real ping and blocks on
+  > 401/403/404, a **weekly heartbeat** proves the channel alive between
+  > incidents, the alert path is throttled per (scope, model) so a flood cannot
+  > take the channel down, and three consecutive failed pricing fetches raise
+  > `margin-watch-blind`. **→ OPEN:** the one half no code can close — run the
+  > sweep on prod and watch a message land (§4 "Verify the alert path").
 - **G2 — Guards detect loss, not margin erosion.** Break-even is the only
   threshold (§4). Everything between "2× as intended" and "1.00×" is silent.
+  > **→ CLOSED 2026-08-16** (plan **P1** + **P2**). Realized margin is a
+  > continuous ratio judged against `MARGIN_FLOOR`/`MARGIN_WARN`/`MARGIN_TARGET`
+  > in `margin-policy.ts`, and `check-catalog.mjs --warn-below` reports the
+  > erosion band on the published side. Caveat kept honest: the band catches
+  > **creep, not jumps** — the 2026-08-14 step cleared it in one move.
 - **G3 — Image pricing has no live feed.** Novita publishes no pricing API, so
   §4's layers 2 and 3 are blind to it. Only a manual re-measure
   (`image-model-pricing.md` §"Re-measure runbook", ~10 min, ~$0.05) can detect
   drift there.
+  > **→ CLOSED 2026-08-16** (plan **P3** + **R4/N7**) — not by finding a feed,
+  > but by making the *measurement* mandatory: `DebitCogs` is required at the
+  > debit seam, and `assertLiveCostsMeasured` refuses to seed or reimport an
+  > **enabled** image model with no `costMicroPerImage`. Image spend can no
+  > longer fall silently out of both legs of `pricedDebitPredicateSql`.
 - **G4 — Flat per-action prices are anchored to one-off measurements.**
   `SUGGESTION_PRICE_MICRO` and `CREATOR_BUILD_PRICE_MICRO` were each derived from
   a single dated run. Nothing re-checks them, and nothing links a repin of the
   underlying task model to a re-measure of the price it implies.
+  > **→ CLOSED 2026-08-16** (plan **P1** + **P7**). The sweep measures flat-price
+  > products continuously from the ledger (they group by `kind` — those rows
+  > carry no model key), and `task-model-pins.test.ts` fails a repin with the
+  > name of the constant that just went stale. Residual: an `/admin/prompts`
+  > repin needs no deploy, so no committed test can see it.
 - **G5 — CI red is indistinguishable from "we broke something".** An upstream
   reprice blocks every merge to `main` until a human edits a price, and the
   failure looks identical to a code regression. There is no "known pricing drift"
   state.
+  > **→ CLOSED 2026-08-16** (plan **P4**). `check-catalog.mjs` split its exit
+  > codes: below a **declared** backend cost still exits 1; below only **live**
+  > OpenRouter pricing prints `⚠️ MARGIN:` + a GitHub `::warning::` and exits 0.
+  > A vendor can no longer block `main` or a deploy; the daily sweep owns live
+  > enforcement.
 - **G6 — No history.** We keep no record of what a backend cost last week, so
   "did this creep or jump?" can only be answered by back-solving from an old
   measurement comment, which is how §1 was reconstructed.
+  > **→ CLOSED 2026-08-16** (plan **P6**). `provider_price_history
+  > (observed_at, model_id, input_per_m_micro, output_per_m_micro)`, PK
+  > `(observed_at, model_id)`, written from the margin sweep's existing
+  > `/models` fetch for the ~10 backends the catalog references and pruned at a
+  > year. History starts accruing the day it deploys — it cannot reconstruct
+  > anything before that.
 - **G7 — The guards check ONE published price; OpenRouter routing is dynamic.**
   *(NARROWED 2026-08-16 by plan P5 — see the note after this item.)*
   We pin the backend *model id* (`z-ai/glm-5.2`) in the catalog, but we sent no
@@ -368,6 +419,15 @@ is about stopping or about what "margin" even counts.
   undesigned — a correct alert on a Friday night bleeds all weekend. A circuit
   breaker that *disables* a proven-underwater model (never one that *reprices*
   it — see §2) is the missing half. Plan item **R2**.
+  > **→ CLOSED 2026-08-16** (plan **R2**, owner decided AUTO-TRIP in §6.7).
+  > `breakerDecision()` is pure and requires ALL of: the 7-day leg below
+  > `MARGIN_FLOOR` and over its volume floor, zero estimated COGS, a
+  > `showToUsers` catalog model that is neither the default nor the extraction
+  > pin, and bleed over `BREAKER_LOSS_FLOOR_MICRO_PER_DAY` ($5/day). The write
+  > goes through `breakerDisableModel` → `mutateCatalog` only. Everything else
+  > is alert-only carrying the binding reason. **Residual:** creator/flat-price
+  > products and internal pins can never auto-trip, so `human_response_time`
+  > stays unbounded there — alert + this runbook is the whole response.
 - **G9 — Promo-funded spend counts as full revenue in every margin figure.**
   `revenueMicroSql` (`margin-sql.ts:55`) filters on what the wallet was charged
   and says nothing about how it was funded, while `wallet.ts:193` spends promo
@@ -377,12 +437,26 @@ is about stopping or about what "margin" even counts.
   (`topupsMicroSql` / `promoGrantedMicroSql`) but the debit row carries no
   funding marker, so it cannot be applied per model or per product. Plan item
   **R1**.
+  > **→ CLOSED 2026-08-16** (plan **R1**, per **N9**). `consumePromoRemaining`'s
+  > result is stamped onto the inserted debit by a **same-transaction UPDATE**
+  > (`PROMO_FUNDED_KEY` in `margin-sql.ts`; reordering it before the insert would
+  > double-consume promo on a replayed debit). The sweep reports `cashRatio` and
+  > `promoFraction` beside the blended ratio, and per **N3** the *blended* ratio
+  > is what drives alerts and the breaker — the cash one inverts during every
+  > campaign. **Residual:** `/admin/analytics` still renders the blended figure
+  > only; the marker is there, the dashboard does not split on it yet.
 - **G10 — "Margin" here means COGS margin only.** Stripe fees (~2.9% + 30¢ —
   ≈4.4% on the $2 minimum top-up), refunds, chargebacks/EFW auto-refunds, promo
   grants (G9), and fixed infrastructure are all outside every number in this
   document. A model at 1.5× can still be a net loss, and break-even is really
   *above* 1.0×. Plan item **R5**; the aggregate half is
   `billing-open-gaps.md` §O2.
+  > **→ PARTLY closed 2026-08-16** (plan **R5**). The *scope* is now stated
+  > wherever the numbers are (this doc, the plan's header, `margin-policy.ts`),
+  > and `MARGIN_WARN` sits at 1.5× rather than break-even specifically to leave
+  > room for the fee bite. **→ OPEN:** the actual fee-aware number. It needs
+  > §7's top-up size distribution, and P8's spike alarm deliberately does not
+  > carry it (its threshold is a relative multiple, so fees never enter).
 
 ---
 
