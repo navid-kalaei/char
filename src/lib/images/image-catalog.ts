@@ -159,7 +159,37 @@ function validateConfig(raw: unknown): ImageCatalogConfig {
     if (seen.has(m.id)) throw new Error(`Invalid image catalog: duplicate model id "${m.id}"`);
     seen.add(m.id);
   }
+  // Plan R4/N7 — FLAG on every load (including the boot-time DB read), so a
+  // roster that lost its measured cost is loud even on a replica that only
+  // reads. The matching REJECT lives on the write paths below; splitting them
+  // is the char-catalog posture (assertPriceCoversDeclaredCosts): an existing
+  // doc must keep loading, only a NEW edit is refused.
+  const missing = liveModelsMissingCost(r.data);
+  if (missing.length)
+    console.warn(
+      `[image-catalog] enabled model(s) ${missing.join(", ")} declare no costMicroPerImage — their spend is INVISIBLE to margin analytics (DebitCogs "none"). See docs/operations/image-model-pricing.md.`
+    );
   return r.data;
+}
+
+/** Enabled ("live") image models with no measured per-image COGS. Images have no
+ * published price feed, so an unmeasured model debits with `DebitCogs` "none"
+ * and drops out of `pricedDebitPredicateSql` — exactly the G3 blind spot. Pure;
+ * exported for the catalog test. */
+export function liveModelsMissingCost(cfg: ImageCatalogConfig): string[] {
+  return cfg.catalog.filter((m) => m.enabled && m.costMicroPerImage == null).map((m) => m.id);
+}
+
+/** REJECT half of the above: refuse to WRITE a catalog whose live models can't
+ * be margin-watched. Runs on seed + `--force` reimport (both on the deploy
+ * path), never on a read. */
+function assertLiveCostsMeasured(cfg: ImageCatalogConfig): ImageCatalogConfig {
+  const missing = liveModelsMissingCost(cfg);
+  if (missing.length)
+    throw new Error(
+      `Invalid image catalog: enabled model(s) ${missing.join(", ")} have no costMicroPerImage — image spend would be invisible to every margin guard (margin-integrity-plan R4). Measure it (docs/operations/image-model-pricing.md) or disable the model.`
+    );
+  return cfg;
 }
 
 async function probeDbVersion(): Promise<number | null> {
@@ -291,7 +321,7 @@ export async function seedImageCatalogIfAbsent(): Promise<{ seeded: boolean; rea
     return { seeded: false, reason: "already-present" };
   const raw = await readRawFromFile();
   if (!raw) return { seeded: false, reason: "no-seed-file" };
-  const doc = toStoredDoc(validateConfig(raw)); // fail LOUD before it lands
+  const doc = toStoredDoc(assertLiveCostsMeasured(validateConfig(raw))); // fail LOUD before it lands
   await mutateDoc<StoredImageCatalogDoc>(CATALOG_TABLE, CATALOG_KEY, (cur) => cur ?? doc);
   await reloadImageCatalog();
   return { seeded: true, reason: "seeded-from-file" };
@@ -302,7 +332,7 @@ export async function seedImageCatalogIfAbsent(): Promise<{ seeded: boolean; rea
 export async function reimportImageCatalogFromFile(): Promise<{ imported: boolean; reason: string }> {
   const raw = await readRawFromFile();
   if (!raw) return { imported: false, reason: "no-seed-file" };
-  const doc = toStoredDoc(validateConfig(raw));
+  const doc = toStoredDoc(assertLiveCostsMeasured(validateConfig(raw)));
   const { writeDoc } = await import("@/lib/db/doc-store");
   await writeDoc<StoredImageCatalogDoc>(CATALOG_TABLE, CATALOG_KEY, doc);
   await reloadImageCatalog();
