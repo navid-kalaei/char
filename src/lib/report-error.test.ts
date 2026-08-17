@@ -51,6 +51,33 @@ describe("discordAnomalyMessage rendering", () => {
     expect(msg).toContain('"newBalanceMicro":-300000');
   });
 
+  it("renders margin-sweep payloads with a readable facts line (C10)", () => {
+    // realized-margin-thin/-loss used to arrive with an EMPTY facts line — the
+    // model id only inside the truncated JSON blob. The facts line must now name
+    // the offender and its numbers in the text a human reads at a glance.
+    const msg = discordAnomalyMessage("realized-margin-thin", {
+      group: "llm_task|char-rp",
+      product: "llm_task",
+      model: "char-rp",
+      window: "7d",
+      ratio: 1.25,
+      cashRatio: 1.4,
+      revenueMicro: 5_000_000,
+      costMicro: 4_000_000,
+      lossMicroPerDay: 0,
+    });
+    const [, facts] = msg.split("\n");
+    expect(facts).toBe("model `char-rp` · llm_task · window 7d · ratio 1.25× (cash 1.4×) · rev $5.00 / cogs $4.00");
+    // A LOSS group additionally names the bleed rate.
+    const loss = discordAnomalyMessage("realized-margin-loss", {
+      model: "char-rp",
+      window: "7d",
+      ratio: 0.5,
+      lossMicroPerDay: 428_571,
+    });
+    expect(loss.split("\n")[1]).toContain("bleeding $0.43/day");
+  });
+
   it("stamps the deploy environment from CHAR_ENV", () => {
     vi.stubEnv("CHAR_ENV", "production");
     expect(discordAnomalyMessage("x", {}).split("\n")[0]).toBe(

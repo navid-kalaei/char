@@ -128,13 +128,33 @@ export function postDiscordBilling(content: string): void {
   try {
     const hook = process.env.DISCORD_BILLING_WEBHOOK_URL;
     if (!hook) return;
+    // C3: a dropped POST must be VISIBLE somewhere or a dead/revoked webhook
+    // looks exactly like a healthy quiet channel. console.error (the container
+    // log survives) + Sentry via reportError — which must NEVER recurse into
+    // another Discord post, so the failure is reported with a scope no caller
+    // of postDiscordBilling ever uses, and reportError itself only writes to
+    // Sentry/console. Still fire-and-forget: alerting must not slow money.
     void fetch(hook, {
       method: "POST",
       headers: { "content-type": "application/json" },
       // Discord rejects content over 2000 chars outright — a truncated alert
       // beats a 400 nobody sees.
       body: JSON.stringify({ content: content.slice(0, 1990) }),
-    }).catch(() => {});
+    }).then(
+      (res) => {
+        // `res &&`: real fetch never resolves undefined; test mocks may.
+        if (res && !res.ok) {
+          console.error(`[discord-billing] webhook POST failed: HTTP ${res.status}`);
+          reportError("discord.billing/post-failed", new Error(`HTTP ${res.status}`), {
+            status: res.status,
+          });
+        }
+      },
+      (err: unknown) => {
+        console.error("[discord-billing] webhook POST failed:", err);
+        reportError("discord.billing/post-failed", err);
+      },
+    );
   } catch {
     /* never let alerting break the money path */
   }
@@ -212,10 +232,33 @@ export function discordAnomalyMessage(
   }
   const provider = detail.provider ?? detail.source;
   if (typeof provider === "string") facts.push(provider);
-  const ref = [detail.refId, detail.eventId, detail.chargeId, detail.sessionId].find(
+  // `externalId` included: the payment-watch drift alerts carry the provider's
+  // session/payment id under that key, and a drift alert without its ref makes
+  // the reader open the JSON blob for the one string they need (seen live on a
+  // settled_uncredited alert, 2026-08-17).
+  const ref = [detail.refId, detail.eventId, detail.chargeId, detail.sessionId, detail.externalId].find(
     (r): r is string => typeof r === "string"
   );
   if (ref) facts.push(`ref \`${ref}\``);
+  // Margin-sweep facts (C10 — these alerts used to render an EMPTY facts line,
+  // with the model id only inside the truncated JSON blob): name the offender
+  // and its numbers in the text a human actually reads.
+  if (typeof detail.model === "string") facts.push(`model \`${detail.model}\``);
+  if (typeof detail.task === "string") facts.push(`task \`${detail.task}\``);
+  if (typeof detail.product === "string") facts.push(detail.product);
+  if (typeof detail.window === "string") facts.push(`window ${detail.window}`);
+  if (typeof detail.ratio === "number") {
+    facts.push(
+      `ratio ${detail.ratio}×${typeof detail.cashRatio === "number" ? ` (cash ${detail.cashRatio}×)` : ""}`
+    );
+  }
+  const asUsd = (v: unknown): string | null =>
+    typeof v === "number" ? `$${(v / MICRO_PER_USD).toFixed(2)}` : null;
+  const rev = asUsd(detail.revenueMicro);
+  const cogsUsd = asUsd(detail.costMicro);
+  if (rev || cogsUsd) facts.push(`rev ${rev ?? "?"} / cogs ${cogsUsd ?? "?"}`);
+  const loss = asUsd(detail.lossMicroPerDay);
+  if (loss && loss !== "$0.00") facts.push(`bleeding ${loss}/day`);
   if (Array.isArray(detail.ips) && detail.ips.length > 0) {
     facts.push(`ip ${detail.ips.map((x) => String(x)).join(", ")}`);
   }
