@@ -35,6 +35,9 @@ import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 // Real providers are the point: kill every fake seam before any import.
 delete process.env.CHAR_FAKE_INFERENCE;
 delete process.env.CHAR_FAKE_IMAGE;
+// …and ARM the screen: it defaults off in the product, and "real screen" in this
+// probe's own title is a lie if the classifier never gets called.
+process.env.CHAR_IMAGE_SCREEN = "on";
 
 const { pgPool } = await import("../src/lib/auth/db.ts");
 const { credit, getBalance } = await import("../src/lib/billing/wallet.ts");

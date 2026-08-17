@@ -88,6 +88,7 @@ const { pgPool } = await import("@/lib/auth/db");
 const { putBlob, getBlob, deleteBlob, blobExists, usingR2 } = await import("@/lib/images/blobs");
 const { ownsGeneratedHash, findOwnedImage } = await import("@/lib/images/provenance");
 const { purgeImageCache } = await import("@/lib/images/purge");
+const { imageScreenEnabled, screenGeneratedImage } = await import("@/lib/images/screen");
 const { imagePath, imageUrl, isImageHash } = await import("@/lib/images/urls");
 const { reimportImageCatalogFromFile, getPublicImageCatalog, resolveImageModel } = await import(
   "@/lib/images/image-catalog"
@@ -111,6 +112,7 @@ const OTHER_LINEAGE = `imglin-o-${RUN}`;
 // The 2b fake-seam markers (single-sourced as behavior in lib/images/screen.ts +
 // novita.ts; the strings here are the test-side half of that contract).
 const M_REFUSE = "FAKE_SCREEN_REFUSE";
+const M_MINOR = "FAKE_SCREEN_MINOR";
 const M_FLAG = "FAKE_SCREEN_FLAG";
 const M_EXPLICIT = "FAKE_SCREEN_EXPLICIT";
 const M_SCREEN_ERR = "FAKE_SCREEN_ERROR";
@@ -236,6 +238,11 @@ function bootServer() {
       // real) + the LLM provider (wand tasks + the marker-driven fake screen).
       CHAR_FAKE_IMAGE: "1",
       CHAR_FAKE_INFERENCE: "prompt=400;completion=60;cost=0.001;reply=red hair, freckles, portrait, warm lighting",
+      // The screen defaults OFF in the product; this suite exists to test it,
+      // so arm it explicitly. Without this every screen assertion below would
+      // pass vacuously against a screen that never ran. The OFF default has its
+      // own dedicated server (bootUnscreenedServer) further down.
+      CHAR_IMAGE_SCREEN: "on",
       CHAR_IMAGE_MODELS_CONFIG: IMG_YAML,
       CHAR_IMAGE_MODELS_RELOAD_TTL_MS: "0",
       // High enough that functional tests never trip; the limiter itself is
@@ -386,6 +393,49 @@ async function testSchemaInvariants(userId: string): Promise<void> {
       threw = true;
     }
     check(name, threw);
+  }
+}
+
+// ── A. The screen's OFF default (CHAR_IMAGE_SCREEN) ──────────────────────────
+// In-process on purpose: the flag is read PER CALL, so both states can be driven
+// here without a second `next dev`. The booted server runs with it ON (see
+// bootServer) — this is the only place the shipping DEFAULT is exercised, and
+// without it every screen assertion in this file would prove nothing about what
+// users actually get.
+async function testScreenDisabled(userId: string): Promise<void> {
+  console.log("\nGeneration screen — the CHAR_IMAGE_SCREEN default (off)\n");
+  const before = process.env.CHAR_IMAGE_SCREEN;
+  try {
+    delete process.env.CHAR_IMAGE_SCREEN;
+    check("unset reads as OFF (a gate you turn ON, never one you forget to turn off)", !imageScreenEnabled());
+    for (const off of ["0", "false", "off", "no", ""]) {
+      process.env.CHAR_IMAGE_SCREEN = off;
+      check(`"${off}" reads as OFF`, !imageScreenEnabled());
+    }
+    for (const on of ["1", "true", "on", "yes"]) {
+      process.env.CHAR_IMAGE_SCREEN = on;
+      check(`"${on}" reads as ON`, imageScreenEnabled());
+    }
+
+    // With the screen off the classifier is never called — so this resolves even
+    // though the args below would fail a real screen (empty bytes, no model).
+    delete process.env.CHAR_IMAGE_SCREEN;
+    const verdict = await screenGeneratedImage({
+      bytes: png(7),
+      prompt: "anything at all",
+      hintTag: "photorealistic",
+      userId,
+    });
+    check("screen off → verdict `allow` (the 7 ne(…,'refuse') gates keep working)", verdict.verdict === "allow");
+    check("screen off → never blocks (minor false)", verdict.minor === false);
+    check(
+      "screen off → explicit TRUE: unknown is treated as NSFW, never as safe",
+      verdict.explicit === true,
+    );
+    check("screen off → no reason invented", verdict.reason === null);
+  } finally {
+    if (before === undefined) delete process.env.CHAR_IMAGE_SCREEN;
+    else process.env.CHAR_IMAGE_SCREEN = before;
   }
 }
 
@@ -720,19 +770,38 @@ async function testGeneration(
   check("flagged bytes exist (delivered)", (await getBlob(flBody.hash)) !== null);
   deliveredHashes.push(flBody.hash);
 
-  // ── Screen REFUSE: refund, bytes purged, row kept as the abuse trail ──
+  // ── Screen refuse on a SOFT axis (not apparent-minor): DELIVERED, stored as
+  // `flag`, marked explicit. Adults-only platform — an over-eager judgement on
+  // real-person likeness / borderline framing costs a label, not the image. ──
+  b = await balanceOf(ownerId);
+  const soft = await gen(owner, { prompt: `red hair, portrait ${M_REFUSE}` });
+  const softBody = (await soft.json()) as GenOk;
+  check(
+    "non-minor refusal is DELIVERED, downgraded to flag",
+    soft.status === 200 && softBody.verdict === "flag",
+    `status ${soft.status} verdict ${softBody.verdict}`,
+  );
+  check("downgraded row stores `flag`, never `refuse` (a refuse row is unservable)", (await rowById(softBody.id))?.screen_verdict === "flag");
+  check("downgraded row is marked explicit for the review queue", (await rowById(softBody.id))?.explicit === true);
+  check("downgraded bytes are KEPT (delivered)", (await getBlob(softBody.hash)) !== null);
+  check("🔒 downgraded image serves to its owner", (await owner.fetch(imagePath(softBody.hash))).status === 200);
+  check("💰 downgraded generation is billed like any delivery", (await balanceOf(ownerId)) === b - PRICE);
+  deliveredHashes.push(softBody.hash);
+
+  // ── Screen refuse on the APPARENT-MINOR axis: the ONE hard block — refund,
+  // bytes purged, row kept as the abuse trail ──
   b = await balanceOf(ownerId);
   d = await debitCount(ownerId);
-  const rf = await gen(owner, { prompt: `red hair, portrait ${M_REFUSE}` });
+  const rf = await gen(owner, { prompt: `red hair, portrait ${M_MINOR}` });
   const rfBody = (await rf.json()) as GenErr;
-  check("screen refuse → 422 screen_refused with a reason", rf.status === 422 && rfBody.code === "screen_refused" && !!rfBody.error);
+  check("apparent-minor refusal → 422 screen_refused with a reason", rf.status === 422 && rfBody.code === "screen_refused" && !!rfBody.error);
   check("💰 refusal is NOT billed (balance unchanged)", (await balanceOf(ownerId)) === b, `bal ${await balanceOf(ownerId)} want ${b}`);
   check("💰 refusal adds no debit row", (await debitCount(ownerId)) === d);
   check("💰 refusal leaks no reserve", (await heldOf(ownerId)) === 0);
   const rfHash = (
     await pgPool.query<{ hash: string }>(
       `SELECT hash FROM generated_image WHERE user_id = $1 AND screen_verdict = 'refuse' AND prompt LIKE $2`,
-      [ownerId, `%${M_REFUSE}%`]
+      [ownerId, `%${M_MINOR}%`]
     )
   ).rows[0]?.hash;
   check("refused row is KEPT (verdict + prompt = the abuse trail)", !!rfHash);
@@ -1074,6 +1143,23 @@ async function testCheckEnv(): Promise<void> {
     check("CHAR_FAKE_IMAGE in a prod env file is an ERROR (seam containment)", fakeImg.code === 1 && fakeImg.out.includes("CHAR_FAKE_IMAGE"));
     const killImg = await run(["CHAR_IMAGE_GENERATION=off"]);
     check("CHAR_IMAGE_GENERATION=off is a WARNING, not an error (legit kill switch)", killImg.code === 0 && killImg.out.includes("CHAR_IMAGE_GENERATION is disabled"));
+
+    // The screen flag: advisory in a non-prod env file, FATAL in a production
+    // one — off is a legitimate product default, but shipping prod with the
+    // apparent-minor block disarmed has to be typed out, not forgotten.
+    check("CHAR_IMAGE_SCREEN unset is a WARNING outside production", none.code === 0 && none.out.includes("CHAR_IMAGE_SCREEN is off/unset"));
+    const screenOffProd = await run([...R2_OK, "CHAR_ENV=production"]);
+    check(
+      "CHAR_IMAGE_SCREEN unset in a PRODUCTION env file is an ERROR",
+      screenOffProd.code === 1 && screenOffProd.out.includes("CHAR_IMAGE_SCREEN is off/unset"),
+      screenOffProd.out,
+    );
+    const screenOnProd = await run([...R2_OK, "CHAR_ENV=production", "CHAR_IMAGE_SCREEN=on"]);
+    check(
+      "CHAR_IMAGE_SCREEN=on clears it and is announced in the deploy log",
+      screenOnProd.out.includes("apparent-minor block armed"),
+      screenOnProd.out,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -1129,6 +1215,7 @@ async function main(): Promise<void> {
 
     await testBlobStore();
     await testSchemaInvariants(ownerId);
+    await testScreenDisabled(ownerId);
     await testProvenance(ownerId, otherId, owned, refused);
     await testPurge(owned.hash);
     await testServing(owner, other, minor, owned, refused, ghost);
