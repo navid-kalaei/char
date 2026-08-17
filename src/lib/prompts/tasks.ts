@@ -192,6 +192,26 @@ export interface TaskDef {
    *  through the public /api/tasks/generate route — which would meter it to the
    *  caller and skip its real pipeline. The route rejects these with a 400. */
   internal?: boolean;
+  /**
+   * The user may BIND their own model choice for this task (task→model binding,
+   * stored in AppSettings.taskBindings; resolved ahead of the admin pin by
+   * task-binding.ts). CODE-ONLY on purpose — never admin/DB-editable: together
+   * with `byok` below it decides whether the executor may skip the wallet, and
+   * an editable flag on a screen task would be a one-click billing/policy hole.
+   * Absent = the task always runs the admin pin (today's behavior). The screens
+   * (image_screen, publish_screen) must NEVER set this — judgment is never
+   * user-chosen ("generation may be BYOK; judgment never").
+   */
+  userSelectable?: boolean;
+  /**
+   * A user binding for this task may point at the user's OWN provider key: the
+   * run then skips entitlement/reserve/settle entirely (no wallet touch — the
+   * user pays their provider directly) while contracts, caps, claim idempotency
+   * and failure classification still apply. Implies `userSelectable` and is
+   * incompatible with `internal` (enforced by task-flags.test.ts). NOT set on
+   * creator_suggestion: the deal is a flat-priced platform pipeline.
+   */
+  byok?: boolean;
 }
 
 // ── Shared template prose + variable schemas for the character-field family ──
@@ -299,6 +319,9 @@ const identityVar = z.string().max(1_000).default("");
  *  substitution placeholders (D4). */
 export const TASK_DEFS: Record<LlmTask, TaskDef> = {
   enhance_description: {
+    // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
+    userSelectable: true,
+    byok: true,
     template: [
       "You are helping an author improve a character description for a roleplay chat character.",
       "",
@@ -326,6 +349,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 1024,
   },
   generate_personality: {
+    // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
+    userSelectable: true,
+    byok: true,
     template: [
       "You are helping an author define the personality summary of a roleplay chat character.",
       "",
@@ -357,6 +383,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 256,
   },
   generate_scenario: {
+    // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
+    userSelectable: true,
+    byok: true,
     template: [
       "You are helping an author define the scenario of a roleplay chat character — the situation or setting the conversation opens in.",
       "",
@@ -392,6 +421,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 512,
   },
   generate_dialogue_examples: {
+    // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
+    userSelectable: true,
+    byok: true,
     template: [
       "You are helping an author write example dialogue that teaches the model a roleplay chat character's voice.",
       "",
@@ -431,6 +463,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 1024,
   },
   generate_first_message: {
+    // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
+    userSelectable: true,
+    byok: true,
     template: [
       "You are helping an author write the first message of a roleplay chat character — the character's opening message that starts every new chat.",
       "",
@@ -474,6 +509,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 512,
   },
   generate_alternate_greeting: {
+    // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
+    userSelectable: true,
+    byok: true,
     template: [
       "You are helping an author write an ALTERNATE greeting for a roleplay chat character — a swipe-able alternative opening message.",
       "",
@@ -527,6 +565,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 512,
   },
   image_prompt_from_character: {
+    // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
+    userSelectable: true,
+    byok: true,
     template: [
       "You are an expert prompt writer for AI image-generation models. Write ONE image-generation prompt for a single striking portrait of the roleplay character described below.",
       "",
@@ -565,6 +606,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 384,
   },
   image_prompt_from_persona: {
+    // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
+    userSelectable: true,
+    byok: true,
     template: [
       "You are an expert prompt writer for AI image-generation models. Write ONE image-generation prompt for a single striking portrait/avatar of the user's roleplay persona described below.",
       "",
@@ -598,6 +642,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 384,
   },
   image_prompt_from_scene: {
+    // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
+    userSelectable: true,
+    byok: true,
     template: [
       "You are an expert prompt writer for AI image-generation models. Write ONE image-generation prompt depicting the MOMENT the roleplay excerpt below has arrived at, featuring the character described.",
       "",
@@ -862,6 +909,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
   },
 
   creator_suggestion: {
+    // Task→model binding: user may pick among the flat-priced model map
+    // (SUGGESTION_PRICES_MICRO) — managed only, never BYOK (platform pipeline).
+    userSelectable: true,
     template: [
       "You are the casting director of an adult (18+) roleplay-character platform. From the user's rough idea below, propose ONE character concept they could chat with. This is a pitch, not a finished character sheet — someone reads four of these side by side and picks the one they want to meet.",
       "",

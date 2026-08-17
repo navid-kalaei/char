@@ -96,3 +96,69 @@ describe("task → pinned model drift guard (plan P7)", () => {
     expect([...new Set(Object.values(PINNED))].sort()).toEqual(["char-concept", "char-prime", "char-screen"]);
   });
 });
+
+// Task→model binding flags (task→model→route program, 2026-08-16). The flags are
+// SECURITY POLICY, not preference: `byok` decides whether runTask may skip the
+// wallet, `userSelectable` whether a user binding is read at all. A committed
+// snapshot makes any flag change a visible diff here — the same drift discipline
+// as PINNED above — and the invariants below encode the rules that must hold for
+// ANY future task ("generation may be BYOK; judgment never").
+const BINDING: Record<LlmTask, "byok" | "managed-choice" | "pinned"> = {
+  enhance_description: "byok",
+  generate_personality: "byok",
+  generate_scenario: "byok",
+  generate_dialogue_examples: "byok",
+  generate_first_message: "byok",
+  generate_alternate_greeting: "byok",
+  image_prompt_from_character: "byok",
+  image_prompt_from_persona: "byok",
+  image_prompt_from_scene: "byok",
+  // Flat-priced platform pipeline: user picks among the priced model map, but the
+  // deal always runs on OUR credentials (BYOK would zero-bill a platform flow).
+  creator_suggestion: "managed-choice",
+  // Judgment is never user-chosen; builds/studio are server-orchestrated flows.
+  image_screen: "pinned",
+  publish_screen: "pinned",
+  studio_turn: "pinned",
+  studio_opener: "pinned",
+  creator_build_identity: "pinned",
+  creator_build_description: "pinned",
+  creator_build_personality: "pinned",
+  creator_build_story: "pinned",
+  creator_build_lore: "pinned",
+  creator_build_voice: "pinned",
+};
+
+describe("task binding flags", () => {
+  it("the snapshot covers exactly the registry", () => {
+    expect(Object.keys(BINDING).sort()).toEqual([...LLM_TASKS].sort());
+  });
+
+  it("every task's flags match the committed snapshot", () => {
+    for (const task of LLM_TASKS) {
+      const def = TASK_DEFS[task];
+      const expected = BINDING[task];
+      const actual =
+        def.byok === true ? "byok" : def.userSelectable === true ? "managed-choice" : "pinned";
+      expect(actual, `task "${task}" binding flags changed — this is billing/policy surface; update BINDING deliberately`).toBe(expected);
+    }
+  });
+
+  it("byok implies userSelectable and never internal (wallet-skip rule)", () => {
+    for (const task of LLM_TASKS) {
+      const def = TASK_DEFS[task];
+      if (def.byok === true) {
+        expect(def.userSelectable, `"${task}": byok without userSelectable is unreachable config`).toBe(true);
+        expect(def.internal ?? false, `"${task}": an internal task must never be BYOK`).toBe(false);
+      }
+    }
+  });
+
+  it("screens are never user-bindable (generation may be BYOK; judgment never)", () => {
+    for (const task of ["image_screen", "publish_screen"] as const) {
+      const def = TASK_DEFS[task];
+      expect(def.userSelectable ?? false, `"${task}" must not be user-selectable`).toBe(false);
+      expect(def.byok ?? false, `"${task}" must not be BYOK`).toBe(false);
+    }
+  });
+});
