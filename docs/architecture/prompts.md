@@ -186,9 +186,14 @@ Two task classes:
   (community §10.1): the multimodal screen-at-generation gate in
   `src/lib/images/screen.ts` — provider structured output against
   `imageScreenResultSchema`, model pinned by the active prompt row (seed:
-  `char-screen`), FAIL-CLOSED on any failure, tuned strictest on
-  apparent-minor and real-person/NCII. Its verdict + explicit flag land on
-  `generated_image`; the screen call is never metered to the user.
+  `char-screen`), FAIL-CLOSED on any failure. Its verdict + `explicit` flag land
+  on `generated_image`; the screen call is never metered to the user.
+  Two policy facts that are CODE, not template: the schema's **`minor`** boolean
+  is the only thing that blocks (any other `refuse` is downgraded to `flag` and
+  delivered — `generate.ts`), and the whole screen is gated on
+  **`CHAR_IMAGE_SCREEN`, default off**. Keeping the block/deliver decision out
+  of the template is the same rule as `userSelectable`/`byok`: the prompt is
+  admin-editable, so it may describe judgement but never enforce it.
 
 The large **chat-composition** prompts below are unchanged — they stay
 const-modules under `src/lib/prompts/`, not registry tasks.

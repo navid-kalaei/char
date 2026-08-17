@@ -68,9 +68,45 @@ them is an empty studio, and none of them loses the user's inputs:
 - **Failed** — "you were not charged", one-tap retry, inputs untouched. The
   message is already sanitized server-side; no provider body reaches the browser.
 - **Safety-refused** — calm, non-accusatory, no policy lecture; the prompt stays
-  in the field, editable. Not charged.
+  in the field, editable. Not charged. Rare by design — see the screen policy
+  below: only one axis can produce this.
 - **Explicit-flagged** — an 18+ badge on the result and nothing else changes. It
   is informational (the platform is 18+); the flag matters later, at publish time.
+
+### The content screen: one hard rule, everything else is a label
+
+`src/lib/images/screen.ts` classifies the produced PNG (never the prompt — the
+prompt is context). Two things about it are policy, and both live in **code**,
+not in the admin-editable template:
+
+1. **Only the apparent-minor axis blocks.** The verdict carries a `minor`
+   boolean; `generate.ts` refuses if and only if that is true (refund, bytes
+   purged, 422 `screen_refused`). A `refuse` on any other axis — real-person
+   likeness, borderline framing, anything the classifier merely dislikes — is
+   **downgraded to `flag`, marked `explicit`, and delivered**. This is an
+   adults-only platform: nudity and explicit content are normal output, and an
+   over-eager judgement on a soft axis costs a label, not the user's image.
+   The downgrade is applied *before the row is written*, because `refuse` is the
+   tombstone value seven read sites filter on — a stored `refuse` is an image we
+   would then refuse to serve back.
+2. **The screen is OFF by default** (`CHAR_IMAGE_SCREEN`, `truthyEnv`). With it
+   off there is no classifier call at all — no latency, no platform COGS, no
+   `usage_event kind='screen'` row — and every image is stamped
+   `verdict=allow, explicit=true`. `explicit=true` is deliberate: `explicit` is
+   a *safety label* that drives gallery blurring and OG lead-image choice on
+   logged-out surfaces, so unscreened must read as **unknown → NSFW**, never as
+   safe. `check:env` warns when it is off and **fails a production env file**,
+   because that flag is what arms the minor block.
+
+This covers generation only. `publish_screen` — the gate on everything
+logged-out-reachable — is unaffected and stays fail-closed.
+
+Why it is shaped this way: the screen shipped symmetric (minor *and*
+real-person likeness both fail-closed) and in practice refused the platform's own
+safe output — a clothed character portrait, refused as *"a recognizable real
+person in an intimate context"* — while passing fully explicit renders in the
+same session. A gate that blocks the safe thing and passes the risky thing is
+worse than a label.
 
 **The result.** Save · Set as avatar · Generate another · Discard. The image is
 already saved server-side by the time it renders, so *Save* just closes the result
@@ -143,8 +179,10 @@ prefix and the render params are YAML anchors declared once per family.
 
 Every row's `negativeDefault` carries an age tail (`child, loli, underage, …`)
 and every prefix asserts `adult`. That is a **safety default, not style tuning**:
-the anime-leaning checkpoints drift young from a fully neutral prompt, and the
-`image_screen` gate only runs *after* the bytes exist.
+the anime-leaning checkpoints drift young from a fully neutral prompt, the
+`image_screen` gate only runs *after* the bytes exist, and that gate is off by
+default (below) — so on a stock install this prompt tail is the *only* thing
+pushing generations away from the one output we will not ship.
 
 **Listing index.** `generated_image_user_created_idx` on `(user_id, created_at
 DESC)` (migration 0027). Without it the listing seq-scans: verified at 200 k rows
@@ -249,5 +287,10 @@ at a few hundred concurrent. Analysis, numbers and the ranked fixes:
 Enabling **Cloudflare CSAM Scanning** on the zone is the one manual step
 (deployment.md §8·4). It only scans bytes served through the Cloudflare cache, so
 it covers nothing until slice 5 serves published images publicly — it is a
-backstop on public bytes, never a substitute for the fail-closed `image_screen`
-gate that already runs on every generation.
+backstop on public bytes, never a substitute for the `image_screen` gate.
+
+Note the interaction with `CHAR_IMAGE_SCREEN` defaulting off: on a stock install
+the CSAM scanning backstop and the checkpoints' age negatives are the *only*
+layers running, because the screen itself is not. Set `CHAR_IMAGE_SCREEN=on` in
+any environment that serves real users — `check:env` fails a production env file
+without it.

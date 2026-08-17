@@ -33,9 +33,20 @@ falls out of those two. Not the most profitable posture; the most survivable.
    fail-closed; NCMEC flow current. The only category with personal criminal
    exposure no corporate structure or border touches — engineering priority
    over everything else here.
-4. **Ban real-person likeness in image gen** — written policy + enforced in
-   the screen. Fastest-moving legal area (Take It Down Act, Grok suits); what
-   spooked Civitai's processor; costs ~nothing product-wise.
+   **As shipped (2026-08-17):** apparent-minor is the *only* verdict that
+   blocks a generation, and it is the reason `CHAR_IMAGE_SCREEN` must be `on`
+   in any environment serving real users (`check:env` fails a production env
+   file without it). The flag defaults OFF, so a stock install is running on
+   the checkpoints' age negatives and Cloudflare CSAM scanning alone.
+4. **Ban real-person likeness in image gen** — written policy, enforced at
+   PUBLISH (`publish_screen`, still fail-closed) and **labelled, not blocked,
+   at generation.** Owner call 2026-08-17: the symmetric version refused the
+   platform's own safe output (a clothed portrait, refused as "a recognizable
+   real person in an intimate context") while passing fully explicit renders,
+   so on the private side a likeness concern now yields `flag` + `explicit` and
+   the image is delivered. Fastest-moving legal area (Take It Down Act, Grok
+   suits); revisit if the flag queue shows real likeness traffic rather than
+   classifier noise.
 5. **Cheap paperwork:** DMCA agent (~$6), one Canadian tech-lawyer consult on
    ToS/AUP/privacy (governing law, arbitration, UGC responsibility).
 6. **Answer every complaint fast, forever.** The people who end up in court

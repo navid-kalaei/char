@@ -1346,13 +1346,32 @@ Setup:
      with `npm run image-catalog:seed -- --force` (the doc encrypts it at rest;
      after the first seed the DB is authoritative and YAML edits do nothing
      without `--force`).
+   - **`CHAR_IMAGE_SCREEN` must be `on` in production** — it is the flag that
+     arms the generation-time content screen, and the apparent-minor verdict is
+     the only thing that blocks a render. It **defaults OFF** (a gate you turn
+     on), so `check:env` WARNs about it everywhere and **exits 1 on a
+     production env file** where it is off or unset; `deploy.sh` is gated on
+     that, so a prod deploy without it fails before it starts. Add it with
+     `npm run env:edit -- .env.production.enc`. With the screen off nothing is
+     classified, so every image is stored `explicit=true` (unknown is treated
+     as NSFW, never as safe) and public gallery/OG art blurs by default. This
+     covers generation only — `publish_screen` is unaffected.
    - Make sure the **`char-screen`** vision model exists (enabled) in the
-     *char* catalog — the fail-closed `image_screen` gate runs on it, and while
-     it is missing every generation refunds and delivers nothing. A DB that was
-     seeded before 2b doesn't have it: add it via the admin Char-models page or
-     `npm run catalog:seed -- --force` (which overwrites admin edits — prefer
-     the admin page on a live instance). Repinning the screen to another model
-     later is an `/admin/prompts` edit, no deploy.
+     *char* catalog — the `image_screen` gate runs on it, and while it is
+     missing every generation refunds and delivers nothing. (Only matters when
+     `CHAR_IMAGE_SCREEN=on`; with the screen off the model is never resolved.)
+     A DB that was seeded before 2b doesn't have it: add it via the admin
+     Char-models page or `npm run catalog:seed -- --force` (which overwrites
+     admin edits — prefer the admin page on a live instance). Repinning the
+     screen to another model later is an `/admin/prompts` edit, no deploy.
+   - **After deploying a change to the `image_screen` PROMPT**, check the live
+     template at `/admin/prompts`. `syncPrompts` propagates the registry seed
+     only for tasks with no held admin edit — an instance whose screen prompt
+     was ever edited there keeps its own version, so the current
+     "refuse is apparent-minor only, everything else flags" wording has to be
+     applied by hand. The code enforces the block either way (the `minor` field
+     is forced by provider structured output), but a stale template will reason
+     about it badly.
    - Knobs (all optional, compose-forwarded): `CHAR_IMAGE_RATE_PER_MIN` (5) /
      `CHAR_IMAGE_RATE_PER_DAY` (200), `CHAR_IMAGE_MODELS_RELOAD_TTL_MS` (5000),
      and the kill switch `CHAR_IMAGE_GENERATION=off` (blank = on).
