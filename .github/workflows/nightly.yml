@@ -193,10 +193,18 @@ jobs:
 
       - name: Billing HTTP suite (chargeback, 402, credit/refund idempotency)
         if: github.event_name != 'pull_request'
+        # Green baseline is ~45s. Run 32016703186 sat in this step for 44
+        # minutes until the JOB's 60-minute cancel killed the runner — which
+        # also killed the "Server log (on failure)" capture, so the wedge left
+        # zero evidence. A step-level ceiling turns a repeat into a fast, LOGGED
+        # failure whose server tail actually uploads.
+        timeout-minutes: 10
         run: node scripts/billing-tests.mjs
 
       - name: Property invariants (high count, varying seed)
         if: github.event_name != 'pull_request'
+        # Green baseline ~5m; same fail-fast-with-evidence rationale as above.
+        timeout-minutes: 15
         env:
           BILLING_FC_RUNS: "5000"
           BILLING_FC_SEED: ${{ github.run_id }}
