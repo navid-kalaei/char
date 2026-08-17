@@ -41,11 +41,12 @@
 //   • OpenRouter's LIVE published pricing  → loud annotated WARN, exit 0. A
 //     third party moved. Blocking `main`/a deploy on a vendor's pricing page is
 //     an availability problem with a supply-chain shape — any OpenRouter host
-//     could unilaterally stop us shipping a security fix. Enforcement for live
-//     drift belongs to the DAILY sweep (src/lib/billing/margin-watch.ts +
-//     realized-margin-watch.ts), which is where price-drift.md §4 already says
-//     the real protection lives. That is exactly what happened 2026-08-14: z-ai
-//     raised a price and `main` went red with no commit.
+//     could unilaterally stop us shipping a security fix. Runtime enforcement
+//     is the per-debit negative-margin anomaly (wallet.ts) + the daily
+//     realized-margin sweep (realized-margin-watch.ts) — the ledger side, where
+//     price-drift.md §4 already says the real protection lives. That is exactly
+//     what happened 2026-08-14: z-ai raised a price and `main` went red with no
+//     commit.
 //   • neither source available            → WARN (unverifiable), unchanged.
 // Thin-but-positive margin is reported too (`--warn-below`, default MARGIN_WARN
 // from src/lib/billing/margin-policy.ts). Honest about what that buys: the

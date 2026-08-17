@@ -59,19 +59,16 @@ describe("discordAnomalyMessage rendering", () => {
       group: "llm_task|char-rp",
       product: "llm_task",
       model: "char-rp",
-      window: "7d",
       ratio: 1.25,
-      cashRatio: 1.4,
       revenueMicro: 5_000_000,
       costMicro: 4_000_000,
       lossMicroPerDay: 0,
     });
     const [, facts] = msg.split("\n");
-    expect(facts).toBe("model `char-rp` · llm_task · window 7d · ratio 1.25× (cash 1.4×) · rev $5.00 / cogs $4.00");
+    expect(facts).toBe("model `char-rp` · llm_task · ratio 1.25× · rev $5.00 / cogs $4.00");
     // A LOSS group additionally names the bleed rate.
     const loss = discordAnomalyMessage("realized-margin-loss", {
       model: "char-rp",
-      window: "7d",
       ratio: 0.5,
       lossMicroPerDay: 428_571,
     });

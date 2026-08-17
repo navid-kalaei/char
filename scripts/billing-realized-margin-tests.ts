@@ -1,4 +1,4 @@
-// Realized-margin sweep — the DB half (margin-integrity-plan.md §4 P1).
+// Realized-margin sweep — the DB half.
 //
 // The threshold logic is unit-tested pure in
 // src/lib/billing/realized-margin-watch.test.ts. This suite exists for the half
@@ -7,11 +7,11 @@
 // jsonb meta keys with three different shapes across seven debit producers, and
 // every one of those is a text expression the compiler never reads.
 //
-// So: seed ledger rows in the exact shapes the real producers write (N8), run
-// the real query, and assert the grouping, the windows, the priced-debit subset,
-// and that the pure core sees what the SQL produced.
+// So: seed ledger rows in the exact shapes the real producers write, run the
+// real query, and assert the grouping, the window, the priced-debit subset, and
+// that the sweep alerts on what the SQL produced.
 //
-//   npm run test:realized-margin        (needs DATABASE_URL / .env.local + DB up)
+//   npm run test:billing:margin        (needs DATABASE_URL / .env.local + DB up)
 //
 // Skips LOUDLY (exit 0) when Postgres isn't reachable, like the other DB suites.
 // The aggregation is GLOBAL (no user filter), so every assertion is scoped to
@@ -65,10 +65,8 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
-  const { loadRealizedMarginRows, findRealizedMarginRisks, runRealizedMarginSweep, resetRealizedMarginState } =
-    await import("../src/lib/billing/realized-margin-watch.ts");
-  const { getUnresolvedBelowFloor, resetUnresolvedBelowFloor } = await import(
-    "../src/lib/billing/margin-watch.ts"
+  const { loadRealizedMarginRows, findRealizedMarginRisks, runRealizedMarginSweep } = await import(
+    "../src/lib/billing/realized-margin-watch.ts"
   );
 
   /** Insert one debit exactly as a producer would, at a chosen age. */
@@ -94,7 +92,7 @@ async function main(): Promise<void> {
   };
 
   try {
-    // ── Fixtures, in the exact meta shapes the producers write (N8) ──────────
+    // ── Fixtures, in the exact meta shapes the producers write ──────────────
     // chat: NO `kind` key, `model` = branded catalog id. 2 rows today, both
     // underwater (revenue $3 vs cost $6 → 0.5×).
     for (const _ of [0, 1]) {
@@ -104,8 +102,8 @@ async function main(): Promise<void> {
         ageHours: 1,
       });
     }
-    // llm_task: carries `kind` + `model`. $4 revenue / $2 cost = 2.0× (healthy),
-    // one of the two rows priced off the substring table (estimated).
+    // llm_task: carries `kind` + `model`. $4 revenue / $2 cost = 2.0× (healthy);
+    // one row is 50h old — still inside the 7-day window.
     await seed({
       amountMicro: 2_000_000,
       meta: { kind: P_TASK, model: M_TASK, baseCostMicro: 1_000_000, baseCostEstimated: false },
@@ -114,7 +112,7 @@ async function main(): Promise<void> {
     await seed({
       amountMicro: 2_000_000,
       meta: { kind: P_TASK, model: M_TASK, baseCostMicro: 1_000_000, baseCostEstimated: true },
-      ageHours: 50, // >1d, <7d — proves the window split
+      ageHours: 50,
     });
     // images: `modelId`, not `model` — the COALESCE's second leg.
     await seed({
@@ -122,7 +120,8 @@ async function main(): Promise<void> {
       meta: { kind: P_IMAGE, imageId: "x", modelId: M_IMAGE, baseCostMicro: 4_000_000, baseCostEstimated: false },
       ageHours: 2,
     });
-    // creator: NO model key at all. Promo-funded in full.
+    // creator: NO model key at all. (Older rows may still carry the retired
+    // promoFundedMicro stamp — it must be ignored harmlessly.)
     await seed({
       amountMicro: 1_400_000,
       meta: {
@@ -136,7 +135,7 @@ async function main(): Promise<void> {
     });
     // Unpriced: a producer that forgot baseCostMicro. Must vanish from BOTH legs.
     await seed({ amountMicro: 9_000_000, meta: { kind: P_UNPRICED, model: M_TASK }, ageHours: 1 });
-    // A refund and a credit: neither is a debit, so neither may reach the sweep.
+    // A refund: not a debit, so it may never reach the sweep.
     await seed({ amountMicro: -500_000, kind: "refund", meta: { kind: P_TASK, model: M_TASK, baseCostMicro: 1 }, ageHours: 1 });
     // Old: outside the 7-day window entirely.
     await seed({
@@ -150,33 +149,28 @@ async function main(): Promise<void> {
     const rows = await loadRealizedMarginRows();
     check("the aggregation executes against real Postgres", rows.length > 0, `${rows.length} rows`);
 
-    const at = (window: "7d" | "1d", product: string, model: string | null) =>
-      rows.find((r) => r.window === window && r.product === product && r.model === model);
+    const at = (product: string, model: string | null) =>
+      rows.find((r) => r.product === product && r.model === model);
 
-    const chat7 = at("7d", P_CHAT, M_NOKIND);
+    const chat = at(P_CHAT, M_NOKIND);
     check(
-      "a chat debit with NO meta.kind groups under 'chat' (N8 default)",
-      chat7 !== undefined,
+      "a chat debit with NO meta.kind groups under 'chat' (the COALESCE default)",
+      chat !== undefined,
       JSON.stringify(rows.filter((r) => r.model === M_NOKIND))
     );
     check(
       "revenue and cost legs sum over the SAME rows",
-      chat7?.revenueMicro === 3_000_000 && chat7?.costMicro === 6_000_000 && chat7?.debits === 2,
-      JSON.stringify(chat7)
+      chat?.revenueMicro === 3_000_000 && chat?.costMicro === 6_000_000 && chat?.debits === 2,
+      JSON.stringify(chat)
     );
 
-    const img7 = at("7d", P_IMAGE, M_IMAGE);
-    check("an image debit groups by meta.modelId (the COALESCE's 2nd leg)", img7 !== undefined, JSON.stringify(img7));
+    const img = at(P_IMAGE, M_IMAGE);
+    check("an image debit groups by meta.modelId (the COALESCE's 2nd leg)", img !== undefined, JSON.stringify(img));
 
-    const creator7 = at("7d", P_CREATOR, null);
-    check("a creator debit groups by kind alone — it carries NO model key", creator7 !== undefined);
-    check(
-      "the promo-funded stamp is summed into its own leg (R1)",
-      creator7?.promoFundedMicro === 1_400_000 && creator7?.revenueMicro === 1_400_000,
-      JSON.stringify(creator7)
-    );
+    const creator = at(P_CREATOR, null);
+    check("a creator debit groups by kind alone — it carries NO model key", creator !== undefined);
 
-    const task7 = at("7d", P_TASK, M_TASK);
+    const task = at(P_TASK, M_TASK);
     check(
       "an unpriced debit (no baseCostMicro) is excluded from BOTH legs",
       rows.every((r) => r.product !== P_UNPRICED),
@@ -184,32 +178,19 @@ async function main(): Promise<void> {
     );
     check(
       "a refund row never reaches the debit-only subset",
-      task7?.debits === 2 && task7?.revenueMicro === 4_000_000,
-      JSON.stringify(task7)
+      task?.debits === 2 && task?.revenueMicro === 4_000_000,
+      JSON.stringify(task)
     );
     check(
-      "estimated-COGS rows are counted separately, not dropped",
-      task7?.estimatedDebits === 1,
-      JSON.stringify(task7)
+      "a 9-day-old row is outside the 7-day window; a 50-hour one is inside",
+      task?.costMicro === 2_000_000,
+      JSON.stringify(task)
     );
     check(
-      "the ledger `source` column is NOT the discriminator — same source, 4 groups",
-      new Set(rows.filter((r) => r.window === "7d" && r.product.startsWith("rmargin")).map((r) => r.product)).size === 3 &&
-        chat7 !== undefined,
-      JSON.stringify(rows.filter((r) => r.window === "7d").map((r) => r.product))
-    );
-
-    console.log("\nWindows (R3)");
-    const task1 = at("1d", P_TASK, M_TASK);
-    check(
-      "the 1-day leg excludes a 50-hour-old row the 7-day leg counts",
-      task1?.debits === 1 && task1?.revenueMicro === 2_000_000,
-      JSON.stringify(task1)
-    );
-    check(
-      "a 9-day-old row is outside both windows",
-      (task7?.costMicro ?? 0) === 2_000_000,
-      JSON.stringify(task7)
+      "the ledger `source` column is NOT the discriminator — same source, distinct groups",
+      new Set(rows.filter((r) => r.product.startsWith("rmargin")).map((r) => r.product)).size === 3 &&
+        chat !== undefined,
+      JSON.stringify(rows.map((r) => r.product))
     );
 
     // ── SQL → pure core, end to end ─────────────────────────────────────────
@@ -222,60 +203,49 @@ async function main(): Promise<void> {
       !risks.some((r) => r.group === `${P_TASK}|${M_TASK}`),
       JSON.stringify(risks.map((r) => r.group))
     );
-    const creatorRisk = risks.find((r) => r.group === `${P_CREATOR}|-`);
     check(
-      "a fully promo-funded loss still alerts on the BLENDED ratio (N3)",
-      creatorRisk?.severity === "loss" && creatorRisk.driver.cashRatio === 0,
-      JSON.stringify(creatorRisk)
+      "the model-less creator loss is reported under kind|-",
+      risks.find((r) => r.group === `${P_CREATOR}|-`)?.severity === "loss",
+      JSON.stringify(risks.map((r) => r.group))
     );
 
     console.log("\nSweep runner");
-    resetRealizedMarginState();
-    resetUnresolvedBelowFloor();
-    const before = getUnresolvedBelowFloor();
-    check("the heartbeat reads UNKNOWN before the sweep has reported", !before.ran, JSON.stringify(before));
+    // alertPaymentAnomaly ALWAYS console.errors (the unthrottled lossless leg),
+    // so capturing log lines observes the alerts without stubbing the module.
     const realErr = console.error;
-    console.error = () => {};
+    const errLines: string[] = [];
+    console.error = (...a: unknown[]) => {
+      errLines.push(a.map((x) => String(x)).join(" "));
+    };
     let sweep;
     try {
       sweep = await runRealizedMarginSweep();
     } finally {
       console.error = realErr;
     }
-    check("the sweep runs end to end without throwing", sweep.groups > 0, JSON.stringify({ groups: sweep.groups }));
+    check("the sweep runs end to end without throwing", sweep.ok && sweep.groups > 0, JSON.stringify({ ok: sweep.ok, groups: sweep.groups }));
     check(
       "it finds the seeded loss",
       sweep.risks.some((r) => r.group === `${P_CHAT}|${M_NOKIND}`),
       JSON.stringify(sweep.risks.map((r) => r.group))
     );
-    // The remedy content is unit-tested per branch against fixture catalogs; what
-    // this run proves is that EVERY alert carries one, whatever the environment
-    // — including when the catalog can't be read at all (no CHAR_SECRETS_KEY
-    // here). A catalog/pricing failure used to land in the sweep's outer catch
-    // and return ZERO risks while groups were underwater; the remedy is a
-    // convenience, the alert is the point.
     check(
-      "every risk carries a remedy, even with no readable catalog",
-      sweep.risks.every((r) => (r.remedy?.length ?? 0) > 0),
-      JSON.stringify(sweep.risks.map((r) => r.remedy))
+      "the loss alerts as realized-margin-loss with the group and the remedy",
+      errLines.some(
+        (l) => l.includes("realized-margin-loss") && l.includes(M_NOKIND) && l.includes("catalog:reprice")
+      ),
+      errLines.filter((l) => l.includes("payment-anomaly")).join("\n").slice(0, 500)
     );
+
+    // The platform-COGS sweep rides the same daily tick; its raw 24h SQL is
+    // likewise only verified by execution (rule 15). Null = the query failed.
+    const { runPlatformCogsSweep } = await import("../src/lib/billing/platform-cogs-watch.ts");
+    const cogs = await runPlatformCogsSweep();
     check(
-      "an unmapped (flat-price) group's remedy is the re-measure runbook, not a price",
-      sweep.risks.find((r) => r.group === `${P_CREATOR}|-`)?.remedy?.includes("re-measure") === true,
-      JSON.stringify(sweep.risks.find((r) => r.group === `${P_CREATOR}|-`)?.remedy)
+      "the platform-COGS 24h SQL executes against real Postgres",
+      cogs.cogs24hMicro != null,
+      JSON.stringify(cogs)
     );
-    const after = getUnresolvedBelowFloor();
-    check(
-      "the sweep hands the heartbeat its unresolved below-floor count (R6)",
-      after.ran && after.groups >= 2 && after.oldestDays === 0,
-      JSON.stringify(after)
-    );
-    // A second run must not re-count the same group as newly-underwater, and a
-    // recovered group must drop out — the age is what the heartbeat reports.
-    const second = await runRealizedMarginSweep().then(() => getUnresolvedBelowFloor());
-    check("a re-run keeps the same unresolved count (no double-counting)", second.groups === after.groups, JSON.stringify(second));
-    resetRealizedMarginState();
-    resetUnresolvedBelowFloor();
   } finally {
     // The ONE delete list (docs/operations/test-db-hygiene.md) — never a
     // hand-rolled DELETE, even for a suite that only writes ledger rows.

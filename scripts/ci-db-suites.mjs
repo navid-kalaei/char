@@ -51,8 +51,6 @@ const SUITES = [
   ["test:billing:invariants", {}],
   ["test:billing:promo", {}],
   ["test:billing:margin", {}],
-  ["test:billing:history", {}],
-  ["test:billing:breaker", {}],
   // Heaviest (downloads the embedding model) — deliberately last.
   ["test:vectors", {}],
   // LAST on purpose: after every suite above has cleaned up, the database must

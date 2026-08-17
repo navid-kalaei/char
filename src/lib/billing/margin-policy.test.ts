@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  BREAKER_LOSS_FLOOR_MICRO_PER_DAY,
   MARGIN_FLOOR,
   MARGIN_TARGET,
   MARGIN_WARN,
   MIN_ALERT_VOLUME_MICRO,
+  PLATFORM_COGS_DAILY_CAP_MICRO,
   suggestedPriceMicro,
 } from "@/lib/billing/margin-policy";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
@@ -50,9 +50,9 @@ describe("policy constants", () => {
     expect(MARGIN_WARN).toBeGreaterThan(MARGIN_FLOOR * 1.1);
   });
 
-  it("pins the volume floor and the breaker's absolute-loss floor", () => {
+  it("pins the volume floor and the platform-COGS daily cap", () => {
     expect(MIN_ALERT_VOLUME_MICRO).toBe(1_000_000); // $1 per window
-    expect(BREAKER_LOSS_FLOOR_MICRO_PER_DAY).toBe(5_000_000); // $5/day (§6.7)
+    expect(PLATFORM_COGS_DAILY_CAP_MICRO).toBe(10_000_000); // $10/day
   });
 });
 

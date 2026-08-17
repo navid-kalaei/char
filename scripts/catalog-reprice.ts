@@ -31,8 +31,46 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import yaml from "js-yaml";
 import { MARGIN_TARGET, suggestedPriceMicro } from "../src/lib/billing/margin-policy.ts";
-import { fetchOpenRouterPricing } from "../src/lib/billing/margin-watch.ts";
 import { MICRO_PER_USD } from "../src/lib/billing/usage-pricing.ts";
+
+/** USD per 1M tokens for one leg of a backend's pricing. */
+interface BackendPricing {
+  inputPerMillion: number;
+  outputPerMillion: number;
+}
+
+/** OpenRouter /models pricing is USD PER TOKEN (strings); "-1" is the
+ * dynamic-pricing sentinel (unknown, not a real cost). */
+function perMillion(v: unknown): number | null {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n * 1_000_000 : null;
+}
+
+/** Fetch OpenRouter's published per-model pricing (per 1M tokens). Empty map on
+ * any failure. Lived in margin-watch.ts until the catalog sweep was removed
+ * (2026-08-17) — this script is now its only consumer. */
+async function fetchOpenRouterPricing(apiKey?: string): Promise<Map<string, BackendPricing>> {
+  const map = new Map<string, BackendPricing>();
+  try {
+    const res = await fetch("https://openrouter.ai/api/v1/models", {
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json: unknown = await res.json();
+    const data = (json as { data?: unknown }).data;
+    if (!Array.isArray(data)) return map;
+    for (const m of data as Array<{ id?: unknown; pricing?: { prompt?: unknown; completion?: unknown } }>) {
+      if (typeof m.id !== "string") continue;
+      const input = perMillion(m.pricing?.prompt);
+      const output = perMillion(m.pricing?.completion);
+      if (input != null && output != null) map.set(m.id, { inputPerMillion: input, outputPerMillion: output });
+    }
+  } catch (err) {
+    console.warn("[catalog-reprice] OpenRouter pricing fetch failed:", err);
+  }
+  return map;
+}
 
 const args = process.argv.slice(2);
 const write = args.includes("--write");

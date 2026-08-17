@@ -396,10 +396,10 @@ catalog:
     check("secret-box: plaintext legacy passes through", secretBox.decryptString("plain-value") === "plain-value");
   }
 
-  // ── Margin guards (audit F2 follow-through): admin-write assert + live sweep ──
-  // Pure halves of the two dynamic guards: assertPriceCoversDeclaredCosts is
-  // what mutateCatalog runs on EVERY admin edit; findMarginRisks is what the
-  // daily margin-watch sweep runs against live OpenRouter pricing.
+  // ── Margin guard: the admin-write price-vs-declared-cost assert ──
+  // assertPriceCoversDeclaredCosts is what mutateCatalog runs on EVERY admin
+  // edit — the deterministic half of price-below-cost protection (the realized
+  // sweep watches the ledger side daily).
   {
     console.log("\nMargin guards (price vs cost)");
     const root = (priceOut: number, costOut?: number) => ({
@@ -437,98 +437,6 @@ catalog:
       check("no declared cost → passes (sweep owns live pricing)", false, String(e));
     }
 
-    const { findMarginRisks } = await import("../src/lib/billing/margin-watch.ts");
-    const cfg = (await cat.loadCharConfig())!;
-    const model = (over: Partial<(typeof cfg.catalog)[number]>) => ({
-      ...cfg.catalog[0]!,
-      id: "sweep-m",
-      price: { inputPerMillion: 1, outputPerMillion: 1 },
-      backends: [{ credential: "or-primary", model: "vendor/model-x", priority: 1 }],
-      ...over,
-    });
-    const pricing = new Map([["vendor/model-x", { inputPerMillion: 0.5, outputPerMillion: 2 }]]);
-    const risky = findMarginRisks(cfg, [model({})], pricing);
-    check("sweep flags price below LIVE openrouter output cost", risky.length === 1 && risky[0]?.source === "openrouter pricing", JSON.stringify(risky));
-    const declared = findMarginRisks(
-      cfg,
-      [model({ backends: [{ credential: "or-primary", model: "vendor/model-x", priority: 1, cost: { inputPerMillion: 0.1, outputPerMillion: 0.2 } }] })],
-      pricing
-    );
-    check("declared cost WINS over live pricing (no risk when declared is cheap)", declared.length === 0, JSON.stringify(declared));
-    const unknown = findMarginRisks(cfg, [model({ backends: [{ credential: "or-primary", model: "vendor/unlisted", priority: 1 }] })], pricing);
-    check("unverifiable backend (no cost, not in pricing map) is skipped", unknown.length === 0, JSON.stringify(unknown));
-
-    // ── N6: detector death — a pricing fetch that fails forever reads exactly
-    // like "no risks found". The streak is what tells the two apart.
-    const mw = await import("../src/lib/billing/margin-watch.ts");
-    // alertPaymentAnomaly ALWAYS console.errors (the unthrottled lossless leg),
-    // so counting log lines observes the alert without stubbing the module.
-    const realErr = console.error;
-    let blind = 0;
-    console.error = (...a: unknown[]) => {
-      if (String(a[0] ?? "").includes("margin-watch-blind")) blind += 1;
-    };
-    try {
-      mw.resetMarginWatchHealth();
-      mw.noteSweepHealth(true);
-      mw.noteSweepHealth(true);
-      const twoBlind = blind;
-      const streak2 = mw.getMarginWatchHealth().unavailableStreak;
-      mw.noteSweepHealth(true);
-      const threeBlind = blind;
-      mw.noteSweepHealth(false);
-      const healed = mw.getMarginWatchHealth();
-      mw.noteSweepHealth(true);
-      mw.noteSweepHealth(true);
-      const afterHeal = blind;
-      console.error = realErr;
-      check("blind streak below the threshold does NOT alert", twoBlind === 0, String(twoBlind));
-      check("streak counts up", streak2 === 2, String(streak2));
-      check("3rd consecutive blind sweep alerts margin-watch-blind", threeBlind === 1, String(threeBlind));
-      check("a successful fetch clears the streak and stamps last-success", healed.unavailableStreak === 0 && healed.lastSuccessAt != null, JSON.stringify(healed));
-      check("a cleared streak must re-reach the threshold (no instant re-alert)", afterHeal === 1, String(afterHeal));
-    } finally {
-      console.error = realErr;
-      mw.resetMarginWatchHealth();
-    }
-
-    // Worst-ratio + heartbeat rendering (the weekly "the channel is alive" message).
-    const worst = mw.worstPriceCostRatio(
-      cfg,
-      [model({}), model({ id: "sweep-m2", price: { inputPerMillion: 4, outputPerMillion: 4 } })],
-      pricing
-    );
-    // model → in 1/0.5 = 2×, out 1/2 = 0.5× (the thinnest leg anywhere).
-    check("worst ratio is the thinnest LEG of the thinnest pair", worst?.modelId === "sweep-m" && worst?.ratio === 0.5, JSON.stringify(worst));
-    const beat = mw.marginHeartbeatMessage({
-      checked: 7,
-      worst,
-      pricedDebits7d: null,
-      pricingUnavailable: true,
-      unavailableStreak: 4,
-      lastSuccessAt: null,
-      unresolved: { ran: true, groups: 3, oldestDays: 6 },
-    });
-    check("heartbeat reports an unreadable debit count as unavailable, never 0", beat.includes("priced debits 7d: unavailable") && !beat.includes("0 priced debits"), beat);
-    check("heartbeat surfaces a failing pricing fetch", beat.includes("pricing fetch FAILING (4"), beat);
-    // R6: an alert nobody acted on resurfaces in the routine weekly message.
-    check("heartbeat carries the unresolved below-floor count + age", beat.includes("3 group(s) still below floor, oldest 6d"), beat);
-    const beatUnknown = mw.marginHeartbeatMessage({
-      checked: 7,
-      worst,
-      pricedDebits7d: 0,
-      pricingUnavailable: false,
-      unavailableStreak: 0,
-      lastSuccessAt: null,
-      unresolved: { ran: false, groups: 0, oldestDays: null },
-    });
-    // Fragility rule 7: "the realized sweep hasn't reported" must NEVER render
-    // as the reassuring "0 groups below floor".
-    check(
-      "heartbeat says UNKNOWN when the realized sweep hasn't reported, not 0",
-      beatUnknown.includes("unknown (realized sweep hasn't reported yet)") && !beatUnknown.includes("0 groups below floor"),
-      beatUnknown
-    );
   }
 
   rmSync(cfgPath, { force: true });
