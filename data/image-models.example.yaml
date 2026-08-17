@@ -344,6 +344,12 @@ catalog:
     name: Quick
     hintTag: photorealistic, fast
     enabled: true
+    # The ONE standard-tier (fast-draft) model. `tier` defaults to "ultra" when
+    # absent, so this line is load-bearing: the studio prices its standard tier
+    # off the roster's standard models, and a catalog with none breaks the
+    # studio (and `test:studio` — which is how a week of nightlies went red
+    # when CI booted from a tier-less catalog, 2026-08-11..17).
+    tier: standard
     priceMicroPerImage: 4500
     costMicroPerImage: 1500
     promptFormat: prose

@@ -100,6 +100,13 @@ jobs:
       # example file is credential-free; CHAR_FAKE_INFERENCE fakes the
       # provider HTTP, so its dummy creds are never exercised.
       CHAR_MODELS_CONFIG: data/char-models.example.yaml
+      # Same story for the IMAGE catalog: its loader falls back to
+      # data/image-models.yaml, which is GITIGNORED (dev-only) — a fresh CI
+      # checkout has no image catalog at all, so test:studio died on "no
+      # standard-tier model" every night from the day it joined the suite list
+      # (2026-08-11) until this line. The example file's placeholder key is
+      # never exercised: CHAR_FAKE_IMAGE=1 fakes the provider HTTP.
+      CHAR_IMAGE_MODELS_CONFIG: data/image-models.example.yaml
       CHAR_PERSONA_PUBLISH_RATE_PER_MIN: "1000"
       CHAR_PERSONA_PUBLISH_RATE_PER_DAY: "10000"
       CHAR_CHAT_PUBLISH_RATE_PER_MIN: "1000"
