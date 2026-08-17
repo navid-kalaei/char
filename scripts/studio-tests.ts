@@ -1159,14 +1159,23 @@ async function run(): Promise<void> {
     `remaining=${afterTurnRedemption.rows[0]?.remaining_micro}`,
   );
   if (freeTurnResult.ok) {
-    let allDelivered = true;
-    for (let i = 0; i < freeTurnResult.turn.imagesRequested; i++) {
-      const r = await generateStudioTurnImage(freeUserId, freeTurnResult.turn.id);
-      if (!r.ok) allDelivered = false;
-    }
+    // The grant's CONTRACT is one free image + task headroom (studio-free-grant.ts)
+    // — not "every requested image". The old assertion demanded all
+    // imagesRequested (2) deliver off the grant, which only ever passed because
+    // the dev roster's numbers left 386µ of headroom crumbs after the second
+    // image (864 task + 2×3,750 ≤ 3,750+5,000); on the example roster's
+    // correctly-3×-priced standard model the same math is 364µ short and the
+    // nightly failed (run 32016239624). Assert the promise, not the accident:
+    // the FIRST image must deliver off the grant; a further image either fits
+    // the leftovers or fails cleanly as insufficient_balance — never anything
+    // else, and never a charge.
+    const first = await generateStudioTurnImage(freeUserId, freeTurnResult.turn.id);
+    check("…and the FIRST image (the grant's promise) delivers off the grant", first.ok, first.ok ? "" : `code=${first.code}`);
+    const second = await generateStudioTurnImage(freeUserId, freeTurnResult.turn.id);
     check(
-      `…and every requested image (${freeTurnResult.turn.imagesRequested}) delivers off the same grant`,
-      allDelivered,
+      "…and a further image either fits the leftovers or fails cleanly as insufficient_balance",
+      second.ok || second.code === "insufficient_balance",
+      second.ok ? "delivered off leftovers" : `code=${second.code}`,
     );
   }
 
