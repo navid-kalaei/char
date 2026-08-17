@@ -114,7 +114,15 @@ const { tierPriceMicro } = await import("@/lib/studio/models");
 const { ensureStudioOpener } = await import("@/lib/studio/opener");
 
 const PORT = Number(process.env.STUDIO_PORT ?? 3187);
-const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
+// ALWAYS self-boot — CHAR_BASE is deliberately ignored (unlike the other HTTP
+// suites in ci-http-suites.mjs). This suite cannot share a server: its HTTP
+// turns need the server's CHAR_FAKE_INFERENCE to be the canned STUDIO JSON
+// (a shared server's generic reply makes every turn die invalid_output — the
+// nightly failure of 2026-08-17), its per-phase reply swaps (DECLINE/FAILGEN)
+// only work because the in-process half reads THIS process's env, and it
+// drives the queue runner BY HAND, which a shared server's live queue loop
+// would race. Owning the server is the suite's design, not an optimization.
+const BASE = `http://localhost:${PORT}`;
 const RUN = Date.now();
 const PASSWORD = "password12345";
 const OWNER_EMAIL = `studio-${RUN}-owner@local.dev`;
@@ -1231,8 +1239,8 @@ async function cleanup(): Promise<void> {
 }
 
 // ── main ─────────────────────────────────────────────────────────────────────
-const external = Boolean(process.env.CHAR_BASE);
-const server = external ? null : bootServer();
+// No CHAR_BASE branch on purpose — see the BASE comment above.
+const server = bootServer();
 try {
   if (!(await waitForServer())) throw new Error(`server on ${BASE} never became healthy`);
   await run();

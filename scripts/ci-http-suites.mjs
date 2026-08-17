@@ -39,9 +39,15 @@ const SUITES = [
     ["CHAR_FAKE_IMAGE"],
   ],
   [
+    // EXCEPTION to the shared-server pattern: this suite IGNORES CHAR_BASE and
+    // always boots its own server (see the BASE comment in studio-tests.ts) —
+    // its turns need a studio-shaped canned CHAR_FAKE_INFERENCE reply, its
+    // per-phase reply swaps are in-process, and it hand-drives the queue
+    // runner, none of which a shared server can provide. It needs NOTHING
+    // from the caller's server env; it only needs DATABASE_URL.
     "test:studio",
     "studio session/turn isolation, the prompt-never-serialized seam, and the zero-balance queue → webhook-credit → runner money path",
-    ["CHAR_FAKE_IMAGE", "CHAR_FAKE_INFERENCE", "CHAR_STUDIO_QUEUE_INTERVAL_MS"],
+    [],
   ],
   [
     "test:persona-publish",
