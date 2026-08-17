@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { characterEditorUrl } from "@/lib/app-urls";
+import { studioUrl } from "@/lib/app-urls";
 import { ChevronDown, GitBranch, Loader2, SendHorizontal, Sparkles } from "lucide-react";
 import Link from "next/link";
 import type { UpstreamCharacterUpdate } from "@/lib/community/published-characters";
@@ -1084,7 +1084,7 @@ export function ChatPanel({
           cardArt={avatarPath}
           currentPortrait={portraitSrc}
           onUsePortrait={(src) => setPortraitOverride(src === avatarPath ? null : src)}
-          studioHref={characterEditorUrl(characterRef, "images")}
+          studioHref={studioUrl(characterRef)}
           data={galleryData}
           openImageId={galleryImageId}
         />

@@ -6,9 +6,12 @@ writes generation prompts behind the scenes; each user turn produces N images
 that land in the thread AND the per-character library. Golden goal: chatting →
 generating with zero settings friction.
 
-Slice 1 shipped 2026-08-10. The classic form studio
-(`/characters/[id]/images`) and the compact avatar modal are untouched and
-coexist.
+Slice 1 shipped 2026-08-10. **2026-08-17: the classic form studio was retired**
+— `/characters/[id]/images` is gone (404s; owner call: no legacy redirect), and
+every entry point (chat gallery, editor library, creator "tweak the look",
+`/start?to=images`, Discover, sidebar) lands here via `studioUrl()`, with
+`?prompt=` carrying the cross-page handoff. The compact avatar modal keeps its
+own form (`components/images/image-studio.tsx`).
 
 ## Program slices
 

@@ -56,7 +56,7 @@ const IMG: GeneratedImageView = {
 };
 
 const LIST_KEY = "/api/images?characterLineageId=lin-1";
-const STUDIO = "/characters/lin-1/images";
+const STUDIO = "/studio/lin1short2345";
 
 function library() {
   return render(
@@ -96,7 +96,7 @@ describe("CharacterImageLibrary — load states", () => {
 });
 
 describe("CharacterImageLibrary — the viewer", () => {
-  it("shows the source prompt, the provenance line, and a reuse link carrying both", () => {
+  it("shows the source prompt, the provenance line, and a reuse link carrying the prompt", () => {
     responses[LIST_KEY] = { data: { images: [IMG] } };
     library();
     fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
@@ -105,32 +105,9 @@ describe("CharacterImageLibrary — the viewer", () => {
     // in its own (money-green) span, which is why this reads the card's text.
     const made = screen.getByText(/^made with$/i).parentElement;
     expect(made?.textContent).toMatch(/Realistic · \$0\.02 ·/i);
+    // Prompt only: the studio picks its model server-side per turn.
     const reuse = screen.getByRole("link", { name: /reuse this prompt/i });
-    expect(reuse).toHaveAttribute(
-      "href",
-      `${STUDIO}?prompt=${encodeURIComponent(IMG.prompt)}&model=realistic`,
-    );
-  });
-
-  it("in-studio reuse is a callback that closes the viewer — never a self-link", () => {
-    responses[LIST_KEY] = { data: { images: [IMG] } };
-    const onReusePrompt = vi.fn();
-    render(
-      <CharacterImageLibrary
-        lineageId="lin-1"
-        characterName="Mirelle"
-        studioHref={STUDIO}
-        inStudio
-        onReusePrompt={onReusePrompt}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
-    // A link here would navigate to the page we're already on, dumping the whole
-    // prompt into the URL without ever reaching the mounted studio's state.
-    expect(screen.queryByRole("link", { name: /reuse this prompt/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /reuse this prompt/i }));
-    expect(onReusePrompt).toHaveBeenCalledWith(IMG);
-    expect(screen.queryByText(/^made with$/i)).not.toBeInTheDocument(); // viewer closed
+    expect(reuse).toHaveAttribute("href", `${STUDIO}?prompt=${encodeURIComponent(IMG.prompt)}`);
   });
 
   it("a model that has left the roster still shows the image, without the price line", () => {

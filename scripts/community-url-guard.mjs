@@ -48,7 +48,7 @@ const ALLOW = new Set([
 ]);
 
 /** `/c/${…}` — a dynamic public OR private app path assembled by hand. */
-const DYNAMIC = /["'`]\/(c|s|p|u|t|img|start|chat|characters|personas|lorebooks)\/\$\{/;
+const DYNAMIC = /["'`]\/(c|s|p|u|t|img|start|chat|characters|personas|lorebooks|studio)\/\$\{/;
 /** A fixed community route with a named constant in urls.ts. */
 const LITERAL = /["'`]\/(gallery|favorites|inbox)["'`]/;
 

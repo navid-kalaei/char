@@ -7,10 +7,15 @@ pipeline underneath it (storage, provenance, metering, screen) shipped as slices
 [`roadmap/community/image-generator.md`](../roadmap/community/image-generator.md)
 §8, wireframe: *Image Generation Studio Wireframes* (Prompt 8).
 
-> Since 2026-08-10 the **chat-driven Studio** (`/studio`,
-> [`roadmap/studio/architecture.md`](../roadmap/studio/architecture.md))
-> coexists with this form studio: same pipeline, same library, a conversation
-> instead of a prompt field. This page and the avatar modal are unchanged.
+> **2026-08-17: the form studio page is RETIRED.** The **chat-driven Studio**
+> (`/studio`, [`roadmap/studio/architecture.md`](../roadmap/studio/architecture.md))
+> is now the ONLY generation surface: same pipeline, same library, a
+> conversation instead of a prompt field. `/characters/[id]/images` is gone
+> (404s — owner call: no legacy redirect). Cross-page handoffs carry
+> `?prompt=` into `/studio/[ref]`; `&model=` is dropped — the Studio picks its
+> model server-side per turn. The **inline avatar modal** is unchanged and is
+> what the rest of this doc's component-level detail now describes; page-scale
+> sections below are kept as historical context for the shared pipeline.
 
 ---
 
@@ -18,7 +23,7 @@ pipeline underneath it (storage, provenance, metering, screen) shipped as slices
 
 | Surface | Where | What |
 | --- | --- | --- |
-| **Studio** | `/characters/[id]/images` | Pick a model, get a prompt written from the card, generate one image for a stated price |
+| **Studio** | `/studio/[characterRef]` | Chat-driven generation — see `roadmap/studio/architecture.md` |
 | **Library strip** | character editor + the studio itself | Every image generated for that character, private, newest first |
 | **Viewer** | tap a tile | The source prompt, "Reuse this prompt", set-as-avatar, delete |
 | **Inline avatar modal** | *not mounted yet* — slices 3 and 5 | The studio at modal scale, or pick from images already generated |
@@ -197,9 +202,8 @@ src/lib/images/library.ts              listing · delete · applyImageAsAvatar (
 src/app/api/images/route.ts            GET listing
 src/app/api/images/[id]/route.ts       DELETE
 src/app/api/images/[id]/avatar/route.ts POST set-as-avatar
-src/app/(app)/characters/[id]/images/  the studio page (RSC roster) + its client half
 src/components/images/
-  image-studio.tsx                     the state machine, page AND modal scale
+  image-studio.tsx                     the avatar modal's generate form
   image-model-picker.tsx               display name + hint + price, expanded or collapsed
   image-states.tsx                     insufficient / failed / refused / progress / 18+ badge
   image-library.tsx                    strip · viewer · picker grid

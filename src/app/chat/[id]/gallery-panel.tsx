@@ -417,7 +417,7 @@ function LightboxMenu({
               <Download className="h-3.5 w-3.5" /> {"Download"}
             </a>
             <Link
-              href={`${studioHref}?prompt=${encodeURIComponent(image.prompt)}&model=${encodeURIComponent(image.modelId)}`}
+              href={`${studioHref}?prompt=${encodeURIComponent(image.prompt)}`}
               className={row}
               onClick={() => setOpen(false)}
             >

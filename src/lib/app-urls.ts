@@ -25,7 +25,9 @@ export function studioUrl(characterRef?: string, sessionRef?: string): string {
   return sessionRef ? `${base}/${encodeURIComponent(sessionRef)}` : base;
 }
 
-export type CharacterSubpage = "edit" | "images" | "lore";
+// "images" was retired with the form-based image page (2026-08-17) — image
+// generation lives in the Studio (studioUrl); the old route is gone and 404s.
+export type CharacterSubpage = "edit" | "lore";
 
 /** A character's private pages — there is no bare /characters/[id] page. */
 export function characterEditorUrl(ref: string, sub: CharacterSubpage = "edit"): string {

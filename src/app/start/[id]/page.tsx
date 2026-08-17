@@ -7,7 +7,7 @@ import { getLineage } from "@/lib/characters/character-store";
 import { clonePublicCharacter } from "@/lib/characters/public-library";
 import { bumpChatStarted } from "@/lib/characters/published-catalog";
 import { startUrl, type StartDestination } from "@/lib/community/urls";
-import { characterEditorUrl, chatUrl } from "@/lib/app-urls";
+import { chatUrl, studioUrl } from "@/lib/app-urls";
 
 export const dynamic = "force-dynamic";
 
@@ -84,7 +84,7 @@ export default async function StartPage(props: {
 /** The two landing paths, both built from the viewer's OWN lineage ref (the
  *  humane short id — the only form the target pages resolve). */
 function landing(lineageRef: string, to: StartDestination): string {
-  return to === "images" ? characterEditorUrl(lineageRef, "images") : chatUrl(lineageRef);
+  return to === "images" ? studioUrl(lineageRef) : chatUrl(lineageRef);
 }
 
 /** `?to=` — anything that isn't the one extra literal means "chat". */

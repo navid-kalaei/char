@@ -10,7 +10,7 @@
 // counts, and it disappears entirely when there is nothing to show.
 
 import * as React from "react";
-import { characterEditorUrl } from "@/lib/app-urls";
+import { studioUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -160,7 +160,7 @@ export function YourLatestCard({
   // character studio, so it falls through to the library rather than a 404.
   const newest = images[0];
   const generateHref = newest?.characterLineageShortId
-    ? characterEditorUrl(newest.characterLineageShortId, "images")
+    ? studioUrl(newest.characterLineageShortId)
     : "/library";
 
   return (

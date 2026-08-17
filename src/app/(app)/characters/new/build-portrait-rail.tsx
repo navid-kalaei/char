@@ -9,7 +9,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
-import { characterEditorUrl } from "@/lib/app-urls";
+import { studioUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import type { GeneratedImageView } from "@/lib/validators";
 import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
@@ -178,7 +178,7 @@ export function BuildPortraitRail({
       {notice}
 
       <Link
-        href={`${characterEditorUrl(detail.characterRef, "images")}?prompt=${encodeURIComponent(detail.look ?? "")}`}
+        href={`${studioUrl(detail.characterRef)}?prompt=${encodeURIComponent(detail.look ?? "")}`}
         className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
       >
         tweak the look →

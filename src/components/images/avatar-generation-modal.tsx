@@ -217,7 +217,6 @@ export function AvatarGenerationModal({
             subject={subject}
             models={roster?.models ?? []}
             rosterError={rosterError != null}
-            compact
             initialPrompt={initialPrompt}
             onGenerated={() => void refreshList()}
             // In-modal result: ONE action, which applies and returns.

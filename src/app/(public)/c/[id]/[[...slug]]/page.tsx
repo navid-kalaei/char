@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { characterEditorUrl } from "@/lib/app-urls";
+import { characterEditorUrl, studioUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { cache } from "react";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -316,7 +316,7 @@ export default async function CharacterPage(props: PageProps) {
     isOwn && viewerId ? await getLineage(viewerId, row.sourceLineageId) : viewerLineage;
   const ownLineageId = isOwn ? row.sourceLineageId : (viewerLineage?.id ?? null);
   const ownLineageRef = ownLineage?.shortId ?? ownLineageId;
-  const studioPath = ownLineageRef ? characterEditorUrl(ownLineageRef, "images") : null;
+  const studioPath = ownLineageRef ? studioUrl(ownLineageRef) : null;
 
   // ONE batch lookup for every identity this page renders: story publishers, the
   // remix creators in the shelf, and the original's creator for the badge.

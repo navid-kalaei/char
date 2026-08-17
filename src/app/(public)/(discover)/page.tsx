@@ -35,7 +35,7 @@ import {
 } from "@/lib/discover/discover-rank";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeInfoMap } from "@/lib/chat/chats";
-import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
+import { chatUrl, studioUrl } from "@/lib/app-urls";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { Button } from "@/components/ui/button";
@@ -260,7 +260,7 @@ export default async function Home(
         // owns a clone, otherwise the clone-then-studio entry, which re-runs
         // every gate /start owns (auth, 18+, onboarding).
         generateHref: ownedClone
-          ? characterEditorUrl(ownedClone.shortId ?? ownedClone.id, "images")
+          ? studioUrl(ownedClone.shortId ?? ownedClone.id)
           : startUrl(c.id, { to: "images" }),
         favorited: favoritedIds.has(c.id),
         attribution: attributionFor(c.id),

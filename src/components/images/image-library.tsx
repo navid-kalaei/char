@@ -129,8 +129,6 @@ export function CharacterImageLibrary({
   lineageId,
   characterName,
   studioHref,
-  inStudio = false,
-  onReusePrompt,
   priceFloorMicro,
   publish,
   pending = 0,
@@ -138,14 +136,6 @@ export function CharacterImageLibrary({
   lineageId: string;
   characterName: string;
   studioHref: string;
-  /** True when the strip is mounted ON the studio page — hides the "Open
-   *  studio" CTAs, which would be self-links there. */
-  inStudio?: boolean;
-  /** In-studio reuse: fill the already-mounted studio in place. Without it the
-   *  viewer links to `studioHref?prompt=…` — right for a cross-page handoff,
-   *  wrong on the studio page itself, where that self-navigation dumps the
-   *  whole prompt into the URL and never reaches the mounted field's state. */
-  onReusePrompt?: (image: GeneratedImageView) => void;
   /** Cheapest model in the roster — §03's "from $0.02 an image". */
   priceFloorMicro?: number;
   /** Slice 5c: mount the Publish action in the viewer. See ImageStudioProps. */
@@ -175,13 +165,11 @@ export function CharacterImageLibrary({
       <div className="flex flex-wrap items-center gap-2.5 border-b px-5 py-3.5">
         <h2 className="text-sm font-bold">Images</h2>
         <span className="font-mono text-[10.5px] text-muted-foreground">private · only you</span>
-        {inStudio ? null : (
-          <Link href={studioHref} className="ml-auto">
-            <Button type="button" variant="outline" size="sm" className="min-h-9 pointer-coarse:min-h-11">
-              Open studio
-            </Button>
-          </Link>
-        )}
+        <Link href={studioHref} className="ml-auto">
+          <Button type="button" variant="outline" size="sm" className="min-h-9 pointer-coarse:min-h-11">
+            Open studio
+          </Button>
+        </Link>
       </div>
 
       <div className="px-5 py-4">
@@ -198,17 +186,11 @@ export function CharacterImageLibrary({
         ) : isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : images.length === 0 && pending === 0 ? (
-          inStudio ? (
-            <p className="text-sm text-muted-foreground">
-              No images of {characterName} yet — generate one above and it will appear here.
-            </p>
-          ) : (
-            <ImageLibraryEmpty
-              subjectName={characterName}
-              studioHref={studioHref}
-              {...(priceFloorMicro != null ? { priceFloorMicro } : {})}
-            />
-          )
+          <ImageLibraryEmpty
+            subjectName={characterName}
+            studioHref={studioHref}
+            {...(priceFloorMicro != null ? { priceFloorMicro } : {})}
+          />
         ) : (
           <div className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0">
             {Array.from({ length: pending }, (_, i) => (
@@ -241,17 +223,11 @@ export function CharacterImageLibrary({
       <ImageViewer
         image={viewing}
         onClose={() => setViewing(null)}
-        {...(onReusePrompt
-          ? {
-              onReusePrompt: (img: GeneratedImageView) => {
-                setViewing(null);
-                onReusePrompt(img);
-              },
-            }
-          : {
-              reusePromptHref: (img: GeneratedImageView) =>
-                `${studioHref}?prompt=${encodeURIComponent(img.prompt)}&model=${encodeURIComponent(img.modelId)}`,
-            })}
+        // The studio picks its model server-side per turn, so only the prompt
+        // crosses the handoff.
+        reusePromptHref={(img: GeneratedImageView) =>
+          `${studioHref}?prompt=${encodeURIComponent(img.prompt)}`
+        }
         onDelete={remove}
         publish={publish}
         characterName={characterName}
@@ -279,7 +255,6 @@ export function ImageViewer({
   image,
   onClose,
   reusePromptHref,
-  onReusePrompt,
   onDelete,
   onSetAsAvatar,
   publish,
@@ -288,8 +263,6 @@ export function ImageViewer({
   image: GeneratedImageView | null;
   onClose: () => void;
   reusePromptHref?: (image: GeneratedImageView) => string;
-  /** In-place variant of reuse — takes precedence over `reusePromptHref`. */
-  onReusePrompt?: (image: GeneratedImageView) => void;
   onDelete?: (image: GeneratedImageView) => Promise<void>;
   onSetAsAvatar?: (image: GeneratedImageView) => Promise<void>;
   /** Slice 5c: the gallery-publish entry point. */
@@ -354,15 +327,7 @@ export function ImageViewer({
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          {onReusePrompt ? (
-            <Button
-              type="button"
-              className="min-h-11 max-sm:w-full"
-              onClick={() => onReusePrompt(image)}
-            >
-              Reuse this prompt
-            </Button>
-          ) : reusePromptHref ? (
+          {reusePromptHref ? (
             <Link href={reusePromptHref(image)} className="max-sm:w-full">
               <Button type="button" className="min-h-11 max-sm:w-full">
                 Reuse this prompt

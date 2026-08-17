@@ -9,7 +9,7 @@ the short id is the ONLY form the pages resolve.
 | surface | URL |
 | --- | --- |
 | chat room | `/chat/xx7wh8wcqvm9` · `/chat/xx7wh8wcqvm9/k3m2p4q8r7s9` |
-| character pages | `/characters/xx7wh8wcqvm9/edit\|images\|lore` |
+| character pages | `/characters/xx7wh8wcqvm9/edit\|lore` (`…/images` retired — generation lives at `/studio/<ref>`) |
 | persona editor | `/personas/<short>` |
 | lorebook editor | `/lorebooks/<short>` |
 
