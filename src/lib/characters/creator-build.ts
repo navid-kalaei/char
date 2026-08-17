@@ -397,6 +397,7 @@ async function generateStageOnce<T>(
         userId,
         model: active.model,
         realModel: active.model,
+        task,
         hasProviderUsage: !cfg.noUsage,
         ...usage,
       });
@@ -456,6 +457,8 @@ async function generateStageOnce<T>(
       userId,
       model: model.id,
       realModel: primary.model,
+      task,
+      credential: primary.credential,
       backendCost: primary.cost ?? null,
       promptTokens: result.promptTokens,
       completionTokens: result.completionTokens,
@@ -859,6 +862,10 @@ export async function enqueueBuilds(
       .update(creatorBuild)
       .set({
         sections: initialSections(),
+        // C11: freeze the flat price the user was just quoted — the runner
+        // reserves AND settles from the ROW, so a constant/tier change
+        // mid-queue can't move this build's bill.
+        priceMicro: CREATOR_BUILD_PRICE_MICRO,
         attempts: 0,
         nextAttemptAt: now,
         updatedAt: now,
@@ -906,6 +913,12 @@ interface PassMoney {
   costMicro: number;
   costKnown: boolean;
   anchored: boolean;
+}
+
+/** The FROZEN flat price of this build (C11); legacy rows (pre-freeze NULL)
+ *  read as the classic constant. The ONE accessor every money site uses. */
+function buildPriceMicro(build: BuildRow): number {
+  return build.priceMicro ?? CREATOR_BUILD_PRICE_MICRO;
 }
 
 function settleMeta(build: BuildRow) {
@@ -969,7 +982,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
       await recordSettleInputs({
         userId,
         reserveId: money.reserveId,
-        actualCostMicro: CREATOR_BUILD_PRICE_MICRO,
+        actualCostMicro: buildPriceMicro(build),
         cogs: settleCogs(money),
         meta: settleMeta(build),
       }).catch((e) => console.warn("[creator-build] settle-anchor failed (swallowed):", e));
@@ -1017,7 +1030,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
     if (money.charge === null || money.charge === "refunded") {
       const reservation = await reserveForTurn({
         userId,
-        maxCostMicro: CREATOR_BUILD_PRICE_MICRO,
+        maxCostMicro: buildPriceMicro(build),
         priceKnown: true,
         model: CREATOR_BUILD_RESERVE_MODEL,
       });
@@ -1170,14 +1183,14 @@ async function settleOrRelease(
     await recordSettleInputs({
       userId,
       reserveId: money.reserveId,
-      actualCostMicro: CREATOR_BUILD_PRICE_MICRO,
+      actualCostMicro: buildPriceMicro(build),
       cogs,
       meta,
     }).catch((e) => console.warn("[creator-build] settle-anchor refresh failed (swallowed):", e));
     await settleTurn({
       userId,
       reserveId: money.reserveId,
-      actualCostMicro: CREATOR_BUILD_PRICE_MICRO,
+      actualCostMicro: buildPriceMicro(build),
       cogs,
       meta,
     }).catch((e) => reportError("creator.build/settle", e, { userId }));
@@ -1387,7 +1400,17 @@ export async function retryBuildSection(
   await mergeSection(userId, lineageId, section, { state: "pending" });
   await db
     .update(creatorBuild)
-    .set({ attempts: 0, nextAttemptAt: nowMs(), updatedAt: nowMs() })
+    .set({
+      attempts: 0,
+      nextAttemptAt: nowMs(),
+      updatedAt: nowMs(),
+      // A retry that will RE-charge is economically a fresh build — re-freeze
+      // at the price quoted NOW (C11). A post-settle retry keeps its frozen
+      // price: nothing new is charged.
+      ...(build.charge === null || build.charge === "refunded"
+        ? { priceMicro: CREATOR_BUILD_PRICE_MICRO }
+        : {}),
+    })
     .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
   return { ok: true };
 }

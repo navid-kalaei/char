@@ -390,6 +390,61 @@ async function main() {
   check("brake: nothing was dealt", (await dealt(USER_D, brakeIdea.id)) === 0);
   check("brake: nothing was charged", (await wallet.getBalance(USER_D)).balanceMicro === 0);
 
+  // --- 16. task-binding freeze: the quoted per-model price holds -------------
+  // The task→model→route money contract: binding the nominee task to a pricier
+  // model quotes that model's flat price, FREEZES model+price on the deal row at
+  // enqueue, and settles every card from the ROW — so a map/catalog edit (or a
+  // rebind) mid-queue can never move an already-quoted hand's bill. Needs the
+  // REAL catalog to carry char-prime (the resolver reads it; the example
+  // template ships it) — skipped honestly when this environment's doesn't.
+  {
+    const catalogMod = await import("../src/lib/billing/char-catalog.ts");
+    // Unreadable catalog (no at-rest key in this shell) = same skip as absent:
+    // the binding resolver would equally fall back to the pin there.
+    const boundModel = await catalogMod.resolveCatalogModel("char-prime").catch(() => null);
+    const primeEntry = schema.SUGGESTION_PRICES_MICRO["char-prime"];
+    if (!boundModel || !primeEntry) {
+      console.log(
+        "  \x1b[33m⊘ SKIP\x1b[0m binding-freeze: this environment's catalog has no readable char-prime",
+      );
+    } else {
+      const USER_E = "creator-suggest-e";
+      await wipeUsers(pgPool, [USER_E]);
+      await fund(USER_E, primeEntry.priceMicro * 10);
+      await settings.writeSettings(USER_E, {
+        creatorMaxSuggestions: 4,
+        taskBindings: { creator_suggestion: { source: "char", model: "char-prime" } },
+      });
+      const boundIdea = (await store.createOrReopenIdea(USER_E, "a bound-model idea")).idea;
+      const beforeBound = await wallet.getBalance(USER_E);
+      const boundKick = await dealer.enqueueDeal(USER_E, boundIdea.id);
+      check("binding: deal accepted", boundKick.ok === true, JSON.stringify(boundKick));
+      const frozen = await pgPool.query<{ model_id: string | null; price_micro: number | null }>(
+        "SELECT model_id, price_micro FROM creator_deal WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
+        [USER_E],
+      );
+      check(
+        "binding: model + per-model price FROZEN on the row at enqueue",
+        frozen.rows[0]?.model_id === "char-prime" &&
+          frozen.rows[0]?.price_micro === primeEntry.priceMicro,
+        JSON.stringify(frozen.rows[0]),
+      );
+      // Rebind mid-queue — must not touch the frozen hand.
+      await settings.writeSettings(USER_E, { taskBindings: {} });
+      await drain();
+      const boundDealt = await dealt(USER_E, boundIdea.id);
+      const afterBound = await wallet.getBalance(USER_E);
+      check(
+        "binding: every card settles at the FROZEN per-model price, rebind ignored",
+        boundDealt > 0 &&
+          beforeBound.balanceMicro - afterBound.balanceMicro === boundDealt * primeEntry.priceMicro,
+        `dealt ${boundDealt}, moved ${beforeBound.balanceMicro - afterBound.balanceMicro}, per-card ${primeEntry.priceMicro}`,
+      );
+      check("binding: no hold left behind", afterBound.heldMicro === 0);
+      await wipeUsers(pgPool, [USER_E]);
+    }
+  }
+
   await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);

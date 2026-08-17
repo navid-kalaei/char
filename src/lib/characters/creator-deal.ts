@@ -55,9 +55,11 @@ import { nowMs } from "@/lib/now";
 import {
   creatorSuggestionConceptSchema,
   SUGGESTION_PRICE_MICRO,
+  SUGGESTION_PRICES_MICRO,
   type CreatorSuggestionCap,
   type CreatorSuggestionConcept,
 } from "@/lib/characters/creator-schema";
+import { resolveTaskExecution } from "@/lib/prompts/task-binding";
 import {
   getIdea,
   ideaDedupeContext,
@@ -243,6 +245,11 @@ interface GeneratedCard {
 async function generateConcept(
   userId: string,
   args: { idea: string; angle: string; avoid: string; index: number },
+  /** The hand's FROZEN model (creator_deal.model_id). Null = the admin pin. A
+   *  frozen model that no longer resolves (disabled/delisted mid-queue) falls
+   *  back to the pin — the QUOTE still holds (the frozen price), the COGS
+   *  variance is the platform's, never the user's. */
+  preferredModelId?: string | null,
 ): Promise<GeneratedCard | null> {
   try {
     const active = await getActivePrompt("creator_suggestion");
@@ -267,8 +274,9 @@ async function generateConcept(
       recordInternalTaskUsage({
         kind: "task",
         userId,
-        model: active.model,
-        realModel: active.model,
+        model: preferredModelId ?? active.model,
+        realModel: preferredModelId ?? active.model,
+        task: "creator_suggestion",
         hasProviderUsage: !cfg.noUsage,
         ...usage,
       });
@@ -285,7 +293,9 @@ async function generateConcept(
       };
     }
 
-    const model = await resolveCatalogModel(active.model);
+    const model =
+      (preferredModelId ? await resolveCatalogModel(preferredModelId) : null) ??
+      (await resolveCatalogModel(active.model));
     if (!model) return null;
     const cfg = await loadCharConfig();
     if (!cfg) return null;
@@ -298,34 +308,50 @@ async function generateConcept(
       { role: "system", content: rendered.system },
       { role: "user", content: rendered.user },
     ];
-    const languageModel = buildModel(
-      cred.provider,
-      primary.model,
-      cred.apiKey,
-      {
-        reverse_proxy: cred.reverseProxy,
-        proxy_password: cred.proxyPassword,
-      },
-      // A character pitch is four short fields — there is nothing here worth
-      // thinking about, and a thinking model bills its chain of thought as
-      // completion and truncates the JSON before it closes (measured on
-      // glm-5.2: 2 of 3 cards lost with reasoning on, 3 of 3 without). This is
-      // a property of the TASK, not of whichever model is pinned today, so it
-      // stays here rather than in the catalog entry. `managed` is separate: this
-      // is the catalog credential, so it takes the P5 routing pin.
-      { disableReasoning: true, managed: true },
-    );
-    const result = await structuredGenerateWithModel(languageModel, {
-      messages,
-      schema: creatorSuggestionConceptSchema,
-      schemaName: "creator_suggestion",
-      schemaDescription: "One proposed character concept: name, hook, blurb, flavour tags.",
-      maxOutputTokens: def.outputTokenCap,
-      // Warm: a batch of eight concepts from one sentence needs spread, and
-      // near-twins are dropped anyway.
-      temperature: 0.9,
-      signal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
-    });
+    // A character pitch is four short fields — there is nothing here worth
+    // thinking about, and a thinking model bills its chain of thought as
+    // completion and truncates the JSON before it closes (measured on glm-5.2:
+    // 2 of 3 cards lost with reasoning on, 3 of 3 without). So the FIRST
+    // attempt always asks the provider to skip reasoning. But some endpoints
+    // HARD-REJECT that knob ("Reasoning is mandatory for this endpoint" —
+    // aion-2.0, measured live 2026-08-12; see creator-build.ts, which never
+    // sends it for exactly this reason), and since the nominee model is now
+    // USER-CHOSEN (task→model binding), the dealer can meet such a model any
+    // day. Rather than a new per-model catalog flag, retry ONCE without the
+    // knob, with the catalog's reasoning headroom on the output cap — the
+    // reject is an immediate 4xx, so the failed first attempt costs nothing.
+    const attempt = async (disableReasoning: boolean) => {
+      const languageModel = buildModel(
+        cred.provider,
+        primary.model,
+        cred.apiKey,
+        {
+          reverse_proxy: cred.reverseProxy,
+          proxy_password: cred.proxyPassword,
+        },
+        // `managed`: the catalog credential, so it takes the P5 routing pin.
+        { ...(disableReasoning ? { disableReasoning: true } : {}), managed: true },
+      );
+      return structuredGenerateWithModel(languageModel, {
+        messages,
+        schema: creatorSuggestionConceptSchema,
+        schemaName: "creator_suggestion",
+        schemaDescription: "One proposed character concept: name, hook, blurb, flavour tags.",
+        maxOutputTokens: disableReasoning
+          ? def.outputTokenCap
+          : Math.ceil(def.outputTokenCap * (model.reasoningReserveMultiplier ?? 1)),
+        // Warm: a batch of eight concepts from one sentence needs spread, and
+        // near-twins are dropped anyway.
+        temperature: 0.9,
+        signal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
+      });
+    };
+    let result;
+    try {
+      result = await attempt(true);
+    } catch {
+      result = await attempt(false);
+    }
     // Platform-paid: this usage never touches the user's wallet. Their charge is
     // the flat per-card price, settled by the caller only if the card survives.
     recordInternalTaskUsage({
@@ -333,6 +359,8 @@ async function generateConcept(
       userId,
       model: model.id,
       realModel: primary.model,
+      task: "creator_suggestion",
+      credential: primary.credential,
       backendCost: primary.cost ?? null,
       promptTokens: result.promptTokens,
       completionTokens: result.completionTokens,
@@ -415,13 +443,28 @@ export async function enqueueDeal(userId: string, ideaId: string): Promise<Enque
   const settings = await readSettings(userId);
   const cap = settings.creatorMaxSuggestions;
 
+  // Task→model binding (task→model→route): the user's nominee model choice,
+  // resolved through the SAME resolver runTask uses (this flow bypasses runTask,
+  // so this call IS its binding enforcement layer — a BYOK or ineligible ref
+  // resolves to null and the hand runs the admin pin). Both the model AND its
+  // quoted flat price are FROZEN on the row: the quote the user tapped is what
+  // every card settles at, whatever the map or catalog says by run time.
+  const exec = await resolveTaskExecution({
+    task: "creator_suggestion",
+    def: TASK_DEFS.creator_suggestion,
+    settings,
+    userId,
+  });
+  const boundId = exec.kind === "managed" ? (exec.bound?.id ?? null) : null;
+  const priceMicro = (boundId ? SUGGESTION_PRICES_MICRO[boundId]?.priceMicro : null) ?? SUGGESTION_PRICE_MICRO;
+
   const { availableMicro } = await getBalance(userId);
-  if (availableMicro < SUGGESTION_PRICE_MICRO) {
+  if (availableMicro < priceMicro) {
     return {
       ok: false,
       code: "insufficient_balance",
       message: "Add credit to deal suggestions.",
-      requiredMicro: SUGGESTION_PRICE_MICRO,
+      requiredMicro: priceMicro,
       availableMicro,
     };
   }
@@ -435,6 +478,8 @@ export async function enqueueDeal(userId: string, ideaId: string): Promise<Enque
       ideaId,
       status: "queued",
       cap,
+      modelId: boundId,
+      priceMicro,
       dealt: 0,
       attempts: 0,
       nextAttemptAt: now,
@@ -459,11 +504,22 @@ interface DealRow {
   userId: string;
   ideaId: string;
   cap: number;
+  /** FROZEN at enqueue: the user's bound model (null = admin pin) and the flat
+   *  per-card price quoted then. Every reserve/settle of this hand uses the
+   *  frozen price — see enqueueDeal. */
+  modelId: string | null;
+  priceMicro: number | null;
   /** Cards already dealt by an EARLIER pass over this row (see `bumpDealt`).
    *  The cap applies to the row, not to a pass, so this is what a resume
    *  subtracts — without it a re-lease deals a second full hand. */
   dealt: number;
   attempts: number;
+}
+
+/** The frozen per-card price of a hand; legacy rows (pre-freeze NULL) read as
+ *  the classic constant. The ONE accessor both money sites use. */
+function dealPriceMicro(deal: DealRow): number {
+  return deal.priceMicro ?? SUGGESTION_PRICE_MICRO;
 }
 
 /** Lease ONE due deal (fleet-safe): pushes its wake time out by the lease window
@@ -496,6 +552,8 @@ export async function leaseDueDeal(): Promise<DealRow | null> {
         userId: row.userId,
         ideaId: row.ideaId,
         cap: row.cap,
+        modelId: row.modelId,
+        priceMicro: row.priceMicro,
         dealt: row.dealt,
         attempts: row.attempts,
       }
@@ -549,12 +607,11 @@ async function runCard(
   args: { idea: string; index: number; avoid: string; taken: TakenSet },
 ): Promise<CardOutcome> {
   const angle = ANGLES[args.index % ANGLES.length] ?? ANGLES[0] ?? "a fresh reading of the idea";
-  const card = await generateConcept(deal.userId, {
-    idea: args.idea,
-    angle,
-    avoid: args.avoid,
-    index: args.index,
-  });
+  const card = await generateConcept(
+    deal.userId,
+    { idea: args.idea, angle, avoid: args.avoid, index: args.index },
+    deal.modelId,
+  );
   if (!card) {
     await releaseReserve(deal.userId, reserveId).catch(() => {});
     return "failed";
@@ -595,14 +652,14 @@ async function runCard(
   await recordSettleInputs({
     userId: deal.userId,
     reserveId,
-    actualCostMicro: SUGGESTION_PRICE_MICRO,
+    actualCostMicro: dealPriceMicro(deal),
     cogs,
     meta,
   }).catch((e) => console.warn("[creator] settle-anchor write failed (swallowed):", e));
   await settleTurn({
     userId: deal.userId,
     reserveId,
-    actualCostMicro: SUGGESTION_PRICE_MICRO,
+    actualCostMicro: dealPriceMicro(deal),
     cogs,
     meta,
   }).catch((e) => reportError("creator.deal/settle", e, { userId: deal.userId }));
@@ -655,7 +712,7 @@ export async function runDeal(deal: DealRow): Promise<void> {
     for (let i = 0; i < remaining; i++) {
       const reservation = await reserveForTurn({
         userId: deal.userId,
-        maxCostMicro: SUGGESTION_PRICE_MICRO,
+        maxCostMicro: dealPriceMicro(deal),
         priceKnown: true,
         model: CREATOR_RESERVE_MODEL,
       });

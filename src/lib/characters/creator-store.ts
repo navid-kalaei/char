@@ -32,10 +32,14 @@ import { characterCard, characterLineage } from "@/db/schema/character";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import { nowMs } from "@/lib/now";
 import { readSettings } from "@/lib/settings/settings";
+import { resolveTaskExecution } from "@/lib/prompts/task-binding";
+import { TASK_DEFS } from "@/lib/prompts/tasks";
 import {
   buildSectionsSchema,
   creatorDealEstimate,
   CREATOR_LIST_LIMIT,
+  SUGGESTION_PRICE_MICRO,
+  SUGGESTION_PRICES_MICRO,
   suggestionTagsSchema,
   type CreatorBuildSections,
   type CreatorBuildStatus,
@@ -585,10 +589,21 @@ export async function getIdeaDetail(
 }
 
 /** The deal price + the user's sticky cap, as the buttons render it. Reads
- *  settings server-side — the cap is a spend ceiling, never a client hint. */
+ *  settings server-side — the cap is a spend ceiling, never a client hint. The
+ *  price is the user's BOUND nominee model's per-card price (task→model
+ *  binding), resolved through the same resolver enqueueDeal freezes from, so
+ *  the button's "est." can never disagree with what the row will bill. */
 export async function readDealEstimate(userId: string) {
   const settings = await readSettings(userId);
-  return creatorDealEstimate(settings.creatorMaxSuggestions);
+  const exec = await resolveTaskExecution({
+    task: "creator_suggestion",
+    def: TASK_DEFS.creator_suggestion,
+    settings,
+    userId,
+  });
+  const boundId = exec.kind === "managed" ? exec.bound?.id : undefined;
+  const priceMicro = (boundId ? SUGGESTION_PRICES_MICRO[boundId]?.priceMicro : undefined) ?? SUGGESTION_PRICE_MICRO;
+  return creatorDealEstimate(settings.creatorMaxSuggestions, priceMicro);
 }
 
 // ── Dedupe context ───────────────────────────────────────────────────────────
