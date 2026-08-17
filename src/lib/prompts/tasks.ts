@@ -212,6 +212,17 @@ export interface TaskDef {
    * creator_suggestion: the deal is a flat-priced platform pipeline.
    */
   byok?: boolean;
+  /**
+   * Money classification of this task's usage_event rows for the platform-COGS
+   * cap (platform-cogs-watch.ts): "ledger" = platform-called but flat-settled
+   * WITH its summed COGS into wallet_ledger (its usage rows must be EXCLUDED
+   * from the usage leg or every run double-counts); "platform" = pure platform
+   * spend, usage_event is its only accounting; "user" = runTask-metered (the
+   * ledger leg when managed; the user's own key when BYOK — not our COGS).
+   * REQUIRED so adding a task forces the classification: tsc is the
+   * completeness guard (this replaced a runtime parallel-list test).
+   */
+  cogsClass: "ledger" | "platform" | "user";
 }
 
 // ── Shared template prose + variable schemas for the character-field family ──
@@ -322,6 +333,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
     userSelectable: true,
     byok: true,
+    cogsClass: "user",
     template: [
       "You are helping an author improve a character description for a roleplay chat character.",
       "",
@@ -352,6 +364,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
     userSelectable: true,
     byok: true,
+    cogsClass: "user",
     template: [
       "You are helping an author define the personality summary of a roleplay chat character.",
       "",
@@ -386,6 +399,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
     userSelectable: true,
     byok: true,
+    cogsClass: "user",
     template: [
       "You are helping an author define the scenario of a roleplay chat character — the situation or setting the conversation opens in.",
       "",
@@ -424,6 +438,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
     userSelectable: true,
     byok: true,
+    cogsClass: "user",
     template: [
       "You are helping an author write example dialogue that teaches the model a roleplay chat character's voice.",
       "",
@@ -466,6 +481,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
     userSelectable: true,
     byok: true,
+    cogsClass: "user",
     template: [
       "You are helping an author write the first message of a roleplay chat character — the character's opening message that starts every new chat.",
       "",
@@ -512,6 +528,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
     userSelectable: true,
     byok: true,
+    cogsClass: "user",
     template: [
       "You are helping an author write an ALTERNATE greeting for a roleplay chat character — a swipe-able alternative opening message.",
       "",
@@ -568,6 +585,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
     userSelectable: true,
     byok: true,
+    cogsClass: "user",
     template: [
       "You are an expert prompt writer for AI image-generation models. Write ONE image-generation prompt for a single striking portrait of the roleplay character described below.",
       "",
@@ -609,6 +627,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
     userSelectable: true,
     byok: true,
+    cogsClass: "user",
     template: [
       "You are an expert prompt writer for AI image-generation models. Write ONE image-generation prompt for a single striking portrait/avatar of the user's roleplay persona described below.",
       "",
@@ -645,6 +664,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
     userSelectable: true,
     byok: true,
+    cogsClass: "user",
     template: [
       "You are an expert prompt writer for AI image-generation models. Write ONE image-generation prompt depicting the MOMENT the roleplay excerpt below has arrived at, featuring the character described.",
       "",
@@ -733,6 +753,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 128,
     internal: true,
+    cogsClass: "platform",
   },
   publish_screen: {
     template: [
@@ -790,6 +811,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 128,
     internal: true,
+    cogsClass: "platform",
   },
   studio_turn: {
     template: [
@@ -867,6 +889,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 600,
     internal: true,
+    cogsClass: "user",
   },
   studio_opener: {
     template: [
@@ -905,6 +928,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 150,
     internal: true,
+    cogsClass: "platform",
   },
 
   creator_suggestion: {
@@ -978,6 +1002,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // consumed before the JSON closes and the card is lost.
     outputTokenCap: 500,
     internal: true,
+    cogsClass: "ledger",
   },
 
   creator_build_identity: {
@@ -1020,6 +1045,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 300,
     internal: true,
+    cogsClass: "ledger",
   },
   creator_build_description: {
     template: [
@@ -1059,6 +1085,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 1024,
     internal: true,
+    cogsClass: "ledger",
   },
   creator_build_personality: {
     template: [
@@ -1103,6 +1130,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 512,
     internal: true,
+    cogsClass: "ledger",
   },
   creator_build_story: {
     template: [
@@ -1151,6 +1179,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 1024,
     internal: true,
+    cogsClass: "ledger",
   },
   creator_build_lore: {
     template: [
@@ -1203,6 +1232,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 2000,
     internal: true,
+    cogsClass: "ledger",
   },
   creator_build_voice: {
     template: [
@@ -1258,6 +1288,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outcomeMode: "silent",
     outputTokenCap: 2000,
     internal: true,
+    cogsClass: "ledger",
   },
 };
 
