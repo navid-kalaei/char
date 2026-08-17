@@ -144,6 +144,17 @@ jobs:
       - name: Bootstrap schema (db:setup)
         run: npm run db:setup
 
+      # The self-booting suites (test:studio) run FIRST, while NO shared server
+      # exists: they spawn their own next dev, and two dev processes on this
+      # runner starve the agent itself — run 32009906068 died "runner lost
+      # communication" at 59m53 with the shared server + studio's boot
+      # coexisting in chunk 1. The suite membership lives in ci-http-suites.mjs
+      # ("self-boot" marker); numeric chunks exclude it automatically.
+      - name: Studio suite (self-boots its own server)
+        env:
+          SUITE_CHUNK: self-boot
+        run: npm run test:ci:http
+
       - name: Start server (next dev, fake-inference seam)
         run: bash scripts/ci-boot-server.sh
 

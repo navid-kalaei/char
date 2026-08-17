@@ -44,10 +44,15 @@ const SUITES = [
     // its turns need a studio-shaped canned CHAR_FAKE_INFERENCE reply, its
     // per-phase reply swaps are in-process, and it hand-drives the queue
     // runner, none of which a shared server can provide. It needs NOTHING
-    // from the caller's server env; it only needs DATABASE_URL.
+    // from the caller's server env; it only needs DATABASE_URL. The
+    // "self-boot" marker keeps it OUT of the numeric chunks: two concurrent
+    // next-dev processes starve the hosted runner (run 32009906068 killed the
+    // runner agent at 59m53), so nightly runs it in its own step BEFORE the
+    // shared server boots (SUITE_CHUNK=self-boot).
     "test:studio",
     "studio session/turn isolation, the prompt-never-serialized seam, and the zero-balance queue → webhook-credit → runner money path",
     [],
+    "self-boot",
   ],
   [
     "test:persona-publish",
@@ -162,29 +167,43 @@ const SUITES = [
   ],
 ];
 
-if (!process.env.CHAR_BASE) {
+// The self-boot chunk needs NO caller server — those suites spawn their own
+// (that's the whole point of the chunk); everything else runs against CHAR_BASE.
+if (!process.env.CHAR_BASE && process.env.SUITE_CHUNK !== "self-boot") {
   console.error("CHAR_BASE is required — these suites run against a live server.");
   process.exit(2);
 }
 
-// Optional SUITE_CHUNK="k/n": run only the k-th of n equal slices. nightly.yml
-// reboots the server between chunks (scripts/ci-boot-server.sh) because one
-// next-dev process's compile cache outgrows the hosted runner's RAM when it
-// serves the whole list — the ONE list still lives here, chunking is display
-// math over it, so adding a suite never touches the YAML.
+// Optional SUITE_CHUNK="k/n": run only the k-th of n equal slices of the
+// SHARED-server suites. nightly.yml reboots the server between chunks
+// (scripts/ci-boot-server.sh) because one next-dev process's compile cache
+// outgrows the hosted runner's RAM when it serves the whole list — the ONE
+// list still lives here, chunking is display math over it, so adding a suite
+// never touches the YAML.
+//
+// SUITE_CHUNK="self-boot": run only the suites MARKED "self-boot" (they spawn
+// their own next dev and must never overlap the shared server — two dev
+// processes starve the runner). Numeric chunks EXCLUDE them for the same
+// reason. Unchunked (local `npm run test:ci:http`) still runs everything, in
+// list order.
+const SELF_BOOT = SUITES.filter((s) => s[3] === "self-boot");
+const SHARED = SUITES.filter((s) => s[3] !== "self-boot");
 let suites = SUITES;
 const chunk = process.env.SUITE_CHUNK;
-if (chunk) {
+if (chunk === "self-boot") {
+  suites = SELF_BOOT;
+  console.log(`SUITE_CHUNK self-boot: ${suites.length} self-booting suite(s) of ${SUITES.length}`);
+} else if (chunk) {
   const m = /^([1-9]\d*)\/([1-9]\d*)$/.exec(chunk);
   const k = m ? Number(m[1]) : 0;
   const n = m ? Number(m[2]) : 0;
   if (!m || k > n) {
-    console.error(`bad SUITE_CHUNK "${chunk}" — want "k/n" with k <= n, e.g. "1/2"`);
+    console.error(`bad SUITE_CHUNK "${chunk}" — want "k/n" with k <= n (e.g. "1/2"), or "self-boot"`);
     process.exit(2);
   }
-  const per = Math.ceil(SUITES.length / n);
-  suites = SUITES.slice((k - 1) * per, k * per);
-  console.log(`SUITE_CHUNK ${k}/${n}: suites ${(k - 1) * per + 1}–${(k - 1) * per + suites.length} of ${SUITES.length}`);
+  const per = Math.ceil(SHARED.length / n);
+  suites = SHARED.slice((k - 1) * per, k * per);
+  console.log(`SUITE_CHUNK ${k}/${n}: shared suites ${(k - 1) * per + 1}–${(k - 1) * per + suites.length} of ${SHARED.length} (self-boot suites run in their own step)`);
 }
 
 for (const [name, why, needs] of suites) {
