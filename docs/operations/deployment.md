@@ -663,59 +663,26 @@ webhook URLs use your real domain in place of `char.chat`.
 > 15 4 * * * cd /srv/char && docker compose -f docker-compose.prod.yml exec -T app npm run billing:integrity
 > ```
 >
-> **Catalog margin watch** (audit F2, dynamic half) runs on the same pattern:
-> `startMarginWatchLoop()` — daily, fleet advisory-locked, first sweep ~3 min
-> after boot — compares every branded price against backend cost
-> (operator-declared first, else OpenRouter's **live** published pricing, read
-> from the LIVE DB catalog so admin edits are covered). A losing pair fires a
-> `catalog-margin-risk` payment anomaly, so an upstream reprice between deploys
-> is caught within a day. `CHAR_MARGIN_WATCH_INTERVAL_MS=0` opts out. The other
-> two layers: `mutateCatalog` **rejects** an admin edit priced below a declared
-> backend cost at save time, and `check:catalog` fails the deploy (§ catalog).
-> It also posts a **weekly heartbeat** to `DISCORD_BILLING_WEBHOOK_URL` (models
-> checked, worst ratio, priced-debit volume, pricing-fetch health, and the count
-> of groups still below the margin floor) — a channel that only ever speaks on
-> failure is indistinguishable from a dead one.
->
-> **Realized-margin watch** (margin-integrity-plan §4 P1) is the enforcement
-> half and runs on the same pattern: `startRealizedMarginLoop()` — daily, fleet
-> advisory-locked, first sweep ~6 min after boot — groups the ledger's priced
-> debits by `(meta.kind, meta.model|modelId)` over a trailing **7-day and 1-day**
-> window and alerts `realized-margin-thin` (< `MARGIN_WARN`) or
+> **The daily billing watch** (simplified 2026-08-17) runs on the same pattern:
+> `startRealizedMarginLoop()` — daily, fleet advisory-locked, first sweep ~6 min
+> after boot, one tick with three parts. (1) The **realized-margin sweep** groups
+> the ledger's priced debits by `(meta.kind, meta.model|modelId)` over a trailing
+> **7-day** window and alerts `realized-margin-thin` (< `MARGIN_WARN`) or
 > `realized-margin-loss` (< `MARGIN_FLOOR`), thresholds single-sourced in
-> `src/lib/billing/margin-policy.ts`. The payload carries its own remedy: the
-> suggested per-leg price (2× the pinned backend's list rate, rounded up) and the
-> cheapest alternative configured backend. Each window applies its own $1 volume
-> floor on `max(revenue, cost)`. `CHAR_REALIZED_MARGIN_INTERVAL_MS=0` opts out.
->
-> **The margin circuit breaker** (plan R2, decided AUTO-TRIP in §6.7) rides that
-> same sweep and is the one guard here that *acts* instead of alerting: a group
-> proven underwater on the **7-day** leg is auto-disabled in the catalog through
-> `mutateCatalog` (never a raw write). It trips only when ALL hold — a
-> user-facing (`showToUsers`) catalog model, **not** `defaultModelId` /
-> `extractionModelId`, COGS not estimated, and absolute bleed over **$5/day**
-> (`BREAKER_LOSS_FLOOR_MICRO_PER_DAY`). Anything else — flat-price/creator rows
-> with no model key, internal pins (repin at `/admin/prompts`), sub-$5/day losses
-> — is alert-only, with the reason on the alert payload's `breaker` field. A trip
-> posts its own `margin-breaker-tripped` anomaly (own scope, so a
-> `realized-margin-loss` flood can't throttle it away) and writes a durable
-> who/when/why record into the catalog doc, shown as **"disabled by margin
-> breaker"** in `/admin/char-models`. **To recover: fix the price or repin the
-> backend, then press Enable there** — that button is both the re-enable and the
-> reset of the trip record. If the catalog write is refused, the sweep degrades
-> to a loud `margin-breaker-failed` ("wanted to trip, could not") and the model
-> keeps serving. Note `npm run catalog:seed -- --force` re-enables a
-> breaker-tripped model (the YAML doesn't know about the trip) — the seed script
-> therefore runs one sweep immediately afterwards, which re-trips it if it is
-> still underwater.
->
-> **Platform-COGS spike alarm** (plan P8, `billing-open-gaps` §O2) runs on the
-> same tick: total provider COGS per trailing 24h bucket — `usage_event` for the
-> platform-paid calls (screens + the studio opener, which never reach the wallet)
-> plus the ledger's priced debits — alerting `platform-cogs-spike` when the last
-> 24h exceeds `CHAR_PLATFORM_COGS_SPIKE_X` (default 3) × the trailing median.
-> It is the only watcher platform-paid spend has: revenue there is $0 by design,
-> so the realized-margin sweep can never see it.
+> `src/lib/billing/margin-policy.ts`, with a $1 volume floor on
+> `max(revenue, cost)` and the reprice runbook in the payload. (2) The
+> **platform-COGS cap alarm** sums total provider COGS over the trailing 24h —
+> `usage_event` for the platform-paid calls (screens, which never reach the
+> wallet) plus the ledger's priced debits — and alerts `platform-cogs-spike`
+> past the **$10/day** cap (`PLATFORM_COGS_DAILY_CAP_MICRO`); it is the only
+> watcher platform-paid spend has, since revenue there is $0 by design. (3) On
+> **Mondays** it posts a one-line billing heartbeat to
+> `DISCORD_BILLING_WEBHOOK_URL` — a channel that only ever speaks on failure is
+> indistinguishable from a dead one. `CHAR_REALIZED_MARGIN_INTERVAL_MS=0` opts
+> out of all three. The other layers: every settle fires the per-debit
+> `negative-margin` anomaly instantly, `mutateCatalog` **rejects** an admin edit
+> priced below a declared backend cost at save time, and `check:catalog` warns
+> at the deploy (§ catalog).
 
 ### Validate `.env.production` before building
 

@@ -68,8 +68,9 @@ jobs:
       # that code is deliberately blind to OpenRouter's live pricing: a vendor
       # reprice is a `::warning::` annotation (visible in the job summary), never
       # a red build, because a third party must not be able to stop us shipping.
-      # A price below a cost WE declared still fails. Live-pricing enforcement is
-      # the daily in-app sweep's job (src/lib/billing/margin-watch.ts).
+      # A price below a cost WE declared still fails. Runtime enforcement is the
+      # per-debit negative-margin anomaly (wallet.ts) + the daily realized-margin
+      # sweep (src/lib/billing/realized-margin-watch.ts).
       - name: Catalog template check
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs data/char-models.example.yaml
       # Every NEXT_PUBLIC_* must be wired example ↔ Dockerfile ARG ↔ compose

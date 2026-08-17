@@ -1,5 +1,8 @@
 # Price drift — when a provider reprices under us
 
+> **2026-08-17 — simplified.** The margin subsystem was cut back by owner decision: the R2 auto-breaker, the daily catalog sweep (`margin-watch.ts`), price history (`provider_price_history`), the 1-day window, the trailing-median COGS baseline, the blind-streak/unresolved trackers and the promo-funded stamp were REMOVED (see git history). What runs now: the write-time price guard, the per-debit `negative-margin` / `wallet-went-negative` alerts, and ONE daily billing-watch tick (7d realized sweep + absolute $10/day platform-COGS cap + Monday heartbeat). Sections below describing removed machinery are historical.
+
+
 > **Status: mostly ANSWERED (2026-08-16) — this is now the incident record and
 > the runbook, not a backlog.** Written 2026-08-14 after the first real
 > occurrence (§1). The gap list in §6 was taken up wholesale by
@@ -120,16 +123,17 @@ Four layers, in order of when they fire:
    violation, and a thin-but-positive margin under `--warn-below`, are loud
    non-blocking warnings (`⚠️ MARGIN:` + a GitHub `::warning::` annotation).
    *Only guards the committed YAML, and only when something is pushed or
-   deployed.* Live-pricing enforcement is layer 3's job — which is why moving it
-   there cost nothing.
-3. **Daily sweep** — `runCatalogMarginSweep()` (`src/lib/billing/margin-watch.ts`),
-   scheduled in `instrumentation-node.ts` (default every 24 h, first run ~3 min
-   after boot, fleet-locked; `CHAR_MARGIN_WATCH_INTERVAL_MS=0` disables). Same
-   live comparison but against the **LIVE (DB) catalog**, so an upstream reprice
-   *between deploys* surfaces within a day as a `catalog-margin-risk` payment
-   anomaly. **This is the layer that matters in production.**
-4. **Per-debit backstop** — the `negative-margin` payment anomaly in `wallet.ts`,
-   fired after the fact when a charge lands below its own recorded COGS.
+   deployed.*
+3. **Per-debit detector** (2026-08-17: promoted to primary) — the
+   `negative-margin` payment anomaly in `wallet.ts`, fired the moment a charge
+   lands below its own recorded provider COGS. Real numbers, instant latency —
+   an upstream reprice alerts on the first affected turn.
+4. **Daily realized-margin sweep** — `runRealizedMarginSweep()`
+   (`src/lib/billing/realized-margin-watch.ts`), scheduled in
+   `instrumentation-node.ts` (default every 24 h, fleet-locked;
+   `CHAR_REALIZED_MARGIN_INTERVAL_MS=0` disables). Groups the ledger's priced
+   debits per (product, model) over 7 days and alerts `realized-margin-thin`/
+   `-loss` — the slow-erosion catcher no single turn trips.
 
 All alerts route through `alertPaymentAnomaly()` (`report-error.ts:65`): a
 container `console.error` always, plus a Sentry/GlitchTip event tagged

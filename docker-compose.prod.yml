@@ -254,17 +254,11 @@ services:
       # opposite of what .env.production.example promises. Mirrors
       # DEFAULT_INTEGRITY_INTERVAL_MS in instrumentation-node.ts.
       CHAR_INTEGRITY_INTERVAL_MS: ${CHAR_INTEGRITY_INTERVAL_MS:-86400000}
-      # Catalog margin watch — daily sweep comparing sell price against declared
-      # and LIVE provider cost, raising `catalog-margin-risk`. Same empty-string
-      # trap as above, so same explicit default (DEFAULT_MARGIN_WATCH_INTERVAL_MS).
-      # =0 turns it off. Read-only; a pricing-fetch failure only skips the live half.
-      CHAR_MARGIN_WATCH_INTERVAL_MS: ${CHAR_MARGIN_WATCH_INTERVAL_MS:-86400000}
-      # Realized-margin watch — daily sweep over the LEDGER (billed vs paid, per
-      # product/model, 7d + 1d windows), raising `realized-margin-thin`/`-loss`.
-      # Same empty-string trap → same explicit default
-      # (DEFAULT_REALIZED_MARGIN_INTERVAL_MS). =0 turns it off. Read-only.
+      # Daily billing watch — realized-margin sweep over the LEDGER (billed vs
+      # paid, per product/model, 7d window) + the platform-COGS daily cap + the
+      # Monday heartbeat, all on one tick. Same empty-string trap → same
+      # explicit default (DEFAULT_REALIZED_MARGIN_INTERVAL_MS). =0 turns it off.
       CHAR_REALIZED_MARGIN_INTERVAL_MS: ${CHAR_REALIZED_MARGIN_INTERVAL_MS:-86400000}
-      CHAR_PLATFORM_COGS_SPIKE_X: ${CHAR_PLATFORM_COGS_SPIKE_X:-3}
       # Payment-pattern watch — hourly sweep (stuck top-ups / velocity /
       # clawback rate) + burst-counter thresholds. Same empty-string trap: the
       # explicit defaults mirror payment-watch.ts (an empty threshold would

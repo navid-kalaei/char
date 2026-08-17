@@ -1,5 +1,8 @@
 # Margin integrity — the plan to stop losing money quietly
 
+> **2026-08-17 — simplified.** The margin subsystem was cut back by owner decision: the R2 auto-breaker, the daily catalog sweep (`margin-watch.ts`), price history (`provider_price_history`), the 1-day window, the trailing-median COGS baseline, the blind-streak/unresolved trackers and the promo-funded stamp were REMOVED (see git history). What runs now: the write-time price guard, the per-debit `negative-margin` / `wallet-went-negative` alerts, and ONE daily billing-watch tick (7d realized sweep + absolute $10/day platform-COGS cap + Monday heartbeat). Sections below describing removed machinery are historical.
+
+
 > **Status: partly SHIPPED (2026-08-16).** The §6 decisions were answered by the
 > owner 2026-08-16 (§6.3 uniform target, §6.6 NO to cost-plus, §6.7 AUTO-trip
 > breaker with a $5/day loss floor). Landed: **P0 (code half), P1, P2, P3, P4,

@@ -1,5 +1,8 @@
 # Margin integrity — implementation prompts
 
+> **2026-08-17 — simplified.** The margin subsystem was cut back by owner decision: the R2 auto-breaker, the daily catalog sweep (`margin-watch.ts`), price history (`provider_price_history`), the 1-day window, the trailing-median COGS baseline, the blind-streak/unresolved trackers and the promo-funded stamp were REMOVED (see git history). What runs now: the write-time price guard, the per-debit `negative-margin` / `wallet-went-negative` alerts, and ONE daily billing-watch tick (7d realized sweep + absolute $10/day platform-COGS cap + Monday heartbeat). Sections below describing removed machinery are historical.
+
+
 > **How to use.** Six rounds, one per fresh agent session, in order — each round
 > ends verified and committed. Paste one "PROMPT" block per session, verbatim.
 > Do not merge rounds: the money-path changes (2 and 4) need a focused context.
