@@ -188,7 +188,13 @@ const patchReq = (body: unknown): RequestInit => ({ ...json(body), method: "PATC
 let handleSeq = 0;
 async function makeUser(email: string, name: string) {
   const c = client();
-  const su = await c.fetch("/api/auth/sign-up/email", json({ email, password: PASSWORD, name }));
+  // First contact after boot: tolerate a few 404s while `next dev` compiles
+  // the auth route on demand (bounded — a persistent 404 is a real failure).
+  let su = await c.fetch("/api/auth/sign-up/email", json({ email, password: PASSWORD, name }));
+  for (let i = 0; su.status === 404 && i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    su = await c.fetch("/api/auth/sign-up/email", json({ email, password: PASSWORD, name }));
+  }
   if (su.status !== 200) throw new Error(`sign-up failed for ${email}: ${su.status}`);
   const ob = await c.fetch("/api/onboarding", json({ birthdate: "1995-06-15", gender: "female" }));
   if (ob.status >= 300) throw new Error(`onboarding failed for ${email}: ${ob.status}`);
@@ -281,7 +287,11 @@ async function waitForServer(timeoutMs = 180_000): Promise<boolean> {
   while (Date.now() < deadline) {
     try {
       const r = await fetch(`${BASE}/api/health`);
-      if (r.status < 500) return true;
+      // 200 ONLY: a cold `next dev` serves 404s while its route manifest is
+      // still building, and `status < 500` read that as "healthy" — the suite
+      // then hit /api/auth before it resolved and died "sign-up failed: 404"
+      // (nightly run 32015814612; the previous run passed on timing luck).
+      if (r.status === 200) return true;
     } catch {
       /* not up yet */
     }
