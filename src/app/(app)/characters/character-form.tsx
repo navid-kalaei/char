@@ -20,6 +20,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { CharacterCardInput } from "@/lib/characters/character-card";
 import { ReviewFields } from "./character-review-fields";
 import { CharacterHistory } from "./character-history";
+import { CharacterImageLibrary } from "@/components/images/image-library";
 
 export function EditCharacterForm({
   lineageId,
@@ -29,7 +30,8 @@ export function EditCharacterForm({
   baseCardId,
   currentVersion,
   isCopy = false,
-  belowHistory,
+  lore,
+  library,
 }: {
   lineageId: string;
   /** Humane URL ref (short id), forwarded to history's chat push. */
@@ -44,8 +46,12 @@ export function EditCharacterForm({
   /** Just-forked public character → show the clone-to-edit banner. */
   isCopy?: boolean;
   /** Server-derived rows placed between History and Save — the lore pointer and
-   *  the character's private image library (slice 2c). */
-  belowHistory?: React.ReactNode;
+   *  the character's private image library (slice 2c). DATA, not JSX: a JSX
+   *  subtree handed across the RSC→client prop boundary trips React's dev key
+   *  warning on the deserialized child arrays (keys don't silence it), so the
+   *  rows render HERE and the page sends only what they need. */
+  lore: { summary: string; href: string };
+  library: Omit<React.ComponentProps<typeof CharacterImageLibrary>, "lineageId">;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<CharacterCardInput>(() => initial);
@@ -282,7 +288,23 @@ export function EditCharacterForm({
 
       <CharacterHistory lineageId={lineageId} lineageRef={lineageRef} reloadSignal={savedAt} openSignal={openHistory} />
 
-      {belowHistory}
+      {/* Lore stays on its own page (the versioned card form doesn't edit it) and
+          so does the image studio; these are the compact pointer rows between
+          History and Save. */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/40 px-4 py-3">
+          <div className="min-w-0 text-sm">
+            <span className="font-semibold">Lore — what this character knows</span>
+            <span className="ml-2 text-xs text-muted-foreground">{lore.summary}</span>
+          </div>
+          <Link href={lore.href}>
+            <Button variant="outline" size="sm">
+              Manage lore →
+            </Button>
+          </Link>
+        </div>
+        <CharacterImageLibrary lineageId={lineageId} {...library} />
+      </div>
 
       {error ? (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { resolveLineageRef } from "@/lib/characters/character-store";
-import { characterEditorUrl } from "@/lib/app-urls";
+import { characterEditorUrl, studioUrl } from "@/lib/app-urls";
 import {
   getCharacter,
   characterToCardInput,
@@ -80,38 +80,23 @@ export default async function EditCharacterPage(props: {
         baseCardId={character.cardId}
         currentVersion={currentVersion}
         isCopy={isCopy}
-        // Lore stays on its own page (the versioned card form doesn't edit it) and
-        // so does the image studio; these are the compact pointer rows between
-        // History and Save.
-        belowHistory={
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/40 px-4 py-3">
-              <div className="min-w-0 text-sm">
-                <span className="font-semibold">Lore — what this character knows</span>
-                <span className="ml-2 text-xs text-muted-foreground">
-                  {loreSummary}
-                  {global > 0 ? ` · ${global} global` : ""}
-                </span>
-              </div>
-              <Link href={characterEditorUrl(resolved.shortId, "lore")}>
-                <Button variant="outline" size="sm">
-                  Manage lore →
-                </Button>
-              </Link>
-            </div>
-            <CharacterImageLibrary
-              lineageId={lineageId}
-              characterName={character.name}
-              studioHref={characterEditorUrl(resolved.shortId, "images")}
-              {...(priceFloorMicro != null ? { priceFloorMicro } : {})}
-              publish={{
-                characterPublic: landing !== null,
-                imagesAllowed: landing?.imagesAllowed ?? false,
-                ...(landing ? { characterUrl: characterUrl(landing.publicId, character.name) } : {}),
-              }}
-            />
-          </div>
-        }
+        // Data, not JSX — the form renders the lore + library rows itself (see
+        // EditCharacterForm's prop docs for why the subtree must not cross the
+        // RSC boundary as an element).
+        lore={{
+          summary: loreSummary + (global > 0 ? ` · ${global} global` : ""),
+          href: characterEditorUrl(resolved.shortId, "lore"),
+        }}
+        library={{
+          characterName: character.name,
+          studioHref: studioUrl(resolved.shortId),
+          ...(priceFloorMicro != null ? { priceFloorMicro } : {}),
+          publish: {
+            characterPublic: landing !== null,
+            imagesAllowed: landing?.imagesAllowed ?? false,
+            ...(landing ? { characterUrl: characterUrl(landing.publicId, character.name) } : {}),
+          },
+        }}
       />
     </main>
   );
