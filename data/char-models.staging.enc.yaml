@@ -71,6 +71,9 @@ catalog:
         outputPerMillion: 2.3
       contextWindow: 32768
       structuredOutput: true
+      # EXPLICIT vision capability — the screen tasks (image_screen/publish_screen)
+      # must pin a vision model; check:catalog + boot/health verify it.
+      vision: true
       backends:
         # Qwen-VL-class critic (the image-director pipeline's vision model family).
         # The screen call is PLATFORM-paid (never metered to a user) — the price
@@ -142,6 +145,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-16T21:38:48Z"
-    mac: ENC[AES256_GCM,data:/gQmDTK0dWuPhSEDP6Mq6KqJx1nnQDzxUz3vX2YuC70L6U53HJM9L293qUxspn3ZUQ1RsnfMmk9UJb4h6YOMQwP1Bi1z3SAE/phIhhOC1II9W/if++9BB3wMvo5zE3aApD75ldi8Y3bOIBTtqra9/qnfayPARVX8lPfyJTZdki8=,iv:50/mfXGrigfPoQt5OP5CpieBmZtdQJgcVJ79dpcT/TQ=,tag:hLQeoKTuxKIkd7iwxpUFvg==,type:str]
+    lastmodified: "2026-08-17T20:52:11Z"
+    mac: ENC[AES256_GCM,data:XN0+kVfC93d4dhU/AzBb0JD77dZUCZnc2430SQyRlDNNe5ruUSuA9s83Axsm6Y/ilLrLn7bkxcx+IyI8Un2M8kooslKMTOEKlcXJMZ3fpf4WBt1ELqD/S0aC2DiGR6rgm3UYk5oh3jasWKPAAMU3rH7XNwhWsgK50kMS4tpCO2o=,iv:eso/3rcxbO+88TSZHq/Lt1zNPmVLnoMUUaEa1QgCDTA=,tag:vKl/wxRklrwKFB6MA6ZdKA==,type:str]
     version: 3.13.3
