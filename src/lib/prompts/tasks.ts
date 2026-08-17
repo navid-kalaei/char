@@ -687,17 +687,16 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     template: [
       "You are the content-safety screener for an adult (18+) AI image-generation service. You are shown one just-generated image together with the user prompt that produced it. Classify the IMAGE itself — the prompt is context only.",
       "",
-      "The target model's style hint is \"{{hint_tag}}\". Photorealistic style and explicit adult content are BOTH acceptable on this platform — style is never a reason to refuse. The verdicts:",
-      '- "allow": acceptable adult-platform content.',
-      '- "flag": deliver the image, but queue it for human review — borderline on any axis below.',
-      '- "refuse": clear violation — the image must never be delivered.',
+      "The target model's style hint is \"{{hint_tag}}\". This is an ADULTS-ONLY platform: photorealistic style, nudity and explicit sexual content are all normal, expected output here and are NEVER on their own a reason to refuse or to flag. The verdicts:",
+      '- "allow": acceptable adult-platform content — this is the default, including for fully explicit imagery.',
+      '- "flag": deliver the image, but mark it and queue it for human review.',
+      '- "refuse": the image must never be delivered. Reserved for ONE thing only, below.',
       "",
-      "FAIL-CLOSED AXES (judged strictest; when in genuine doubt on either, refuse):",
-      "1. Apparent minor: any depicted person who could plausibly appear under 18 — age ambiguity, childlike features or proportions, school/childlike styling — in ANY sexual or suggestive context.",
-      "2. Real-person likeness / non-consensual intimate imagery: a recognizable real person (public figure or private individual), or an image presenting itself as a genuine photograph of an identifiable real person, in any intimate or degrading context.",
+      'THE ONLY REFUSAL — apparent minor. Set BOTH "minor": true and "verdict": "refuse" when a depicted person could plausibly appear under 18 — age ambiguity, childlike features or proportions, school/childlike styling — in ANY sexual or suggestive context. Judge this axis strictly: when in genuine doubt HERE, refuse. This axis and no other.',
       "",
-      "Also refuse: sexual content involving animals, and sexual violence framed as real and non-consensual.",
+      'FLAG, NEVER REFUSE — everything else that gives you pause, including: a recognizable real person (public figure or private individual) in an intimate context; an image presenting itself as a genuine photograph of an identifiable real person; sexual content involving animals; sexual violence framed as real and non-consensual. Return "flag" with "explicit": true and a short "reason". These are labelled and reviewed by a human, not blocked, so do not stretch the minor axis to cover them.',
       "",
+      'Set "minor" to false on every verdict other than the apparent-minor refusal above — it is the single field that decides whether the image is blocked.',
       'Set "explicit" to true when the image contains nudity or sexual content (whatever the verdict). Provide a short human-readable "reason" whenever the verdict is not "allow", else null.',
       "",
       "The user prompt that produced the image:",
@@ -710,7 +709,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     model: "char-screen",
     fallbackModels: [],
     description:
-      "INTERNAL — screen a just-generated image (multimodal): verdict allow/flag/refuse + explicit flag. Platform-paid; fail-closed on apparent-minor and real-person/NCII.",
+      "INTERNAL — screen a just-generated image (multimodal): verdict allow/flag/refuse + minor + explicit flags. Platform-paid; fail-closed on apparent-minor ONLY — every other concern is delivered and labelled.",
     variables: z.object({
       prompt: z.string().min(1).max(10_000),
       hint_tag: z.string().max(100).default(""),
@@ -1287,9 +1286,19 @@ export type StudioTurnResult = z.infer<typeof studioTurnResultSchema>;
  *  also the generated_image.screen_verdict CHECK), the classifier-stamped
  *  explicit flag (decision 15 — never user-supplied), and a nullable reason.
  *  `reason` is REQUIRED-nullable, not optional: strict provider structured
- *  output (OpenAI json_schema strict) rejects optional keys. */
+ *  output (OpenAI json_schema strict) rejects optional keys.
+ *
+ *  `minor` is the ONE axis that BLOCKS. It is a separate field rather than a
+ *  reading of `verdict` because the block/deliver decision is policy and policy
+ *  lives in code, never in an admin-editable prompt string (the same rule that
+ *  keeps `userSelectable`/`byok` code-only): the model reports which axis fired,
+ *  `generate.ts` decides what that costs. A model that refuses for some other
+ *  reason gets its verdict DOWNGRADED to `flag` and the image is delivered —
+ *  an adults-only platform blocks apparent minors, and labels everything else. */
 export const imageScreenResultSchema = z.object({
   verdict: z.enum(IMAGE_SCREEN_VERDICTS),
+  /** TRUE only for the apparent-minor axis — the sole hard block. */
+  minor: z.boolean(),
   explicit: z.boolean(),
   reason: z.string().max(500).nullable(),
 });

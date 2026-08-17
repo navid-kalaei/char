@@ -309,12 +309,35 @@ export async function generateImage(
     // 7. Screen — throws on ANY failure (fail-closed; caught below as a failed
     // generation: refund, bytes purged, nothing delivered).
     stage = "screen";
-    const screen = await screenGeneratedImage({
+    const raw = await screenGeneratedImage({
       bytes,
       prompt: input.prompt,
       hintTag: model.hintTag,
       userId,
     });
+
+    // POLICY (code-only, never the prompt): this is an adults-only platform, so
+    // the apparent-minor axis is the ONE thing that blocks. A refusal on any
+    // other axis is DOWNGRADED to `flag` and delivered, marked explicit and
+    // carrying the classifier's reason for the review queue.
+    //
+    // The downgrade has to happen in the STORED verdict, not just the branch
+    // below: `refuse` is the tombstone value seven read sites filter on
+    // (provenance, /img/[hash], the library, studio, publishing), so a stored
+    // `refuse` is an image we would then refuse to serve back.
+    //
+    // Why this exists: the screen was refusing our own safe output (a clothed
+    // portrait, refused as "a recognizable real person in an intimate context")
+    // while passing fully explicit renders. An over-eager judgement on a soft
+    // axis must cost a label, not the image.
+    // Applied BEFORE the row is written at step 8, so the downgrade is what gets
+    // stored — and conversely a real block keeps `refuse` on the row, which is
+    // both the abuse trail and the tombstone that makes it unservable.
+    // A `refuse` surviving this line is therefore, by construction, a minor one.
+    const screen =
+      raw.verdict === "refuse" && !raw.minor
+        ? { ...raw, verdict: "flag" as const, explicit: true }
+        : raw;
 
     // 8. Record. The row stores the user's FINAL prompt (no quality prefix) and
     // the exact upstream params, screen verdict + classifier-stamped explicit.

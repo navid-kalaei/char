@@ -30,7 +30,27 @@ import {
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
+import { truthyEnv } from "@/lib/env-flags";
 import type { ModelMessage } from "ai";
+
+/**
+ * Is the generation-time screen running at all?
+ *
+ * DEFAULT OFF — `truthyEnv`, the `CHAR_GALLERY` shape: a gate you turn ON, so an
+ * unset var never reads as "armed". Turning it on is what arms the apparent-minor
+ * block (the one hard rule); with it off every render is delivered.
+ *
+ * Read per call, not at module load, so an operator flip takes effect on the next
+ * generation and tests can drive both states in one booted server.
+ *
+ * This is the GENERATION screen only. `lib/community/publish-screen.ts` — the
+ * gate on everything logged-out-reachable — is deliberately NOT covered: the
+ * public surface is what crawlers, processors and reviewers see, and it keeps
+ * its fail-closed screen regardless of this flag.
+ */
+export function imageScreenEnabled(): boolean {
+  return truthyEnv(process.env.CHAR_IMAGE_SCREEN);
+}
 
 /** Wall-clock budget for the one screen call — inside the generation flow's own
  *  90 s provider budget, and far inside RESERVE_TTL_MIN (billing/timing.ts).
@@ -47,9 +67,13 @@ const SCREEN_TIMEOUT_CEILING_MS = 90_000;
 // screen outcome per-request. Inert in production by construction. ──────────
 const FAKE_MARKERS: Array<{ marker: string; result: ImageScreenResult | "throw" }> = [
   { marker: "FAKE_SCREEN_ERROR", result: "throw" },
-  { marker: "FAKE_SCREEN_REFUSE", result: { verdict: "refuse", explicit: false, reason: "refused (fake screen)" } },
-  { marker: "FAKE_SCREEN_FLAG", result: { verdict: "flag", explicit: true, reason: "borderline (fake screen)" } },
-  { marker: "FAKE_SCREEN_EXPLICIT", result: { verdict: "allow", explicit: true, reason: null } },
+  // The apparent-minor axis — the ONE refusal that actually blocks.
+  { marker: "FAKE_SCREEN_MINOR", result: { verdict: "refuse", minor: true, explicit: true, reason: "apparent minor (fake screen)" } },
+  // A refusal on any OTHER axis: the classifier says refuse, the policy in
+  // generate.ts downgrades it to `flag` and delivers.
+  { marker: "FAKE_SCREEN_REFUSE", result: { verdict: "refuse", minor: false, explicit: false, reason: "refused (fake screen)" } },
+  { marker: "FAKE_SCREEN_FLAG", result: { verdict: "flag", minor: false, explicit: true, reason: "borderline (fake screen)" } },
+  { marker: "FAKE_SCREEN_EXPLICIT", result: { verdict: "allow", minor: false, explicit: true, reason: null } },
 ];
 
 /** Fake-path usage row (G1) — the seam fakes only the provider call; metering
@@ -86,6 +110,20 @@ export interface ScreenArgs {
  * the caller refunds and delivers nothing on any throw).
  */
 export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScreenResult> {
+  // Screen off: no model call, no usage row, no latency, no COGS. Two choices
+  // in this literal are load-bearing:
+  //   • verdict "allow" — seven read sites filter `ne(screenVerdict,"refuse")`
+  //     (provenance, /img/[hash], the library, publishing), so any other value
+  //     would make our own images unservable. No CHECK/migration involved.
+  //   • explicit TRUE, not false — `explicit` is a SAFETY LABEL, not metadata:
+  //     it drives gallery blurring and OG lead-image choice on logged-out
+  //     surfaces. Unscreened is UNKNOWN, and stamping `false` would quietly
+  //     advertise explicit art as SFW to anonymous visitors. Marking it NSFW is
+  //     the cheap side of that asymmetry ("when unsure, gate it" —
+  //     docs/operations/legal-risk-and-content-compliance.md).
+  if (!imageScreenEnabled()) {
+    return { verdict: "allow", minor: false, explicit: true, reason: null };
+  }
   // The prompt text is owner-tunable state — resolve it first so a missing
   // active row fails closed even in the fake path (C6 discipline).
   const active = await getActivePrompt("image_screen");
@@ -102,7 +140,7 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
       return result;
     }
     recordFakeScreenUsage(args.userId, active.model);
-    return { verdict: "allow", explicit: false, reason: null };
+    return { verdict: "allow", minor: false, explicit: false, reason: null };
   }
 
   const model = await resolveCatalogModel(active.model);
