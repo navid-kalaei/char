@@ -108,25 +108,32 @@ catalog:
   # an active prompt pins a model the catalog doesn't carry. An instance seeded
   # from a catalog without this id has a broken prompt spine out of the box —
   # that is exactly how nightly CI (which boots from THIS file) failed.
+  #
+  # This entry MIRRORS the real roster (name/price/backend verbatim, 2026-08-17)
+  # — deliberately, not decoratively: nightly's money assertions are sized
+  # against real pricing, and a placeholder priced 4× reality made the studio
+  # suite's task charge exceed a standard image price (run 32015188651) and its
+  # ×3 reasoning reserve overflow the studio free grant. If the real catalog
+  # reprices char-prime, reprice it HERE too.
   - id: char-prime
-    name: "Anthropic: Claude Sonnet 4"
+    name: "AionLabs: Aion-2.0"
     description: The flagship — best all-round quality for chat and creation.
     enabled: true
     showToUsers: true
     price:
-      inputPerMillion: 9
-      outputPerMillion: 45
-    contextWindow: 200000
-    # Same backend as char-smart, so the same reasoning-reserve rule applies
-    # (see the boot-gate note on char-smart below).
+      inputPerMillion: 2.4
+      outputPerMillion: 4.8
+    contextWindow: 131072
+    # aion-2.0 is a REASONING model (mandatory reasoning — it rejects the
+    # disable knob), so the reserve rule applies (see char-smart's boot-gate
+    # note below).
     reasoning: true
     reasoningReserveMultiplier: 3
-    tokenizer: o200k_base
     defaultSampling:
       temperature: 0.9
       topP: 1.0
     backends:
-      - { credential: or-primary, model: anthropic/claude-sonnet-4, priority: 1 }
+      - { credential: or-primary, model: aion-labs/aion-2.0, priority: 1 }
 
   - id: char-smart
     name: "Anthropic: Claude Sonnet 4"
