@@ -85,20 +85,71 @@ export type CreatorDealStatus = (typeof CREATOR_DEAL_STATUSES)[number];
  * is platform-paid (creator-deal.ts), so the margin lives in this number.
  *
  * PRICE POLICY (same rule as images, docs/operations/image-model-pricing.md):
- * sell = 2× the MEASURED cost of one card.
+ * sell = **`MARGIN_TARGET` × the MEASURED cost** of one card — 3× since the
+ * owner raised the house margin 2026-08-16 (`src/lib/billing/margin-policy.ts`).
  *
  * Measured 2026-08-12 on a real (non-fake) 6-card deal through `char-concept`
  * (glm-5.2, provider reasoning OFF): ~546 prompt + ~113 completion tokens,
- * $0.000688/card provider-reported → 2× = 1377, rounded to 1400. A full hand of
- * 6 therefore costs $0.0084 — under one $0.01 image, which is the proportion the
- * design asks for (suggestions are the cheap step; images are deferred to Build).
- * Re-measure whenever the task is repinned at /admin/prompts.
+ * $0.000688/card provider-reported → 3× = 2064, rounded up to 2100. A full hand
+ * of 6 therefore costs $0.0126. Re-measure whenever the task is repinned at
+ * /admin/prompts.
+ *
+ * Deliberately a LITERAL, not `SUGGESTION_COST_MICRO * MARGIN_TARGET`: a quoted
+ * price must hold for the user who was quoted it (price-drift.md §2), so it may
+ * not float when a monitoring knob moves. The drift guard in
+ * `creator-schema.test.ts` is what keeps the two honest — it fails the day
+ * `MARGIN_TARGET` rises and this number does not follow, which is exactly how
+ * both flat prices sat at 2× through a 3× repricing pass.
  */
-export const SUGGESTION_PRICE_MICRO = 1_400;
+export const SUGGESTION_PRICE_MICRO = 2_100;
+
+/** Measured platform COGS of one dealt suggestion, in µUSD (2026-08-12) — the
+ *  basis `SUGGESTION_PRICE_MICRO` is derived from, named so the drift guard can
+ *  re-check the multiple. Re-measuring means moving THIS, then the price. */
+export const SUGGESTION_COST_MICRO = 688;
+
+/**
+ * Per-model flat card prices for the `creator_suggestion` task (task→model→route
+ * program, 2026-08-16). MAP MEMBERSHIP IS THE USER-ELIGIBILITY LIST: the nominee
+ * model picker offers exactly these catalog ids (∩ enabled catalog entries —
+ * lib/prompts/task-binding.ts), deliberately independent of `showToUsers`
+ * (char-concept is chat-hidden but is this task's default offering).
+ *
+ * Every entry follows the same money rule as `SUGGESTION_PRICE_MICRO` above:
+ * priceMicro = MARGIN_TARGET × the MEASURED per-card COGS on THAT model, rounded
+ * up to a dime, committed as a LITERAL (a quoted price must hold — never derive
+ * it from the monitoring knob at run time). The drift guard in
+ * creator-schema.test.ts asserts the multiple over every entry. Adding a model =
+ * one real (non-fake) deal on it, provider-reported cost → costMicro, ×3 → price.
+ *
+ * The quote is FROZEN on the `creator_deal` row at enqueue (model_id +
+ * price_micro), so editing this map never changes what an already-queued deal
+ * bills.
+ */
+export const SUGGESTION_PRICES_MICRO: Record<
+  string,
+  { priceMicro: number; costMicro: number }
+> = {
+  // The default: glm-5.2, measured 2026-08-12 (see SUGGESTION_PRICE_MICRO).
+  "char-concept": { priceMicro: SUGGESTION_PRICE_MICRO, costMicro: SUGGESTION_COST_MICRO },
+  // Measured 2026-08-16: one REAL 6-card deal on aion-2.0 (dev, or-primary,
+  // provider-reported cost per card $0.000787–$0.003169, mean $0.002294 —
+  // aion's MANDATORY reasoning bills as completion, which is why this is ~3.3×
+  // glm's per-card cost, not the 2× the old A/B suggested). 3 × 2,294 = 6,883,
+  // up to the dime = 6,900. Hands dealt before this reprice keep their frozen
+  // quote (creator_deal.price_micro) — that under-margin is ours by design.
+  "char-prime": { priceMicro: 6_900, costMicro: 2_295 },
+};
 
 /** What the Spark / "＋ more" button needs to render "Suggest up to N · est. ✦ X".
- *  `maxMicro` is a CEILING, not a quote — fewer dealt means less charged. */
-export function creatorDealEstimate(cap: CreatorSuggestionCap): {
+ *  `maxMicro` is a CEILING, not a quote — fewer dealt means less charged.
+ *  `priceMicro` defaults to the classic constant; the server caller passes the
+ *  user's BOUND model's per-card price (SUGGESTION_PRICES_MICRO) so the quote
+ *  matches what enqueueDeal will freeze on the row. */
+export function creatorDealEstimate(
+  cap: CreatorSuggestionCap,
+  priceMicro: number = SUGGESTION_PRICE_MICRO,
+): {
   cap: CreatorSuggestionCap;
   priceMicro: number;
   maxMicro: number;
@@ -106,8 +157,8 @@ export function creatorDealEstimate(cap: CreatorSuggestionCap): {
 } {
   return {
     cap,
-    priceMicro: SUGGESTION_PRICE_MICRO,
-    maxMicro: SUGGESTION_PRICE_MICRO * cap,
+    priceMicro,
+    maxMicro: priceMicro * cap,
     buildPriceMicro: CREATOR_BUILD_PRICE_MICRO,
   };
 }
@@ -129,19 +180,32 @@ export type CreatorBuildStatus = (typeof CREATOR_BUILD_STATUSES)[number];
  * failure" with no refund path to get wrong.
  *
  * PRICE POLICY (docs/operations/image-model-pricing.md house rule):
- * sell = 2× the MEASURED platform cost of one full build.
+ * sell = **`MARGIN_TARGET` × the MEASURED platform cost** of one full build —
+ * 3× since 2026-08-16 (`src/lib/billing/margin-policy.ts`).
  *
  * Measured 2026-08-12 on a real (non-fake) single-character build through the
  * six `creator_build_*` stages (char-prime/aion-2.0, reasoning headroom via the
  * catalog multiplier) + the image screen + one portrait: $0.015415
- * provider-reported LLM spend + 1,250 µUSD portrait COGS (standard-tier
- * `quick`) ≈ 16,665 → 2× = 33,330, rounded to 34,000 ($0.034).
- * KNOWN VARIANCE: an ultra-tier user's portrait COGS is ~5,000 µUSD → the same
- * build costs ~20,400, putting this price at ~1.7× there — raise it (or price
- * by tier) if ultra becomes the common case. Re-measure whenever a stage is
- * repinned at /admin/prompts.
+ * provider-reported LLM spend + the portrait's COGS.
+ *
+ * Priced off the WORST-CASE portrait tier, not the common one (owner decision
+ * 2026-08-16). A build's portrait COGS is 1,250 µUSD on standard (`quick`) but
+ * ~5,000 on ultra, so the same build costs 16,665 or ~20,400 depending on a
+ * per-user setting this flat price cannot see. 3 × 20,400 = 61,200 is therefore
+ * the only flat number that clears 3× for EVERY user (3.67× standard, 3.00×
+ * ultra); the alternative, 3× the standard case, would have left ultra users at
+ * 2.45× — the same shape of miss that left this constant at 1.67× for them.
+ * Pricing by tier is the better answer and stays open: it needs the price frozen
+ * on the build row at reserve time (as `portraitModelId` already is), or a user
+ * flipping `studioQuality` mid-build reserves at one price and settles at
+ * another. Re-measure whenever a stage is repinned at /admin/prompts.
  */
-export const CREATOR_BUILD_PRICE_MICRO = 34_000;
+export const CREATOR_BUILD_PRICE_MICRO = 61_200;
+
+/** Measured platform COGS of one full build, in µUSD (2026-08-12) — the
+ *  WORST-CASE (ultra portrait) figure the price above is derived from. Standard
+ *  tier measures 16,665; this is the number the flat price must clear. */
+export const CREATOR_BUILD_COST_MICRO = 20_400;
 
 /** "↻ 2 more" always renders exactly this many candidates per priced tap —
  *  the design removes the batch-size picker entirely (wireframe §04). */
