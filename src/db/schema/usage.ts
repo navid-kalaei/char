@@ -29,6 +29,15 @@ export const usageEvent = pgTable(
     kind: text({ enum: USAGE_KINDS }).notNull(),
     provider: text().notNull(),
     model: text().notNull(),
+    // Per-serve attribution (task→model→route, closes doc item C2): WHICH task
+    // ran, WHICH real upstream model answered, and through WHICH catalog
+    // credential. `model` above is the branded/billing identity; these three say
+    // what actually served — without them a failover serve is indistinguishable
+    // from a primary serve and per-task margin can't be grouped. All nullable
+    // (older rows; BYOK rows have no credential).
+    task: text(),
+    servedModel: text("served_model"),
+    servedCredential: text("served_credential"),
     chatId: text("chat_id"),
     messageId: text("message_id"),
     swipeId: integer("swipe_id"),

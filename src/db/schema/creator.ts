@@ -154,6 +154,15 @@ export const creatorDeal = pgTable(
     status: text().$type<CreatorDealStatus>().notNull(),
     /** The user's sticky cap at enqueue time — the ceiling, never a promise. */
     cap: integer().notNull(),
+    /** Catalog model resolved from the user's task binding at ENQUEUE — frozen
+     *  so a rebind or catalog edit mid-queue can't change what a queued hand
+     *  runs. NULL (no binding / pre-freeze rows) = the admin pin at run time. */
+    modelId: text("model_id"),
+    /** Flat per-card price quoted at ENQUEUE, µUSD (SUGGESTION_PRICES_MICRO
+     *  entry for `model_id`) — frozen: the quote the user saw is the price every
+     *  card of this hand settles at, whatever the map says later. NULL =
+     *  SUGGESTION_PRICE_MICRO (legacy rows). */
+    priceMicro: integer("price_micro"),
     /** How many cards actually reached the user. Near-twins and failures are
      *  excluded by construction: only a settled card increments this. */
     dealt: integer().default(0).notNull(),
@@ -222,6 +231,12 @@ export const creatorBuild = pgTable(
     /** CreatorChargeState — NULL until reserved, then held → settled|refunded.
      *  `refunded` is the design's "failed = refunded and the API says so". */
     charge: text().$type<CreatorChargeState>(),
+    /** Flat build price FROZEN at enqueue (µUSD) — doc item C11: the quote the
+     *  user tapped is what the runner reserves AND settles, so a constant/tier
+     *  change mid-queue can't move a queued build's bill. Re-frozen on a
+     *  re-charging retry (economically a fresh build). NULL (legacy rows) =
+     *  CREATOR_BUILD_PRICE_MICRO. */
+    priceMicro: integer("price_micro"),
     /** The one-line appearance ("look line") the description stage lands —
      *  editable while queued; every portrait batch reads it at render time. */
     look: text(),
