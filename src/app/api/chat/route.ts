@@ -477,6 +477,11 @@ async function runTurn(
         // breakdowns group by branded model; BYOK logs the real source.
         provider: charModel ? MANAGED_SOURCE : settings.connection.source,
         model,
+        // Per-serve attribution (C2): the real backend model + credential that
+        // served this turn — on a failover, THIS is the only record of which
+        // backend answered. BYOK turns have no catalog credential.
+        servedModel: servedBackend?.model ?? (charModel ? null : settings.connection.model),
+        servedCredential: servedBackend?.credential ?? null,
         chatId: chatIdForPersist,
         messageId: args.messageId,
         swipeId: args.swipeId,

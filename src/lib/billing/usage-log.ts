@@ -36,6 +36,13 @@ export interface UsageEvent {
   /** ST chat_completion_source id (see lib/providers). */
   provider: string;
   model: string;
+  /** Per-serve attribution (task→model→route): the LLM task that ran (null for
+   * chat/summary), the REAL upstream model that answered (vs `model`, the
+   * branded/billing identity), and the catalog credential it went through
+   * (null on BYOK — the user's own key is never named here). */
+  task?: string | null;
+  servedModel?: string | null;
+  servedCredential?: string | null;
   chatId?: string | null;
   /** The exact message this generation produced (ChatMessage.id), so the export
    * can attach per-message token/latency metrics. Null for the summariser and
@@ -98,6 +105,9 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
         kind: e.kind,
         provider: e.provider,
         model: e.model,
+        task: e.task ?? null,
+        servedModel: e.servedModel ?? null,
+        servedCredential: e.servedCredential ?? null,
         chatId: e.chatId ?? null,
         messageId: e.messageId ?? null,
         swipeId: e.swipeId ?? null,
@@ -160,6 +170,10 @@ export function recordInternalTaskUsage(args: {
   model: string;
   /** The served backend's model id + declared cost, for the COGS fallback. */
   realModel: string;
+  /** The LLM task this call executed (usage_event.task attribution). */
+  task?: string | null;
+  /** Catalog credential the call went through (usage_event.served_credential). */
+  credential?: string | null;
   backendCost?: CatalogPrice | null;
   promptTokens: number;
   completionTokens: number;
@@ -178,6 +192,9 @@ export function recordInternalTaskUsage(args: {
     kind: args.kind,
     provider: MANAGED_SOURCE,
     model: args.model,
+    task: args.task ?? null,
+    servedModel: args.realModel,
+    servedCredential: args.credential ?? null,
     promptTokens: args.promptTokens,
     completionTokens: args.completionTokens,
     tokenSource: args.hasProviderUsage ? "provider" : "estimated",
@@ -232,6 +249,9 @@ function rowFrom(r: Record<string, unknown>): UsageRow {
     generationDurationMs: asNumOrNull(r.generation_duration_ms),
     costUsd: asNum(r.cost_usd),
     priceKnown: asBool(r.price_known),
+    task: asStrOrNull(r.task),
+    servedModel: asStrOrNull(r.served_model),
+    servedCredential: asStrOrNull(r.served_credential),
   };
 }
 
