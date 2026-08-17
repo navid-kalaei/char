@@ -12,7 +12,6 @@ import {
   boolean,
   jsonb,
   timestamp,
-  date,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -317,43 +316,6 @@ export const providerSnapshot = pgTable(
     primaryKey({
       columns: [table.provider, table.kind, table.externalId],
       name: "provider_snapshot_pkey",
-    }),
-  ],
-);
-
-// Backend cost history (margin-integrity-plan.md P6): what a backend actually
-// cost, day by day. Written from the daily margin sweep's EXISTING OpenRouter
-// /models fetch (src/lib/billing/margin-watch.ts) — no new fetch, no new
-// scheduler. It answers a DIAGNOSTIC question ("creep or jump?") that we
-// previously answered by archaeology: price-drift.md §1 was reconstructed by
-// back-solving from a comment in creator-schema.ts.
-//
-// Only the models OUR catalog references are recorded — ~10 rows a day, not the
-// ~400 OpenRouter lists. Pruned at a year on the same loop.
-//
-// NOT user-keyed: nothing here references a user, so account erasure and
-// scripts/lib/test-cleanup.mjs are untouched by design.
-export const providerPriceHistory = pgTable(
-  "provider_price_history",
-  {
-    // A DATE, not a timestamp: "one row per model per day" is then the primary
-    // key rather than an app-side dedup that a retry could get wrong.
-    observedAt: date("observed_at").notNull(),
-    /** The BACKEND model id as the provider names it (e.g. "z-ai/glm-5.2") —
-     *  not our branded catalog id, which is what actually moves in price. */
-    modelId: text("model_id").notNull(),
-    // µUSD per 1M tokens. The unit is in the NAME on purpose: the plan wrote
-    // these as `input_per_m`, and a bare per-million column is exactly the kind
-    // of "dollars or micro?" ambiguity that produces a 1,000,000× bug.
-    inputPerMMicro: bigint("input_per_m_micro", { mode: "number" }).notNull(),
-    outputPerMMicro: bigint("output_per_m_micro", { mode: "number" }).notNull(),
-  },
-  (table) => [
-    // (day, model) — leading date so the yearly prune is a range scan on the PK
-    // and needs no second index at this size.
-    primaryKey({
-      columns: [table.observedAt, table.modelId],
-      name: "provider_price_history_pkey",
     }),
   ],
 );

@@ -4,9 +4,9 @@
 // Before this module the "2× house rule" existed only in prose across three
 // documents while every guard hard-coded break-even, so the policy and the
 // guards could not be checked against each other. Everything that compares a
-// margin — the realized-margin sweep, the catalog check's warn band, the R2
-// breaker — reads these constants; a bare `1.5` at a call site is the drift
-// fragility guard 3 exists to stop (pinned by margin-policy.test.ts).
+// margin — the realized-margin sweep, the catalog check's warn band — reads
+// these constants; a bare `1.5` at a call site is the drift fragility guard 3
+// exists to stop (pinned by margin-policy.test.ts).
 //
 // Pure module by design: NO db import (mirrors ./timing), so the strip-only
 // script loader and vitest can both load it without Postgres.
@@ -58,10 +58,12 @@ export const MARGIN_FLOOR = 1.0;
  * turns trains people to ignore the channel. */
 export const MIN_ALERT_VOLUME_MICRO = 1_000_000;
 
-/** Absolute-loss floor for the R2 breaker (owner decision, plan §6.7): a model
- * may only be auto-disabled when it is ALSO bleeding more than this per day.
- * A 0.9× ratio on $0.40 of weekly volume is a Discord message, not an outage. */
-export const BREAKER_LOSS_FLOOR_MICRO_PER_DAY = 5_000_000;
+/** Absolute daily platform-COGS alarm line (µUSD): the platform-cogs sweep
+ * alerts when total provider spend over the trailing 24h crosses this.
+ * ponytail: a constant you bump beats a trailing-median "normal" at today's
+ * volume — re-adopt the median baseline (see platform-cogs-watch in git
+ * history) when bumping this becomes a monthly chore. */
+export const PLATFORM_COGS_DAILY_CAP_MICRO = 10_000_000;
 
 /** Prices are quoted in tidy steps, never in fractions of a cent — a dime for
  * the $/M token rates the catalog carries. */

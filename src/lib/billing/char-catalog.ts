@@ -146,31 +146,8 @@ export interface CharModel {
    * vision model; boot/health + check:catalog verify). Default false.
    */
   vision?: boolean;
-  /**
-   * Set by the R2 margin breaker when it AUTO-disabled this model
-   * (margin-integrity-plan.md §4b R2). Its PRESENCE beside `enabled: false` is
-   * the whole distinction between breaker-disabled and admin-disabled — without
-   * it an admin finds a dark model and no account of who turned it off. Written
-   * and cleared only through `breakerDisableModel` / `adminSetModelEnabled(id,
-   * true)`, so re-enabling in the admin editor IS the reset.
-   */
-  breakerTrip?: BreakerTrip;
   /** Backends sorted ascending by priority (primary first). */
   backends: CharBackend[];
-}
-
-/** The durable "the breaker did this" record. Lives in the catalog doc rather
- * than a table of its own: it is one row per tripped model, it must be written
- * in the SAME advisory-locked transaction as the `enabled: false` it explains
- * (two homes = a disable with no reason, or a reason with no disable), and the
- * admin catalog view already reads this doc. */
-export interface BreakerTrip {
-  /** ISO timestamp of the trip. */
-  at: string;
-  /** The blended 7-day revenue/cost ratio that drove it. */
-  ratio: number;
-  /** The evidence, rendered — window, revenue, cost, loss/day, debit count. */
-  why: string;
 }
 
 /**
@@ -232,21 +209,6 @@ function asPrice(v: unknown, what: string): CatalogPrice {
   if (!Number.isFinite(input) || input < 0) fail(`${what}.inputPerMillion must be a number ≥ 0`);
   if (!Number.isFinite(output) || output < 0) fail(`${what}.outputPerMillion must be a number ≥ 0`);
   return { inputPerMillion: input, outputPerMillion: output };
-}
-
-/** Parse a breaker-trip marker LENIENTLY: a malformed one reads as absent
- * rather than refusing the whole catalog. Deliberate asymmetry with the strict
- * fields — the marker is a LABEL on a disable, and the disable itself is
- * `enabled: false`, which validates on its own. Failing the load here would let
- * a bad marker take managed inference down entirely. */
-function asBreakerTrip(v: unknown): BreakerTrip | undefined {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
-  const o = v as Record<string, unknown>;
-  const at = typeof o.at === "string" ? o.at : null;
-  const why = typeof o.why === "string" ? o.why : null;
-  const ratio = Number(o.ratio);
-  if (!at || !why || !Number.isFinite(ratio)) return undefined;
-  return { at, ratio, why };
 }
 
 /** STRICT providerPrefs validation — operator-authored config, so a malformed
@@ -371,7 +333,6 @@ function validateConfig(parsed: unknown): CharConfig {
             : fail(`catalog "${id}".content "${String(o.content)}" must be "adult" or "clean"`),
       // Lenient boolean like structuredOutput (absent = false).
       vision: o.vision === true,
-      breakerTrip: asBreakerTrip(o.breakerTrip),
       // Item 13 SITE A — lenient boolean like structuredOutput (absent = false, so
       // no existing catalog breaks); the boot gate reads it.
       reasoning: o.reasoning === true,
@@ -743,8 +704,6 @@ interface AdminModelView {
   /** Default sampling, if the model tunes it (surfaced for the admin editor). */
   temperature?: number;
   topP?: number;
-  /** Present ⟺ the R2 margin breaker disabled this model (not an admin). */
-  breakerTrip?: BreakerTrip;
   backends: AdminBackendView[];
 }
 export interface AdminCatalogView {
@@ -814,7 +773,6 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
       tokenizer: m.tokenizer,
       temperature: m.defaultSampling?.temperature,
       topP: m.defaultSampling?.topP,
-      breakerTrip: m.breakerTrip,
       backends: m.backends.map((b) => ({
         credential: b.credential,
         model: b.model,
@@ -1017,45 +975,16 @@ export function adminSetExtractionModel(id: string | null): Promise<AdminCatalog
  * first remaining enabled model (or clears it) so the file stays valid.
  * Disabling the model currently set as `extractionModelId` is intentionally NOT
  * auto-cleared here — `validateConfig` rejects the disable so the operator gets
- * a loud error instead of a silent (pricier) fallback to the turn model.
- *
- * RE-ENABLING CLEARS A BREAKER TRIP — this admin action IS the breaker's reset
- * (plan R2: "re-enable = the existing admin catalog editor"). Leaving the marker
- * behind would leave a live model wearing a "disabled by the breaker" badge
- * forever, and the next trip's record would be indistinguishable from the last. */
+ * a loud error instead of a silent (pricier) fallback to the turn model. */
 export function adminSetModelEnabled(id: string, enabled: boolean): Promise<AdminCatalogView> {
   return mutateCatalog((root) => {
     const m = findModel(root, id);
     m.enabled = enabled;
-    if (enabled) delete m.breakerTrip;
     if (!enabled && root.defaultModelId === id) {
       const next = catalogArray(root).find((x) => x.id !== id && x.enabled !== false);
       if (next) root.defaultModelId = next.id;
       else delete root.defaultModelId;
     }
-  });
-}
-
-/**
- * The R2 breaker's ONE write path: disable a proven-underwater model and record
- * WHY, in a single advisory-locked, re-validated transaction (plan §4b R2).
- *
- * Never write around `mutateCatalog`: a raw doc write skips `validateConfig`,
- * and a doc that fails validation poisons EVERY subsequent catalog load — the
- * breaker would take managed inference down platform-wide instead of taking one
- * model off the menu.
- *
- * Deliberately does NOT repoint `defaultModelId` the way `adminSetModelEnabled`
- * does. If this model is the default (or the extraction pin), `validateConfig`
- * MUST throw so the caller degrades to alert-only — silently repointing the
- * default is exactly the outage the N2 guardrails exist to prevent. The caller's
- * pure guardrail already excludes both pins; this is the second lock on the door.
- */
-export function breakerDisableModel(id: string, trip: BreakerTrip): Promise<AdminCatalogView> {
-  return mutateCatalog((root) => {
-    const m = findModel(root, id);
-    m.enabled = false;
-    m.breakerTrip = { ...trip };
   });
 }
 

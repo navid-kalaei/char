@@ -155,7 +155,6 @@ export async function register() {
       startCreatorBuildLoop,
       startBalanceIntegrityLoop,
       startRetentionPruneLoop,
-      startMarginWatchLoop,
       startRealizedMarginLoop,
       startPaymentWatchLoop,
       startNowpaymentsReconcileLoop,
@@ -203,16 +202,10 @@ export async function register() {
     // Fleet advisory-locked; ON by default, CHAR_RETENTION_INTERVAL_MS=0 opts out.
     startRetentionPruneLoop();
 
-    // Daily catalog margin watch: branded price vs backend cost (declared +
-    // OpenRouter live pricing) so an upstream reprice between deploys alerts as
-    // a catalog-margin-risk anomaly instead of waiting for the next
-    // check:catalog. ON by default; CHAR_MARGIN_WATCH_INTERVAL_MS=0 opts out.
-    startMarginWatchLoop();
-
-    // Daily realized-margin sweep: what we actually billed vs what we actually
-    // paid, per (product, model), over a 7-day and a 1-day window — so erosion
-    // between 2× and 1× stops being invisible and a step change surfaces in
-    // ~24h. ON by default; CHAR_REALIZED_MARGIN_INTERVAL_MS=0 opts out.
+    // Daily billing watch: the realized-margin sweep (what we actually billed
+    // vs actually paid, per (product, model), 7-day window), the platform-COGS
+    // daily cap, and a Monday heartbeat line — one tick, one advisory lock.
+    // ON by default; CHAR_REALIZED_MARGIN_INTERVAL_MS=0 opts out.
     startRealizedMarginLoop();
 
     // Hourly payment-pattern watch: stuck top-ups (webhook never arrived),

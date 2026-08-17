@@ -1,0 +1,1 @@
+DROP TABLE "provider_price_history" CASCADE;

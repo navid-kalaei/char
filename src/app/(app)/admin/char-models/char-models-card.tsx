@@ -84,20 +84,9 @@ export function ModelCard({
         <div className="flex items-center gap-2">
           <h3 className="font-semibold">{model.name}</h3>
           <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{model.id}</code>
-          {/* A breaker-disabled model must not read as "someone turned this
-              off" — the marker is the only account of WHO did it and why, and
-              the Enable button below is what clears it. */}
-          {!model.enabled &&
-            (model.breakerTrip ? (
-              <span
-                className="text-xs font-medium text-red-600 dark:text-red-500"
-                title={`${model.breakerTrip.why} (tripped ${model.breakerTrip.at})`}
-              >
-                disabled by margin breaker
-              </span>
-            ) : (
-              <span className="text-xs text-red-600 dark:text-red-500">disabled</span>
-            ))}
+          {!model.enabled && (
+            <span className="text-xs text-red-600 dark:text-red-500">disabled</span>
+          )}
           {model.enabled && !model.showToUsers && (
             <span className="text-xs text-muted-foreground">hidden from users</span>
           )}

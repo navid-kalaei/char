@@ -37,7 +37,6 @@ import { RESERVE_TTL_INTERVAL, resolveReconcileWindow } from "@/lib/billing/timi
 import {
   BASE_COST_ESTIMATED_KEY,
   BASE_COST_KEY,
-  PROMO_FUNDED_KEY,
   PROMO_SOURCE,
 } from "@/lib/billing/margin-sql";
 import { assertNever } from "@/lib/utils";
@@ -262,30 +261,13 @@ async function applyLedger(
     .update(walletTable)
     .set({ balanceMicro: newBalance, updatedAt: sql`now()` })
     .where(eq(walletTable.userId, userId));
-  // Promo-first spend accounting (same tx — atomic with the debit).
-  //
-  // The ORDERING here is load-bearing and must not be "tidied" (plan N9): the
-  // insert runs FIRST and this block only runs when it actually applied, which
-  // is what makes promo consumption idempotent — a replayed (source, refId)
-  // debit returns above and never re-consumes a grant. Moving the consume ahead
-  // of the insert to pass its result in via opts.meta would double-consume promo
-  // on every replay. So the funding split is stamped onto the row we just
-  // inserted, by id, in this same transaction instead.
+  // Promo-first spend accounting (same tx — atomic with the debit). The
+  // ORDERING is load-bearing and must not be "tidied": the insert runs FIRST
+  // and this only runs when it actually applied, which is what makes promo
+  // consumption idempotent — a replayed (source, refId) debit returns above and
+  // never re-consumes a grant.
   if (kind === LEDGER_KIND.DEBIT && opts.source !== PROMO_SOURCE) {
-    const promoFundedMicro = await consumePromoRemaining(tx, userId, -amountMicro);
-    if (promoFundedMicro > 0) {
-      // Only stamped when promo actually funded part of the debit: the absent
-      // key and 0 mean the same thing to every reader (`COALESCE(…, 0)`), and
-      // skipping the UPDATE keeps the common cash-funded debit at one write.
-      const rowId = inserted[0]?.id;
-      if (rowId) {
-        await tx.execute(
-          sql`UPDATE wallet_ledger
-                 SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object(${PROMO_FUNDED_KEY}::text, ${promoFundedMicro}::bigint)
-               WHERE id = ${rowId}`
-        );
-      }
-    }
+    await consumePromoRemaining(tx, userId, -amountMicro);
   }
   // Money-anomaly alert: a balance-reducing event that left the wallet in the RED
   // (crossed into negative, or pushed an already-negative wallet deeper). The
