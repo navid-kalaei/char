@@ -38,16 +38,29 @@ export async function GET() {
     // like `missing`. A BYOK-only deploy has no catalog at all — nothing to
     // resolve against, so nothing to report.
     let unresolved: string[] = [];
+    // A pin can resolve and still be WRONG for its task: the screens send image
+    // inputs and force structured output, so a pin without those capabilities
+    // 400s every call and fails image generation / publishing CLOSED
+    // product-wide. Task ids only (public route); the release smoke gates on it.
+    let ineligible: string[] = [];
     const cfg = await loadCharConfig();
     if (cfg && cfg.catalog.length > 0) {
-      const known = new Set(cfg.catalog.map((m) => m.id));
-      unresolved = activeRows.filter((r) => !known.has(r.model)).map((r) => r.task);
+      const byId = new Map(cfg.catalog.map((m) => [m.id, m] as const));
+      unresolved = activeRows.filter((r) => !byId.has(r.model)).map((r) => r.task);
+      const VISION_TASKS = new Set(["image_screen", "publish_screen"]);
+      ineligible = activeRows
+        .filter((r) => {
+          if (!VISION_TASKS.has(r.task)) return false;
+          const m = byId.get(r.model);
+          return m !== undefined && !(m.vision === true && m.structuredOutput === true);
+        })
+        .map((r) => r.task);
     }
     return NextResponse.json({
       status: "ok",
       db: true,
       version,
-      prompts: { missing, unresolved },
+      prompts: { missing, unresolved, ineligible },
     });
   } catch (err) {
     return NextResponse.json(

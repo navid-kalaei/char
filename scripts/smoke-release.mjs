@@ -80,6 +80,23 @@ try {
     ok("prompt models", "every active prompt's model resolves in the catalog");
   }
 
+  // 1d. …and that the screen tasks' pinned models are CAPABLE of screening: the
+  // screens send image inputs with forced structured output, so a pin without
+  // vision + structuredOutput 400s every call and fails image generation /
+  // publishing CLOSED product-wide. Tolerant of an old image (field absent =
+  // skip with a warning path is wrong here — gate like 1b/1c).
+  if (!Array.isArray(health?.prompts?.ineligible)) {
+    bad("prompt capability", `health has no prompts.ineligible field — old image or broken health route?`);
+  } else if (health.prompts.ineligible.length > 0) {
+    bad(
+      "prompt capability",
+      `screen task(s) pinned to a model without vision+structuredOutput: ${health.prompts.ineligible.join(", ")}` +
+        ` — repin at /admin/prompts or set vision/structuredOutput on the model in the catalog`,
+    );
+  } else {
+    ok("prompt capability", "screen pins are vision+structured capable");
+  }
+
   // 2. Discover (logged out): renders HTML and references real assets.
   const { res: home, body: homeBody } = await get("/");
   if (home.status !== 200 || !/text\/html/.test(home.headers.get("content-type") ?? "")) {
