@@ -23,9 +23,9 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { Button } from "@/components/ui/button";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
 import { chatUrl } from "@/lib/app-urls";
-import { imagePath } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import {
+  buildHasWorkPending,
   buildIsWriting,
   creatorIdeaDetailWireSchema,
   type CreatorCastMemberWire,
@@ -75,9 +75,15 @@ export function CreatorCast({ ideaRef }: { ideaRef: string }) {
 
   const { data, error } = useApiQuery(creatorIdeaKey(ideaRef), creatorIdeaDetailWireSchema, {
     revalidateOnFocus: false,
-    // Something is still being written into this cast — follow it.
+    // Something is still being written into this cast — follow it. `status`
+    // alone is NOT that question: a build flips `ready` when Voice lands and
+    // its portrait renders after, so polling on `draft` stopped one render
+    // early and froze the cell on "⏳ portrait…" until a manual reload.
     refreshInterval: (latest) =>
-      latest?.idea.dealing || latest?.cast.some((m) => m.status === "draft") ? POLL_MS : 0,
+      latest?.idea.dealing ||
+      latest?.cast.some((m) => buildHasWorkPending(m.sections, m.charge))
+        ? POLL_MS
+        : 0,
   });
 
   const dealMore = useCallback(async () => {
@@ -165,7 +171,8 @@ export function CreatorCast({ ideaRef }: { ideaRef: string }) {
 
       <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
         a card is tappable the moment its Voice lands — the portrait finishes in the background ·
-        card body → its Build sheet (edit/reroll) · Chat → goes straight in
+        a finished card goes straight into chat · one still building opens its Build sheet
+        (edit/reroll)
       </span>
     </div>
   );
@@ -184,31 +191,60 @@ export function CastCard({ member }: { member: CreatorCastMemberWire }) {
   const ready = member.status === "ready";
   const writing = buildIsWriting(member.sections, member.charge);
   const word = buildStageWord(member.sections);
+  const portraitFailed = member.sections.portrait?.state === "failed";
   const name = member.name || "New character";
   return (
     <div className="relative flex flex-col gap-2 rounded-xl border bg-card p-2.5">
-      {/* The card BODY opens the Build sheet — a stretched link so the biggest
-          surface is never a dead tap, with the Chat button layered above it
-          (a <button> inside an <a> would be invalid markup as well as a
-          swallowed tap). */}
+      {/* The card BODY is a stretched link so the biggest surface is never a
+          dead tap, with the Chat button layered above it (a <button> inside an
+          <a> would be invalid markup as well as a swallowed tap).
+          Its DESTINATION follows the card's own state: a finished card goes
+          where its one blue action goes — into chat. It used to always open the
+          build sheet, which on §05's Ready strip meant tapping a finished
+          sibling merely swapped which character was the hero and which was in
+          the strip. That reads as "I tapped the picture and nothing happened".
+          Still building → the sheet, which is the only useful place to be. */}
       <Link
-        href={buildSheetHref(member.characterRef)}
+        href={ready ? chatUrl(member.characterRef) : buildSheetHref(member.characterRef)}
         className="absolute inset-0 z-0 rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <span className="sr-only">Open {name}&rsquo;s build sheet</span>
+        <span className="sr-only">
+          {ready ? `Chat with ${name}` : `Open ${name}’s build sheet`}
+        </span>
       </Link>
 
-      {member.avatarHash ? (
-        // eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route
+      {member.avatarPath ? (
+        // eslint-disable-next-line @next/next/no-img-element -- /api/avatar/<cardId> is a withUser-gated route
         <img
-          src={imagePath(member.avatarHash)}
+          src={member.avatarPath}
           alt=""
           className="aspect-[3/4] w-full rounded-[9px] border object-cover object-top"
         />
       ) : (
-        <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[9px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]">
-          <span className="px-2 text-center font-mono text-[9.5px] text-warning">
-            {writing && word ? `⏳ ${word}…` : ready ? "⏳ portrait…" : "· draft"}
+        <div
+          className={cn(
+            "flex aspect-[3/4] w-full items-center justify-center rounded-[9px] border-[1.5px] border-dashed",
+            portraitFailed
+              ? "border-destructive/40 bg-destructive/[0.06]"
+              : "bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]",
+          )}
+        >
+          {/* A failed render is its own state — without this branch a refused
+              portrait sat on "⏳ portrait…" forever, promising an image that
+              was never coming. */}
+          <span
+            className={cn(
+              "px-2 text-center font-mono text-[9.5px]",
+              portraitFailed ? "text-destructive" : "text-warning",
+            )}
+          >
+            {writing && word
+              ? `⏳ ${word}…`
+              : portraitFailed
+                ? "! portrait"
+                : ready
+                  ? "⏳ portrait…"
+                  : "· draft"}
           </span>
         </div>
       )}

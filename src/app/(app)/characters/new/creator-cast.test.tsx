@@ -16,7 +16,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorCast } from "./creator-cast";
 import { ApiError } from "@/lib/api-client";
-import { buildIsWriting } from "@/lib/characters/creator-schema";
+import { buildHasWorkPending, buildIsWriting } from "@/lib/characters/creator-schema";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
 
 const apiSend = vi.fn();
@@ -55,16 +55,24 @@ const allDone = () => ({
 });
 
 function member(over: Record<string, unknown> = {}) {
-  return {
+  const base = {
     characterRef: "chr-maren",
     name: "Maren Voss",
     hook: "the storm that answered back",
-    avatarHash: "hash-1",
+    avatarHash: "hash-1" as string | null,
     status: "ready",
     sections: allDone(),
     charge: "settled",
     suggestionId: null,
     createdAt: 1,
+    ...over,
+  };
+  // Derived, not a second literal — `listCast` emits the path iff there is a
+  // hash, so a fixture that let the two drift apart would test a wire shape the
+  // server cannot produce.
+  return {
+    ...base,
+    avatarPath: base.avatarHash ? "/api/avatar/card-maren" : null,
     ...over,
   };
 }
@@ -99,15 +107,36 @@ beforeEach(() => {
 });
 
 describe("the cast cell", () => {
-  it("gives a ready character one blue Chat, and its body opens the Build sheet", () => {
+  it("sends a FINISHED character's whole card into chat, body included", () => {
     wire([member()]);
     render(<CreatorCast ideaRef={IDEA} />);
     expect(screen.getByRole("link", { name: "Chat →" })).toHaveAttribute("href", "/chat/chr-maren");
-    expect(screen.getByRole("link", { name: /Open Maren Voss.s build sheet/i })).toHaveAttribute(
+    // The body agrees with the button. It used to open the Build sheet, which on
+    // §05's Ready strip merely swapped which finished character was the hero —
+    // a tap whose only visible effect was a shuffle reads as "nothing happened".
+    expect(screen.getByRole("link", { name: /Chat with Maren Voss/i })).toHaveAttribute(
       "href",
-      "/characters/new?build=chr-maren",
+      "/chat/chr-maren",
     );
+    expect(screen.queryByRole("link", { name: /build sheet/i })).not.toBeInTheDocument();
     expect(screen.getByText("the storm that answered back")).toBeInTheDocument();
+  });
+
+  // /img/<hash> is the GENERATED-IMAGE gate: it only serves hashes that still
+  // have a live `generated_image` row, so uploaded, imported and since-deleted
+  // avatars 404'd into a broken thumbnail here while every other surface showed
+  // them fine (750 of 759 avatars in the dev DB have no such row).
+  it("fetches the portrait from the AVATAR route, not the generated-image one", () => {
+    wire([member()]);
+    const { container } = render(<CreatorCast ideaRef={IDEA} />);
+    const img = container.querySelector("img");
+    expect(img).toHaveAttribute("src", "/api/avatar/card-maren");
+  });
+
+  it("falls back to the placeholder when there is no avatar path", () => {
+    wire([member({ avatarHash: null, avatarPath: null })]);
+    const { container } = render(<CreatorCast ideaRef={IDEA} />);
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("is chattable the moment Voice lands, portrait or no portrait", () => {
@@ -115,6 +144,15 @@ describe("the cast cell", () => {
     render(<CreatorCast ideaRef={IDEA} />);
     expect(screen.getByRole("link", { name: "Chat →" })).toBeInTheDocument();
     expect(screen.getByText("⏳ portrait…")).toBeInTheDocument();
+  });
+
+  it("says a portrait FAILED instead of promising one that is never coming", () => {
+    wire([member({ avatarHash: null, sections: { ...allDone(), portrait: sec("failed") } })]);
+    render(<CreatorCast ideaRef={IDEA} />);
+    expect(screen.getByText("! portrait")).toBeInTheDocument();
+    expect(screen.queryByText("⏳ portrait…")).not.toBeInTheDocument();
+    // A missing portrait still never gates chat.
+    expect(screen.getByRole("link", { name: "Chat →" })).toBeInTheDocument();
   });
 
   it("shows a still-building character as state, never as a dead Chat button", () => {
@@ -209,6 +247,27 @@ describe("buildIsWriting — the ONE predicate three surfaces share", () => {
 
   it("ignores the portrait, which never blocks anything", () => {
     expect(buildIsWriting({ ...allDone(), portrait: sec("running") }, "settled")).toBe(false);
+  });
+});
+
+describe("buildHasWorkPending — the WATCHER's question", () => {
+  it("differs from buildIsWriting by exactly the portrait", () => {
+    const rendering = { ...allDone(), portrait: sec("running") };
+    // This gap is the bug it exists to close: a build flips `ready` when Voice
+    // lands and renders afterwards, so anything that stopped watching on
+    // `status === "draft"` froze the cell without its avatar.
+    expect(buildIsWriting(rendering, "settled")).toBe(false);
+    expect(buildHasWorkPending(rendering, "settled")).toBe(true);
+    expect(buildHasWorkPending({ ...allDone(), portrait: sec("pending") }, "settled")).toBe(true);
+  });
+
+  it("agrees with buildIsWriting on everything else", () => {
+    expect(buildHasWorkPending({ story: sec("running") }, "held")).toBe(true);
+    expect(buildHasWorkPending(allDone(), "settled")).toBe(false);
+    // A failed portrait is FINISHED work, not pending — watching it forever is
+    // exactly the freeze this replaced.
+    expect(buildHasWorkPending({ ...allDone(), portrait: sec("failed") }, "settled")).toBe(false);
+    expect(buildHasWorkPending({ identity: sec("done") }, "settled")).toBe(false);
   });
 });
 

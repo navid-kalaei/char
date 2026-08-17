@@ -119,6 +119,7 @@ function castMember(ref: string, name: string, status: "draft" | "ready", sectio
     name,
     hook: `${name} owes the storms a debt`,
     avatarHash: null,
+    avatarPath: null,
     status,
     sections,
     charge: "settled" as const,
@@ -224,6 +225,20 @@ describe("the tab rule", () => {
     expect(sibling).toHaveTextContent("✓ ready");
     fireEvent.click(sibling as HTMLElement);
     expect(replace).toHaveBeenCalledWith("/characters/new?build=chr-ilya");
+  });
+
+  // The handover from tabs to §05b's cast strip is deliberate — one sibling,
+  // one name, one screen. What made it read as "my other character disappeared"
+  // is answered on the strip itself (see "the handover says what is still
+  // coming" below), never by a second copy of the names up here.
+  it("hands a mid-batch Ready over to the cast strip WITHOUT double-naming siblings", () => {
+    wire(detailWire(), [
+      castMember(REF, "Maren Voss", "ready"),
+      castMember("chr-ilya", "Ilya Petrov", "draft", { ...allDone(), voice: sec("running") }),
+    ]);
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />); // Ready, not the workbench
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Ilya Petrov")).toHaveLength(1);
   });
 
   it("routes 5+ to the Cast link — never scrolling tabs", () => {
@@ -692,6 +707,28 @@ describe("Ready — chat is the finish line", () => {
     expect(screen.getByText("still building…")).toBeInTheDocument();
   });
 
+  it("the handover says what is still coming, so it reads as a handover", () => {
+    wire(detailWire(), [
+      castMember(REF, "Maren Voss", "ready"),
+      castMember("chr-ilya", "Ilya Petrov", "draft", { ...allDone(), voice: sec("running") }),
+      // A landed sibling whose PORTRAIT is still rendering counts too — that is
+      // exactly the state whose cell used to freeze without its avatar.
+      castMember("chr-nils", "Nils", "ready", { ...allDone(), portrait: sec("running") }),
+    ]);
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByText(/2 still finishing/i)).toBeInTheDocument();
+  });
+
+  it("drops the count once every sibling is done", () => {
+    wire(detailWire(), [
+      castMember(REF, "Maren Voss", "ready"),
+      castMember("chr-ilya", "Ilya Petrov", "ready"),
+    ]);
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByText(/the rest of this cast/i)).toBeInTheDocument();
+    expect(screen.queryByText(/still finishing/i)).not.toBeInTheDocument();
+  });
+
   it("says the portrait is still coming rather than showing a broken frame", () => {
     wire(
       detailWire({
@@ -706,6 +743,37 @@ describe("Ready — chat is the finish line", () => {
       "href",
       `/chat/${REF}`,
     );
+  });
+
+  // Fragility 7/13: a FAILED render used to fall through to "no portrait yet" —
+  // the empty state — so a screen refusal read as "still coming" and the user
+  // waited for an image that was never going to arrive.
+  it("says a REFUSED render failed, and makes the way forward the loud control", () => {
+    wire(
+      detailWire({
+        sections: { ...allDone(), portrait: { state: "failed", error: "screen_refused", at: 1 } },
+        character: { ...detailWire().character, avatarUrl: null, avatarHash: null },
+      }),
+    );
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByRole("status")).toHaveTextContent(/didn.t come out usable/i);
+    // Platform-failure framing, never a violation, and never a second charge.
+    expect(screen.getByRole("status")).toHaveTextContent(/nothing extra was charged/i);
+    expect(screen.queryByText(/no portrait yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/rendering — included/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /try the portrait again/i })).toBeInTheDocument();
+  });
+
+  it("still names a non-screen render failure as a failure", () => {
+    wire(
+      detailWire({
+        sections: { ...allDone(), portrait: { state: "failed", error: "model_unavailable", at: 1 } },
+        character: { ...detailWire().character, avatarUrl: null, avatarHash: null },
+      }),
+    );
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByRole("status")).toHaveTextContent(/portrait didn.t render/i);
+    expect(screen.queryByText(/no portrait yet/i)).not.toBeInTheDocument();
   });
 });
 

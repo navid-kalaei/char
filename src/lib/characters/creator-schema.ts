@@ -354,6 +354,31 @@ export function buildIsWriting(
   });
 }
 
+/**
+ * Is ANY work — the portrait included — still coming for this build?
+ *
+ * The question a WATCHER asks, as opposed to `buildIsWriting`'s "does the
+ * pipeline hold exclusive write on the card?". The two differ by exactly the
+ * portrait, and that difference is load-bearing: the portrait lands AFTER the
+ * build flips `ready` (it never blocks chat), so `status === "draft"` goes false
+ * while a render is still in flight. Every surface that used `draft` to decide
+ * "keep watching" therefore stopped one render early and froze the cast cell on
+ * "⏳ portrait…" forever.
+ *
+ * The ONE predicate behind the sheet's tab strip, the sheet's sibling poll and
+ * the cast grid's poll, so the three can never disagree about whether a
+ * character is finished. Pure, like its sibling.
+ */
+export function buildHasWorkPending(
+  sections: CreatorBuildSections,
+  charge: CreatorChargeState | null,
+): boolean {
+  const portrait = sections.portrait?.state;
+  return (
+    buildIsWriting(sections, charge) || portrait === "pending" || portrait === "running"
+  );
+}
+
 /** One built (or building) character in an idea's cast — the 05b grid cell. */
 export const creatorCastMemberWireSchema = z.object({
   /** The character's humane ref (`character_lineage.short_id`) — what `chatUrl`

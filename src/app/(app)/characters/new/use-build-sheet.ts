@@ -25,6 +25,7 @@ import { imageListKey } from "@/components/images/image-library";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
 import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
 import {
+  buildHasWorkPending,
   buildIsWriting,
   CREATOR_BUILD_SECTIONS,
   creatorBuildDetailWireSchema,
@@ -189,8 +190,12 @@ export function useBuildSheet(characterRef: string): BuildSheet {
       revalidateOnFocus: false,
       refreshInterval: (latest) => {
         if (!latest) return 0;
+        // `status === "draft"` is the WRONG question here: a sibling flips
+        // `ready` when its Voice lands and renders its portrait afterwards, so
+        // this stopped polling one render early and the sibling's tab/cast
+        // cell never got its avatar. Ask "is any work still coming?" instead.
         const siblingBuilding = latest.cast.some(
-          (m) => m.characterRef !== characterRef && m.status === "draft",
+          (m) => m.characterRef !== characterRef && buildHasWorkPending(m.sections, m.charge),
         );
         return siblingBuilding && Date.now() - mountedAt.current < SIBLING_TAIL_MS ? POLL_MS : 0;
       },

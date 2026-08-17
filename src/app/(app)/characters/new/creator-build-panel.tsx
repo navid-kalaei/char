@@ -105,7 +105,15 @@ export function CreatorBuildPanel({
   const onReady = ready && !sheetOpen;
   // Tabs are the WORKBENCH's zoom level. On Ready the §05b cast strip under the
   // card is the design's answer for a multi-character build, and showing both
-  // would name every sibling twice on one screen.
+  // would name every sibling twice on one screen — so the first build to land
+  // still hands the batch over to that strip, deliberately.
+  //
+  // What made that read as "my other character disappeared" was not the
+  // handover, it was that the strip went DEAD: its poll stopped the moment a
+  // sibling flipped `ready`, one render before the avatar arrived, so the cell
+  // sat on "⏳ portrait…" forever. The fix is upstream in use-build-sheet's
+  // poll predicate (buildHasWorkPending), plus the live count on the strip's
+  // own header below — not a second copy of every sibling's name up here.
   const showTabs = !onReady && cast.length >= 2 && cast.length <= 4;
 
   const noticeFor = (section: CreatorBuildSection) =>
