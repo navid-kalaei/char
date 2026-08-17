@@ -97,6 +97,33 @@ export const CharModelsResponseSchema = z.object({
   error: z.string().optional(),
 });
 
+/** One choice in a task's model picker (GET /api/tasks/binding). Token-priced
+ *  entries carry per-1M rates; the flat-priced nominee task carries a per-card
+ *  µUSD price instead. Names are the real upstream model names (legal rule). */
+export const TaskModelChoiceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  contextWindow: z.number().optional(),
+  inputPerMillion: z.number().optional(),
+  outputPerMillion: z.number().optional(),
+  flatPerCardMicro: z.number().optional(),
+});
+export type TaskModelChoice = z.infer<typeof TaskModelChoiceSchema>;
+
+/** GET/PUT /api/tasks/binding — a task's picker state: whether BYOK refs are
+ *  accepted, the user's current binding (null = admin default), the offer list. */
+export const TaskBindingResponseSchema = z.object({
+  task: z.string(),
+  byokAllowed: z.boolean(),
+  binding: z.object({ source: z.string(), model: z.string() }).nullable(),
+  /** The admin pin — what a null binding runs. Lets a picker mark the default
+   *  honestly instead of guessing. */
+  defaultModelId: z.string().optional(),
+  choices: z.array(TaskModelChoiceSchema),
+});
+export type TaskBindingResponse = z.infer<typeof TaskBindingResponseSchema>;
+
 /** GET /api/billing/balance — the viewer's spendable balance. Both units come off
  *  the same route; µUSD is the authoritative one (the image studio compares it to
  *  a µUSD catalog price, so rounding through dollars would be a real off-by-one
@@ -254,6 +281,11 @@ export const UsageRowSchema = z.object({
   generationDurationMs: z.number().nullable(),
   costUsd: z.number(),
   priceKnown: z.boolean(),
+  // Per-serve attribution (task→model→route) — nullable: rows predating the
+  // columns, and BYOK rows have no catalog credential.
+  task: z.string().nullable(),
+  servedModel: z.string().nullable(),
+  servedCredential: z.string().nullable(),
 });
 export type UsageRow = z.infer<typeof UsageRowSchema>;
 

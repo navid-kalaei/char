@@ -104,6 +104,31 @@ const ConnectionProfileSchema = z.object({
   connection: ConnectionSchema,
 });
 
+/** Guard-rail cap on stored task bindings — there are ~20 tasks; a doc claiming
+ *  hundreds is corrupt, not configured. */
+const MAX_TASK_BINDINGS = 64;
+
+/**
+ * Sanitise an untrusted task→model binding map (shape only): string keys to
+ * `{source, model}` refs; malformed entries are dropped. Deliberately does NOT
+ * validate that a key names a REAL task — that list lives in the prompt registry
+ * (`@/lib/prompts/tasks`), which is server-weight and must not ride into client
+ * bundles through this shared schema. Task-name validity is enforced where it
+ * matters: the binding API validates on WRITE (llmTaskSchema → 400), and the
+ * executor's resolver only ever READS known task keys, so a junk key is inert.
+ */
+function normalizeTaskBindings(value: unknown): Record<string, ModelRef> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, ModelRef> = {};
+  for (const [task, entry] of Object.entries(value)) {
+    if (Object.keys(out).length >= MAX_TASK_BINDINGS) break;
+    const source = typeof (entry as ModelRef)?.source === "string" ? (entry as ModelRef).source.trim() : "";
+    const model = typeof (entry as ModelRef)?.model === "string" ? (entry as ModelRef).model.trim() : "";
+    if (task.trim() && source && model) out[task] = { source, model };
+  }
+  return out;
+}
+
 export const AppSettingsSchema = z.object({
   systemPrompt: z.string().default(DEFAULT_SYSTEM_PROMPT),
   nsfwPrompt: z.string().default(""),
@@ -179,6 +204,14 @@ export const AppSettingsSchema = z.object({
   connection: ConnectionSchema.default(() => ConnectionSchema.parse({})),
   connectionProfiles: z.array(ConnectionProfileSchema).default([]),
   activeProfileId: z.string().default(""),
+  // Per-user task→model bindings (task→model→route program): key = LlmTask name,
+  // value = the chosen model ref. Managed choice = {source: "char", model:
+  // "<catalog-id>"}; BYOK = {source: "<provider>", model: "<their model>"} — the
+  // SAME ModelRef shape as chat, so isManagedSource stays the one billing
+  // decider. Absent key = task runs its admin pin. Written only by
+  // /api/tasks/binding (which validates task name + eligibility); read by
+  // lib/prompts/task-binding.ts.
+  taskBindings: z.preprocess(normalizeTaskBindings, z.record(z.string(), ModelRefSchema)).default({}),
   // Element-wise sanitise (drop junk, dedupe, cap/sort) BEFORE validating, so a
   // legacy/partly-malformed array is cleaned rather than failing the whole parse.
   recentModels: z.preprocess(normalizeRecentModels, z.array(RecentModelSchema)).default([]),
@@ -206,6 +239,25 @@ export const AppSettingsSchema = z.object({
 });
 
 export type ConnectionSettings = z.infer<typeof ConnectionSchema>;
+
+/**
+ * Source-specific ROUTING fields of a connection. When an ad-hoc connection is
+ * pointed at a NEW source without a saved profile, these must be reset to their
+ * defaults — a stale reverse proxy or Azure deployment from the old source would
+ * mis-route the call. ONE list (fragility rule 3), consumed by
+ * /api/connection/active and lib/prompts/task-binding.ts.
+ */
+export const ROUTING_FIELDS = [
+  "reverseProxy",
+  "proxyPassword",
+  "customUrl",
+  "customIncludeHeaders",
+  "customIncludeBody",
+  "azureBaseUrl",
+  "azureDeploymentName",
+  "azureApiVersion",
+  "workersAiAccountId",
+] as const satisfies readonly (keyof ConnectionSettings)[];
 export type ConnectionProfile = z.infer<typeof ConnectionProfileSchema>;
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
 

@@ -9,6 +9,7 @@ import {
   DEFAULT_CONNECTION,
   DEFAULT_SETTINGS,
   MAX_RECENT_MODELS,
+  ROUTING_FIELDS,
   sameModelRef,
   type AppSettings,
   type ConnectionSettings,
@@ -21,6 +22,7 @@ import {
 // here so existing `import { … } from "@/lib/settings/settings"` call sites are unchanged.
 export {
   DEFAULT_CONNECTION,
+  ROUTING_FIELDS,
   type AppSettings,
   type ConnectionSettings,
   type ConnectionProfile,

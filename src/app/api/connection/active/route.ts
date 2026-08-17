@@ -8,6 +8,7 @@ import { resolveCatalogModel } from "@/lib/billing/char-catalog";
 import { seedManagedSampling } from "@/lib/inference/sampling";
 import {
   DEFAULT_CONNECTION,
+  ROUTING_FIELDS,
   readSettings,
   writeSettings,
   withRecentModel,
@@ -35,20 +36,9 @@ const ActiveBodySchema = z.object({
   model: z.string().optional(),
 });
 
-// Source-specific routing fields. When we point an ad-hoc connection at a new
-// source with no saved profile, these carried over from the OLD source and must
-// be cleared — a stale reverse proxy or Azure deployment would mis-route the call.
-const ROUTING_FIELDS = [
-  "reverseProxy",
-  "proxyPassword",
-  "customUrl",
-  "customIncludeHeaders",
-  "customIncludeBody",
-  "azureBaseUrl",
-  "azureDeploymentName",
-  "azureApiVersion",
-  "workersAiAccountId",
-] as const;
+// ROUTING_FIELDS (imported): source-specific fields cleared when pointing an
+// ad-hoc connection at a new source — single-sourced in settings-schema, shared
+// with lib/prompts/task-binding.ts.
 
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, ActiveBodySchema);
