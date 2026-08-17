@@ -35,6 +35,11 @@ if (!process.env.DATABASE_URL) {
 const TMP = mkdtempSync(join(tmpdir(), "char-seed-"));
 const CATALOG_PATH = join(TMP, "char-models.yaml");
 process.env.CHAR_MODELS_CONFIG = CATALOG_PATH;
+// FILE source, not Postgres: on a lived-in dev DB the stored char_catalog doc
+// would otherwise override this suite's fixture entirely (and, when the shell
+// lacks the real at-rest key, crash the harness on decrypt). Same pin the
+// task-exec suite uses.
+process.env.CHAR_CATALOG_SOURCE = "file";
 // Keep the reload TTL at 0 so each reloadCharConfig() is honoured immediately.
 process.env.CHAR_MODELS_RELOAD_TTL_MS = "0";
 
