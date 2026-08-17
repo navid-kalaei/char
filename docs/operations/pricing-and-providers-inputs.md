@@ -1,9 +1,17 @@
 # What I need from you — pricing, providers, and the production cutover
 
-> **Status: OPEN. This is an intake list, not a plan.** Written 2026-08-16 at the
-> end of the 3× repricing pass. Everything here is blocked on a decision or a
-> value only the owner can supply; nothing in it is engineering work waiting on
-> engineering.
+> **Status: PARTLY RESOLVED, 2026-08-16.** Written at the end of the 3× repricing
+> pass as an intake list. **A-3, E-1 and E-2 are now answered and implemented**
+> (struck through below); everything else is still blocked on a decision or a
+> value only the owner can supply.
+>
+> | Item | Answer | State |
+> |---|---|---|
+> | **A-1 / A-2** providers + fallbacks | *no second key exists* | **STILL OPEN** — nothing to fail over to |
+> | **A-3** the two fake credentials | delete both | **DONE** |
+> | **E-1** suggestion price | yes, 3× | **DONE** — 2,100 |
+> | **E-2** build price | 61,200 flat (3× worst case) | **DONE** |
+> | B, C, D, E-3, E-4, F | — | still open |
 >
 > Each item states **what I need**, **why it is blocked**, **what happens if it
 > stays unanswered**, and **my recommendation** — so the cheapest possible reply
@@ -16,29 +24,43 @@
 
 ---
 
-## 0. Correction first — "3× everywhere" is not yet true
+## 0. ~~Correction first — "3× everywhere" is not yet true~~ → CLOSED 2026-08-16
 
-I said the 3× pass was complete. It is not. **Two user-facing flat prices are
-still at 2×**, because they are hand-measured constants in code rather than
-catalog rows, and my reprice tool only walks catalogs:
+*Kept as the record of what was wrong.* Two user-facing flat prices were still at
+2× after the repricing pass, because they are hand-measured constants in code
+rather than catalog rows and the reprice tool only walks catalogs. **Both are now
+at 3×** (E-1 and E-2 below):
 
-| Constant | File | Now | Basis | At 3× |
+| Constant | File | Was | Now | Basis |
 |---|---|---|---|---|
-| `SUGGESTION_PRICE_MICRO` | `src/lib/characters/creator-schema.ts:97` | **1,400** ($0.0014) | 2 × $0.000688 measured/card, 2026-08-12 | **2,100** |
-| `CREATOR_BUILD_PRICE_MICRO` | `src/lib/characters/creator-schema.ts:144` | **34,000** ($0.034) | 2 × 16,665 measured/build, 2026-08-12 | **50,000** — but see E-2 |
+| `SUGGESTION_PRICE_MICRO` | `src/lib/characters/creator-schema.ts` | 1,400 ($0.0014) | **2,100** ($0.0021) | 3 × $0.000688 measured/card, 2026-08-12 |
+| `CREATOR_BUILD_PRICE_MICRO` | `src/lib/characters/creator-schema.ts` | 34,000 ($0.034) | **61,200** ($0.0612) | 3 × 20,400 measured/build (WORST-CASE ultra portrait) |
 
-Both carry `PRICE POLICY: sell = 2× the MEASURED cost` in their own doc comments,
-so they are *documented* as following a house rule they no longer follow.
+Both doc comments now state `MARGIN_TARGET × the MEASURED cost` and name the
+policy module, instead of claiming a 2× rule they had stopped following.
 
-**These are real money, charged per action, to real users.** They are the
-highest-priority item in this document and they are decisions E-1 and E-2 below.
+**The reason this was invisible is now fixed too.** `catalog:reprice` cannot see
+a constant in code, and nothing else compared these prices to the house margin —
+so a full repricing pass walked straight past them and nothing went red.
+`src/lib/characters/creator-schema.test.ts` is the drift guard fragility rule 3
+prescribes: it asserts the *relationship* (`price ≥ measured cost × MARGIN_TARGET`,
+and an upper bound so a fat-fingered digit is caught too), so the next change to
+`MARGIN_TARGET` fails until both prices follow. The measured costs are now named
+constants (`SUGGESTION_COST_MICRO`, `CREATOR_BUILD_COST_MICRO`) rather than
+figures buried in prose, which is what makes that assertion possible.
 
 ---
 
 ## A. Providers and fallbacks — the main blocker
 
-**Nothing here is implemented.** Not partially, not stubbed. The `backends:` and
-`credentials:` blocks are exactly as they were before today.
+> **2026-08-16 update.** A-3 is **DONE**; **A-1 and A-2 remain OPEN**, and they
+> are open for the same single reason: *there is still exactly one OpenRouter
+> key*. Asked and answered — no second key exists. Adding a second backend on
+> the same credential would be theatre, so no fallbacks were added. **There is
+> still no failover anywhere.**
+
+**Fallbacks are still not implemented.** What changed today is only that the
+`credentials:` block no longer *claims* they are.
 
 ### The current state, measured
 
@@ -86,6 +108,11 @@ single-key failure mode today. Direct providers (Novita, DeepInfra, Together)
 are a bigger piece of work; worth it only if you want to cut the OpenRouter
 margin, not for resilience.
 
+> **STILL OPEN, 2026-08-16.** Answer received: no second key exists. So this is
+> the state we are in — single provider, single key, total outage on a
+> revocation. It is now *honestly represented* in the catalog rather than
+> disguised by three credential names, which is all A-3 could buy.
+
 ### A-2 · Per model, what is an acceptable fallback?
 
 **Need:** for each of the 6 models, either "same model, different host/key" or
@@ -98,13 +125,21 @@ when failover fires — different voice, different behaviour, same chat.
 option with no user-visible behaviour change, and it covers the realistic
 failure (key/account problem) rather than the rare one (a model delisted).
 
+> **STILL OPEN, 2026-08-16 — blocked on A-1, not on a decision.** The
+> recommendation is accepted in principle; it cannot be executed because "a
+> second key" does not exist yet. **When one does, this is a catalog-only
+> change:** add the credential, then a `priority: 2` backend naming the same
+> model on it for each of the six entries, and re-run
+> `npm run catalog:reprice -- <catalog>` (it prices a multi-backend model off
+> its MOST EXPENSIVE backend, so same-model backends move nothing). No code.
+
 > **Pricing is already ready for this.** `npm run catalog:reprice` prices a
 > multi-backend model off its **most expensive** backend, because
 > `allow_fallbacks: true` means any of them can serve — pricing off the pinned
 > one would sell under cost the moment routing moved. Adding backends will not
 > require redoing the pricing work.
 
-### A-3 · What should happen to `or-secondary` and `openai-main`?
+### ~~A-3 · What should happen to `or-secondary` and `openai-main`?~~ → DONE 2026-08-16
 
 **Need:** real distinct keys, or delete them.
 **Why blocked:** they are currently dead weight that misleads a reader into
@@ -115,6 +150,26 @@ the same way I was.
 lies is worse than an absence. (`openai-main` in particular should not claim
 OpenAI while pointing at OpenRouter.)
 
+> **DONE.** Both deleted from `data/char-models.{staging,production}.enc.yaml`
+> and the dev `data/char-models.yaml`. Nothing referenced them — every backend
+> in all three already named `or-primary` — so this was pure dead weight and the
+> deletion changed no routing. The `example` template keeps all three **on
+> purpose**: its keys are three *different* placeholders and its `char-fast`
+> entry is the only worked example of the multi-backend failover shape.
+>
+> **And it now cannot come back.** `scripts/check-catalog.mjs` (deploy.sh step
+> 3/8) gained a guard beside the existing placeholder-credential rule: two
+> credential names holding the same key under the same provider and proxy is an
+> **ERROR, exit 1**. Same bar as the placeholder rule — deterministic, ours, and
+> fixed by a deletion. It handles both credential shapes (char's `.apiKey`
+> object and image's bare string), and it does **not** fire on the legitimate
+> case of one key routed through two different providers or proxies. Verified by
+> running it against the pre-edit staging catalog, where it reports
+> `or-secondary = or-primary, openai-main = or-primary` and exits 1.
+>
+> This closes the *misleading* half of the problem. It does not add redundancy —
+> see A-1/A-2, still open.
+
 ---
 
 ## B. Legal and licensing
@@ -124,17 +179,35 @@ part I could not.
 
 ### What I already changed
 
-`name` and `description` now state the real model on every entry — the display
-name is what a user reads and what makes a claim:
+`name` and `description` state the real model on every entry — the display name
+is what a user reads and what makes a claim.
 
-| id | name | description |
-|---|---|---|
-| `char-prime` | Aion 2.0 | Runs on aion-labs/aion-2.0. |
-| `char-rp` | Aion RP Llama 3.1 8B | Runs on aion-labs/aion-rp-llama-3.1-8b. **Built with Llama.** |
-| `char-saga` | Euryale L3.3 70B | Runs on sao10k/l3.3-euryale-70b. **Built with Llama.** |
-| `char-screen` | Qwen2.5 VL 72B Instruct | Runs on qwen/qwen2.5-vl-72b-instruct. |
-| `char-extract` | Mistral Small 24B Instruct | Runs on mistralai/mistral-small-24b-instruct-2501. |
-| `char-concept` | GLM 5.2 | Runs on z-ai/glm-5.2. |
+**Corrected again 2026-08-16** after the owner pointed out the first pass had not
+actually done this: names like "Aion RP Llama 3.1 8B", "Euryale L3.3 70B" and
+"Mistral Small 24B Instruct" were *our tidied-up versions* of the real names, i.e.
+still a rename. Every display name is now the publisher's own name, **verbatim
+from OpenRouter's `/api/v1/models`** — nothing hand-written, nothing shortened:
+
+| id | name (verbatim upstream) | was | description |
+|---|---|---|---|
+| `char-prime` | `AionLabs: Aion-2.0` | Aion 2.0 | Runs on aion-labs/aion-2.0. |
+| `char-rp` | `AionLabs: Aion-RP 1.0 (8B)` | Aion RP Llama 3.1 8B | Runs on aion-labs/aion-rp-llama-3.1-8b. **Built with Llama.** |
+| `char-saga` | `Sao10K: Llama 3.3 Euryale 70B` | Euryale L3.3 70B | Runs on sao10k/l3.3-euryale-70b. **Built with Llama.** |
+| `char-screen` | `Qwen: Qwen2.5 VL 72B Instruct` | *(unchanged)* | Runs on qwen/qwen2.5-vl-72b-instruct. |
+| `char-extract` | `Mistral: Mistral Small 3` | Mistral Small 24B Instruct | Runs on mistralai/mistral-small-24b-instruct-2501. |
+| `char-concept` | `Z.ai: GLM 5.2` | GLM 5.2 | Runs on z-ai/glm-5.2. |
+
+Applied to **all four** catalogs — dev, staging, production and the `example`
+template (whose `char-fast` / `char-prime` / `char-smart` had been teaching the
+branded-name habit: they now read `OpenAI: GPT-4o-mini` and
+`Anthropic: Claude Sonnet 4`).
+
+**And it is now checked.** A hand-copied name drifts — repin a backend and the
+old name sits there still making a claim. `scripts/check-catalog.mjs` compares
+each entry's display name against its **primary backend's** upstream name and
+**WARNs** on a mismatch (warn, not error: the authority is a third party's
+metadata, and this file's rule is that live OpenRouter data never blocks a
+deploy). Verified by rebranding one entry back to "Char Prime" — it warns.
 
 Model **`id`s were left unchanged** — they were already decoupled from display
 names, so no migration was needed and the 16 task pins, the `llm_prompt` rows and
@@ -152,6 +225,16 @@ that felt like your call.
 **If unanswered:** you ship an attribution I guessed at.
 **Recommendation:** have whoever raised the legal concern confirm. If the naming
 clause applies to us, the change is one line per model.
+
+> **STILL OPEN, and the verbatim-name change does NOT close it.** Using the
+> publisher's own name helps — `char-saga` now reads
+> `Sao10K: Llama 3.3 Euryale 70B`, which contains "Llama" where our shortened
+> "Euryale L3.3 70B" did not. But the Llama Community License clause as quoted
+> requires the derivative's name to **begin** with "Llama", and both of ours
+> begin with the vendor prefix (`Sao10K:` / `AionLabs:`). Note also that
+> `char-rp`'s upstream name — `AionLabs: Aion-RP 1.0 (8B)` — drops "Llama"
+> entirely, so for that model the **description** is now carrying the whole
+> attribution. Still a question for whoever produced your documents.
 
 ### B-2 · Do the other four models carry obligations?
 
@@ -250,7 +333,7 @@ npm run check:discord -- .env.staging.enc     # must print ✓
 
 ## E. Pricing decisions
 
-### E-1 · Raise `SUGGESTION_PRICE_MICRO` to 3×?
+### ~~E-1 · Raise `SUGGESTION_PRICE_MICRO` to 3×?~~ → DONE 2026-08-16
 
 **Need:** yes/no. **1,400 → 2,100** ($0.0014 → $0.0021 per card dealt).
 **Why blocked:** it is a user-facing price change; the number itself is
@@ -258,7 +341,11 @@ mechanical (3 × the $0.000688 measured 2026-08-12).
 **Recommendation:** **yes.** It is the same house rule, and its own doc comment
 already claims to follow it.
 
-### E-2 · `CREATOR_BUILD_PRICE_MICRO` — and the tier problem underneath it
+> **DONE — 1,400 → 2,100.** A full hand of 6 now costs $0.0126. No other site
+> needed touching: every surface reads it through `creatorDealEstimate()`, and
+> both test suites derive their expectations from the constant.
+
+### ~~E-2 · `CREATOR_BUILD_PRICE_MICRO` — and the tier problem underneath it~~ → DECIDED 2026-08-16
 
 **Need:** a decision, and it is not just a number.
 **Why blocked:** the constant's own comment records a **KNOWN VARIANCE** — the
@@ -280,6 +367,19 @@ build price already knows which portrait tier it is buying. If you want the
 one-line version instead, **61,200** is the only flat number that honours "at
 least 3×"; 50,000 is the "3× for the common case" compromise. Tell me which and
 I will implement it.
+
+> **OWNER DECISION: 61,200 flat** (3× the worst case). Implemented — 34,000 →
+> **61,200** ($0.0612), i.e. 3.67× for a standard-tier user and 3.00× for an
+> ultra-tier one. Every user now clears the house rule, which was the point;
+> standard-tier users carry the extra margin.
+>
+> **Per-tier pricing stays open as a refinement**, and is deliberately NOT a
+> one-liner. It needs the price FROZEN on the build row at reserve time — the
+> way `portraitModelId` already is — because `studioQuality` is a per-user
+> setting a user can flip *mid-build*, which would otherwise reserve at one
+> price and settle at another. That means a migration + a column + threading the
+> price through the ~7 sites in `creator-build.ts` that currently read one
+> constant. Recorded in `margin-integrity-remaining-work.md` §5 as C11.
 
 ### E-3 · Re-measure `char-concept`'s declared cost?
 
@@ -331,14 +431,15 @@ silently drops every crypto top-up.
 
 If you want to unblock the most work with the least typing:
 
-1. **A-2:** "same model, second key" (or name the fallbacks)
-2. **A-3:** "delete or-secondary and openai-main"
-3. **B-1:** "attribution is fine" / "rename them to start with Llama"
-4. **C-1 + C-2:** the hostname, `CHAR_HTTP_PORT=3000`, `COMPOSE_PROJECT_NAME=char-prod`
-5. **C-3:** the two production keys (via `catalog:edit`, not in chat)
-6. **D-1:** a staging billing webhook URL
-7. **E-1:** "yes" → 2,100
-8. **E-2:** "by tier" / "61,200" / "50,000"
+1. **A-1 → then A-2:** a second OpenRouter key on a different account. This is
+   the one that unblocks the most: with it, fallbacks are a catalog-only edit.
+   ~~A-2 "same model, second key"~~ · ~~A-3 "delete or-secondary and openai-main"~~ — A-3 **done**
+2. **B-1:** "attribution is fine" / "rename them to start with Llama"
+3. **C-1 + C-2:** the hostname, `CHAR_HTTP_PORT=3000`, `COMPOSE_PROJECT_NAME=char-prod`
+4. **C-3:** the two production keys (via `catalog:edit`, not in chat)
+5. **D-1:** a staging billing webhook URL
+6. ~~**E-1:** "yes" → 2,100~~ — **done**
+7. ~~**E-2:** "by tier" / "61,200" / "50,000"~~ — **done**, 61,200
 
 Everything else in this document has a recommendation I am happy to proceed on
 if you simply say "your call".

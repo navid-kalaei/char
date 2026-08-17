@@ -38,7 +38,8 @@
 # each row, so a family cannot drift row-to-row (fragility rule 3).
 #
 # COGS (`costMicroPerImage`) is the MEASURED per-image Novita charge and
-# `priceMicroPerImage` is exactly 2× it (owner call 2026-08-03). Measurement
+# `priceMicroPerImage` is exactly MARGIN_TARGET × it — 3× since 2026-08-16
+# (src/lib/billing/margin-policy.ts; was 2×, owner call 2026-08-03). Measurement
 # method + table: docs/operations/image-model-pricing.md — re-measure there
 # before changing either number.
 credentials:
@@ -49,7 +50,7 @@ catalog:
       name: Realistic
       hintTag: photorealistic
       enabled: true
-      # $0.01/image = 2× the measured $0.005 Novita charge (image-model-pricing.md).
+      # $0.015/image = 3× the measured $0.005 Novita charge (image-model-pricing.md).
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -406,7 +407,7 @@ catalog:
       tier: standard
       hintTag: photorealistic, fast
       enabled: true
-      # $0.0025/image = 2× the measured $0.00125 Novita charge (8-image batch).
+      # $0.00375/image = 3× the measured $0.00125 Novita charge (8-image batch).
       priceMicroPerImage: 3750
       costMicroPerImage: 1250
       promptFormat: prose
@@ -436,6 +437,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-16T19:57:23Z"
-    mac: ENC[AES256_GCM,data:fGTWFgp0AiVGTxaXyZ6fvhgWFJbb0v48O4UVs5VlhNCtXG0eFdBcfvTyn6dfPAt2LQ4kxge3DMaDV3114M973eAm3HRqctlWl08GpQI7MZpg8ikMywONqHPoD0T0Iq0LLO3Mzs6RfCuAiNt87EdH6y0OnsOM1oK7uW2TpVaxtxs=,iv:NW8Lvfk8zSPAt7/V/LYt98wGyhuqfQn+pqJkL+IPDaY=,tag:FSBiLCidW/EDAxH9iHV1kQ==,type:str]
+    lastmodified: "2026-08-16T21:01:54Z"
+    mac: ENC[AES256_GCM,data:GGZagiA26KHlHMKtMgXiKGNTaHLIr17iE3tpxX+DgWRWaOevf5LE+p6WRiJ4gCtYB8XUI1JLLYx3UKAMU4FqNW4OCAFtaN88UxqSOTJVcnlQpWSrIJ3CGgI4/m4k5AGLcLC12E1APpbRLA/Yi1PtUi2Z8NLK+nLKtFo44bMh2sQ=,iv:Jv6dCjzqkCu7o2q4clAlNvATFAkbRmGEBAbBk3wo7dU=,tag:7Y6Sn7jeEt1O0qzRAaWRDQ==,type:str]
     version: 3.13.3

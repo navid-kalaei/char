@@ -5,17 +5,11 @@ credentials:
     or-primary:
         provider: ENC[AES256_GCM,data:o4OfbPJ+sxdhdw==,iv:CO8CAntyItdqIW/UB5vkxlSDkC5Dm8oqPuVENXj68BU=,tag:/ENZDIEkqHpapydkCN7lhA==,type:str]
         apiKey: ENC[AES256_GCM,data:OWssG7AsTQG327YRq/GleVoZ6cizWS4Iu9dyHhAYWK1pMIgkEQSmX67ZDvrN02OqA9g8pJBrP5hI9meEcuNzItj2AOC5/Rriyw==,iv:BL8fdhpTsc5L8YZd4NbZkbOBLvsbyOufiy6m12AEffY=,tag:+4c5T/WO/mRE5qIzcaZY/g==,type:str]
-    or-secondary:
-        provider: ENC[AES256_GCM,data:cIKKGjnsrt0uPg==,iv:Eq1oQNXUAc10+uF5BY+WEtjttYWEAfq4gtUiEPJkxCc=,tag:ajMgASJvBY2hOLRIN1rHZA==,type:str]
-        apiKey: ENC[AES256_GCM,data:+yZqVxRw9rKZT7+1rfTs02Tm/WXBfU5ZQAiXwD1fjdQ4J2uJj+o+JD0RmblLVxMrfsLyyvMhQAzod5o2dczE5vq5CA48dchZPQ==,iv:F8NbbuxhPHVw9+2GeVtQAswQCFHUC8B/Uv2fbnd3GtY=,tag:xG+c6NAyO7NZn2O/QU7kyA==,type:str]
-    openai-main:
-        provider: ENC[AES256_GCM,data:D/3nNmBK1KBZQw==,iv:w+ud3L75+ztyxtornZopFWM33Wn4n3PfPRDS7qDp3P8=,tag:A4/glkvo48Z5HE+HqKqxrg==,type:str]
-        apiKey: ENC[AES256_GCM,data:672lIDp1ULJNBf4DE1qi9WbfdqJJ0Z53YnwnIeo2pswSiFwPwHlmeRd8D1HmSNgKOWkuEpQTl4Y39TWl/m0kvrIYgvVmeh2HBg==,iv:fXLvVydOti37Nsh8oMDCIb4yK98Edl0zKQclOqL4K3A=,tag:WlWeHAL3HQdLvubjKxNPDg==,type:str]
 defaultModelId: char-prime
 extractionModelId: char-extract
 catalog:
     - id: char-prime
-      name: Aion 2.0
+      name: 'AionLabs: Aion-2.0'
       description: Runs on aion-labs/aion-2.0.
       enabled: true
       showToUsers: true
@@ -33,7 +27,7 @@ catalog:
           model: aion-labs/aion-2.0
           priority: 1
     - id: char-rp
-      name: Aion RP Llama 3.1 8B
+      name: 'AionLabs: Aion-RP 1.0 (8B)'
       description: Runs on aion-labs/aion-rp-llama-3.1-8b. Built with Llama.
       enabled: true
       showToUsers: true
@@ -49,7 +43,7 @@ catalog:
           model: aion-labs/aion-rp-llama-3.1-8b
           priority: 1
     - id: char-saga
-      name: Euryale L3.3 70B
+      name: 'Sao10K: Llama 3.3 Euryale 70B'
       description: Runs on sao10k/l3.3-euryale-70b. Built with Llama.
       enabled: true
       showToUsers: true
@@ -65,7 +59,7 @@ catalog:
           model: sao10k/l3.3-euryale-70b
           priority: 1
     - id: char-screen
-      name: Qwen2.5 VL 72B Instruct
+      name: 'Qwen: Qwen2.5 VL 72B Instruct'
       description: Runs on qwen/qwen2.5-vl-72b-instruct.
       enabled: true
       showToUsers: false
@@ -86,7 +80,7 @@ catalog:
           model: qwen/qwen2.5-vl-72b-instruct
           priority: 1
     - id: char-extract
-      name: Mistral Small 24B Instruct
+      name: 'Mistral: Mistral Small 3'
       description: Runs on mistralai/mistral-small-24b-instruct-2501.
       enabled: true
       showToUsers: false
@@ -118,7 +112,7 @@ catalog:
     # Added 2026-08-16 to match dev; declared cost is the conservative 2026-08-12
     # measurement, deliberately NOT the (currently lower) live rate.
     - id: char-concept
-      name: GLM 5.2
+      name: 'Z.ai: GLM 5.2'
       description: Runs on z-ai/glm-5.2.
       enabled: true
       showToUsers: false
@@ -148,6 +142,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-16T19:45:11Z"
-    mac: ENC[AES256_GCM,data:OpUe3Z7uxp8JDPAEVx6gIPN4mZseSnagLBeRUwlY4Cxw0ADQRKgKCK2YLVzO0NgZeM0rRjf3ECnvFvdbzv9JDdB3FmtmN1nk+PxTq8q+aAgvCr1DrLsk8han+E5vU6mwB6I+H+1kRXRBjOjOHeBXB3VjB8p6vOCgNlzSVWZIi3s=,iv:NVR2E4DSWMxKpR64F2q9TZw7ojS1q/KLyQ2NPNIkA1o=,tag:pfMCrIiS0h2lAwHm58Gqrg==,type:str]
+    lastmodified: "2026-08-16T21:38:48Z"
+    mac: ENC[AES256_GCM,data:/gQmDTK0dWuPhSEDP6Mq6KqJx1nnQDzxUz3vX2YuC70L6U53HJM9L293qUxspn3ZUQ1RsnfMmk9UJb4h6YOMQwP1Bi1z3SAE/phIhhOC1II9W/if++9BB3wMvo5zE3aApD75ldi8Y3bOIBTtqra9/qnfayPARVX8lPfyJTZdki8=,iv:50/mfXGrigfPoQt5OP5CpieBmZtdQJgcVJ79dpcT/TQ=,tag:hLQeoKTuxKIkd7iwxpUFvg==,type:str]
     version: 3.13.3

@@ -34,11 +34,27 @@ So nobody re-verifies it. On branch `margin-integrity` (identical tree to
 | Gate | State |
 |---|---|
 | `npm run typecheck` · `npm run lint` · `npm run test:guards` | green |
-| `npm test` (vitest) | 687/687 |
-| `npm run test:billing` + `test:billing:breaker` + `test:images` | green |
+| `npm test` (vitest) | 692/692 (was 687 — +5 from the flat-price drift guard) |
+| `npm run test:billing:breaker` + `test:images` | green |
+| `npm run test:billing` | 123/124 — **one PRE-EXISTING failure**, see the note under this table |
 | `npm run ci:local` | green — 39/39 DB suites, `test:db-residue` clean |
 | `npm run check:env` (staging env) | **0 errors**, 2 warnings |
 | `npm run check:env` (production env) | **2 errors** — see §2 |
+
+> **The one red gate, and why it is not ours.** `npm run test:billing` ends with
+> `scripts/billing-tests.mjs`, whose *live Stripe* leg fails at
+> `one-tap with the OWNER's saved card → 200 succeeded` with a 402
+> `card_declined` from Stripe. Confirmed **pre-existing** by re-running that
+> suite against a clean `main` (2026-08-16): it fails identically there. It is a
+> real-Stripe HTTP path, which is why `ci:local` stays green — the CI list
+> (`scripts/ci-db-suites.mjs`) does not include it; it is manual/nightly and
+> needs live Stripe. Diagnosing the sandbox's saved-card state is its own piece
+> of work and is **not done**.
+>
+> Second, smaller trap in that suite: re-running it back-to-back trips the
+> **daily promo redemption rate limit**, which cascades into ~7 additional
+> failures that are a harness artifact, not code. Give it an hour between runs,
+> or read only the first failure.
 
 Proven **by execution** on the dev stack: the breaker chain against the real dev
 catalog through the admin-editor write path; the suggested price arriving on the
@@ -46,6 +62,81 @@ alert payload; the N1 throttle collapsing a 25-alert flood to one Discord post
 while a distinct model and a distinct scope both got through; and P0's preflight
 semantics against a dead webhook (404 → blocks) and an unreachable host
 (→ warns). Details in the plan's §8 "Verified by execution".
+
+### The 3× repricing pass is now actually complete
+
+Two user-facing flat prices had been left behind by it — they are hand-measured
+constants in code, and `catalog:reprice` only walks catalogs. Closed 2026-08-16
+(`pricing-and-providers-inputs.md` §0, E-1, E-2):
+
+| Constant | Was | Now | Multiple of measured cost |
+|---|---|---|---|
+| `SUGGESTION_PRICE_MICRO` | 1,400 | **2,100** | 3.05× |
+| `CREATOR_BUILD_PRICE_MICRO` | 34,000 | **61,200** | 3.67× standard tier / **3.00× ultra** |
+
+The build price is deliberately set off the **worst-case** portrait tier (owner
+decision) — the tier is a per-user setting a flat price cannot see, and pricing
+off the common case is exactly what had left ultra-tier users at 1.67×.
+
+`src/lib/characters/creator-schema.test.ts` is the drift guard that makes the
+next pass see them: it asserts `price ≥ measured cost × MARGIN_TARGET` (plus an
+upper bound), so raising `MARGIN_TARGET` fails until both prices follow.
+
+### Credential redundancy was fake and is now gone
+
+`or-secondary` and `openai-main` held the **same key** as `or-primary` in every
+environment — three names, one key, and `openai-main` naming OpenAI while
+pointing at OpenRouter. Both are deleted from staging, production and dev
+(nothing referenced them), and `scripts/check-catalog.mjs` now **exits 1** on two
+credentials sharing a key under the same provider/proxy, so it cannot return.
+
+**This removed a lie; it did not add redundancy.** There is still exactly one
+OpenRouter key and therefore **still no failover anywhere** — a revocation takes
+down every model at once. Fixing that is blocked on a second key
+(`pricing-and-providers-inputs.md` A-1/A-2, still open); once one exists, the
+fallbacks are a catalog-only edit with no code.
+
+### What a dev force-seed proved about the seed-only trap
+
+*Measured 2026-08-16, after `npm run catalog:seed -- --force` +
+`npm run image-catalog:seed -- --force` against dev Postgres.*
+
+The trap in ST-1 is not theoretical and it is not only about staging. **The dev
+DB was two passes behind its own YAML** — every repricing and renaming edit had
+landed in `data/char-models.yaml` and reached nothing:
+
+| | dev DB before the force-seed | the YAML beside it |
+|---|---|---|
+| `char-prime` price | 1.2 / 2.4 (**the old 2×**) | 2.4 / 4.8 |
+| every image model | 10,000 µUSD (**the old 2×**) | 15,000 µUSD |
+| model display names | `Char Prime`, `Char Saga`, … | *(also stale — see below)* |
+
+So an environment can sit at the previous house margin indefinitely while the
+committed catalog says otherwise, and no gate anywhere notices: `check-catalog`
+validates the FILE, and the sweeps judge the DB — nothing compares the two.
+Assume **every** already-booted environment needs the explicit force-seed.
+
+**A second, separate miss:** the legal rename pass (real model names in `name` /
+`description`) had been applied to the staging and production catalogs but
+**never to the dev YAML**, which still carried `Char Prime` / `Char Roleplay` /
+`Char Saga`. Worth remembering that a catalog edit has FOUR files (dev, staging,
+production, example) and the dev one is gitignored, so a review diff cannot show
+its absence.
+
+**A third, and the one that mattered most:** the rename pass had not really been
+a rename to the *real* names at all — "Aion RP Llama 3.1 8B", "Euryale L3.3 70B"
+and "Mistral Small 24B Instruct" were our own tidied-up versions, which is still
+a rename. Every display name is now the publisher's own, **verbatim from
+OpenRouter's `/api/v1/models`**, in all four catalogs, and
+`scripts/check-catalog.mjs` WARNs when an entry's name stops matching its primary
+backend's upstream name. See `pricing-and-providers-inputs.md` §B.
+
+> **Corroboration for the build price, free.** The post-seed realized-margin
+> sweep reported `creator_build` at **1.99×** over 62 real dev debits —
+> 1,057,222 µUSD of COGS, i.e. **~17,052 µUSD per build**, against the 16,665
+> hand-measured on 2026-08-12. The measurement the new 61,200 price rests on
+> holds up against real ledger data. (Those 62 debits were charged at the old
+> 34,000; at 61,200 the same group reads ~3.59×.)
 
 ### Where the code actually runs
 
@@ -406,7 +497,15 @@ Keep blended as primary — per plan **N3** the blended ratio is what should dri
 judgement, because the cash ratio inverts during every promo. Add cash as a
 second column, never a replacement.
 
-### C2 · `servedHost` is recorded only on the chat settle  — size S
+### ~~C2 · `servedHost` is recorded only on the chat settle~~ → CLOSED 2026-08-16 (task→model→route)
+
+`usage_event` gained per-serve attribution columns (`task`, `served_model`,
+`served_credential`, migration 0054): the task executor, the internal callers
+(screens, opener, creator deal/build) and the chat route now record which real
+backend/credential answered on EVERY row, and chat additionally records the
+serving host as before. Original item kept below for context.
+
+### C2 (original) · `servedHost` is recorded only on the chat settle  — size S
 
 P5 pinned `provider.order` for **all** managed calls
 (`src/lib/inference/provider.ts:109,171`), but the served host reaches the ledger
@@ -417,7 +516,14 @@ Low-volume and platform-paid, so it bought nothing in the shipping slice. Worth
 doing the first time the pin is questioned and you want evidence from more than
 one surface.
 
-### C3 · A dropped Discord POST is still indistinguishable from delivery  — size XS
+### ~~C3 · A dropped Discord POST is still indistinguishable from delivery~~ → CLOSED 2026-08-16
+
+`postDiscordBilling` now checks `res.ok`: a non-2xx or network failure is
+`console.error`-ed and reported to Sentry via `reportError`
+(`discord.billing/post-failed` — a scope that never posts back to Discord, so no
+recursion). Original item kept below for context.
+
+### C3 (original) · A dropped Discord POST is still indistinguishable from delivery  — size XS
 
 `src/lib/report-error.ts:131-137` is `void fetch(...).catch(() => {})` with no
 `res.ok` check, so a 429 or 5xx reads exactly like a successful post. The N1
@@ -461,7 +567,14 @@ Also noted in `billing-open-gaps.md` §O2.
 Line ~663 shows a cron using `docker compose … exec -T app`; the compose service
 is **`char`** (`docker-compose.prod.yml:76`). The command as written fails.
 
-### C10 · Margin alerts arrive in Discord with no readable summary  — size XS
+### ~~C10 · Margin alerts arrive in Discord with no readable summary~~ → CLOSED 2026-08-16
+
+`discordAnomalyMessage` now extracts the margin shape into the facts line:
+`model`/`task`/`product`, `window`, `ratio (cash ratio)`, `rev/cogs`, and
+`bleeding $X/day` — the model id is in the readable text, not only the JSON
+blob. Original item kept below for context.
+
+### C10 (original) · Margin alerts arrive in Discord with no readable summary  — size XS
 
 *Found 2026-08-16 by firing the real alerts into the real channel — invisible to
 every test, because the tests assert the payload, not the message a human reads.*
@@ -482,10 +595,53 @@ human needs at a glance. Fix: teach the extractor the margin shape — `model` /
 
 ```
 🚨 **[production] payment-anomaly: realized-margin-thin**
-`char-rp` · chat · 1.25× (warn 1.5×) · breaker: not-a-proven-7d-loss
+`char-rp` · chat · 1.25× (warn 2.0×) · breaker: not-a-proven-7d-loss
 ```
 
 Worth doing before ST-3, since ST-3's whole purpose is a human reading these.
+
+### ~~C11 · The build price is flat (freeze half)~~ → PARTLY CLOSED 2026-08-16
+
+The freeze mechanism shipped: `creator_build.price_micro` (migration 0055) is
+frozen at enqueue (and re-frozen on a re-charging retry), and every money site
+(reserve, settle anchor, both settles, via `buildPriceMicro()`) reads the ROW —
+so per-tier pricing is now a pricing decision, not a plumbing project. The same
+freeze shipped for `creator_deal.model_id`/`price_micro` (migration 0053, the
+nominee per-model prices). **→ OPEN:** actually pricing the build by portrait
+tier. Original item kept below for context.
+
+### C11 (original) · The build price is flat where the COST is per-tier  — size M
+
+`CREATOR_BUILD_PRICE_MICRO` is one number for a build whose COGS is 16,665
+(standard portrait) or ~20,400 (ultra). It is set to 3× the worst case, so no
+user is under-charged — standard-tier users simply carry 3.67×.
+
+Pricing by tier is the better answer and is **not** a one-liner: the price must
+be FROZEN on the build row at reserve time, the way `portraitModelId` already is
+(`creator-build.ts` `batchModel`), because `studioQuality` is a per-user setting
+that can be flipped **mid-build** — otherwise the pass reserves at one price and
+settles at another. That means a migration + a column + threading the resolved
+price through the ~7 sites in `creator-build.ts` that read the constant today
+(the reserve, the settle anchor, the two settle calls, and the soft 402 checks),
+plus `creatorDealEstimate()` becoming tier-aware so the quote matches the debit.
+
+### ~~C12 · Platform-COGS spike alarm double-counted creator spend~~ → FOUND & FIXED 2026-08-16
+
+`platform-cogs-watch.ts` separated its two legs by `dedup_key IS NULL`, assuming
+`kind='task'` had exactly two producers. Creator deal + build ALSO write
+`kind='task'` rows with NULL dedup keys while their COGS settles into the ledger
+— so every creator card/build counted twice in the spike alarm. Fixed with an
+explicit money-classification of every LLM task (`LEDGER_COVERED_TASKS` /
+`PLATFORM_ONLY_TASKS` / `USER_METERED_TASKS` in `platform-cogs-watch.ts`),
+enforced by a guard test that fails whenever a task in `TASK_DEFS` is left
+unclassified. Rows predating the `usage_event.task` column keep the old
+heuristic and age out of the 15-day window.
+
+Considered and deliberately NOT done alongside: grouping the realized-margin
+sweep by `meta.task` as well as (kind, model). Splitting groups by task dilutes
+each group's volume under `MIN_ALERT_VOLUME_MICRO` and would SILENCE thin-margin
+alerts that fire today; the per-task question is answerable ad hoc from
+`usage_event.task` + `wallet_ledger.meta->>'task'` instead.
 
 ### C9 · The fee-aware `MARGIN_WARN`  — blocked on DQ-2
 
@@ -503,7 +659,8 @@ the pin in the same commit; that failure *is* the record of the decision.
 npm run typecheck            # BOTH projects — never `npx tsc --noEmit` alone
 npm run lint
 npm run test:guards
-npm test                     # vitest
+npm test                     # vitest — includes creator-schema.test.ts, the
+                             # flat-price drift guard against MARGIN_TARGET
 ```
 
 ### After touching anything billing- or margin-shaped
@@ -556,6 +713,27 @@ model goes green and fails ~24 h later.
 - **New query?** `npm run db:explain -- --table <t> --rows 200000 …` before it
   ships (fragility rule 14), and **run it once** — `tsc` cannot see invalid SQL
   in a `sql` template (rule 15).
+- **Validate every catalog the way `deploy.sh` step 3/8 does**, without
+  decrypting to disk:
+
+  ```bash
+  for f in data/char-models.{staging,production}.enc.yaml \
+           data/image-models.{staging,production}.enc.yaml; do
+    sops exec-file "$f" 'node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs {}'
+  done
+  node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs data/char-models.example.yaml
+  ```
+
+  **Both production catalogs exiting 1 is CORRECT** — they still hold
+  `CHANGE_ME` credentials, and that failure is the thing stopping a
+  half-configured catalog from reaching production (§2, C-3). Never "fix" it by
+  filling in a placeholder. Staging and the example template must exit 0.
+- **After any edit to an encrypted catalog, confirm the credentials are still
+  ciphered** — only that block is encrypted, the roster is plaintext by design:
+  `grep -c 'ENC\[AES256_GCM' <file>` (char: 2 per credential + 1 MAC; image: 1
+  + 1 MAC). To edit one non-interactively, use `EDITOR=<script> sops <file>` so
+  sops owns decrypt → edit → re-encrypt and the MAC stays valid; `sops -e` from
+  a temp file outside `data/` fails with "no matching creation rules found".
 
 ---
 

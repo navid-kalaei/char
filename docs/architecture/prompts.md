@@ -193,6 +193,41 @@ Two task classes:
 The large **chat-composition** prompts below are unchanged — they stay
 const-modules under `src/lib/prompts/`, not registry tasks.
 
+## Task→model bindings + BYOK (task→model→route, 2026-08-16)
+
+A task's model is resolved through ONE chain (`src/lib/prompts/task-binding.ts`):
+**user binding → admin pin → the pin's fallbacks** — a stale binding DEGRADES to
+the pin, never breaks a pipeline. Two CODE-ONLY `TaskDef` flags gate it (they
+decide whether the executor may skip the wallet, so they are security policy,
+never admin/DB-editable; the committed snapshot in `task-model-pins.test.ts`
+makes any change a visible diff):
+
+- **`userSelectable`** — the task reads `AppSettings.taskBindings[task]`
+  (a `{source, model}` ref, same shape as chat's connection; written ONLY by
+  `PUT /api/tasks/binding`, which validates task name + eligibility). Eligibility
+  is DERIVED, never a parallel list: per-token tasks offer the public chat menu
+  (enabled + showToUsers); `creator_suggestion` offers the keys of
+  `SUGGESTION_PRICES_MICRO` (each entry a measured ×3 flat price — the map IS
+  the offer, frozen with the model id on the `creator_deal` row at enqueue).
+- **`byok`** — the binding may point at the user's OWN provider key: `runTask`
+  then skips entitlement/reserve/settle entirely (zero wallet rows by
+  construction) while the render, output cap, output contract, claim idempotency
+  and failure classification all still run. The call goes through
+  `callModelByok` (the summariser's proven shape — user's connection + stored
+  secret, NO managed routing pin, no failover). Run rows carry the
+  `byok:<source>/<model>` prefix and a NULL `costMicro`; usage rows carry the
+  user's provider and no credential.
+
+**Invariant: internal tasks never resolve through user bindings or BYOK** —
+"generation may be BYOK; judgment never." Enforced at three layers, all routed
+through `task-binding.ts`: the binding API (400), the resolver (non-selectable
+tasks never read the map), and the creator deal flow (which bypasses `runTask`
+and does its own resolve at enqueue). Per-serve attribution lands on every
+`usage_event` row (`task`, `served_model`, `served_credential` — which real
+backend answered, through which credential); `/api/health` reports
+`prompts.ineligible` when a screen pin lacks vision+structuredOutput, and
+`check:catalog` validates the code-shipped seed pins against the deploy's YAML.
+
 ## Deliberately deferred (audit "Optional, larger")
 
 - **Per-tenant / A-B prompt overrides** and any **DB table for prompts** —

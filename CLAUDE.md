@@ -201,6 +201,17 @@ ignores these rules opens a hole**. Full detail + rationale:
    goes through `safeNextPath()` (blocks `//host`, backslash-normalized `/\host`,
    and control-char strip bypasses). Unit-tested in `safe-redirect.test.ts`.
 
+10. **Internal LLM tasks (the screens) never resolve through user task-bindings
+    or BYOK** — "generation may be BYOK; judgment never." The `userSelectable`/
+    `byok` flags in `src/lib/prompts/tasks.ts` are CODE-ONLY policy (they decide
+    whether `runTask` skips the wallet — never admin/DB-editable), and every
+    resolution path goes through `lib/prompts/task-binding.ts` (binding API,
+    runTask, creator deal). A BYOK task run writes ZERO wallet rows; queued jobs
+    freeze their resolved model + price at enqueue. Docs:
+    `docs/architecture/prompts.md` §Task→model bindings. Suites:
+    `test:task-exec` (bindings/BYOK/isolation), `task-model-pins.test.ts`
+    (flag snapshot).
+
 > ### ⚠️ The route-group gating trap (caused a real access-control bug)
 > **Gates are bound to LAYOUTS / route groups, not to "being authenticated" — a
 > page placed outside a gated group inherits NO gate.** The onboarding gate had

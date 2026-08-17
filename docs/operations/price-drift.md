@@ -94,9 +94,9 @@ accept thinner margin) to a human.
 |---|---|---|
 | Branded token rates per catalog model | `data/char-models.{example,prod,staging}.enc.yaml` → imported into `char_catalog` (Postgres, source of truth) | hand-edited, or `/admin/prompts`-adjacent catalog admin |
 | Backend `cost:` block (optional, per backend) | same catalog files | hand-declared; omitted → live OpenRouter pricing is used instead |
-| Flat suggestion price | `src/lib/characters/creator-schema.ts:96` (`SUGGESTION_PRICE_MICRO = 1_400`) | derived from a real measured deal, 2026-08-12 |
-| Flat build price | `src/lib/characters/creator-schema.ts:143` (`CREATOR_BUILD_PRICE_MICRO = 34_000`) | same method |
-| Image price per render | `priceMicroPerImage` in the image catalog | measured Novita cost × 2 — see `image-model-pricing.md` |
+| Flat suggestion price | `src/lib/characters/creator-schema.ts` (`SUGGESTION_PRICE_MICRO = 2_100`) | derived from a real measured deal, 2026-08-12; raised to 3× on 2026-08-16 |
+| Flat build price | `src/lib/characters/creator-schema.ts` (`CREATOR_BUILD_PRICE_MICRO = 61_200`) | same method, priced off the WORST-CASE (ultra) portrait tier — see the constant's comment |
+| Image price per render | `priceMicroPerImage` in the image catalog | measured Novita cost × `MARGIN_TARGET` — see `image-model-pricing.md` |
 
 **Note the asymmetry.** For OpenRouter-backed text models the *cost* is
 discoverable live, so drift is detectable automatically. For Novita images there
@@ -232,7 +232,7 @@ Then:
      deterministic layer-1 guard instead of live lookup (trade-off: a declared
      cost goes stale silently — it is a pin, not a truth).
 4. **Re-measure the flat price if the model feeds one.**
-   `creator-schema.ts:94` says to re-measure whenever the task is repinned; an
+   `creator-schema.ts` says to re-measure whenever the task is repinned; an
    upstream reprice is the same event by a different route. A ~20% cost move does
    not move `SUGGESTION_PRICE_MICRO`, but three of them do.
 5. **Apply to every environment.** The example template, `prod` and `staging`
@@ -285,9 +285,9 @@ Per surface:
 
 | Surface | Formula input | Note |
 |---|---|---|
-| Token catalog models | 2 × pinned backend's list rate, per leg | Internal (`showToUsers: false`): apply mechanically — the price is bookkeeping. User-facing: the formula is the default AND the floor; competition may argue higher, never below the fees floor. A large user-visible raise deserves a notice. |
-| Flat prices (`SUGGESTION_PRICE_MICRO`, `CREATOR_BUILD_PRICE_MICRO`) | 2 × re-measured per-action cost at a HIGH percentile of token usage | Not the mean — token counts vary per action; the runbook measurement is the input |
-| Images (`priceMicroPerImage`) | 2 × (measured render + screen) cost | The screen is part of all-in COGS (plan N4) — "the 2× covers the screen" stays true only if it is in the multiplicand |
+| Token catalog models | `MARGIN_TARGET` × pinned backend's list rate, per leg | Internal (`showToUsers: false`): apply mechanically — the price is bookkeeping. User-facing: the formula is the default AND the floor; competition may argue higher, never below the fees floor. A large user-visible raise deserves a notice. |
+| Flat prices (`SUGGESTION_PRICE_MICRO`, `CREATOR_BUILD_PRICE_MICRO`) | `MARGIN_TARGET` × re-measured per-action cost at a HIGH percentile of token usage | Not the mean — token counts vary per action; the runbook measurement is the input. Pinned against `MARGIN_TARGET` by `creator-schema.test.ts`, which is what catches the prices being left behind by a repricing pass (they were, 2026-08-16) |
+| Images (`priceMicroPerImage`) | `MARGIN_TARGET` × (measured render + screen) cost | The screen is part of all-in COGS (plan N4) — "the markup covers the screen" stays true only if it is in the multiplicand |
 
 **Because the number is mechanical, the alert should carry it** — the sweep
 holds every input (catalog price, live `/models` rates, the other configured
@@ -459,8 +459,9 @@ is about stopping or about what "margin" even counts.
   `billing-open-gaps.md` §O2.
   > **→ PARTLY closed 2026-08-16** (plan **R5**). The *scope* is now stated
   > wherever the numbers are (this doc, the plan's header, `margin-policy.ts`),
-  > and `MARGIN_WARN` sits at 1.5× rather than break-even specifically to leave
-  > room for the fee bite. **→ OPEN:** the actual fee-aware number. It needs
+  > and `MARGIN_WARN` sits above break-even (2.0× since the 2026-08-16 3×
+  > repricing — the code in `margin-policy.ts` is authoritative) specifically to
+  > leave room for the fee bite. **→ OPEN:** the actual fee-aware number. It needs
   > §7's top-up size distribution, and P8's spike alarm deliberately does not
   > carry it (its threshold is a relative multiple, so fees never enter).
 
