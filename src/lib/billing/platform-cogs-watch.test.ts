@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { cogsSpike, type CogsBucket } from "@/lib/billing/platform-cogs-watch";
+import {
+  cogsSpike,
+  LEDGER_COVERED_TASKS,
+  PLATFORM_ONLY_TASKS,
+  USER_METERED_TASKS,
+  type CogsBucket,
+} from "@/lib/billing/platform-cogs-watch";
 import { MIN_ALERT_VOLUME_MICRO } from "@/lib/billing/margin-policy";
+import { LLM_TASKS } from "@/lib/prompts/tasks";
 
 // Threshold logic only — the two-legged aggregation SQL is EXECUTED against real
 // Postgres in scripts/billing-realized-margin-tests.ts (fragility rule 15).
@@ -13,6 +20,18 @@ const buckets = (today: number, history: number[]): CogsBucket[] => [
   ...history.map((micro, i) => ({ bucket: i + 1, micro })),
 ];
 const flat = (micro: number, days = 8): number[] => Array.from({ length: days }, () => micro);
+
+describe("task money-classification (the disjointness guard)", () => {
+  it("every LLM task is classified exactly once", () => {
+    // A task missing here would silently fall into the wrong COGS leg — the
+    // exact double-count this classification exists to fix (creator deal/build
+    // rows counted in BOTH the usage and ledger legs until 2026-08-16). Adding
+    // a task to TASK_DEFS must fail this test until its money story is decided.
+    const classified = [...LEDGER_COVERED_TASKS, ...PLATFORM_ONLY_TASKS, ...USER_METERED_TASKS];
+    expect(classified.sort()).toEqual([...LLM_TASKS].sort());
+    expect(new Set(classified).size).toBe(classified.length);
+  });
+});
 
 describe("platform-COGS spike (P8)", () => {
   it("fires when the last 24h clears the multiple of the trailing median", () => {

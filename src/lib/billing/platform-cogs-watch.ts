@@ -29,6 +29,47 @@ import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { numEnv } from "@/lib/env-flags";
 import { alertPaymentAnomaly } from "@/lib/report-error";
 
+/**
+ * Money-classification of every LLM task's usage_event rows — what keeps the two
+ * COGS legs below DISJOINT. Three classes, and the guard test
+ * (platform-cogs-watch.test.ts) fails whenever a task in TASK_DEFS is missing
+ * from them, so adding a task FORCES this decision instead of silently
+ * double-counting (the 2026-08-16 bug: creator deal/build rows matched the
+ * platform leg's `dedup_key IS NULL` while their COGS was ALSO settled into the
+ * ledger — every creator card counted twice in this alarm):
+ *  - LEDGER_COVERED: platform-CALLED, but the flat settle carries the summed
+ *    COGS into wallet_ledger meta.baseCostMicro → counted by the LEDGER leg;
+ *    their usage rows must be EXCLUDED here.
+ *  - PLATFORM_ONLY: pure platform spend, no ledger row ever → the USAGE leg is
+ *    their only accounting.
+ *  - USER_METERED: run through runTask (dedup key `task:<runId>`) → ledger leg
+ *    (managed) or the user's own key (BYOK, not our COGS at all).
+ * Rows with task IS NULL predate the attribution column (2026-08-16); they keep
+ * the old NULL-dedup heuristic and age out of the window within 15 days.
+ */
+export const LEDGER_COVERED_TASKS = [
+  "creator_suggestion",
+  "creator_build_identity",
+  "creator_build_description",
+  "creator_build_personality",
+  "creator_build_story",
+  "creator_build_lore",
+  "creator_build_voice",
+] as const;
+export const PLATFORM_ONLY_TASKS = ["image_screen", "publish_screen", "studio_opener"] as const;
+export const USER_METERED_TASKS = [
+  "enhance_description",
+  "generate_personality",
+  "generate_scenario",
+  "generate_dialogue_examples",
+  "generate_first_message",
+  "generate_alternate_greeting",
+  "image_prompt_from_character",
+  "image_prompt_from_persona",
+  "image_prompt_from_scene",
+  "studio_turn",
+] as const;
+
 /** How many trailing 24h buckets to compare against (bucket 0 = the last 24h). */
 const COGS_WINDOW_DAYS = 15;
 /** Buckets of history required before a median means anything. Below this the
@@ -102,12 +143,13 @@ export function cogsSpike(buckets: CogsBucket[], multiple: number): CogsSpike | 
  *  - `wallet_ledger` COGS on priced debits (`meta.baseCostMicro`), i.e. every
  *    user-billed call, via the same one-definition fragment the margin sweep uses.
  *
- * The `dedup_key IS NULL` on the task leg is what keeps the two halves DISJOINT:
- * `usage_event.kind='task'` has two producers — the studio opener (platform-paid,
- * via recordInternalTaskUsage, no dedup key) and the wand/prompt task executor
- * (user-billed, `dedupKey = 'task:<runId>'`, and already counted in the ledger
- * leg). Without it, every metered task's COGS is counted twice. Screens have only
- * the platform-paid producer, so they need no such filter.
+ * Disjointness on the task leg: `dedup_key IS NULL` excludes runTask rows
+ * (user-billed, `dedupKey = 'task:<runId>'`, counted in the ledger leg), and the
+ * LEDGER_COVERED_TASKS exclusion removes the creator deal/build rows — platform-
+ * called but flat-settled WITH their COGS into the ledger, so counting their
+ * usage rows too was the double-count this alarm shipped with (fixed
+ * 2026-08-16; see the classification consts above). Screens have only the
+ * platform-paid producer, so they need no dedup filter.
  *
  * 24h buckets from `now()`, NOT calendar days: the current calendar day is always
  * PARTIAL, so comparing it against full-day history under-reports the live day by
@@ -123,7 +165,12 @@ async function loadCogsBuckets(): Promise<CogsBucket[]> {
                  SUM(cost_usd) * ${MICRO_PER_USD} AS micro
             FROM usage_event
            WHERE created_at > now() - make_interval(days => ${COGS_WINDOW_DAYS})
-             AND (kind = 'screen' OR (kind = 'task' AND dedup_key IS NULL))
+             AND (kind = 'screen'
+                  OR (kind = 'task' AND dedup_key IS NULL
+                      AND (task IS NULL OR task NOT IN (${sql.join(
+                        LEDGER_COVERED_TASKS.map((t) => sql`${t}`),
+                        sql`, `,
+                      )}))))
            GROUP BY 1
           UNION ALL
           SELECT floor(extract(epoch FROM now() - created_at) / 86400)::int AS bucket,
