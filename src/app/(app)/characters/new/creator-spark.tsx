@@ -40,6 +40,13 @@ import {
   dealIdea,
   type CreatorNotice,
 } from "./creator-states";
+import { MANAGED_SOURCE } from "@/lib/connection/providers";
+import { TaskBindingResponseSchema } from "@/lib/validators";
+
+/** The nominee task's model-binding surface (task→model→route). The names are
+ *  the REAL upstream model names (legal rule) with each model's own flat
+ *  per-card price on the same pill — the pick IS the price. */
+const NOMINEE_BINDING_KEY = "/api/tasks/binding?task=creator_suggestion";
 
 /** "stuck? try" — a STATIC curated pool. Deliberately not generated: this is a
  *  nudge, and no tap on this screen may cost money before the priced one. */
@@ -256,6 +263,8 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         </span>
       </div>
 
+      <NomineeModelPicker onChanged={() => void mutate()} />
+
       <Button
         type="button"
         onClick={() => void submit()}
@@ -308,6 +317,83 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         busyRef={busyRef}
         onMore={(idea) => void dealMore(idea)}
       />
+    </div>
+  );
+}
+
+/** "written by" — which model deals the hand. Same pill interaction as the cap
+ *  picker above; each pill carries the model's REAL name and its own per-card
+ *  price, and the selection is a server-side binding (PUT /api/tasks/binding),
+ *  so the button's estimate re-reads from the server after a switch — the
+ *  displayed price and the frozen enqueue price share one source. Picking the
+ *  admin default CLEARS the binding (the default stays admin-managed). */
+function NomineeModelPicker({ onChanged }: { onChanged: () => void }) {
+  const [saving, setSaving] = useState(false);
+  const { data, error, mutate } = useApiQuery(NOMINEE_BINDING_KEY, TaskBindingResponseSchema, {
+    revalidateOnFocus: false,
+  });
+
+  // An unreachable OPTIONAL control hides its pills but must say so — silence
+  // would hide an active non-default binding the user set earlier (rule 13's
+  // client half: a failed load is its own state). Dealing itself stays fully
+  // usable either way; the server reads the stored binding regardless.
+  if (!data && error) {
+    return (
+      <p role="status" className="font-mono text-[10px] text-muted-foreground">
+        model options couldn&rsquo;t load — dealing still works, with your saved choice
+      </p>
+    );
+  }
+  if (!data || data.choices.length < 2) return null;
+
+  const selected = data.binding?.model ?? data.defaultModelId ?? data.choices[0]?.id;
+
+  function pick(id: string) {
+    if (saving || id === selected) return;
+    setSaving(true);
+    const clears = id === data?.defaultModelId;
+    void apiSend("PUT", "/api/tasks/binding", {
+      task: "creator_suggestion",
+      ...(clears ? { model: null } : { source: MANAGED_SOURCE, model: id }),
+    })
+      .then(() => mutate())
+      .then(() => onChanged())
+      .catch(() => {})
+      .finally(() => setSaving(false));
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-muted-foreground">
+        written by
+      </span>
+      <span role="radiogroup" aria-label="Suggestion model" className="inline-flex flex-wrap overflow-hidden rounded-[9px] border">
+        {data.choices.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="radio"
+            aria-checked={selected === m.id}
+            disabled={saving}
+            onClick={() => pick(m.id)}
+            title={m.description}
+            className={cn(
+              "px-3.5 py-1.5 text-xs transition-colors pointer-coarse:min-h-11",
+              selected === m.id
+                ? "bg-primary/[0.18] font-semibold text-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--primary))]"
+                : "bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {m.name}
+            {m.flatPerCardMicro != null ? (
+              <span className="ml-1.5 font-mono text-[10px] opacity-80">
+                <Price micro={m.flatPerCardMicro} />
+                /card
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </span>
     </div>
   );
 }
