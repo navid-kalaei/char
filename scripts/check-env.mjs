@@ -507,6 +507,22 @@ if (OFF_TOKENS.has((env.CHAR_LLM_TASKS ?? "").trim().toLowerCase()))
 // Same posture for the image-generation kill switch (community slice 2b).
 if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
   W(`CHAR_IMAGE_GENERATION is disabled (off/0/false/no) — image generation is OFF`);
+// The generation-time screen. Default OFF by product decision, so unset is a
+// legitimate state — but it is also what arms the apparent-minor block, the one
+// verdict that blocks anything, and that is the single category with personal
+// criminal exposure (legal-risk-and-content-compliance.md §0.3). Advisory
+// everywhere, FATAL in a production env file: shipping prod with it off should
+// be a typed decision, not a var nobody remembered to set.
+{
+  const screen = (env.CHAR_IMAGE_SCREEN ?? "").trim().toLowerCase();
+  const screenOff = screen === "" || OFF_TOKENS.has(screen);
+  const screenSeverity = charEnv === "production" ? E : W;
+  if (screenOff)
+    screenSeverity(
+      `CHAR_IMAGE_SCREEN is off/unset — the generation-time screen is NOT running: the apparent-minor block is disarmed, and every generated image is delivered stamped explicit=true (so public gallery/OG art blurs by default). Set "on" to arm it.`,
+    );
+  else OK(`CHAR_IMAGE_SCREEN is on — apparent-minor block armed on every generation`);
+}
 // The slice-6c LAUNCH gate, and the mirror image of the two above: `/gallery`
 // ships OFF, so its notable state is being ON. Informational either way — it is
 // a product decision, not a safety one — but a deploy log that never mentions

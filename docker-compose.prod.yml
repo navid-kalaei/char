@@ -195,6 +195,7 @@ services:
       CHAR_IMAGE_RATE_PER_DAY: ${CHAR_IMAGE_RATE_PER_DAY:-200}
       # Kill switch (ON unless explicitly off) — must be forwarded to be usable.
       CHAR_IMAGE_GENERATION: ${CHAR_IMAGE_GENERATION:-}
+      CHAR_IMAGE_SCREEN: ${CHAR_IMAGE_SCREEN:-}
       # Persona publishing (community slice 3a) — per-user publish brake.
       CHAR_PERSONA_PUBLISH_RATE_PER_MIN: ${CHAR_PERSONA_PUBLISH_RATE_PER_MIN:-5}
       CHAR_PERSONA_PUBLISH_RATE_PER_DAY: ${CHAR_PERSONA_PUBLISH_RATE_PER_DAY:-50}
