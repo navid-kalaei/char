@@ -43,7 +43,7 @@
 # method + table: docs/operations/image-model-pricing.md — re-measure there
 # before changing either number.
 credentials:
-    novita: ENC[AES256_GCM,data:QPzRhfDKvMmXjyckbNvJ7hao6PCdlAvBP6I5/qvd3Q==,iv:ceIUOwICa9lFR/qQNB7w7zyx+FyoMg8/RdNoLPGr71U=,tag:UwcpxHIosQD951uacvwOEQ==,type:str]
+    novita: ENC[AES256_GCM,data:T8K8P4xprkrxgH4dB8MyataCQCbxSm9zNMCeaKKeX1g1wGr+ZHJ6VtLI3aEboA==,iv:DYKPmb9hEClaGaPBLumHuO21tAwJqmolqeyYklMbISY=,tag:u0ZO6CJ6LumT54CDDtVP2g==,type:str]
 catalog:
     # ── Pony family — booru prompts, score_* vocabulary, explicit-capable ───────
     - id: realistic
@@ -437,6 +437,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-16T21:01:54Z"
-    mac: ENC[AES256_GCM,data:GGZagiA26KHlHMKtMgXiKGNTaHLIr17iE3tpxX+DgWRWaOevf5LE+p6WRiJ4gCtYB8XUI1JLLYx3UKAMU4FqNW4OCAFtaN88UxqSOTJVcnlQpWSrIJ3CGgI4/m4k5AGLcLC12E1APpbRLA/Yi1PtUi2Z8NLK+nLKtFo44bMh2sQ=,iv:Jv6dCjzqkCu7o2q4clAlNvATFAkbRmGEBAbBk3wo7dU=,tag:7Y6Sn7jeEt1O0qzRAaWRDQ==,type:str]
+    lastmodified: "2026-08-17T21:15:44Z"
+    mac: ENC[AES256_GCM,data:KxcJFbRJvwnvDQnOtH4tEuG38FxGC4EgAUpFtA8szoYQdfHYjdCtWRg21zvOgcTzIy/XvuqyE0Yi4OV2KB0dLRB/5t3EHj2qCZq0nIyPZF3+ptjVrcCq3hC7cFPzz2TxbCrp520ct7RkXX39ft6y/Zy4KDTJaVvaHt/KjYPcgG4=,iv:RH0/syvNU2PffTs98H7i8g8Js7GtV7lkMSNXIiTck5g=,tag:ia+9KMHL/rCOwBiz+XW/pg==,type:str]
     version: 3.13.3

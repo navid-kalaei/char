@@ -19,7 +19,7 @@
 credentials:
     or-primary:
         provider: ENC[AES256_GCM,data:tr1c/pj0OLw3Vg==,iv:IKWuYoJdmVVbh6H+WzIc7X3KzsbDEGMpQAP2ZcGFyx8=,tag:box/BZXJ8gwRpoMC4Iie/Q==,type:str]
-        apiKey: ENC[AES256_GCM,data:j5M9pR06tlQDtqVlkM4pAu0Lx9lRLO2aO8Mw5GjNTHqa6co=,iv:H/dEW6pus7hwiV0YtFeY8SQOOTdEo5BHePSVA+4HHPE=,tag:huvsbVvSyi/BrmnbvOfwlQ==,type:str]
+        apiKey: ENC[AES256_GCM,data:wBIhG5mnfir6zD15U9v/a0PlLGYnh8Tn/VBElCsgCa8/HnIC7+FlxyDy+5L0eJKLyIJiNzSwS2mn0+N1Z/g8aRXcMqZ3oWiJbQ==,iv:JWt1Y00pVKN7LJ5SkOU6pmt6C4ynmtmMduvO1WOu9U0=,tag:8oU/82phZ9WNz0tv3G2qpQ==,type:str]
 defaultModelId: char-prime
 extractionModelId: char-extract
 catalog:
@@ -165,6 +165,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-17T20:52:11Z"
-    mac: ENC[AES256_GCM,data:WhW7ZGAk2SJgCoJG+1p8aOS1jXr8f92UfmwZtBL52CppxH/m8WcVLjdfpBRXKgK0bChD1y62Gp9UjZHlMS5M86GOq3s4KU8QgpbIQK65gtGcQVGi985LbOpperMX6iHq8KqKH1nRci4HiB57OLQ4/Kd0iQ/vZerRaMiPnv6Q3hc=,iv:vBULZ/NsYpqLxlqvwPnyZA15sTS3ItfKYORkFmz6QwE=,tag:YZT7QgE9GLqDlWNvJBZoTQ==,type:str]
+    lastmodified: "2026-08-17T21:15:44Z"
+    mac: ENC[AES256_GCM,data:b1Ih1iTogNy3NxAKT9hsubvdVY1/J0hmS2yCIkZcRC8oOHQyrYwb7L0+TmoamMjXQoDTjcA55SXGlLMFNvXfpH+4RBGxzJN0FiaoNuvv5q6gCmPY0dSWbPkdY8VANcdr7UGJFO696ECGzsC2fxN85o309jntA/yFQAMtoQ0SRqA=,iv:Sz2KhyJHn/c4GReagOJTG7cNQK6Gwf5eagw6co5W+K4=,tag:0j1di6Yll5485HOYJGomsQ==,type:str]
     version: 3.13.3
