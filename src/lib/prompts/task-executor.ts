@@ -6,7 +6,11 @@
 //
 //   1. kill switch (R23)          — disable the whole family in prod without a deploy.
 //   2. validate variables (R7)    — closed, typed input before anything runs.
-//   3. entitlement (R10/D13/D14)  — managed AND balance > 0; BYOK → tier_restricted.
+//  2b. task→model binding (task-binding.ts) — the user's binding may swap the
+//      primary model (managed) or make this a BYOK run on their own key.
+//   3. entitlement (R10/D13/D14)  — MANAGED runs only: managed AND balance > 0.
+//      A resolved-BYOK run skips it (the user pays their provider directly);
+//      everything else — contracts, caps, claim, classification — still applies.
 //   4. rate limit (R12)           — the per-click money brake.
 //   5. resolve active prompt (C6) — fail LOUD on no active row (never a stale prompt).
 //   6. fence (R14) + clamp (R18)  — untrusted vars are DATA, clamped to fit context.
@@ -57,7 +61,13 @@ import {
 import { cogsFromQuote, recordSettleInputs, releaseReserve, reserveForTurn, settleTurn } from "@/lib/billing/wallet";
 import { MICRO_PER_USD, quoteBaseCostMicro, quoteFromTokensPriceMicro, quoteMaxFromPriceMicro } from "@/lib/billing/usage-pricing";
 import { recordUsage } from "@/lib/billing/usage-log";
-import { MANAGED_SOURCE } from "@/lib/connection/providers";
+import { MANAGED_SOURCE, getProvider } from "@/lib/connection/providers";
+import { readSecretValue } from "@/lib/connection/secrets";
+import {
+  byokRunModelLabel,
+  resolveTaskExecution,
+  type TaskExecution,
+} from "@/lib/prompts/task-binding";
 import {
   buildGenerateBody,
   resolveBackendConnection,
@@ -70,7 +80,7 @@ import {
   isFakeInferenceEnabled,
   resolveFakeConfig,
 } from "@/lib/billing/fake-inference";
-import { preloadTokenizer } from "@/lib/prompts/tokenizer";
+import { preloadTokenizer, type TokenizerId } from "@/lib/prompts/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 import {
   classifyUpstreamError,
@@ -271,18 +281,33 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
 
   const settings = args.settings ?? (await readEffectiveSettings(userId));
 
+  // 2b. Task→model binding resolution — BEFORE entitlement, because a resolved
+  // BYOK execution must skip the managed-only gate (that is the feature). A
+  // stale/ineligible binding resolves to the pin path and gates as always.
+  const exec: TaskExecution = await resolveTaskExecution({
+    task,
+    def,
+    settings,
+    userId,
+    resolveModel: args.resolveModel,
+  });
+
   // 3. Entitlement (R10 / D13 / D14): managed AND balance > 0. Distinct reasons.
-  const ent = await canUseLlmTasks(userId, settings);
-  if (!ent.ok) {
-    if (ent.reason === "byok") {
-      return { ok: false, code: "tier_restricted", message: "Update your tier to use this feature." };
+  // MANAGED executions only — a BYOK run spends the user's own key, never the
+  // wallet, so neither the tier gate nor the balance gate applies to it.
+  if (exec.kind === "managed") {
+    const ent = await canUseLlmTasks(userId, settings);
+    if (!ent.ok) {
+      if (ent.reason === "byok") {
+        return { ok: false, code: "tier_restricted", message: "Update your tier to use this feature." };
+      }
+      return {
+        ok: false,
+        code: "insufficient_balance",
+        message: "Add credit to use this feature.",
+        availableMicro: ent.availableMicro,
+      };
     }
-    return {
-      ok: false,
-      code: "insufficient_balance",
-      message: "Add credit to use this feature.",
-      availableMicro: ent.availableMicro,
-    };
   }
 
   // 4. Rate limit (R12).
@@ -300,7 +325,14 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   const active = await getActivePrompt(task);
 
   const resolveModel = args.resolveModel ?? resolveCatalogModel;
-  const primaryModel = await resolveModel(active.model);
+  // Primary = the user's bound model when one resolved (2b), else the admin pin.
+  // A BYOK run gets a structural shim so the render/tokenizer/budget path below
+  // runs unchanged (context falls back to the default task budget; the zero
+  // price is never billed — the whole money block is managed-only).
+  const primaryModel =
+    exec.kind === "byok"
+      ? byokModelShim(exec.connection)
+      : (exec.bound ?? (await resolveModel(active.model)));
   if (!primaryModel) {
     // The active version pins a model no longer in the catalog — a config problem,
     // surfaced loud rather than silently substituted.
@@ -329,33 +361,74 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   // The authoritative run-row/trace input — both roles, in call order.
   const rendered = `${system}\n\n${user}`;
 
+  // Try-chain, by execution kind (consumed by the reserve below AND the call
+  // loop): BYOK = a chain of ONE (their key, no failover — mirrors chat BYOK);
+  // bound managed = [bound, pin, ...fallbacks] deduped (a stale binding degrades
+  // to the pin, never breaks the pipeline); else today's [pin, ...fallbacks].
+  const pinChain = [active.model, ...active.fallbackModels];
+  const chain =
+    exec.kind === "byok"
+      ? [byokRunModelLabel(exec.ref)]
+      : exec.bound
+        ? [exec.bound.id, ...pinChain.filter((id) => id !== exec.bound?.id)]
+        : pinChain;
+
   // 7. Reserve the MAX cost at the primary model's branded price (D14). Insufficient
   // balance blocks here with a distinct error the UI turns into a top-up prompt.
-  const estPrompt = estimateMessagesTokens(promptMessages, tokModel, tokId);
-  const maxCostMicro = Math.ceil(
-    quoteMaxFromPriceMicro(primaryModel.price, estPrompt, def.outputTokenCap).costMicro * RESERVE_PAD,
-  );
-  const reservation = await reserveForTurn({
-    userId,
-    maxCostMicro,
-    priceKnown: true,
-    model: active.model,
-  });
-  if (!reservation.ok) {
-    return {
-      ok: false,
-      code: "insufficient_balance",
-      message: "Add credit to use this feature.",
-      requiredMicro: reservation.requiredMicro,
-      availableMicro: reservation.availableMicro,
-    };
+  // MANAGED only: a BYOK run never touches the wallet — reserveId stays
+  // undefined, which also skips the settle/usage block below by existing
+  // structure (it is `if (reserveId)`-gated).
+  let reserveId: string | undefined;
+  if (exec.kind === "managed") {
+    // A BOUND chain can cross MODELS with different prices (bound → pin
+    // fallback), and the settle bills the model that SERVED — so the hold must
+    // cover the priciest chain member or a fallback serve could settle beyond
+    // it. Componentwise max is conservative-correct. The unbound path keeps
+    // today's exact primary-price reserve (fallbackModels are same-task,
+    // admin-curated).
+    let reservePrice = primaryModel.price;
+    if (exec.bound) {
+      for (const id of chain.slice(1)) {
+        const m = await resolveModel(id);
+        if (m) {
+          reservePrice = {
+            inputPerMillion: Math.max(reservePrice.inputPerMillion, m.price.inputPerMillion),
+            outputPerMillion: Math.max(reservePrice.outputPerMillion, m.price.outputPerMillion),
+          };
+        }
+      }
+    }
+    const estPrompt = estimateMessagesTokens(promptMessages, tokModel, tokId);
+    const maxCostMicro = Math.ceil(
+      quoteMaxFromPriceMicro(reservePrice, estPrompt, def.outputTokenCap).costMicro * RESERVE_PAD,
+    );
+    const reservation = await reserveForTurn({
+      userId,
+      maxCostMicro,
+      priceKnown: true,
+      // The model that will actually be tried first (bound or pin) — the hold's
+      // label must name what the run intends to serve.
+      model: primaryModel.id,
+    });
+    if (!reservation.ok) {
+      return {
+        ok: false,
+        code: "insufficient_balance",
+        message: "Add credit to use this feature.",
+        requiredMicro: reservation.requiredMicro,
+        availableMicro: reservation.availableMicro,
+      };
+    }
+    reserveId = reservation.reserveId;
   }
-  const reserveId = reservation.reserveId;
 
   // 8. Claim the (group_id, attempt) row BEFORE any provider call (R20). A double-
   // submit collides on the unique index → the loser releases its hold and returns
   // duplicate, so only ONE provider call and ONE metered debit ever happen.
   const runId = randomUUID();
+  // BYOK rows carry the declared prefix (`byok:<source>/<model>`) so admin
+  // analytics can never mistake a user's own model string for a catalog id.
+  const claimModel = exec.kind === "byok" ? byokRunModelLabel(exec.ref) : primaryModel.id;
   const claim = await db
     .insert(llmTaskRun)
     .values({
@@ -363,7 +436,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       userId,
       task,
       promptId: active.id,
-      model: active.model,
+      model: claimModel,
       groupId,
       attempt,
       input: rendered,
@@ -383,7 +456,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   // on a hard error or an empty answer. fake-inference keeps this zero-spend.
   // Every attempt that fails is CLASSIFIED and kept: the chain's story is what the
   // failure record and the GlitchTip event are made of.
-  const chain = [active.model, ...active.fallbackModels];
+  // (chain computed above, before the reserve — the hold must see it.)
   const started = Date.now();
   const baseTimeoutMs = args.providerTimeoutMs ?? TASK_TIMEOUT_BASE_MS;
   // The chain ceiling scales with the injected test budget so a 300 ms harness
@@ -394,7 +467,10 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   const failures: AttemptFailure[] = [];
   let served: (InferenceRaw & { model: CharModel; modelId: string }) | null = null;
   for (const [i, modelId] of chain.entries()) {
-    const cm = modelId === active.model ? primaryModel : await resolveModel(modelId);
+    const cm =
+      exec.kind === "byok" || modelId === primaryModel.id
+        ? primaryModel
+        : await resolveModel(modelId);
     if (!cm) {
       // A stale/removed pin — don't spend the run on it, but SAY so: a silent
       // `continue` here made a mis-pinned fallback look like a provider outage.
@@ -416,7 +492,10 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     const attemptStart = Date.now();
     let raw: InferenceRaw | null = null;
     try {
-      raw = await callModel(cm, promptMessages, settings.connection, def.outputTokenCap, timeoutMs);
+      raw =
+        exec.kind === "byok"
+          ? await callModelByok(exec.connection, promptMessages, userId, def.outputTokenCap, timeoutMs)
+          : await callModel(cm, promptMessages, settings.connection, def.outputTokenCap, timeoutMs);
     } catch (e) {
       const failure: AttemptFailure = {
         modelId,
@@ -543,6 +622,11 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       kind: "task",
       provider: MANAGED_SOURCE,
       model: served.modelId,
+      task,
+      // Per-serve attribution (C2): the REAL backend model + credential that
+      // answered — callModel always hits the served model's PRIMARY backend.
+      servedModel: servedBk?.model ?? served.modelId,
+      servedCredential: servedBk?.credential ?? null,
       promptTokens: served.promptTokens,
       completionTokens: served.completionTokens,
       tokenSource: served.hasProviderUsage ? "provider" : "estimated",
@@ -552,13 +636,43 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       // One usage row per claimed run — a retried insert can't double-count.
       dedupKey: `task:${runId}`,
     });
+  } else if (exec.kind === "byok") {
+    // BYOK: no wallet rows exist by construction (no reserve was ever taken) —
+    // but the serve is still attributed. provider = the user's source (never
+    // MANAGED_SOURCE), cost = the provider's own report when present (their
+    // spend, not ours; the margin sweep's managed grouping ignores these rows
+    // because there is no ledger debit to pair them with).
+    void recordUsage({
+      userId,
+      kind: "task",
+      provider: exec.ref.source,
+      model: exec.ref.model,
+      task,
+      servedModel: exec.ref.model,
+      // Never name the user's own key material — BYOK rows carry no credential.
+      servedCredential: null,
+      promptTokens: served.promptTokens,
+      completionTokens: served.completionTokens,
+      tokenSource: served.hasProviderUsage ? "provider" : "estimated",
+      costUsd: served.costUsd ?? 0,
+      priceKnown: served.costUsd != null,
+      generationDurationMs: durationMs,
+      dedupKey: `task:${runId}`,
+    });
   }
 
   // 11. Update the authoritative row — record the model that ACTUALLY answered
-  // (R8: a served ≠ primary IS the fallback signal), cost, and duration.
+  // (R8: a served ≠ primary IS the fallback signal), cost, and duration. BYOK
+  // rows keep costMicro NULL: the user paid their provider, not us — a 0 here
+  // would read as "free managed run" in admin analytics.
   await db
     .update(llmTaskRun)
-    .set({ model: served.modelId, output, costMicro, durationMs })
+    .set({
+      model: served.modelId,
+      output,
+      costMicro: exec.kind === "byok" ? null : costMicro,
+      durationMs,
+    })
     .where(and(eq(llmTaskRun.id, runId), eq(llmTaskRun.userId, userId)));
 
   // Mirror the derived trace to the platform — best-effort, never fails the task.
@@ -708,8 +822,71 @@ async function callModel(
     // reserve) instead of pinning the request on a dead socket.
     res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(timeoutMs), {
       managed: true, // catalog credential → P5 routing pin
+      providerPrefs: primary.providerPrefs, // backend-scoped override of the pin
     });
   }
+  return parseInferenceResponse(res, messages, model.backends[0]?.model ?? model.id, model.tokenizer ?? null);
+}
+
+/**
+ * One BYOK inference call for a task (non-streaming) — the summariser's proven
+ * BYOK shape: the user's connection + their stored key, NO managed routing pin
+ * (their OpenRouter account is theirs to route), no failover (their key, their
+ * availability). Everything downstream — output cap enforcement via maxTokens,
+ * the output contract, failure classification — is shared with the managed path.
+ */
+async function callModelByok(
+  conn: ConnectionSettings,
+  messages: WireMessage[],
+  userId: string,
+  cap: number,
+  timeoutMs: number,
+): Promise<InferenceRaw> {
+  let res: Response;
+  if (isFakeInferenceEnabled()) {
+    res = fakeSummaryResponse(resolveFakeConfig());
+  } else {
+    const body = buildGenerateBody(conn, {
+      model: conn.model,
+      messages,
+      temperature: conn.temperature,
+      maxTokens: cap,
+      stream: false,
+    });
+    const secretKey = getProvider(conn.source)?.secretKey ?? "";
+    const apiKey = secretKey ? await readSecretValue(userId, secretKey) : null;
+    res = await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(timeoutMs));
+  }
+  // BYOK has no catalog entry — token estimates name-sniff the user's model id.
+  return parseInferenceResponse(res, messages, conn.model, null);
+}
+
+/**
+ * A CharModel-SHAPED stand-in for a BYOK connection so the render/tokenizer/
+ * context-budget path runs unchanged: no declared context (falls back to the
+ * default task budget), zero price (never billed — the money block is
+ * managed-only and skipped), a single pseudo-backend naming the user's model.
+ */
+function byokModelShim(conn: ConnectionSettings): CharModel {
+  return {
+    id: conn.model,
+    name: conn.model,
+    description: "",
+    enabled: true,
+    showToUsers: false,
+    price: { inputPerMillion: 0, outputPerMillion: 0 },
+    backends: [{ credential: "", model: conn.model, priority: 1 }],
+  };
+}
+
+/** Shared response tail of callModel/callModelByok: status → typed throw, body →
+ *  text, provider usage counts when present, else tokenizer estimates. */
+async function parseInferenceResponse(
+  res: Response,
+  messages: WireMessage[],
+  tokModel: string,
+  tokId: TokenizerId | null,
+): Promise<InferenceRaw> {
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     // Status kept as DATA (not baked into a message) so the caller can classify:
@@ -737,12 +914,11 @@ async function callModel(
       hasProviderUsage: true,
     };
   }
-  const tokModel = model.backends[0]?.model ?? model.id;
-  await preloadTokenizer(tokModel, model.tokenizer ?? null).catch(() => null);
+  await preloadTokenizer(tokModel, tokId).catch(() => null);
   return {
     text,
-    promptTokens: estimateMessagesTokens(messages, tokModel, model.tokenizer ?? null),
-    completionTokens: estimateTokens(text, tokModel, model.tokenizer ?? null),
+    promptTokens: estimateMessagesTokens(messages, tokModel, tokId),
+    completionTokens: estimateTokens(text, tokModel, tokId),
     costUsd: null,
     hasProviderUsage: false,
   };

@@ -30,6 +30,10 @@ ensureDatabaseUrl();
 // limiter is tested by the chat suite; here it must not trip our multi-run tests),
 // and the fake-inference seam with known usage + a known reply.
 process.env.CHAR_PROMPT_RELOAD_TTL_MS = "0";
+// The BYOK binding tests write/read a user_secret row; the store needs an
+// at-rest key. Same-process write+read, so any stable value works — but never
+// clobber a real one from .env.local.
+process.env.CHAR_SECRETS_KEY ??= "task-exec-suite-at-rest-key";
 process.env.CHAR_LLM_TASK_RATE_PER_MIN = "1000";
 process.env.CHAR_LLM_TASK_RATE_PER_DAY = "100000";
 process.env.CHAR_FAKE_INFERENCE = "prompt=1000;completion=300;cost=0.01;reply=Enhanced description.";
@@ -443,6 +447,128 @@ async function main() {
   }
   hangServer.closeAllConnections();
   await new Promise<void>((resolve) => hangServer.close(() => resolve()));
+
+  // ── task→model bindings + BYOK (task→model→route program) ────────────────
+  // The R21-bar additions for the binding layer: a bound model actually serves
+  // and bills, a stale binding degrades to the pin (never breaks), a BYOK run
+  // touches the wallet ZERO times while contracts still run, the entitlement
+  // inversion holds (byok user with no binding still gates), and user A's
+  // binding + stored key can never leak into user B's run.
+  {
+    console.log("\n  task bindings + BYOK:");
+    const secrets = await import("../src/lib/connection/secrets.ts");
+    const usageRows = async (userId: string) => {
+      const { rows } = await pgPool.query<{
+        provider: string;
+        model: string;
+        task: string | null;
+        served_model: string | null;
+        served_credential: string | null;
+      }>(
+        `SELECT provider, model, task, served_model, served_credential
+           FROM usage_event WHERE user_id = $1 ORDER BY created_at`,
+        [userId],
+      );
+      return rows;
+    };
+    // recordUsage is fire-and-forget off the response path — settle briefly.
+    const settleUsage = () => new Promise((r) => setTimeout(r, 150));
+
+    // (a) Managed binding: the bound model serves, is billed, and is attributed.
+    await wipe();
+    await giveBalance(UA, 1_000_000);
+    const boundModel = fakeModel("char-bound");
+    const resolveWithBound = async (id: string) =>
+      id === "char-bound" ? boundModel : resolveModel(id);
+    const boundSettings: AppSettings = {
+      ...managedSettings,
+      taskBindings: { [TASK]: { source: "char", model: "char-bound" } },
+    };
+    const b1 = await run(UA, { settings: boundSettings, resolveModel: resolveWithBound });
+    check("bound managed run succeeds", b1.ok === true, JSON.stringify(b1));
+    const bRow = (await runRows(UA))[0];
+    check("run row records the BOUND model", bRow?.model === "char-bound", String(bRow?.model));
+    check("bound run is metered (one debit)", (await debitCount(UA)) === 1);
+    await settleUsage();
+    const bUsage = (await usageRows(UA))[0];
+    check(
+      "usage row attributes task + served backend (managed/bound/cred)",
+      bUsage?.provider === "char" &&
+        bUsage?.model === "char-bound" &&
+        bUsage?.task === TASK &&
+        bUsage?.served_model === "real-char-bound" &&
+        bUsage?.served_credential === "cred",
+      JSON.stringify(bUsage),
+    );
+
+    // (b) Stale binding (model gone from the catalog) degrades to the pin.
+    await wipe();
+    await giveBalance(UA, 1_000_000);
+    const stale = await run(UA, { settings: boundSettings }); // default resolver: no char-bound
+    check("stale binding degrades to the pin (run succeeds)", stale.ok === true, JSON.stringify(stale));
+    check("…and served the pinned model", (await runRows(UA))[0]?.model === "char-prime", String((await runRows(UA))[0]?.model));
+
+    // (c) BYOK: zero wallet touch, prefixed run row, attributed usage row.
+    await wipe();
+    await secrets.writeSecret(UB, "api_key_openrouter", "sk-or-test-1234567890", "test");
+    const byokBound: AppSettings = {
+      ...byokSettings,
+      taskBindings: { [TASK]: { source: "openrouter", model: "some/or-model" } },
+    };
+    const y1 = await run(UB, { settings: byokBound });
+    check("BYOK run succeeds with ZERO balance", y1.ok === true, JSON.stringify(y1));
+    check("BYOK run bills NOTHING (no ledger rows)", (await debitCount(UB)) === 0);
+    const { rows: resRows } = await pgPool.query<{ n: string }>(
+      `SELECT count(*) n FROM wallet_reserve WHERE user_id = $1`,
+      [UB],
+    );
+    check("BYOK run holds NOTHING (no reserve rows)", Number(resRows[0]?.n ?? 1) === 0);
+    const yRow = (await runRows(UB))[0];
+    check(
+      "BYOK run row is prefixed and costMicro NULL (never a $0 'managed' run)",
+      yRow?.model === "byok:openrouter/some/or-model" && yRow?.cost_micro === null,
+      JSON.stringify({ model: yRow?.model, cost: yRow?.cost_micro }),
+    );
+    await settleUsage();
+    const yUsage = (await usageRows(UB))[0];
+    check(
+      "BYOK usage row: the user's provider, NO catalog credential",
+      yUsage?.provider === "openrouter" &&
+        yUsage?.model === "some/or-model" &&
+        yUsage?.task === TASK &&
+        yUsage?.served_credential === null,
+      JSON.stringify(yUsage),
+    );
+
+    // (d) Entitlement inversion guard: a byok-tier user WITHOUT a binding still
+    // gates exactly as before — only a RESOLVED byok execution skips the gate.
+    const y2 = await run(UB, { settings: byokSettings });
+    check(
+      "byok user with NO binding is still tier_restricted",
+      y2.ok === false && y2.code === "tier_restricted",
+      JSON.stringify(y2),
+    );
+
+    // (e) Cross-user isolation (house rule 6): A's binding + stored key must
+    // never color B's run.
+    await wipe();
+    await secrets.writeSecret(UA, "api_key_openrouter", "sk-or-A-key-1234567890", "test");
+    await giveBalance(UB, 1_000_000);
+    const bIso = await run(UB, { settings: managedSettings });
+    check(
+      "user B (no binding) runs the managed pin, untouched by A's binding/key",
+      bIso.ok === true && (await runRows(UB))[0]?.model === "char-prime",
+      JSON.stringify(bIso),
+    );
+    await settleUsage();
+    check(
+      "B's usage row is managed — A's BYOK key was never consulted",
+      (await usageRows(UB))[0]?.provider === "char",
+      JSON.stringify((await usageRows(UB))[0]),
+    );
+
+    await pgPool.query(`DELETE FROM user_secret WHERE user_id = ANY($1)`, [[UA, UB]]);
+  }
 
   // Cleanup. Prompt rows stay in place (seeded/active) for the app + other suites.
   platformMod.setPromptPlatform(new platformMod.FakePlatform());
