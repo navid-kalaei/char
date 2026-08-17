@@ -160,6 +160,7 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
           // routing pin. The BYOK branch below deliberately does not.
           resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey, undefined, {
             managed: true,
+            providerPrefs: backend.providerPrefs, // backend-scoped override of the pin
           });
         }
       } catch (err) {

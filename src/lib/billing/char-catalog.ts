@@ -15,7 +15,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import yaml from "js-yaml";
-import { getProvider } from "@/lib/connection/providers";
+import { getProvider, type OpenRouterProviderPrefs } from "@/lib/connection/providers";
 import { numEnv } from "@/lib/env-flags";
 import type { CatalogPrice } from "@/lib/billing/usage-pricing";
 import { resolveTokenizerId, TOKENIZER_IDS, type TokenizerId } from "@/lib/prompts/tokenizer";
@@ -70,6 +70,13 @@ export interface CharBackend {
    * browser.
    */
   cost?: CatalogPrice;
+  /**
+   * OPTIONAL per-backend OpenRouter serving-host preferences — overrides the
+   * global MANAGED_PROVIDER_ORDER pin for THIS backend only (order, quantization
+   * pin, allow-fallbacks). Only meaningful on OpenRouter credentials; other
+   * providers ignore it. See OpenRouterProviderPrefs in connection/providers.ts.
+   */
+  providerPrefs?: OpenRouterProviderPrefs;
 }
 
 /** A branded model the user sees and selects. */
@@ -122,6 +129,23 @@ export interface CharModel {
    * the permissive free-text path. See src/lib/model-capabilities.ts.
    */
   structuredOutput?: boolean;
+  /**
+   * The content class of the traffic this model serves. `"adult"` (the DEFAULT —
+   * this is an 18+ product; a model users chat with sees explicit content) means
+   * EVERY backend must sit on a provider whose `contentPolicy` is `adult_ok`, or
+   * `npm run check:catalog` fails the deploy: an SFW-only provider (OpenAI,
+   * Google, Anthropic, Azure) receiving adult traffic — even via a priority-3
+   * fallback nobody remembers — is an account-ban risk on a credential internal
+   * tasks may depend on. `"clean"` is the explicit opt-out for a model whose
+   * task provably never carries adult content.
+   */
+  content?: "adult" | "clean";
+  /**
+   * EXPLICIT vision capability — the model accepts image inputs. The eligibility
+   * gate for vision tasks (image_screen / publish_screen pins must point at a
+   * vision model; boot/health + check:catalog verify). Default false.
+   */
+  vision?: boolean;
   /**
    * Set by the R2 margin breaker when it AUTO-disabled this model
    * (margin-integrity-plan.md §4b R2). Its PRESENCE beside `enabled: false` is
@@ -225,6 +249,35 @@ function asBreakerTrip(v: unknown): BreakerTrip | undefined {
   return { at, ratio, why };
 }
 
+/** STRICT providerPrefs validation — operator-authored config, so a malformed
+ * shape fails the load LOUD (a silently-dropped quantization pin would undo the
+ * exact guarantee the field exists to give). */
+function asProviderPrefs(v: unknown, where: string): OpenRouterProviderPrefs {
+  const o = asObject(v, where);
+  const strings = (raw: unknown, key: string): string[] | undefined => {
+    if (raw === undefined || raw === null) return undefined;
+    if (!Array.isArray(raw) || raw.some((s) => typeof s !== "string" || !s))
+      fail(`${where}.${key} must be a list of non-empty strings`);
+    return raw as string[];
+  };
+  for (const key of Object.keys(o))
+    if (!["order", "quantizations", "allowFallbacks"].includes(key))
+      fail(`${where} has unknown key "${key}" (allowed: order, quantizations, allowFallbacks)`);
+  const prefs: OpenRouterProviderPrefs = {
+    order: strings(o.order, "order"),
+    quantizations: strings(o.quantizations, "quantizations"),
+    allowFallbacks:
+      o.allowFallbacks === undefined || o.allowFallbacks === null
+        ? undefined
+        : o.allowFallbacks === true || o.allowFallbacks === false
+          ? o.allowFallbacks
+          : fail(`${where}.allowFallbacks must be a boolean`),
+  };
+  if (!prefs.order && !prefs.quantizations && prefs.allowFallbacks === undefined)
+    fail(`${where} is empty — omit the key instead`);
+  return prefs;
+}
+
 function validateConfig(parsed: unknown): CharConfig {
   const root = asObject(parsed, "config root");
 
@@ -275,6 +328,10 @@ function validateConfig(parsed: unknown): CharConfig {
           bo.cost !== undefined && bo.cost !== null
             ? asPrice(bo.cost, `catalog "${id}".backends[${j}].cost`)
             : undefined,
+        providerPrefs:
+          bo.providerPrefs !== undefined && bo.providerPrefs !== null
+            ? asProviderPrefs(bo.providerPrefs, `catalog "${id}".backends[${j}].providerPrefs`)
+            : undefined,
       };
     });
     backends.sort((a, b) => a.priority - b.priority);
@@ -303,6 +360,17 @@ function validateConfig(parsed: unknown): CharConfig {
           ? Math.min(MAX_REASONING_MULTIPLIER, Number(o.reasoningReserveMultiplier)) // cap so a typo can't lock huge holds
           : undefined,
       structuredOutput: o.structuredOutput === true,
+      // Content class — an ENUM like tokenizer, so unknown values fail LOUD;
+      // absent defaults to "adult" (fail-safe for an 18+ product: the provider-
+      // policy deploy check applies unless the operator explicitly opts out).
+      content:
+        o.content === undefined || o.content === null
+          ? "adult"
+          : o.content === "adult" || o.content === "clean"
+            ? o.content
+            : fail(`catalog "${id}".content "${String(o.content)}" must be "adult" or "clean"`),
+      // Lenient boolean like structuredOutput (absent = false).
+      vision: o.vision === true,
       breakerTrip: asBreakerTrip(o.breakerTrip),
       // Item 13 SITE A — lenient boolean like structuredOutput (absent = false, so
       // no existing catalog breaks); the boot gate reads it.

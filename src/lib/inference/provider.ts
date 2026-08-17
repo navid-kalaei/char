@@ -20,7 +20,7 @@ import {
   type ModelInfo,
   type WireMessage,
 } from "@/lib/connection/connection";
-import { getProvider } from "@/lib/connection/providers";
+import { getProvider, type OpenRouterProviderPrefs } from "@/lib/connection/providers";
 import { assertNever } from "@/lib/utils";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
 import type { ProviderUsage } from "@/lib/inference/sse";
@@ -119,6 +119,15 @@ export interface BuildModelOptions {
    */
   managed?: boolean;
   /**
+   * Per-BACKEND OpenRouter serving prefs (catalog `backends[].providerPrefs`) —
+   * when set on a managed call, replaces the global MANAGED_PROVIDER_ORDER pin
+   * for this attempt (order, quantization pin, allow-fallbacks). Backend-scoped
+   * because a host order tuned for one model is meaningless for another (the
+   * prototype's global `text_provider_order` had to be dropped to deny-only the
+   * moment a second model appeared). Ignored on BYOK and non-OpenRouter calls.
+   */
+  providerPrefs?: OpenRouterProviderPrefs;
+  /**
    * Ask the provider NOT to spend reasoning tokens on this call (OpenRouter only
    * — other SDKs ignore it).
    *
@@ -167,8 +176,19 @@ export function buildModel(
       return createOpenRouter({ apiKey: key }).chat(modelId, {
         usage: { include: true },
         // P5: pin the serving host — MANAGED calls only (see BuildModelOptions.managed).
+        // A backend-scoped providerPrefs replaces the global pin for this attempt.
         ...(opts?.managed
-          ? { provider: { order: [...MANAGED_PROVIDER_ORDER], allow_fallbacks: true } }
+          ? {
+              provider: opts.providerPrefs
+                ? {
+                    ...(opts.providerPrefs.order ? { order: opts.providerPrefs.order } : {}),
+                    ...(opts.providerPrefs.quantizations
+                      ? { quantizations: opts.providerPrefs.quantizations }
+                      : {}),
+                    allow_fallbacks: opts.providerPrefs.allowFallbacks ?? true,
+                  }
+                : { order: [...MANAGED_PROVIDER_ORDER], allow_fallbacks: true },
+            }
           : {}),
         // `effort: "none"` rides along because the provider's type requires one of
         // effort/max_tokens beside `enabled`; both halves say the same thing.

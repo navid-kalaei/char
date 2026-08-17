@@ -93,6 +93,20 @@ export interface ProviderDef {
    */
   managed?: boolean;
   /**
+   * The provider's OWN acceptable-use stance on adult sexual content — the
+   * compliance seam for MANAGED catalog credentials (BYOK is the user's key and
+   * their risk; this flag is not consulted there).
+   *   • `adult_ok`  — verified tolerant (OpenRouter: moderation is per-model on
+   *     the underlying host; `custom`: self-chosen endpoint).
+   *   • `sfw_only`  — AUP prohibits explicit sexual content (OpenAI, Anthropic,
+   *     Google, Azure). A managed backend on such a provider for an adult-content
+   *     model is an account-ban risk, not a preference.
+   *   • ABSENT      — unverified. Catalog validation (`check:catalog`) treats
+   *     absent as NOT adult-safe (fail closed): verify a provider's AUP before
+   *     flipping it to `adult_ok`, never default into it.
+   */
+  contentPolicy?: "adult_ok" | "sfw_only";
+  /**
    * BYOK sources trusted to honor NATIVE strict structured output (JSON schema /
    * forced tool call) with a content policy no stricter than a normal chat turn —
    * so the memory extractor may force provider structured output instead of the
@@ -106,6 +120,25 @@ export interface ProviderDef {
    * not a guarantee. See `structuredExtractionCapability`.
    */
   byokStructuredOutput?: boolean;
+}
+
+/**
+ * Per-backend OpenRouter serving-host preferences (catalog `backends[].providerPrefs`)
+ * — overrides the global MANAGED_PROVIDER_ORDER pin for that backend. Lives here
+ * (the dependency-free leaf both the catalog and the inference seam import) so the
+ * config shape and the wire consumer share ONE declaration (fragility rule 11).
+ * Prototype lesson (char_generator): provider prefs pinned globally break the
+ * moment two backends run different models — they are backend-scoped data.
+ */
+export interface OpenRouterProviderPrefs {
+  /** Serving hosts to prefer, in order (OpenRouter `provider.order`). */
+  order?: string[];
+  /** Acceptable quantizations (OpenRouter `provider.quantizations`) — pin what
+   *  users can feel; an fp8 fallback of a model users chose by name is a silent
+   *  quality change, not an infra detail. */
+  quantizations?: string[];
+  /** Default true — a pin without fallbacks is an availability risk. */
+  allowFallbacks?: boolean;
 }
 
 const PROXY_FIELDS: ProviderField[] = [
@@ -190,6 +223,7 @@ const PROVIDER_DEFS = [
     label: "OpenRouter",
     secretKey: "api_key_openrouter",
     listsModels: true,
+    contentPolicy: "adult_ok",
     oauth: "openrouter",
     keyUrl: "https://openrouter.ai/keys",
     blurb: "One key, 300+ models from every major lab.",
@@ -202,6 +236,7 @@ const PROVIDER_DEFS = [
     label: "OpenAI",
     secretKey: "api_key_openai",
     listsModels: true,
+    contentPolicy: "sfw_only",
     proxyable: true,
     fields: PROXY_FIELDS,
     keyUrl: "https://platform.openai.com/api-keys",
@@ -218,6 +253,7 @@ const PROVIDER_DEFS = [
     label: "Anthropic (Claude)",
     secretKey: "api_key_claude",
     listsModels: false,
+    contentPolicy: "sfw_only",
     proxyable: true,
     fields: PROXY_FIELDS,
     keyUrl: "https://console.anthropic.com/settings/keys",
@@ -240,6 +276,7 @@ const PROVIDER_DEFS = [
     label: "Google AI Studio (Gemini)",
     secretKey: "api_key_makersuite",
     listsModels: true,
+    contentPolicy: "sfw_only",
     proxyable: true,
     fields: PROXY_FIELDS,
     keyUrl: "https://aistudio.google.com/app/apikey",
@@ -397,6 +434,7 @@ const PROVIDER_DEFS = [
     label: "Custom (OpenAI-compatible)",
     secretKey: "api_key_custom",
     listsModels: true,
+    contentPolicy: "adult_ok",
     fields: CUSTOM_FIELDS,
     blurb: "Point at any local or self-hosted endpoint.",
     popular: true,
@@ -408,6 +446,7 @@ const PROVIDER_DEFS = [
     label: "Azure OpenAI",
     secretKey: "api_key_azure_openai",
     listsModels: true,
+    contentPolicy: "sfw_only",
     // Azure OpenAI serves the SAME native strict json_schema as OpenAI, so the
     // capability flag is truthful. Moot until azure inference is wired (buildModel
     // fails loud today, so extraction fails-then-falls-back regardless); it

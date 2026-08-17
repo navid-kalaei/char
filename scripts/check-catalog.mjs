@@ -73,8 +73,10 @@
 //   flag so the boot backstop covers it).
 //
 // Read-only. Exit 1 if any ERROR (reasoning backend without a >1 multiplier, a
-// mis-flagged structuredOutput, a contextWindow above a backend's real limit, or
-// a price below a DECLARED cost). A live-pricing violation never exits non-zero.
+// mis-flagged structuredOutput or vision capability, an adult-content model with
+// a backend on a provider not verified adult_ok, a contextWindow above a
+// backend's real limit, or a price below a DECLARED cost). A live-pricing
+// violation never exits non-zero.
 // Exits 0 (nothing to check) when no catalog file exists — BYOK-only deploys.
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
@@ -89,6 +91,12 @@ import yaml from "js-yaml";
 // script here.
 register("./ts-resolve-hook.mjs", import.meta.url);
 const { MARGIN_WARN } = await import("../src/lib/billing/margin-policy.ts");
+// Provider content-policy classes (adult_ok / sfw_only / absent=unverified) —
+// single-sourced from the app's provider catalog, same rule as MARGIN_WARN.
+const { getProvider } = await import("../src/lib/connection/providers.ts");
+// The code-shipped task seeds — what a FRESH environment's prompt rows are
+// seeded from. Validated against the candidate YAML below (task-pin eligibility).
+const { TASK_SEEDS } = await import("../src/lib/prompts/tasks.ts");
 
 const args = process.argv.slice(2);
 const warnBelowArg = args.find((a) => a.startsWith("--warn-below"));
@@ -163,9 +171,11 @@ const PLACEHOLDER = /CHANGE_ME|REPLACE_ME|<[^>]+>|^\s*$|^(x{3,}|\.{3,})$/i;
 // key STRING itself). The same asymmetry already bit .sops.yaml once, where a
 // field-name regex left the image key in plaintext, so handle both shapes here
 // rather than assuming the char one.
+const credKey = (c) =>
+  typeof c === "string" ? c : c && typeof c.apiKey === "string" ? c.apiKey : null;
 const unfilled = Object.entries(credentials)
   .filter(([, c]) => {
-    const key = typeof c === "string" ? c : c && typeof c.apiKey === "string" ? c.apiKey : null;
+    const key = credKey(c);
     return key !== null && PLACEHOLDER.test(key);
   })
   .map(([name]) => name);
@@ -176,6 +186,37 @@ if (unfilled.length > 0) {
   console.error(
     `✗ credential(s) still hold a placeholder key: ${unfilled.join(", ")} — fill them with ` +
       `'npm run catalog:edit -- data/<char|image>-models.<env>.enc.yaml'. Every provider call would fail at run time.`
+  );
+  process.exit(1);
+}
+
+// FAKE REDUNDANCY (A-3, 2026-08-16). Two credential NAMES holding one key is a
+// lie that reads as failover: staging and production each carried `or-primary`,
+// `or-secondary` and `openai-main` all pointing at the SAME OpenRouter key, so
+// the catalog looked triple-provisioned while one revocation took down every
+// model — and `openai-main` claimed OpenAI while being provider: openrouter.
+// Nothing anywhere complained, which is why it survived for months. An ERROR,
+// not a warning: it is deterministic and ours (the same bar as the placeholder
+// rule above), the fix is a deletion, and there is no legitimate reason to name
+// one key twice under the same provider and proxy. Two credentials that differ
+// in provider or reverseProxy are NOT duplicates — same key, different route.
+const seen = new Map();
+const dupes = [];
+for (const [name, c] of Object.entries(credentials)) {
+  const key = credKey(c);
+  if (key === null) continue;
+  const route = `${typeof c === "string" ? "" : (c.provider ?? "")} ${
+    typeof c === "string" ? "" : (c.reverseProxy ?? "")
+  } ${key}`;
+  const first = seen.get(route);
+  if (first === undefined) seen.set(route, name);
+  else dupes.push(`${name} = ${first}`);
+}
+if (dupes.length > 0) {
+  console.error(
+    `✗ credential(s) duplicate another entry's key on the same provider/proxy: ${dupes.join(", ")} — ` +
+      `delete the duplicate, or give it a genuinely distinct key. A second NAME on one key is not a fallback: ` +
+      `one revocation still takes down every backend that references either.`
   );
   process.exit(1);
 }
@@ -241,6 +282,9 @@ async function loadOpenRouterMeta() {
         return Number.isFinite(n) && n >= 0 ? n * 1_000_000 : null;
       };
       map.set(m.id, {
+        // The model's REAL name, as its publisher states it ("AionLabs: Aion-2.0").
+        // The display-name check below compares the catalog against this.
+        name: typeof m.name === "string" ? m.name : null,
         reasoning: sp.includes("reasoning") || sp.includes("include_reasoning"),
         // `structured_outputs` is the strict-json-schema signal our generateObject
         // path relies on; accept the looser `response_format` too so a borderline-
@@ -250,6 +294,10 @@ async function loadOpenRouterMeta() {
         // Real max context the backend accepts (§11.18) — the ceiling the declared
         // catalog contextWindow is cross-checked against. null when absent/garbage.
         contextLength: Number.isFinite(ctx) && ctx > 0 ? ctx : null,
+        // Vision: the model accepts image inputs (catalog `vision` cross-check).
+        vision: Array.isArray(m.architecture?.input_modalities)
+          ? m.architecture.input_modalities.includes("image")
+          : null,
         // Real backend cost per 1M tokens (margin check, audit F2). null = unknown.
         promptPerMillion: perMillion(m.pricing?.prompt),
         completionPerMillion: perMillion(m.pricing?.completion),
@@ -332,6 +380,100 @@ async function main() {
       }
     } else if (hasMult) {
       warns.push(`"${id}" sets reasoningReserveMultiplier=${mult} but no backend looks like a reasoning model and reasoning:true is unset — harmless, just over-holds credit.`);
+    }
+
+    // DISPLAY NAME vs the REAL model name (owner decision 2026-08-16: the name a
+    // user reads must be the model's actual name — no branding, no rename). The
+    // display name is the load-bearing claim: a picker entry reading "Char Prime"
+    // tells a user we built something we did not, which is why the catalog was
+    // renamed to the upstream names in the first place. That rename was a
+    // hand-copy, and a hand-copy drifts — a repin to a different backend leaves
+    // the old name sitting there, still making a claim, and nothing notices.
+    //
+    // Compared against the PRIMARY backend (lowest priority — the one that
+    // normally serves, and so the one the name describes). WARN, never an error:
+    // the authority here is a third party's metadata, and the file's rule is that
+    // live OpenRouter data may not block a deploy (a vendor retitling a model
+    // must not stop a security fix shipping). Same reasoning as the live-pricing
+    // split above.
+    const primary = backends
+      .filter((b) => b && typeof b.model === "string")
+      .sort((a, b) => (Number(a.priority) || 0) - (Number(b.priority) || 0))[0];
+    if (primary) {
+      const cred = credentials[primary.credential];
+      const upstream =
+        cred?.provider === "openrouter" && or.ok ? (or.map.get(primary.model)?.name ?? null) : null;
+      const shown = typeof model?.name === "string" ? model.name : "";
+      if (upstream && shown !== upstream) {
+        warns.push(
+          `"${id}" displays the name "${shown}" but its primary backend ${primary.model} is really called "${upstream}" (OpenRouter). The display name is what a user reads and what makes a claim — set name to the upstream name verbatim, or repin the backend.`
+        );
+      } else if (upstream) {
+        oks.push(`"${id}" — display name matches the real model name upstream ("${upstream}").`);
+      }
+    }
+
+    // PROVIDER CONTENT POLICY (task→model→route hardening, 2026-08-16). A model
+    // whose `content` is "adult" (the DEFAULT — this is an 18+ product) must have
+    // EVERY backend on a provider verified `adult_ok`: an SFW-only provider
+    // (OpenAI/Anthropic/Google/Azure) receiving explicit traffic — even via a
+    // priority-3 fallback nobody remembers adding — is an account-ban risk on a
+    // credential other features may depend on. Deterministic and ours (the policy
+    // classes live in src/lib/connection/providers.ts), so an ERROR, offline-safe.
+    // An UNVERIFIED provider (no contentPolicy) fails the same way: verify the
+    // AUP and flip the flag, never default into compliance.
+    const contentClass = model?.content === "clean" ? "clean" : "adult";
+    if (contentClass === "adult") {
+      const leaky = [];
+      for (const b of backends) {
+        const provider = credentials[b?.credential]?.provider;
+        if (!provider) continue; // unknown credential — reported elsewhere
+        const policy = getProvider(provider)?.contentPolicy;
+        if (policy !== "adult_ok") leaky.push(`${b?.model ?? "?"} via ${provider} (${policy ?? "unverified"})`);
+      }
+      if (leaky.length > 0) {
+        errors.push(
+          `"${id}" carries adult content (content: "adult" is the default) but backend(s) [${leaky.join(
+            "; "
+          )}] sit on provider(s) not verified adult_ok. Remove the backend, move it to an adult_ok provider, ` +
+            `or — only if this model provably never sees adult traffic — set content: "clean".`
+        );
+      } else if (backends.length > 0) {
+        oks.push(`"${id}" — all backends on adult_ok providers (content: "${contentClass}").`);
+      }
+    }
+
+    // VISION capability guard — same shape as structuredOutput below: a model
+    // flagged vision:true feeds image inputs (image_screen / publish_screen);
+    // an openrouter backend that authoritatively does NOT accept image input
+    // would 400 every screen call, which FAILS CLOSED image generation and
+    // publishing product-wide. Verified mismatch = ERROR; unverifiable = WARN.
+    if (model?.vision === true) {
+      const blind = [];
+      let visionVerified = false;
+      for (const b of backends) {
+        const cred = credentials[b?.credential];
+        const bm = b?.model ?? "";
+        if (cred?.provider === "openrouter" && or.ok && or.map.has(bm)) {
+          const v = or.map.get(bm).vision;
+          if (v !== null) {
+            visionVerified = true;
+            if (v === false) blind.push(bm);
+          }
+        }
+      }
+      if (blind.length > 0) {
+        errors.push(
+          `"${id}" sets vision:true but OpenRouter reports backend(s) [${blind.join(", ")}] do not accept image input — ` +
+            `a screen task pinned to this model would 400 every call and fail image generation/publishing CLOSED.`
+        );
+      } else if (visionVerified) {
+        oks.push(`"${id}" — vision:true verified against OpenRouter input_modalities.`);
+      } else {
+        warns.push(
+          `"${id}" sets vision:true but no backend could be verified against OpenRouter — confirm the backend really accepts image input.`
+        );
+      }
     }
 
     // structuredOutput capability guard (Concern-9 hard-error, preventive half).
@@ -497,6 +639,43 @@ async function main() {
     }
   }
 
+  // TASK-PIN ELIGIBILITY (task→model→route). TASK_SEEDS is what a FRESH
+  // environment's prompt rows are seeded from — a catalog missing a seed-pinned
+  // model ships a broken prompt spine out of the box (exactly how nightly CI
+  // once failed: booted from a catalog without char-prime, every wand 503'd).
+  // Screen pins additionally need vision + structuredOutput or every screen
+  // call 400s and image generation / publishing fails CLOSED. The RUNTIME twin
+  // of this check is /api/health prompts.unresolved/ineligible (admin repins
+  // live in the DB, which this static check cannot see).
+  {
+    const byId = new Map(catalog.filter((m) => m && m.id).map((m) => [m.id, m]));
+    const VISION_TASKS = new Set(["image_screen", "publish_screen"]);
+    for (const [taskName, seed] of Object.entries(TASK_SEEDS)) {
+      if (!byId.has(seed.model)) {
+        errors.push(
+          `task seed "${taskName}" pins model "${seed.model}", which this catalog does not carry — a fresh environment seeded from it fails that task on every call (503 prompt_unavailable). Add the model or change the seed pin.`
+        );
+        continue;
+      }
+      for (const fb of seed.fallbackModels) {
+        if (!byId.has(fb)) {
+          warns.push(`task seed "${taskName}" lists fallback "${fb}" not in this catalog — the fallback is dead on a fresh environment.`);
+        }
+      }
+      if (VISION_TASKS.has(taskName)) {
+        const m = byId.get(seed.model);
+        if (!(m.vision === true && m.structuredOutput === true)) {
+          errors.push(
+            `task seed "${taskName}" pins "${seed.model}" but the model lacks vision:true + structuredOutput:true — the screen would 400 every call and image generation/publishing fails CLOSED. Set both flags (and verify with the OpenRouter checks above) or repin.`
+          );
+        }
+      }
+    }
+    if (Object.keys(TASK_SEEDS).length > 0) {
+      oks.push(`task seed pins checked against the catalog (${Object.keys(TASK_SEEDS).length} tasks).`);
+    }
+  }
+
   for (const o of oks) console.log(`  ✓ ${o}`);
   for (const w of warns) console.log(`  ⚠ ${w}`);
   for (const w of marginWarns) {
@@ -509,7 +688,7 @@ async function main() {
 
   if (errors.length) {
     console.error(
-      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve, structuredOutput capability, contextWindow vs backend limit, and/or branded price below a DECLARED backend cost).`
+      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve, structuredOutput/vision capability, provider content-policy, contextWindow vs backend limit, and/or branded price below a DECLARED backend cost).`
     );
     process.exit(1);
   }
