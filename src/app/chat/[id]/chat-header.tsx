@@ -119,13 +119,18 @@ export function GalleryFilmstrip({
 
   return (
     <div className="flex-none bg-background px-2.5 pb-[11px] pt-[9px]">
+      {/* Tiles are a fixed QUARTER of the column (basis-1/4), never flex-1: with
+          a 3/4 aspect ratio a grown tile turns its width into height, so one or
+          two images (a freshly created character has exactly PORTRAIT_BATCH_SIZE)
+          made the strip ~250px tall and ate half the portrait band. Shrink still
+          keeps 4+ tiles (pending + thumbs + overflow) on one row. */}
       <div className="flex gap-1.5">
         {Array.from({ length: pending }, (_, i) => (
           <span
             key={`pending-${i}`}
             role="status"
             aria-label="An image is rendering"
-            className="flex flex-1 items-center justify-center rounded-7 border-[1.5px] border-dashed border-border bg-card"
+            className="flex basis-1/4 items-center justify-center rounded-7 border-[1.5px] border-dashed border-border bg-card"
             style={{ aspectRatio: "3 / 4" }}
           >
             <span
@@ -137,7 +142,7 @@ export function GalleryFilmstrip({
         {thumbs.map((img, i) => {
           const isNew = unseenIds.has(img.id);
           return (
-            <span key={img.id} className="relative flex-1">
+            <span key={img.id} className="relative basis-1/4">
               <button
                 type="button"
                 onClick={() => onOpenImage(img.id)}
@@ -168,7 +173,7 @@ export function GalleryFilmstrip({
             type="button"
             onClick={onOpenAll}
             aria-label={`View all ${images.length} images`}
-            className="relative flex-1 overflow-hidden rounded-7 border bg-card transition-colors hover:border-primary/50"
+            className="relative basis-1/4 overflow-hidden rounded-7 border bg-card transition-colors hover:border-primary/50"
             style={{ aspectRatio: "3 / 4" }}
           >
             {overflowArt ? (
