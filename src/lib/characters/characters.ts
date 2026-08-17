@@ -16,6 +16,7 @@ import {
   tombstonePublishedCharacter,
   type CatalogEntry,
 } from "@/lib/characters/published-catalog";
+import { characterAvatarUrl } from "@/lib/app-urls";
 import { tagKey as normTagKey } from "@/lib/community/types";
 import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-archive";
 import { removeFromImported } from "@/lib/characters/character-trust";
@@ -360,7 +361,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
     sampling: clampCharacterSampling(d.extensions?.sampling),
     identity: normalizeCharacterIdentity(d.extensions?.identity),
     talkativeness: typeof d.extensions?.talkativeness === "number" ? d.extensions.talkativeness : 0.5,
-    avatarPath: `/api/avatar/${encodeURIComponent(id)}`,
+    avatarPath: characterAvatarUrl(id),
     tags: pickTags(d.tags, entry.tags),
     favorite: Boolean(entry.fav ?? d.extensions?.fav),
     createdAt: typeof entry.date_added === "number" ? entry.date_added : 0,

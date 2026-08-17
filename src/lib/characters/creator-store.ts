@@ -29,6 +29,7 @@ import {
   creatorSuggestion,
 } from "@/db/schema/creator";
 import { characterCard, characterLineage } from "@/db/schema/character";
+import { characterAvatarUrl } from "@/lib/app-urls";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import { nowMs } from "@/lib/now";
 import { readSettings } from "@/lib/settings/settings";
@@ -221,6 +222,7 @@ export async function listIdeas(
         ideaId: creatorBuild.ideaId,
         status: creatorBuild.status,
         avatarHash: characterCard.avatarHash,
+        cardId: characterLineage.currentCardId,
       })
       .from(creatorBuild)
       .innerJoin(characterLineage, eq(characterLineage.id, creatorBuild.lineageId))
@@ -259,7 +261,9 @@ export async function listIdeas(
       suggestionCounts,
       buildCounts,
       castCount: builds.length,
-      castAvatars: builds.slice(0, CAST_AVATAR_PREVIEW).map((b) => b.avatarHash ?? null),
+      castAvatars: builds
+        .slice(0, CAST_AVATAR_PREVIEW)
+        .map((b) => (b.avatarHash ? characterAvatarUrl(b.cardId) : null)),
       dealing: dealing.has(idea.id),
     };
   });
@@ -506,6 +510,7 @@ export async function listCast(
         string | null
       >`${characterCard.card}->'data'->'extensions'->'identity'->>'hook'`,
       avatarHash: characterCard.avatarHash,
+      cardId: characterLineage.currentCardId,
       status: creatorBuild.status,
       sections: creatorBuild.sections,
       charge: creatorBuild.charge,
@@ -528,6 +533,9 @@ export async function listCast(
     name: r.name ?? "",
     hook: r.hook ?? "",
     avatarHash: r.avatarHash ?? null,
+    // The AVATAR route, never /img/<hash> — that one is the generated-image
+    // gate and 404s for any avatar without a live `generated_image` row.
+    avatarPath: r.avatarHash ? characterAvatarUrl(r.cardId) : null,
     status: r.status,
     sections: buildSectionsSchema.parse(r.sections),
     charge: r.charge,

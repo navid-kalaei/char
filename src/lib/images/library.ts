@@ -14,6 +14,7 @@ import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
 import { characterLineage } from "@/db/schema/character";
+import { characterAvatarUrl } from "@/lib/app-urls";
 import { getBlob } from "@/lib/images/blobs";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import {
@@ -269,10 +270,9 @@ export async function applyImageAsAvatar(
   return {
     ok: true,
     kind: "character",
-    // `/api/avatar/<cardId>` is the shape `characters.ts` emits (the route reads a
-    // CARD id, not a lineage id). Content-addressing is the cache-bust: new avatar
-    // ⇒ new cardId ⇒ new URL, so the hour-long cache never shows the old portrait.
-    avatarUrl: `/api/avatar/${encodeURIComponent(saved.cardId)}`,
+    // Content-addressing is the cache-bust: new avatar ⇒ new cardId ⇒ new URL,
+    // so the hour-long cache never shows the old portrait.
+    avatarUrl: characterAvatarUrl(saved.cardId),
     version: saved.version,
     changed: saved.changed,
   };

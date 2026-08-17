@@ -364,8 +364,19 @@ export const creatorCastMemberWireSchema = z.object({
    *  Identity lands (the cell shows its stage word instead). */
   hook: z.string(),
   /** `character_card.avatar_hash`, or null while the portrait is still rendering
-   *  (a card is tappable the moment Voice lands — the portrait never blocks). */
+   *  (a card is tappable the moment Voice lands — the portrait never blocks).
+   *  A PRESENCE signal only — never build a URL from it: see `avatarPath`. */
   avatarHash: z.string().nullable(),
+  /** Where to actually FETCH the avatar: `/api/avatar/<cardId>` (app-urls'
+   *  `characterAvatarUrl`), the same route the library and §05's Ready card use.
+   *  Null when there is no avatar yet.
+   *
+   *  Not derivable client-side from `avatarHash`, and that is the point: the
+   *  cells used to render `/img/<hash>`, which is the GENERATED-IMAGE gate —
+   *  it only serves hashes with a live `generated_image` row, so an uploaded,
+   *  imported, or since-deleted avatar 404'd into a broken thumbnail (750 of
+   *  759 avatars in the dev DB have no such row). */
+  avatarPath: z.string().nullable(),
   status: z.enum(CREATOR_BUILD_STATUSES),
   sections: buildSectionsSchema,
   /** Charge lifecycle — with `sections`, the other half of `buildIsWriting`:
@@ -392,8 +403,11 @@ export const creatorIdeaWireSchema = z.object({
   buildCounts: z.partialRecord(z.enum(CREATOR_BUILD_STATUSES), z.number()),
   /** The cast size the row shows ("cast · 3") — every build, draft included. */
   castCount: z.number(),
-  /** First three cast avatars for the row's stacked thumbnails. A member with
-   *  no portrait yet contributes a null, so the count and the strip agree. */
+  /** First three cast avatars for the row's stacked thumbnails, as ready-to-use
+   *  `/api/avatar/<cardId>` PATHS (not hashes — same reason as the cast cell's
+   *  `avatarPath`: `/img/<hash>` is the generated-image gate and 404s for any
+   *  avatar without a live `generated_image` row). A member with no portrait yet
+   *  contributes a null, so the count and the strip agree. */
   castAvatars: z.array(z.string().nullable()),
   /** A deal is in flight for this idea — more cards are still coming. Drives
    *  the shelf's "⏳" rollup chip AND the client's poll interval (the app's one

@@ -20,7 +20,6 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { imagePath } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import {
   CREATOR_SUGGESTION_CAPS,
@@ -438,7 +437,7 @@ function IdeaShelf({
             key={idea.ref}
             className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-3.5 py-2.5"
           >
-            <CastAvatars hashes={idea.castAvatars} />
+            <CastAvatars paths={idea.castAvatars} />
             <span className="min-w-40 flex-1 text-[12.5px] text-foreground/85">
               {idea.text ? (
                 <>&ldquo;{idea.text}&rdquo;</>
@@ -489,17 +488,19 @@ function IdeaShelf({
 }
 
 /** The row's stacked cast thumbnails (first three). A member whose portrait is
- *  still rendering contributes a null, so the strip and the count agree. */
-function CastAvatars({ hashes }: { hashes: (string | null)[] }) {
-  if (!hashes.length) return null;
+ *  still rendering contributes a null, so the strip and the count agree.
+ *  Takes ready-made `/api/avatar/<cardId>` paths from the wire — see
+ *  `castAvatars` in creator-schema for why these are not hashes. */
+function CastAvatars({ paths }: { paths: (string | null)[] }) {
+  if (!paths.length) return null;
   return (
     <span className="flex shrink-0 -space-x-2.5">
-      {hashes.map((hash, i) =>
+      {paths.map((hash, i) =>
         hash ? (
-          // eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route
+          // eslint-disable-next-line @next/next/no-img-element -- /api/avatar/<cardId> is a withUser-gated route
           <img
             key={`${i}-${hash}`}
-            src={imagePath(hash)}
+            src={hash}
             alt=""
             className="size-[26px] rounded-full border-[1.5px] border-card object-cover"
           />

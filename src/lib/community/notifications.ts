@@ -39,7 +39,7 @@ import {
   characterCard,
   characterLineage,
 } from "@/db/index";
-import { chatUrl } from "@/lib/app-urls";
+import { characterAvatarUrl, chatUrl } from "@/lib/app-urls";
 import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
 import { imagePath } from "@/lib/images/urls";
 import { attributionUsers } from "@/lib/community/profiles";
@@ -555,9 +555,9 @@ async function resolvePrivateBuilds(
       label: r.name || null,
       // "Chat →" — the row goes straight into a fresh chat, per §05b.
       href: chatUrl(r.shortId),
-      // `/api/avatar/<cardId>` is the shape characters.ts emits; null while the
-      // portrait is still rendering (the card is chattable before it lands).
-      imageUrl: r.avatarHash ? `/api/avatar/${encodeURIComponent(r.cardId)}` : null,
+      // Null while the portrait is still rendering (the card is chattable
+      // before it lands).
+      imageUrl: r.avatarHash ? characterAvatarUrl(r.cardId) : null,
     });
   }
   return out;

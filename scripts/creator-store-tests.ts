@@ -283,7 +283,15 @@ async function main() {
   check(
     "shelf: an unrendered member contributes a null, so strip and count agree",
     row?.castAvatars.filter((a) => a === null).length === 1 &&
-      row.castAvatars.filter((a) => a === avatar).length === 2
+      row.castAvatars.filter((a) => a !== null).length === 2
+  );
+  // The strip renders these directly, so they must be the AVATAR route — not the
+  // hash, and not `/img/<hash>` (the generated-image gate, which 404s for any
+  // avatar with no live `generated_image` row).
+  check(
+    "shelf: avatars are /api/avatar/<cardId> paths, never bare hashes",
+    row?.castAvatars.every((a) => a === null || (a.startsWith("/api/avatar/") && !a.includes(avatar))) === true,
+    JSON.stringify(row?.castAvatars)
   );
   check("shelf: an untouched idea rolls up to zero", shelf.find((i) => i.ref === other.idea.shortId)?.castCount === 0);
   check("isolation: B's shelf holds only B's idea", (await store.listIdeas(USER_B)).length === 1);
