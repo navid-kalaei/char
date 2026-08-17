@@ -125,8 +125,8 @@ catalog:
       outputPerMillion: 4.8
     contextWindow: 131072
     # aion-2.0 is a REASONING model (mandatory reasoning — it rejects the
-    # disable knob), so the reserve rule applies (see char-smart's boot-gate
-    # note below).
+    # disable knob), so the boot-gate reserve rule applies (the flag pair is
+    # documented once, just below).
     reasoning: true
     reasoningReserveMultiplier: 3
     defaultSampling:
@@ -135,31 +135,48 @@ catalog:
     backends:
       - { credential: or-primary, model: aion-labs/aion-2.0, priority: 1 }
 
-  - id: char-smart
-    name: "Anthropic: Claude Sonnet 4"
-    description: Deeper reasoning for complex scenes and long-form roleplay.
+  # ── The reasoning boot-gate fields (documented once, set on char-prime above) ──
+  # OPTIONAL (Item 13). `reasoning: true` is the EXPLICIT "this is a reasoning
+  # model" flag. The BOOT gate (instrumentation.ts) refuses to start when a model
+  # with it lacks a `reasoningReserveMultiplier > 1` — a can't-forget backstop
+  # keyed off THE FLAG, not a name-sniffing regex (a rename is covered iff you
+  # flag it; a regex typo can never block boot). `npm run check:catalog` is the
+  # authoritative deploy-time detector (OpenRouter supported_parameters) and WARNS
+  # when a backend looks like reasoning but the flag is unset. The multiplier
+  # widens the pre-flight completion HOLD for reasoning tokens billed as
+  # completion; the settle is always the exact branded cost for real tokens.
+  #
+  # The two RP-tuned user-facing models — MIRRORED from the real roster
+  # (names verbatim; both Llama derivatives, hence "Built with Llama").
+  - id: char-rp
+    name: "AionLabs: Aion-RP 1.0 (8B)"
+    description: Runs on aion-labs/aion-rp-llama-3.1-8b. Built with Llama.
     enabled: true
     showToUsers: true
     price:
-      inputPerMillion: 9
-      outputPerMillion: 45
-    # OPTIONAL (Item 13). EXPLICIT "this is a reasoning model" flag. The BOOT gate
-    # (instrumentation.ts) refuses to start when a model with `reasoning: true`
-    # lacks a `reasoningReserveMultiplier > 1` — a can't-forget backstop that keys
-    # off THIS flag, not a name-sniffing regex (so a rename is covered iff you flag
-    # it, and a regex typo can never block boot). `npm run check:catalog` is the
-    # authoritative deploy-time detector (OpenRouter supported_parameters) and WARNS
-    # when a backend looks like reasoning but this flag is unset. Set it for real
-    # reasoning models (o3, deepseek-r1, qwq, magistral, …). Default false.
-    reasoning: true
-    # OPTIONAL. For REASONING models that bill reasoning tokens as completion
-    # beyond max_tokens, widen the pre-flight completion reserve by this factor so
-    # the hold covers the eventual charge (the settle is always the exact branded
-    # cost for real tokens; this only affects the temporary HOLD). 1 = default/off.
-    # A `reasoning: true` model MUST set this > 1 or the boot gate refuses to start.
-    reasoningReserveMultiplier: 3
+      inputPerMillion: 2.4
+      outputPerMillion: 4.8
+    contextWindow: 32768
+    defaultSampling:
+      temperature: 1
+      topP: 1
     backends:
-      - { credential: or-primary, model: anthropic/claude-sonnet-4, priority: 1 }
+      - { credential: or-primary, model: aion-labs/aion-rp-llama-3.1-8b, priority: 1 }
+
+  - id: char-saga
+    name: "Sao10K: Llama 3.3 Euryale 70B"
+    description: Runs on sao10k/l3.3-euryale-70b. Built with Llama.
+    enabled: true
+    showToUsers: true
+    price:
+      inputPerMillion: 2
+      outputPerMillion: 2.3
+    contextWindow: 131072
+    defaultSampling:
+      temperature: 1
+      topP: 1
+    backends:
+      - { credential: or-primary, model: sao10k/l3.3-euryale-70b, priority: 1 }
 
   # The DEDICATED memory extractor (referenced by extractionModelId above). Cheap,
   # NSFW-tolerant, and good at JSON — that's all extraction needs. showToUsers:false
@@ -183,7 +200,7 @@ catalog:
       # Scene-evolve + explicit-NSFW validated (probe:presence, probe:structured-nsfw
       # — docs/architecture/memory.md §6). Don't swap in mistral-nemo: it echoes the
       # fenced current_scene back unchanged, so scene `present` goes stale.
-      - { credential: or-primary, model: mistralai/mistral-small-24b-instruct-2501, priority: 1 }
+      - { credential: or-primary, model: mistralai/mistral-small-24b-instruct-2501, priority: 1, cost: { inputPerMillion: 0.05, outputPerMillion: 0.08 } }
 
   # The image-generation content screen (community slice 2b). The `image_screen`
   # prompt task pins this id (repin in /admin/prompts, no deploy). Must be a
@@ -229,8 +246,8 @@ catalog:
     # FLAT per-card figure (SUGGESTION_PRICE_MICRO), not these token rates —
     # these only bound internal accounting/margin.
     price:
-      inputPerMillion: 1
-      outputPerMillion: 6.3
+      inputPerMillion: 1.5
+      outputPerMillion: 9.5
     contextWindow: 204800
     structuredOutput: true
     # GLM-5.2 IS a reasoning backend, so declare it (check:catalog is
@@ -240,4 +257,4 @@ catalog:
     reasoning: true
     reasoningReserveMultiplier: 3
     backends:
-      - { credential: or-primary, model: z-ai/glm-5.2, priority: 1 }
+      - { credential: or-primary, model: z-ai/glm-5.2, priority: 1, cost: { inputPerMillion: 0.5, outputPerMillion: 3.15 } }
