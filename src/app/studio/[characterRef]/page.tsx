@@ -13,8 +13,10 @@ export const dynamic = "force-dynamic";
 
 export default async function StudioCharacterPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ characterRef: string }>;
+  searchParams: Promise<{ prompt?: string }>;
 }) {
   const userId = await requireUserId();
   const { characterRef } = await params;
@@ -24,5 +26,9 @@ export default async function StudioCharacterPage({
   if (!lineage) notFound();
 
   const session = await activeOrNewSession(userId, lineage.id);
-  redirect(studioUrl(characterRef, session.shortId));
+  // Forward the `?prompt=` deep link — the session page's composer seeds
+  // from it; a bare redirect would drop the query on the floor.
+  const { prompt } = await searchParams;
+  const suffix = prompt ? `?prompt=${encodeURIComponent(prompt)}` : "";
+  redirect(studioUrl(characterRef, session.shortId) + suffix);
 }

@@ -54,7 +54,22 @@ export function StudioRoom(props: StudioRoomData) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [mobileViewerId, setMobileViewerId] = useState<string | null>(null);
-  const [composerSeed, setComposerSeed] = useState<string | undefined>(undefined);
+  // `?prompt=` deep link ("Regenerate like this", creator look handoff) seeds
+  // the composer once on mount; chip taps reuse the same slot afterwards.
+  const [composerSeed, setComposerSeed] = useState<string | undefined>(
+    () => params.get("prompt") ?? undefined,
+  );
+  // Strip the consumed `?prompt=` from the URL (the top-up pattern below):
+  // prompts can be explicit, so they must not linger in the address bar or
+  // history — and a stripped URL can't re-seed the composer on reload.
+  useEffect(() => {
+    if (!params.get("prompt")) return;
+    const rest = new URLSearchParams(params);
+    rest.delete("prompt");
+    const qs = rest.toString();
+    router.replace(window.location.pathname + (qs ? `?${qs}` : ""), { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on mount
+  }, []);
   // ↪ Reference: ONE nullable slot — picking another image REPLACES it (swap,
   // never stack; multi-reference doesn't exist).
   const [refImage, setRefImage] = useState<StudioReference | null>(null);
