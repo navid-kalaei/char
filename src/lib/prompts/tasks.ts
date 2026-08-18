@@ -954,6 +954,12 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       "The user already has the characters listed under avoid. Do not propose any of them again, and do not propose a near-twin: a different name for the same person, the same role in the same setting, or the same tag combination.",
       "",
+      // The dedupe check drops a concept sharing TWO tags with any avoid line
+      // (creator-deal.ts `claim`), and every concept for a specific idea reaches
+      // for the same obvious genre/tone tags — this is the instruction that
+      // stops a top-up hand from twinning itself out entirely.
+      "Tags decide near-twins: a concept that repeats TWO tags from a single avoid line is discarded. Never reuse two tags that appear together on one avoid line. The obvious genre or tone tag for this idea is usually already taken — tag from your angle instead: the dynamic, the setting detail, the thing only THIS concept has.",
+      "",
       "Respond with ONLY a JSON object — no markdown fence, no commentary — with EXACTLY these keys: \"name\", \"hook\", \"blurb\", \"tags\".",
       "",
       "The user's idea:",

@@ -128,74 +128,99 @@ async function main() {
   const settled = await store.listIdeas(USER_A, { ideaId: ideaA.id });
   check("deal: `dealing` clears when the batch finishes", settled[0]?.dealing === false);
 
-  // --- 2. dedupe by NAME, against the idea's existing cards -------------------
-  // A second hand on the same idea deals the same fake names ⇒ every card is a
-  // name twin of one already on screen.
-  const beforeDup = await wallet.getBalance(USER_A);
-  const second = await dealer.enqueueDeal(USER_A, ideaA.id);
-  check("deal: a finished idea can deal again", second.ok === true);
-  await drain();
-  check(
-    "dedupe(name): no new cards dealt when every concept repeats",
-    (await dealt(USER_A, ideaA.id)) === nDealt,
-  );
-  check("dedupe(name): twins recorded as dropped_dup", (await dropped(USER_A, ideaA.id)) > 0);
-  const afterDup = await wallet.getBalance(USER_A);
-  check(
-    "dedupe(name): a dropped card is NEVER charged",
-    beforeDup.balanceMicro === afterDup.balanceMicro,
-    `moved ${beforeDup.balanceMicro - afterDup.balanceMicro}`,
-  );
-  check("dedupe(name): and leaves no hold behind", afterDup.heldMicro === 0);
+  // Sections 2–5 test the near-twin drop, which is TEMPORARILY DISABLED (see
+  // NEAR_TWIN_DROP_ENABLED in creator-deal.ts + the backlog doc). They gate on
+  // the flag so flipping it back re-arms them without touching this file; while
+  // off, the else-branch asserts the DISABLED contract instead: twins deal.
+  if (dealer.NEAR_TWIN_DROP_ENABLED) {
+    // --- 2. dedupe by NAME, against the idea's existing cards -----------------
+    // A second hand on the same idea deals the same fake names ⇒ every card is a
+    // name twin of one already on screen.
+    const beforeDup = await wallet.getBalance(USER_A);
+    const second = await dealer.enqueueDeal(USER_A, ideaA.id);
+    check("deal: a finished idea can deal again", second.ok === true);
+    await drain();
+    check(
+      "dedupe(name): no new cards dealt when every concept repeats",
+      (await dealt(USER_A, ideaA.id)) === nDealt,
+    );
+    check("dedupe(name): twins recorded as dropped_dup", (await dropped(USER_A, ideaA.id)) > 0);
+    const afterDup = await wallet.getBalance(USER_A);
+    check(
+      "dedupe(name): a dropped card is NEVER charged",
+      beforeDup.balanceMicro === afterDup.balanceMicro,
+      `moved ${beforeDup.balanceMicro - afterDup.balanceMicro}`,
+    );
+    check("dedupe(name): and leaves no hold behind", afterDup.heldMicro === 0);
 
-  // --- 3. dedupe by NAME within ONE batch (siblings can't see each other) ----
-  const dupIdea = (await store.createOrReopenIdea(USER_A, `${IDEA} ${dealer.FAKE_SUGGEST_DUP}`))
-    .idea;
-  const beforeSelf = await wallet.getBalance(USER_A);
-  await dealer.enqueueDeal(USER_A, dupIdea.id);
-  await drain();
-  const selfDealt = await dealt(USER_A, dupIdea.id);
-  check(
-    "dedupe(batch): identical siblings collapse to ONE dealt card",
-    selfDealt === 1,
-    `dealt ${selfDealt}`,
-  );
-  check("dedupe(batch): the rest are dropped_dup", (await dropped(USER_A, dupIdea.id)) === 3);
-  check(
-    "dedupe(batch): charged for the one that landed, not the batch",
-    beforeSelf.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
-  );
+    // --- 3. dedupe by NAME within ONE batch (siblings can't see each other) --
+    const dupIdea = (await store.createOrReopenIdea(USER_A, `${IDEA} ${dealer.FAKE_SUGGEST_DUP}`))
+      .idea;
+    const beforeSelf = await wallet.getBalance(USER_A);
+    await dealer.enqueueDeal(USER_A, dupIdea.id);
+    await drain();
+    const selfDealt = await dealt(USER_A, dupIdea.id);
+    check(
+      "dedupe(batch): identical siblings collapse to ONE dealt card",
+      selfDealt === 1,
+      `dealt ${selfDealt}`,
+    );
+    check("dedupe(batch): the rest are dropped_dup", (await dropped(USER_A, dupIdea.id)) === 3);
+    check(
+      "dedupe(batch): charged for the one that landed, not the batch",
+      beforeSelf.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
+    );
 
-  // --- 4. dedupe by TAG OVERLAP (distinct names, one tag set) ----------------
-  const tagIdea = (await store.createOrReopenIdea(USER_A, `${IDEA} ${dealer.FAKE_SUGGEST_TAGDUP}`))
-    .idea;
-  await dealer.enqueueDeal(USER_A, tagIdea.id);
-  await drain();
-  const tagDealt = await dealt(USER_A, tagIdea.id);
-  check(
-    "dedupe(tags): 2+ shared tags is a near-twin even with a new name",
-    tagDealt === 1,
-    `dealt ${tagDealt}`,
-  );
+    // --- 4. dedupe by TAG OVERLAP (distinct names, one tag set) --------------
+    const tagIdea = (await store.createOrReopenIdea(USER_A, `${IDEA} ${dealer.FAKE_SUGGEST_TAGDUP}`))
+      .idea;
+    await dealer.enqueueDeal(USER_A, tagIdea.id);
+    await drain();
+    const tagDealt = await dealt(USER_A, tagIdea.id);
+    check(
+      "dedupe(tags): 2+ shared tags is a near-twin even with a new name",
+      tagDealt === 1,
+      `dealt ${tagDealt}`,
+    );
 
-  // --- 5. dedupe against the user's LIBRARY ----------------------------------
-  // A character the user already owns, named like the fake dealer's first card.
-  const cardId = await cstore.putCard(
-    { name: "Maren Voss", description: "Keeper of a decommissioned light." },
-    null,
-    Date.now(),
-  );
-  await cstore.createLineage(USER_A, cardId, "created", Date.now());
-  const libIdea = (await store.createOrReopenIdea(USER_A, "a keeper, again")).idea;
-  await dealer.enqueueDeal(USER_A, libIdea.id);
-  await drain();
-  const libNames = (await store.listSuggestions(USER_A, libIdea.id)).map((s) => s.name);
-  check(
-    "dedupe(library): a name the user already owns is never dealt",
-    !libNames.includes("Maren Voss"),
-    libNames.join(", "),
-  );
-  check("dedupe(library): the rest of the hand still deals", libNames.length > 0);
+    // --- 5. dedupe against the user's LIBRARY --------------------------------
+    // A character the user already owns, named like the fake dealer's first card.
+    const cardId = await cstore.putCard(
+      { name: "Maren Voss", description: "Keeper of a decommissioned light." },
+      null,
+      Date.now(),
+    );
+    await cstore.createLineage(USER_A, cardId, "created", Date.now());
+    const libIdea = (await store.createOrReopenIdea(USER_A, "a keeper, again")).idea;
+    await dealer.enqueueDeal(USER_A, libIdea.id);
+    await drain();
+    const libNames = (await store.listSuggestions(USER_A, libIdea.id)).map((s) => s.name);
+    check(
+      "dedupe(library): a name the user already owns is never dealt",
+      !libNames.includes("Maren Voss"),
+      libNames.join(", "),
+    );
+    check("dedupe(library): the rest of the hand still deals", libNames.length > 0);
+  } else {
+    console.log(
+      "  \x1b[33m⊘ SKIP\x1b[0m dedupe sections 2–5: NEAR_TWIN_DROP_ENABLED is off (backlog: docs/operations/creator-near-twin-dedupe-2026-08-18.md)",
+    );
+    // The disabled contract, end to end: a second hand of IDENTICAL siblings
+    // (the FAKE_SUGGEST_DUP marker) all DEAL, nothing is recorded dropped_dup,
+    // and every dealt card is charged — CHARGED == DEALT survives the disable.
+    const dupIdea = (await store.createOrReopenIdea(USER_A, `${IDEA} ${dealer.FAKE_SUGGEST_DUP}`))
+      .idea;
+    const beforeAll = await wallet.getBalance(USER_A);
+    await dealer.enqueueDeal(USER_A, dupIdea.id);
+    await drain();
+    const allDealt = await dealt(USER_A, dupIdea.id);
+    check("dedupe-off: identical siblings ALL deal", allDealt === 4, `dealt ${allDealt}`);
+    check("dedupe-off: nothing recorded dropped_dup", (await dropped(USER_A, dupIdea.id)) === 0);
+    check(
+      "dedupe-off: charged for every dealt card",
+      beforeAll.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === allDealt * PRICE,
+    );
+  }
 
   // --- 6. a failed card is dropped, not billed -------------------------------
   const failIdea = (await store.createOrReopenIdea(USER_A, `${IDEA} ${dealer.FAKE_SUGGEST_ERROR}`))

@@ -124,6 +124,21 @@ const ANGLES: readonly string[] = [
  * lock: `claim()` never awaits between its check and its write, and Node runs
  * one of them at a time.
  */
+/**
+ * TEMPORARILY DISABLED (owner decision, 2026-08-18): the near-twin drop was
+ * causing more harm than benefit — its lexical rules (same FIRST name, or 2
+ * shared tags with any one taken card) drop genuinely distinct concepts,
+ * because every concept for a specific idea converges on the same obvious
+ * genre/tone tags and common first names repeat. A whole top-up hand twinned
+ * out to zero cards in live use. Every generated card now DEALS (and is
+ * charged — CHARGED == DEALT still holds); only the drop is off, the ledger
+ * and its tests are kept and re-arm by flipping this flag.
+ *
+ * Revisit: docs/operations/creator-near-twin-dedupe-2026-08-18.md (backlog —
+ * replace the lexical check with something semantic, or retire it).
+ */
+export const NEAR_TWIN_DROP_ENABLED = false;
+
 class TakenSet {
   private readonly fullNames = new Set<string>();
   private readonly firstNames = new Set<string>();
@@ -620,7 +635,7 @@ async function runCard(
 
   // Claim-then-persist, with no await between the check and the claim, so two
   // siblings resolving in the same tick can't both take the same name.
-  if (!args.taken.claim(concept)) {
+  if (NEAR_TWIN_DROP_ENABLED && !args.taken.claim(concept)) {
     // Recorded, never shown, never charged — the dedupe audit trail (slice 1's
     // `dropped_dup`).
     await recordSuggestion(deal.userId, deal.ideaId, { ...concept, status: "dropped_dup" });
