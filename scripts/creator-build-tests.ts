@@ -132,6 +132,8 @@ function check(name: string, cond: boolean, detail = "") {
 const USER_A = "creator-build-a";
 const USER_B = "creator-build-b";
 const USER_C = "creator-build-c"; // the brake's throwaway farm (§9b) — never funded
+const USER_D = "creator-build-d"; // the concurrency-cap 5-pick (§10)
+const USER_E = "creator-build-e"; // §10's neighbour — must not starve behind D's cap
 const IDEA = "a melancholy lighthouse keeper who talks to storms";
 
 async function main() {
@@ -151,7 +153,7 @@ async function main() {
   const imageLib = await import("../src/lib/images/library.ts");
   const catalog = await import("../src/lib/images/image-catalog.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E]);
 
   // The stages read ACTIVE prompt rows even on the fake path. syncPrompts, not
   // absent-only seeding: the fallback-chain test below needs the CODE seed
@@ -897,18 +899,74 @@ async function main() {
   );
   check("erasure: no portrait batches survive the creator wipe", Number(residue.rows[0]?.n) === 0);
 
+  // --- 10. per-user concurrency cap (picks past 3 stay queued, none is lost) ---
+  {
+    await drain(); // clear any earlier section's due rows — the leases below must be D's
+    await fund(USER_D, PRICE * 10 + IMG_PRICE * 10);
+    await fund(USER_E, PRICE * 5 + IMG_PRICE * 5);
+    const ideaD = (await store.createOrReopenIdea(USER_D, "a five-pick cast under the cap")).idea;
+    const ids: string[] = [];
+    for (const n of ["One", "Two", "Three", "Four", "Five"]) {
+      ids.push(
+        (await store.recordSuggestion(USER_D, ideaD.id, {
+          name: n,
+          hook: "h",
+          blurb: "b",
+          tags: ["t"],
+          status: "dealt",
+        })) ?? "",
+      );
+    }
+    const kickedD = await builder.enqueueBuilds(USER_D, ideaD.id, { suggestionIds: ids });
+    check("cap: a 5-pick is accepted whole", kickedD.ok === true);
+
+    // Deterministic: lease WITHOUT running. The cap admits 3, then refuses.
+    const l1 = await builder.leaseDueBuild();
+    const l2 = await builder.leaseDueBuild();
+    const l3 = await builder.leaseDueBuild();
+    check(
+      "cap: three leases granted, all D's",
+      [l1, l2, l3].every((b) => b?.userId === USER_D),
+      JSON.stringify([l1, l2, l3].map((b) => b?.userId ?? null)),
+    );
+    check("cap: the 4th pick stays queued while 3 run", (await builder.leaseDueBuild()) === null);
+
+    // Cross-user isolation: D at cap must not starve a neighbour.
+    const ideaE = (await store.createOrReopenIdea(USER_E, "a solo build beside a capped user")).idea;
+    const kickedE = await builder.enqueueBuilds(USER_E, ideaE.id, { asWritten: true });
+    check("cap(isolation): E enqueues beside capped D", kickedE.ok === true);
+    const lE = await builder.leaseDueBuild();
+    check("cap(isolation): E's build leases while D is capped", lE?.userId === USER_E);
+    check("cap: D's 4th is still refused with E running", (await builder.leaseDueBuild()) === null);
+
+    // Run the leased builds; finishing runners + the drain loop clear the queue.
+    for (const b of [l1, l2, l3, lE]) if (b) await builder.runBuild(b);
+    await drain();
+    const castD = await store.listCast(USER_D, ideaD.id);
+    check(
+      "cap: the 5-pick completes ALL 5 (queued picks are never lost)",
+      castD.filter((m) => m.status === "ready").length === 5,
+      JSON.stringify(castD.map((m) => m.status)),
+    );
+    const bE = kickedE.ok ? kickedE.builds[0] : undefined;
+    check(
+      "cap(isolation): E's build completed",
+      (await store.getBuild(USER_E, bE?.lineageId ?? ""))?.status === "ready",
+    );
+  }
+
   // --- cleanup -----------------------------------------------------------------
   // Blobs + avatar copies this run minted (fake bytes are unique per render).
   const hashes = await pgPool.query<{ hash: string }>(
-    `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2)`,
-    [USER_A, USER_B],
+    `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2, $3, $4)`,
+    [USER_A, USER_B, USER_D, USER_E],
   );
   const { deleteBlob } = await import("../src/lib/images/blobs.ts");
   for (const row of hashes.rows) {
     await deleteBlob(row.hash).catch(() => {});
     await pgPool.query(`DELETE FROM character_avatar WHERE hash = $1`, [row.hash]).catch(() => {});
   }
-  await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2)`, [USER_A, USER_B]);
+  await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2, $3, $4)`, [USER_A, USER_B, USER_D, USER_E]);
   // Restore the dev database's real image roster.
   if (catSnapshot) {
     await pgPool.query(
@@ -919,7 +977,7 @@ async function main() {
   } else {
     await pgPool.query(`DELETE FROM image_catalog WHERE id = 'global'`).catch(() => {});
   }
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);

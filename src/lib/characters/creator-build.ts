@@ -166,6 +166,16 @@ const RUNNING_STALE_MS = 5 * 60_000;
 const BUILD_RATE_PER_MIN = numEnv(process.env.CHAR_CREATOR_BUILD_RATE_PER_MIN, 6);
 const BUILD_RATE_PER_DAY = numEnv(process.env.CHAR_CREATOR_BUILD_RATE_PER_DAY, 150);
 
+/** Per-user ceiling on concurrently RUNNING builds (a leased row IS a running
+ *  build: only the lease pushes `next_attempt_at` into the future). Picks past
+ *  the cap stay queued (`next_attempt_at <= now`) — the cast grid already
+ *  renders them as pending cells — and start as running slots free: a finishing
+ *  runner drains the queue (`runDueCreatorBuilds` loops) and the 5s worker tick
+ *  is the backstop. Bounds platform COGS exposure per user; measured 2026-08-18
+ *  (benchmark §7.3) GLM does NOT throttle at 5-way fan-out, so this is a spend
+ *  brake, not a latency fix. */
+const BUILD_MAX_CONCURRENT = numEnv(process.env.CHAR_CREATOR_BUILD_MAX_CONCURRENT, 3);
+
 const BATCH_LEASE_MS = 5 * 60_000;
 const BATCH_STALE_MS = 30 * 60_000;
 const MAX_BATCH_ATTEMPTS = 3;
@@ -911,17 +921,31 @@ type BuildRow = typeof creatorBuild.$inferSelect;
  *  picks it up mid-run. */
 export async function leaseDueBuild(): Promise<BuildRow | null> {
   const now = nowMs();
-  const res = await db.execute<Record<string, unknown>>(sql`
-    UPDATE ${creatorBuild} SET next_attempt_at = ${now + BUILD_LEASE_MS}, attempts = attempts + 1
-    WHERE lineage_id = (
-      SELECT lineage_id FROM ${creatorBuild}
-      WHERE next_attempt_at IS NOT NULL AND next_attempt_at <= ${now}
-      ORDER BY next_attempt_at
-      LIMIT 1
-      FOR UPDATE SKIP LOCKED
-    )
-    RETURNING lineage_id
-  `);
+  const res = await db.transaction(async (tx) => {
+    // Serialize ALL leases: an N-pick enqueue fires N near-simultaneous kicks,
+    // and without a serialization point each kick's snapshot counts ZERO
+    // running builds — the per-user cap below would admit all N at once (the
+    // common case, not an edge). Leases are milliseconds against builds that
+    // run for minutes, so one global lock is cheap.
+    // ponytail: global lease lock — per-user advisory keys if lease throughput
+    // ever matters.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('creator_build:lease', 0))`);
+    return tx.execute<Record<string, unknown>>(sql`
+      UPDATE ${creatorBuild} SET next_attempt_at = ${now + BUILD_LEASE_MS}, attempts = attempts + 1
+      WHERE lineage_id = (
+        SELECT cb.lineage_id FROM ${creatorBuild} cb
+        WHERE cb.next_attempt_at IS NOT NULL AND cb.next_attempt_at <= ${now}
+          AND (
+            SELECT count(*) FROM ${creatorBuild} r
+            WHERE r.user_id = cb.user_id AND r.next_attempt_at > ${now}
+          ) < ${BUILD_MAX_CONCURRENT}
+        ORDER BY cb.next_attempt_at
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING lineage_id
+    `);
+  });
   const raw = res.rows[0];
   if (!raw) return null;
   const rows = await db
@@ -1338,14 +1362,21 @@ function portraitPrompt(name: string, look: string): string {
   return `Portrait of ${subject}${look.trim() ? ` — ${look.trim()}` : ""}, painterly lighting, head and shoulders`;
 }
 
-/** Lease and run at most one due build. Fired detached from the routes (one
- *  kick per enqueued character) and by the worker loop (the restart backstop).
- *  Double-firing is safe: SKIP LOCKED + the pushed-out lease. */
+/** Lease and run due builds until none is leasable. Fired detached from the
+ *  routes (one kick per enqueued character) and by the worker loop (the
+ *  restart backstop). Double-firing is safe: SKIP LOCKED + the pushed-out
+ *  lease. The loop, not a single run, is what makes the per-user cap drain:
+ *  a runner that just finished a build is the slot its user's queued pick was
+ *  waiting for, so it picks that build up itself instead of leaving it to the
+ *  next worker tick. */
 export async function runDueCreatorBuilds(): Promise<boolean> {
-  const build = await leaseDueBuild();
-  if (!build) return false;
-  await runBuild(build);
-  return true;
+  let ran = false;
+  for (;;) {
+    const build = await leaseDueBuild();
+    if (!build) return ran;
+    await runBuild(build);
+    ran = true;
+  }
 }
 
 // ── Retry (free — part of the flat price) ────────────────────────────────────
