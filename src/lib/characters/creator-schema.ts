@@ -183,29 +183,31 @@ export type CreatorBuildStatus = (typeof CREATOR_BUILD_STATUSES)[number];
  * sell = **`MARGIN_TARGET` × the MEASURED platform cost** of one full build —
  * 3× since 2026-08-16 (`src/lib/billing/margin-policy.ts`).
  *
- * Measured 2026-08-12 on a real (non-fake) single-character build through the
- * six `creator_build_*` stages (char-prime/aion-2.0, reasoning headroom via the
- * catalog multiplier) + the image screen + one portrait: $0.015415
- * provider-reported LLM spend + the portrait's COGS.
+ * Measured 2026-08-18 on real (non-fake) builds after the six `creator_build_*`
+ * stages were repinned char-prime → char-concept (GLM-5.2, fallback char-prime):
+ * provider-reported LLM spend of $0.0091/build (5-batch) to $0.01135/build
+ * (2-batch, one build served its voice via the char-prime fallback) — worst
+ * observed rounded up to 11,500 µUSD. Full run data:
+ * docs/operations/creator-build-benchmark-2026-08-18.md.
  *
  * Priced off the WORST-CASE portrait tier, not the common one (owner decision
  * 2026-08-16). A build's portrait COGS is 1,250 µUSD on standard (`quick`) but
- * ~5,000 on ultra, so the same build costs 16,665 or ~20,400 depending on a
- * per-user setting this flat price cannot see. 3 × 20,400 = 61,200 is therefore
- * the only flat number that clears 3× for EVERY user (3.67× standard, 3.00×
- * ultra); the alternative, 3× the standard case, would have left ultra users at
- * 2.45× — the same shape of miss that left this constant at 1.67× for them.
+ * ~5,000 on ultra, so the same build costs ~12,750 or 16,500 depending on a
+ * per-user setting this flat price cannot see. 3 × 16,500 = 49,500 is therefore
+ * the only flat number that clears 3× for EVERY user (3.88× standard, 3.00×
+ * ultra); 3× the standard case would leave ultra users at 2.32× — the same
+ * shape of miss that once left this constant at 1.67× for them.
  * Pricing by tier is the better answer and stays open: it needs the price frozen
  * on the build row at reserve time (as `portraitModelId` already is), or a user
  * flipping `studioQuality` mid-build reserves at one price and settles at
  * another. Re-measure whenever a stage is repinned at /admin/prompts.
  */
-export const CREATOR_BUILD_PRICE_MICRO = 61_200;
+export const CREATOR_BUILD_PRICE_MICRO = 49_500;
 
-/** Measured platform COGS of one full build, in µUSD (2026-08-12) — the
+/** Measured platform COGS of one full build, in µUSD (2026-08-18) — the
  *  WORST-CASE (ultra portrait) figure the price above is derived from. Standard
- *  tier measures 16,665; this is the number the flat price must clear. */
-export const CREATOR_BUILD_COST_MICRO = 20_400;
+ *  tier measures ~12,750; this is the number the flat price must clear. */
+export const CREATOR_BUILD_COST_MICRO = 16_500;
 
 /** "↻ 2 more" always renders exactly this many candidates per priced tap —
  *  the design removes the batch-size picker entirely (wireframe §04). */
