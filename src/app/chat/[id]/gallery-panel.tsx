@@ -4,19 +4,28 @@
 // the portrait opens this panel in the same right-hand slot as memory (desktop,
 // below the header, no scrim — only one of the two is open at a time); mobile
 // takes the whole screen. Two segments, because the available actions differ
-// (11a): "Character" is the art shipped with the character — today that is the
+// (11a): "Card art" is the art shipped with the character — today that is the
 // card art, the one character image that exists (frame 10's character_image
 // plumbing is net-new and hasn't shipped) — and "Yours" is the viewer's own
 // private generations for this character, read through the SAME
 // `GET /api/images` the studio/library use. ✨ Generate is the first cell of
 // Yours, in the same shape as its results; it deep-links to the studio, which
 // owns generation. "Use as chat portrait" swaps the portrait art for THIS
-// SESSION only (the frame's caption; nothing is persisted). Delete lives in
-// the lightbox ⋯ menu only, and turns red only on the confirm step.
+// SESSION only (the frame's caption; nothing is persisted). In the lightbox the
+// bottom pill is generation (matching the studio's viewer) and the ⋯ menu holds
+// the per-image actions — portrait swap, download, delete (red only on confirm).
 
 import * as React from "react";
 import Link from "next/link";
-import { Download, MoreHorizontal, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import {
+  Download,
+  Image as ImageIcon,
+  MoreHorizontal,
+  Sparkles,
+  Trash2,
+  Wand2,
+  X,
+} from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -189,25 +198,25 @@ export function GalleryPanel({
         <div className="flex gap-[3px] rounded-9 border bg-card p-[3px]">
           <button
             type="button"
-            onClick={() => pickSegment("character")}
-            aria-pressed={segment === "character"}
-            className={segTab(segment === "character")}
-          >
-            {`Character ${characterImages.length}`}
-          </button>
-          <button
-            type="button"
             onClick={() => pickSegment("mine")}
             aria-pressed={segment === "mine"}
             className={segTab(segment === "mine")}
           >
             {`Yours ${mineImages.length}`}
           </button>
+          <button
+            type="button"
+            onClick={() => pickSegment("character")}
+            aria-pressed={segment === "character"}
+            className={segTab(segment === "character")}
+          >
+            {`Card art ${characterImages.length}`}
+          </button>
         </div>
 
         <p className="mb-2.5 mt-2.5 text-[10.5px] leading-[1.45] text-muted-foreground">
           {segment === "character"
-            ? "Shipped with the character · everyone who chats with them sees these."
+            ? `Part of ${characterName}’s card · anyone who chats with them sees it.`
             : "Made by you · private — nobody else sees them, and they follow the character across your chats."}
         </p>
 
@@ -285,11 +294,11 @@ export function GalleryPanel({
           </p>
           {segment === "mine" ? (
             <p className="mt-1 text-muted-foreground/70">
-              {"Generations count against your image credits · delete lives in the viewer's ⋯ menu"}
+              {"Generations count against your image credits · portrait, download and delete live in the viewer's ⋯ menu"}
             </p>
           ) : (
             <p className="mt-1 text-muted-foreground/70">
-              {"No delete here: this art belongs to the character."}
+              {"No delete here — this art belongs to the character card."}
             </p>
           )}
         </div>
@@ -322,33 +331,32 @@ export function GalleryPanel({
               </span>
             ) : undefined
           }
+          // The bottom pill is the GENERATE action everywhere else images are
+          // viewed (studio canvas/viewer): one violet "more like this" that
+          // deep-links to the studio. Portrait/download/delete live in ⋯.
           action={
-            viewing.src === currentPortrait ? (
-              <span className="rounded-full border border-border/80 bg-background/85 px-4 py-2 text-xs text-muted-foreground">
-                {"Current chat portrait"}
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  onUsePortrait(viewing.src);
-                  setViewIdx(null);
-                }}
-                className="min-h-11 rounded-full border border-border/80 bg-background/85 px-4 text-xs font-medium text-foreground transition-colors hover:bg-background"
-              >
-                {"Use as chat portrait"}
-              </button>
-            )
+            <Link
+              href={
+                viewing.own
+                  ? `${studioHref}?prompt=${encodeURIComponent(viewing.own.prompt)}`
+                  : studioHref
+              }
+              className="inline-flex min-h-11 items-center rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
+            >
+              {viewing.own ? "\u2728 More like this" : "\u2728 Generate"}
+            </Link>
           }
           topExtra={
-            viewing.own ? (
-              <LightboxMenu
-                image={viewing.own}
-                characterName={characterName}
-                studioHref={studioHref}
-                onDelete={() => setConfirmDelete(viewing.own ?? null)}
-              />
-            ) : undefined
+            <LightboxMenu
+              image={viewing.own}
+              characterName={characterName}
+              isPortrait={viewing.src === currentPortrait}
+              onUsePortrait={() => {
+                onUsePortrait(viewing.src);
+                setViewIdx(null);
+              }}
+              onDelete={() => setConfirmDelete(viewing.own ?? null)}
+            />
           }
         />
       ) : null}
@@ -377,17 +385,21 @@ export function GalleryPanel({
   );
 }
 
-/** The lightbox ⋯ menu for the viewer's OWN images (11b): Download ·
- *  Regenerate like this · Delete image — grey here, red only on the confirm. */
+/** The lightbox ⋯ menu (11b): Use as chat portrait for any image, plus
+ *  Download · Delete image for the viewer's OWN generations — grey here, red
+ *  only on the confirm. Generation is the bottom pill, not a row here. */
 function LightboxMenu({
   image,
   characterName,
-  studioHref,
+  isPortrait,
+  onUsePortrait,
   onDelete,
 }: {
-  image: GeneratedImageView;
+  /** Absent for the character's card art — it has no file to download or delete. */
+  image?: GeneratedImageView;
   characterName: string;
-  studioHref: string;
+  isPortrait: boolean;
+  onUsePortrait: () => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
@@ -408,32 +420,45 @@ function LightboxMenu({
         <>
           <span className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden />
           <span className="absolute right-0 top-full z-20 mt-1.5 flex w-48 flex-col rounded-md border bg-card p-1 shadow-xl">
-            <a
-              href={image.url}
-              download={imageDownloadName(characterName, image.hash)}
-              className={row}
-              onClick={() => setOpen(false)}
-            >
-              <Download className="h-3.5 w-3.5" /> {"Download"}
-            </a>
-            <Link
-              href={`${studioHref}?prompt=${encodeURIComponent(image.prompt)}`}
-              className={row}
-              onClick={() => setOpen(false)}
-            >
-              <Sparkles className="h-3.5 w-3.5" /> {"Regenerate like this"}
-            </Link>
-            <span className="mx-1 my-1 border-t" />
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onDelete();
-              }}
-              className={cn(row, "text-muted-foreground hover:text-foreground")}
-            >
-              <Trash2 className="h-3.5 w-3.5" /> {"Delete image"}
-            </button>
+            {isPortrait ? (
+              <span className={cn(row, "text-muted-foreground")}>
+                <ImageIcon className="h-3.5 w-3.5" /> {"Current chat portrait"}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onUsePortrait();
+                }}
+                className={row}
+              >
+                <ImageIcon className="h-3.5 w-3.5" /> {"Use as chat portrait"}
+              </button>
+            )}
+            {image ? (
+              <>
+                <a
+                  href={image.url}
+                  download={imageDownloadName(characterName, image.hash)}
+                  className={row}
+                  onClick={() => setOpen(false)}
+                >
+                  <Download className="h-3.5 w-3.5" /> {"Download"}
+                </a>
+                <span className="mx-1 my-1 border-t" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onDelete();
+                  }}
+                  className={cn(row, "text-muted-foreground hover:text-foreground")}
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> {"Delete image"}
+                </button>
+              </>
+            ) : null}
           </span>
         </>
       ) : null}
