@@ -35,8 +35,10 @@ import {
   type CreatorNotice,
 } from "./creator-states";
 
-/** Poll cadence while a hand is being dealt — the app's one live-update pattern. */
-const POLL_MS = 3_000;
+/** Poll cadence while a hand is being dealt — the app's one live-update pattern.
+ *  Tight, because the whole hand generates in parallel server-side: a slow poll
+ *  is what made a parallel deal LOOK sequential. */
+const POLL_MS = 1_500;
 
 /**
  * The bar's leading words. Pure and exported so the money copy is unit-tested
@@ -52,6 +54,12 @@ export function buildBarLead(names: string[]): string {
 export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   const router = useRouter();
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  // The hand this tab just asked for: how many cards were on the grid when we
+  // tapped, and the ceiling the server accepted. That is all it takes to hold a
+  // placeholder for every card still being written, from the tap onward —
+  // without promising a count (a placeholder that ends without a card is a
+  // near-twin that was dropped, and the deal simply finishes).
+  const [hand, setHand] = useState<{ baseline: number; cap: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CreatorNotice | null>(null);
 
@@ -78,11 +86,28 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
 
   const idea = data?.idea;
   const estimate = data?.estimate;
+  const dealing = idea?.dealing ?? false;
+  const wasDealing = useRef(false);
+  useEffect(() => {
+    if (dealing) wasDealing.current = true;
+    else if (wasDealing.current) {
+      wasDealing.current = false;
+      setHand(null);
+    }
+  }, [dealing]);
   const buildMicro = estimate?.buildPriceMicro ?? 0;
   // A picked suggestion is already a character (it lives in the cast); a skipped
   // one is out of the deck for now. The deck is what is still undecided.
   const deck = (data?.suggestions ?? []).filter((s) => s.status === "dealt");
   const pickedCards = deck.filter((s) => picked.has(s.id));
+  // One placeholder per card still to come. Without a hand of our own (a deal
+  // started in another tab, or a reload mid-deal) the count is unknowable, so
+  // fall back to the single "another one is coming" card.
+  const writing = hand
+    ? Math.max(0, hand.baseline + hand.cap - deck.length)
+    : dealing
+      ? 1
+      : 0;
 
   function toggle(id: string) {
     setPicked((prev) => {
@@ -96,8 +121,11 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
     if (busy) return;
     setBusy(true);
     setNotice(null);
+    // Optimistic: the placeholders are on screen before the POST answers, and
+    // before `idea.dealing` catches up on the next poll.
+    setHand({ baseline: deck.length, cap: estimate?.cap ?? 1 });
     try {
-      await withAbort((signal) =>
+      const res = await withAbort((signal) =>
         apiSend(
           "POST",
           `${creatorIdeaKey(ideaRef)}/deal`,
@@ -106,8 +134,14 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
           { signal },
         ),
       );
-      void mutate();
+      setHand((prev) => (prev ? { ...prev, cap: res.deal.cap } : prev));
+      // A hand that finished before this tab ever SAW it dealing (fast total
+      // failure, the fake seam) would otherwise strand its seats forever — the
+      // dealing→idle effect below only clears what it observed turn true.
+      const fresh = await mutate();
+      if (fresh && !fresh.idea.dealing) setHand(null);
     } catch (err) {
+      setHand(null);
       // A hand already in flight is not a failure — more cards are coming.
       if (err instanceof ApiError && err.status === 409) void mutate();
       // Dealing 402s only when the wallet can't cover ONE card (it deals fewer
@@ -234,8 +268,10 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
             onToggle={() => toggle(card.id)}
           />
         ))}
-        {idea?.dealing ? <WritingCard /> : null}
-        {!deck.length && !idea?.dealing ? (
+        {Array.from({ length: writing }, (_, i) => (
+          <WritingCard key={`writing-${i}`} index={i} />
+        ))}
+        {!deck.length && !dealing && !writing ? (
           <p className="text-sm text-muted-foreground sm:col-span-2">
             No suggestions on this idea right now — deal a hand with ＋ more.
           </p>
@@ -243,8 +279,8 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       </div>
 
       <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
-        cards land one by one; near-twins are dropped silently and never charged; ＋ more keeps
-        dealing
+        the hand is written in parallel and cards fill in as they land; near-twins are dropped
+        silently and never charged; ＋ more keeps dealing
       </span>
 
       {/* §07: on a phone the Build bar STICKS to the bottom and the card scrolls
@@ -260,7 +296,11 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
           onClick={() => void build({ asWritten: true })}
           className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
         >
-          ← none of these — build my idea as written · est. <Price micro={buildMicro} />
+          {/* The §02 escape hatch. It STARTS A PAID BUILD from the raw idea —
+              lead with the verb and point forward: the old "← none of these"
+              wore a back-link costume, and its tap charged the build price and
+              opened a sheet already writing (a real owner-reported misread). */}
+          Build my idea as written instead · est. <Price micro={buildMicro} /> →
         </button>
         <Button
           type="button"
@@ -334,20 +374,33 @@ function SuggestionCard({
   );
 }
 
-/** One card mid-write. There is never a promised count, so exactly one of these
- *  shows while the dealer is live — it says "another is coming", not "four are". */
-function WritingCard() {
+/** One card mid-write — a seat held for a card the dealer is writing right now.
+ *  `index` only staggers the shimmer so a grid of them doesn't strobe in unison;
+ *  it is not a position, and a placeholder that ends without a card means its
+ *  concept was a near-twin (dropped silently, never charged). */
+function WritingCard({ index }: { index: number }) {
+  const delay = (index % 4) * 120;
   return (
     <div
-      aria-label="another suggestion writing"
-      className="flex flex-col gap-2.5 rounded-xl border border-dashed bg-card/40 p-4"
+      aria-label="suggestion writing"
+      style={{ animationDelay: `${delay}ms` }}
+      // self-start: a seat keeps its own small height instead of stretching to
+      // match a long card beside it in the same grid row.
+      className="flex flex-col gap-2.5 self-start rounded-xl border border-dashed bg-card/40 p-4"
     >
-      <span className="font-mono text-[10px] text-muted-foreground">
-        another suggestion writing…
-      </span>
-      <span className="h-2.5 w-2/5 animate-pulse rounded bg-muted-foreground/25" />
-      <span className="h-2.5 w-[85%] animate-pulse rounded bg-muted-foreground/20 [animation-delay:150ms]" />
-      <span className="h-2.5 w-3/5 animate-pulse rounded bg-muted-foreground/20 [animation-delay:300ms]" />
+      <span className="font-mono text-[10px] text-muted-foreground">writing…</span>
+      <span
+        className="h-2.5 w-2/5 animate-pulse rounded bg-muted-foreground/25"
+        style={{ animationDelay: `${delay}ms` }}
+      />
+      <span
+        className="h-2.5 w-[85%] animate-pulse rounded bg-muted-foreground/20"
+        style={{ animationDelay: `${delay + 150}ms` }}
+      />
+      <span
+        className="h-2.5 w-3/5 animate-pulse rounded bg-muted-foreground/20"
+        style={{ animationDelay: `${delay + 300}ms` }}
+      />
     </div>
   );
 }

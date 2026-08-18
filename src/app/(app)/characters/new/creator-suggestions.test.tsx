@@ -79,7 +79,9 @@ function wire(
   responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
 }
 
-const bar = () => screen.getByRole("button", { name: /^build/i });
+// The Build BAR, as distinct from the as-written escape hatch (which now also
+// leads with "Build" — it is a build action and must read as one).
+const bar = () => screen.getByRole("button", { name: /^build(?! my idea)/i });
 
 beforeEach(() => {
   apiSend.mockReset();
@@ -121,14 +123,35 @@ describe("the bar counts your picks, honestly", () => {
 });
 
 describe("cards stream in", () => {
-  it("shows exactly one writing card while dealing, and none once the hand is done", () => {
+  it("shows one writing card for a deal it didn't start, and none once done", () => {
     wire([card("s1", "Maren")], { dealing: true });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    expect(screen.getAllByLabelText(/another suggestion writing/i)).toHaveLength(1);
+    expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(1);
 
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
     rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    expect(screen.queryByLabelText(/another suggestion writing/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/suggestion writing/i)).not.toBeInTheDocument();
+  });
+
+  // The staircase this replaced: one lone placeholder for a hand of six, so the
+  // grid grew a card at a time with no seat held for what was still coming.
+  it("holds a seat for every card of the hand it dealt, freeing each as one lands", async () => {
+    wire([], { dealing: false });
+    apiSend.mockResolvedValue({ deal: { id: "d1", cap: 6 }, estimate: {} });
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+
+    // All six seats are there from the tap — before the poll even reports dealing.
+    await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(6));
+
+    wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4);
+
+    // Near-twins were dropped, so the hand ends short — the seats go with it.
+    wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(screen.queryByLabelText(/suggestion writing/i)).not.toBeInTheDocument();
   });
 
   it("keeps a selected card selected when a sibling lands", () => {
@@ -163,6 +186,31 @@ describe("committing to a build", () => {
     expect(build?.[2]).toEqual({ suggestionIds: ["s1"] });
     const skipped = calls.filter(([, url]) => url.includes("/skip")).map(([, url]) => url);
     expect(skipped).toEqual([`${KEY}/suggestions/s2/skip`, `${KEY}/suggestions/s3/skip`]);
+  });
+
+  // The owner-reported misread this pins down: the escape hatch STARTS A PAID
+  // BUILD, so it must read as one ("Build … →"), never as a back link, and its
+  // tap must post asWritten + skip the whole deck.
+  it("the as-written escape hatch is a build action, not a back link", async () => {
+    wire([card("s1", "Maren"), card("s2", "Ilya")]);
+    apiSend.mockImplementation((_m: string, url: string) =>
+      url.endsWith("/build")
+        ? Promise.resolve({ builds: [{ characterRef: "chr-raw", lineageId: "lin-raw" }], estimate: {} })
+        : Promise.resolve({}),
+    );
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    const hatch = screen.getByRole("button", { name: /build my idea as written/i });
+    expect(hatch).toHaveTextContent(/^Build my idea as written/);
+    expect(hatch).not.toHaveTextContent("←");
+    expect(hatch).toHaveTextContent("$0.034"); // priced before the tap
+    fireEvent.click(hatch);
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/characters/new?build=chr-raw"));
+    const calls = apiSend.mock.calls as [string, string, unknown][];
+    const build = calls.find(([, url]) => url.endsWith("/build"));
+    expect(build?.[2]).toEqual({ asWritten: true });
+    const skipped = calls.filter(([, url]) => url.includes("/skip")).map(([, url]) => url);
+    expect(skipped).toEqual([`${KEY}/suggestions/s1/skip`, `${KEY}/suggestions/s2/skip`]);
   });
 
   it("a refused build is a state on this screen, not a lost selection", async () => {
