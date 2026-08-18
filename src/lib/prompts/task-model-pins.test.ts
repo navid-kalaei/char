@@ -40,6 +40,7 @@ const PINNED: Record<LlmTask, string> = {
   creator_build_story: "char-concept",
   creator_build_lore: "char-concept",
   creator_build_voice: "char-concept",
+  creator_build_blueprint: "char-concept",
   studio_turn: "char-prime",
   studio_opener: "char-prime",
   creator_suggestion: "char-concept",
@@ -127,6 +128,7 @@ const BINDING: Record<LlmTask, "byok" | "managed-choice" | "pinned"> = {
   creator_build_story: "pinned",
   creator_build_lore: "pinned",
   creator_build_voice: "pinned",
+  creator_build_blueprint: "pinned",
 };
 
 describe("task binding flags", () => {

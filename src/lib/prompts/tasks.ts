@@ -13,6 +13,7 @@ import { STUDIO_ORIENTATIONS } from "@/lib/studio/studio-schema";
 // module — `creator_suggestion`'s output contract IS what lands in the row, so
 // there is one declaration, not a task-local twin (fragility rule 11).
 import {
+  creatorBlueprintResultSchema,
   creatorDescriptionResultSchema,
   creatorIdentityResultSchema,
   creatorLoreResultSchema,
@@ -62,6 +63,12 @@ export const LLM_TASKS = [
   "creator_build_story",
   "creator_build_lore",
   "creator_build_voice",
+  // The blueprint→parallel rework's canon call (Phase 3 prototype, 2026-08-18):
+  // ONE call fixing identity + canon facts + voice spec + look + scenario seed
+  // + lore seeds, so every section can expand in PARALLEL from it instead of
+  // chaining. INTERNAL, platform-paid inside the flat build price like the six
+  // stages above. Prototype-only until the Phase-4 rework consumes it.
+  "creator_build_blueprint",
   // The Studio assistant (docs/roadmap/studio/architecture.md): one turn of the
   // chat-driven image studio — conversational reply + hidden image prompt +
   // style/orientation hints + suggestion chips. INTERNAL because its variables
@@ -1293,6 +1300,55 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 2000,
+    internal: true,
+    cogsClass: "ledger",
+  },
+  creator_build_blueprint: {
+    template: [
+      BUILD_RULE,
+      "",
+      "Write the character's BLUEPRINT — the single canon document every other section of the sheet will be written FROM, in parallel, by writers who see ONLY this blueprint and the context below. Anything not fixed here can drift, so fix everything that matters. When the concept pitch names the character, KEEP that name.",
+      "",
+      "Write:",
+      '- "identity": {"name", "age", "pronouns", "hook", "tags"} — name: a real name fitting the setting, never a title; age: short text, ALWAYS an unambiguous adult of 18 or older (hard platform rule); pronouns: "she/her" form; hook: ONE line, ≤12 words, the you↔character angle; tags: 3-6 short lowercase flavour tags (hyphens, no spaces).',
+      '- "logline": ONE sentence naming their whole deal — occupation, want, and the crack in them.',
+      '- "canon_facts": 5 to 8 hard facts (places, names, objects, history, stakes) every section must honour. Concrete and specific — a fact a writer could contradict is a fact worth pinning.',
+      '- "voice": {"register", "tics", "calibration_line"} — register: how they talk overall; tics: 1-5 concrete verbal habits; calibration_line: ONE line of dialogue in their EXACT voice, the sample all dialogue imitates.',
+      '- "look": ONE line of at most ~15 words of pure portrait appearance ("windswept dark hair, oilskin coat, lantern light, grey sea behind").',
+      '- "scenario_seed": 2 to 4 sentences: the present situation a first chat opens into, where the reader ("you") fits, and the unresolved tension. Write {{user}} literally where the reader\'s name belongs.',
+      '- "lore_seeds": 4 to 8 entries {"title", "keys", "gist"} — title: 2-5 words; keys: 1-4 lowercase trigger words someone would naturally type; gist: one line saying what world-fact the entry will state. Each seed adds something the sheet does not already say.',
+      '- "tone": 1 to 6 short words for the prose mood ("wry", "elegiac", "pulpy").',
+      "",
+      jsonOnly(
+        '"identity", "logline", "canon_facts", "voice", "look", "scenario_seed", "lore_seeds", "tone"',
+      ),
+      "",
+      BUILD_CONTEXT_HEAD,
+      "",
+      closing("blueprint JSON"),
+    ].join("\n"),
+    model: "char-concept",
+    fallbackModels: ["char-prime"],
+    description:
+      "INTERNAL — Creator blueprint (rework Phase 3+): the one canon call every section expands from in parallel (src/lib/characters/creator-build.ts). Platform-paid inside the flat build price.",
+    variables: z.object({ idea: ideaVar, concept: conceptVar }),
+    untrusted: ["idea", "concept"],
+    output: z
+      .string()
+      .trim()
+      .min(1)
+      .refine((s) => {
+        try {
+          return creatorBlueprintResultSchema.safeParse(JSON.parse(s)).success;
+        } catch {
+          return false;
+        }
+      }, "not a valid blueprint JSON"),
+    failurePolicy: "fail_loud",
+    outcomeMode: "silent",
+    // The blueprint is every stage's canon in one emission — bigger than any
+    // single stage's output, still far under voice+lore combined.
+    outputTokenCap: 1600,
     internal: true,
     cogsClass: "ledger",
   },

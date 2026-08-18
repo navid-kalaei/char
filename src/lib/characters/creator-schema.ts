@@ -592,6 +592,45 @@ export const creatorVoiceResultSchema = z.object({
 });
 export type CreatorVoiceResult = z.infer<typeof creatorVoiceResultSchema>;
 
+/** The blueprint→parallel rework's canon call (creator-flow rework Phase 3):
+ *  ONE ~12s call that fixes every fact the parallel section expansions must
+ *  agree on — the coherence mechanism the sequential chain used to provide.
+ *  The same leniency rule as the other creator schemas: generous maxima,
+ *  strict minima only where an absent part starves an expansion. */
+export const creatorBlueprintResultSchema = z.object({
+  identity: creatorIdentityResultSchema,
+  /** One sentence naming the character's whole deal — every expansion's compass. */
+  logline: z.string().trim().min(1).max(300),
+  /** The hard canon: facts every section must honour and none may contradict. */
+  canon_facts: z.array(z.string().trim().min(1).max(300)).min(5).max(8),
+  voice: z.object({
+    /** How they talk overall ("dry Yorkshire understatement, invoice-precise"). */
+    register: z.string().trim().min(1).max(300),
+    /** Concrete verbal habits the dialogue pieces reproduce. */
+    tics: z.array(z.string().trim().min(1).max(200)).min(1).max(5),
+    /** ONE line in their exact voice — the sample every dialogue piece imitates. */
+    calibration_line: z.string().trim().min(1).max(400),
+  }),
+  /** The one-line portrait look (same contract as the description stage's). */
+  look: z.string().trim().min(1).max(300),
+  /** The opening situation in brief; the story expansion grows it, the voice
+   *  pieces open inside it. */
+  scenario_seed: z.string().trim().min(1).max(1000),
+  lore_seeds: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(120),
+        keys: z.array(z.string().trim().min(1).max(64)).min(1).max(4),
+        /** What the entry is ABOUT — the expansion writes the actual canon text. */
+        gist: z.string().trim().min(1).max(300),
+      }),
+    )
+    .min(4)
+    .max(8),
+  tone: z.array(z.string().trim().min(1).max(64)).min(1).max(6),
+});
+export type CreatorBlueprintResult = z.infer<typeof creatorBlueprintResultSchema>;
+
 /** The five reroll-able section keys — portrait rerolls are the priced batch
  *  endpoint, never a section reroll (wireframe §04). Derived, never re-typed. */
 export const CREATOR_REROLL_SECTIONS = CREATOR_BUILD_SECTIONS.filter(
