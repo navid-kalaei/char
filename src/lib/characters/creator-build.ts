@@ -80,6 +80,7 @@ import {
   CREATOR_BUILD_PRICE_MICRO,
   CREATOR_BUILD_SECTIONS,
   CREATOR_REROLL_SECTIONS,
+  PLACEHOLDER_CHARACTER_NAME,
   PORTRAIT_BATCH_SIZE,
   creatorDescriptionResultSchema,
   creatorIdentityResultSchema,
@@ -845,13 +846,13 @@ export async function enqueueBuilds(
     // sampling stay unset: the app defaults ARE the sensible default, and
     // writing explicit values would pin them).
     //
-    // "New character", never "": a nameless card fails the read boundary
+    // The placeholder, never "": a nameless card fails the read boundary
     // (`StCharacterEntrySchema` requires a name — a card with no name has no
     // identity), so an as-written build would be born unreadable and the
     // runner would see it as deleted. The identity stage renames it moments
     // later; until then the library shows an honest placeholder DRAFT.
     const input = normalizeCharacterCard({
-      name: s?.name ?? "New character",
+      name: s?.name ?? PLACEHOLDER_CHARACTER_NAME,
       tags: s?.tags ?? [],
       creatorNotes: ideaStamp(idea.text),
       ...(s ? { identity: { hook: s.hook } } : {}),

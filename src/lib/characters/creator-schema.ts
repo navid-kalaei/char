@@ -211,6 +211,12 @@ export const CREATOR_BUILD_COST_MICRO = 20_400;
  *  the design removes the batch-size picker entirely (wireframe §04). */
 export const PORTRAIT_BATCH_SIZE = 2;
 
+/** The name an "as written" build is born with (a nameless card fails the read
+ *  boundary, so the early-create needs SOME name). Declared once so the seeder
+ *  (creator-build.ts) and the Build sheet — which shows the identity shimmer
+ *  instead of headlining this placeholder as if it were written — can't drift. */
+export const PLACEHOLDER_CHARACTER_NAME = "New character";
+
 /**
  * Charge lifecycle for one build's flat price (`creator_build.charge`; NULL
  * until the runner takes the reserve):

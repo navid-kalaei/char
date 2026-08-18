@@ -9,6 +9,7 @@ import { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
+import { PLACEHOLDER_CHARACTER_NAME } from "@/lib/characters/creator-schema";
 import { TagChipEditor } from "./tag-chips";
 import { phaseOf, SectionChrome, SectionFailed, ShimmerLines } from "./build-section-card";
 import type { SaveOutcome } from "./use-build-sheet";
@@ -115,7 +116,11 @@ export function BuildIdentityBlock({
     );
   }
 
-  if (phase === "queued" || (phase === "writing" && !name)) {
+  // An as-written build is BORN as the placeholder name; headlining it while
+  // Identity writes reads as "it created some character called New character".
+  // The shimmer is the honest state until the stage lands a real name.
+  const unnamed = !name || name === PLACEHOLDER_CHARACTER_NAME;
+  if (phase === "queued" || (phase === "writing" && unnamed)) {
     return (
       <div className="flex flex-col gap-2" aria-label="identity writing">
         <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
