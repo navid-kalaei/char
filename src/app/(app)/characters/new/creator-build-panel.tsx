@@ -199,7 +199,7 @@ export function CreatorBuildPanel({
             );
           })}
           <span className="ml-auto max-w-[45%] truncate font-mono text-[10px] text-muted-foreground">
-            ~20s · your idea: &laquo;{detail.ideaText || "pure inspiration"}&raquo;
+            ~2 min · your idea: &laquo;{detail.ideaText || "pure inspiration"}&raquo;
           </span>
         </div>
 
