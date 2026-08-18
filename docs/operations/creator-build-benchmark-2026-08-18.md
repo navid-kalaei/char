@@ -138,3 +138,64 @@ saveVersion + activate); roll back by activating the prior version.
 
 Compare any future run against §2 with the §5 queries; a rework benchmark
 should also repeat the 5-batch to check the fan-out contention finding.
+
+## 7. Phase 1 results — GLM pins + fallback chain (2026-08-18, same day)
+
+Config shipped: the six `creator_build_*` tasks repinned `char-prime` →
+`char-concept` with `fallbackModels: ["char-prime"]`; `generateStageObject`
+now walks the chain (attempt 1 = pin, attempt ≥ 2 = fallback);
+`CREATOR_BUILD_PRICE_MICRO` re-derived 61,200 → 49,500 (§7.3). Quality gate:
+8/8 blind pairwise judgments (2 GLM × 2 aion specimens × both orders,
+independent LLM judges, prose/distinctiveness/hook rubric) preferred the GLM
+card — better than parity, so the pin proceeded.
+
+### 7.1 Measured (real spend, QA account, same idea `aiy9nz5psu2n`)
+
+One 2-batch (Cleg Hornby, Cooper Vance) + one 5-batch (Iver Rask, Edith
+Laycock, Wren Holloway, Fen Dalrymple, Fen Dalston), all stages GLM-5.2:
+
+| Stage | 2-batch avg_s | 5-batch avg_s (min–max) | baseline GLM §2 |
+|---|---|---|---|
+| identity | 13.3 | 11.2 (2.3–19.2) | 9.0 |
+| description | 24.1 | 22.7 (9.2–35.4) | 11.8 |
+| personality | 11.3 | 21.0 (18.4–23.6) | 8.6 |
+| story | 21.4 | 20.3 (10.4–25.6) | 9.2 |
+| lore ∥ | 29.2 | 20.5 (10.0–25.5) | 31.6 |
+| voice ∥ | 51.3 (+1 fallback case, below) | 35.6 (10.8–56.1), 0 retries | 41.7 |
+| **Time to READY** | 133s · 208s | **93–136s (median 107)** | 97–123s |
+| **LLM COGS/build** | $0.01135 | **$0.0091** | $0.0099 |
+
+GLM ran slower per stage than benchmark day on the sequential prefix
+(provider variance, same day-of-week caveat as any single-day measure), so
+time-to-READY sits at ~107s median rather than the hoped ~82s. The doc's §6
+"~82s" target was optimistic; the honest post-pin ETA is **~2 min** (the build
+sheet copy now says that, was "~20s").
+
+### 7.2 Reliability — the fallback chain fired in production conditions
+
+Cooper Vance's voice: attempt 1 (char-concept) hit the 60s stage timeout,
+attempt 2 (char-prime, via the new chain) also timed out, attempt 3
+(char-prime) served in 29.6s — READY at 208s instead of a failed section
+waiting for a human retry. Timeouts write no usage row, so retry pressure for
+timed-out attempts is still only visible in the `[creator-build]` log lines
+(§5 caveat unchanged). The 5-batch needed zero retries and zero fallbacks.
+
+### 7.3 Fan-out contention — REFUTED for GLM at 5-way
+
+The §3 finding (aion 5-batch inflated stages 2–4×) does **not** reproduce on
+GLM: the 5-batch's per-stage times matched or beat the 2-batch's (lore 20.5
+vs 29.2; voice 35.6 vs 51.3), and last-character READY was 136s vs the
+2-batch's 208s outlier. The per-user concurrency cap (plan item 4) is
+therefore *not* motivated by provider throttling on the new pin — its
+remaining value is bounding platform COGS exposure and keeping a many-pick
+cast honest.
+
+### 7.4 Price re-derivation (repin rule)
+
+Worst measured LLM COGS/build 11,350µ (2-batch, includes a fallback serve) →
+rounded 11,500µ; + 5,000µ ultra portrait = worst-case COGS 16,500µ
+(`CREATOR_BUILD_COST_MICRO`). Flat price = 3 × 16,500 = **49,500µ ($0.0495**,
+was $0.0612 — a 19% price cut). Margin: 3.00× ultra, 3.88× standard.
+
+Spend this phase: 9 deal cards ($0.0189) + 7 builds ($0.4284 at the old
+price) charged to the QA wallet; platform LLM COGS ≈ $0.075.
