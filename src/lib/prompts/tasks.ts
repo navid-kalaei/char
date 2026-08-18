@@ -1030,8 +1030,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       closing("identity JSON"),
     ].join("\n"),
-    model: "char-prime",
-    fallbackModels: [],
+    model: "char-concept",
+    fallbackModels: ["char-prime"],
     description:
       "INTERNAL — Creator v2 build stage 1: the definitive name/age/pronouns/hook/tags a build writes first (src/lib/characters/creator-build.ts). Platform-paid in a build; wand-priced on a section reroll.",
     variables: z.object({ idea: ideaVar, concept: conceptVar }),
@@ -1070,8 +1070,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       closing("description JSON"),
     ].join("\n"),
-    model: "char-prime",
-    fallbackModels: [],
+    model: "char-concept",
+    fallbackModels: ["char-prime"],
     description:
       "INTERNAL — Creator v2 build stage 2: the main description plus the one-line portrait look line (the first portrait auto-renders from it). Platform-paid in a build; wand-priced on a section reroll.",
     variables: z.object({ idea: ideaVar, concept: conceptVar, identity: identityVar }),
@@ -1110,8 +1110,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       closing("personality JSON"),
     ].join("\n"),
-    model: "char-prime",
-    fallbackModels: [],
+    model: "char-concept",
+    fallbackModels: ["char-prime"],
     description:
       "INTERNAL — Creator v2 build stage 3: the personality paragraph, conditioned on identity + description. Platform-paid in a build; wand-priced on a section reroll.",
     variables: z.object({
@@ -1158,8 +1158,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       closing("story JSON"),
     ].join("\n"),
-    model: "char-prime",
-    fallbackModels: [],
+    model: "char-concept",
+    fallbackModels: ["char-prime"],
     description:
       "INTERNAL — Creator v2 build stage 4: the story/scenario prose the chat opens into; Lore and Voice both write from it. Platform-paid in a build; wand-priced on a section reroll.",
     variables: z.object({
@@ -1211,8 +1211,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       closing("lore JSON"),
     ].join("\n"),
-    model: "char-prime",
-    fallbackModels: [],
+    model: "char-concept",
+    fallbackModels: ["char-prime"],
     description:
       "INTERNAL — Creator v2 build stage 5 (runs in parallel with Voice): 4-8 lorebook entries distilled from the finished story, written as real lorebook rows. Platform-paid in a build; wand-priced on a section reroll.",
     variables: z.object({
@@ -1266,8 +1266,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       closing("voice JSON"),
     ].join("\n"),
-    model: "char-prime",
-    fallbackModels: [],
+    model: "char-concept",
+    fallbackModels: ["char-prime"],
     description:
       "INTERNAL — Creator v2 build stage 6 (runs in parallel with Lore): first message + 2-3 alternate greetings + sample dialogue; the character is chattable the moment this lands. Platform-paid in a build; wand-priced on a section reroll.",
     variables: z.object({

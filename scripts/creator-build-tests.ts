@@ -96,6 +96,12 @@ writeFileSync(
     "    price: { inputPerMillion: 1.2, outputPerMillion: 2.4 }",
     "    backends:",
     "      - { credential: test-cred, model: test/prime, priority: 1 }",
+    "  - id: char-concept",
+    "    name: Char Concept",
+    "    description: Test roster twin of the build pin (2026-08-18 GLM repin).",
+    "    price: { inputPerMillion: 0.6, outputPerMillion: 2.2 }",
+    "    backends:",
+    "      - { credential: test-cred, model: test/concept, priority: 1 }",
   ].join("\n"),
 );
 process.env.CHAR_MODELS_CONFIG = CHAR_YAML;
@@ -147,8 +153,12 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, [USER_A, USER_B, USER_C]);
 
-  // The stages read ACTIVE prompt rows even on the fake path. Absent-only.
-  await prompts.seedPromptsIfAbsent();
+  // The stages read ACTIVE prompt rows even on the fake path. syncPrompts, not
+  // absent-only seeding: the fallback-chain test below needs the CODE seed
+  // (model + fallbackModels) active, exactly as a booted server would have it —
+  // and asserting the propagation here is what catches a repin that never
+  // reaches an already-seeded database.
+  await prompts.syncPrompts();
 
   // Install the throwaway image roster (snapshot → reimport → restore at end).
   const catSnapshot = (
@@ -448,6 +458,56 @@ async function main() {
     "retry: free — no second debit",
     beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
   );
+
+  // --- 4b. the fallback model rescues a stage in the same pass -----------------
+  // The 2026-08-18 repin's reliability half: attempt 1 runs the pin
+  // (char-concept), attempt ≥2 walks fallbackModels (char-prime). A stage that
+  // fails ONLY on the pin must land via the fallback with no human retry.
+  {
+    const activeStory = await prompts.getActivePrompt("creator_build_story");
+    check(
+      "sync: the repinned code seed is the ACTIVE row (model flipped)",
+      activeStory.model === "char-concept" &&
+        activeStory.fallbackModels.length === 1 &&
+        activeStory.fallbackModels[0] === "char-prime",
+      JSON.stringify({ model: activeStory.model, fallbacks: activeStory.fallbackModels }),
+    );
+    const storyRows = async (): Promise<Record<string, number>> =>
+      Object.fromEntries(
+        (
+          await pgPool.query<{ model: string; n: number }>(
+            `SELECT model, count(*)::int AS n FROM usage_event
+             WHERE user_id = $1 AND task = 'creator_build_story' GROUP BY model`,
+            [USER_A],
+          )
+        ).rows.map((r) => [r.model, r.n]),
+      );
+    const rowsBefore = await storyRows();
+    failEnv("story@char-concept");
+    const ideaFb = (await store.createOrReopenIdea(USER_A, "a build the fallback rescues")).idea;
+    const kickedFb = await builder.enqueueBuilds(USER_A, ideaFb.id, { asWritten: true });
+    const bFb = kickedFb.ok ? kickedFb.builds[0] : undefined;
+    if (!bFb) throw new Error("fallback build failed to enqueue");
+    await drain();
+    failEnv("");
+    const sFb = (await store.getBuild(USER_A, bFb.lineageId))?.sections ?? {};
+    check(
+      "fallback: a pin-only failure still lands the stage (no human retry)",
+      sFb.story?.state === "done" && sFb.voice?.state === "done",
+      JSON.stringify(sFb.story),
+    );
+    check(
+      "fallback: build is ready",
+      (await store.getBuild(USER_A, bFb.lineageId))?.status === "ready",
+    );
+    const rowsAfter = await storyRows();
+    check(
+      "fallback: usage shows one pin miss + one fallback serve",
+      (rowsAfter["char-concept"] ?? 0) - (rowsBefore["char-concept"] ?? 0) === 1 &&
+        (rowsAfter["char-prime"] ?? 0) - (rowsBefore["char-prime"] ?? 0) === 1,
+      JSON.stringify({ before: rowsBefore, after: rowsAfter }),
+    );
+  }
 
   // --- 5. TOTAL failure → refunded; retry re-charges ---------------------------
   failEnv("identity");

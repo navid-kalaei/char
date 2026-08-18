@@ -57,6 +57,7 @@ import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
+import type { ActivePrompt } from "@/lib/prompts/platform";
 import { renderTemplate, runTask } from "@/lib/prompts/task-executor";
 import { TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 import { generateImage } from "@/lib/images/generate";
@@ -181,18 +182,26 @@ const WATCH_DEBOUNCE_MS = 10_000;
 // failure-isolation and refund paths without a provider) ─────────────────────
 
 /** Comma-separated section names whose fake generation FAILS
- *  (`CHAR_FAKE_BUILD_FAIL=story,voice`). An ENV knob rather than an idea-text
- *  marker on purpose: the idea text is the immutable reopen key, so a marker
- *  living there could never let the retry path SUCCEED. Read per call, so a
- *  suite flips it between drains; inert in production (fake-flag gated). */
+ *  (`CHAR_FAKE_BUILD_FAIL=story,voice`). A `section@modelId` entry fails only
+ *  when that model is being tried (`voice@char-concept`) — the one way a suite
+ *  can prove the fallback-model chain rescues a stage. An ENV knob rather than
+ *  an idea-text marker on purpose: the idea text is the immutable reopen key,
+ *  so a marker living there could never let the retry path SUCCEED. Read per
+ *  call, so a suite flips it between drains; inert in production
+ *  (fake-flag gated). */
 export const FAKE_BUILD_FAIL_ENV = "CHAR_FAKE_BUILD_FAIL";
 
-function fakeStageResult(task: LlmTask, vars: Record<string, string>): unknown | null {
+function fakeStageResult(
+  task: LlmTask,
+  vars: Record<string, string>,
+  modelId: string,
+): unknown | null {
   const failing = (process.env[FAKE_BUILD_FAIL_ENV] ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  const failFor = (section: CreatorBuildSection): boolean => failing.includes(section);
+  const failFor = (section: CreatorBuildSection): boolean =>
+    failing.includes(section) || failing.includes(`${section}@${modelId}`);
   switch (task) {
     case "creator_build_identity": {
       // ECHO the pitched name/hook when the build came from a suggestion —
@@ -351,8 +360,21 @@ async function generateStageObject<T>(
   vars: Record<string, string>,
   schema: z.ZodType<T>,
 ): Promise<StageGen<T> | null> {
+  let active: ActivePrompt;
+  try {
+    active = await getActivePrompt(task);
+  } catch (err) {
+    reportError("creator.build/generate", err, { userId, task });
+    return null;
+  }
+  // Attempt 1 runs the pin; attempt ≥2 walks the admin-curated fallback chain
+  // (runTask's pinChain shape). Measured 2026-08-18: a stage that misses the
+  // schema tends to miss it AGAIN on the same model (aion voice burned all 3
+  // serial attempts), so the retry's real value is switching models.
+  const chain = [active.model, ...active.fallbackModels];
   for (let attempt = 1; attempt <= STAGE_ATTEMPTS; attempt++) {
-    const got = await generateStageOnce(userId, task, vars, schema);
+    const modelId = chain[Math.min(attempt - 1, chain.length - 1)] ?? active.model;
+    const got = await generateStageOnce(userId, task, vars, schema, active, modelId);
     if (got) return got;
     if (attempt < STAGE_ATTEMPTS) {
       // Countable against the usage_event rows the failed attempt still wrote —
@@ -376,9 +398,10 @@ async function generateStageOnce<T>(
   task: LlmTask,
   vars: Record<string, string>,
   schema: z.ZodType<T>,
+  active: ActivePrompt,
+  modelId: string,
 ): Promise<StageGen<T> | null> {
   try {
-    const active = await getActivePrompt(task);
     const def = TASK_DEFS[task];
     const parsedVars = def.variables.safeParse(vars);
     if (!parsedVars.success) return null;
@@ -386,7 +409,7 @@ async function generateStageOnce<T>(
     if (isFakeInferenceEnabled()) {
       console.warn(`⚠ FAKE CREATOR BUILD STAGE (${task}) — no model call.`);
       const cfg = resolveFakeConfig();
-      const raw = fakeStageResult(task, vars);
+      const raw = fakeStageResult(task, vars, modelId);
       const object = raw === null ? null : schema.safeParse(raw);
       const usage = {
         promptTokens: cfg.noUsage ? 0 : cfg.promptTokens,
@@ -396,8 +419,8 @@ async function generateStageOnce<T>(
       recordInternalTaskUsage({
         kind: "task",
         userId,
-        model: active.model,
-        realModel: active.model,
+        model: modelId,
+        realModel: modelId,
         task,
         hasProviderUsage: !cfg.noUsage,
         ...usage,
@@ -405,14 +428,14 @@ async function generateStageOnce<T>(
       if (!object || !object.success) return null;
       const base = quoteBaseCostMicro({
         providerCostUsd: usage.costUsd,
-        realModel: active.model,
+        realModel: modelId,
         promptTokens: usage.promptTokens,
         completionTokens: usage.completionTokens,
       });
       return { object: object.data, baseCostMicro: base.costMicro, baseCostKnown: base.priceKnown };
     }
 
-    const model = await resolveCatalogModel(active.model);
+    const model = await resolveCatalogModel(modelId);
     if (!model) return null;
     const cfg = await loadCharConfig();
     if (!cfg) return null;
