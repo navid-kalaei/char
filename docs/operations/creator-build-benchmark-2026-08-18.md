@@ -199,3 +199,45 @@ was $0.0612 — a 19% price cut). Margin: 3.00× ultra, 3.88× standard.
 
 Spend this phase: 9 deal cards ($0.0189) + 7 builds ($0.4284 at the old
 price) charged to the QA wallet; platform LLM COGS ≈ $0.075.
+
+## 8. Phase 2 results — per-user build concurrency cap (2026-08-18)
+
+Shipped: `CHAR_CREATOR_BUILD_MAX_CONCURRENT` (default 3) enforced inside
+`leaseDueBuild` (a leased row IS a running build: only the lease pushes
+`next_attempt_at` forward), serialized by a global advisory lock because an
+N-pick enqueue fires N near-simultaneous kicks whose snapshots would each
+count zero running builds. `runDueCreatorBuilds` now drains: a finishing
+runner immediately leases the queued pick its own completion unblocked; the
+5s worker tick stays the backstop. Queued picks reuse the existing build-row
+machinery (`next_attempt_at <= now`) — no new state, and the cast grid
+already renders them as pending cells. `db:explain` at 200k rows: index scan
+(partial lease index), 0.03 ms.
+
+### 8.1 Measured (real spend, 5-batch on the same idea, new $0.0495 price)
+
+**Dev caveat:** the long-running dev server's worker loop still held the
+pre-edit (uncapped) module, so effective concurrency was 4, not 3 — the three
+route kicks respected the cap; the stale worker drained one extra. A deployed
+process (fresh boot) caps at 3. The suite proves the cap itself
+deterministically (lease 3 → 4th refused → cross-user unaffected → all 5
+complete).
+
+| Metric | uncapped 5-batch (§7.1) | capped 5-batch |
+|---|---|---|
+| concurrent builds READY | 93–136s (all 5 at once) | 96–107s (the 4 concurrent) |
+| queued build's own run time | — | ~131s once started |
+| last-character completion | 142s | **249s** |
+| LLM COGS/build | $0.0091 | $0.0084 |
+| retries / fallbacks | 0 / 0 | 0 / 0 |
+
+Hypothesis check: "per-stage times return to ~2-batch levels" — they were
+already at 2-batch levels uncapped (§7.3 refuted GLM contention), and stayed
+there (identity even improved, 5.4s avg). "Last-character completion no
+worse" — **refuted**: with no provider throttling to dodge, queueing the 5th
+pick pushes its completion to ~250s vs ~142s uncapped. The cap's value on the
+GLM pin is bounding per-user platform COGS exposure (and provider surprises),
+priced at a slower tail for >3-pick casts. If that trade reads wrong later,
+raise `CHAR_CREATOR_BUILD_MAX_CONCURRENT`.
+
+Charges: 5 × $0.0021 deal + 5 × $0.0495 build = $0.2580, first at the new
+price. Phase 2 spend: $0.258 wallet, ≈ $0.042 platform LLM COGS.
