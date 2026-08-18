@@ -11,6 +11,7 @@
 // app's one live-update pattern for background work (use-studio-thread.ts).
 
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
 import { resolveIdeaRef, readDealEstimate } from "@/lib/characters/creator-store";
 import { enqueueDeal, runDueCreatorDeals, type EnqueueDealResult } from "@/lib/characters/creator-deal";
@@ -32,12 +33,27 @@ const STATUS: Record<Extract<EnqueueDealResult, { ok: false }>["code"], number> 
   rate_limited: 429,
 };
 
-export const POST = withUser(async (_req, { params }: Ctx, userId) => {
+/** Optional per-press hand size. The body may be ABSENT entirely (Spark's shelf
+ *  and the Cast grid deal body-less at the settings cap), so an empty/missing
+ *  body parses as {} rather than 400ing. The dealer clamps `count` to the
+ *  settings cap server-side — this can narrow a hand, never widen one. */
+const dealBodySchema = z.object({ count: z.number().int().min(1).max(8).optional() });
+
+export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const ref = decodeURIComponent((await params).ref);
   const resolved = await resolveIdeaRef(userId, ref);
   if (!resolved) return NextResponse.json({ error: "Idea not found." }, { status: 404 });
 
-  const result = await enqueueDeal(userId, resolved.id);
+  const raw: unknown = await req.json().catch(() => ({}));
+  const body = dealBodySchema.safeParse(raw);
+  if (!body.success) {
+    const error = body.error.issues
+      .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+      .join("; ");
+    return NextResponse.json({ error }, { status: 400 });
+  }
+
+  const result = await enqueueDeal(userId, resolved.id, body.data.count);
   if (!result.ok) {
     const headers = result.retryAfterSec ? { "Retry-After": String(result.retryAfterSec) } : undefined;
     return NextResponse.json(

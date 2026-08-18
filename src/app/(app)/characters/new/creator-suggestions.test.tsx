@@ -154,6 +154,71 @@ describe("cards stream in", () => {
     expect(screen.queryByLabelText(/suggestion writing/i)).not.toBeInTheDocument();
   });
 
+  // The per-press count: a pill narrows ONE hand and rides the deal request —
+  // it must never touch the sticky settings cap (no PUT /api/settings).
+  it("a count pill narrows the next hand, locally only", async () => {
+    wire([card("s1", "Maren")]);
+    apiSend.mockResolvedValue({ deal: { id: "d2", cap: 2 }, estimate: {} });
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByRole("radio", { name: "2" }));
+    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+
+    await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(2));
+    const calls = apiSend.mock.calls as [string, string, unknown][];
+    const deal = calls.find(([, url]) => url.endsWith("/deal"));
+    expect(deal?.[2]).toEqual({ count: 2 });
+    expect(calls.some(([, url]) => url === "/api/settings")).toBe(false);
+  });
+
+  it("the default press still deals the full cap, body-less", async () => {
+    wire([]);
+    apiSend.mockResolvedValue({ deal: { id: "d3", cap: 6 }, estimate: {} });
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+
+    await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(6));
+    const calls = apiSend.mock.calls as [string, string, unknown][];
+    const deal = calls.find(([, url]) => url.endsWith("/deal"));
+    expect(deal?.[2]).toBeUndefined();
+  });
+
+  // A dropped near-twin is silently unpaid by design, but the HAND must not end
+  // silently: seats that vanish with no explanation read as "＋ more did
+  // nothing" (a real confusion — a whole top-up hand twinned out at once).
+  it("says how much of the hand didn't land when seats end without cards", async () => {
+    wire([card("s1", "Maren")]);
+    apiSend.mockResolvedValue({ deal: { id: "d4", cap: 4 }, estimate: {} });
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+    await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4));
+
+    wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+
+    const note = await screen.findByRole("status");
+    expect(note).toHaveTextContent(/3 of that hand didn't land/);
+    expect(note).toHaveTextContent(/never charged/);
+  });
+
+  it("says so plainly when NONE of the hand landed", async () => {
+    wire([card("s1", "Maren")]);
+    apiSend.mockResolvedValue({ deal: { id: "d5", cap: 2 }, estimate: {} });
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+    await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(2));
+
+    wire([card("s1", "Maren")], { dealing: true });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    wire([card("s1", "Maren")], { dealing: false });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+
+    expect(await screen.findByRole("status")).toHaveTextContent(/None of that hand landed/);
+    // And the card that was already there never moved.
+    expect(screen.getByText("Maren")).toBeInTheDocument();
+  });
+
   it("keeps a selected card selected when a sibling lands", () => {
     wire([card("s1", "Maren")], { dealing: true });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);

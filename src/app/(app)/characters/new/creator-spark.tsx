@@ -23,7 +23,6 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { cn } from "@/lib/utils";
 import {
   CREATOR_SUGGESTION_CAPS,
-  DEFAULT_SUGGESTION_CAP,
   MAX_IDEA_CHARS,
   creatorDealAcceptedWireSchema,
   creatorIdeaCreatedWireSchema,
@@ -112,11 +111,15 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
   const text = typed ?? seedText;
 
   const estimate = data?.estimate;
-  const cap = capOverride ?? estimate?.cap ?? DEFAULT_SUGGESTION_CAP;
+  // The checked pill claims to be the user's SETTING, so it must never be
+  // guessed: until the estimate lands (it carries the server-read cap), NO pill
+  // is checked — rendering the write-path default here flashed "6" over a real
+  // "4" on every fresh load (fragility rule 13's client half).
+  const cap = capOverride ?? estimate?.cap ?? null;
   // Priced from the CAP the button shows, so an optimistic cap change and its
   // price can never disagree for a tick. NULL until the estimate lands: a price
   // we haven't read yet must never render as a free "$0.00" (fragility rule 7).
-  const dealMicro = estimate ? estimate.priceMicro * cap : null;
+  const dealMicro = estimate && cap != null ? estimate.priceMicro * cap : null;
 
   const examples = useMemo(
     () =>

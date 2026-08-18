@@ -56,7 +56,6 @@ import {
   creatorSuggestionConceptSchema,
   SUGGESTION_PRICE_MICRO,
   SUGGESTION_PRICES_MICRO,
-  type CreatorSuggestionCap,
   type CreatorSuggestionConcept,
 } from "@/lib/characters/creator-schema";
 import { resolveTaskExecution } from "@/lib/prompts/task-binding";
@@ -124,6 +123,21 @@ const ANGLES: readonly string[] = [
  * lock: `claim()` never awaits between its check and its write, and Node runs
  * one of them at a time.
  */
+/**
+ * TEMPORARILY DISABLED (owner decision, 2026-08-18): the near-twin drop was
+ * causing more harm than benefit — its lexical rules (same FIRST name, or 2
+ * shared tags with any one taken card) drop genuinely distinct concepts,
+ * because every concept for a specific idea converges on the same obvious
+ * genre/tone tags and common first names repeat. A whole top-up hand twinned
+ * out to zero cards in live use. Every generated card now DEALS (and is
+ * charged — CHARGED == DEALT still holds); only the drop is off, the ledger
+ * and its tests are kept and re-arm by flipping this flag.
+ *
+ * Revisit: docs/operations/creator-near-twin-dedupe-2026-08-18.md (backlog —
+ * replace the lexical check with something semantic, or retire it).
+ */
+export const NEAR_TWIN_DROP_ENABLED = false;
+
 class TakenSet {
   private readonly fullNames = new Set<string>();
   private readonly firstNames = new Set<string>();
@@ -395,7 +409,7 @@ async function generateConcept(
 // ── Enqueue ──────────────────────────────────────────────────────────────────
 
 export type EnqueueDealResult =
-  | { ok: true; dealId: string; cap: CreatorSuggestionCap }
+  | { ok: true; dealId: string; cap: number }
   | {
       ok: false;
       code: "not_found" | "already_dealing" | "insufficient_balance" | "rate_limited";
@@ -410,12 +424,18 @@ export type EnqueueDealResult =
  *
  * The cap is read from SETTINGS here, server-side, and frozen onto the row —
  * that is what makes it a spend ceiling rather than a client hint, and it means
- * changing the setting mid-deal can't retroactively widen a batch.
+ * changing the setting mid-deal can't retroactively widen a batch. A per-press
+ * `requestedCount` ("just 2 more" on the Suggestions screen) may only NARROW
+ * that ceiling, never widen it, and never touches the sticky setting.
  *
  * Unlike the studio there is no zero-balance queue: nothing has been typed and
  * lost, so an empty wallet is an honest 402 with a top-up, not a deferred job.
  */
-export async function enqueueDeal(userId: string, ideaId: string): Promise<EnqueueDealResult> {
+export async function enqueueDeal(
+  userId: string,
+  ideaId: string,
+  requestedCount?: number,
+): Promise<EnqueueDealResult> {
   if (!(await getIdea(userId, ideaId))) {
     return { ok: false, code: "not_found", message: "Idea not found." };
   }
@@ -441,7 +461,8 @@ export async function enqueueDeal(userId: string, ideaId: string): Promise<Enque
   }
 
   const settings = await readSettings(userId);
-  const cap = settings.creatorMaxSuggestions;
+  const ceiling = settings.creatorMaxSuggestions;
+  const cap = requestedCount == null ? ceiling : Math.max(1, Math.min(requestedCount, ceiling));
 
   // Task→model binding (task→model→route): the user's nominee model choice,
   // resolved through the SAME resolver runTask uses (this flow bypasses runTask,
@@ -620,7 +641,7 @@ async function runCard(
 
   // Claim-then-persist, with no await between the check and the claim, so two
   // siblings resolving in the same tick can't both take the same name.
-  if (!args.taken.claim(concept)) {
+  if (NEAR_TWIN_DROP_ENABLED && !args.taken.claim(concept)) {
     // Recorded, never shown, never charged — the dedupe audit trail (slice 1's
     // `dropped_dup`).
     await recordSuggestion(deal.userId, deal.ideaId, { ...concept, status: "dropped_dup" });
