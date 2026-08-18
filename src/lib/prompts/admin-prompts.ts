@@ -50,13 +50,22 @@ function templatePlaceholders(template: string): string[] {
   return [...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1] ?? "");
 }
 
+/** Chat-time CARD macros — template prose legitimately instructs the model to
+ *  EMIT these literally ("address the reader as {{user}}"), and the renderer
+ *  never substitutes them (see the NOTE above the character-field family in
+ *  tasks.ts). Without this exemption R17 locked admins out of ever re-saving
+ *  the seeded creator_build_voice/story (and wand) templates. */
+const CHAT_TIME_MACROS = new Set(["user", "char"]);
+
 /** R17 compatibility check: every placeholder the template uses must be a declared
  *  variable — else it would render literally (a broken prompt). Returns the unknown
  *  placeholders (empty = compatible). Run on BOTH save and activate, so a draft
  *  saved before a variables-schema deploy can't be activated into garbage. */
 export function incompatiblePlaceholders(task: LlmTask, template: string): string[] {
   const declared = new Set(declaredVariables(task).map((v) => v.key));
-  return [...new Set(templatePlaceholders(template))].filter((p) => !declared.has(p));
+  return [...new Set(templatePlaceholders(template))].filter(
+    (p) => !declared.has(p) && !CHAT_TIME_MACROS.has(p),
+  );
 }
 
 // ── model validation (against the managed catalog) ──────────────────────────
