@@ -40,6 +40,12 @@ import {
  *  is what made a parallel deal LOOK sequential. */
 const POLL_MS = 1_500;
 
+/** Per-press hand sizes for "＋ more" — rendered as pills, filtered to the cap.
+ *  A pick is LOCAL to this screen and rides the deal request as `{ count }`;
+ *  it never writes the sticky settings cap (that stays the account ceiling the
+ *  server clamps to). */
+const MORE_COUNTS = [1, 2, 4, 6, 8] as const;
+
 /**
  * The bar's leading words. Pure and exported so the money copy is unit-tested
  * rather than eyeballed: one pick names the character (it must never feel like
@@ -60,6 +66,15 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   // without promising a count (a placeholder that ends without a card is a
   // near-twin that was dropped, and the deal simply finishes).
   const [hand, setHand] = useState<{ baseline: number; cap: number } | null>(null);
+  // How many the NEXT "＋ more" press asks for; null = the full settings cap
+  // (today's behavior). Plain local state on purpose — see MORE_COUNTS.
+  const [count, setCount] = useState<number | null>(null);
+  // How many seats of OUR last hand ended without a card (and out of how many).
+  // A dropped near-twin is silent by design (never charged), but a hand that
+  // lands short — or not at all — must SAY so, not just quietly retract its
+  // placeholders: "＋ more did nothing" was a real confusion (every concept of
+  // a top-up hand twinned out against the first hand's cards).
+  const [shortfall, setShortfall] = useState<{ missing: number; of: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CreatorNotice | null>(null);
 
@@ -87,18 +102,26 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   const idea = data?.idea;
   const estimate = data?.estimate;
   const dealing = idea?.dealing ?? false;
-  const wasDealing = useRef(false);
-  useEffect(() => {
-    if (dealing) wasDealing.current = true;
-    else if (wasDealing.current) {
-      wasDealing.current = false;
-      setHand(null);
-    }
-  }, [dealing]);
   const buildMicro = estimate?.buildPriceMicro ?? 0;
   // A picked suggestion is already a character (it lives in the cast); a skipped
   // one is out of the deck for now. The deck is what is still undecided.
   const deck = (data?.suggestions ?? []).filter((s) => s.status === "dealt");
+  // Settle OUR hand the moment the poll reports the deal over: any seat without
+  // a card is the shortfall to report. Without a hand of our own (another tab's
+  // deal), the count is unknowable. State is adjusted DURING render (the
+  // prev-value pattern), not in an effect — this is a data transition, not a
+  // side effect.
+  const [prevDealing, setPrevDealing] = useState(dealing);
+  if (dealing !== prevDealing) {
+    setPrevDealing(dealing);
+    if (!dealing) {
+      if (hand) {
+        const missing = Math.max(0, hand.baseline + hand.cap - deck.length);
+        setShortfall(missing > 0 ? { missing, of: hand.cap } : null);
+      }
+      setHand(null);
+    }
+  }
   const pickedCards = deck.filter((s) => picked.has(s.id));
   // One placeholder per card still to come. Without a hand of our own (a deal
   // started in another tab, or a reload mid-deal) the count is unknowable, so
@@ -121,15 +144,17 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
     if (busy) return;
     setBusy(true);
     setNotice(null);
+    setShortfall(null);
     // Optimistic: the placeholders are on screen before the POST answers, and
     // before `idea.dealing` catches up on the next poll.
-    setHand({ baseline: deck.length, cap: estimate?.cap ?? 1 });
+    const baseline = deck.length;
+    setHand({ baseline, cap: count ?? estimate?.cap ?? 1 });
     try {
       const res = await withAbort((signal) =>
         apiSend(
           "POST",
           `${creatorIdeaKey(ideaRef)}/deal`,
-          undefined,
+          count == null ? undefined : { count },
           creatorDealAcceptedWireSchema,
           { signal },
         ),
@@ -139,7 +164,12 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       // failure, the fake seam) would otherwise strand its seats forever — the
       // dealing→idle effect below only clears what it observed turn true.
       const fresh = await mutate();
-      if (fresh && !fresh.idea.dealing) setHand(null);
+      if (fresh && !fresh.idea.dealing) {
+        const landed = fresh.suggestions.filter((s) => s.status === "dealt").length;
+        const missing = Math.max(0, baseline + res.deal.cap - landed);
+        setShortfall(missing > 0 ? { missing, of: res.deal.cap } : null);
+        setHand(null);
+      }
     } catch (err) {
       setHand(null);
       // A hand already in flight is not a failure — more cards are coming.
@@ -241,14 +271,43 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
             </Link>
           </span>
         </div>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void dealMore()}
-          className="shrink-0 whitespace-nowrap rounded-[9px] border bg-card px-3.5 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
-        >
-          ＋ more · est. <Price micro={(estimate?.priceMicro ?? 0) * (estimate?.cap ?? 0)} />
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Same pill interaction as Spark's cap picker, but LOCAL: this sets
+              only the next press's hand size, never the account setting. */}
+          <span
+            role="radiogroup"
+            aria-label="How many more suggestions"
+            className="inline-flex overflow-hidden rounded-[9px] border"
+          >
+            {MORE_COUNTS.filter((n) => n <= (estimate?.cap ?? 0)).map((n) => (
+              <button
+                key={n}
+                type="button"
+                role="radio"
+                aria-checked={(count ?? estimate?.cap) === n}
+                disabled={busy}
+                onClick={() => setCount(n)}
+                className={cn(
+                  "px-3 py-1.5 text-xs transition-colors disabled:opacity-50 pointer-coarse:min-h-11",
+                  (count ?? estimate?.cap) === n
+                    ? "bg-primary/[0.18] font-semibold text-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--primary))]"
+                    : "bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {n}
+              </button>
+            ))}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void dealMore()}
+            className="whitespace-nowrap rounded-[9px] border bg-card px-3.5 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
+          >
+            ＋ more · est.{" "}
+            <Price micro={(estimate?.priceMicro ?? 0) * (count ?? estimate?.cap ?? 0)} />
+          </button>
+        </div>
       </div>
 
       {notice ? (
@@ -277,6 +336,14 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
           </p>
         ) : null}
       </div>
+
+      {shortfall && !dealing ? (
+        <p role="status" className="font-mono text-[10.5px] leading-relaxed text-warning">
+          {shortfall.missing === shortfall.of
+            ? "None of that hand landed — every concept came out a near-twin of cards you already have (or failed mid-write). Nothing was charged. A different angle on the idea deals fresher cards."
+            : `${shortfall.missing} of that hand didn't land — near-twins of cards you already have (or a failed write) are dropped and never charged.`}
+        </p>
+      ) : null}
 
       <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
         the hand is written in parallel and cards fill in as they land; near-twins are dropped

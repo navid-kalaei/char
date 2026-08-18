@@ -470,6 +470,51 @@ async function main() {
     }
   }
 
+  // --- 17. per-press count: narrows the hand, never widens, never sticky -----
+  // "＋ more, but just 2" on the Suggestions screen rides the deal request as
+  // `count`; the settings cap stays the ceiling AND stays unwritten.
+  {
+    const USER_F = "creator-suggest-f";
+    await wipeUsers(pgPool, [USER_F]);
+    await fund(USER_F, PRICE * 20);
+    await settings.writeSettings(USER_F, { creatorMaxSuggestions: 4 });
+
+    const countIdea = (await store.createOrReopenIdea(USER_F, "a smaller top-up hand")).idea;
+    const beforeCount = await wallet.getBalance(USER_F);
+    const two = await dealer.enqueueDeal(USER_F, countIdea.id, 2);
+    check("count: accepted at the requested size", two.ok === true && two.cap === 2, JSON.stringify(two));
+    await drain();
+    const twoDealt = await dealt(USER_F, countIdea.id);
+    check("count: deals exactly the requested hand", twoDealt === 2, `dealt ${twoDealt}`);
+    const afterCount = await wallet.getBalance(USER_F);
+    check(
+      "count: charged exactly dealt × price",
+      beforeCount.balanceMicro - afterCount.balanceMicro === twoDealt * PRICE,
+      `moved ${beforeCount.balanceMicro - afterCount.balanceMicro}, expected ${twoDealt * PRICE}`,
+    );
+
+    const wideIdea = (await store.createOrReopenIdea(USER_F, "a widening attempt")).idea;
+    const wide = await dealer.enqueueDeal(USER_F, wideIdea.id, 8);
+    check(
+      "count: can never widen past the settings cap",
+      wide.ok === true && wide.cap === 4,
+      JSON.stringify(wide),
+    );
+    await drain();
+
+    // The route's zod rejects 0 at the boundary; the dealer floors defensively.
+    const zeroIdea = (await store.createOrReopenIdea(USER_F, "a zero request")).idea;
+    const zero = await dealer.enqueueDeal(USER_F, zeroIdea.id, 0);
+    check("count: a zero request floors to one card", zero.ok === true && zero.cap === 1, JSON.stringify(zero));
+    await drain();
+
+    check(
+      "count: the sticky settings cap is untouched",
+      (await settings.readSettings(USER_F)).creatorMaxSuggestions === 4,
+    );
+    await wipeUsers(pgPool, [USER_F]);
+  }
+
   await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
