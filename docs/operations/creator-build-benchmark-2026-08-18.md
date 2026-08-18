@@ -1,0 +1,140 @@
+# Creator build benchmark — 2026-08-18 baseline
+
+The measured latency, cost, and reliability of the character-creator build
+pipeline on both candidate models, taken before the flow rework (see the
+owner-agreed plan: GLM pins → fallbacks → blueprint→parallel; chart at
+https://claude.ai/code/artifact/ff82917b-b7a1-4c89-bc5a-ffa2fadcc92e).
+**This file is the baseline to diff against after each change** — §5 has the
+exact reproduction queries.
+
+Environment: local dev (`next dev` :3001), dev Postgres, QA account
+`nav-qa-step2@local.dev`, idea "a wry canal-boat mechanic who bargains with
+river spirits" (`aiy9nz5psu2n`). Real provider calls via OpenRouter
+(`or-primary`), real wallet charges. Total measured spend ≈ $0.60.
+
+## 1. Models under test
+
+| Alias | Backend | Reasoning | Reserve mult. | Role that day |
+|---|---|---|---|---|
+| `char-prime` | `aion-labs/aion-2.0` | mandatory | 3 | all 6 build stages (production pin) |
+| `char-concept` | `z-ai/glm-5.2` | on | 3 | suggestion dealer; temporarily rebound to all 6 build stages for the test |
+| `quick` (image) | Novita quick tier | — | — | portrait (both runs) |
+
+## 2. Per-stage results
+
+Pipeline shape (creator-build.ts): identity → description → personality →
+story sequentially (each feeds the next prompt), then lore ∥ voice; portrait
+forks after description; READY flips on voice.
+
+aion sample: 7 builds (a 2-batch + a 5-batch). Timings are completion-delta
+(per-call metric didn't exist yet), so they absorb retries and queue gaps.
+GLM sample: 2 builds, exact per-call `generation_duration_ms`.
+
+| Stage | aion time | GLM time | aion COGS/build | GLM COGS/build |
+|---|---|---|---|---|
+| identity | 12s | 9.0s (6.8–11.2) | $0.0016 | $0.0014 |
+| description | 21s | 11.8s (9.1–14.4) | $0.0023 | $0.0011 |
+| personality | 15s | 8.6s (7.5–9.7) | $0.0017 | $0.0011 |
+| story | 29s (5–76) | 9.2s | $0.0023 | $0.0014 |
+| lore ∥ | 62s (32–146) | 31.6s (29.9–33.2) | $0.0038 | $0.0019 |
+| voice ∥ | 47s healthy · 102s w/ retry · 1 total failure | 41.7s (25.1–58.4), 0 failures | $0.0047 incl. retry waste | $0.0030 |
+| portrait ∥ | 6–28s (57s outlier) | 6–28s | ~$0.0013 (quick) | ~$0.0013 |
+| **Total LLM/build** | | | **$0.0164** | **$0.0099 (−40%)** |
+| **Sequential prefix** | 77–150s | ~40s | | |
+| **Time to READY** | 78–251s (median ~122s) | 97–123s | | |
+
+Token shape: aion emitted ~9,270 completion tokens/build (mandatory reasoning
+bills as completion) vs GLM ~2,850. Voice+lore dominate cost on both because
+they emit the most text. Voice output on a real card (Jess Upwell): firstMessage
+1,068 chars (~25%), alternateGreetings ×2 = 1,784 (~42%), messageExample 1,419
+(~33%).
+
+Suggestion dealer (`char-concept`, for reference): 20+ calls that day, ~7s/card,
+$0.0009/call avg, zero failures. One measured call after the duration metric
+landed: 6.96s.
+
+## 3. Reliability & contention findings
+
+- **aion voice failures:** 2 of 7 builds needed voice retries; one exhausted
+  all 3 attempts (`produced no object`, completion=499 — a schema miss, not a
+  cap truncation; cap is 2000×3). Retries are serial with `STAGE_TIMEOUT_MS`
+  = 60s each and no fallback model → a doomed voice burns ~3 min before the
+  failed state surfaces. GLM: 2/2 voice first-try (small n).
+- **Fan-out contention:** the 5-batch inflated every aion stage 2–4× vs the
+  2-batch (story 5–11s solo → 20–76s; lore ~33s → up to 146s). Provider-side
+  throttling, not our image semaphore (portraits got *faster*). This is the
+  basis for the per-user build-cap plan item. GLM has only been measured at
+  2-way fan-out.
+
+## 4. Price vs cost
+
+Flat charge `CREATOR_BUILD_PRICE_MICRO` = 61,200µ ($0.0612), derived as 3× the
+worst-case (ultra-portrait) COGS of 20,400µ. Realized that day on aion +
+quick-tier portrait: COGS ≈ $0.0176/build → ~3.5× margin. On GLM: ≈ $0.0112 →
+~5.5×. **The constant's own comment mandates re-measuring and re-deriving the
+price whenever a stage is repinned** — pinning GLM triggers that.
+
+## 5. Reproducing after a change
+
+Per-stage latency and cost (works for any window; `generation_duration_ms` is
+populated for task rows since 2026-08-18):
+
+```sql
+SELECT task, model, count(*) AS calls,
+       round(avg(generation_duration_ms)/1000.0,1) AS avg_s,
+       round(min(generation_duration_ms)/1000.0,1) AS min_s,
+       round(max(generation_duration_ms)/1000.0,1) AS max_s,
+       sum(prompt_tokens) AS in_tok, sum(completion_tokens) AS out_tok,
+       round(sum(cost_usd)::numeric,5) AS cost_usd
+FROM usage_event
+WHERE created_at > now() - interval '2 hours' AND task LIKE 'creator_%'
+GROUP BY task, model ORDER BY avg_s DESC;
+```
+
+Wall-clock section timeline per build (completion offsets from build start;
+READY = the voice stamp):
+
+```sql
+SELECT cc.card->>'name' AS name, cb.created_at, cb.sections
+FROM creator_build cb
+JOIN character_lineage cl ON cl.id = cb.lineage_id
+LEFT JOIN character_card cc ON cc.card_id = cl.current_card_id
+ORDER BY cb.created_at DESC LIMIT 10;
+-- each sections->{key}->>'at' is epoch-ms; offset = at/1000 - created_at/1000
+```
+
+What the user was charged:
+
+```sql
+SELECT kind, source, count(*), sum(amount_micro)
+FROM wallet_ledger WHERE created_at > now() - interval '2 hours'
+GROUP BY 1, 2;
+```
+
+Retry pressure (multiple rows per task per build = retries; timed-out attempts
+record no usage row — count gaps against the log line
+`[creator-build] <task> produced nothing`):
+
+```sql
+SELECT task, count(*) FROM usage_event
+WHERE created_at > now() - interval '2 hours' AND task LIKE 'creator_build%'
+GROUP BY task HAVING count(*) > (SELECT count(*) FROM usage_event
+  WHERE created_at > now() - interval '2 hours' AND task = 'creator_build_identity');
+```
+
+Test recipe (dev): sign in the QA account, deal on an existing idea
+(`POST /api/creator/ideas/<ref>/deal {"count":N}`, $0.0021/card), build
+(`POST .../build {"suggestionIds":[...]}`, $0.0612/char), poll
+`GET /api/creator/ideas/<ref>` until every cast member is `ready`. Rebinding
+stages to another model: `/admin/prompts` (or `POST /api/admin/prompts/edit`
+saveVersion + activate); roll back by activating the prior version.
+
+## 6. Targets for the rework
+
+| Milestone | Full-card target | Basis |
+|---|---|---|
+| GLM pins (config only) | ~82s | measured |
+| + blueprint → parallel fan-out | ~40–45s | ~12s blueprint + ~30s longest parallel section |
+
+Compare any future run against §2 with the §5 queries; a rework benchmark
+should also repeat the 5-batch to check the fan-out contention finding.
