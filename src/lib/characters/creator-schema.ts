@@ -349,15 +349,20 @@ export function buildIsWriting(
   sections: CreatorBuildSections,
   charge: CreatorChargeState | null,
 ): boolean {
-  return CREATOR_BUILD_SECTIONS.some((key) => {
-    if (key === "portrait") return false;
-    const s = sections[key]?.state;
-    return (
-      s === "pending" ||
-      s === "running" ||
-      (s == null && (charge == null || charge === "held"))
-    );
-  });
+  const states = CREATOR_BUILD_SECTIONS.filter((k) => k !== "portrait").map(
+    (k) => sections[k]?.state,
+  );
+  if (states.some((s) => s === "running")) return true;
+  // A failed section ENDS the pass: everything after it stays `pending`, but
+  // nothing moves again until a human taps retry — so this is a stalled DRAFT,
+  // not a build still writing. Without this branch the cast cell and library
+  // card said "still building…" forever and the sheet hid ✎ on a card the
+  // server would happily let you edit. (Retry flips failed→pending, which
+  // re-arms the predicate for the resumed pass.)
+  if (states.some((s) => s === "failed")) return false;
+  return states.some(
+    (s) => s === "pending" || (s == null && (charge == null || charge === "held")),
+  );
 }
 
 /**
@@ -380,9 +385,13 @@ export function buildHasWorkPending(
   charge: CreatorChargeState | null,
 ): boolean {
   const portrait = sections.portrait?.state;
-  return (
-    buildIsWriting(sections, charge) || portrait === "pending" || portrait === "running"
+  if (portrait === "running") return true;
+  // A pending portrait on a STALLED build (a text section failed, nothing
+  // running) cannot start until the retry — watching it would poll forever.
+  const stalled = CREATOR_BUILD_SECTIONS.some(
+    (k) => k !== "portrait" && sections[k]?.state === "failed",
   );
+  return buildIsWriting(sections, charge) || (portrait === "pending" && !stalled);
 }
 
 /** One built (or building) character in an idea's cast — the 05b grid cell. */

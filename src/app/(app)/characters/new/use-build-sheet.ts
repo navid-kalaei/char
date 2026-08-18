@@ -27,7 +27,6 @@ import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
 import {
   buildHasWorkPending,
   buildIsWriting,
-  CREATOR_BUILD_SECTIONS,
   creatorBuildDetailWireSchema,
   creatorIdeaDetailWireSchema,
   creatorSectionRerollWireSchema,
@@ -163,14 +162,14 @@ export function useBuildSheet(characterRef: string): BuildSheet {
     revalidateOnFocus: false,
     refreshInterval: (latest) => {
       if (!latest) return POLL_MS;
-      const moving = CREATOR_BUILD_SECTIONS.some((key) => {
-        const s = latest.sections[key]?.state;
-        if (s === "pending" || s === "running") return true;
-        // Never started: still coming only while the pass may yet run it — a
-        // refunded/abandoned build must go idle, not poll forever.
-        return s == null && (latest.charge == null || latest.charge === "held");
-      });
-      return moving || latest.portraitBatch?.status === "queued" ? POLL_MS : 0;
+      // The ONE watcher predicate (creator-schema): also goes idle on a
+      // STALLED build (a section failed, nothing moving until the retry tap,
+      // which mutates the detail and re-arms this) and on a refunded/abandoned
+      // one — never polls forever.
+      return buildHasWorkPending(latest.sections, latest.charge) ||
+        latest.portraitBatch?.status === "queued"
+        ? POLL_MS
+        : 0;
     },
   });
 

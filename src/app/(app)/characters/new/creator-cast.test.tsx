@@ -248,6 +248,19 @@ describe("buildIsWriting — the ONE predicate three surfaces share", () => {
   it("ignores the portrait, which never blocks anything", () => {
     expect(buildIsWriting({ ...allDone(), portrait: sec("running") }, "settled")).toBe(false);
   });
+
+  it("calls a STALLED build (a section failed, nothing moving) a draft, not writing", () => {
+    // The pass ended on identity; downstream stays `pending` until a human
+    // retries — "still building… forever" was the lie this fixes.
+    expect(
+      buildIsWriting(
+        { identity: sec("failed"), description: sec("pending"), voice: sec("pending") },
+        "held",
+      ),
+    ).toBe(false);
+    // But a failure BESIDE live work (the lore ∥ voice leg) is still writing.
+    expect(buildIsWriting({ lore: sec("failed"), voice: sec("running") }, "held")).toBe(true);
+  });
 });
 
 describe("buildHasWorkPending — the WATCHER's question", () => {
@@ -268,6 +281,19 @@ describe("buildHasWorkPending — the WATCHER's question", () => {
     // exactly the freeze this replaced.
     expect(buildHasWorkPending({ ...allDone(), portrait: sec("failed") }, "settled")).toBe(false);
     expect(buildHasWorkPending({ identity: sec("done") }, "settled")).toBe(false);
+  });
+
+  it("stops watching a stalled build — its pending portrait can't start either", () => {
+    expect(
+      buildHasWorkPending(
+        { identity: sec("failed"), description: sec("pending"), portrait: sec("pending") },
+        "held",
+      ),
+    ).toBe(false);
+    // A portrait already rendering still finishes, stalled text or not.
+    expect(
+      buildHasWorkPending({ story: sec("failed"), portrait: sec("running") }, "settled"),
+    ).toBe(true);
   });
 });
 
