@@ -197,7 +197,7 @@ rounded 11,500µ; + 5,000µ ultra portrait = worst-case COGS 16,500µ
 (`CREATOR_BUILD_COST_MICRO`). Flat price = 3 × 16,500 = **49,500µ ($0.0495**,
 was $0.0612 — a 19% price cut). Margin: 3.00× ultra, 3.88× standard.
 
-Spend this phase: 9 deal cards ($0.0189) + 7 builds ($0.4284 at the old
+Spend this phase: 7 deal cards ($0.0147) + 7 builds ($0.4284 at the old
 price) charged to the QA wallet; platform LLM COGS ≈ $0.075.
 
 ## 8. Phase 2 results — per-user build concurrency cap (2026-08-18)
@@ -241,3 +241,79 @@ raise `CHAR_CREATOR_BUILD_MAX_CONCURRENT`.
 
 Charges: 5 × $0.0021 deal + 5 × $0.0495 build = $0.2580, first at the new
 price. Phase 2 spend: $0.258 wallet, ≈ $0.042 platform LLM COGS.
+
+## 9. Phase 3 results — blueprint→parallel prototype (2026-08-18): GATE FAILED
+
+Shipped: the `creator_build_blueprint` registry task (schema in
+`creator-schema.ts`: identity, logline, 5-8 canon_facts,
+voice{register,tics,calibration_line}, look, scenario_seed,
+lore_seeds[4-8]{title,keys,gist}, tone[]) and
+`scripts/creator-blueprint-prototype.ts`, which generates N characters via
+blueprint → parallel expansion (description ∥ personality ∥ story ∥
+firstMessage ∥ dialogue-sample ∥ lore-per-entry; greetings after firstMessage
++ angle hints) with real GLM calls, usage-recorded.
+
+Experiment: 3 chained builds (the Phase-2 capped batch's concurrent three:
+Gash Pollard, Mabs Tregear, Ascott Rae) vs 3 blueprint builds from the SAME
+three dealer pitches — pairing by pitch controls for concept quality. Blind
+judging: 6 per-character consistency rubrics + 3 pairs × both presentation
+orders, independent LLM judges. No order effects (every pair judged the same
+way in both orders).
+
+### 9.1 Timing & cost (blueprint arm; chained arm = §8.1)
+
+| | blueprint arm | chained arm (same day) |
+|---|---|---|
+| wall-clock to full text | **65–83s** (avg 74) | ~96–107s (concurrent), median 107 |
+| shape | blueprint 16–31s, then longest chain = firstMessage (9–19s) + greetings (29–40s) | sequential prefix ~70s, then lore ∥ voice |
+| LLM calls / character | 13 | 6 |
+| LLM COGS / character | **$0.0282–0.0309 (avg $0.0293)** | **$0.0084–0.0114** |
+
+The ~40–45s target was **missed**: the blueprint call ran 16–31s (not ~12s)
+and greetings-after-firstMessage is a 40–60s serial tail. Cost **tripled** —
+13 calls each re-paying the blueprint context + per-call reasoning overhead.
+Under the 3×-worst-case pricing rule that would push the flat price from
+$0.0495 to ~$0.10+.
+
+### 9.2 Consistency verdict (the gate)
+
+Per-character (blind, strict):
+
+| | canon contradictions | voice-sameness | lore usefulness | prose |
+|---|---|---|---|---|
+| chained ×3 | **2 total** (1/0/1) | 8.3 avg | 4.0 avg | 7.3 avg |
+| blueprint ×3 | **6 total** (0/2/4) | 8.0 avg | 7.3 avg | 7.0 avg |
+
+Pairwise overall: blueprint 4 wins, chained 2 (Gash pair 2-0 blueprint,
+Ascott pair 2-0 blueprint, Mabs pair 2-0 chained). Judges consistently
+praised the blueprint arm's voice-tic fidelity and retrieval-shaped lore —
+and consistently found its **hard canon contradictions**: the Ascott
+blueprint card carried 4 (a 3-years vs 9-years timeline split, two versions
+of where a body was found, a contradicted daily habit), exactly the
+parallel-drift failure the blueprint exists to prevent. Root cause is
+visible in the transcripts: per-entry lore expansions were told to "add
+something beyond the blueprint" and invented specifics (numbers, distances,
+habits) that other sections invented differently. A truncated description
+also slipped through (nothing validates prose completeness in either flow).
+Chained weaknesses the judges found: lore that restates the description
+(4.0), one empty messageExample, a name/yard collision.
+
+**Gate ruling: the plan gates Phase 4 on parity-or-better CONSISTENCY.
+Canon consistency measured worse (6 vs 2 hard contradictions), so the
+rework does NOT proceed.** What the prototype did prove: blueprint
+conditioning holds VOICE at parity across parallel writers and produces
+far better lore hooks; the coherence loss is concentrated in per-entry
+lore invention and cross-section detail invention.
+
+If a second attempt is wanted, the data points at: (a) canon_facts must pin
+every number/date/place any section will need, and expansions must be
+forbidden to invent new canon-grade specifics (invert the "add something"
+instruction); (b) expand lore in ONE call, not per-entry; (c) merge
+description+personality and firstMessage+greetings+sample into single calls
+(cuts the 13-call cost blowup and the greetings tail); (d) re-measure the
+blueprint call's latency before trusting a ~12s estimate. That is a new
+experiment, not this one.
+
+Phase 3 spend: $0 wallet (platform-paid direct calls), ≈ $0.088 platform
+LLM COGS. Total measured day spend on the QA wallet across phases:
+$0.7011; platform LLM COGS ≈ $0.21.
