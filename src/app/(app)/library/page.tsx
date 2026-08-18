@@ -187,14 +187,19 @@ export default async function LibraryPage() {
             Pick one to start or continue chatting.
           </p>
         </div>
-        {archivedCount > 0 ? (
-          <Link href="/characters/archived" className="shrink-0">
-            <Button variant="outline" size="sm">
-              <Archive className="mr-1.5 h-4 w-4" />
-              Archived ({archivedCount})
-            </Button>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {archivedCount > 0 ? (
+            <Link href="/characters/archived">
+              <Button variant="outline" size="sm">
+                <Archive className="mr-1.5 h-4 w-4" />
+                Archived ({archivedCount})
+              </Button>
+            </Link>
+          ) : null}
+          <Link href="/characters/new">
+            <Button size="sm">+ Create a character</Button>
           </Link>
-        ) : null}
+        </div>
       </header>
 
       {owned.length === 0 ? (
