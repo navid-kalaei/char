@@ -164,6 +164,7 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
     completionTokens: result.completionTokens,
     hasProviderUsage: result.hasProviderUsage,
     costUsd: result.costUsd,
+    durationMs: result.durationMs,
   });
   // A refusal / filtered / truncated screen is indistinguishable from "no
   // verdict" — fail closed rather than guess.

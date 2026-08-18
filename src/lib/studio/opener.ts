@@ -102,6 +102,7 @@ async function generateStudioOpenerText(
       completionTokens: result.completionTokens,
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
+      durationMs: result.durationMs,
     });
     return result.object?.reply ?? null;
   } catch (err) {

@@ -380,6 +380,7 @@ async function generateConcept(
       completionTokens: result.completionTokens,
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
+      durationMs: result.durationMs,
     });
     if (!result.object) {
       // A card that billed the platform for a call and produced no usable object

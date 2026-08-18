@@ -465,6 +465,7 @@ async function generateStageOnce<T>(
       completionTokens: result.completionTokens,
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
+      durationMs: result.durationMs,
     });
     if (!result.object) {
       // The miss `STAGE_ATTEMPTS` exists for: the platform paid for this call and
