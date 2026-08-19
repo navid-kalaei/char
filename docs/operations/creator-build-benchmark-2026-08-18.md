@@ -490,3 +490,55 @@ only when (a) flags (no user-facing wait); (c) one line in the blueprint
 template asking it to keep its own look/canon_facts mutually consistent.
 
 Spend: ≈ $0.081 platform LLM COGS, $0 wallet.
+
+## 13. Phase 4 — the rework SHIPPED (2026-08-18): blueprint→parallel in production code
+
+`creator-build.ts`'s chained pipeline is replaced by the §10 design: the
+blueprint call (persisted on a new `creator_build.blueprint` jsonb column —
+migration 0057 — so a retry/resume never re-buys it) followed by ONE parallel
+wave: profile (description+personality) ∥ opening (story+firstMessage) ∥
+voice (greetings ∥ dialogue, one card write) ∥ lore (one call). Five new
+registry tasks carry the expansion prompts (`creator_build_profile` /
+`_opening` / `_greetings` / `_dialogue` / `_lore_entries`, pinned
+char-concept + char-prime fallback); the six chained tasks remain as the
+REROLL costumes, so reroll economics are untouched. `generateStageOnce` now
+asks the provider to skip reasoning dealer-style (retry-with on hard-reject —
+load-bearing for the aion fallback). **READY = the FULL card, avatar
+included** (owner ruling): the draft→ready flip requires every section AND
+the portrait — which kicks off the blueprint's look line at ~20s, so in
+practice the avatar gate costs ~0s. Wallet flow (reserve→anchor→settle→
+refund), the concurrency cap, screens, dedupe (now the blueprint's
+opening_angles), and the sheet/cast surfaces are unchanged; ETA copy is now
+"~1 min".
+
+### 13.1 Acceptance benchmark (real spend, §5 recipe, fresh server, host lock live)
+
+| | Phase-4 pipeline | old chained (§7/§8, same day) |
+|---|---|---|
+| 2-batch, full card + avatar | **52s · 55s** | 133s · 208s (text only; avatar not gated) |
+| 5-batch (cap 3), concurrent 3 | **43–58s** | 96–107s |
+| 5-batch, queued builds' own run | ~30–35s | ~131s |
+| 5-batch, last character | **96s** | 249s (capped) / 142s (uncapped) |
+| LLM COGS/build | **$0.0088** | $0.0084–0.0114 |
+| cap compliance | leased=3 the whole first wave | 4 (stale-worker artifact) |
+| retries | 1 greetings (guard-caught, recovered) | — |
+
+Blueprint 18.6s avg; wave calls 16–30s avg. Charged: 7 × $0.0021 deals +
+7 × $0.0495 builds = $0.3612, all at the new price. The §6 target (~40–45s)
+is met for the text (the concurrent builds' last TEXT section landed
+43–58s including the avatar); end-to-end **~55s median for a full
+avatar-included character, ~3.4× faster than the §2 baseline's ~122s median
+with a STRICTER ready gate**.
+
+### 13.2 What the suite now proves (creator-build-tests 139)
+
+The rework-specific additions: the blueprint persists as a valid
+`CreatorBlueprintResult` on the row; a single-section retry re-buys ZERO
+blueprint calls; siblings complete when one section fails (no false
+dependencies); READY refuses to flip while the portrait is failed and flips
+on its free retry; a user-tuned look line survives the blueprint landing;
+the §4b model-fallback rescue still holds (now on `creator_build_opening`);
+money, refund, reroll, restore-lore, brake, cap, and isolation sections
+unchanged and green.
+
+Phase 4 spend: $0.3612 wallet (QA), ≈ $0.062 platform LLM COGS.

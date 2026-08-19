@@ -278,13 +278,11 @@ async function main() {
   check("stages: build is ready", done1?.status === "ready");
   const at = (k: (typeof schema.CREATOR_BUILD_SECTIONS)[number]) => s1[k]?.at ?? 0;
   check(
-    "stages: sequential order identity → description → personality → story",
-    at("identity") <= at("description") &&
-      at("description") <= at("personality") &&
-      at("personality") <= at("story"),
+    "stages: the wave follows the blueprint (no section lands before identity)",
+    (["description", "personality", "story", "lore", "voice"] as const).every(
+      (k) => at(k) >= at("identity"),
+    ),
   );
-  check("stages: lore runs after the story", at("lore") >= at("story"));
-  check("stages: voice runs after the story", at("voice") >= at("story"));
   check(
     "exclusive-write: released once every section landed",
     (await builder.buildHasExclusiveWrite(USER_A, b1.lineageId)) === false,
@@ -298,6 +296,16 @@ async function main() {
   check("card: exactly the 2 fake alternate greetings", c1?.alternateGreetings.length === 2);
   check("card: sample dialogue landed", Boolean(c1?.messageExample?.includes("<START>")));
   check("card: identity extras landed", c1?.identity?.age === "34" && c1?.identity?.pronouns === "she/her");
+  // Phase 4: the canon document persists on the row — resume and retry read it
+  // from here instead of re-buying the blueprint call.
+  const bpRow = await pgPool.query<{ blueprint: unknown }>(
+    `SELECT blueprint FROM creator_build WHERE lineage_id = $1`,
+    [b1.lineageId],
+  );
+  check(
+    "blueprint: persisted on the build row (valid CreatorBlueprintResult)",
+    schema.creatorBlueprintResultSchema.safeParse(bpRow.rows[0]?.blueprint).success,
+  );
 
   // Lore: real lorebook rows, bound to the character.
   const boundBooks = await lorebooks.lorebookIdsForCharacter(USER_A, b1.lineageId);
@@ -428,8 +436,9 @@ async function main() {
     sF.identity?.state === "done" && sF.description?.state === "done" && sF.personality?.state === "done",
   );
   check(
-    "failure: downstream stays pending, untouched",
-    sF.lore?.state === "pending" && sF.voice?.state === "pending",
+    "failure: SIBLINGS complete anyway (no section depends on another)",
+    sF.lore?.state === "done" && sF.voice?.state === "done",
+    JSON.stringify({ lore: sF.lore, voice: sF.voice }),
   );
   check("failure: the portrait still rendered (never blocks)", sF.portrait?.state === "done");
   check(
@@ -437,7 +446,7 @@ async function main() {
     beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
   );
   check(
-    "failure: not chattable yet (voice pending)",
+    "failure: not READY with a failed section (full-card gate)",
     (await store.getBuild(USER_A, bF.lineageId))?.status === "draft",
   );
   check(
@@ -446,12 +455,24 @@ async function main() {
   );
 
   failEnv("");
+  // Phase 4: a single-section retry must NOT re-buy the blueprint — it reads
+  // the stored one. Counted via the fake path's usage rows.
+  const bpCalls = async (): Promise<number> =>
+    Number(
+      (
+        await pgPool.query<{ n: string }>(
+          `SELECT count(*) AS n FROM usage_event WHERE user_id = $1 AND task = 'creator_build_blueprint'`,
+          [USER_A],
+        )
+      ).rows[0]?.n ?? 0,
+    );
+  const bpCallsBefore = await bpCalls();
   const retried = await builder.retryBuildSection(USER_A, bF.lineageId, "story");
   check("retry: accepted on the failed section", retried.ok === true);
   await drain();
   const sF2 = (await store.getBuild(USER_A, bF.lineageId))?.sections ?? {};
   check(
-    "retry: resumed THROUGH the dependents (lore + voice landed)",
+    "retry: re-runs ONLY the failed section; everything is done after",
     sF2.story?.state === "done" && sF2.lore?.state === "done" && sF2.voice?.state === "done",
     JSON.stringify(sF2),
   );
@@ -460,6 +481,7 @@ async function main() {
     "retry: free — no second debit",
     beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
   );
+  check("retry: the blueprint was NOT re-bought (stored one reused)", (await bpCalls()) === bpCallsBefore);
 
   // --- 4b. the fallback model rescues a stage in the same pass -----------------
   // The 2026-08-18 repin's reliability half: attempt 1 runs the pin
@@ -479,7 +501,7 @@ async function main() {
         (
           await pgPool.query<{ model: string; n: number }>(
             `SELECT model, count(*)::int AS n FROM usage_event
-             WHERE user_id = $1 AND task = 'creator_build_story' GROUP BY model`,
+             WHERE user_id = $1 AND task = 'creator_build_opening' GROUP BY model`,
             [USER_A],
           )
         ).rows.map((r) => [r.model, r.n]),
@@ -508,6 +530,43 @@ async function main() {
       (rowsAfter["char-concept"] ?? 0) - (rowsBefore["char-concept"] ?? 0) === 1 &&
         (rowsAfter["char-prime"] ?? 0) - (rowsBefore["char-prime"] ?? 0) === 1,
       JSON.stringify({ before: rowsBefore, after: rowsAfter }),
+    );
+  }
+
+  // --- 4c. READY gates on the FULL card, portrait included (owner ruling) ------
+  {
+    failEnv("identity"); // first pass lands nothing → look column stays NULL...
+    const ideaP = (await store.createOrReopenIdea(USER_A, "a build whose portrait breaks")).idea;
+    const kickedP = await builder.enqueueBuilds(USER_A, ideaP.id, { asWritten: true });
+    const bP = kickedP.ok ? kickedP.builds[0] : undefined;
+    if (!bP) throw new Error("portrait-gate build failed to enqueue");
+    await drain();
+    // ...so a user-tuned look set NOW survives the blueprint (look lands once)
+    await builder.updateBuildLook(USER_A, bP.lineageId, "FAKE_IMAGE_FAIL broken look");
+    failEnv("");
+    const retriedP = await builder.retryBuildSection(USER_A, bP.lineageId, "identity");
+    check("portrait-gate: retry accepted", retriedP.ok === true);
+    await drain();
+    const sP = (await store.getBuild(USER_A, bP.lineageId))?.sections ?? {};
+    check(
+      "portrait-gate: every text section landed, portrait failed",
+      (["identity", "description", "personality", "story", "lore", "voice"] as const).every(
+        (k) => sP[k]?.state === "done",
+      ) && sP.portrait?.state === "failed",
+      JSON.stringify(sP.portrait),
+    );
+    check(
+      "portrait-gate: NOT ready without the avatar (full-card gate)",
+      (await store.getBuild(USER_A, bP.lineageId))?.status === "draft",
+    );
+    await builder.updateBuildLook(USER_A, bP.lineageId, "a fixed look line");
+    const retriedPP = await builder.retryBuildSection(USER_A, bP.lineageId, "portrait");
+    check("portrait-gate: portrait retry accepted", retriedPP.ok === true);
+    await drain();
+    check(
+      "portrait-gate: ready once the portrait lands",
+      (await store.getBuild(USER_A, bP.lineageId))?.status === "ready",
+      JSON.stringify((await store.getBuild(USER_A, bP.lineageId))?.sections.portrait),
     );
   }
 
