@@ -317,3 +317,69 @@ experiment, not this one.
 Phase 3 spend: $0 wallet (platform-paid direct calls), ≈ $0.088 platform
 LLM COGS. Total measured day spend on the QA wallet across phases:
 $0.7011; platform LLM COGS ≈ $0.21.
+
+## 10. Phase 3 continued — prompt-optimization iterations (v2/v3): GATE PASSED
+
+After §9, two more prototype iterations against the same three pitches and
+the same blind gate (owner directive: user wait time is the priority).
+
+**v2** (reasoning disabled dealer-style; 4 consolidated calls; invention ban;
+completeness guards): wall 74s on n=1 — no better than v1, and it exposed the
+real latency model: GLM barely reasons on these tasks (v1/v2 blueprint
+emissions nearly identical), so **latency ≈ per-call overhead + output tokens
+at ~35 tok/s**. The lever is emission size on the critical path, not
+reasoning.
+
+**v3** (the shipped prompt design):
+- Blueprint shrunk hard — telegraphic, ≤350 words, `lore_seeds` REMOVED from
+  it (the lore call derives full entries from `canon_facts` directly), and
+  `opening_angles` added so greetings never wait for the real firstMessage.
+  Emission 478–568 tok → **12–17s** (was 16–38s).
+- Five parallel expansions, none over ~600 tok: profile (description +
+  personality) ∥ opening (story + firstMessage, one writer) ∥ greetings
+  (angle-pinned) ∥ dialogueSample ∥ lore (all entries, one call).
+- The invention ban carried from v2: texture welcome, new canon-grade
+  specifics forbidden; zod completeness guards (terminal punctuation,
+  `<START>` structure, exact greeting count).
+
+### 10.1 v3 measured (3 characters + 1 polish-check run, zero retries)
+
+| | v3 blueprint→parallel | chained (same day, §8) | v1 (§9) |
+|---|---|---|---|
+| wall-clock, full text | **42–46s** | ~96–107s (median 107) | 65–83s |
+| LLM COGS/char | **$0.0070–0.0093 (avg $0.0082)** | $0.0084–0.0114 | $0.0293 |
+| LLM calls/char | 6 | 6 | 13 |
+
+### 10.2 v3 blind-judge verdict (same rubric + judges as §9)
+
+| | canon contradictions | voice | lore | prose |
+|---|---|---|---|---|
+| chained ×3 | 2 total | 8.3 | 4.0 | 7.3 |
+| v1 blueprint ×3 | 6 total | 8.0 | 7.3 | 7.0 |
+| **v3 blueprint ×3** | **0 total** | 8.0 | 4.3 | 7.3 |
+
+Pairwise (both orders each, no order bias): **v3 4 wins, chained 2** — v3
+took Gash (2-0) and Ascott (2-0); chained kept Mabs (2-0), its strongest
+card. The fatter-canon + invention-ban + one-call-lore combination removed
+ALL measured contradictions; the price was v1's lore-usefulness edge (7.3 →
+4.3 — entries derived from canon read closer to elaboration than fresh
+retrieval hooks; both flows now score "meh" there). Judges' residual v3
+nits — scenario/firstMessage overlap and one greeting drifting to past-tense
+narration — got explicit prompt lines afterwards; the polish-check run (43s,
+$0.0070) shows in-scene present-tense greetings and no verbatim overlap
+(not re-judged; n=1).
+
+**Gate ruling: v3 shows BETTER-than-parity consistency (0 vs 2
+contradictions), parity voice/lore/prose, a pairwise win, ~2.4× faster than
+the chained flow, at equal-or-lower cost. The Phase-4 rework is UNBLOCKED on
+this design.** Honest caveats: n=3 per arm (plus n=1 polish check) on one
+idea; judge noise is real (the same chained cards' lore scored 3–5 across
+batches); the ~35 tok/s GLM throughput is a same-day measure — re-check
+before promising a number in UI copy. Implementation notes for Phase 4: the
+blueprint schema's `lore_seeds` is now optional (v3 doesn't use it); the
+`opening_angles` field is load-bearing; reasoning-off must stay per-model
+(aion hard-rejects the knob — the dealer's attempt/retry shape is the
+pattern).
+
+Iteration spend: ≈ $0.075 platform LLM COGS (v2 partial + v2 n=1 + v3 n=3 +
+polish n=1), $0 wallet.
