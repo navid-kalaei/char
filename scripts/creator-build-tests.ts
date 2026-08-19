@@ -1014,6 +1014,33 @@ async function main() {
     );
   }
 
+  // --- 11. blueprint-drift detector (pure; §12 guard (a)) ----------------------
+  {
+    const bp = {
+      identity: { name: "Maddalena Roze", age: "34", pronouns: "she/her", hook: "h", tags: ["t"] },
+      logline: "l",
+      canon_facts: ["Stole the Tessera Diamond from the Hessler estate"],
+      voice: { register: "r", tics: ["t"], calibration_line: "c" },
+      look: "dark coat",
+      scenario_seed: "The Tessera sits in a velvet case.",
+      opening_angles: ["a", "b", "c"],
+      tone: ["noir"],
+    };
+    const drifted = builder.blueprintDriftWarnings(
+      bp,
+      "She polished the Tessara Diamond while thinking of Hessler.",
+    );
+    check(
+      "drift: a one-character mutation of a pinned noun is flagged",
+      drifted.length === 1 && drifted[0]?.includes("Tessara") === true,
+      JSON.stringify(drifted),
+    );
+    check(
+      "drift: exact matches and unrelated words are silent",
+      builder.blueprintDriftWarnings(bp, "The Tessera Diamond gleamed beside a Lantern.").length === 0,
+    );
+  }
+
   // --- cleanup -----------------------------------------------------------------
   // Blobs + avatar copies this run minted (fake bytes are unique per render).
   const hashes = await pgPool.query<{ hash: string }>(
