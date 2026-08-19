@@ -12,18 +12,21 @@
 //     make-or-break artifact for "do I want to chat": one glance, then the CTA.
 //     So it renders through `MessageContent`, the chat room's own component —
 //     italic narration, amber dialogue — never a re-implementation of it.
-//   • ONE blue action. Everything else is a row of uniform secondary chips
-//     under it: Change portrait (back to the sheet, where the rail and the
-//     per-section ✎/↻ live), Fine-tune (the existing full editor), Lore, the
-//     studio deep-link, Publish… (the existing community flow).
+//   • ONE blue action. Every secondary action — portrait ones included —
+//     lives in ONE full-width footer bar of equal-height tiles that grow to
+//     fill each row. One bar means one baseline: the card's bottom edge is
+//     the bar, never two columns bottoming out at different heights (which is
+//     exactly how the previous two layouts read as misaligned).
 
 import { useState } from "react";
 import Link from "next/link";
+import { BookOpen, Image as ImageIcon, Pencil, Sparkles, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MessageContent } from "@/components/message-content";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { CharacterPublishFlow } from "@/components/community/character-publish-flow";
 import { applyTemplating } from "@/lib/prompts/templating";
+import { cn } from "@/lib/utils";
 import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
 import { type CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
 import type { GeneratedImageView } from "@/lib/validators";
@@ -68,19 +71,53 @@ export function BuildReady({
   return (
     <div className="flex flex-col gap-5">
       {/* §07: the portrait sits BESIDE the name/badge on a phone too — a row at
-          every width, only the portrait's share of it changes. */}
-      <div className="flex flex-row gap-4 sm:gap-6">
-        <div className="flex w-1/3 max-w-[200px] flex-none flex-col gap-2 self-start sm:w-2/5">
+          every width, only the portrait's share of it changes. From `sm` the
+          portrait column STRETCHES and the artwork fills it edge to edge, so
+          its bottom always meets the footer line — no void under the image,
+          no height that depends on candidates. min-h keeps a short first
+          message from squashing the artwork. */}
+      <div className="flex flex-row gap-4 sm:min-h-[320px] sm:gap-6">
+        <div className="flex w-1/3 max-w-[200px] flex-none flex-col gap-2 self-start sm:w-2/5 sm:self-stretch">
           {c.avatarUrl ? (
-            <CharacterPortrait
-              src={c.avatarUrl}
-              name={c.name}
-              fallback={c.name.slice(0, 2).toUpperCase()}
-              className="aspect-[3/4] w-full rounded-[13px] border shadow-[0_16px_40px_rgba(0,0,0,0.45)]"
-            />
+            <div className="group/pcard relative sm:min-h-0 sm:flex-1">
+              <CharacterPortrait
+                src={c.avatarUrl}
+                name={c.name}
+                fallback={c.name.slice(0, 2).toUpperCase()}
+                className="aspect-[3/4] w-full rounded-[13px] border shadow-[0_16px_40px_rgba(0,0,0,0.45)] sm:aspect-auto sm:h-full"
+              />
+              {/* The candidates ride a scrim on the portrait's bottom edge —
+                  INSIDE its footprint — so having them, ordering more, or
+                  having none never moves a single pixel of the card. Only
+                  rendered once there is a choice to make (2+ renders, or a
+                  batch in flight). On a mouse the strip rests hidden and
+                  reveals on hover/focus (the zoom control's own idiom, so the
+                  artwork isn't permanently covered) — EXCEPT while a batch is
+                  ordering/rendering, when it stays up so the results of the
+                  footer's "↻ 2 more" tap never land invisibly. Touch can't
+                  hover, so there it is always visible. */}
+              {!portraitFailed &&
+              (images.length > 1 || detail.portraitBatch?.status === "queued") ? (
+                <div
+                  className={cn(
+                    "absolute inset-x-0 bottom-0 rounded-b-[13px] bg-gradient-to-t from-black/85 via-black/50 to-transparent px-1.5 pb-1.5 pt-8 transition-opacity duration-300",
+                    orderingPortraits || detail.portraitBatch?.status === "queued"
+                      ? "opacity-100"
+                      : "opacity-0 focus-within:opacity-100 group-hover/pcard:opacity-100 pointer-coarse:opacity-100",
+                  )}
+                >
+                  <PortraitCandidateGrid
+                    detail={detail}
+                    images={images}
+                    onChoose={onChoosePortrait}
+                    compact
+                  />
+                </div>
+              ) : null}
+            </div>
           ) : (
             <div
-              className={`flex aspect-[3/4] w-full items-center justify-center rounded-[13px] border-[1.5px] border-dashed p-4 text-center ${
+              className={`flex aspect-[3/4] w-full items-center justify-center rounded-[13px] border-[1.5px] border-dashed p-4 text-center sm:aspect-auto sm:min-h-0 sm:flex-1 ${
                 portraitFailed
                   ? "border-destructive/40 bg-destructive/[0.06]"
                   : "bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]"
@@ -108,8 +145,8 @@ export function BuildReady({
             </div>
           )}
           {/* Under the portrait only the FAILED state keeps a button — it is
-              then the only way forward. The everyday door back to the sheet
-              ("Change portrait") lives in the action row with its peers. */}
+              then the only way forward. Every other portrait BUTTON lives in
+              the footer bar, and the candidates ride the portrait itself. */}
           {portraitFailed ? (
             <button
               type="button"
@@ -119,25 +156,7 @@ export function BuildReady({
               ↻ try the portrait again
             </button>
           ) : (
-            <>
-              {/* The rail's own candidates + priced "↻ 2 more", right on the
-                  card. The grid only appears once there is a choice to make
-                  (2+ renders, or a batch in flight) — a lone thumbnail under
-                  the same image says nothing. */}
-              {images.length > 1 || detail.portraitBatch?.status === "queued" ? (
-                <PortraitCandidateGrid
-                  detail={detail}
-                  images={images}
-                  onChoose={onChoosePortrait}
-                />
-              ) : null}
-              <OrderPortraitsButton
-                detail={detail}
-                orderingPortraits={orderingPortraits}
-                onOrder={onOrderPortraits}
-              />
-              {notice}
-            </>
+            notice
           )}
         </div>
 
@@ -149,7 +168,11 @@ export function BuildReady({
             ) : null}
           </div>
 
-          <div className="flex flex-col gap-1.5 rounded-[11px] border bg-background/40 px-[15px] py-[13px]">
+          {/* flex-1: the box absorbs any slack (e.g. the row's min-height on
+              a short message), so Start chat always sits at the BOTTOM of the
+              row — a constant gap above the footer bar — instead of floating
+              with a variable void beneath it. */}
+          <div className="flex flex-1 flex-col gap-1.5 rounded-[11px] border bg-background/40 px-[15px] py-[13px]">
             <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted-foreground">
               {possessive(c.pronouns)} first message
             </span>
@@ -179,38 +202,53 @@ export function BuildReady({
             </Button>
           </Link>
 
-          {/* §07: secondary actions — uniform chips that read as buttons, not
-              as stray text; centred under the CTA on a phone, left-aligned
-              from `sm` up. */}
-          <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-            <button type="button" onClick={onChangePortrait} className={ACTION_CHIP}>
-              ↻ Change portrait
-            </button>
-            <Link href={characterEditorUrl(detail.characterRef)} className={ACTION_CHIP}>
-              Fine-tune in full editor
-            </Link>
-            <Link href={characterEditorUrl(detail.characterRef, "lore")} className={ACTION_CHIP}>
-              Lore{loreCount > 0 ? ` · ${loreCount}` : ""}
-            </Link>
-            <Link href={lookStudioHref(detail)} className={ACTION_CHIP}>
-              Tweak the look in the studio
-            </Link>
-            <button type="button" onClick={() => setPublishing(true)} className={ACTION_CHIP}>
-              {detail.published ? "Publish update…" : "Publish…"}
-            </button>
-            {detail.published ? (
-              <a
-                href={detail.published.url}
-                target="_blank"
-                rel="noreferrer"
-                className={ACTION_CHIP}
-              >
-                view public page ↗
-              </a>
-            ) : null}
-          </div>
         </div>
       </div>
+
+      {/* §07: the footer bar — EVERY secondary action, portrait's included, in
+          one full-card-width row of equal-height tiles. `flex-1` + a min width
+          makes each wrapped row fill edge to edge, so there is exactly one
+          bottom baseline at every viewport and every tile count. */}
+      <div className="flex flex-wrap gap-2 border-t pt-4">
+        {portraitFailed ? null : (
+          <OrderPortraitsButton
+            detail={detail}
+            orderingPortraits={orderingPortraits}
+            onOrder={onOrderPortraits}
+            className={TILE_GEOMETRY}
+          />
+        )}
+        <button type="button" onClick={onChangePortrait} className={ACTION_TILE}>
+          <ImageIcon className="h-3.5 w-3.5 opacity-60" aria-hidden />
+          Change portrait
+        </button>
+        <Link href={characterEditorUrl(detail.characterRef)} className={ACTION_TILE}>
+          <Pencil className="h-3.5 w-3.5 opacity-60" aria-hidden />
+          Full editor
+        </Link>
+        <Link href={characterEditorUrl(detail.characterRef, "lore")} className={ACTION_TILE}>
+          <BookOpen className="h-3.5 w-3.5 opacity-60" aria-hidden />
+          Lore{loreCount > 0 ? ` · ${loreCount}` : ""}
+        </Link>
+        <Link href={lookStudioHref(detail)} className={ACTION_TILE}>
+          <Sparkles className="h-3.5 w-3.5 opacity-60" aria-hidden />
+          Studio
+        </Link>
+        <button type="button" onClick={() => setPublishing(true)} className={ACTION_TILE}>
+          <Upload className="h-3.5 w-3.5 opacity-60" aria-hidden />
+          {detail.published ? "Publish update…" : "Publish…"}
+        </button>
+      </div>
+      {detail.published ? (
+        <a
+          href={detail.published.url}
+          target="_blank"
+          rel="noreferrer"
+          className="self-center text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+        >
+          view public page ↗
+        </a>
+      ) : null}
 
       {/* The EXISTING community flow — same component the library ⋯ menu mounts,
           so the §10.1 screen and the §10.2 avatar gate are the ones already
@@ -237,5 +275,10 @@ export function BuildReady({
   );
 }
 
-const ACTION_CHIP =
-  "rounded-[9px] border bg-background/40 px-3 py-1.5 text-[11.5px] font-medium text-foreground/80 transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-11";
+// h-11 = a 44px touch target on every pointer; `min-w + flex-1` lets tiles
+// share each wrapped row equally, edge to edge. The geometry is split out so
+// the priced OrderPortraitsButton can take the same shape while keeping its
+// own remix/disabled colors — one bar, one silhouette, two palettes.
+const TILE_GEOMETRY =
+  "flex h-11 min-w-[150px] flex-1 items-center justify-center gap-1.5 rounded-[10px] px-2 py-0 text-[12px] font-medium";
+const ACTION_TILE = `${TILE_GEOMETRY} border bg-background/40 text-foreground/80 transition-colors hover:bg-muted/60 hover:text-foreground`;

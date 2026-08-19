@@ -657,7 +657,7 @@ describe("Ready — chat is the finish line", () => {
   it("opens its side doors on the surfaces that already exist", () => {
     wire(detailWire());
     render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("link", { name: /fine-tune in full editor/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /full editor/i })).toHaveAttribute(
       "href",
       `/characters/${REF}/edit`,
     );
