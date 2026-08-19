@@ -171,7 +171,8 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
     primary.model,
     cred.apiKey,
     { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
-    { managed: true }, // catalog credential → P5 routing pin
+    // catalog credential → P5 routing pin; backend-scoped prefs override it
+    { managed: true, providerPrefs: primary.providerPrefs },
   );
   const result = await structuredGenerateWithModel(languageModel, {
     messages,

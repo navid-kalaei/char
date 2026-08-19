@@ -470,7 +470,10 @@ async function generateStageOnce<T>(
       { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
       // NO disableReasoning (see above); `managed` is the catalog credential →
       // P5 routing pin.
-      { managed: true },
+      // `managed` = P5 routing pin; the backend's own providerPrefs override it
+      // (the 2026-08-18 GLM host lock lives THERE — a call site that drops this
+      // silently un-pins the serving host).
+      { managed: true, providerPrefs: primary.providerPrefs },
     );
     const result = await structuredGenerateWithModel(languageModel, {
       messages,

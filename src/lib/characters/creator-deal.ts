@@ -344,7 +344,8 @@ async function generateConcept(
           proxy_password: cred.proxyPassword,
         },
         // `managed`: the catalog credential, so it takes the P5 routing pin.
-        { ...(disableReasoning ? { disableReasoning: true } : {}), managed: true },
+        // `managed` + the backend's own prefs (the GLM host lock rides the latter).
+        { ...(disableReasoning ? { disableReasoning: true } : {}), managed: true, providerPrefs: primary.providerPrefs },
       );
       return structuredGenerateWithModel(languageModel, {
         messages,
