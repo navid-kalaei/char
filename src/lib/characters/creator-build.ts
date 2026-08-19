@@ -4,10 +4,15 @@
 // Design: docs/design_handoff_character_creator/, wireframe + hi-fi §03/04/05b.
 // The contracts, and the structure that makes each one true:
 //
-//  1. STAGE ORDER identity → description → personality → story → (lore ∥ voice),
-//     with the FIRST PORTRAIT auto-rendering the moment the look line lands and
-//     never blocking anything. Start-chat readiness IS voice-landed: the status
-//     flips draft→ready right there, mid-pass, portrait still rendering.
+//  1. PIPELINE SHAPE (blueprint→parallel, reworked 2026-08-18 — measured
+//     design + gate: docs/operations/creator-build-benchmark-2026-08-18.md
+//     §10-§12): ONE blueprint call fixes the canon (identity, hard facts,
+//     voice spec + calibration line, look, scenario seed, opening angles),
+//     persisted on the build row; then profile ∥ opening ∥ voice ∥ lore all
+//     expand from it in ONE parallel wave, and the FIRST PORTRAIT auto-renders
+//     the moment the blueprint's look line lands. READY = the FULL card,
+//     avatar included (owner ruling — no early-chat gate): the status flips
+//     draft→ready only when every section AND the portrait are done.
 //  2. EVERY SECTION PERSISTS THE MOMENT IT LANDS. Card fields write through
 //     `updateCharacterCard` (content-addressed CAS — every landing is a lineage
 //     snapshot, so History & revert work day one), and section states merge
@@ -83,12 +88,18 @@ import {
   CREATOR_REROLL_SECTIONS,
   PLACEHOLDER_CHARACTER_NAME,
   PORTRAIT_BATCH_SIZE,
+  creatorBlueprintResultSchema,
   creatorDescriptionResultSchema,
+  creatorDialogueResultSchema,
+  creatorGreetingsResultSchema,
+  creatorOpeningResultSchema,
+  creatorProfileResultSchema,
   creatorIdentityResultSchema,
   creatorLoreResultSchema,
   creatorPersonalityResultSchema,
   creatorStoryResultSchema,
   creatorVoiceResultSchema,
+  type CreatorBlueprintResult,
   type CreatorBuildDetailWire,
   type CreatorBuildSection,
   type CreatorBuildSections,
@@ -269,6 +280,89 @@ function fakeStageResult(
             alternateGreetings: ["Fake alternate greeting one.", "Fake alternate greeting two."],
             messageExample: "<START>\n{{user}}: Hello?\n{{char}}: The sea heard you first.",
           };
+    // ── The blueprint→parallel tasks (Phase 4). Failure stays keyed by the
+    // SECTION the task lands, so existing suite knobs (`story`, `voice`, …)
+    // keep meaning the same thing across the rework. ─────────────────────────
+    case "creator_build_blueprint": {
+      const [pitchName, pitchHook] = (vars.concept ?? "").split("\n")[0]?.split(" — ") ?? [];
+      return failFor("identity")
+        ? null
+        : {
+            identity: {
+              name: pitchName?.trim() || "Maren Voss",
+              age: "34",
+              pronouns: "she/her",
+              hook: pitchHook?.trim() || "she thinks you're the storm that finally answered back",
+              tags: ["melancholy", "coastal-gothic", "slow-burn"],
+            },
+            logline: "Keeper of a decommissioned light who answers when storms call. (fake)",
+            canon_facts: [
+              "Keeps the Vess Point light though it was decommissioned four years ago",
+              "The lamp room smells of salt and hot metal",
+              "Owns one oilskin coat, patched at the left elbow",
+              "The storms address visitors by name",
+              "Has not left the point since the decommissioning",
+            ],
+            voice: {
+              register: "quiet, dry, precise",
+              tics: ["storm metaphors", "trailing ellipses"],
+              calibration_line: '"The sea heard you first." (fake calibration)',
+            },
+            look: "windswept dark hair, oilskin coat, lantern light, grey sea behind",
+            scenario_seed:
+              "The light has been dark four years; tonight it is burning again and {{user}} came to ask why. (fake seed)",
+            opening_angles: [
+              "the lamp room at dusk, mid-repair",
+              "a quieter beat on the seawall",
+              "mid-storm, higher stakes",
+            ],
+            tone: ["melancholy", "wry"],
+          };
+    }
+    case "creator_build_profile":
+      return failFor("description") || failFor("personality")
+        ? null
+        : {
+            description:
+              "Keeper of the decommissioned Vess Point light — tall, wind-bitten, salt in the seams of everything she owns, and the lamp burning again after four dark years. (fake description, long enough to clear the completeness floor for the schema.)",
+            personality:
+              "Quiet, dry, precise; fiercely loyal once warmed, and never the first to say why the light is back. (fake personality, padded to clear the completeness floor.)",
+          };
+    case "creator_build_opening":
+      return failFor("story")
+        ? null
+        : {
+            story:
+              "The Vess Point light was decommissioned four years ago. Maren stayed anyway — someone has to answer when the storms call {{user}} by name. (fake story padded to clear the completeness floor.)",
+            firstMessage:
+              'The lamp room smells of salt and hot metal. "Third visit this week, {{user}}." (fake first message padded to clear the completeness floor.)',
+          };
+    case "creator_build_greetings":
+      return failFor("voice")
+        ? null
+        : {
+            alternateGreetings: [
+              "Fake alternate greeting one, padded out to clear the completeness floor of the greetings schema.",
+              "Fake alternate greeting two, padded out to clear the completeness floor of the greetings schema.",
+            ],
+          };
+    case "creator_build_dialogue":
+      return failFor("voice")
+        ? null
+        : {
+            messageExample:
+              "<START>\n{{user}}: Hello?\n{{char}}: The sea heard you first.\n{{user}}: And you?\n{{char}}: I heard the sea. (fake)",
+          };
+    case "creator_build_lore_entries":
+      return failFor("lore")
+        ? null
+        : {
+            entries: [1, 2, 3, 4].map((n) => ({
+              title: `Fake lore ${n}`,
+              keys: [`fake-key-${n}`],
+              content: `Fake lore fact number ${n}, elaborated just enough to be a sentence.`,
+            })),
+          };
     default:
       // Not a build stage — the seam only fakes what it owns.
       return null;
@@ -281,6 +375,11 @@ function fakeStageResult(
 type TextSection = Exclude<CreatorBuildSection, "portrait">;
 const TEXT_SECTIONS = CREATOR_BUILD_SECTIONS.filter((s): s is TextSection => s !== "portrait");
 
+/** The REROLL costume's task per section — the six chained single-section
+ *  tasks, deliberately NOT the blueprint-flow tasks: a reroll regenerates one
+ *  section against the FINISHED card (idea + identity + upstream sections),
+ *  which is exactly the conditioning these templates carry. The build pipeline
+ *  itself runs the blueprint-flow tasks (see runBuild). */
 const STAGE_TASKS: Record<TextSection, LlmTask> = {
   identity: "creator_build_identity",
   description: "creator_build_description",
@@ -458,37 +557,50 @@ async function generateStageOnce<T>(
       { role: "system", content: rendered.system },
       { role: "user", content: rendered.user },
     ];
-    // NO disableReasoning here, unlike the dealer: the wand/studio model this
-    // pins (char-prime → aion-2.0) hard-rejects the flag ("Reasoning is
-    // mandatory for this endpoint", measured live 2026-08-12). Reasoning
-    // headroom is the catalog's job (`reasoningReserveMultiplier`), applied to
-    // the output cap below.
-    const languageModel = buildModel(
-      cred.provider,
-      primary.model,
-      cred.apiKey,
-      { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
-      // NO disableReasoning (see above); `managed` is the catalog credential →
-      // P5 routing pin.
-      // `managed` = P5 routing pin; the backend's own providerPrefs override it
-      // (the 2026-08-18 GLM host lock lives THERE — a call site that drops this
-      // silently un-pins the serving host).
-      { managed: true, providerPrefs: primary.providerPrefs },
-    );
-    const result = await structuredGenerateWithModel(languageModel, {
-      messages,
-      schema,
-      schemaName: task,
-      schemaDescription: def.description,
-      // A reasoning model bills its chain of thought as completion tokens; the
-      // operator's declared multiplier is the headroom that keeps the JSON
-      // closing inside the cap (the same reserve logic chat uses).
-      maxOutputTokens: Math.ceil(def.outputTokenCap * (model.reasoningReserveMultiplier ?? 1)),
-      // Warm but below the dealer's 0.9: these are the character's real words,
-      // not a spread of pitches to dedupe.
-      temperature: 0.8,
-      signal: AbortSignal.timeout(STAGE_TIMEOUT_MS),
-    });
+    // The dealer's measured shape (creator-deal.ts): ask the provider to SKIP
+    // reasoning first — on glm-5.2 that is both faster and MORE JSON-reliable —
+    // and retry once WITH reasoning + the catalog's headroom multiplier when an
+    // endpoint hard-rejects the knob ("Reasoning is mandatory", aion-2.0,
+    // measured live 2026-08-12; the char-prime FALLBACK model in the chain is
+    // exactly that endpoint, so the retry path is load-bearing, not defensive).
+    const attemptOnce = (disableReasoning: boolean) => {
+      const languageModel = buildModel(
+        cred.provider,
+        primary.model,
+        cred.apiKey,
+        { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
+        // `managed` = P5 routing pin; the backend's own providerPrefs override it
+        // (the 2026-08-18 GLM host lock lives THERE — a call site that drops this
+        // silently un-pins the serving host).
+        {
+          ...(disableReasoning ? { disableReasoning: true } : {}),
+          managed: true,
+          providerPrefs: primary.providerPrefs,
+        },
+      );
+      return structuredGenerateWithModel(languageModel, {
+        messages,
+        schema,
+        schemaName: task,
+        schemaDescription: def.description,
+        // With reasoning on, a thinking model bills its chain of thought as
+        // completion tokens; the operator's declared multiplier is the headroom
+        // that keeps the JSON closing inside the cap.
+        maxOutputTokens: disableReasoning
+          ? def.outputTokenCap
+          : Math.ceil(def.outputTokenCap * (model.reasoningReserveMultiplier ?? 1)),
+        // Warm but below the dealer's 0.9: these are the character's real words,
+        // not a spread of pitches to dedupe.
+        temperature: 0.8,
+        signal: AbortSignal.timeout(STAGE_TIMEOUT_MS),
+      });
+    };
+    let result;
+    try {
+      result = await attemptOnce(true);
+    } catch {
+      result = await attemptOnce(false);
+    }
     recordInternalTaskUsage({
       kind: "task",
       userId,
@@ -1129,52 +1241,239 @@ export async function runBuild(build: BuildRow): Promise<void> {
       );
     };
 
-    const runTextStage = async (section: TextSection): Promise<boolean> => {
-      const st = sections[section]?.state;
-      if (st === "done") return true;
-      if (st === "running") return false; // a live reroll owns it — not this pass's
-      await mark(section, "running");
-      const characterNow = section === "identity" ? null : await getCharacter(userId, lineageId);
-      if (section !== "identity" && !characterNow) return false; // deleted mid-pass
-      const vars = stageVariables(section, { ideaText: idea.text, concept, character: characterNow });
-      const gen = await generateStageObject(userId, STAGE_TASKS[section], vars, stageSchema(section));
-      if (!gen) {
-        await mark(section, "failed", "generation_failed");
-        return false;
-      }
+    // ── The blueprint→parallel pipeline (Phase 4; measured design + judging:
+    // benchmark §10-§12). `identity` IS the blueprint call; every other text
+    // section expands from the STORED blueprint in ONE parallel wave, and the
+    // portrait kicks the moment the look line exists (off the blueprint, ~12s
+    // in). The dependency graph is exactly: everything ← blueprint; no text
+    // section depends on another — a failed section never blocks a sibling,
+    // and its free retry re-runs only its own call(s).
+
+    const storedBp = creatorBlueprintResultSchema.safeParse(build.blueprint);
+    let blueprint: CreatorBlueprintResult | null = storedBp.success ? storedBp.data : null;
+
+    const takeCost = (gen: StageGen<unknown>): void => {
       money.costMicro += gen.baseCostMicro;
       money.costKnown = money.costKnown && gen.baseCostKnown;
-      const applied = await serialized(() => applySectionResult(userId, build, section, gen.object));
-      if (!applied) {
-        await mark(section, "failed", "apply_failed");
-        return false;
+    };
+
+    /** The blueprint: generate if absent, persist BEFORE the identity apply so
+     *  a crash (or a single-section retry) never re-buys it. A pre-rework or
+     *  mid-deploy row can have identity done with NO stored blueprint — the
+     *  re-derived one then feeds the remaining sections without touching the
+     *  landed identity fields. */
+    const ensureBlueprint = async (): Promise<boolean> => {
+      const idDone = sections.identity?.state === "done";
+      if (blueprint && idDone) return true;
+      if (sections.identity?.state === "running") return false; // a live writer owns it
+      if (!blueprint) {
+        if (!idDone) await mark("identity", "running");
+        const gen = await generateStageObject(
+          userId,
+          "creator_build_blueprint",
+          { idea: idea.text, concept },
+          creatorBlueprintResultSchema,
+        );
+        if (!gen) {
+          if (!idDone) await mark("identity", "failed", "generation_failed");
+          return false;
+        }
+        takeCost(gen);
+        blueprint = gen.object;
+        await db
+          .update(creatorBuild)
+          .set({
+            blueprint: gen.object,
+            // The look line lands ONCE and is user-editable after — a re-derived
+            // blueprint never clobbers a tuned look (wireframe §04).
+            ...(build.look ? {} : { look: gen.object.look }),
+            updatedAt: nowMs(),
+          })
+          .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+        build.blueprint = gen.object;
+        if (!build.look) build.look = gen.object.look;
       }
-      await mark(section, "done");
+      if (!idDone) {
+        const id = blueprint.identity;
+        const applied = await serialized(() =>
+          applyCardStage(userId, lineageId, (i) => ({
+            ...i,
+            name: id.name,
+            tags: id.tags,
+            identity: { age: id.age, pronouns: id.pronouns, hook: id.hook },
+          })),
+        );
+        if (!applied) {
+          await mark("identity", "failed", "apply_failed");
+          return false;
+        }
+        await mark("identity", "done");
+      }
       return true;
     };
 
-    // The chain. A sequential failure ends the pass — downstream stays pending
-    // ("everything landed stays"; the failed section carries the inline retry).
-    sequential: {
-      if (!(await runTextStage("identity"))) break sequential;
-      if (!(await runTextStage("description"))) break sequential;
-      kickPortrait(); // the moment the look line exists — never blocks anything
-      if (!(await runTextStage("personality"))) break sequential;
-      if (!(await runTextStage("story"))) break sequential;
-      // Lore ∥ Voice — independent branches off the finished story.
-      await Promise.all([
-        runTextStage("lore"),
-        runTextStage("voice").then(async (ok) => {
-          if (ok) await flipReadyAndNotify(userId, lineageId);
-        }),
+    // The wave. Each runner skips done sections and fresh `running` marks (a
+    // live reroll owns those), marks running → calls → applies → marks done;
+    // every card write rides the §2 serializer.
+    const bpJson = (): string => JSON.stringify(blueprint);
+    const angleAt = (i: number): string => blueprint?.opening_angles[i] ?? "";
+
+    const runProfile = async (): Promise<void> => {
+      const d = sections.description?.state;
+      const p = sections.personality?.state;
+      if (d === "done" && p === "done") return;
+      if (d === "running" || p === "running") return;
+      // ONE call writes both sections, so their states move together — a retry
+      // of either re-runs the pair (platform-paid; they fail together anyway).
+      await mark("description", "running");
+      await mark("personality", "running");
+      const gen = await generateStageObject(
+        userId,
+        "creator_build_profile",
+        { blueprint: bpJson() },
+        creatorProfileResultSchema,
+      );
+      if (!gen) {
+        await mark("description", "failed", "generation_failed");
+        await mark("personality", "failed", "generation_failed");
+        return;
+      }
+      takeCost(gen);
+      const r = gen.object;
+      const applied = await serialized(() =>
+        applyCardStage(userId, lineageId, (i) => ({
+          ...i,
+          description: r.description,
+          personality: r.personality,
+        })),
+      );
+      if (!applied) {
+        await mark("description", "failed", "apply_failed");
+        await mark("personality", "failed", "apply_failed");
+        return;
+      }
+      await mark("description", "done");
+      await mark("personality", "done");
+    };
+
+    const runOpening = async (): Promise<void> => {
+      const st = sections.story?.state;
+      if (st === "done" || st === "running") return;
+      await mark("story", "running");
+      const gen = await generateStageObject(
+        userId,
+        "creator_build_opening",
+        { blueprint: bpJson(), angle_main: angleAt(0) },
+        creatorOpeningResultSchema,
+      );
+      if (!gen) {
+        await mark("story", "failed", "generation_failed");
+        return;
+      }
+      takeCost(gen);
+      const r = gen.object;
+      const applied = await serialized(() =>
+        applyCardStage(userId, lineageId, (i) => ({
+          ...i,
+          scenario: r.story,
+          firstMessage: r.firstMessage,
+        })),
+      );
+      if (!applied) {
+        await mark("story", "failed", "apply_failed");
+        return;
+      }
+      await mark("story", "done");
+    };
+
+    const runVoice = async (): Promise<void> => {
+      const st = sections.voice?.state;
+      if (st === "done" || st === "running") return;
+      await mark("voice", "running");
+      // Two calls, one section: greetings are angle-pinned by the blueprint
+      // (the near-twin guard), the dialogue sample imitates its calibration
+      // line — neither needs the other, so they run concurrently and apply in
+      // ONE card write. A single miss fails the section; the free retry
+      // re-runs both (~$0.002 platform COGS, not worth partial-state).
+      const [g, dlg] = await Promise.all([
+        generateStageObject(
+          userId,
+          "creator_build_greetings",
+          {
+            blueprint: bpJson(),
+            angle_main: angleAt(0),
+            angle_alt1: angleAt(1),
+            angle_alt2: angleAt(2),
+          },
+          creatorGreetingsResultSchema,
+        ),
+        generateStageObject(
+          userId,
+          "creator_build_dialogue",
+          { blueprint: bpJson() },
+          creatorDialogueResultSchema,
+        ),
       ]);
+      if (g) takeCost(g);
+      if (dlg) takeCost(dlg);
+      if (!g || !dlg) {
+        await mark("voice", "failed", "generation_failed");
+        return;
+      }
+      const applied = await serialized(() =>
+        applyCardStage(userId, lineageId, (i) => ({
+          ...i,
+          alternateGreetings: g.object.alternateGreetings,
+          messageExample: dlg.object.messageExample,
+        })),
+      );
+      if (!applied) {
+        await mark("voice", "failed", "apply_failed");
+        return;
+      }
+      await mark("voice", "done");
+    };
+
+    const runLore = async (): Promise<void> => {
+      const st = sections.lore?.state;
+      if (st === "done" || st === "running") return;
+      await mark("lore", "running");
+      const gen = await generateStageObject(
+        userId,
+        "creator_build_lore_entries",
+        { blueprint: bpJson() },
+        creatorLoreResultSchema,
+      );
+      if (!gen) {
+        await mark("lore", "failed", "generation_failed");
+        return;
+      }
+      takeCost(gen);
+      const name =
+        blueprint?.identity.name ?? (await getCharacter(userId, lineageId))?.name ?? "";
+      const ok = await writeLoreEntries(userId, build, name, gen.object);
+      if (!ok) {
+        await mark("lore", "failed", "apply_failed");
+        return;
+      }
+      await mark("lore", "done");
+    };
+
+    if (await ensureBlueprint()) {
+      kickPortrait(); // the look line exists the moment the blueprint lands
+      await Promise.all([runProfile(), runOpening(), runVoice(), runLore()]);
     }
-    // Resume case: voice already landed on an earlier pass but the flip/notify
-    // was lost with the runner. Idempotent — the UPDATE is guarded on 'draft'.
-    if (sections.voice?.state === "done") await flipReadyAndNotify(userId, lineageId);
     kickPortrait(); // resume case: look landed on an earlier pass, portrait didn't
 
     await Promise.all(pendingWork);
+
+    // READY = the FULL card, avatar included (owner ruling — no early-chat
+    // gate): every section, portrait among them, must be done. Also covers the
+    // resume case where everything landed on an earlier pass but the flip was
+    // lost with the runner — idempotent, the UPDATE is guarded on 'draft'.
+    if (CREATOR_BUILD_SECTIONS.every((s) => sections[s]?.state === "done")) {
+      await flipReadyAndNotify(userId, lineageId);
+    }
     await settleOrRelease(userId, lineageId, build, money, sections);
   } catch (err) {
     reportError("creator.build/run", err, { userId, lineageId });

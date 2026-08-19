@@ -41,6 +41,11 @@ const PINNED: Record<LlmTask, string> = {
   creator_build_lore: "char-concept",
   creator_build_voice: "char-concept",
   creator_build_blueprint: "char-concept",
+  creator_build_profile: "char-concept",
+  creator_build_opening: "char-concept",
+  creator_build_greetings: "char-concept",
+  creator_build_dialogue: "char-concept",
+  creator_build_lore_entries: "char-concept",
   studio_turn: "char-prime",
   studio_opener: "char-prime",
   creator_suggestion: "char-concept",
@@ -57,6 +62,12 @@ const FLAT_PRICE_BY_TASK: Partial<Record<LlmTask, string>> = {
   creator_build_story: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
   creator_build_lore: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
   creator_build_voice: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_blueprint: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_profile: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_opening: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_greetings: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_dialogue: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_lore_entries: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
   // The build's measured cost includes one image screen, so repinning the screen
   // moves CREATOR_BUILD_PRICE_MICRO too even though no user pays per screen.
   image_screen: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
@@ -129,6 +140,11 @@ const BINDING: Record<LlmTask, "byok" | "managed-choice" | "pinned"> = {
   creator_build_lore: "pinned",
   creator_build_voice: "pinned",
   creator_build_blueprint: "pinned",
+  creator_build_profile: "pinned",
+  creator_build_opening: "pinned",
+  creator_build_greetings: "pinned",
+  creator_build_dialogue: "pinned",
+  creator_build_lore_entries: "pinned",
 };
 
 describe("task binding flags", () => {

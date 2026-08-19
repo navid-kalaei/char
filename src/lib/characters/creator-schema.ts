@@ -641,6 +641,59 @@ export const creatorBlueprintResultSchema = z.object({
 });
 export type CreatorBlueprintResult = z.infer<typeof creatorBlueprintResultSchema>;
 
+/** Prose that arrives without terminal punctuation was truncated mid-sentence
+ *  (a real v1-prototype ship) — reject it so the stage retry gets a second
+ *  chance instead of the card carrying a cut-off paragraph. */
+const finishedProse = (s: string): boolean => /[.!?…"”’'»›)\]}~-]$/.test(s.trim());
+const proseField = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(40)
+    .max(max)
+    .refine(finishedProse, "prose looks truncated (no terminal punctuation)");
+
+// ── The blueprint→parallel expansion contracts (rework Phase 4). ONE call per
+// schema; each conditions ONLY on the blueprint (+ pinned angles), which is
+// what lets the whole wave run in parallel. The measured design + judging:
+// docs/operations/creator-build-benchmark-2026-08-18.md §10–§12. ─────────────
+
+/** description + personality from ONE writer — they can't drift apart. */
+export const creatorProfileResultSchema = z.object({
+  description: proseField(6000),
+  personality: proseField(4000),
+});
+export type CreatorProfileResult = z.infer<typeof creatorProfileResultSchema>;
+
+/** story + firstMessage from ONE writer — the opener can't contradict its own
+ *  scenario (and must not restate it; the template owns that rule). */
+export const creatorOpeningResultSchema = z.object({
+  story: proseField(6000),
+  firstMessage: proseField(6000),
+});
+export type CreatorOpeningResult = z.infer<typeof creatorOpeningResultSchema>;
+
+/** Exactly 2 alternate greetings, angle-pinned by the blueprint (the near-twin
+ *  guard that lets this run parallel with the firstMessage writer). */
+export const creatorGreetingsResultSchema = z.object({
+  alternateGreetings: z.array(proseField(6000)).length(2),
+});
+export type CreatorGreetingsResult = z.infer<typeof creatorGreetingsResultSchema>;
+
+export const creatorDialogueResultSchema = z.object({
+  messageExample: z
+    .string()
+    .trim()
+    .min(60)
+    .max(6000)
+    .refine((s) => s.startsWith("<START>"), 'must start with "<START>"')
+    .refine(
+      (s) => (s.match(/\{\{char\}\}:/g) ?? []).length >= 2,
+      "needs at least 2 {{char}}: lines",
+    ),
+});
+export type CreatorDialogueResult = z.infer<typeof creatorDialogueResultSchema>;
+
 /** The five reroll-able section keys — portrait rerolls are the priced batch
  *  endpoint, never a section reroll (wireframe §04). Derived, never re-typed. */
 export const CREATOR_REROLL_SECTIONS = CREATOR_BUILD_SECTIONS.filter(
