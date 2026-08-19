@@ -383,3 +383,54 @@ pattern).
 
 Iteration spend: ≈ $0.075 platform LLM COGS (v2 partial + v2 n=1 + v3 n=3 +
 polish n=1), $0 wallet.
+
+## 11. GLM host lock (2026-08-18) — the provider decision made effective
+
+The [glm-5.2 provider survey](glm-5.2-provider-benchmark.md) picked
+**DeepInfra primary / Decart fast fallback** and avoided Z.AI official
+(2.23s TTFB, full list price). That decision lived only as the global
+`MANAGED_PROVIDER_ORDER` *preference* (`allow_fallbacks: true`) — and
+`servedHost` instrumentation added to the structured-generate path showed
+today's calls actually landing on Decart/discount hosts, with per-call
+overhead of ~10–15s.
+
+Shipped:
+- `servedHost` on `StructuredGenerateResult` (the structured-path twin of
+  the chat path's capture) — a latency measurement can now tell a pin that
+  held from one that fell back.
+- **The lock, in config**: `providerPrefs: { order: [deepinfra, decart],
+  allowFallbacks: false }` + backend cost refreshed to the locked pair's
+  worst case (0.77/2.56) on the `char-concept` backend, in all three
+  catalogs — dev DB `char_catalog`, `data/char-models.production.enc.yaml`,
+  `data/char-models.staging.enc.yaml` (sops re-encrypted; credentials block
+  untouched, verified decrypt + roster intact).
+- **The gap that made config locks a no-op**: only chat and `runTask`
+  forwarded `backend.providerPrefs` to `buildModel`. The build pipeline,
+  dealer, both screens, and the studio opener dropped them. All five call
+  sites now forward prefs — without this, the catalog lock never reached the
+  creator flow at all.
+
+### Remeasure (v3 prototype ×3, same pitches, lock active)
+
+| | unlocked v3 (§10.1) | **locked (DeepInfra)** |
+|---|---|---|
+| serving host | Decart / discount hosts (drifting) | DeepInfra (1 call Decart — in-lock) |
+| wall-clock | 42–46s | **31s / 34s / 58s¹** |
+| per-call overhead | ~10–15s | ~3–5s |
+| LLM COGS/char | $0.0070–0.0093 | $0.0072–0.0098 |
+
+¹ run 1 hit a 29s blueprint outlier (first locked call; cold route) — its
+other five calls ran normally. Median-run wall is **~34s**, down another
+~25% from unlocked v3 and ~3× faster than the chained flow's ~107s.
+Cost is a hair higher than the promo-discount hosts but stable non-promo
+pricing (the survey's Finding 1: discounts vanish without warning).
+
+Cumulative wait-time picture for one character's full text:
+chained/aion baseline ~122s → GLM pin ~107s → v3 blueprint 42–46s →
+**v3 + host lock ~34s median**. Portrait (~6–28s, parallel from the
+blueprint's look line) fits inside that window.
+
+Caveats: n=3, one idea, one afternoon; `allowFallbacks: false` means both
+locked hosts down = the task's fallbackModels chain (char-prime) is the
+escape hatch, not a third GLM host — deliberate, per the survey's
+volatility finding. Re-run §5 after any host change.
