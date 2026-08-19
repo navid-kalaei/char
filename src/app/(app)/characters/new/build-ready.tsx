@@ -63,6 +63,11 @@ export function BuildReady({
 }) {
   const [publishing, setPublishing] = useState(false);
   const c = detail.character;
+  // The Ready card only renders for a BORN member (status ready), so both
+  // post-birth ids are present; the narrowing is for the wire's nullable type.
+  const characterRef = detail.characterRef;
+  const lineageId = detail.lineageId;
+  if (!characterRef || !lineageId) return null;
   const loreCount = detail.lore?.entries.length ?? 0;
   const portrait = detail.sections.portrait;
   const portraitRendering = portrait?.state === "running" || portrait?.state === "pending";
@@ -278,7 +283,7 @@ export function BuildReady({
             )}
           </div>
 
-          <Link href={chatUrl(detail.characterRef)} className="block">
+          <Link href={chatUrl(characterRef)} className="block">
             <Button
               type="button"
               size="lg"
@@ -298,11 +303,11 @@ export function BuildReady({
               <Sparkles className="h-3.5 w-3.5" aria-hidden />
               Studio
             </Link>
-            <Link href={characterEditorUrl(detail.characterRef)} className={ACTION_TILE}>
+            <Link href={characterEditorUrl(characterRef)} className={ACTION_TILE}>
               <Pencil className="h-3.5 w-3.5 opacity-60" aria-hidden />
               Edit character
             </Link>
-            <Link href={characterEditorUrl(detail.characterRef, "lore")} className={ACTION_TILE}>
+            <Link href={characterEditorUrl(characterRef, "lore")} className={ACTION_TILE}>
               <BookOpen className="h-3.5 w-3.5 opacity-60" aria-hidden />
               Lore{loreCount > 0 ? ` · ${loreCount}` : ""}
             </Link>
@@ -318,7 +323,7 @@ export function BuildReady({
       <CharacterPublishFlow
         active={publishing}
         character={{
-          id: detail.lineageId,
+          id: lineageId,
           name: c.name,
           description: c.description,
           personality: c.personality,

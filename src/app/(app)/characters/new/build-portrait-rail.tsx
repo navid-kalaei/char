@@ -12,10 +12,12 @@ import { RefreshCw } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";
 import { usdFromMicro } from "@/components/images/price";
 
-/** The one studio deep-link that pre-fills the look line — shared with §05's
- *  Ready card so the two doors can never point at different prompts. */
+/** The one studio deep-link that pre-fills the look line — shared with the
+ *  Ready card so the two doors can never point at different prompts. Pre-birth
+ *  (no characterRef yet) it lands on the studio home: an unborn character has
+ *  no studio session to open. */
 export function lookStudioHref(detail: CreatorBuildDetailWire): string {
-  return `${studioUrl(detail.characterRef)}?prompt=${encodeURIComponent(detail.look ?? "")}`;
+  return `${studioUrl(detail.characterRef ?? undefined)}?prompt=${encodeURIComponent(detail.look ?? "")}`;
 }
 
 import { cn } from "@/lib/utils";

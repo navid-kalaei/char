@@ -18,14 +18,18 @@ import { GenerationFailed, InsufficientBalance } from "@/components/images/image
 
 /** The shelf read — a literal shared by the screen that renders it and every
  *  action that has to refresh it (shared-key discipline). */
-export const CREATOR_IDEAS_KEY = "/api/creator/ideas";
+export const CREATOR_IDEAS_KEY = "/api/characters/ideas";
 
-export function creatorIdeaKey(ref: string): string {
-  return `/api/creator/ideas/${encodeURIComponent(ref)}`;
+export function creatorIdeaKey(ideaRef: string): string {
+  return `/api/characters/ideas/${encodeURIComponent(ideaRef)}`;
 }
 
-export function creatorBuildKey(ref: string): string {
-  return `/api/creator/builds/${encodeURIComponent(ref)}`;
+/** One cast member's API root — the sheet's poll target; its action endpoints
+ *  (`/card`, `/look`, `/portrait`, `/portraits`, `/avatar`, `/sections/…`)
+ *  all hang off it, so the member's whole wire surface derives from ONE spell
+ *  of the path. */
+export function castMemberKey(ideaRef: string, memberRef: string): string {
+  return `${creatorIdeaKey(ideaRef)}/cast/${encodeURIComponent(memberRef)}`;
 }
 
 /**

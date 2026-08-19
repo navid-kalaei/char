@@ -18,16 +18,15 @@ import { useRouter } from "next/navigation";
 import { RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { apiSend, ApiError } from "@/lib/api-client";
+import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { creatorIdeasUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
   CREATOR_SUGGESTION_CAPS,
   MAX_IDEA_CHARS,
-  creatorDealAcceptedWireSchema,
   creatorIdeaCreatedWireSchema,
   creatorIdeaListWireSchema,
-  type CreatorIdeaWire,
   type CreatorSuggestionCap,
 } from "@/lib/characters/creator-schema";
 import {
@@ -149,12 +148,12 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
       .catch(() => {});
   }
 
-  /** Deal a hand for `ref` and open its Suggestions screen. A deal already in
+  /** Deal a hand for `ref` and open the idea's own page. A deal already in
    *  flight (409) is a SUCCESS — cards are on their way. */
   async function dealAndOpen(ref: string, alreadyDealing: boolean) {
     if (!alreadyDealing) await withAbort((signal) => dealIdea(ref, signal));
     void mutate();
-    router.push(`/characters/new?idea=${encodeURIComponent(ref)}`);
+    router.push(creatorIdeaUrl(ref));
   }
 
   async function submit() {
@@ -166,20 +165,6 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         apiSend("POST", CREATOR_IDEAS_KEY, { text }, creatorIdeaCreatedWireSchema, { signal }),
       );
       await dealAndOpen(created.idea.ref, created.idea.dealing);
-    } catch (err) {
-      setNotice(creatorNotice(err, DEAL_PRESS(estimate?.priceMicro ?? 0)));
-    } finally {
-      setBusyRef(null);
-    }
-  }
-
-  /** "＋ more" straight off a shelf row — no re-typing, no screen in between. */
-  async function dealMore(idea: CreatorIdeaWire) {
-    if (busyRef !== null) return;
-    setBusyRef(idea.ref);
-    setNotice(null);
-    try {
-      await dealAndOpen(idea.ref, idea.dealing);
     } catch (err) {
       setNotice(creatorNotice(err, DEAL_PRESS(estimate?.priceMicro ?? 0)));
     } finally {
@@ -304,21 +289,32 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
           ) : null}{" "}
           · an empty box works too
         </span>
-        <Link
-          href="/characters/new?blank"
-          className="shrink-0 text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
-        >
-          skip AI — start from a blank form →
-        </Link>
+        <span className="flex shrink-0 items-center gap-3">
+          {/* The shelf lives on its own page now (/characters/ideas) — the URL
+              tree's index. Shown only once the shelf read says there IS one. */}
+          {(data?.ideas.length ?? 0) > 0 ? (
+            <Link
+              href={creatorIdeasUrl()}
+              className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+            >
+              your ideas ({data?.ideas.length}) →
+            </Link>
+          ) : null}
+          <Link
+            href="/characters/new/blank"
+            className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+          >
+            skip AI — start from a blank form →
+          </Link>
+        </span>
       </div>
-
-      <IdeaShelf
-        ideas={data?.ideas}
-        loadFailed={!data && Boolean(error)}
-        dealMicro={dealMicro}
-        busyRef={busyRef}
-        onMore={(idea) => void dealMore(idea)}
-      />
+      {!data && error ? (
+        // "Couldn't load" is its own state (rule 13): the priced button stays
+        // disabled without the estimate, so say why rather than sitting dumb.
+        <p role="status" className="font-mono text-[10px] text-muted-foreground">
+          Couldn&rsquo;t load your creator settings — reload to try again.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -400,121 +396,3 @@ function NomineeModelPicker({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-/** "Your ideas" — the shelf. The idea IS the shelf: every row reopens its cast
- *  or grows it in place, never a per-section detail (design §01). */
-function IdeaShelf({
-  ideas,
-  loadFailed,
-  dealMicro,
-  busyRef,
-  onMore,
-}: {
-  ideas: CreatorIdeaWire[] | undefined;
-  loadFailed: boolean;
-  dealMicro: number | null;
-  busyRef: string | null;
-  onMore: (idea: CreatorIdeaWire) => void;
-}) {
-  // "Couldn't load" is its own state, never "you have no ideas" (rule 13).
-  if (loadFailed) {
-    return (
-      <div className="border-t pt-4">
-        <p role="status" className="font-mono text-[10.5px] text-muted-foreground">
-          Couldn&rsquo;t load your ideas — they&rsquo;re still there. Reload to try again.
-        </p>
-      </div>
-    );
-  }
-  if (!ideas?.length) return null;
-
-  return (
-    <div className="flex flex-col gap-2.5 border-t pt-[18px]">
-      <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-        Your ideas
-      </span>
-      {ideas.map((idea) => {
-        const building = idea.buildCounts.draft ?? 0;
-        const ready = idea.buildCounts.ready ?? 0;
-        return (
-          <div
-            key={idea.ref}
-            className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-3.5 py-2.5"
-          >
-            <CastAvatars paths={idea.castAvatars} />
-            <span className="min-w-40 flex-1 text-[12.5px] text-foreground/85">
-              {idea.text ? (
-                <>&ldquo;{idea.text}&rdquo;</>
-              ) : (
-                <span className="italic text-muted-foreground">pure inspiration — no words</span>
-              )}
-            </span>
-            {idea.dealing ? (
-              <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-warning">
-                ⏳ dealing
-              </span>
-            ) : null}
-            {building > 0 ? (
-              <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-warning">
-                ⏳ {building} building
-              </span>
-            ) : null}
-            <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
-              ✓ {ready} · cast {idea.castCount}
-            </span>
-            <Link
-              href={`/characters/new?idea=${encodeURIComponent(idea.ref)}&view=cast`}
-              className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
-            >
-              open cast
-            </Link>
-            <button
-              type="button"
-              disabled={busyRef !== null}
-              onClick={() => onMore(idea)}
-              className="shrink-0 whitespace-nowrap rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
-            >
-              {busyRef === idea.ref ? (
-                "dealing…"
-              ) : dealMicro == null ? (
-                "＋ more"
-              ) : (
-                <>
-                  ＋ more · est. <Price micro={dealMicro} />
-                </>
-              )}
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** The row's stacked cast thumbnails (first three). A member whose portrait is
- *  still rendering contributes a null, so the strip and the count agree.
- *  Takes ready-made `/api/avatar/<cardId>` paths from the wire — see
- *  `castAvatars` in creator-schema for why these are not hashes. */
-function CastAvatars({ paths }: { paths: (string | null)[] }) {
-  if (!paths.length) return null;
-  return (
-    <span className="flex shrink-0 -space-x-2.5">
-      {paths.map((hash, i) =>
-        hash ? (
-          // eslint-disable-next-line @next/next/no-img-element -- /api/avatar/<cardId> is a withUser-gated route
-          <img
-            key={`${i}-${hash}`}
-            src={hash}
-            alt=""
-            className="size-[26px] rounded-full border-[1.5px] border-card object-cover"
-          />
-        ) : (
-          <span
-            key={`pending-${i}`}
-            aria-hidden
-            className="size-[26px] rounded-full border-[1.5px] border-card bg-muted"
-          />
-        ),
-      )}
-    </span>
-  );
-}

@@ -1,31 +1,19 @@
 "use client";
 
-// The creator orchestrator. Creator v2 (slice 4) makes the SCREEN A FUNCTION OF
-// THE URL instead of component state, so reload, back/forward and the design's
-// two deep links all fall out for free and nothing has to be restored by hand:
+// The BLANK full editor — /characters/new/blank: every field by hand, nothing
+// generated. The "skip AI" side door off Spark; the AI path lives on its own
+// pages (/characters/new → /characters/ideas/<ideaRef> → …/cast/<memberRef>).
 //
-//   /characters/new                        → Spark (§01)
-//   /characters/new?idea=<ref>             → Suggestions (§02)
-//   /characters/new?idea=<ref>&edit=1      → Spark, sentence prefilled
-//   /characters/new?idea=<ref>&view=cast   → Cast (§05b)
-//   /characters/new?build=<characterRef>   → Build (§03/§04), or READY (§05)
-//                                            once the build lands — same URL
-//   /characters/new?blank                  → this file's full editor, empty
-//
-// The full editor below is unchanged and is now a SIDE DOOR only (?blank, and
-// "Fine-tune in full editor" from Ready). What is REAL in it: the character
-// create/update (unchanged multipart contracts), the six per-field wands, the
-// lorebook persistence, and the AVATAR IMAGES — the metered image pipeline via
-// `AvatarGenerationModal`. Generation must root in an owned lineage (§10.2), so
-// the first generation EARLY-CREATES the character from the draft (no avatar) and
-// the final Create becomes a PUT update.
-//
-// The v1 landing + nominee screens are gone from this machine; deleting their
-// files (and the mock module they lean on) is slice 7's cleanup.
+// What is REAL in here: the character create/update (unchanged multipart
+// contracts), the six per-field wands, the lorebook persistence, and the
+// AVATAR IMAGES — the metered image pipeline via `AvatarGenerationModal`.
+// Generation must root in an owned lineage (§10.2), so the first generation
+// EARLY-CREATES the character from the draft (no avatar) and the final Create
+// becomes a PUT update.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chatUrl } from "@/lib/app-urls";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -42,10 +30,6 @@ import {
 } from "@/lib/characters/creator-mock";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import { CreatorReview } from "./creator-review";
-import { CreatorSpark } from "./creator-spark";
-import { CreatorSuggestions } from "./creator-suggestions";
-import { CreatorCast } from "./creator-cast";
-import { CreatorBuildPanel } from "./creator-build-panel";
 import type { AvatarCandidate } from "./avatar-rail";
 
 /** The editor's per-field "still generating" set. Always empty now: the v1
@@ -54,17 +38,8 @@ import type { AvatarCandidate } from "./avatar-rail";
  *  side door onto a real, already-persisted character. */
 const NO_PENDING_FIELDS: ReadonlySet<CharacterFieldKey> = new Set();
 
-export function CharacterCreator({
-  viewer,
-}: {
-  /** Server-resolved facts about who is looking, forwarded to the Build sheet's
-   *  §05 Ready card: `name`/`handle` attribute its "Publish…" side door,
-   *  `personaName` substitutes {{user}} in the first message. Nothing else on
-   *  this screen reads them. */
-  viewer: { name: string; handle: string | null; personaName: string };
-}) {
+export function BlankCharacterEditor() {
   const router = useRouter();
-  const params = useSearchParams();
   const [form, setForm] = useState<CharacterCardInput>(() => emptyCharacterCard());
   const [dirty, setDirty] = useState(false);
 
@@ -330,59 +305,30 @@ export function CharacterCreator({
     </>
   );
 
-  // ── the screen, derived from the URL (see the header comment) ──
-  const ideaRef = params.get("idea");
-  const buildRef = params.get("build");
-  const editingIdea = params.get("edit") === "1";
-
-  if (params.has("blank")) {
-    return (
-      <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-8">
-        {created ? (
-          <CreatedScreen created={created} onAnother={restart} />
-        ) : (
-          <>
-            <header className="mb-6 space-y-1">
-              <h1 className="text-3xl font-semibold tracking-tight">New character</h1>
-              <p className="text-sm text-muted-foreground">
-                The full form — every field, nothing generated. Only a name is required.
-              </p>
-            </header>
-            {reviewBody()}
-            <ConfirmDialog
-              open={confirmRestart}
-              title="Start over?"
-              description="This discards the lorebook entries and any edits you've made. Your ingredient tags are kept."
-              confirmLabel="Discard & start over"
-              cancelLabel="Keep editing"
-              destructive
-              onConfirm={restart}
-              onCancel={() => setConfirmRestart(false)}
-            />
-          </>
-        )}
-      </div>
-    );
-  }
-  // The Build sheet is the one WIDE v2 surface (main column + 270px portrait
-  // rail, §03); it owns its own card chrome (tab strip sits on the card edge).
-  // `key` remounts on tab switch so drafts/stashes never leak across characters.
-  if (buildRef) {
-    return (
-      <div className="mx-auto w-full max-w-[1000px]">
-        <CreatorBuildPanel key={buildRef} characterRef={buildRef} viewer={viewer} />
-      </div>
-    );
-  }
-  // The v2 screens are one narrow card (760px in the design), centred.
   return (
-    <div className="mx-auto w-full max-w-[760px] rounded-2xl border bg-card p-6 shadow-lg sm:px-10 sm:py-9">
-      {ideaRef && params.get("view") === "cast" ? (
-        <CreatorCast ideaRef={ideaRef} />
-      ) : ideaRef && !editingIdea ? (
-        <CreatorSuggestions ideaRef={ideaRef} />
+    <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-8">
+      {created ? (
+        <CreatedScreen created={created} onAnother={restart} />
       ) : (
-        <CreatorSpark editRef={editingIdea ? ideaRef : null} />
+        <>
+          <header className="mb-6 space-y-1">
+            <h1 className="text-3xl font-semibold tracking-tight">New character</h1>
+            <p className="text-sm text-muted-foreground">
+              The full form — every field, nothing generated. Only a name is required.
+            </p>
+          </header>
+          {reviewBody()}
+          <ConfirmDialog
+            open={confirmRestart}
+            title="Start over?"
+            description="This discards the lorebook entries and any edits you've made. Your ingredient tags are kept."
+            confirmLabel="Discard & start over"
+            cancelLabel="Keep editing"
+            destructive
+            onConfirm={restart}
+            onCancel={() => setConfirmRestart(false)}
+          />
+        </>
       )}
     </div>
   );

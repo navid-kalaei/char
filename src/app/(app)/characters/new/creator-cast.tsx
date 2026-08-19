@@ -1,28 +1,30 @@
 "use client";
 
-// THE CAST (design §05b) — "every character from one idea, one tap to chat".
-// The lazy path: never open a sheet, watch the grid fill and tap Chat.
+// THE CAST — /characters/ideas/[ideaRef]/cast: the idea's whole cast on one
+// page, and the creator's FINISH LINE. Every member is one full-width card
+// that GROWS IN PLACE: a writing member shows its portrait slot, stage strip
+// and a door to its sheet; the moment its build lands the same card becomes
+// the full Ready card (portrait picking, first message, Start chat, publish).
 //
-// Three things the annotations make load-bearing here:
-//   • Chat is the card's ONLY strong action (the one blue). Edit/reroll live one
-//     tap deeper — the card BODY opens its Build sheet, and the lazy 90% never
-//     find them. So the body is a stretched link and Chat sits above it.
-//   • A card is tappable the moment its Voice lands (`status === "ready"`); the
-//     portrait finishes in the background and never gates anything.
-//   • Grid ⇄ tabs are two zoom levels of the SAME state — this is a group-by
-//     over the idea's builds, not a second store. 5+ parallel builds land here
-//     directly (the sheet caps its tab strip at 4).
+// The page rules this component obeys (the creator rework's state law):
+//   • Page = f(URL), never f(status). A cast of 1 and a cast of 8 are the same
+//     page; nothing here navigates on a poll — cards change, the page never
+//     does.
+//   • Every member polls its OWN detail (use-build-sheet) — on this page every
+//     member is visibly being watched, so every poll stamping `watched_at`
+//     (suppressing the build_ready notification) is exactly right. The N hooks
+//     share one SWR key for the idea read, so that stays one request.
 //
-// The last cell deals more suggestions through `dealIdea`, the same money path
-// Spark's shelf row uses — one implementation, so one balance gate.
+// The dashed cell at the end deals more suggestions through `dealIdea`, the
+// same money path Spark's shelf row uses — one implementation, one balance
+// gate.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { Button } from "@/components/ui/button";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
-import { chatUrl } from "@/lib/app-urls";
+import { castMemberUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
   buildHasWorkPending,
@@ -39,13 +41,10 @@ import {
   dealIdea,
   type CreatorNotice,
 } from "./creator-states";
+import { BuildReady } from "./build-ready";
+import { useBuildSheet } from "./use-build-sheet";
 
 const POLL_MS = 3_000;
-
-/** `/characters/new?build=<ref>` — the cell's body destination (its Build sheet). */
-export function buildSheetHref(characterRef: string): string {
-  return `/characters/new?build=${encodeURIComponent(characterRef)}`;
-}
 
 /** The idea, short enough to sit INSIDE the headline ("Your «a melancholy
  *  lighthouse keeper…» cast · 3"). The design writes a one-word label there
@@ -61,7 +60,16 @@ export function castLabel(text: string, max = 34): string {
   return `${(lastSpace > max / 2 ? head.slice(0, lastSpace) : head).trimEnd()}…`;
 }
 
-export function CreatorCast({ ideaRef }: { ideaRef: string }) {
+export function CreatorCast({
+  ideaRef,
+  viewer,
+}: {
+  ideaRef: string;
+  /** Server-resolved facts about who is looking, for the Ready cards:
+   *  `name`/`handle` attribute the publish side door, `personaName`
+   *  substitutes {{user}} in the first message. */
+  viewer: { name: string; handle: string | null; personaName: string };
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CreatorNotice | null>(null);
@@ -78,7 +86,7 @@ export function CreatorCast({ ideaRef }: { ideaRef: string }) {
     // Something is still being written into this cast — follow it. `status`
     // alone is NOT that question: a build flips `ready` when Voice lands and
     // its portrait renders after, so polling on `draft` stopped one render
-    // early and froze the cell on "⏳ portrait…" until a manual reload.
+    // early and froze the card on "⏳ portrait…" until a manual reload.
     refreshInterval: (latest) =>
       latest?.idea.dealing ||
       latest?.cast.some((m) => buildHasWorkPending(m.sections, m.charge))
@@ -94,9 +102,9 @@ export function CreatorCast({ ideaRef }: { ideaRef: string }) {
     aborts.current.add(controller);
     try {
       await dealIdea(ideaRef, controller.signal);
-      // The new cards land on Suggestions — that is where picking (and the
-      // priced Build bar) lives; this grid only shows what was already built.
-      router.push(`/characters/new?idea=${encodeURIComponent(ideaRef)}`);
+      // The new cards land on the idea page — that is where picking (and the
+      // priced Build bar) lives; this page only shows what was already built.
+      router.push(creatorIdeaUrl(ideaRef));
     } catch (err) {
       setNotice(
         creatorNotice(err, {
@@ -116,8 +124,8 @@ export function CreatorCast({ ideaRef }: { ideaRef: string }) {
     return error ? (
       <p role="alert" className="text-sm text-muted-foreground">
         Couldn&rsquo;t load this cast — nothing was lost.{" "}
-        <Link href="/characters/new" className="text-primary hover:underline">
-          Back to your ideas
+        <Link href={creatorIdeaUrl(ideaRef)} className="text-primary hover:underline">
+          Back to the idea
         </Link>
       </p>
     ) : (
@@ -125,6 +133,9 @@ export function CreatorCast({ ideaRef }: { ideaRef: string }) {
     );
   }
 
+  // Build order (the wire's order): the cast fills top-down in the order the
+  // user picked, and a card keeps its slot forever — landing changes what a
+  // card SHOWS, never where it sits.
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -146,20 +157,24 @@ export function CreatorCast({ ideaRef }: { ideaRef: string }) {
           )}{" "}
           ·{" "}
           <Link
-            href={`/characters/new?idea=${encodeURIComponent(ideaRef)}`}
+            href={creatorIdeaUrl(ideaRef)}
             className="underline decoration-border underline-offset-[3px] hover:text-foreground"
           >
-            back to suggestions
+            back to the idea
           </Link>
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {data.cast.map((member) => (
-          <CastCard key={member.characterRef} member={member} />
-        ))}
-        <MoreSuggestionsCard estimate={data.estimate} busy={busy} onDeal={() => void dealMore()} />
-      </div>
+      {data.cast.map((member) => (
+        <CastMemberCard
+          key={member.memberRef}
+          ideaRef={ideaRef}
+          member={member}
+          viewer={viewer}
+        />
+      ))}
+
+      <MoreSuggestionsCard estimate={data.estimate} busy={busy} onDeal={() => void dealMore()} />
 
       {notice ? (
         <CreatorNoticeView
@@ -168,114 +183,173 @@ export function CreatorCast({ ideaRef }: { ideaRef: string }) {
           onDismiss={() => setNotice(null)}
         />
       ) : null}
-
-      <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
-        a card is tappable the moment its Voice lands — the portrait finishes in the background ·
-        a finished card goes straight into chat · one still building opens its Build sheet
-        (edit/reroll)
-      </span>
     </div>
   );
 }
 
 /**
- * One cast cell. Ready = portrait + name + hook + the one blue Chat →; still
- * building = a dashed slot carrying the stage word, the ✓✓⏳·· strip and a
- * disabled button that is STATE, not a dead control.
- *
- * Exported because §05's Ready screen shows this same cell in its cast strip —
- * "same card states in My characters, across all ideas" only holds if there is
- * one card.
+ * One member's card — the grow-in-place cell. Its own `useBuildSheet` drives
+ * it (detail poll + portrait machinery), so a landing member upgrades to the
+ * full Ready card right here, with working portrait picking and "↻ 2 more" —
+ * no navigation, no layout swap of the PAGE.
  */
-export function CastCard({ member }: { member: CreatorCastMemberWire }) {
-  const ready = member.status === "ready";
+function CastMemberCard({
+  ideaRef,
+  member,
+  viewer,
+}: {
+  ideaRef: string;
+  member: CreatorCastMemberWire;
+  viewer: { name: string; handle: string | null; personaName: string };
+}) {
+  const router = useRouter();
+  const sheet = useBuildSheet(ideaRef, member.memberRef);
+  const detail = sheet.detail;
+  const sheetHref = castMemberUrl(ideaRef, member.memberRef);
+
+  if (!detail) {
+    // "Couldn't load" is its own state, never a silently missing member. Until
+    // the detail lands, the idea read's copy of the member fills the card.
+    return (
+      <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
+        {sheet.detailError ? (
+          <p role="alert" className="text-sm text-muted-foreground">
+            Couldn&rsquo;t load this member —{" "}
+            <Link href={sheetHref} className="text-primary hover:underline">
+              open their sheet directly
+            </Link>
+          </p>
+        ) : (
+          <WritingMemberBody member={member} sheetHref={sheetHref} />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
+      {detail.status === "ready" ? (
+        <BuildReady
+          detail={detail}
+          viewer={viewer}
+          images={sheet.images}
+          orderingPortraits={sheet.orderingPortraits}
+          onOrderPortraits={sheet.orderPortraits}
+          onChoosePortrait={sheet.chooseAvatar}
+          notice={
+            sheet.notice?.section === "portrait" ? (
+              <CreatorNoticeView
+                notice={sheet.notice.body}
+                onRetry={sheet.notice.retry}
+                onDismiss={sheet.dismissNotice}
+              />
+            ) : null
+          }
+          // The workbench is the member's own page — a real navigation, so the
+          // browser's back button returns here.
+          onChangePortrait={() => router.push(sheetHref)}
+        />
+      ) : (
+        <WritingMemberBody
+          member={{
+            ...member,
+            // The polled detail is fresher than the idea read's copy.
+            name: detail.character.name,
+            hook: detail.character.hook,
+            avatarPath: detail.character.avatarUrl,
+            avatarHash: detail.character.avatarHash,
+            sections: detail.sections,
+            charge: detail.charge,
+          }}
+          sheetHref={sheetHref}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A member still being written: portrait slot + stage strip + the door to its
+ *  sheet (edit ✎, reroll ↻ and retry live THERE — this card only watches). */
+function WritingMemberBody({
+  member,
+  sheetHref,
+}: {
+  member: CreatorCastMemberWire;
+  sheetHref: string;
+}) {
   const writing = buildIsWriting(member.sections, member.charge);
   const word = buildStageWord(member.sections);
+  const failed = Object.values(member.sections).some((s) => s?.state === "failed");
   const portraitFailed = member.sections.portrait?.state === "failed";
   const name = member.name || "New character";
   return (
-    <div className="relative flex flex-col gap-2 rounded-xl border bg-card p-2.5">
-      {/* The card BODY is a stretched link so the biggest surface is never a
-          dead tap, with the Chat button layered above it (a <button> inside an
-          <a> would be invalid markup as well as a swallowed tap).
-          Its DESTINATION follows the card's own state: a finished card goes
-          where its one blue action goes — into chat. It used to always open the
-          build sheet, which on §05's Ready strip meant tapping a finished
-          sibling merely swapped which character was the hero and which was in
-          the strip. That reads as "I tapped the picture and nothing happened".
-          Still building → the sheet, which is the only useful place to be. */}
-      <Link
-        href={ready ? chatUrl(member.characterRef) : buildSheetHref(member.characterRef)}
-        className="absolute inset-0 z-0 rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      >
-        <span className="sr-only">
-          {ready ? `Chat with ${name}` : `Open ${name}’s build sheet`}
-        </span>
-      </Link>
-
-      {member.avatarPath ? (
-        // eslint-disable-next-line @next/next/no-img-element -- /api/avatar/<cardId> is a withUser-gated route
-        <img
-          src={member.avatarPath}
-          alt=""
-          className="aspect-[3/4] w-full rounded-[9px] border object-cover object-top"
-        />
-      ) : (
-        <div
-          className={cn(
-            "flex aspect-[3/4] w-full items-center justify-center rounded-[9px] border-[1.5px] border-dashed",
-            portraitFailed
-              ? "border-destructive/40 bg-destructive/[0.06]"
-              : "bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]",
-          )}
-        >
-          {/* A failed render is its own state — without this branch a refused
-              portrait sat on "⏳ portrait…" forever, promising an image that
-              was never coming. */}
-          <span
+    <div className="flex flex-row gap-4 sm:gap-6">
+      <div className="w-1/3 max-w-[200px] flex-none sm:w-1/4">
+        {member.avatarPath ? (
+          // eslint-disable-next-line @next/next/no-img-element -- /api/avatar/<cardId> is a withUser-gated route
+          <img
+            src={member.avatarPath}
+            alt=""
+            className="aspect-[3/4] w-full rounded-[11px] border object-cover object-top"
+          />
+        ) : (
+          <div
             className={cn(
-              "px-2 text-center font-mono text-[9.5px]",
-              portraitFailed ? "text-destructive" : "text-warning",
+              "flex aspect-[3/4] w-full items-center justify-center rounded-[11px] border-[1.5px] border-dashed",
+              portraitFailed
+                ? "border-destructive/40 bg-destructive/[0.06]"
+                : "bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]",
             )}
           >
-            {writing && word
-              ? `⏳ ${word}…`
-              : portraitFailed
-                ? "! portrait"
-                : ready
-                  ? "⏳ portrait…"
-                  : "· draft"}
-          </span>
-        </div>
-      )}
-
-      <span className="truncate text-[13.5px] font-bold">{name}</span>
-      {member.hook ? (
-        <span className="line-clamp-2 text-[10.5px] italic leading-snug text-muted-foreground">
-          {member.hook}
-        </span>
-      ) : null}
-      {!ready ? <BuildStageStrip sections={member.sections} /> : null}
-
-      <div className="relative z-10 mt-auto pt-1">
-        {ready ? (
-          <Link href={chatUrl(member.characterRef)} className="block">
-            <Button type="button" size="sm" className="w-full text-xs font-semibold">
-              Chat →
-            </Button>
-          </Link>
-        ) : (
-          <span className="block rounded-[9px] border bg-muted/40 py-2 text-center text-xs font-semibold text-muted-foreground">
-            {writing ? "still building…" : "draft — open to finish"}
-          </span>
+            <span
+              className={cn(
+                "px-2 text-center font-mono text-[10px]",
+                portraitFailed ? "text-destructive" : "text-warning",
+              )}
+            >
+              {writing && word ? `⏳ ${word}…` : portraitFailed ? "! portrait" : "· draft"}
+            </span>
+          </div>
         )}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+        <div className="flex flex-col gap-1">
+          <span className="truncate text-[19px] font-bold leading-tight">{name}</span>
+          {member.hook ? (
+            <span className="line-clamp-2 text-[12px] italic leading-snug text-muted-foreground">
+              {member.hook}
+            </span>
+          ) : null}
+        </div>
+        <BuildStageStrip sections={member.sections} />
+        <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
+          {writing
+            ? "this card fills in as sections land — it becomes the full character right here"
+            : failed
+              ? "a section couldn't be written — the sheet has the retry"
+              : "draft — open the sheet to finish it"}
+        </span>
+        <div className="mt-auto pt-1">
+          <Link
+            href={sheetHref}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-[10px] border px-3.5 py-2 text-[12.5px] font-medium transition-colors pointer-coarse:min-h-11",
+              failed
+                ? "border-destructive/40 bg-destructive/[0.06] text-destructive hover:bg-destructive/10"
+                : "bg-background/40 text-foreground/80 hover:bg-muted/60 hover:text-foreground",
+            )}
+          >
+            {failed ? "! open the sheet — retry" : "open the sheet — watch & edit →"}
+          </Link>
+        </div>
       </div>
     </div>
   );
 }
 
 /** The dashed violet "＋ more suggestions on this idea" cell. Free to LOOK —
- *  the ✦ price only appears once a card is picked, on Suggestions' Build bar. */
+ *  the ✦ price only appears once a card is picked, on the idea page's Build
+ *  bar. */
 function MoreSuggestionsCard({
   estimate,
   busy,
@@ -291,7 +365,7 @@ function MoreSuggestionsCard({
       disabled={busy}
       onClick={onDeal}
       className={cn(
-        "flex flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-remix/45 bg-remix/[0.06] p-3 text-center transition-colors",
+        "flex flex-col items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-remix/45 bg-remix/[0.06] p-5 text-center transition-colors",
         busy ? "opacity-60" : "hover:bg-remix/10",
       )}
     >

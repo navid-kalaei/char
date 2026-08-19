@@ -21,7 +21,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { imageListKey } from "@/components/images/image-library";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
 import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
 import {
@@ -34,7 +33,7 @@ import {
   type CreatorBuildSection,
   type CreatorCastMemberWire,
 } from "@/lib/characters/creator-schema";
-import { creatorBuildKey, creatorIdeaKey, creatorNotice, type CreatorNotice } from "./creator-states";
+import { castMemberKey, creatorIdeaKey, creatorNotice, type CreatorNotice } from "./creator-states";
 
 /** Poll cadence while the build moves — must stay well under the server's 20s
  *  watch window or the sheet stops counting as "watching". */
@@ -132,7 +131,8 @@ export interface BuildSheet {
   deleteLoreEntry: (entryId: string) => Promise<void>;
 }
 
-export function useBuildSheet(characterRef: string): BuildSheet {
+export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
+  const memberKey = castMemberKey(ideaRef, memberRef);
   const [busySection, setBusySection] = useState<CreatorBuildSection | null>(null);
   const [saving, setSaving] = useState(false);
   const [orderingPortraits, setOrderingPortraits] = useState(false);
@@ -158,7 +158,7 @@ export function useBuildSheet(characterRef: string): BuildSheet {
     data: detail,
     error: detailError,
     mutate: mutateDetail,
-  } = useApiQuery(creatorBuildKey(characterRef), creatorBuildDetailWireSchema, {
+  } = useApiQuery(memberKey, creatorBuildDetailWireSchema, {
     revalidateOnFocus: false,
     refreshInterval: (latest) => {
       if (!latest) return POLL_MS;
@@ -180,10 +180,10 @@ export function useBuildSheet(characterRef: string): BuildSheet {
     detailRef.current = detail;
   }, [detail]);
 
-  // Tab strip data — the idea read, which does NOT stamp any watch state.
+  // Sibling data — the idea read, which does NOT stamp any watch state.
   const mountedAt = useRef(Date.now());
   const { data: ideaDetail } = useApiQuery(
-    detail ? creatorIdeaKey(detail.ideaRef) : null,
+    creatorIdeaKey(ideaRef),
     creatorIdeaDetailWireSchema,
     {
       revalidateOnFocus: false,
@@ -191,19 +191,20 @@ export function useBuildSheet(characterRef: string): BuildSheet {
         if (!latest) return 0;
         // `status === "draft"` is the WRONG question here: a sibling flips
         // `ready` when its Voice lands and renders its portrait afterwards, so
-        // this stopped polling one render early and the sibling's tab/cast
-        // cell never got its avatar. Ask "is any work still coming?" instead.
+        // this stopped polling one render early and the sibling's cast cell
+        // never got its avatar. Ask "is any work still coming?" instead.
         const siblingBuilding = latest.cast.some(
-          (m) => m.characterRef !== characterRef && buildHasWorkPending(m.sections, m.charge),
+          (m) => m.memberRef !== memberRef && buildHasWorkPending(m.sections, m.charge),
         );
         return siblingBuilding && Date.now() - mountedAt.current < SIBLING_TAIL_MS ? POLL_MS : 0;
       },
     },
   );
 
-  // Candidate images ride the existing library list (slice-3 decision) — no
-  // interval of its own; the detail poll is the newness signal (effect below).
-  const imagesKey = detail ? imageListKey({ kind: "character", lineageId: detail.lineageId }) : null;
+  // Candidate images — the member-scoped list (same GeneratedImageView shape
+  // as the library's) — no interval of its own; the detail poll is the newness
+  // signal (effect below).
+  const imagesKey = `${memberKey}/portraits`;
   const { data: imageList, mutate: mutateImages } = useApiQuery(imagesKey, ImageListResponseSchema, {
     revalidateOnFocus: false,
   });
@@ -242,7 +243,7 @@ export function useBuildSheet(characterRef: string): BuildSheet {
         fd.append("baseCardId", d.cardId);
         try {
           await withAbort((signal) =>
-            apiSend("PUT", `/api/characters/${encodeURIComponent(d.lineageId)}`, fd, undefined, {
+            apiSend("PUT", `${memberKey}/card`, fd, undefined, {
               signal,
             }),
           );
@@ -288,7 +289,7 @@ export function useBuildSheet(characterRef: string): BuildSheet {
         const res = await withAbort((signal) =>
           apiSend(
             "POST",
-            `/api/characters/${encodeURIComponent(d.characterRef)}/sections/${section}/reroll`,
+            `${memberKey}/sections/${section}/reroll`,
             undefined,
             creatorSectionRerollWireSchema,
             { signal },
@@ -328,13 +329,9 @@ export function useBuildSheet(characterRef: string): BuildSheet {
     void (async () => {
       try {
         await withAbort((signal) =>
-          apiSend(
-            "POST",
-            `/api/characters/${encodeURIComponent(d.characterRef)}/sections/${section}/retry`,
-            undefined,
-            undefined,
-            { signal },
-          ),
+          apiSend("POST", `${memberKey}/sections/${section}/retry`, undefined, undefined, {
+            signal,
+          }),
         );
       } catch (err) {
         // Same as reroll: `build_busy` is invisible in the sheet, so say it
@@ -375,13 +372,9 @@ export function useBuildSheet(characterRef: string): BuildSheet {
     void (async () => {
       try {
         await withAbort((signal) =>
-          apiSend(
-            "POST",
-            `/api/characters/${encodeURIComponent(d.characterRef)}/sections/lore/restore`,
-            undefined,
-            undefined,
-            { signal },
-          ),
+          apiSend("POST", `${memberKey}/sections/lore/restore`, undefined, undefined, {
+            signal,
+          }),
         );
       } catch (err) {
         setNotice({
@@ -401,7 +394,7 @@ export function useBuildSheet(characterRef: string): BuildSheet {
     if (!d || look === (d.look ?? "")) return;
     try {
       await withAbort((signal) =>
-        apiSend("PATCH", `${creatorBuildKey(characterRef)}/look`, { look }, undefined, { signal }),
+        apiSend("PATCH", `${memberKey}/look`, { look }, undefined, { signal }),
       );
       void mutateDetail();
     } catch (err) {
@@ -421,7 +414,7 @@ export function useBuildSheet(characterRef: string): BuildSheet {
     void (async () => {
       try {
         await withAbort((signal) =>
-          apiSend("POST", `${creatorBuildKey(characterRef)}/portrait`, undefined, undefined, {
+          apiSend("POST", `${memberKey}/portrait`, undefined, undefined, {
             signal,
           }),
         );
@@ -456,13 +449,7 @@ export function useBuildSheet(characterRef: string): BuildSheet {
     void (async () => {
       try {
         await withAbort((signal) =>
-          apiSend(
-            "POST",
-            `/api/images/${encodeURIComponent(imageId)}/avatar`,
-            { characterLineageId: d.lineageId },
-            undefined,
-            { signal },
-          ),
+          apiSend("POST", `${memberKey}/avatar`, { imageId }, undefined, { signal }),
         );
       } catch (err) {
         if (!(err instanceof ApiError && err.status === 409)) {

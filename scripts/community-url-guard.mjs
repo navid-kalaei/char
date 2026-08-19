@@ -47,8 +47,11 @@ const ALLOW = new Set([
   path.join(SRC, "proxy.ts"),
 ]);
 
-/** `/c/${…}` — a dynamic public OR private app path assembled by hand. */
-const DYNAMIC = /["'`]\/(c|s|p|u|t|img|start|chat|characters|personas|lorebooks|studio)\/\$\{/;
+/** `/c/${…}` — a dynamic public OR private app path assembled by hand.
+ *  `characters(\/ideas)?` also catches the creator tree (`/characters/ideas/${…}`),
+ *  whose static middle segment would otherwise slip past the `${`-after-prefix
+ *  shape. */
+const DYNAMIC = /["'`]\/(c|s|p|u|t|img|start|chat|characters(\/ideas)?|personas|lorebooks|studio)\/\$\{/;
 /** A fixed community route with a named constant in urls.ts. */
 const LITERAL = /["'`]\/(gallery|favorites|inbox)["'`]/;
 
