@@ -112,7 +112,10 @@ export function CharacterLoreSection({
           {view.attached.map((b) => (
             <li key={b.id} className="group flex items-center gap-2.5 px-3 py-2 text-sm">
               <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <Link href={lorebookEditorUrl(b.id)} className="truncate font-medium hover:underline">
+              <Link
+                href={lorebookEditorUrl(b.shortId)}
+                className="truncate font-medium hover:underline"
+              >
                 {b.name}
               </Link>
               <span className="shrink-0 text-xs text-muted-foreground">
@@ -121,7 +124,7 @@ export function CharacterLoreSection({
                   : `${b.entryCount} ${b.entryCount === 1 ? "entry" : "entries"}`}
               </span>
               <Link
-                href={lorebookEditorUrl(b.id)}
+                href={lorebookEditorUrl(b.shortId)}
                 className="ml-auto shrink-0 text-xs font-medium text-muted-foreground hover:text-primary hover:underline"
               >
                 {b.entryCount === 0 ? "add an entry →" : "edit →"}

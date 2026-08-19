@@ -6,16 +6,18 @@
 // line stays editable throughout (edits apply to the NEXT batch); one batch in
 // flight — while rendering, the button is state, not a dead control.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";
+import { usdFromMicro } from "@/components/images/price";
 
 /** The one studio deep-link that pre-fills the look line — shared with §05's
  *  Ready card so the two doors can never point at different prompts. */
 export function lookStudioHref(detail: CreatorBuildDetailWire): string {
   return `${studioUrl(detail.characterRef)}?prompt=${encodeURIComponent(detail.look ?? "")}`;
 }
+
 import { cn } from "@/lib/utils";
 import type { GeneratedImageView } from "@/lib/validators";
 import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
@@ -144,55 +146,94 @@ export function PortraitCandidateGrid({
   detail,
   images,
   onChoose,
+  compact = false,
 }: {
   detail: CreatorBuildDetailWire;
   images: GeneratedImageView[];
   onChoose: (imageId: string) => void;
+  /** Filmstrip mode for §05's Ready card, where the strip rides a scrim on
+   *  the big portrait's bottom edge: ONE horizontal, scrollable row of
+   *  fixed-size thumbs with ring-only selection (a text badge doesn't fit a
+   *  60px thumb). Fixed thumb size + no wrapping means ordering "↻ 2 more"
+   *  never changes the overlay's footprint — new renders append at the end
+   *  of the strip. The rail keeps the default two-across grid — there the
+   *  grid IS the display, and in-flight placeholders lead. */
+  compact?: boolean;
 }) {
   const batch = detail.portraitBatch;
   const inFlight =
     batch?.status === "queued" ? Math.max(0, batch.requested - batch.delivered) : 0;
+  // The compact strip appends in-flight placeholders at its END — scroll them
+  // into view when a batch starts, so the footer's "↻ 2 more" tap visibly
+  // lands in the strip instead of past its clipped edge.
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    // scrollLeft assignment, not scrollTo() — jsdom (the test environment)
+    // doesn't implement the latter.
+    const el = stripRef.current;
+    if (compact && inFlight > 0 && el) el.scrollLeft = el.scrollWidth;
+  }, [compact, inFlight]);
   if (images.length === 0 && inFlight === 0) return null;
-  return (
-    <div className="grid grid-cols-2 gap-2">
-      {Array.from({ length: inFlight }, (_, i) => (
-        <div
-          key={`inflight-${i}`}
-          className="flex aspect-[3/4] items-center justify-center rounded-[11px] border-[1.5px] border-dashed"
-        >
-          <span className="text-center font-mono text-[10px] text-warning">
+  const placeholders = Array.from({ length: inFlight }, (_, i) => (
+    <div
+      key={`inflight-${i}`}
+      className={cn(
+        "flex aspect-[3/4] items-center justify-center border-[1.5px] border-dashed",
+        compact ? "w-[52px] flex-none rounded-[8px]" : "rounded-[11px]",
+      )}
+    >
+      <span className="text-center font-mono text-[10px] text-warning">
+        {compact ? (
+          "⏳"
+        ) : (
+          <>
             rendering…
             <br />
             ~15s
+          </>
+        )}
+      </span>
+    </div>
+  ));
+  const thumbs = images.map((img) => {
+    const chosen = img.hash === detail.character.avatarHash;
+    return (
+      <button
+        key={img.id}
+        type="button"
+        onClick={() => onChoose(img.id)}
+        aria-pressed={chosen}
+        aria-label={chosen ? "Current avatar" : "Make this the avatar"}
+        className={cn(
+          "relative aspect-[3/4] overflow-hidden border transition-shadow",
+          // 52px (not 60): three thumbs plus a PEEKING sliver of a fourth fit
+          // the card's portrait column, so overflow advertises itself — a
+          // flush row hides that the strip scrolls.
+          compact ? "w-[52px] flex-none rounded-[8px]" : "rounded-[11px]",
+          chosen
+            ? "border-2 border-primary shadow-[0_0_0_3px_hsl(var(--primary)/0.2)]"
+            : "hover:shadow-[0_0_0_2px_hsl(var(--primary)/0.25)]",
+        )}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
+        <img src={img.url} alt="" className="h-full w-full object-cover" />
+        {chosen && !compact ? (
+          <span className="absolute bottom-[7px] left-[7px] rounded-[5px] bg-primary px-1.5 py-0.5 text-[9.5px] font-semibold text-primary-foreground">
+            ✓ avatar
           </span>
-        </div>
-      ))}
-      {images.map((img) => {
-        const chosen = img.hash === detail.character.avatarHash;
-        return (
-          <button
-            key={img.id}
-            type="button"
-            onClick={() => onChoose(img.id)}
-            aria-pressed={chosen}
-            aria-label={chosen ? "Current avatar" : "Make this the avatar"}
-            className={cn(
-              "relative aspect-[3/4] overflow-hidden rounded-[11px] border transition-shadow",
-              chosen
-                ? "border-2 border-primary shadow-[0_0_0_3px_hsl(var(--primary)/0.2)]"
-                : "hover:shadow-[0_0_0_2px_hsl(var(--primary)/0.25)]",
-            )}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
-            <img src={img.url} alt="" className="h-full w-full object-cover" />
-            {chosen ? (
-              <span className="absolute bottom-[7px] left-[7px] rounded-[5px] bg-primary px-1.5 py-0.5 text-[9.5px] font-semibold text-primary-foreground">
-                ✓ avatar
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
+        ) : null}
+      </button>
+    );
+  });
+  return compact ? (
+    <div ref={stripRef} className="flex items-start gap-1.5 overflow-x-auto">
+      {thumbs}
+      {placeholders}
+    </div>
+  ) : (
+    <div className="grid grid-cols-2 gap-2">
+      {placeholders}
+      {thumbs}
     </div>
   );
 }
@@ -206,15 +247,74 @@ export function OrderPortraitsButton({
   detail,
   orderingPortraits,
   onOrder,
+  className,
+  compact = false,
 }: {
   detail: CreatorBuildDetailWire;
   orderingPortraits: boolean;
   onOrder: () => void;
+  /** Geometry override; the armed/disabled palettes stay this button's. */
+  className?: string;
+  /** The Ready card's ADD-TILE form: a dashed thumb-sized "+2 · price" cell
+   *  that rides at the end of the portrait's candidate strip — the gallery
+   *  "add more" idiom, so WHAT gets generated (more of these portraits) is
+   *  said by placement instead of a sentence. The rail keeps the full-width
+   *  labelled button. */
+  compact?: boolean;
 }) {
   const phase = phaseOf(detail.sections.portrait?.state);
   const batchQueued = detail.portraitBatch?.status === "queued";
   const batchMicro = detail.estimate.portraitBatchMicro;
   const armed = phase === "done" && !batchQueued && !orderingPortraits && batchMicro !== null;
+  if (compact) {
+    return (
+      <button
+        type="button"
+        disabled={!armed}
+        onClick={onOrder}
+        aria-label={
+          batchQueued || orderingPortraits
+            ? "Rendering 2 more portraits"
+            : "Render 2 more portraits"
+        }
+        title={batchMicro === null && !batchQueued ? "price unavailable" : undefined}
+        className={cn(
+          // Always visible directly ON the artwork (the strip's scrim is
+          // hover-only), so it carries its own blur backdrop and white-based
+          // palette instead of theme tokens.
+          "flex aspect-[3/4] w-[52px] flex-none flex-col items-center justify-center gap-0.5 rounded-[8px] border-[1.5px] border-dashed backdrop-blur-md text-[12px] font-semibold transition-colors",
+          // Dark GLASS, not paint — the same base the zoom button uses on
+          // this artwork (bg-black + blur), so the tile sits IN the photo
+          // instead of on top of it. The AI accent rides the dashed border
+          // and the lavender text; a solid violet fill read as a sticker.
+          armed
+            ? "border-remix/70 bg-black/45 text-remix hover:bg-remix-deep/70"
+            : "border-white/40 bg-black/40 text-white/80",
+        )}
+      >
+        {batchQueued || orderingPortraits ? (
+          <>
+            <RefreshCw className="h-3.5 w-3.5 animate-spin text-warning" />
+            <span className="font-mono text-[9px] text-warning">~15s</span>
+          </>
+        ) : (
+          <>
+            <span>+2</span>
+            {/* The price stays (a one-tap PAID action must wear its cost —
+                pricing rule: never a free-looking button) but muted: it is
+                information here, not the highlight. */}
+            {batchMicro === null ? (
+              <span className="font-mono text-[9px] text-white/60">n/a</span>
+            ) : (
+              <span className="font-mono text-[9px] font-medium text-remix/80">
+                {usdFromMicro(batchMicro)}
+              </span>
+            )}
+          </>
+        )}
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -225,6 +325,7 @@ export function OrderPortraitsButton({
         armed
           ? "border-remix/45 bg-remix/10 text-remix hover:bg-remix/20"
           : "text-muted-foreground opacity-70",
+        className,
       )}
     >
       {batchQueued || orderingPortraits ? (

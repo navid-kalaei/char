@@ -2313,7 +2313,7 @@ export async function getBuildDetail(
         const e = byId.get(id);
         return e ? [{ id: e.id, title: e.title, keys: e.keys, content: e.content }] : [];
       });
-      lore = { bookId: build.loreBookId, entries };
+      lore = { bookId: build.loreBookId, bookRef: book.shortId ?? book.id, entries };
     }
   }
 

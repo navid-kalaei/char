@@ -17,6 +17,14 @@ interface CharacterPortraitProps {
    * controls stack on hover.
    */
   reserveActionSlot?: boolean;
+  /**
+   * Sibling renders of this artwork (e.g. the creator's portrait candidates):
+   * expanding then pages through them with the lightbox's ‹ › arrows, ← →
+   * keys, and touch swipes, starting at `index` (where `src` sits in `urls`).
+   */
+  gallery?: { urls: string[]; index: number };
+  /** Pill centered under the expanded image — replaces the name caption. */
+  lightboxAction?: React.ReactNode;
 }
 
 /**
@@ -30,9 +38,13 @@ export function CharacterPortrait({
   fallback,
   className,
   reserveActionSlot = false,
+  gallery,
+  lightboxAction,
 }: CharacterPortraitProps) {
   const [open, setOpen] = React.useState(false);
   const [errored, setErrored] = React.useState(false);
+  const [galleryIdx, setGalleryIdx] = React.useState(0);
+  const count = gallery?.urls.length ?? 0;
 
   return (
     <div className={cn("group/portrait relative overflow-hidden bg-muted", className)}>
@@ -53,7 +65,12 @@ export function CharacterPortrait({
           {/* Subtle bottom scrim so overlaid text/controls stay legible. */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-linear-to-t from-black/35 to-transparent opacity-0 transition-opacity group-hover/portrait:opacity-100" />
           <ZoomButton
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              // Every open starts at the CURRENT artwork, wherever the last
+              // viewing session left off.
+              setGalleryIdx(gallery?.index ?? 0);
+              setOpen(true);
+            }}
             className={cn(
               // Touch screens can't hover-reveal — keep the control visible.
               "absolute top-2 h-8 w-8 opacity-0 transition-opacity group-hover/portrait:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
@@ -66,9 +83,20 @@ export function CharacterPortrait({
         </>
       )}
       <ImageLightbox
-        src={src}
+        src={gallery?.urls[galleryIdx] ?? src}
         alt={name}
-        caption={name}
+        caption={lightboxAction ? undefined : name}
+        action={lightboxAction}
+        nav={
+          count > 1
+            ? {
+                index: galleryIdx,
+                count,
+                onPrev: () => setGalleryIdx((i) => (i + count - 1) % count),
+                onNext: () => setGalleryIdx((i) => (i + 1) % count),
+              }
+            : undefined
+        }
         open={open}
         onClose={() => setOpen(false)}
       />
