@@ -149,7 +149,7 @@ function renderSheet() {
 }
 
 function openWorkbench() {
-  const toWorkbench = screen.queryByRole("button", { name: "change portrait" });
+  const toWorkbench = screen.queryAllByRole("button", { name: /change portrait/i })[0];
   if (toWorkbench) fireEvent.click(toWorkbench);
 }
 
@@ -385,10 +385,14 @@ describe("the portrait rail", () => {
     expect(button).toBeDisabled();
   });
 
-  it("stays disarmed until the included portrait lands", () => {
+  // While the first portrait renders there IS no batch button (or studio
+  // link) — a control that unlocks the instant the screen flips to Ready is
+  // one the user never gets to click, so it doesn't exist until it's live.
+  it("hides the batch controls until the included portrait lands", () => {
     wire(detailWire({ status: "draft", sections: { ...allDone(), portrait: sec("running") } }));
     renderSheet();
-    expect(screen.getByRole("button", { name: /2 more/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /2 more/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /tweak the look →/i })).not.toBeInTheDocument();
     expect(screen.getByText(/rendering — included/i)).toBeInTheDocument();
   });
 
@@ -626,7 +630,10 @@ describe("Ready — chat is the finish line", () => {
   it("rests on the Ready card once the build lands, with NO Create button", () => {
     wire(detailWire());
     render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByText("✓ saved to your library")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /change portrait/i })).toBeInTheDocument();
+    // The priced batch tap lives ON the card — generating more portraits must
+    // never require finding the workbench first.
+    expect(screen.getByRole("button", { name: /2 more/i })).toBeEnabled();
     expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
     expect(
       screen.getByText("she thinks you're the storm that finally answered back"),
@@ -655,7 +662,7 @@ describe("Ready — chat is the finish line", () => {
       `/characters/${REF}/edit`,
     );
     // One lore entry in the fixture — the count is the door's own label.
-    expect(screen.getByRole("link", { name: "Lore · 1 entry" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Lore · 1" })).toHaveAttribute(
       "href",
       `/characters/${REF}/lore`,
     );
@@ -683,50 +690,65 @@ describe("Ready — chat is the finish line", () => {
   it("keeps the workbench one tap away, and lets it close again", () => {
     wire(detailWire());
     render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: "change portrait" }));
+    fireEvent.click(screen.getByRole("button", { name: /change portrait/i }));
     expect(screen.getByRole("button", { name: "Edit Description" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /back to Maren Voss/i }));
-    expect(screen.getByText("✓ saved to your library")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit Description" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /change portrait/i })).toBeInTheDocument();
   });
 
-  it("shows the cast strip only when the build had siblings", () => {
-    wire(detailWire(), [castMember(REF, "Maren Voss", "ready")]);
-    const { unmount } = render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.queryByText(/the rest of this cast/i)).not.toBeInTheDocument();
-    unmount();
+  // The owner's ruling on the stack: every landed cast member gets the SAME
+  // full card as the first — no hero/thumbnail split.
+  it("gives every landed sibling the same full card, stacked", () => {
+    wire(detailWire(), [
+      castMember(REF, "Maren Voss", "ready"),
+      castMember("chr-ilya", "Ilya Petrov", "ready"),
+    ]);
+    responses["/api/creator/builds/chr-ilya"] = {
+      data: detailWire({
+        characterRef: "chr-ilya",
+        character: { ...detailWire().character, name: "Ilya Petrov" },
+      }),
+    };
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Ilya Petrov" })).toBeInTheDocument();
+    // Two full cards ⇒ two strong actions, each into its own chat.
+    const chats = screen.getAllByRole("link", { name: /start chat/i });
+    expect(chats).toHaveLength(2);
+    expect(chats[1]).toHaveAttribute("href", "/chat/chr-ilya");
+    expect(screen.queryByText(/still building/i)).not.toBeInTheDocument();
+  });
 
+  it("a sibling's Change portrait navigates to ITS workbench (the ?sheet=1 handover)", () => {
+    wire(detailWire(), [
+      castMember(REF, "Maren Voss", "ready"),
+      castMember("chr-ilya", "Ilya Petrov", "ready"),
+    ]);
+    responses["/api/creator/builds/chr-ilya"] = {
+      data: detailWire({
+        characterRef: "chr-ilya",
+        character: { ...detailWire().character, name: "Ilya Petrov" },
+      }),
+    };
+    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+    const doors = screen.getAllByRole("button", { name: /change portrait/i });
+    expect(doors).toHaveLength(2);
+    fireEvent.click(doors[1] as HTMLElement);
+    expect(replace).toHaveBeenCalledWith("/characters/new?build=chr-ilya&sheet=1");
+  });
+
+  it("keeps a still-building sibling visible, promising its card", () => {
     wire(detailWire(), [
       castMember(REF, "Maren Voss", "ready"),
       castMember("chr-ilya", "Ilya Petrov", "draft", { ...allDone(), story: sec("running") }),
     ]);
     render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByText(/the rest of this cast · 2/i)).toBeInTheDocument();
-    // The sibling is present as its own cell, still building — chatting with
-    // one character never hides the rest.
+    expect(screen.getByText(/still building · 1/i)).toBeInTheDocument();
+    // The sibling is present as its own cell — chatting with one character
+    // never hides the rest.
     expect(screen.getByText("Ilya Petrov")).toBeInTheDocument();
     expect(screen.getByText("still building…")).toBeInTheDocument();
-  });
-
-  it("the handover says what is still coming, so it reads as a handover", () => {
-    wire(detailWire(), [
-      castMember(REF, "Maren Voss", "ready"),
-      castMember("chr-ilya", "Ilya Petrov", "draft", { ...allDone(), voice: sec("running") }),
-      // A landed sibling whose PORTRAIT is still rendering counts too — that is
-      // exactly the state whose cell used to freeze without its avatar.
-      castMember("chr-nils", "Nils", "ready", { ...allDone(), portrait: sec("running") }),
-    ]);
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByText(/2 still finishing/i)).toBeInTheDocument();
-  });
-
-  it("drops the count once every sibling is done", () => {
-    wire(detailWire(), [
-      castMember(REF, "Maren Voss", "ready"),
-      castMember("chr-ilya", "Ilya Petrov", "ready"),
-    ]);
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByText(/the rest of this cast/i)).toBeInTheDocument();
-    expect(screen.queryByText(/still finishing/i)).not.toBeInTheDocument();
   });
 
   it("says the portrait is still coming rather than showing a broken frame", () => {

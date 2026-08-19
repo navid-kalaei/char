@@ -12,10 +12,10 @@
 //     make-or-break artifact for "do I want to chat": one glance, then the CTA.
 //     So it renders through `MessageContent`, the chat room's own component —
 //     italic narration, amber dialogue — never a re-implementation of it.
-//   • ONE blue action. Everything else is a quiet side door: Fine-tune (the
-//     existing full editor), Lore (the deep lorebook page), Publish… (the
-//     existing community flow). "change portrait" goes back to the sheet, which
-//     is where the rail and the per-section ✎/↻ live.
+//   • ONE blue action. Everything else is a row of uniform secondary chips
+//     under it: Change portrait (back to the sheet, where the rail and the
+//     per-section ✎/↻ live), Fine-tune (the existing full editor), Lore, the
+//     studio deep-link, Publish… (the existing community flow).
 
 import { useState } from "react";
 import Link from "next/link";
@@ -25,32 +25,39 @@ import { CharacterPortrait } from "@/components/character-portrait";
 import { CharacterPublishFlow } from "@/components/community/character-publish-flow";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
+import { type CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
+import type { GeneratedImageView } from "@/lib/validators";
 import {
-  buildHasWorkPending,
-  type CreatorBuildDetailWire,
-  type CreatorCastMemberWire,
-} from "@/lib/characters/creator-schema";
-import { CastCard } from "./creator-cast";
-import { possessive } from "./build-portrait-rail";
+  OrderPortraitsButton,
+  PortraitCandidateGrid,
+  lookStudioHref,
+  possessive,
+} from "./build-portrait-rail";
 
 export function BuildReady({
   detail,
-  cast,
   viewer,
+  images,
+  orderingPortraits,
+  onOrderPortraits,
+  onChoosePortrait,
+  notice,
   onChangePortrait,
 }: {
   detail: CreatorBuildDetailWire;
-  /** The idea's other members — a multi-character build shows the §05b strip
-   *  under the card so chatting with one never hides the rest. */
-  cast: CreatorCastMemberWire[];
   viewer: { name: string; handle: string | null; personaName: string };
+  /** The portrait candidates + batch machinery — the rail's own, so ordering
+   *  and choosing work right here on the card without opening the workbench. */
+  images: GeneratedImageView[];
+  orderingPortraits: boolean;
+  onOrderPortraits: () => void;
+  onChoosePortrait: (imageId: string) => void;
+  notice?: React.ReactNode;
   onChangePortrait: () => void;
 }) {
   const [publishing, setPublishing] = useState(false);
   const c = detail.character;
   const loreCount = detail.lore?.entries.length ?? 0;
-  const siblings = cast.filter((m) => m.characterRef !== detail.characterRef);
-  const stillWorking = siblings.filter((m) => buildHasWorkPending(m.sections, m.charge)).length;
   const portrait = detail.sections.portrait;
   const portraitRendering = portrait?.state === "running" || portrait?.state === "pending";
   // A failed render is its OWN state (fragility 7/13). It used to fall through
@@ -100,35 +107,42 @@ export function BuildReady({
               )}
             </div>
           )}
-          {/* The rail (and every ✎/↻) lives one tap back on the sheet — quiet,
-              because the 90% who like this portrait never need it. Loud when the
-              render failed: it is then the only way forward, so it stops being a
-              whisper and says what it is for. */}
-          <button
-            type="button"
-            onClick={onChangePortrait}
-            className={
-              portraitFailed
-                ? "self-center rounded-[9px] border border-remix/45 bg-remix/10 px-3 py-1.5 text-[11px] font-medium text-remix transition-colors hover:bg-remix/20 pointer-coarse:min-h-11"
-                : "self-center text-[10.5px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
-            }
-          >
-            {portraitFailed ? "↻ try the portrait again" : "change portrait"}
-          </button>
+          {/* Under the portrait only the FAILED state keeps a button — it is
+              then the only way forward. The everyday door back to the sheet
+              ("Change portrait") lives in the action row with its peers. */}
+          {portraitFailed ? (
+            <button
+              type="button"
+              onClick={onChangePortrait}
+              className="self-center rounded-[9px] border border-remix/45 bg-remix/10 px-3 py-1.5 text-[11px] font-medium text-remix transition-colors hover:bg-remix/20 pointer-coarse:min-h-11"
+            >
+              ↻ try the portrait again
+            </button>
+          ) : (
+            <>
+              {/* The rail's own candidates + priced "↻ 2 more", right on the
+                  card. The grid only appears once there is a choice to make
+                  (2+ renders, or a batch in flight) — a lone thumbnail under
+                  the same image says nothing. */}
+              {images.length > 1 || detail.portraitBatch?.status === "queued" ? (
+                <PortraitCandidateGrid
+                  detail={detail}
+                  images={images}
+                  onChoose={onChoosePortrait}
+                />
+              ) : null}
+              <OrderPortraitsButton
+                detail={detail}
+                orderingPortraits={orderingPortraits}
+                onOrder={onOrderPortraits}
+              />
+              {notice}
+            </>
+          )}
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
           <div className="flex flex-col gap-1.5">
-            <div className="flex flex-wrap gap-1.5">
-              <span className="rounded-md border border-success/30 bg-success/10 px-2.5 py-[3px] font-mono text-[10px] text-success">
-                ✓ saved to your library
-              </span>
-              {loreCount > 0 ? (
-                <span className="rounded-md border px-2.5 py-[3px] font-mono text-[10px] text-muted-foreground">
-                  {loreCount} lore {loreCount === 1 ? "entry" : "entries"} written
-                </span>
-              ) : null}
-            </div>
             <h1 className="text-[25px] font-bold leading-tight tracking-[-0.01em]">{c.name}</h1>
             {c.hook ? (
               <p className="text-[13px] italic text-muted-foreground">{c.hook}</p>
@@ -165,16 +179,23 @@ export function BuildReady({
             </Button>
           </Link>
 
-          {/* §07: side doors centre under the CTA on a phone, left-aligned from
-              `sm` up (where the "side doors" tag can sit on the right). */}
-          <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-2 sm:justify-start">
-            <Link href={characterEditorUrl(detail.characterRef)} className={SIDE_DOOR}>
+          {/* §07: secondary actions — uniform chips that read as buttons, not
+              as stray text; centred under the CTA on a phone, left-aligned
+              from `sm` up. */}
+          <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+            <button type="button" onClick={onChangePortrait} className={ACTION_CHIP}>
+              ↻ Change portrait
+            </button>
+            <Link href={characterEditorUrl(detail.characterRef)} className={ACTION_CHIP}>
               Fine-tune in full editor
             </Link>
-            <Link href={characterEditorUrl(detail.characterRef, "lore")} className={SIDE_DOOR}>
-              Lore{loreCount > 0 ? ` · ${loreCount} ${loreCount === 1 ? "entry" : "entries"}` : ""}
+            <Link href={characterEditorUrl(detail.characterRef, "lore")} className={ACTION_CHIP}>
+              Lore{loreCount > 0 ? ` · ${loreCount}` : ""}
             </Link>
-            <button type="button" onClick={() => setPublishing(true)} className={SIDE_DOOR}>
+            <Link href={lookStudioHref(detail)} className={ACTION_CHIP}>
+              Tweak the look in the studio
+            </Link>
+            <button type="button" onClick={() => setPublishing(true)} className={ACTION_CHIP}>
               {detail.published ? "Publish update…" : "Publish…"}
             </button>
             {detail.published ? (
@@ -182,38 +203,14 @@ export function BuildReady({
                 href={detail.published.url}
                 target="_blank"
                 rel="noreferrer"
-                className={SIDE_DOOR}
+                className={ACTION_CHIP}
               >
                 view public page ↗
               </a>
             ) : null}
-            <span className="hidden rounded-[5px] border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-muted-foreground sm:ml-auto sm:inline">
-              side doors
-            </span>
           </div>
         </div>
       </div>
-
-      {siblings.length > 0 ? (
-        <div className="flex flex-col gap-2.5 border-t pt-4">
-          <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-            the rest of this cast · {cast.length}
-            {/* The strip TAKES OVER from the tab strip the moment this build
-                lands, which — mid-batch — looks like the others were dropped.
-                Say what is still coming, so the handover reads as a handover.
-                Live: the sheet keeps polling the idea until every member's work
-                is done, the portrait included (buildHasWorkPending). */}
-            {stillWorking > 0 ? (
-              <span className="text-warning"> · ⏳ {stillWorking} still finishing</span>
-            ) : null}
-          </span>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {siblings.map((m) => (
-              <CastCard key={m.characterRef} member={m} />
-            ))}
-          </div>
-        </div>
-      ) : null}
 
       {/* The EXISTING community flow — same component the library ⋯ menu mounts,
           so the §10.1 screen and the §10.2 avatar gate are the ones already
@@ -240,5 +237,5 @@ export function BuildReady({
   );
 }
 
-const SIDE_DOOR =
-  "text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11";
+const ACTION_CHIP =
+  "rounded-[9px] border bg-background/40 px-3 py-1.5 text-[11.5px] font-medium text-foreground/80 transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-11";
