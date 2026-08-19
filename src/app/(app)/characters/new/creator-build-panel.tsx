@@ -1,35 +1,30 @@
 "use client";
 
-// The Build sheet (design §03/§04) — char-gen's live tracker re-costumed as a
-// character sheet writing itself. A render of PERSISTED state plus a live
-// tail: reload (or a return from the library) resumes with no client state to
-// restore. The URL (`/characters/new?build=<characterRef>`) and the poll
-// target are slice 4's surviving contract; the state machinery lives in
-// `use-build-sheet.ts`.
+// THE SHEET — /characters/ideas/[ideaRef]/cast/[memberRef]: one cast member's
+// workbench, a render of PERSISTED state plus a live tail. Reload (or a return
+// from the cast page) resumes with no client state to restore; the state
+// machinery lives in `use-build-sheet.ts`.
 //
-// Tabs at 2–4 parallel builds (5+ links to the Cast grid — never scrolling
-// tabs); ONLY the active tab's detail is polled (the watch heartbeat), so
-// sibling chips derive from the idea read.
-//
-// Slice 6: when the build lands, the sheet BECOMES §05's Ready card — same
-// screen, same URL, no "Create" button anywhere. The workbench is still one tap
-// away behind "change portrait", which is where the rail and the per-section
-// ✎/↻ live.
+// The page rules this component obeys (the creator rework's state law):
+//   • Page = f(URL), never f(build status): this is ALWAYS the workbench. It
+//     never swaps itself for a finished-card layout — the cast page
+//     (/…/cast) is the finish line, and going there is a CLICK, never a poll
+//     side-effect. When the build lands, the progress line flips to ✓s, the
+//     sticky bar's Start chat enables, and "✓ view the cast" is the way out.
+//   • The progress line is STATUS, not navigation — small inline chips under
+//     the header, deliberately not styled like a tab strip (the old card-edge
+//     strip read as dead tabs, a real owner-reported misread).
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
+import { chatUrl, characterEditorUrl, creatorIdeaCastUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
   CREATOR_BUILD_SECTIONS,
   CREATOR_STAGE_LABEL,
-  type CreatorBuildDetailWire,
   type CreatorBuildSection,
-  type CreatorCastMemberWire,
 } from "@/lib/characters/creator-schema";
-import { CastCard, buildSheetHref } from "./creator-cast";
 import { CreatorNoticeView } from "./creator-states";
 import { useBuildSheet } from "./use-build-sheet";
 import { BuildIdentityBlock } from "./build-identity-block";
@@ -37,27 +32,16 @@ import { BuildSectionCard } from "./build-section-card";
 import { BuildLoreCard } from "./build-lore-card";
 import { BuildVoiceCard } from "./build-voice-card";
 import { BuildPortraitRail, BuildPortraitThumb } from "./build-portrait-rail";
-import { BuildReady } from "./build-ready";
 
 export function CreatorBuildPanel({
-  characterRef,
-  viewer,
+  ideaRef,
+  memberRef,
 }: {
-  characterRef: string;
-  /** Who is looking — resolved on the server page. Only §05's Ready card reads
-   *  it (publish attribution + the {{user}} substitution in the first message). */
-  viewer: { name: string; handle: string | null; personaName: string };
+  ideaRef: string;
+  memberRef: string;
 }) {
-  const router = useRouter();
-  const search = useSearchParams();
-  const sheet = useBuildSheet(characterRef);
+  const sheet = useBuildSheet(ideaRef, memberRef);
   const { detail } = sheet;
-  // Ready is the resting state of a landed build; "Change portrait" opens the
-  // workbench back up. Local state, seeded once from `?sheet=1`: a SIBLING
-  // card's "Change portrait" navigates here (the panel is keyed by ref, so it
-  // remounts) and the param is what carries "open the workbench" across that
-  // remount. The back button strips it so a reload lands on the finish line.
-  const [sheetOpen, setSheetOpen] = useState(search.get("sheet") === "1");
 
   // Newest-landed autoscroll on the sheet's OWN scroll container (§03:
   // "newest section auto-scrolls into view"; scrollTo, never scrollIntoView —
@@ -93,9 +77,9 @@ export function CreatorBuildPanel({
   if (!detail) {
     return sheet.detailError ? (
       <p role="alert" className="text-sm text-muted-foreground">
-        Couldn&rsquo;t load this build — it is still running on the server.{" "}
-        <Link href="/library" className="text-primary hover:underline">
-          Open my characters
+        Couldn&rsquo;t load this sheet — the build is still running on the server.{" "}
+        <Link href={creatorIdeaCastUrl(ideaRef)} className="text-primary hover:underline">
+          Back to the cast
         </Link>
       </p>
     ) : (
@@ -105,18 +89,6 @@ export function CreatorBuildPanel({
 
   const ready = detail.status === "ready";
   const c = detail.character;
-  const cast = [...sheet.cast].sort((a, b) => a.createdAt - b.createdAt);
-  const onReady = ready && !sheetOpen;
-  // On Ready every landed cast member gets the SAME full card, stacked — the
-  // active build first (its detail is the polled, freshest copy), then each
-  // ready sibling rendering its own detail. No hero/thumbnail split: the owner
-  // ruled the strip treatment out ("keep all of the cards like the first one").
-  const readySiblings = cast.filter((m) => m.characterRef !== characterRef && m.status === "ready");
-  const buildingSiblings = cast.filter(
-    (m) => m.characterRef !== characterRef && m.status !== "ready",
-  );
-  // Tabs are the WORKBENCH's zoom level; on Ready the stack names everyone.
-  const showTabs = !onReady && cast.length >= 2 && cast.length <= 4;
 
   const noticeFor = (section: CreatorBuildSection) =>
     sheet.notice?.section === section ? (
@@ -128,83 +100,30 @@ export function CreatorBuildPanel({
     ) : null;
 
   return (
-    <div className="flex flex-col">
-      {/* The strip scrolls INSIDE itself on a narrow screen — the page body
-          must never scroll sideways. (§03's "never scrolling tabs" is about the
-          5+ case, which routes to the Cast grid below, not about a phone-width
-          strip of two to four.) */}
-      {showTabs ? (
-        <div
-          role="tablist"
-          aria-label="Characters building"
-          className="flex items-end gap-1 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    <div className="flex flex-col gap-2">
+      {/* Where am I: one member of the idea's cast. The cast page is one click
+          up — the URL tree made real in the chrome. */}
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
+        <Link
+          href={creatorIdeaCastUrl(ideaRef)}
+          className="text-[11.5px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
         >
-          {cast.map((member) => (
-            <BuildTab
-              key={member.characterRef}
-              member={member}
-              active={member.characterRef === characterRef}
-              detail={member.characterRef === characterRef ? detail : null}
-              onSelect={() =>
-                router.replace(`/characters/new?build=${encodeURIComponent(member.characterRef)}`)
-              }
-            />
-          ))}
-        </div>
-      ) : null}
-      {cast.length > 4 ? (
-        <div className="px-2 pb-1.5">
-          <Link
-            href={`/characters/new?idea=${encodeURIComponent(detail.ideaRef)}&view=cast`}
-            className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
-          >
-            view all {cast.length} in the cast →
-          </Link>
-        </div>
-      ) : null}
+          ← the cast
+        </Link>
+        <span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground">
+          {c.name || "New character"}&rsquo;s sheet · your idea: &laquo;
+          {detail.ideaText || "pure inspiration"}&raquo;
+        </span>
+      </div>
 
-      {onReady ? (
-        <div className="flex flex-col gap-4">
-          <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
-            <BuildReady
-              detail={detail}
-              viewer={viewer}
-              images={sheet.images}
-              orderingPortraits={sheet.orderingPortraits}
-              onOrderPortraits={sheet.orderPortraits}
-              onChoosePortrait={sheet.chooseAvatar}
-              notice={noticeFor("portrait")}
-              onChangePortrait={() => setSheetOpen(true)}
-            />
-          </div>
-          {readySiblings.map((m) => (
-            <div key={m.characterRef} className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
-              <SiblingReadyCard characterRef={m.characterRef} viewer={viewer} />
-            </div>
-          ))}
-          {buildingSiblings.length > 0 ? (
-            <div className="flex flex-col gap-2.5 pt-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-                <span className="text-warning">⏳ still building · {buildingSiblings.length}</span>{" "}
-                — each becomes a full card here when it lands
-              </span>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,180px)]">
-                {buildingSiblings.map((m) => (
-                  <CastCard key={m.characterRef} member={m} />
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        /* NO `overflow-hidden` here, deliberately: it would make this card the
-           scroll container for the sticky Start-chat bar below and quietly turn
-           the bar static on mobile. The two children with their own background
-           round their own outer corners instead. */
-        <div className="rounded-2xl border bg-card shadow-lg">
-          <>
-        {/* Stage strip — plain language, zero pipeline vocabulary. */}
+      <div className="rounded-2xl border bg-card shadow-lg">
+        {/* Progress line — plain language, zero pipeline vocabulary, and
+            deliberately NOT tab-shaped: a centered inline row of status words
+            with a leading label, nothing sitting on the card edge. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-t-2xl border-b bg-muted/30 px-5 py-2.5">
+          <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted-foreground">
+            {ready ? "✓ written" : "writing · ~1 min"}
+          </span>
           {CREATOR_BUILD_SECTIONS.map((key) => {
             const state = detail.sections[key]?.state;
             const writing = state === "running" || sheet.busySection === key;
@@ -224,9 +143,6 @@ export function CreatorBuildPanel({
               </span>
             );
           })}
-          <span className="ml-auto max-w-[45%] truncate font-mono text-[10px] text-muted-foreground">
-            ~1 min · your idea: &laquo;{detail.ideaText || "pure inspiration"}&raquo;
-          </span>
         </div>
 
         <div className="md:grid md:grid-cols-[minmax(0,1fr)_270px]">
@@ -362,146 +278,47 @@ export function CreatorBuildPanel({
         </div>
 
         {/* Bottom bar — Start chat gates on the FULL card, portrait included
-            (owner ruling, Phase-4 rework: `ready` flips only when every
-            section AND the avatar landed — in practice the portrait finishes
-            inside the text window, so this costs ~0s).
+            (owner ruling: `ready` flips only when every section AND the avatar
+            landed — in practice the portrait finishes inside the text window,
+            so this costs ~0s). The finish line is the CAST PAGE, one click
+            away — landing never swaps this layout out from under the user.
             §07: sticky on a phone (the sheet is tall and this is the exit),
             parked above AppNav's mobile tab bar and safe-area aware; ordinary
             flow again from `sm` up. Opaque, not `/20`, while sticky — sheet
             content scrolls UNDER it and must not read through. */}
         <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t bg-card/95 px-5 py-4 backdrop-blur-sm sm:static sm:bg-muted/20 sm:backdrop-blur-none">
-          <Link href={ready ? chatUrl(characterRef) : "#"} tabIndex={ready ? undefined : -1}>
+          <Link
+            href={ready && detail.characterRef ? chatUrl(detail.characterRef) : "#"}
+            tabIndex={ready ? undefined : -1}
+          >
             <Button type="button" size="lg" disabled={!ready}>
               Start chat →
             </Button>
           </Link>
-          <span className="font-mono text-[10px] text-muted-foreground">
-            enables when the whole card — portrait included — is ready
-          </span>
-          {/* Only once there IS a finish line to go back to. */}
           {ready ? (
-            <button
-              type="button"
-              onClick={() => {
-                setSheetOpen(false);
-                // Drop a `?sheet=1` so a reload lands on the finish line.
-                if (search.get("sheet")) router.replace(buildSheetHref(characterRef));
-              }}
-              className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+            <Link
+              href={creatorIdeaCastUrl(ideaRef)}
+              className="text-[11.5px] font-medium text-success underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
-              ← back to {c.name || "the finish line"}
-            </button>
+              ✓ view the finished cast →
+            </Link>
+          ) : (
+            <span className="font-mono text-[10px] text-muted-foreground">
+              enables when the whole card — portrait included — is ready
+            </span>
+          )}
+          {/* The full editor is a CHARACTER page — it only exists once the
+              character is born (ready). Pre-birth, this sheet IS the editor. */}
+          {ready && detail.characterRef ? (
+            <Link
+              href={characterEditorUrl(detail.characterRef)}
+              className="ml-auto text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+            >
+              open full editor
+            </Link>
           ) : null}
-          <Link
-            href={characterEditorUrl(characterRef)}
-            className="ml-auto text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
-          >
-            open full editor
-          </Link>
         </div>
-          </>
-        </div>
-      )}
+      </div>
     </div>
-  );
-}
-
-/**
- * A landed sibling's card on the Ready stack — the SAME BuildReady, fed by its
- * own build-sheet hook so the portrait grid and "↻ 2 more" work right on the
- * card. Its "Change portrait" navigates to the sibling's own build URL with
- * `?sheet=1`, which the remounted panel reads as "open the workbench".
- */
-function SiblingReadyCard({
-  characterRef,
-  viewer,
-}: {
-  characterRef: string;
-  viewer: { name: string; handle: string | null; personaName: string };
-}) {
-  const router = useRouter();
-  const sheet = useBuildSheet(characterRef);
-  if (!sheet.detail) {
-    // "Couldn't load" is its own state, never a silently missing character.
-    return sheet.detailError ? (
-      <p role="alert" className="text-sm text-muted-foreground">
-        Couldn&rsquo;t load this character —{" "}
-        <Link href={buildSheetHref(characterRef)} className="text-primary hover:underline">
-          open it directly
-        </Link>
-      </p>
-    ) : (
-      <p className="text-sm text-muted-foreground">Loading…</p>
-    );
-  }
-  return (
-    <BuildReady
-      detail={sheet.detail}
-      viewer={viewer}
-      images={sheet.images}
-      orderingPortraits={sheet.orderingPortraits}
-      onOrderPortraits={sheet.orderPortraits}
-      onChoosePortrait={sheet.chooseAvatar}
-      notice={
-        sheet.notice?.section === "portrait" ? (
-          <CreatorNoticeView
-            notice={sheet.notice.body}
-            onRetry={sheet.notice.retry}
-            onDismiss={sheet.dismissNotice}
-          />
-        ) : null
-      }
-      onChangePortrait={() => router.replace(`${buildSheetHref(characterRef)}&sheet=1`)}
-    />
-  );
-}
-
-/** One character tab: name + live state chip. Active = top blue inset bar;
- *  the active chip reads the (fresher) detail, siblings read the idea's cast. */
-function BuildTab({
-  member,
-  active,
-  detail,
-  onSelect,
-}: {
-  member: CreatorCastMemberWire;
-  active: boolean;
-  detail: CreatorBuildDetailWire | null;
-  onSelect: () => void;
-}) {
-  const status = detail?.status ?? member.status;
-  const sections = detail?.sections ?? member.sections;
-  let chip: React.ReactNode;
-  if (status === "ready") {
-    chip = <span className="text-success">✓ ready</span>;
-  } else {
-    const moving =
-      CREATOR_BUILD_SECTIONS.find((k) => sections[k]?.state === "running") ??
-      CREATOR_BUILD_SECTIONS.find((k) => sections[k]?.state === "pending");
-    const failed = CREATOR_BUILD_SECTIONS.find((k) => sections[k]?.state === "failed");
-    chip = moving ? (
-      <span className="text-warning">⏳ {moving}</span>
-    ) : failed ? (
-      <span className="text-destructive">! {failed}</span>
-    ) : (
-      <span className="text-muted-foreground">· draft</span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onSelect}
-      className={cn(
-        "flex shrink-0 items-center gap-2 px-3 py-2 text-[12.5px] sm:px-4 pointer-coarse:min-h-11",
-        active
-          ? "rounded-t-[10px] border border-b-0 bg-card font-semibold shadow-[inset_0_2px_0_hsl(var(--primary))]"
-          : "text-muted-foreground hover:text-foreground",
-      )}
-    >
-      <span className="max-w-24 truncate sm:max-w-36">{member.name || "New character"}</span>
-      <span className="font-mono text-[10px]">{chip}</span>
-    </button>
   );
 }

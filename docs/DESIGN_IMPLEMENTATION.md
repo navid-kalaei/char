@@ -4921,3 +4921,55 @@ did not move the number materially. `CREATOR_BUILD_PRICE_MICRO` stays at 34,000.
 - Nothing outstanding from the audit. The remaining known-unknowns are the
   measurement sample sizes: the ~1-in-9 per-stage miss rate is n=18, and the
   post-fix "all seven sections landed" result is n=6 real builds (3 + 3).
+
+---
+
+# Creator domain rework — cast members, birth-at-ready, the real URL tree (2026-08-19)
+
+Supersedes the URL→screen table in the Creator v2 slice-4 section above (the
+query-param machine on `/characters/new`) and slice 6's Ready/Cast/tab
+behavior. Owner-driven: the old flow's page identity depended on build status
+(the sheet swapped itself for the Ready card when a poll landed, anchored on an
+arbitrary "active" character), and the sheet was addressed by the CHARACTER's
+ref even though, in the domain, it belongs to the cast.
+
+## The model
+
+- **`creator_cast_member`** (migration 0058, DROP+CREATE of `creator_build`):
+  the workflow row gets its own `id` + `short_id` — the `[memberRef]` every
+  cast URL carries. `lineage_id` (NOT NULL, UNIQUE) is the member's private
+  STORAGE, never its identity; portrait batches re-key to `member_id`.
+- **Birth-at-ready**: a lineage is UNBORN while a draft member references it
+  (`unbornLineageIds` / `unbornSheetRefs` in creator-store.ts — the ONE
+  predicate). Unborn characters are excluded from `listCharacters` (so the
+  library, studio picker and name maps inherit it), the chat pages redirect
+  their URLs to the member's sheet, and `publishCharacter` refuses them as
+  not_found. A lineage with no member row (blank editor, import) is born by
+  construction. No character ref or lineage id crosses the creator wire until
+  ready.
+
+## The pages (all under the (app) gates; every trim resolves; one canonical URL per resource)
+
+    /characters/new                                  Spark (?from=<ideaRef> prefills)
+    /characters/new/blank                            blank full editor
+    /characters/ideas                                ideas index (the shelf, moved off Spark)
+    /characters/ideas/<ideaRef>                      the idea: nominees, deal / pick / build
+    /characters/ideas/<ideaRef>/cast                 the cast — the FINISH LINE
+    /characters/ideas/<ideaRef>/cast/<memberRef>     one member's sheet (workbench)
+
+State law: page = f(URL), never f(build status); polls change content, never
+the page; every navigation is a click. The cast page's member cards GROW IN
+PLACE (writing → full Ready card); there are no tabs, no 4-vs-5 fork, no
+`?sheet=1`, and the sheet never swaps itself for a finished-card layout — when
+a build lands, its progress chips flip ✓ and "view the finished cast" is the
+exit. A member resolved under the wrong idea is a 404 (never a redirect). The
+old `?idea=`/`?build=`/`?blank` URLs are gone without redirects (pre-launch,
+owner-accepted).
+
+The API tree mirrors the pages under `/api/characters/ideas/…` (the old
+`/api/creator/*` and the creator squatters under
+`/api/characters/[id]/sections/*` are deleted); the sheet's ✎ card PUT, image
+list and avatar apply are member-scoped (`…/card`, `…/portraits`, `…/avatar`).
+
+Companion docs: `docs/features/humane-urls.md` (URL table),
+`docs/architecture/data-storage.md` §8 (the birth predicate).

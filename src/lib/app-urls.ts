@@ -52,6 +52,32 @@ export function characterAvatarUrl(cardId: string): string {
   return `/api/avatar/${encodeURIComponent(cardId)}`;
 }
 
+// ── The character creator (idea → nominees → cast → member sheet) ────────────
+// The URL tree mirrors the domain tree: an idea owns its cast, a cast member
+// owns its sheet. `ideaRef` = creator_idea.short_id, `memberRef` =
+// creator_cast_member.short_id. The character's own ref only appears once the
+// member is READY (born) — via chatUrl/characterEditorUrl, never here.
+
+/** The ideas index — the "Your ideas" shelf. */
+export function creatorIdeasUrl(): string {
+  return "/characters/ideas";
+}
+
+/** One idea: its nominees, deal / pick / build. */
+export function creatorIdeaUrl(ideaRef: string): string {
+  return `/characters/ideas/${encodeURIComponent(ideaRef)}`;
+}
+
+/** The idea's cast — every member, watch & finish. */
+export function creatorIdeaCastUrl(ideaRef: string): string {
+  return `${creatorIdeaUrl(ideaRef)}/cast`;
+}
+
+/** One cast member's sheet (the workbench). */
+export function castMemberUrl(ideaRef: string, memberRef: string): string {
+  return `${creatorIdeaCastUrl(ideaRef)}/${encodeURIComponent(memberRef)}`;
+}
+
 export function personaEditorUrl(ref: string): string {
   return `/personas/${encodeURIComponent(ref)}`;
 }

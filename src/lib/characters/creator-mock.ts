@@ -3,7 +3,7 @@
 // Creator v2 replaced the mocked whole-character generation and the nominee deal
 // with REAL managed tasks (`creator-deal.ts`, `creator-build.ts`), and slice 7
 // deleted the screens that consumed them. What remains serves the FULL EDITOR
-// side door (`/characters/new?blank` and the "Fine-tune" door off the Build
+// side door (`/characters/new/blank` and the "Fine-tune" door off the Build
 // sheet), which Creator v2 deliberately left standing:
 //
 //   • `mockProposeLore` — still the swap point: a lorebook-proposal task that

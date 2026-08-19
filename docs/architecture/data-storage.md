@@ -204,3 +204,21 @@ decoupling), so no per-user file→row backfill was needed.
   its `userDataDir`/`USERS_ROOT_DIR` structured-data exports were removed.
 - Tests became Postgres integration tests sharing `scripts/test-support.ts`
   (`ensureDatabaseUrl()` + `wipeUsers()`); see the `test:*` suites.
+
+## 8. Creator cast members — workflow identity vs. character storage (2026-08-19)
+
+`creator_cast_member` (0058) is the creator's workflow row for one character
+being built: own `id` + `short_id` (the URL's `[memberRef]`), FK'd to its
+`creator_idea` and — as pure STORAGE — to the `character_lineage` the pipeline
+writes into (card snapshots, lorebook rows and portraits all live on the
+lineage from the first write; the member holds only workflow state: sections,
+charge, look, blueprint, lease columns).
+
+**Birth-at-ready** is a visibility rule, not a second store: a lineage is
+UNBORN while a draft member references it, and the ONE predicate
+(`unbornLineageIds` / `unbornSheetRefs`, creator-store.ts) gates
+`listCharacters`, the chat pages (redirect to the sheet) and the publish core.
+A lineage with no member row is born by construction — blank-editor and
+imported characters are visible immediately. This keeps one card store and one
+`generated_image` subject model while making a half-written character
+unaddressable product-wide.

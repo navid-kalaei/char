@@ -19,6 +19,7 @@ import {
 import { characterAvatarUrl } from "@/lib/app-urls";
 import { tagKey as normTagKey } from "@/lib/community/types";
 import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-archive";
+import { unbornLineageIds } from "@/lib/characters/creator-store";
 import { removeFromImported } from "@/lib/characters/character-trust";
 import { deleteChatsForCharacter } from "@/lib/chat/chats";
 import { reportError } from "@/lib/report-error";
@@ -529,15 +530,22 @@ export function publicCardToCharacter(
  * resolves. Each lineage resolves to its CURRENT snapshot.
  */
 export async function listCharacters(userId: string): Promise<Character[]> {
-  const [lineages, archivedIds] = await Promise.all([
+  const [lineages, archivedIds, unborn] = await Promise.all([
     cstore.listLineages(userId),
     readArchivedIds(userId),
+    // Birth gate: a lineage a draft cast member is still writing into is
+    // UNBORN — it exists as the creator's storage, not as a character. Every
+    // consumer of this list (library, studio picker, name maps) inherits the
+    // exclusion; the creator's own reads go through the member table instead.
+    unbornLineageIds(userId),
   ]);
   const chars = await Promise.all(
-    lineages.map(async (lin) => {
-      const rec = await cstore.getCard(lin.currentCardId);
-      return rec ? recordToCharacter(rec, lin, archivedIds.has(lin.id)) : null;
-    })
+    lineages
+      .filter((lin) => !unborn.has(lin.id))
+      .map(async (lin) => {
+        const rec = await cstore.getCard(lin.currentCardId);
+        return rec ? recordToCharacter(rec, lin, archivedIds.has(lin.id)) : null;
+      })
   );
   return chars
     .filter((c): c is Character => c !== null)

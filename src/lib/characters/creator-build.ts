@@ -46,7 +46,7 @@ import { randomInt, randomUUID } from "crypto";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/index";
-import { creatorBuild, creatorPortraitBatch, creatorSuggestion } from "@/db/schema/creator";
+import { creatorCastMember, creatorPortraitBatch, creatorSuggestion } from "@/db/schema/creator";
 import {
   cogsFromQuote,
   getBalance,
@@ -80,7 +80,7 @@ import {
 } from "@/lib/characters/characters";
 import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/characters/character-card";
 import { getLineage } from "@/lib/characters/character-store";
-import { getIdea, startBuild } from "@/lib/characters/creator-store";
+import { createCastMember, getIdea } from "@/lib/characters/creator-store";
 import {
   buildSectionsSchema,
   CREATOR_BUILD_PRICE_MICRO,
@@ -696,18 +696,18 @@ export function blueprintDriftWarnings(bp: CreatorBlueprintResult, cardText: str
  */
 async function mergeSection(
   userId: string,
-  lineageId: string,
+  memberId: string,
   section: CreatorBuildSection,
   state: { state: "pending" | "running" | "done" | "failed"; error?: string | null },
 ): Promise<void> {
   const patch = { [section]: { state: state.state, error: state.error ?? null, at: nowMs() } };
   await db
-    .update(creatorBuild)
+    .update(creatorCastMember)
     .set({
-      sections: sql`${creatorBuild.sections} || ${JSON.stringify(patch)}::jsonb`,
+      sections: sql`${creatorCastMember.sections} || ${JSON.stringify(patch)}::jsonb`,
       updatedAt: nowMs(),
     })
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
 }
 
 // ── Applying stage results (card writes = lineage snapshots) ─────────────────
@@ -785,14 +785,14 @@ async function writeLoreEntries(
       ids.push(entry.id);
     }
     await db
-      .update(creatorBuild)
+      .update(creatorCastMember)
       .set({
         loreBookId: bookId,
         loreEntryIds: ids,
         ...(prev !== null ? { prevLore: prev } : {}),
         updatedAt: nowMs(),
       })
-      .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, build.lineageId)));
+      .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, build.id)));
     build.loreBookId = bookId;
     build.loreEntryIds = ids;
     return true;
@@ -831,9 +831,9 @@ async function applySectionResult(
       // ("tweak the look" owns it — wireframe §04).
       if (ok && !build.look) {
         await db
-          .update(creatorBuild)
+          .update(creatorCastMember)
           .set({ look: r.look, updatedAt: nowMs() })
-          .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, build.lineageId)));
+          .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, build.id)));
         build.look = r.look;
       }
       return ok;
@@ -887,7 +887,7 @@ function stageSchema(section: TextSection): z.ZodType<unknown> {
 // ── Enqueue ──────────────────────────────────────────────────────────────────
 
 export type EnqueueBuildsResult =
-  | { ok: true; builds: { characterRef: string; lineageId: string }[] }
+  | { ok: true; members: { memberRef: string }[] }
   | {
       ok: false;
       code: "not_found" | "invalid_selection" | "insufficient_balance" | "rate_limited";
@@ -1031,12 +1031,13 @@ export async function enqueueBuilds(
   const sources: ({ id: string; name: string; hook: string; blurb: string; tags: string[] } | null)[] =
     "suggestionIds" in picks ? claimed : [null];
 
-  const builds: { characterRef: string; lineageId: string }[] = [];
+  const members: { memberRef: string }[] = [];
   const now = nowMs();
   for (const s of sources) {
-    // The character exists from build START (the design's early-create): name +
-    // tags seeded from the pick, the hook riding the identity extension, and
-    // the creator notes stamped with the verbatim idea — the one "silent
+    // The lineage — the member's private STORAGE — exists from build start
+    // (unborn until the build lands: `unbornLineageIds` hides it product-wide):
+    // name + tags seeded from the pick, the hook riding the identity extension,
+    // and the creator notes stamped with the verbatim idea — the one "silent
     // sensible default" that is a write, not an omission (system prompt and
     // sampling stay unset: the app defaults ARE the sensible default, and
     // writing explicit values would pin them).
@@ -1053,9 +1054,14 @@ export async function enqueueBuilds(
       ...(s ? { identity: { hook: s.hook } } : {}),
     });
     const created = await createCharacterCard(userId, input, null);
-    await startBuild(userId, { lineageId: created.lineageId, ideaId, suggestionId: s?.id ?? null });
+    const member = await createCastMember(userId, {
+      lineageId: created.lineageId,
+      ideaId,
+      suggestionId: s?.id ?? null,
+    });
+    if (!member) continue; // idea/lineage vanished mid-loop — nothing to queue
     await db
-      .update(creatorBuild)
+      .update(creatorCastMember)
       .set({
         sections: initialSections(),
         // C11: freeze the flat price the user was just quoted — the runner
@@ -1066,16 +1072,15 @@ export async function enqueueBuilds(
         nextAttemptAt: now,
         updatedAt: now,
       })
-      .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, created.lineageId)));
-    const lineage = await getLineage(userId, created.lineageId);
-    builds.push({ characterRef: lineage?.shortId ?? created.lineageId, lineageId: created.lineageId });
+      .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, member.id)));
+    members.push({ memberRef: member.shortId });
   }
-  return { ok: true, builds };
+  return { ok: true, members };
 }
 
 // ── The queue: lease, run, drain ─────────────────────────────────────────────
 
-type BuildRow = typeof creatorBuild.$inferSelect;
+type BuildRow = typeof creatorCastMember.$inferSelect;
 
 /** Lease ONE due build (fleet-safe, the creator-deal shape): pushes the wake
  *  time out by the lease window so no sibling — or the route's own kick —
@@ -1092,27 +1097,27 @@ export async function leaseDueBuild(): Promise<BuildRow | null> {
     // ever matters.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('creator_build:lease', 0))`);
     return tx.execute<Record<string, unknown>>(sql`
-      UPDATE ${creatorBuild} SET next_attempt_at = ${now + BUILD_LEASE_MS}, attempts = attempts + 1
-      WHERE lineage_id = (
-        SELECT cb.lineage_id FROM ${creatorBuild} cb
+      UPDATE ${creatorCastMember} SET next_attempt_at = ${now + BUILD_LEASE_MS}, attempts = attempts + 1
+      WHERE id = (
+        SELECT cb.id FROM ${creatorCastMember} cb
         WHERE cb.next_attempt_at IS NOT NULL AND cb.next_attempt_at <= ${now}
           AND (
-            SELECT count(*) FROM ${creatorBuild} r
+            SELECT count(*) FROM ${creatorCastMember} r
             WHERE r.user_id = cb.user_id AND r.next_attempt_at > ${now}
           ) < ${BUILD_MAX_CONCURRENT}
         ORDER BY cb.next_attempt_at
         LIMIT 1
         FOR UPDATE SKIP LOCKED
       )
-      RETURNING lineage_id
+      RETURNING id
     `);
   });
   const raw = res.rows[0];
   if (!raw) return null;
   const rows = await db
     .select()
-    .from(creatorBuild)
-    .where(eq(creatorBuild.lineageId, String(raw.lineage_id)))
+    .from(creatorCastMember)
+    .where(eq(creatorCastMember.id, String(raw.id)))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -1134,6 +1139,7 @@ function buildPriceMicro(build: BuildRow): number {
 function settleMeta(build: BuildRow) {
   return {
     kind: CREATOR_BUILD_LEDGER_META_KIND,
+    memberId: build.id,
     lineageId: build.lineageId,
     ideaId: build.ideaId,
   };
@@ -1154,6 +1160,7 @@ function settleCogs(money: PassMoney): DebitCogs {
  */
 export async function runBuild(build: BuildRow): Promise<void> {
   const userId = build.userId;
+  const memberId = build.id;
   const lineageId = build.lineageId;
   const money: PassMoney = {
     charge: build.charge,
@@ -1181,7 +1188,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
     error?: string | null,
   ): Promise<void> => {
     sections[section] = { state, error: error ?? null, at: nowMs() };
-    await mergeSection(userId, lineageId, section, { state, error });
+    await mergeSection(userId, memberId, section, { state, error });
     // Anchor the settle the MOMENT the first section lands (still `held`):
     // from here on, a crashed pass is finished by the wallet reconciler at the
     // recorded flat price instead of being abandoned-released at 60 min — the
@@ -1206,9 +1213,9 @@ export async function runBuild(build: BuildRow): Promise<void> {
       // Idea or character deleted under us — the row is cascading away.
       if (money.charge === "held" && money.reserveId) {
         await releaseReserve(userId, money.reserveId).catch(() => {});
-        await setCharge(userId, lineageId, "refunded", money.reserveId);
+        await setCharge(userId, memberId, "refunded", money.reserveId);
       }
-      await quiesce(userId, lineageId);
+      await quiesce(userId, memberId);
       return;
     }
 
@@ -1219,8 +1226,8 @@ export async function runBuild(build: BuildRow): Promise<void> {
         const st = sections[s]?.state;
         if (st === "running" || st === "pending") await mark(s, "failed", "stalled");
       }
-      await settleOrRelease(userId, lineageId, build, money, sections);
-      await quiesce(userId, lineageId);
+      await settleOrRelease(userId, build, money, sections);
+      await quiesce(userId, memberId);
       return;
     }
 
@@ -1327,7 +1334,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
         takeCost(gen);
         blueprint = gen.object;
         await db
-          .update(creatorBuild)
+          .update(creatorCastMember)
           .set({
             blueprint: gen.object,
             // The look line lands ONCE and is user-editable after — a re-derived
@@ -1335,7 +1342,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
             ...(build.look ? {} : { look: gen.object.look }),
             updatedAt: nowMs(),
           })
-          .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+          .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
         build.blueprint = gen.object;
         if (!build.look) build.look = gen.object.look;
       }
@@ -1535,12 +1542,12 @@ export async function runBuild(build: BuildRow): Promise<void> {
     // resume case where everything landed on an earlier pass but the flip was
     // lost with the runner — idempotent, the UPDATE is guarded on 'draft'.
     if (CREATOR_BUILD_SECTIONS.every((s) => sections[s]?.state === "done")) {
-      await flipReadyAndNotify(userId, lineageId);
+      await flipReadyAndNotify(userId, memberId, lineageId);
     }
-    await settleOrRelease(userId, lineageId, build, money, sections);
+    await settleOrRelease(userId, build, money, sections);
   } catch (err) {
     reportError("creator.build/run", err, { userId, lineageId });
-    await settleOrRelease(userId, lineageId, build, money, sections).catch(() => {});
+    await settleOrRelease(userId, build, money, sections).catch(() => {});
   } finally {
     // Anything still `running` when the pass ends belongs to NO live writer —
     // this pass held the lease, and it is over. Left alone that section strands
@@ -1557,25 +1564,25 @@ export async function runBuild(build: BuildRow): Promise<void> {
     // every section rather than a guard per stage.
     for (const s of CREATOR_BUILD_SECTIONS) {
       if (sections[s]?.state !== "running") continue;
-      await mergeSection(userId, lineageId, s, {
+      await mergeSection(userId, memberId, s, {
         state: "failed",
         error: "interrupted",
       }).catch(() => {});
     }
-    await quiesce(userId, lineageId).catch(() => {});
+    await quiesce(userId, memberId).catch(() => {});
   }
 }
 
 async function setCharge(
   userId: string,
-  lineageId: string,
+  memberId: string,
   charge: CreatorChargeState,
   reserveId: string | null,
 ): Promise<void> {
   await db
-    .update(creatorBuild)
+    .update(creatorCastMember)
     .set({ charge, reserveId, updatedAt: nowMs() })
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
 }
 
 /** Pass-end money resolution: anything landed (this pass or ever) → settle the
@@ -1584,7 +1591,6 @@ async function setCharge(
  *  the abandon sweep still frees it; the user is never charged either way). */
 async function settleOrRelease(
   userId: string,
-  lineageId: string,
   build: BuildRow,
   money: PassMoney,
   sections: CreatorBuildSections,
@@ -1609,37 +1615,37 @@ async function settleOrRelease(
       meta,
     }).catch((e) => reportError("creator.build/settle", e, { userId }));
     money.charge = "settled";
-    await setCharge(userId, lineageId, "settled", money.reserveId);
+    await setCharge(userId, build.id, "settled", money.reserveId);
   } else {
     await releaseReserve(userId, money.reserveId).catch(() => {});
     money.charge = "refunded";
-    await setCharge(userId, lineageId, "refunded", money.reserveId);
+    await setCharge(userId, build.id, "refunded", money.reserveId);
   }
 }
 
 /** End the pass: the build goes idle until a human retry (or a reroll). */
-async function quiesce(userId: string, lineageId: string): Promise<void> {
+async function quiesce(userId: string, memberId: string): Promise<void> {
   await db
-    .update(creatorBuild)
+    .update(creatorCastMember)
     .set({ nextAttemptAt: null, updatedAt: nowMs() })
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
 }
 
 /** draft→ready exactly once (guarded UPDATE), then the §05b notification —
  *  suppressed when the owner's sheet polled this build within the watch
  *  window (the card flipping IS the notification for a watcher). */
-async function flipReadyAndNotify(userId: string, lineageId: string): Promise<void> {
+async function flipReadyAndNotify(userId: string, memberId: string, lineageId: string): Promise<void> {
   const rows = await db
-    .update(creatorBuild)
+    .update(creatorCastMember)
     .set({ status: "ready", updatedAt: nowMs() })
     .where(
       and(
-        eq(creatorBuild.userId, userId),
-        eq(creatorBuild.lineageId, lineageId),
-        eq(creatorBuild.status, "draft"),
+        eq(creatorCastMember.userId, userId),
+        eq(creatorCastMember.id, memberId),
+        eq(creatorCastMember.status, "draft"),
       ),
     )
-    .returning({ watchedAt: creatorBuild.watchedAt });
+    .returning({ watchedAt: creatorCastMember.watchedAt });
   const flipped = rows[0];
   if (!flipped) return;
   const watched = flipped.watchedAt !== null && nowMs() - flipped.watchedAt < WATCH_WINDOW_MS;
@@ -1685,13 +1691,13 @@ async function runFirstPortrait(
     build.portraitModelId = build.portraitModelId ?? model.id;
     build.portraitSeed = build.portraitSeed ?? randomInt(0, 2 ** 31 - 1);
     await db
-      .update(creatorBuild)
+      .update(creatorCastMember)
       .set({
         portraitModelId: build.portraitModelId,
         portraitSeed: build.portraitSeed,
         updatedAt: nowMs(),
       })
-      .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, build.lineageId)));
+      .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, build.id)));
   }
   const character = await getCharacter(userId, build.lineageId);
   const result = await generateImage(userId, {
@@ -1762,11 +1768,11 @@ export type RetryResult =
       retryAfterSec?: number;
     };
 
-async function readBuildRow(userId: string, lineageId: string): Promise<BuildRow | null> {
+async function readBuildRow(userId: string, memberId: string): Promise<BuildRow | null> {
   const rows = await db
     .select()
-    .from(creatorBuild)
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)))
+    .from(creatorCastMember)
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -1788,10 +1794,10 @@ function hasFreshRunning(sections: CreatorBuildSections): boolean {
  */
 export async function retryBuildSection(
   userId: string,
-  lineageId: string,
+  memberId: string,
   section: CreatorBuildSection,
 ): Promise<RetryResult> {
-  const build = await readBuildRow(userId, lineageId);
+  const build = await readBuildRow(userId, memberId);
   if (!build) return { ok: false, code: "not_found", message: "Build not found." };
   const sections = buildSectionsSchema.parse(build.sections);
   if (sections[section]?.state !== "failed") {
@@ -1818,9 +1824,9 @@ export async function retryBuildSection(
       };
     }
   }
-  await mergeSection(userId, lineageId, section, { state: "pending" });
+  await mergeSection(userId, memberId, section, { state: "pending" });
   await db
-    .update(creatorBuild)
+    .update(creatorCastMember)
     .set({
       attempts: 0,
       nextAttemptAt: nowMs(),
@@ -1832,7 +1838,7 @@ export async function retryBuildSection(
         ? { priceMicro: CREATOR_BUILD_PRICE_MICRO }
         : {}),
     })
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
   return { ok: true };
 }
 
@@ -1866,12 +1872,12 @@ export type RerollResult =
  */
 export async function rerollSection(
   userId: string,
-  lineageId: string,
+  memberId: string,
   section: string,
 ): Promise<RerollResult> {
   const key = CREATOR_REROLL_SECTIONS.find((s) => s === section);
   if (!key) return { ok: false, code: "invalid_section", message: "Not a rerollable section." };
-  const build = await readBuildRow(userId, lineageId);
+  const build = await readBuildRow(userId, memberId);
   if (!build) return { ok: false, code: "not_found", message: "Build not found." };
   const sections = buildSectionsSchema.parse(build.sections);
   if (build.nextAttemptAt !== null || hasFreshRunning(sections)) {
@@ -1881,7 +1887,7 @@ export async function rerollSection(
     return { ok: false, code: "section_not_ready", message: "This section hasn't landed yet." };
   }
   const idea = await getIdea(userId, build.ideaId);
-  const character = await getCharacter(userId, lineageId);
+  const character = await getCharacter(userId, build.lineageId);
   if (!idea || !character) return { ok: false, code: "not_found", message: "Build not found." };
   const suggestion = build.suggestionId
     ? ((await db
@@ -1897,7 +1903,7 @@ export async function rerollSection(
         .then((r) => r[0])) ?? null)
     : null;
 
-  await mergeSection(userId, lineageId, key, { state: "running" });
+  await mergeSection(userId, memberId, key, { state: "running" });
   try {
     const vars = stageVariables(key, {
       ideaText: idea.text,
@@ -1920,7 +1926,7 @@ export async function rerollSection(
     });
     if (!run.ok) {
       // Content unchanged — the section is still its landed self.
-      await mergeSection(userId, lineageId, key, { state: "done" });
+      await mergeSection(userId, memberId, key, { state: "done" });
       return {
         ok: false,
         code: run.code,
@@ -1932,20 +1938,20 @@ export async function rerollSection(
     }
     const parsed = stageSchema(key).safeParse(JSON.parse(run.output));
     if (!parsed.success) {
-      await mergeSection(userId, lineageId, key, { state: "done" });
+      await mergeSection(userId, memberId, key, { state: "done" });
       return { ok: false, code: "generation_failed", message: "The model returned an unusable result." };
     }
     const applied = await applySectionResult(userId, build, key, parsed.data);
     // `done` either way: on apply failure the section still holds its landed
     // content — the reroll simply didn't take.
-    await mergeSection(userId, lineageId, key, { state: "done" });
+    await mergeSection(userId, memberId, key, { state: "done" });
     if (!applied) {
       return { ok: false, code: "generation_failed", message: "Couldn't save the rerolled section." };
     }
     return { ok: true };
   } catch (err) {
-    reportError("creator.build/reroll", err, { userId, lineageId, section: key });
-    await mergeSection(userId, lineageId, key, { state: "done" }).catch(() => {});
+    reportError("creator.build/reroll", err, { userId, memberId, section: key });
+    await mergeSection(userId, memberId, key, { state: "done" }).catch(() => {});
     return { ok: false, code: "generation_failed", message: "Something went wrong on our side." };
   }
 }
@@ -1972,8 +1978,8 @@ export type RestoreLoreResult =
  * same `writeLoreEntries`, which stashes the CURRENT entries in turn — so
  * "restore previous" undoes itself, and a mis-tap is never a one-way door.
  */
-export async function restoreLore(userId: string, lineageId: string): Promise<RestoreLoreResult> {
-  const build = await readBuildRow(userId, lineageId);
+export async function restoreLore(userId: string, memberId: string): Promise<RestoreLoreResult> {
+  const build = await readBuildRow(userId, memberId);
   if (!build) return { ok: false, code: "not_found", message: "Build not found." };
   const prev = prevLoreSchema.safeParse(build.prevLore);
   if (!prev.success) {
@@ -1983,13 +1989,13 @@ export async function restoreLore(userId: string, lineageId: string): Promise<Re
   if (build.nextAttemptAt !== null || hasFreshRunning(sections)) {
     return { ok: false, code: "build_busy", message: "The build is still writing — try in a moment." };
   }
-  const character = await getCharacter(userId, lineageId);
+  const character = await getCharacter(userId, build.lineageId);
   if (!character) return { ok: false, code: "not_found", message: "Build not found." };
   const ok = await writeLoreEntries(userId, build, character.name, { entries: prev.data });
   if (!ok) return { ok: false, code: "not_found", message: "Couldn't restore the previous lore." };
   // The section is `done` either way (its rows exist); a restore that ran on a
   // FAILED lore section has just given it content, so say so.
-  await mergeSection(userId, lineageId, "lore", { state: "done" });
+  await mergeSection(userId, memberId, "lore", { state: "done" });
   return { ok: true };
 }
 
@@ -2003,7 +2009,14 @@ export async function restoreLore(userId: string, lineageId: string): Promise<Re
  * editable: its DRAFT is resumable, not locked.
  */
 export async function buildHasExclusiveWrite(userId: string, lineageId: string): Promise<boolean> {
-  const build = await readBuildRow(userId, lineageId);
+  // Callers (the card-mutating routes) hold a LINEAGE id, not a member id —
+  // resolve through the member's unique lineage column.
+  const rows = await db
+    .select()
+    .from(creatorCastMember)
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.lineageId, lineageId)))
+    .limit(1);
+  const build = rows[0];
   if (!build) return false;
   if (build.nextAttemptAt !== null) return true;
   const sections = buildSectionsSchema.parse(build.sections);
@@ -2020,14 +2033,14 @@ export async function buildHasExclusiveWrite(userId: string, lineageId: string):
  *  edits apply to the NEXT batch; wireframe §04). */
 export async function updateBuildLook(
   userId: string,
-  lineageId: string,
+  memberId: string,
   look: string,
 ): Promise<boolean> {
   const rows = await db
-    .update(creatorBuild)
+    .update(creatorCastMember)
     .set({ look, updatedAt: nowMs() })
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)))
-    .returning({ lineageId: creatorBuild.lineageId });
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)))
+    .returning({ id: creatorCastMember.id });
   return rows.length > 0;
 }
 
@@ -2069,9 +2082,9 @@ async function batchModel(userId: string, build: BuildRow): Promise<ImageModel |
  */
 export async function enqueuePortraitBatch(
   userId: string,
-  lineageId: string,
+  memberId: string,
 ): Promise<EnqueueBatchResult> {
-  const build = await readBuildRow(userId, lineageId);
+  const build = await readBuildRow(userId, memberId);
   if (!build) return { ok: false, code: "not_found", message: "Build not found." };
   const sections = buildSectionsSchema.parse(build.sections);
   if (sections.portrait?.state !== "done") {
@@ -2099,7 +2112,7 @@ export async function enqueuePortraitBatch(
     .values({
       id: randomUUID(),
       userId,
-      lineageId,
+      memberId,
       status: "queued",
       requested: PORTRAIT_BATCH_SIZE,
       imageIds: [],
@@ -2160,7 +2173,7 @@ async function finishBatch(
  *  by the user's tap (`POST /api/images/[id]/avatar`). */
 export async function runPortraitBatch(batch: BatchRow): Promise<void> {
   try {
-    const build = await readBuildRow(batch.userId, batch.lineageId);
+    const build = await readBuildRow(batch.userId, batch.memberId);
     if (!build) {
       await finishBatch(batch, "failed", "character_gone");
       return;
@@ -2174,7 +2187,7 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
       await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "model_unavailable");
       return;
     }
-    const character = await getCharacter(batch.userId, batch.lineageId);
+    const character = await getCharacter(batch.userId, build.lineageId);
     const prompt = portraitPrompt(character?.name ?? "", build.look ?? "");
 
     const remaining = Math.max(0, batch.requested - batch.imageIds.length);
@@ -2185,7 +2198,9 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
       Array.from({ length: remaining }, async () => {
         const result = await generateImage(batch.userId, {
           modelId: model.id,
-          characterLineageId: batch.lineageId,
+          // The render still roots in the member's LINEAGE — generated_image is
+          // lineage-keyed (§10.2); the member is workflow identity only.
+          characterLineageId: build.lineageId,
           prompt,
           // Fresh seed per candidate — rerolls VARY; faithfulness lives in the
           // frozen checkpoint + look line, and each realized seed is recorded
@@ -2258,32 +2273,32 @@ export async function expireStalePortraitBatches(): Promise<number> {
 // ── The sheet's poll read ────────────────────────────────────────────────────
 
 /**
- * Everything the Build sheet renders, in one read — and the WATCH stamp: the
+ * Everything the member's sheet renders, in one read — and the WATCH stamp: the
  * owner polling this IS "the watching client telling the server" (§05b), so a
  * ready-flip within the window suppresses its notification. Debounced like
  * `touchIdea`, or every poll tick would rewrite the row.
  */
-export async function getBuildDetail(
+export async function getMemberDetail(
   userId: string,
-  lineageId: string,
+  memberId: string,
 ): Promise<CreatorBuildDetailWire | null> {
-  const build = await readBuildRow(userId, lineageId);
+  const build = await readBuildRow(userId, memberId);
   if (!build) return null;
   const [idea, character, lineage, live, batchRows] = await Promise.all([
     getIdea(userId, build.ideaId),
-    getCharacter(userId, lineageId),
-    getLineage(userId, lineageId),
+    getCharacter(userId, build.lineageId),
+    getLineage(userId, build.lineageId),
     // §05's "Publish…" door: whether this lineage is ALREADY live decides
     // whether the flow opens as a first publish or as version N. Owner-scoped
     // single-row read — the same one the library ⋯ menu drives itself from.
-    publishedStateForLineage(userId, lineageId),
+    publishedStateForLineage(userId, build.lineageId),
     db
       .select()
       .from(creatorPortraitBatch)
       .where(
         and(
           eq(creatorPortraitBatch.userId, userId),
-          eq(creatorPortraitBatch.lineageId, lineageId),
+          eq(creatorPortraitBatch.memberId, memberId),
         ),
       )
       .orderBy(desc(creatorPortraitBatch.createdAt))
@@ -2294,9 +2309,9 @@ export async function getBuildDetail(
   const now = nowMs();
   if (build.watchedAt === null || now - build.watchedAt > WATCH_DEBOUNCE_MS) {
     await db
-      .update(creatorBuild)
+      .update(creatorCastMember)
       .set({ watchedAt: now })
-      .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)));
+      .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
   }
 
   const model = await batchModel(userId, build);
@@ -2318,8 +2333,12 @@ export async function getBuildDetail(
   }
 
   return {
-    characterRef: lineage.shortId,
-    lineageId,
+    memberRef: build.shortId,
+    // The BORN character's refs, for Start-chat/editor links and the publish
+    // flow — null until ready: an unborn character cannot be addressed, by
+    // construction.
+    characterRef: build.status === "ready" ? lineage.shortId : null,
+    lineageId: build.status === "ready" ? build.lineageId : null,
     cardId: character.cardId,
     ideaRef: idea.shortId,
     ideaText: idea.text,

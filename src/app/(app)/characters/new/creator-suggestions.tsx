@@ -19,6 +19,7 @@ import { mutate as globalMutate } from "swr";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { Button } from "@/components/ui/button";
+import { creatorIdeaCastUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
   creatorBuildAcceptedWireSchema,
@@ -191,10 +192,10 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
     setNotice(null);
     const count = "asWritten" in picks ? 1 : picks.suggestionIds.length;
     try {
-      const res = await withAbort((signal) =>
+      await withAbort((signal) =>
         apiSend(
           "POST",
-          `${creatorIdeaKey(ideaRef)}/build`,
+          `${creatorIdeaKey(ideaRef)}/cast`,
           picks,
           creatorBuildAcceptedWireSchema,
           { signal },
@@ -203,16 +204,12 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       recordSkips("asWritten" in picks ? [] : picks.suggestionIds);
       void mutate();
       // The shelf's rollups just changed (a build started) — same shared key,
-      // so Spark shows "⏳ building" the moment the user goes back.
+      // so the ideas index shows "⏳ building" the moment the user goes back.
       void globalMutate(CREATOR_IDEAS_KEY);
-      const first = res.builds[0];
-      // §03: 1-4 builds land on the Build sheet (2-4 as tabs); 5+ opens the
-      // Cast grid instead — never scrolling tabs.
-      router.push(
-        res.builds.length <= 4 && first
-          ? `/characters/new?build=${encodeURIComponent(first.characterRef)}`
-          : `/characters/new?idea=${encodeURIComponent(ideaRef)}&view=cast`,
-      );
+      // Every build lands on the CAST PAGE — one page for a cast of 1 or 8,
+      // where each member's card grows in place. The only navigation in the
+      // whole flow that isn't a plain link, and it is user-caused: this tap.
+      router.push(creatorIdeaCastUrl(ideaRef));
     } catch (err) {
       // Building IS all-or-nothing across the selection — quote the whole press.
       setNotice(creatorNotice(err, { count, priceMicro: buildMicro, noun: "character" }));
@@ -245,7 +242,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
     return error ? (
       <p role="alert" className="text-sm text-muted-foreground">
         Couldn&rsquo;t load this idea — nothing was lost.{" "}
-        <Link href="/characters/new" className="text-primary hover:underline">
+        <Link href={creatorIdeasUrl()} className="text-primary hover:underline">
           Back to your ideas
         </Link>
       </p>
@@ -264,7 +261,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
           <span className="font-mono text-[11px] text-muted-foreground">
             {idea?.text ? <>&ldquo;{idea.text}&rdquo;</> : <em>pure inspiration — no words</em>}{" "}
             <Link
-              href={`/characters/new?idea=${encodeURIComponent(ideaRef)}&edit=1`}
+              href={`/characters/new?from=${encodeURIComponent(ideaRef)}`}
               className="underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
               edit idea

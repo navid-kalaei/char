@@ -1,6 +1,8 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
+import { castMemberUrl } from "@/lib/app-urls";
 import { resolveLineageRef } from "@/lib/characters/character-store";
+import { unbornSheetRefs } from "@/lib/characters/creator-store";
 import { resolveChatRef } from "@/lib/chat/chats";
 import { ChatRoom } from "../../chat-room";
 
@@ -22,5 +24,9 @@ export default async function ChatSessionPage(
     resolveChatRef(userId, chatRef),
   ]);
   if (!lineage || !chat) notFound();
+  // Birth gate — same as the active-chat page: an unborn character's chat URL
+  // resumes its build instead of opening a half-written room.
+  const unborn = await unbornSheetRefs(userId, lineage.id);
+  if (unborn) redirect(castMemberUrl(unborn.ideaRef, unborn.memberRef));
   return <ChatRoom characterId={lineage.id} requestedChatId={chat.id} />;
 }

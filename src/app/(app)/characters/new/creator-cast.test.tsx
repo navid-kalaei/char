@@ -1,11 +1,13 @@
-// The Cast grid (§05b) and the two pure primitives the SAME cell shares with
-// /library, which renders it on the server.
+// The cast page (/characters/ideas/[ideaRef]/cast) and the pure primitives its
+// cells share with /library, which renders the same progress costume on the
+// server.
 //
 // What is load-bearing here:
-//   • Chat is the card's only strong action; the card BODY is the door to the
-//     Build sheet. Get those backwards and the lazy 90% land in an editor.
-//   • A card is chattable the moment Voice lands — the portrait finishes in the
-//     background and must never gate the button.
+//   • Page = f(URL), never f(status): every member is one full-width card that
+//     GROWS IN PLACE — a writing member shows its stage strip and the door to
+//     its sheet; the moment its detail reads ready the SAME card becomes the
+//     full Ready card (Start chat, publish corner). The page itself never
+//     navigates on a poll.
 //   • "＋ more suggestions" spends money through the same `dealIdea` path Spark
 //     uses, and a 409 (a deal already in flight) is a SUCCESS: cards are coming.
 //   • `buildIsWriting` separates "still being written" from an abandoned DRAFT —
@@ -14,7 +16,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CreatorCast } from "./creator-cast";
+import { CreatorCast, castLabel } from "./creator-cast";
 import { ApiError } from "@/lib/api-client";
 import { buildHasWorkPending, buildIsWriting } from "@/lib/characters/creator-schema";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
@@ -41,7 +43,8 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 const IDEA = "idea-1";
-const IDEA_KEY = `/api/creator/ideas/${IDEA}`;
+const IDEA_KEY = `/api/characters/ideas/${IDEA}`;
+const VIEWER = { name: "You", handle: null, personaName: "Nav" };
 
 const sec = (state: "pending" | "running" | "done" | "failed") => ({ state, at: 1 });
 const allDone = () => ({
@@ -53,13 +56,26 @@ const allDone = () => ({
   voice: sec("done"),
   portrait: sec("done"),
 });
+/** Mid-build: story is being written, the rest of the pass is still to come. */
+const writingSections = () => ({
+  identity: sec("done"),
+  description: sec("done"),
+  personality: sec("done"),
+  story: sec("running"),
+  lore: sec("pending"),
+  voice: sec("pending"),
+  portrait: sec("pending"),
+});
 
+/** One row of the idea read's cast — the card's data until its detail lands. */
 function member(over: Record<string, unknown> = {}) {
-  const base = {
-    characterRef: "chr-maren",
+  return {
+    memberRef: "mbr-maren",
+    characterRef: "chr-maren" as string | null,
     name: "Maren Voss",
     hook: "the storm that answered back",
     avatarHash: "hash-1" as string | null,
+    avatarPath: "/api/avatar/card-maren" as string | null,
     status: "ready",
     sections: allDone(),
     charge: "settled",
@@ -67,17 +83,56 @@ function member(over: Record<string, unknown> = {}) {
     createdAt: 1,
     ...over,
   };
-  // Derived, not a second literal — `listCast` emits the path iff there is a
-  // hash, so a fixture that let the two drift apart would test a wire shape the
-  // server cannot produce.
+}
+
+/** The member's OWN detail (each card polls it through useBuildSheet). */
+function detail(memberRef: string, over: Record<string, unknown> = {}) {
   return {
-    ...base,
-    avatarPath: base.avatarHash ? "/api/avatar/card-maren" : null,
+    memberRef,
+    characterRef: "chr-maren",
+    lineageId: "lin-1",
+    cardId: "card-7",
+    ideaRef: IDEA,
+    ideaText: "a melancholy lighthouse keeper who talks to storms",
+    status: "ready",
+    sections: allDone(),
+    look: "windswept dark hair, oilskin coat",
+    loreRestorable: false,
+    charge: "settled",
+    portraitBatch: null,
+    character: {
+      name: "Maren Voss",
+      age: "34",
+      pronouns: "she/her",
+      hook: "the storm that answered back",
+      tags: ["melancholy"],
+      description: "Keeper of the light.",
+      personality: "Quiet.",
+      scenario: "The light was decommissioned.",
+      firstMessage: "The radio crackles.",
+      alternateGreetings: [],
+      messageExample: "<START>",
+      avatarUrl: "/img/hash-1",
+      avatarHash: "hash-1",
+    },
+    cardInput: {
+      name: "Maren Voss",
+      description: "Keeper of the light.",
+      personality: "Quiet.",
+      scenario: "The light was decommissioned.",
+      firstMessage: "The radio crackles.",
+      alternateGreetings: [],
+      messageExample: "<START>",
+      tags: ["melancholy"],
+    },
+    lore: null,
+    published: null,
+    estimate: { portraitBatchMicro: 20_000 },
     ...over,
   };
 }
 
-function wire(cast: Record<string, unknown>[]) {
+function wireIdea(cast: Record<string, unknown>[]) {
   responses[IDEA_KEY] = {
     data: {
       idea: {
@@ -99,6 +154,49 @@ function wire(cast: Record<string, unknown>[]) {
   responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
 }
 
+function wireMember(memberRef: string, d: Record<string, unknown>) {
+  responses[`${IDEA_KEY}/cast/${memberRef}`] = { data: d };
+  responses[`${IDEA_KEY}/cast/${memberRef}/portraits`] = { data: { images: [] } };
+}
+
+/** A member mid-write, wired both through the idea read and its own detail. */
+function wireWritingEdda() {
+  wireIdea([
+    member({
+      memberRef: "mbr-edda",
+      characterRef: null,
+      name: "Old Edda",
+      status: "draft",
+      charge: "held",
+      avatarHash: null,
+      avatarPath: null,
+      sections: writingSections(),
+    }),
+  ]);
+  wireMember(
+    "mbr-edda",
+    detail("mbr-edda", {
+      characterRef: null,
+      lineageId: null,
+      status: "draft",
+      charge: "held",
+      sections: writingSections(),
+      character: {
+        ...detail("mbr-edda").character,
+        name: "Old Edda",
+        avatarUrl: null,
+        avatarHash: null,
+      },
+    }),
+  );
+}
+
+/** A landed member, wired the same two ways. */
+function wireReadyMaren(detailOver: Record<string, unknown> = {}) {
+  wireIdea([member()]);
+  wireMember("mbr-maren", detail("mbr-maren", detailOver));
+}
+
 beforeEach(() => {
   apiSend.mockReset();
   apiSend.mockResolvedValue({});
@@ -106,99 +204,106 @@ beforeEach(() => {
   responses = {};
 });
 
-describe("the cast cell", () => {
-  it("sends a FINISHED character's whole card into chat, body included", () => {
-    wire([member()]);
-    render(<CreatorCast ideaRef={IDEA} />);
-    expect(screen.getByRole("link", { name: "Chat →" })).toHaveAttribute("href", "/chat/chr-maren");
-    // The body agrees with the button. It used to open the Build sheet, which on
-    // §05's Ready strip merely swapped which finished character was the hero —
-    // a tap whose only visible effect was a shuffle reads as "nothing happened".
-    expect(screen.getByRole("link", { name: /Chat with Maren Voss/i })).toHaveAttribute(
+describe("the cast page — cards grow in place", () => {
+  it("shows a WRITING member as a progress body with the door to its sheet", () => {
+    wireWritingEdda();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("Old Edda")).toBeInTheDocument();
+    // The stage strip + the portrait slot's stage word.
+    expect(screen.getByText("⏳ story…")).toBeInTheDocument();
+    expect(screen.getByText(/writing their story/)).toBeInTheDocument();
+    // ✎/↻/retry live on the SHEET — this card only watches, and says where.
+    expect(screen.getByRole("link", { name: /open the sheet — watch & edit/i })).toHaveAttribute(
+      "href",
+      `/characters/ideas/${IDEA}/cast/mbr-edda`,
+    );
+    // An unborn character can't be chatted with.
+    expect(screen.queryByRole("link", { name: /start chat/i })).not.toBeInTheDocument();
+  });
+
+  it("renders a READY member as the full Ready card, chat one click away — and never navigates itself", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /start chat/i })).toHaveAttribute(
       "href",
       "/chat/chr-maren",
     );
-    expect(screen.queryByRole("link", { name: /build sheet/i })).not.toBeInTheDocument();
-    expect(screen.getByText("the storm that answered back")).toBeInTheDocument();
+    // The Ready card's lifecycle corner rides along.
+    expect(screen.getByRole("button", { name: "Publish…" })).toBeInTheDocument();
+    // Landing changed what the card SHOWS — the page never pushed anywhere.
+    expect(push).not.toHaveBeenCalled();
   });
 
-  // /img/<hash> is the GENERATED-IMAGE gate: it only serves hashes that still
-  // have a live `generated_image` row, so uploaded, imported and since-deleted
-  // avatars 404'd into a broken thumbnail here while every other surface showed
-  // them fine (750 of 759 avatars in the dev DB have no such row).
-  it("fetches the portrait from the AVATAR route, not the generated-image one", () => {
-    wire([member()]);
-    const { container } = render(<CreatorCast ideaRef={IDEA} />);
-    const img = container.querySelector("img");
-    expect(img).toHaveAttribute("src", "/api/avatar/card-maren");
-  });
-
-  it("falls back to the placeholder when there is no avatar path", () => {
-    wire([member({ avatarHash: null, avatarPath: null })]);
-    const { container } = render(<CreatorCast ideaRef={IDEA} />);
-    expect(container.querySelector("img")).toBeNull();
-  });
-
-  it("is chattable the moment Voice lands, portrait or no portrait", () => {
-    wire([member({ avatarHash: null, sections: { ...allDone(), portrait: sec("running") } })]);
-    render(<CreatorCast ideaRef={IDEA} />);
-    expect(screen.getByRole("link", { name: "Chat →" })).toBeInTheDocument();
-    expect(screen.getByText("⏳ portrait…")).toBeInTheDocument();
-  });
-
-  it("says a portrait FAILED instead of promising one that is never coming", () => {
-    wire([member({ avatarHash: null, sections: { ...allDone(), portrait: sec("failed") } })]);
-    render(<CreatorCast ideaRef={IDEA} />);
-    expect(screen.getByText("! portrait")).toBeInTheDocument();
-    expect(screen.queryByText("⏳ portrait…")).not.toBeInTheDocument();
-    // A missing portrait still never gates chat.
-    expect(screen.getByRole("link", { name: "Chat →" })).toBeInTheDocument();
-  });
-
-  it("shows a still-building character as state, never as a dead Chat button", () => {
-    wire([
-      member({
-        characterRef: "chr-edda",
-        name: "Old Edda",
-        status: "draft",
-        charge: "held",
-        avatarHash: null,
-        sections: { ...allDone(), story: sec("running"), lore: sec("pending"), voice: sec("pending") },
-      }),
-    ]);
-    render(<CreatorCast ideaRef={IDEA} />);
-    expect(screen.queryByRole("link", { name: "Chat →" })).not.toBeInTheDocument();
-    expect(screen.getByText("still building…")).toBeInTheDocument();
-    expect(screen.getByText("⏳ story…")).toBeInTheDocument();
-    expect(screen.getByText(/writing their story/)).toBeInTheDocument();
-    // The body still opens the sheet — that is where the build is watched.
-    expect(screen.getByRole("link", { name: /Open Old Edda.s build sheet/i })).toBeInTheDocument();
+  it("shows the first message the way chat shows it — {{user}} substituted", () => {
+    wireReadyMaren({
+      character: {
+        ...detail("mbr-maren").character,
+        firstMessage: 'The lamp room smells of salt. "Third visit this week, {{user}}."',
+      },
+    });
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText(/Third visit this week, Nav\./)).toBeInTheDocument();
+    expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
   });
 
   it("calls an ABANDONED draft a draft, not a build that never finishes", () => {
-    wire([
-      member({
-        characterRef: "chr-abandoned",
-        name: "Halfway",
-        status: "draft",
-        charge: "settled",
-        avatarHash: null,
-        sections: { identity: sec("done"), description: sec("done") },
-      }),
+    const stale = {
+      status: "draft",
+      charge: "settled",
+      sections: { identity: sec("done"), description: sec("done") },
+    };
+    wireIdea([
+      member({ memberRef: "mbr-half", characterRef: null, name: "Halfway", avatarHash: null, avatarPath: null, ...stale }),
     ]);
-    render(<CreatorCast ideaRef={IDEA} />);
-    expect(screen.getByText("draft — open to finish")).toBeInTheDocument();
-    expect(screen.queryByText("still building…")).not.toBeInTheDocument();
+    wireMember(
+      "mbr-half",
+      detail("mbr-half", {
+        characterRef: null,
+        lineageId: null,
+        character: { ...detail("mbr-half").character, name: "Halfway", avatarUrl: null, avatarHash: null },
+        ...stale,
+      }),
+    );
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("draft — open the sheet to finish it")).toBeInTheDocument();
+    expect(screen.queryByText(/fills in as sections land/)).not.toBeInTheDocument();
+  });
+
+  it("points a FAILED build at the sheet, where the retry lives", () => {
+    const stalled = {
+      status: "draft",
+      charge: "settled",
+      sections: { ...writingSections(), story: sec("failed") },
+    };
+    wireIdea([
+      member({ memberRef: "mbr-edda", characterRef: null, name: "Old Edda", avatarHash: null, avatarPath: null, ...stalled }),
+    ]);
+    wireMember(
+      "mbr-edda",
+      detail("mbr-edda", {
+        characterRef: null,
+        lineageId: null,
+        character: { ...detail("mbr-edda").character, name: "Old Edda", avatarUrl: null, avatarHash: null },
+        ...stalled,
+      }),
+    );
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText(/a section couldn.t be written — the sheet has the retry/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open the sheet — retry/i })).toHaveAttribute(
+      "href",
+      `/characters/ideas/${IDEA}/cast/mbr-edda`,
+    );
   });
 });
 
 describe("＋ more suggestions on this idea", () => {
-  it("deals and lands on Suggestions, where picking is priced", async () => {
-    wire([member()]);
-    render(<CreatorCast ideaRef={IDEA} />);
+  it("deals through the shared path and lands on the idea page, where picking is priced", async () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
     expect(screen.getByText("free to look")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /more suggestions on this idea/i }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(`/characters/new?idea=${IDEA}`));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/characters/ideas/${IDEA}`));
     expect(apiSend).toHaveBeenCalledWith(
       "POST",
       `${IDEA_KEY}/deal`,
@@ -209,25 +314,34 @@ describe("＋ more suggestions on this idea", () => {
   });
 
   it("treats a deal already in flight (409) as cards on their way", async () => {
-    wire([member()]);
+    wireReadyMaren();
     apiSend.mockRejectedValue(new ApiError(409, "A deal is already running.", undefined));
-    render(<CreatorCast ideaRef={IDEA} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
     fireEvent.click(screen.getByRole("button", { name: /more suggestions on this idea/i }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(`/characters/new?idea=${IDEA}`));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/characters/ideas/${IDEA}`));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("refuses in place when the wallet cannot cover one suggestion", async () => {
-    wire([member()]);
+    wireReadyMaren();
     apiSend.mockRejectedValue(
       new ApiError(402, "Insufficient balance", undefined, { requiredMicro: 1_400 }),
     );
-    render(<CreatorCast ideaRef={IDEA} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
     fireEvent.click(screen.getByRole("button", { name: /more suggestions on this idea/i }));
     await waitFor(() => expect(screen.getByText(/1 suggestion needs/i)).toBeInTheDocument());
     // The cast it refused to grow is still on screen (fragility rules 7 + 13).
-    expect(screen.getByText("Maren Voss")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("castLabel — the headline's verbatim head", () => {
+  it("returns a short idea verbatim and cuts a long one on a word boundary", () => {
+    expect(castLabel("a keeper")).toBe("a keeper");
+    expect(castLabel("a melancholy lighthouse keeper who talks to storms")).toBe(
+      "a melancholy lighthouse keeper…",
+    );
   });
 });
 

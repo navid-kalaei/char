@@ -1,35 +1,38 @@
-// The Build sheet's load-bearing behaviours (Creator v2 §03/§04):
+// The Build sheet's load-bearing behaviours (creator rework: page = f(URL)):
 //
-//   • The tab rule: 1 build = no strip · 2–4 = tabs · 5+ = the Cast link,
-//     never scrolling tabs.
-//   • Start chat gates on the build's status (ready = Voice landed) — a
-//     still-rendering portrait must never disable it.
-//   • ✎ commits on blur through the card PUT, carrying the FULL cardInput
-//     plus baseCardId — a one-field payload would wipe unseen fields.
-//   • ↻ rerolls ONE section (busy on it alone), and "restore previous" PUTs
-//     the stashed pre-reroll text back.
+//   • The sheet is ALWAYS the workbench — no tabs, no Ready-card swap, no
+//     ?sheet= handling. When the build lands the progress line flips to ✓s,
+//     the sticky bar's Start chat enables, and "✓ view the finished cast" is
+//     the way out (a CLICK, never a poll side-effect).
+//   • Start chat gates on the build's status (ready = the whole card, portrait
+//     included); while draft it is disabled and the editor link doesn't exist
+//     (the character isn't born yet).
+//   • ✎ commits on blur through the member's card PUT, carrying the FULL
+//     cardInput plus baseCardId — a one-field payload would wipe unseen fields.
+//   • ↻ rerolls ONE section (busy on it alone), swaps in the RETURNED detail,
+//     and "restore previous" PUTs the stashed pre-reroll text back.
 //   • A failed section retries through the FREE retry endpoint.
 //   • The portrait button prices the tap from the server estimate, disables
 //     while a batch is in flight, and tapping a candidate posts the avatar
-//     switch.
+//     switch — all member-scoped endpoints.
 //
-// The second block of cases below closes the paths the first browser pass
-// never exercised — most importantly the Voice editor's index→field mapping,
-// where an off-by-one silently overwrites the WRONG greeting.
+// The Voice/Identity/Lore blocks close the paths the first browser pass never
+// exercised — most importantly the Voice editor's index→field mapping, where
+// an off-by-one silently overwrites the WRONG greeting.
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorBuildPanel } from "./creator-build-panel";
 
 const apiSend = vi.fn();
-const replace = vi.fn();
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
-
-let searchParams = new URLSearchParams();
+/** Per-key stable mutate spies, so a test can assert the populate-don't-refetch
+ *  cache write (`mutate(detail, { revalidate: false })`) actually happened. */
+const mutateSpies = new Map<string, ReturnType<typeof vi.fn>>();
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: (url: string) => replace(url) }),
-  useSearchParams: () => searchParams,
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/lib/api-client", async (importOriginal) => {
@@ -40,18 +43,22 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
 vi.mock("@/lib/hooks/use-api-query", () => ({
   useApiQuery: (key: string | null) => {
     const r = key ? responses[key] : undefined;
-    return { data: r?.data, error: r?.error, isLoading: false, mutate: vi.fn() };
+    let mutate = key ? mutateSpies.get(key) : undefined;
+    if (!mutate) {
+      mutate = vi.fn();
+      if (key) mutateSpies.set(key, mutate);
+    }
+    return { data: r?.data, error: r?.error, isLoading: false, mutate };
   },
 }));
 
-const REF = "chr-maren";
-/** Resolved on the server page in the real app; the panel only forwards it to
- *  §05's Ready card (publish attribution + the {{user}} substitution). */
-const VIEWER = { name: "You", handle: null, personaName: "Nav" };
+const IDEA = "idea-1";
+const MEMBER = "mbr-maren";
+/** The BORN character's ref — only present once the member is ready. */
+const CHAR_REF = "chr-maren";
 const LINEAGE = "lin-1";
-const BUILD_KEY = `/api/creator/builds/${REF}`;
-const IDEA_KEY = "/api/creator/ideas/idea-1";
-const IMAGES_KEY = `/api/images?characterLineageId=${LINEAGE}`;
+const MEMBER_KEY = `/api/characters/ideas/${IDEA}/cast/${MEMBER}`;
+const IMAGES_KEY = `${MEMBER_KEY}/portraits`;
 const BATCH_MICRO = 20_000;
 
 type SectionState = "pending" | "running" | "done" | "failed";
@@ -68,10 +75,11 @@ const allDone = () => ({
 
 function detailWire(overrides: Record<string, unknown> = {}) {
   return {
-    characterRef: REF,
+    memberRef: MEMBER,
+    characterRef: CHAR_REF,
     lineageId: LINEAGE,
     cardId: "card-7",
-    ideaRef: "idea-1",
+    ideaRef: IDEA,
     ideaText: "a melancholy lighthouse keeper",
     status: "ready",
     sections: allDone(),
@@ -111,64 +119,29 @@ function detailWire(overrides: Record<string, unknown> = {}) {
       bookRef: "lb-short-1",
       entries: [{ id: "e1", title: "Vess Point", keys: ["vess", "light"], content: "The light." }],
     },
+    published: null,
     estimate: { portraitBatchMicro: BATCH_MICRO },
     ...overrides,
   };
 }
 
-function castMember(ref: string, name: string, status: "draft" | "ready", sections = allDone()) {
-  return {
-    characterRef: ref,
-    name,
-    hook: `${name} owes the storms a debt`,
-    avatarHash: null,
-    avatarPath: null,
-    status,
-    sections,
-    charge: "settled" as const,
-    suggestionId: null,
-    createdAt: ref.length, // stable, distinct
-  };
+/** A build still writing: pre-birth, so NO character refs cross the wire. */
+function draftWire(overrides: Record<string, unknown> = {}) {
+  return detailWire({ status: "draft", characterRef: null, lineageId: null, ...overrides });
 }
 
-/**
- * Slice 6: a LANDED build rests on §05's Ready card; the Ready card carries no
- * workbench door anymore (post-build it only duplicated the editor), so these
- * workbench suites open the sheet the way a handover URL does: `?sheet=1`.
- */
 function renderSheet() {
-  searchParams = new URLSearchParams("sheet=1");
-  const out = render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+  const out = render(<CreatorBuildPanel ideaRef={IDEA} memberRef={MEMBER} />);
   return {
     ...out,
-    // A rerender keeps the component instance (and therefore the already-open
-    // workbench), so this is the same call with the same guard.
     rerenderSheet: () => {
-      out.rerender(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
+      out.rerender(<CreatorBuildPanel ideaRef={IDEA} memberRef={MEMBER} />);
     },
   };
 }
 
-function wire(detail: Record<string, unknown>, cast: ReturnType<typeof castMember>[] = []) {
-  responses[BUILD_KEY] = { data: detail };
-  responses[IDEA_KEY] = {
-    data: {
-      idea: {
-        ref: "idea-1",
-        text: "a melancholy lighthouse keeper",
-        createdAt: 1,
-        lastOpenedAt: 1,
-        suggestionCounts: {},
-        buildCounts: {},
-        castCount: cast.length,
-        castAvatars: [],
-        dealing: false,
-      },
-      suggestions: [],
-      cast,
-      estimate: { cap: 6, priceMicro: 1_400, maxMicro: 8_400, buildPriceMicro: 34_000 },
-    },
-  };
+function wire(detail: Record<string, unknown>) {
+  responses[MEMBER_KEY] = { data: detail };
   responses[IMAGES_KEY] = { data: { images: [] } };
   responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
 }
@@ -185,7 +158,7 @@ function image(id: string, hash: string) {
     negative: null,
     explicit: false,
     characterLineageId: LINEAGE,
-    characterLineageShortId: REF,
+    characterLineageShortId: CHAR_REF,
     personaId: null,
     createdAt: 1,
     published: null,
@@ -195,71 +168,56 @@ function image(id: string, hash: string) {
 beforeEach(() => {
   apiSend.mockReset();
   apiSend.mockResolvedValue({});
-  replace.mockReset();
   responses = {};
-  searchParams = new URLSearchParams();
+  mutateSpies.clear();
 });
 
-describe("the tab rule", () => {
-  it("shows no strip for a single build", () => {
-    wire(detailWire(), [castMember(REF, "Maren Voss", "ready")]);
+describe("the sheet is ALWAYS the workbench — page = f(URL), never f(status)", () => {
+  it("keeps the workbench on a READY build: stage chips + section cards, no Ready-card swap", () => {
+    wire(detailWire());
     renderSheet();
+    // The progress line is status chips, not tabs.
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.getByText("✓ written")).toBeInTheDocument();
+    expect(screen.getByText("✓ Identity")).toBeInTheDocument();
+    // The section cards are still here, editable — no finished-card layout.
+    expect(screen.getByRole("button", { name: "Edit Description" })).toBeInTheDocument();
+    // The Ready card (with its Publish corner) belongs to the CAST page.
+    expect(screen.queryByRole("button", { name: /publish/i })).not.toBeInTheDocument();
   });
 
-  it("shows tabs at 2–4 with live chips, and switching replaces the URL", () => {
-    wire(detailWire({ status: "draft", sections: { ...allDone(), story: sec("running") } }), [
-      castMember(REF, "Maren Voss", "draft", { ...allDone(), story: sec("running") }),
-      castMember("chr-ilya", "Ilya Petrov", "ready"),
-    ]);
+  it("enables Start chat on ready, with the cast link as the way out and the editor door open", () => {
+    wire(detailWire());
     renderSheet();
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs).toHaveLength(2);
-    const active = tabs.find((t) => t.getAttribute("aria-selected") === "true");
-    expect(active).toHaveTextContent("Maren Voss");
-    expect(active).toHaveTextContent("⏳ story"); // the active chip reads the detail
-    const sibling = tabs.find((t) => t.getAttribute("aria-selected") === "false");
-    expect(sibling).toHaveTextContent("✓ ready");
-    fireEvent.click(sibling as HTMLElement);
-    expect(replace).toHaveBeenCalledWith("/characters/new?build=chr-ilya");
-  });
-
-  // The handover from tabs to §05b's cast strip is deliberate — one sibling,
-  // one name, one screen. What made it read as "my other character disappeared"
-  // is answered on the strip itself (see "the handover says what is still
-  // coming" below), never by a second copy of the names up here.
-  it("hands a mid-batch Ready over to the cast strip WITHOUT double-naming siblings", () => {
-    wire(detailWire(), [
-      castMember(REF, "Maren Voss", "ready"),
-      castMember("chr-ilya", "Ilya Petrov", "draft", { ...allDone(), voice: sec("running") }),
-    ]);
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />); // Ready, not the workbench
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Ilya Petrov")).toHaveLength(1);
-  });
-
-  it("routes 5+ to the Cast link — never scrolling tabs", () => {
-    wire(
-      detailWire(),
-      ["a", "b", "c", "d", "e"].map((s, i) => castMember(i === 0 ? REF : `chr-${s}`, s, "ready")),
-    );
-    renderSheet();
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /view all 5 in the cast/i })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /start chat/i })).toBeEnabled();
+    expect(screen.getByRole("link", { name: /start chat/i })).toHaveAttribute(
       "href",
-      "/characters/new?idea=idea-1&view=cast",
+      `/chat/${CHAR_REF}`,
+    );
+    expect(screen.getByRole("link", { name: /view the finished cast/i })).toHaveAttribute(
+      "href",
+      `/characters/ideas/${IDEA}/cast`,
+    );
+    // The full editor is a CHARACTER page — it exists once the character does.
+    expect(screen.getByRole("link", { name: "open full editor" })).toHaveAttribute(
+      "href",
+      `/characters/${CHAR_REF}/edit`,
     );
   });
-});
 
-describe("Start chat gates on Voice, not the portrait", () => {
-  it("is disabled while the build is a draft", () => {
-    wire(detailWire({ status: "draft", sections: { ...allDone(), voice: sec("running") } }));
+  it("disables Start chat while draft, and offers no editor link on an unborn character", () => {
+    wire(draftWire({ sections: { ...allDone(), voice: sec("running") } }));
     renderSheet();
     expect(screen.getByRole("button", { name: /start chat/i })).toBeDisabled();
+    expect(screen.getByText(/enables when the whole card/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "open full editor" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /view the finished cast/i })).not.toBeInTheDocument();
   });
 
-  it("enables on ready even while the portrait is still rendering", () => {
+  it("ready means READY — a running portrait keeps the sheet draft-gated upstream, but a ready wire enables chat", () => {
+    // The owner ruling: `ready` flips only when every section AND the avatar
+    // landed. The sheet renders the WIRE's status, so a ready detail with a
+    // late-running portrait section still enables the button.
     wire(detailWire({ sections: { ...allDone(), portrait: sec("running") } }));
     renderSheet();
     expect(screen.getByRole("button", { name: /start chat/i })).toBeEnabled();
@@ -267,7 +225,7 @@ describe("Start chat gates on Voice, not the portrait", () => {
 });
 
 describe("✎ edit in place", () => {
-  it("commits on blur with the FULL payload + baseCardId", async () => {
+  it("commits on blur with the FULL payload + baseCardId to the member's card PUT", async () => {
     wire(detailWire());
     renderSheet();
     fireEvent.click(screen.getByRole("button", { name: "Edit Description" }));
@@ -278,7 +236,7 @@ describe("✎ edit in place", () => {
     await waitFor(() => expect(apiSend).toHaveBeenCalled());
     const [method, url, body] = apiSend.mock.calls[0] as [string, string, FormData];
     expect(method).toBe("PUT");
-    expect(url).toBe(`/api/characters/${LINEAGE}`);
+    expect(url).toBe(`${MEMBER_KEY}/card`);
     expect(body.get("baseCardId")).toBe("card-7");
     const payload = JSON.parse(String(body.get("payload"))) as Record<string, unknown>;
     expect(payload.description).toBe("A sharper description.");
@@ -302,7 +260,7 @@ describe("✎ edit in place", () => {
 });
 
 describe("↻ reroll — one section only, old version restorable", () => {
-  it("busies just the rerolled section, then restores the stash through the PUT path", async () => {
+  it("busies just the rerolled section, swaps in the returned detail, then restores the stash through the PUT path", async () => {
     wire(detailWire());
     let resolveReroll: (v: unknown) => void = () => {};
     apiSend.mockImplementation((method: string) =>
@@ -317,7 +275,7 @@ describe("↻ reroll — one section only, old version restorable", () => {
 
     expect(apiSend).toHaveBeenCalledWith(
       "POST",
-      `/api/characters/${REF}/sections/personality/reroll`,
+      `${MEMBER_KEY}/sections/personality/reroll`,
       undefined,
       expect.anything(),
       expect.anything(),
@@ -329,10 +287,14 @@ describe("↻ reroll — one section only, old version restorable", () => {
       "data-build-section",
       "personality",
     );
-    resolveReroll({ ok: true, detail: detailWire() });
+    const swapped = detailWire();
+    resolveReroll({ ok: true, detail: swapped });
     await waitFor(() =>
       expect(screen.queryByText(/· writing…/)).not.toBeInTheDocument(),
     );
+    // Populate, don't refetch: the fresh detail is written INTO the cache, so
+    // a poll dispatched before the reroll can't repaint the old section.
+    expect(mutateSpies.get(MEMBER_KEY)).toHaveBeenCalledWith(swapped, { revalidate: false });
 
     // The pre-reroll version sits under the section's ⋯.
     fireEvent.click(screen.getByRole("button", { name: "More for Personality" }));
@@ -340,6 +302,7 @@ describe("↻ reroll — one section only, old version restorable", () => {
     await waitFor(() => {
       const put = (apiSend.mock.calls as [string, string, FormData?][]).find(([m]) => m === "PUT");
       expect(put).toBeTruthy();
+      expect(put?.[1]).toBe(`${MEMBER_KEY}/card`);
       const payload = JSON.parse(String(put?.[2]?.get("payload"))) as Record<string, unknown>;
       expect(payload.personality).toBe(
         "Quiet in the way of someone who has run out of people to talk to.",
@@ -350,14 +313,14 @@ describe("↻ reroll — one section only, old version restorable", () => {
 
 describe("a failed section retries free, inline", () => {
   it("shows the inline failure and posts the free retry", async () => {
-    wire(detailWire({ status: "draft", sections: { ...allDone(), story: sec("failed") } }));
+    wire(draftWire({ sections: { ...allDone(), story: sec("failed") } }));
     renderSheet();
     const alert = screen.getByText(/couldn.t write this/i).closest("p") as HTMLElement;
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith(
         "POST",
-        `/api/characters/${REF}/sections/story/retry`,
+        `${MEMBER_KEY}/sections/story/retry`,
         undefined,
         undefined,
         expect.anything(),
@@ -367,12 +330,22 @@ describe("a failed section retries free, inline", () => {
 });
 
 describe("the portrait rail", () => {
-  it("arms the priced tap from the server estimate", () => {
+  it("arms the priced tap from the server estimate, and the tap posts the member's batch", async () => {
     wire(detailWire());
     renderSheet();
     const button = screen.getByRole("button", { name: /2 more/i });
     expect(button).toBeEnabled();
     expect(button).toHaveTextContent("$0.02"); // BATCH_MICRO, never a hardcoded figure
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(apiSend).toHaveBeenCalledWith(
+        "POST",
+        `${MEMBER_KEY}/portrait`,
+        undefined,
+        undefined,
+        expect.anything(),
+      ),
+    );
   });
 
   it("reads as state, not a dead control, while a batch renders", () => {
@@ -383,10 +356,10 @@ describe("the portrait rail", () => {
   });
 
   // While the first portrait renders there IS no batch button (or studio
-  // link) — a control that unlocks the instant the screen flips to Ready is
-  // one the user never gets to click, so it doesn't exist until it's live.
+  // link) — a control that unlocks the instant the build lands is one the
+  // user never gets to click, so it doesn't exist until it's live.
   it("hides the batch controls until the included portrait lands", () => {
-    wire(detailWire({ status: "draft", sections: { ...allDone(), portrait: sec("running") } }));
+    wire(draftWire({ sections: { ...allDone(), portrait: sec("running") } }));
     renderSheet();
     expect(screen.queryByRole("button", { name: /2 more/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /tweak the look →/i })).not.toBeInTheDocument();
@@ -402,8 +375,8 @@ describe("the portrait rail", () => {
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith(
         "POST",
-        "/api/images/img-2/avatar",
-        { characterLineageId: LINEAGE },
+        `${MEMBER_KEY}/avatar`,
+        { imageId: "img-2" },
         undefined,
         expect.anything(),
       ),
@@ -413,7 +386,7 @@ describe("the portrait rail", () => {
 
 describe("the refunded build says so", () => {
   it("shows the not-charged line only when the charge was released", () => {
-    wire(detailWire({ status: "draft", charge: "refunded", sections: { ...allDone(), story: sec("failed") } }));
+    wire(draftWire({ charge: "refunded", sections: { ...allDone(), story: sec("failed") } }));
     renderSheet();
     expect(screen.getByText(/you were not charged/i)).toBeInTheDocument();
   });
@@ -603,7 +576,7 @@ describe("an edit conflict never loses what you typed", () => {
 
 describe("the pipeline owns the card while it writes", () => {
   it("offers no ✎ or ↻ on a landed section while another is still writing", () => {
-    wire(detailWire({ status: "draft", sections: { ...allDone(), voice: sec("running") } }));
+    wire(draftWire({ sections: { ...allDone(), voice: sec("running") } }));
     renderSheet();
     expect(screen.queryByRole("button", { name: "Edit Description" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reroll Description" })).not.toBeInTheDocument();
@@ -618,200 +591,5 @@ describe("long prose clamps behind an expander", () => {
     const expander = screen.getByRole("button", { name: "read all · 1,900 chars" });
     fireEvent.click(expander);
     expect(screen.getByRole("button", { name: "collapse" })).toBeInTheDocument();
-  });
-});
-
-// ── Slice 6: READY (§05) — Build's end state on the same screen ──────────────
-
-describe("Ready — chat is the finish line", () => {
-  it("rests on the Ready card once the build lands, with NO Create button", () => {
-    wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    // The priced batch tap lives ON the card — generating more portraits must
-    // never require finding the workbench first.
-    expect(screen.getByRole("button", { name: /2 more/i })).toBeEnabled();
-    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
-    expect(
-      screen.getByText("she thinks you're the storm that finally answered back"),
-    ).toBeInTheDocument();
-    // The first message, in the chat room's own treatment.
-    expect(screen.getByText("The radio crackles.")).toBeInTheDocument();
-    // The character has existed since Build start — nothing is ever submitted.
-    expect(screen.queryByRole("button", { name: /^create/i })).not.toBeInTheDocument();
-    // The workbench is gone until asked for.
-    expect(screen.queryByRole("button", { name: "Edit Description" })).not.toBeInTheDocument();
-  });
-
-  it("carries exactly one strong action, into a fresh chat", () => {
-    wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    const chat = screen.getAllByRole("link", { name: /start chat/i });
-    expect(chat).toHaveLength(1);
-    expect(chat[0]).toHaveAttribute("href", `/chat/${REF}`);
-  });
-
-  it("opens its side doors on the surfaces that already exist", () => {
-    wire(detailWire());
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("link", { name: "Edit character" })).toHaveAttribute(
-      "href",
-      `/characters/${REF}/edit`,
-    );
-    // One lore entry in the fixture — the count is the door's own label.
-    expect(screen.getByRole("link", { name: "Lore · 1" })).toHaveAttribute(
-      "href",
-      `/characters/${REF}/lore`,
-    );
-  });
-
-  it("never offers a FIRST publish on a character that is already live", () => {
-    wire(detailWire());
-    const { unmount } = render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("button", { name: "Publish…" })).toBeInTheDocument();
-    unmount();
-
-    wire(
-      detailWire({
-        published: { url: "/c/abc", nextSeq: 3, allowImageGeneration: true },
-      }),
-    );
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("button", { name: "Publish update…" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /view public page/i })).toHaveAttribute(
-      "href",
-      "/c/abc",
-    );
-  });
-
-  // The Ready card carries no workbench door (one edit door: the editor, whose
-  // fields have their own ✦ wands) — but a `?sheet=1` handover URL still opens
-  // the workbench on a landed build, and it closes back to the card.
-  it("opens the workbench from a ?sheet=1 handover URL, and lets it close again", () => {
-    wire(detailWire());
-    searchParams = new URLSearchParams("sheet=1");
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("button", { name: "Edit Description" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /back to Maren Voss/i }));
-    expect(screen.queryByRole("button", { name: "Edit Description" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Edit character" })).toBeInTheDocument();
-  });
-
-  // The owner's ruling on the stack: every landed cast member gets the SAME
-  // full card as the first — no hero/thumbnail split.
-  it("gives every landed sibling the same full card, stacked", () => {
-    wire(detailWire(), [
-      castMember(REF, "Maren Voss", "ready"),
-      castMember("chr-ilya", "Ilya Petrov", "ready"),
-    ]);
-    responses["/api/creator/builds/chr-ilya"] = {
-      data: detailWire({
-        characterRef: "chr-ilya",
-        character: { ...detailWire().character, name: "Ilya Petrov" },
-      }),
-    };
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Ilya Petrov" })).toBeInTheDocument();
-    // Two full cards ⇒ two strong actions, each into its own chat.
-    const chats = screen.getAllByRole("link", { name: /start chat/i });
-    expect(chats).toHaveLength(2);
-    expect(chats[1]).toHaveAttribute("href", "/chat/chr-ilya");
-    expect(screen.queryByText(/still building/i)).not.toBeInTheDocument();
-  });
-
-  // The workbench door is gone from the card, but a FAILED portrait's retry is
-  // still the way forward — and on a sibling it must hand over to THAT build's
-  // workbench, not the active one's.
-  it("a sibling's portrait retry navigates to ITS workbench (the ?sheet=1 handover)", () => {
-    wire(detailWire(), [
-      castMember(REF, "Maren Voss", "ready"),
-      castMember("chr-ilya", "Ilya Petrov", "ready"),
-    ]);
-    responses["/api/creator/builds/chr-ilya"] = {
-      data: detailWire({
-        characterRef: "chr-ilya",
-        sections: { ...allDone(), portrait: sec("failed") },
-        character: { ...detailWire().character, name: "Ilya Petrov", avatarUrl: null },
-      }),
-    };
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /try the portrait again/i }));
-    expect(replace).toHaveBeenCalledWith("/characters/new?build=chr-ilya&sheet=1");
-  });
-
-  it("keeps a still-building sibling visible, promising its card", () => {
-    wire(detailWire(), [
-      castMember(REF, "Maren Voss", "ready"),
-      castMember("chr-ilya", "Ilya Petrov", "draft", { ...allDone(), story: sec("running") }),
-    ]);
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByText(/still building · 1/i)).toBeInTheDocument();
-    // The sibling is present as its own cell — chatting with one character
-    // never hides the rest.
-    expect(screen.getByText("Ilya Petrov")).toBeInTheDocument();
-    expect(screen.getByText("still building…")).toBeInTheDocument();
-  });
-
-  it("says the portrait is still coming rather than showing a broken frame", () => {
-    wire(
-      detailWire({
-        sections: { ...allDone(), portrait: sec("running") },
-        character: { ...detailWire().character, avatarUrl: null, avatarHash: null },
-      }),
-    );
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByText(/rendering — included/i)).toBeInTheDocument();
-    // …and it still does not block chat.
-    expect(screen.getByRole("link", { name: /start chat/i })).toHaveAttribute(
-      "href",
-      `/chat/${REF}`,
-    );
-  });
-
-  // Fragility 7/13: a FAILED render used to fall through to "no portrait yet" —
-  // the empty state — so a screen refusal read as "still coming" and the user
-  // waited for an image that was never going to arrive.
-  it("says a REFUSED render failed, and makes the way forward the loud control", () => {
-    wire(
-      detailWire({
-        sections: { ...allDone(), portrait: { state: "failed", error: "screen_refused", at: 1 } },
-        character: { ...detailWire().character, avatarUrl: null, avatarHash: null },
-      }),
-    );
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("status")).toHaveTextContent(/didn.t come out usable/i);
-    // Platform-failure framing, never a violation, and never a second charge.
-    expect(screen.getByRole("status")).toHaveTextContent(/nothing extra was charged/i);
-    expect(screen.queryByText(/no portrait yet/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/rendering — included/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /try the portrait again/i })).toBeInTheDocument();
-  });
-
-  it("still names a non-screen render failure as a failure", () => {
-    wire(
-      detailWire({
-        sections: { ...allDone(), portrait: { state: "failed", error: "model_unavailable", at: 1 } },
-        character: { ...detailWire().character, avatarUrl: null, avatarHash: null },
-      }),
-    );
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("status")).toHaveTextContent(/portrait didn.t render/i);
-    expect(screen.queryByText(/no portrait yet/i)).not.toBeInTheDocument();
-  });
-});
-
-describe("the first message is shown the way chat shows it", () => {
-  it("substitutes {{user}} with the active persona, like the chat room", () => {
-    wire(
-      detailWire({
-        character: {
-          ...detailWire().character,
-          firstMessage: 'The lamp room smells of salt. "Third visit this week, {{user}}."',
-        },
-      }),
-    );
-    render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByText(/Third visit this week, Nav\./)).toBeInTheDocument();
-    expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
   });
 });

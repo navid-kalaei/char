@@ -4,6 +4,12 @@
 //   - "" is a valid idea (pure inspiration mode), one per user
 //   - per-user isolation: the same sentence from two accounts is two ideas, and
 //     no read or write crosses the boundary
+//   - a CAST MEMBER is the workflow identity of one built character (its own
+//     humane short ref — the [memberRef] URLs carry); creating on a lineage
+//     that already has a member RESUMES it, never minting a twin
+//   - BIRTH: a draft member's lineage is UNBORN (`unbornLineageIds` is the ONE
+//     predicate; `unbornSheetRefs` addresses its sheet) until the build flips
+//     ready — the cast wire holds `characterRef` back until then
 //   - shelf rollups: counts by suggestion/build state + the first 3 cast avatars
 //   - skip/dedupe bookkeeping: skipped and dropped_dup rows are KEPT as data and
 //     filtered on read, never deleted
@@ -122,8 +128,8 @@ async function main() {
     dealtList.every((s) => s.tags.join() === "melancholy,coastal-gothic")
   );
   check(
-    "suggestion: unbuilt card has no character ref",
-    dealtList.every((s) => s.characterRef === null)
+    "suggestion: unbuilt card has no member ref",
+    dealtList.every((s) => s.memberRef === null)
   );
 
   if (!edda) throw new Error("fixture: suggestion insert returned null");
@@ -160,7 +166,7 @@ async function main() {
     (await store.setSuggestionStatus(USER_B, edda, "picked")) === false
   );
 
-  // --- builds: the cast is a group-by ----------------------------------------
+  // --- cast members: the cast is a group-by ----------------------------------
   const avatar = await cstore.putAvatar(Buffer.from("PNG-creator-test-avatar"));
   const mkCharacter = async (name: string, withAvatar: boolean) => {
     const cardId = await cstore.putCard({ name }, withAvatar ? avatar : null, Date.now());
@@ -172,45 +178,69 @@ async function main() {
   const linAsWritten = await mkCharacter("The Lantern-Warden", false);
 
   if (!maren || !ilya) throw new Error("fixture: suggestion insert returned null");
-  check("build: started", await store.startBuild(USER_A, {
+  const memberMaren = await store.createCastMember(USER_A, {
     lineageId: linMaren,
     ideaId: first.idea.id,
     suggestionId: maren,
-  }));
-  await store.startBuild(USER_A, { lineageId: linIlya, ideaId: first.idea.id, suggestionId: ilya });
+  });
+  check(
+    "member: created with its own humane short ref",
+    memberMaren !== null && /^[a-z0-9]{12}$/.test(memberMaren.shortId)
+  );
+  const memberIlya = await store.createCastMember(USER_A, {
+    lineageId: linIlya,
+    ideaId: first.idea.id,
+    suggestionId: ilya,
+  });
   // The "build my idea as written" escape hatch — an idea, no suggestion.
-  await store.startBuild(USER_A, { lineageId: linAsWritten, ideaId: first.idea.id });
+  await store.createCastMember(USER_A, { lineageId: linAsWritten, ideaId: first.idea.id });
 
   check(
+    "member: re-creating on the same lineage RESUMES the existing member (no twin)",
+    (
+      await store.createCastMember(USER_A, {
+        lineageId: linMaren,
+        ideaId: first.idea.id,
+        suggestionId: maren,
+      })
+    )?.id === memberMaren?.id
+  );
+  check(
     "isolation: cannot build onto another user's idea",
-    (await store.startBuild(USER_B, { lineageId: linMaren, ideaId: first.idea.id })) === false
+    (await store.createCastMember(USER_B, { lineageId: linMaren, ideaId: first.idea.id })) === null
   );
   check(
     "isolation: cannot stamp provenance onto another user's character",
-    (await store.startBuild(USER_B, { lineageId: linMaren, ideaId: bIdea.idea.id })) === false
+    (await store.createCastMember(USER_B, { lineageId: linMaren, ideaId: bIdea.idea.id })) === null
   );
 
   const picked = await store.listSuggestions(USER_A, first.idea.id, { statuses: ["picked"] });
   check("build: picking the suggestion is part of the same write", picked.length === 2);
   check(
-    "build: the built card carries its character ref",
-    typeof picked.find((s) => s.id === maren)?.characterRef === "string"
+    "build: the built card carries its member ref",
+    typeof picked.find((s) => s.id === maren)?.memberRef === "string"
   );
 
-  const build = await store.getBuild(USER_A, linMaren);
-  check("build: row exists from build START, as a DRAFT", build?.status === "draft");
+  if (!memberMaren) throw new Error("fixture: cast member insert returned null");
+  const build = await store.getMemberByLineage(USER_A, linMaren);
+  check("build: member row exists from build START, as a DRAFT", build?.status === "draft");
   check("build: no sections yet", Object.keys(build?.sections ?? {}).length === 0);
-  check("isolation: B cannot read A's build", (await store.getBuild(USER_B, linMaren)) === null);
+  check(
+    "build: getMember and getMemberByLineage agree on the row",
+    build?.id === memberMaren.id &&
+      (await store.getMember(USER_A, memberMaren.id))?.lineageId === linMaren
+  );
+  check("isolation: B cannot read A's member", (await store.getMemberByLineage(USER_B, linMaren)) === null);
 
   const failedAt = Date.now();
   check(
     "build: section state + failure recorded",
-    await store.setBuildState(USER_A, linMaren, {
+    await store.setBuildState(USER_A, memberMaren.id, {
       status: "ready",
       sections: { voice: { state: "done", at: failedAt }, portrait: { state: "failed", error: "render_failed", at: failedAt } },
     })
   );
-  const built = await store.getBuild(USER_A, linMaren);
+  const built = await store.getMember(USER_A, memberMaren.id);
   check("build: status advanced to ready", built?.status === "ready");
   check(
     "build: per-section failure survives the round trip",
@@ -218,7 +248,7 @@ async function main() {
   );
   check(
     "isolation: B cannot advance A's build",
-    (await store.setBuildState(USER_B, linMaren, { status: "draft" })) === false
+    (await store.setBuildState(USER_B, memberMaren.id, { status: "draft" })) === false
   );
 
   const cast = await store.listCast(USER_A, first.idea.id);
@@ -227,7 +257,18 @@ async function main() {
     "cast: names come from the card, not a stale copy",
     cast.map((c) => c.name).sort().join("|") === "Ilya Petrov|Maren Voss|The Lantern-Warden"
   );
-  check("cast: refs are the humane short id", cast.every((c) => /^[a-z0-9]{12}$/.test(c.characterRef)));
+  check("cast: member refs are the humane short id", cast.every((c) => /^[a-z0-9]{12}$/.test(c.memberRef)));
+  check(
+    // Birth on the wire: the character exists to the product only once READY,
+    // so a draft's cell carries no character ref for anything to link to.
+    "cast: characterRef stays off the wire until BORN (ready)",
+    cast.filter((c) => c.characterRef !== null).length === 1 &&
+      cast.every((c) =>
+        c.status === "ready"
+          ? typeof c.characterRef === "string" && /^[a-z0-9]{12}$/.test(c.characterRef)
+          : c.characterRef === null
+      )
+  );
   // Slice 6 (§05b): the cell's italic line and the half of `buildIsWriting`
   // that separates "still being written" from an abandoned DRAFT. The hook is
   // read out of the CARD (data.extensions.identity), never cached creator-side,
@@ -296,20 +337,22 @@ async function main() {
   check("shelf: an untouched idea rolls up to zero", shelf.find((i) => i.ref === other.idea.shortId)?.castCount === 0);
   check("isolation: B's shelf holds only B's idea", (await store.listIdeas(USER_B)).length === 1);
 
-  // --- the library's pending overlay (slice 6, §05b) -------------------------
-  // "My characters is the ONE place every in-flight build is visible" — the
-  // character rows are already in the grid (a build early-creates them), so the
-  // library needs exactly this: which lineages are still unfinished.
-  const drafts = await store.listDraftBuilds(USER_A);
-  check("library: only UNFINISHED builds are listed", drafts.size === 2);
-  check("library: the ready build is absent — it is just a character now", !drafts.has(linMaren));
+  // --- birth: unborn lineages (the library/chat/publish exclusion set) --------
+  // A DRAFT member's lineage is UNBORN and invisible product-wide — the cast
+  // page is where an in-flight build shows. `unbornLineageIds` is the ONE
+  // predicate every surface excludes by; `unbornSheetRefs` is how the chat
+  // pages redirect an unborn character back to its member's sheet.
+  const unborn = await store.unbornLineageIds(USER_A);
+  check("birth: only DRAFT members' lineages are unborn", unborn.size === 2);
+  check("birth: the ready member's character is born — it is just a character now", !unborn.has(linMaren));
+  check("birth: both drafts are unborn", unborn.has(linIlya) && unborn.has(linAsWritten));
+  check("isolation: B sees none of A's unborn lineages", (await store.unbornLineageIds(USER_B)).size === 0);
+  const ilyaRefs = await store.unbornSheetRefs(USER_A, linIlya);
   check(
-    "library: each row carries what buildIsWriting needs",
-    [...drafts.values()].every(
-      (d) => typeof d.sections === "object" && (d.charge === null || typeof d.charge === "string"),
-    ),
+    "birth: an unborn lineage resolves to its member's sheet refs",
+    ilyaRefs?.ideaRef === first.idea.shortId && ilyaRefs?.memberRef === memberIlya?.shortId
   );
-  check("isolation: B sees none of A's drafts", (await store.listDraftBuilds(USER_B)).size === 0);
+  check("birth: a born lineage has no sheet refs", (await store.unbornSheetRefs(USER_A, linMaren)) === null);
 
   const detail = await store.getIdeaDetail(USER_A, first.idea.id);
   check("detail: one call returns idea + suggestions + cast", detail?.cast.length === 3 && detail.suggestions.length === 2);
@@ -374,7 +417,7 @@ async function main() {
   await erasure.eraseAccountContent(USER_A);
   check("erasure: ideas purged", (await store.listIdeas(USER_A)).length === 0);
   check("erasure: suggestions purged", (await store.listSuggestions(USER_A, first.idea.id, { statuses: ["dealt", "picked", "skipped", "dropped_dup"] })).length === 0);
-  check("erasure: builds purged", (await store.getBuild(USER_A, linMaren)) === null);
+  check("erasure: cast members purged", (await store.getMemberByLineage(USER_A, linMaren)) === null);
   check("erasure: the character itself survives (library, not content)", (await cstore.getLineage(USER_A, linMaren)) !== null);
   check("erasure: another account is untouched", (await store.listIdeas(USER_B)).length === 1);
 

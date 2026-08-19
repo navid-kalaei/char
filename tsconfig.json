@@ -60,7 +60,9 @@
     ".next-ci-repro/types/**/*.ts",
     ".next-ci-repro/dev/types/**/*.ts",
     ".next-browse/types/**/*.ts",
-    ".next-browse/dev/types/**/*.ts"
+    ".next-browse/dev/types/**/*.ts",
+    ".next-browse-pass/types/**/*.ts",
+    ".next-browse-pass/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -7,10 +7,9 @@ import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
-import { listDraftBuilds, listIdeas } from "@/lib/characters/creator-store";
-import { buildIsWriting, type CreatorIdeaWire } from "@/lib/characters/creator-schema";
-import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
-import { chatUrl } from "@/lib/app-urls";
+import { listIdeas } from "@/lib/characters/creator-store";
+import { type CreatorIdeaWire } from "@/lib/characters/creator-schema";
+import { chatUrl, creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { previewFor } from "@/lib/chat/chat-preview";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { ContinueStrip, type ContinueRow } from "./continue-strip";
@@ -65,13 +64,13 @@ function IdeaRows({ ideas }: { ideas: CreatorIdeaWire[] }) {
                 cast · {idea.castCount}
               </span>
               <Link
-                href={`/characters/new?idea=${encodeURIComponent(idea.ref)}&view=cast`}
+                href={creatorIdeaCastUrl(idea.ref)}
                 className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
               >
                 open cast
               </Link>
               <Link
-                href={`/characters/new?idea=${encodeURIComponent(idea.ref)}`}
+                href={creatorIdeaUrl(idea.ref)}
                 className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
               >
                 ＋ more
@@ -107,7 +106,6 @@ export default async function LibraryPage() {
     allChats,
     publishedIds,
     communityPublished,
-    draftBuilds,
     ideas,
   ] = await Promise.all([
     listCharacters(userId),
@@ -118,17 +116,13 @@ export default async function LibraryPage() {
     // Community publish state (slice 5a) — for EVERY user, not just admins:
     // publishing a character is a user-facing action now. Keyed by lineage id.
     livePublishedByLineage(userId),
-    // Creator v2 §05b: "My characters is the ONE place every in-flight build is
-    // visible … no separate jobs queue." A build early-creates its character, so
-    // the row is already in the grid below — these two reads are what let the
-    // cell say so instead of rendering a half-written character as a finished
-    // one. Keyed by lineage id / listed newest idea first.
-    listDraftBuilds(userId),
+    // The idea rows: with birth-at-ready the grid holds only FINISHED
+    // characters (listCharacters excludes unborn lineages), so an in-flight
+    // build's only face here is its idea's row — which is why every idea with
+    // a cast gets one, not just the multi-member ones.
     listIdeas(userId),
   ]);
-  // An idea with a real CAST gets its own row ("Lighthouse cast · 3 · ＋ more");
-  // a one-character idea is just that character, already in the grid.
-  const castIdeas = ideas.filter((i) => i.castCount >= 2);
+  const castIdeas = ideas.filter((i) => i.castCount >= 1);
   const publisher = {
     name: session.user.name || "You",
     handle: session.user.handle ?? null,
@@ -233,16 +227,11 @@ export default async function LibraryPage() {
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {owned.map((c) => {
             const resumeChatId = resumeChatMap[c.id] ?? null;
-            // An unfinished creator build: the card is the build's face in the
-            // grid, so it goes to the Build sheet rather than into a chat with
-            // a character that is still being written.
-            const build = draftBuilds.get(c.id);
-            const writing = build ? buildIsWriting(build.sections, build.charge) : false;
-            const href = build
-              ? `/characters/new?build=${encodeURIComponent(c.shortId ?? c.id)}`
-              : resumeChatId
-                ? chatUrl(c.shortId ?? c.id, chatShortById.get(resumeChatId) ?? resumeChatId)
-                : chatUrl(c.shortId ?? c.id);
+            // Only BORN characters reach this grid (birth-at-ready), so every
+            // card is a finished character and its door is always chat.
+            const href = resumeChatId
+              ? chatUrl(c.shortId ?? c.id, chatShortById.get(resumeChatId) ?? resumeChatId)
+              : chatUrl(c.shortId ?? c.id);
             const realCount = realChatCounts.get(c.id) ?? 0;
             // The live publication, if any — drives both the user's publish
             // state and (for admins) the Feature toggle's target + state.
@@ -292,40 +281,22 @@ export default async function LibraryPage() {
                 </div>
                 <Link href={href} className="group block h-full focus-visible:outline-hidden">
                   <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
-                    {/* The portrait is the LAST stage, so a card can be well
-                        past half-written and still have nothing to show —
-                        shimmer + the stage word rather than a broken frame. */}
-                    {build && build.sections.portrait?.state !== "done" ? (
-                      <div className="flex aspect-3/4 w-full animate-pulse items-center justify-center border-b bg-muted">
-                        <span className="px-3 text-center font-mono text-[10.5px] text-warning">
-                          {writing ? `⏳ ${buildStageWord(build.sections) ?? "writing"}…` : "· draft"}
-                        </span>
-                      </div>
-                    ) : (
-                      <CharacterPortrait
-                        src={c.avatarPath}
-                        name={c.name}
-                        fallback={c.name.slice(0, 2).toUpperCase()}
-                        className="aspect-3/4 w-full"
-                        reserveActionSlot
-                      />
-                    )}
+                    <CharacterPortrait
+                      src={c.avatarPath}
+                      name={c.name}
+                      fallback={c.name.slice(0, 2).toUpperCase()}
+                      className="aspect-3/4 w-full"
+                      reserveActionSlot
+                    />
                     <CardHeader className="gap-0.5 pb-2 pt-4">
                       <CardTitle className="truncate text-lg">
                         {c.name || "New character"}
                       </CardTitle>
                       <CardDescription className="text-xs">
-                        {build ? (
-                          <span className={writing ? "text-warning" : "text-muted-foreground"}>
-                            {writing ? "still building…" : "DRAFT — open to finish"}
-                          </span>
-                        ) : realCount === 0 ? (
-                          "No chats yet"
-                        ) : (
-                          `${realCount} chat${realCount === 1 ? "" : "s"}`
-                        )}
+                        {realCount === 0
+                          ? "No chats yet"
+                          : `${realCount} chat${realCount === 1 ? "" : "s"}`}
                       </CardDescription>
-                      {build ? <BuildStageStrip sections={build.sections} /> : null}
                     </CardHeader>
                     <CardContent className="flex-1 space-y-3 pt-0">
                       {blurb ? (

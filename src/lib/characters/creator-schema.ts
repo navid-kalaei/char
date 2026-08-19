@@ -307,8 +307,8 @@ export const creatorSuggestionWireSchema = z.object({
   blurb: z.string(),
   tags: z.array(z.string()),
   status: z.enum(CREATOR_SUGGESTION_STATUSES),
-  /** Set once the suggestion has been built — the cast card's character ref. */
-  characterRef: z.string().nullable(),
+  /** Set once the suggestion has been built — its cast member's ref. */
+  memberRef: z.string().nullable(),
 });
 export type CreatorSuggestionWire = z.infer<typeof creatorSuggestionWireSchema>;
 
@@ -396,11 +396,15 @@ export function buildHasWorkPending(
   return buildIsWriting(sections, charge) || (portrait === "pending" && !stalled);
 }
 
-/** One built (or building) character in an idea's cast — the 05b grid cell. */
+/** One cast member (built or building) in an idea's cast — the cast-page card. */
 export const creatorCastMemberWireSchema = z.object({
-  /** The character's humane ref (`character_lineage.short_id`) — what `chatUrl`
-   *  and the editor URL take. The internal lineage id never crosses the wire. */
-  characterRef: z.string(),
+  /** The member's humane ref (`creator_cast_member.short_id`) — what every cast
+   *  URL and API path carries. Internal ids never cross the wire. */
+  memberRef: z.string(),
+  /** The BORN character's humane ref (`character_lineage.short_id`) — what
+   *  `chatUrl` and the editor URL take. Null until the member is ready: an
+   *  unborn character cannot be linked to, by construction. */
+  characterRef: z.string().nullable(),
   name: z.string(),
   /** The italic you↔character angle under the name on the 05b card. Empty until
    *  Identity lands (the cell shows its stage word instead). */
@@ -472,7 +476,7 @@ export const creatorDealEstimateWireSchema = z.object({
 });
 export type CreatorDealEstimateWire = z.infer<typeof creatorDealEstimateWireSchema>;
 
-/** GET /api/creator/ideas/[ref] — everything the Suggestions + Cast screens read. */
+/** GET /api/characters/ideas/[ideaRef] — everything the idea + cast pages read. */
 export const creatorIdeaDetailWireSchema = z.object({
   idea: creatorIdeaWireSchema,
   suggestions: z.array(creatorSuggestionWireSchema),
@@ -481,7 +485,7 @@ export const creatorIdeaDetailWireSchema = z.object({
 });
 export type CreatorIdeaDetailWire = z.infer<typeof creatorIdeaDetailWireSchema>;
 
-/** POST /api/creator/ideas body. `.trim()` is the match key AND what gets
+/** POST /api/characters/ideas body. `.trim()` is the match key AND what gets
  *  stored: "verbatim" means we never rewrite the sentence, only strip the
  *  surrounding whitespace an input box adds. An empty string is VALID. */
 export const createIdeaBodySchema = z.object({
@@ -493,30 +497,31 @@ export const createIdeaBodySchema = z.object({
 // the client validates at the boundary (fragility rule 4) instead of casting —
 // and so a route that changes its envelope breaks a type, not a render.
 
-/** GET /api/creator/ideas — the "Your ideas" shelf + the price of a deal. */
+/** GET /api/characters/ideas — the "Your ideas" shelf + the price of a deal. */
 export const creatorIdeaListWireSchema = z.object({
   ideas: z.array(creatorIdeaWireSchema),
   estimate: creatorDealEstimateWireSchema,
 });
 export type CreatorIdeaListWire = z.infer<typeof creatorIdeaListWireSchema>;
 
-/** POST /api/creator/ideas — the detail, plus whether this SENTENCE already
+/** POST /api/characters/ideas — the detail, plus whether this SENTENCE already
  *  existed (an exact match reopens instead of forking a twin). */
 export const creatorIdeaCreatedWireSchema = creatorIdeaDetailWireSchema.extend({
   reopened: z.boolean(),
 });
 
-/** POST /api/creator/ideas/[ref]/deal — 202, the batch is accepted not finished;
- *  the cards land through the idea detail read. */
+/** POST /api/characters/ideas/[ideaRef]/deal — 202, the batch is accepted not
+ *  finished; the cards land through the idea detail read. */
 export const creatorDealAcceptedWireSchema = z.object({
   deal: z.object({ id: z.string(), cap: z.number() }),
   estimate: creatorDealEstimateWireSchema,
 });
 
-/** POST /api/creator/ideas/[ref]/build — 202. Each character row already exists
- *  (early-create), so its ref is the Build sheet's address immediately. */
+/** POST /api/characters/ideas/[ideaRef]/cast — 202. Each cast member row already
+ *  exists, so its ref is the sheet's address immediately. The character itself
+ *  is UNBORN until the build lands — no character ref crosses this wire. */
 export const creatorBuildAcceptedWireSchema = z.object({
-  builds: z.array(z.object({ characterRef: z.string(), lineageId: z.string() })),
+  members: z.array(z.object({ memberRef: z.string() })),
   estimate: creatorDealEstimateWireSchema,
 });
 
@@ -709,18 +714,23 @@ export const creatorPortraitBatchWireSchema = z.object({
 export type CreatorPortraitBatchWire = z.infer<typeof creatorPortraitBatchWireSchema>;
 
 /**
- * GET /api/creator/builds/[characterRef] — everything the Build sheet polls.
- * The card content rides along because the sheet IS a render of the persisted
- * character + a live tail; candidate images ride the existing
- * `GET /api/images?characterLineageId=…` list instead of being duplicated here.
+ * GET /api/characters/ideas/[ideaRef]/cast/[memberRef] — everything the
+ * member's sheet polls. The card content rides along because the sheet IS a
+ * render of the persisted character + a live tail; candidate images ride the
+ * member-scoped `…/portraits` list instead of being duplicated here. No
+ * internal id crosses this wire — every action path is member-scoped.
  */
 export const creatorBuildDetailWireSchema = z.object({
-  characterRef: z.string(),
-  /** Internal lineage id — the ✎ edit path needs it (`PUT /api/characters/[id]`
-   *  takes the UUID) and so does the candidate list
-   *  (`GET /api/images?characterLineageId=…`). Owner-scoped read, so exposing
-   *  it is the `creatorBuildAcceptedWireSchema` precedent, not a leak. */
-  lineageId: z.string(),
+  memberRef: z.string(),
+  /** The BORN character's humane ref — what `chatUrl` and the editor URL take.
+   *  Null until the member is ready: an unborn character cannot be linked to,
+   *  by construction. */
+  characterRef: z.string().nullable(),
+  /** The born character's internal id — the publish flow's `character.id`
+   *  (`/api/community/characters/[id]/publish` takes the UUID, the same one
+   *  the library hands it). Null until ready, same rule as `characterRef`:
+   *  pre-birth, no character identifier of any kind crosses the creator wire. */
+  lineageId: z.string().nullable(),
   /** Current card snapshot — the `baseCardId` the next ✎ commit must send. */
   cardId: z.string(),
   ideaRef: z.string(),
@@ -791,7 +801,7 @@ export const creatorBuildDetailWireSchema = z.object({
    * published — §05's quiet "Publish…" side door. The flow's copy is about
    * irreversibility ("publishing as version N", "anyone can remix this"), so it
    * must not open as a FIRST publish on a character that already has one; a
-   * ready sheet stays reachable by its `?build=` URL long after a publish.
+   * ready sheet stays reachable at its cast-member URL long after a publish.
    */
   published: z
     .object({

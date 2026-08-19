@@ -1,5 +1,13 @@
 # Creator blueprint benchmark — divergence & gate test runbook
 
+> **NOTE (2026-08-19):** the creator API moved: `/api/creator/ideas/<ref>` →
+> `/api/characters/ideas/<ideaRef>`, `…/build` → `…/cast` (returns
+> `{members:[{memberRef}]}`), and the build-detail poll is now
+> `/api/characters/ideas/<ideaRef>/cast/<memberRef>`. The `creator_build`
+> table is now `creator_cast_member` (own id/short_id; `lineage_id` kept as
+> storage). Adjust the curl/SQL snippets below accordingly.
+
+
 How to re-run the consistency (divergence) audit and the quality gate for the
 blueprint→parallel creator flow **after any prompt change** — a
 `creator_build_*` template edit, a model repin, a host-lock change, or a new
