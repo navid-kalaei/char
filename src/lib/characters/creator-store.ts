@@ -1,28 +1,32 @@
-// Character Creator v2 — the data layer every later slice reads through
-// (docs/design_handoff_character_creator/, wireframe sections 01 / 02 / 05b).
+// The character creator's data layer — every later slice reads through here.
 //
-// Three contracts live here, and only here:
+// Four contracts live here, and only here:
 //   1. An IDEA is the user's sentence, verbatim and permanent. Submitting an
 //      exact match REOPENS it — one atomic upsert on the (user_id, text) unique
 //      index, so two tabs can't fork a twin.
 //   2. A SUGGESTION's lifecycle is bookkeeping, never deletion: `skipped` is the
 //      pick-rate signal and `dropped_dup` is the dedupe audit trail. "Never
 //      reshown in-session" is a read filter (see `listSuggestions`).
-//   3. The CAST is a GROUP BY over `creator_build`, not new state — which is why
-//      a character can only ever belong to the idea it was built from, and why
-//      deleting the character (FK cascade) removes the cell rather than orphaning it.
+//   3. A CAST MEMBER is the workflow identity of one character being built —
+//      its `short_id` is the [memberRef] the URLs carry; the lineage it writes
+//      into is storage, never identity, and never crosses the creator wire.
+//   4. BIRTH is a visibility event: a lineage is UNBORN while a draft member
+//      references it (`unbornLineageIds` is the ONE predicate), and unborn
+//      characters are invisible product-wide — library, chat, studio, publish.
+//      A character with no member row (blank editor, import) is born by
+//      construction.
 //
 // Isolation (fragility rule 6): every read and mutation is scoped by userId,
-// including the child tables — `creator_suggestion` / `creator_build` carry a
-// denormalized `user_id` precisely so no query has to trust a parent id it was
-// handed. A ref that belongs to someone else is the SAME miss as one that
+// including the child tables — `creator_suggestion` / `creator_cast_member`
+// carry a denormalized `user_id` precisely so no query has to trust a parent id
+// it was handed. A ref that belongs to someone else is the SAME miss as one that
 // doesn't exist.
 
 import { randomUUID } from "crypto";
 import { and, asc, count, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import {
-  creatorBuild,
+  creatorCastMember,
   creatorDeal,
   creatorIdea,
   creatorPortraitBatch,
@@ -215,20 +219,25 @@ export async function listIdeas(
       .from(creatorSuggestion)
       .where(and(eq(creatorSuggestion.userId, userId), only ? eq(creatorSuggestion.ideaId, only) : undefined))
       .groupBy(creatorSuggestion.ideaId, creatorSuggestion.status),
-    // Builds come back as rows (not counts) because the shelf needs the first
+    // Members come back as rows (not counts) because the shelf needs the first
     // three avatars in build order as well as the tallies.
     db
       .select({
-        ideaId: creatorBuild.ideaId,
-        status: creatorBuild.status,
+        ideaId: creatorCastMember.ideaId,
+        status: creatorCastMember.status,
         avatarHash: characterCard.avatarHash,
         cardId: characterLineage.currentCardId,
       })
-      .from(creatorBuild)
-      .innerJoin(characterLineage, eq(characterLineage.id, creatorBuild.lineageId))
+      .from(creatorCastMember)
+      .innerJoin(characterLineage, eq(characterLineage.id, creatorCastMember.lineageId))
       .leftJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId))
-      .where(and(eq(creatorBuild.userId, userId), only ? eq(creatorBuild.ideaId, only) : undefined))
-      .orderBy(asc(creatorBuild.ideaId), asc(creatorBuild.createdAt)),
+      .where(
+        and(
+          eq(creatorCastMember.userId, userId),
+          only ? eq(creatorCastMember.ideaId, only) : undefined,
+        ),
+      )
+      .orderBy(asc(creatorCastMember.ideaId), asc(creatorCastMember.createdAt)),
     // Which ideas are still dealing. A boolean, not a count: the design promises
     // no number, and one live deal per idea is a DB invariant anyway
     // (creator_deal_live_uq).
@@ -355,13 +364,12 @@ export async function listSuggestions(
       blurb: creatorSuggestion.blurb,
       tags: creatorSuggestion.tags,
       status: creatorSuggestion.status,
-      characterRef: characterLineage.shortId,
+      memberRef: creatorCastMember.shortId,
     })
     .from(creatorSuggestion)
-    // The cast card's ref, when this suggestion was built. LEFT joins: an
-    // unpicked suggestion has no build, and that is the common case.
-    .leftJoin(creatorBuild, eq(creatorBuild.suggestionId, creatorSuggestion.id))
-    .leftJoin(characterLineage, eq(characterLineage.id, creatorBuild.lineageId))
+    // The cast member's ref, when this suggestion was built. LEFT join: an
+    // unpicked suggestion has no member, and that is the common case.
+    .leftJoin(creatorCastMember, eq(creatorCastMember.suggestionId, creatorSuggestion.id))
     .where(
       and(eq(creatorSuggestion.userId, userId), eq(creatorSuggestion.ideaId, ideaId), visible),
     )
@@ -379,40 +387,51 @@ export async function listSuggestions(
     blurb: r.blurb,
     tags: suggestionTagsSchema.parse(r.tags),
     status: r.status,
-    characterRef: r.characterRef ?? null,
+    memberRef: r.memberRef ?? null,
   }));
 }
 
-// ── Builds (the cast) ────────────────────────────────────────────────────────
+// ── Cast members ─────────────────────────────────────────────────────────────
+
+/** A cast member's identity pair, as mints and resolvers hand it around. */
+export interface CastMemberRef {
+  id: string;
+  shortId: string;
+}
 
 /**
- * Record that a character is being built from this idea — the row that makes an
- * interrupted build a resumable DRAFT instead of a lost tab. The caller creates
- * the lineage first (the character exists from build start); this stamps its
- * provenance and marks the source suggestion `picked`, in ONE transaction so a
- * cast member can never exist without its suggestion being labelled.
+ * Create the cast member for a character being built from this idea — the row
+ * that makes an interrupted build a resumable draft instead of a lost tab, and
+ * the identity every cast URL carries. The caller creates the lineage first
+ * (the member's private storage); this mints the member, stamps its provenance
+ * and marks the source suggestion `picked`, in ONE transaction so a member can
+ * never exist without its suggestion being labelled.
  *
  * `suggestionId` is null for the "build my idea as written" escape hatch.
- * Returns false unless BOTH the idea and the character are this user's — the
- * row carries a denormalized user_id, so validating only one of them would let
- * a caller stamp their own provenance onto someone else's character.
+ * Returns null unless BOTH the idea and the lineage are this user's — the row
+ * carries a denormalized user_id, so validating only one of them would let a
+ * caller stamp their own provenance onto someone else's character. A lineage
+ * that already has a member returns the EXISTING member (resume), never a twin
+ * (the lineage unique index is the guard).
  */
-export async function startBuild(
+export async function createCastMember(
   userId: string,
   args: { lineageId: string; ideaId: string; suggestionId?: string | null },
-): Promise<boolean> {
+): Promise<CastMemberRef | null> {
   const owned = await db
     .select({ id: characterLineage.id })
     .from(characterLineage)
     .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, args.lineageId)))
     .limit(1);
-  if (owned.length === 0) return false;
-  if (!(await getIdea(userId, args.ideaId))) return false;
+  if (owned.length === 0) return null;
+  if (!(await getIdea(userId, args.ideaId))) return null;
   const now = nowMs();
-  await db.transaction(async (tx) => {
-    await tx
-      .insert(creatorBuild)
+  return await db.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(creatorCastMember)
       .values({
+        id: randomUUID(),
+        shortId: newPublicId(),
         lineageId: args.lineageId,
         userId,
         ideaId: args.ideaId,
@@ -422,8 +441,25 @@ export async function startBuild(
         createdAt: now,
         updatedAt: now,
       })
-      // Resuming an abandoned build re-enters the same row rather than failing.
-      .onConflictDoNothing();
+      // Resuming an abandoned build re-enters the same member rather than
+      // failing or minting a second identity for the same character.
+      .onConflictDoNothing({ target: creatorCastMember.lineageId })
+      .returning({ id: creatorCastMember.id, shortId: creatorCastMember.shortId });
+    let member = inserted[0] ?? null;
+    if (!member) {
+      const existing = await tx
+        .select({ id: creatorCastMember.id, shortId: creatorCastMember.shortId })
+        .from(creatorCastMember)
+        .where(
+          and(
+            eq(creatorCastMember.userId, userId),
+            eq(creatorCastMember.lineageId, args.lineageId),
+          ),
+        )
+        .limit(1);
+      member = existing[0] ?? null;
+    }
+    if (!member) return null;
     if (args.suggestionId) {
       await tx
         .update(creatorSuggestion)
@@ -435,60 +471,121 @@ export async function startBuild(
           ),
         );
     }
+    return member;
   });
-  return true;
 }
 
-/** Update a build's status and/or per-section state. Sections are REPLACED, not
- *  merged — slice 3 owns the whole map and writes it as one value, so there is
- *  no read-modify-write to lose. Returns false for a foreign/unknown lineage. */
+/** Resolve a member URL ref (the humane short id — the only form URLs carry) to
+ *  the caller's OWN cast member. Scoped by userId: someone else's ref resolves
+ *  to null, exactly like an unknown one. */
+export async function resolveMemberRef(userId: string, ref: string): Promise<ResolvedRef | null> {
+  const rows = await db
+    .select({ id: creatorCastMember.id, shortId: creatorCastMember.shortId })
+    .from(creatorCastMember)
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.shortId, ref)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/**
+ * The ONE resolution every /ideas/[ideaRef]/cast/[memberRef] route runs: both
+ * refs resolved userId-scoped, AND the member must belong to that idea — the
+ * canonical-URL rule. A mismatched pair is the SAME null as an unknown ref
+ * (never a redirect: a redirect would leak that the member exists under some
+ * other idea).
+ */
+export async function resolveCastMember(
+  userId: string,
+  ideaRef: string,
+  memberRef: string,
+): Promise<CastMemberRow | null> {
+  const rows = await db
+    .select()
+    .from(creatorCastMember)
+    .innerJoin(creatorIdea, eq(creatorIdea.id, creatorCastMember.ideaId))
+    .where(
+      and(
+        eq(creatorCastMember.userId, userId),
+        eq(creatorCastMember.shortId, memberRef),
+        eq(creatorIdea.shortId, ideaRef),
+      ),
+    )
+    .limit(1);
+  return castMemberRow(rows[0]?.creator_cast_member);
+}
+
+/** Update a member's status and/or per-section state. Sections are REPLACED, not
+ *  merged — the pipeline owns the whole map and writes it as one value, so there
+ *  is no read-modify-write to lose. Returns false for a foreign/unknown member. */
 export async function setBuildState(
   userId: string,
-  lineageId: string,
+  memberId: string,
   patch: { status?: CreatorBuildStatus; sections?: CreatorBuildSections },
 ): Promise<boolean> {
   const rows = await db
-    .update(creatorBuild)
+    .update(creatorCastMember)
     .set({
       ...(patch.status ? { status: patch.status } : {}),
       ...(patch.sections ? { sections: patch.sections } : {}),
       updatedAt: nowMs(),
     })
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)))
-    .returning({ lineageId: creatorBuild.lineageId });
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)))
+    .returning({ id: creatorCastMember.id });
   return rows.length > 0;
 }
 
-/** The build row for one character, or null. The library's DRAFT label and the
- *  "resume this build" entry point both read this. */
-export async function getBuild(
-  userId: string,
-  lineageId: string,
-): Promise<{
-  lineageId: string;
+/** One cast member's workflow row, or null for a foreign/unknown id. */
+export interface CastMemberRow {
+  id: string;
+  shortId: string;
   ideaId: string;
+  lineageId: string;
   suggestionId: string | null;
   status: CreatorBuildStatus;
   sections: CreatorBuildSections;
-} | null> {
+}
+
+export async function getMember(userId: string, memberId: string): Promise<CastMemberRow | null> {
   const rows = await db
     .select()
-    .from(creatorBuild)
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.lineageId, lineageId)))
+    .from(creatorCastMember)
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)))
     .limit(1);
-  const row = rows[0];
+  return castMemberRow(rows[0]);
+}
+
+/** The member writing INTO a lineage, or null when the character has none (a
+ *  blank-editor or imported character — born by construction). The chat-page
+ *  gate and the publish gate resolve a lineage to its member through this. */
+export async function getMemberByLineage(
+  userId: string,
+  lineageId: string,
+): Promise<CastMemberRow | null> {
+  const rows = await db
+    .select()
+    .from(creatorCastMember)
+    .where(
+      and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.lineageId, lineageId)),
+    )
+    .limit(1);
+  return castMemberRow(rows[0]);
+}
+
+function castMemberRow(row: typeof creatorCastMember.$inferSelect | undefined): CastMemberRow | null {
   if (!row) return null;
   return {
-    lineageId: row.lineageId,
+    id: row.id,
+    shortId: row.shortId,
     ideaId: row.ideaId,
+    lineageId: row.lineageId,
     suggestionId: row.suggestionId,
     status: row.status,
     sections: buildSectionsSchema.parse(row.sections),
   };
 }
 
-/** One idea's cast, in build order — the 05b grid, newest `limit` members.
- *  Drafts are included: a still-building character is a cell that fills in,
+/** One idea's cast, in build order — the cast page, newest `limit` members.
+ *  Drafts are included: a still-building member is a card that fills in,
  *  never a hidden one. The row's `castCount` remains the true total. */
 export async function listCast(
   userId: string,
@@ -497,12 +594,13 @@ export async function listCast(
 ): Promise<CreatorCastMemberWire[]> {
   const rows = await db
     .select({
+      memberRef: creatorCastMember.shortId,
       characterRef: characterLineage.shortId,
       // The card is the ONLY place a character's name lives (content-addressed
       // bytes); reading it here keeps the cast from duplicating it into a
       // creator-owned column that would go stale on the next edit.
       name: sql<string | null>`${characterCard.card}->>'name'`,
-      // The 05b cell's italic line. Same reason as `name`: the card is the only
+      // The cast card's italic line. Same reason as `name`: the card is the only
       // place it lives (`data.extensions.identity`, written by the Identity
       // stage), so reading it here keeps the cast from caching a copy that goes
       // stale the moment the user ✎-edits the hook.
@@ -511,23 +609,26 @@ export async function listCast(
       >`${characterCard.card}->'data'->'extensions'->'identity'->>'hook'`,
       avatarHash: characterCard.avatarHash,
       cardId: characterLineage.currentCardId,
-      status: creatorBuild.status,
-      sections: creatorBuild.sections,
-      charge: creatorBuild.charge,
-      suggestionId: creatorBuild.suggestionId,
-      createdAt: creatorBuild.createdAt,
+      status: creatorCastMember.status,
+      sections: creatorCastMember.sections,
+      charge: creatorCastMember.charge,
+      suggestionId: creatorCastMember.suggestionId,
+      createdAt: creatorCastMember.createdAt,
     })
-    .from(creatorBuild)
-    .innerJoin(characterLineage, eq(characterLineage.id, creatorBuild.lineageId))
+    .from(creatorCastMember)
+    .innerJoin(characterLineage, eq(characterLineage.id, creatorCastMember.lineageId))
     .leftJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId))
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.ideaId, ideaId)))
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.ideaId, ideaId)))
     // Same cap story as `listSuggestions`: newest-first + LIMIT, reversed back
-    // into build order, with the lineage id as the stable tie-break.
-    .orderBy(desc(creatorBuild.createdAt), desc(creatorBuild.lineageId))
+    // into build order, with the member id as the stable tie-break.
+    .orderBy(desc(creatorCastMember.createdAt), desc(creatorCastMember.id))
     .limit(opts?.limit ?? CREATOR_LIST_LIMIT);
   rows.reverse();
   return rows.map((r) => ({
-    characterRef: r.characterRef,
+    memberRef: r.memberRef,
+    // The character exists to the product only once BORN (status ready) — the
+    // ref stays off the wire until then, so nothing can link to an unborn one.
+    characterRef: r.status === "ready" ? r.characterRef : null,
     // A build that hasn't written Identity yet has no name — the sheet shows its
     // placeholder, so "" is honest where a fake name would not be.
     name: r.name ?? "",
@@ -545,32 +646,48 @@ export async function listCast(
 }
 
 /**
- * Every UNFINISHED build the user owns, keyed by lineage id — the library's
- * pending/DRAFT overlay (§05b: "My characters is the one place every in-flight
- * build is visible … no separate jobs queue").
+ * THE birth predicate — every lineage the user owns that is UNBORN: a draft
+ * cast member is still writing into it. Product surfaces exclude these
+ * everywhere a character can be seen or acted on (library via `listCharacters`,
+ * the chat pages, the publish core); a lineage with no member row is born by
+ * construction, which is exactly what makes blank-editor and imported
+ * characters immediately visible.
  *
- * Only `draft` rows: a finished build is just a character, and the grid already
- * renders it. The two columns are exactly what `buildIsWriting` needs, so the
- * library, the cast grid and the sheet all answer "still building?" the same
- * way. Owner-scoped (rule 6) and index-backed by `creator_build_user_idx`.
+ * Owner-scoped (rule 6) and index-backed by `creator_cast_member_user_idx`.
  */
-export async function listDraftBuilds(
-  userId: string,
-): Promise<Map<string, { sections: CreatorBuildSections; charge: CreatorChargeState | null }>> {
+export async function unbornLineageIds(userId: string): Promise<Set<string>> {
   const rows = await db
-    .select({
-      lineageId: creatorBuild.lineageId,
-      sections: creatorBuild.sections,
-      charge: creatorBuild.charge,
-    })
-    .from(creatorBuild)
-    .where(and(eq(creatorBuild.userId, userId), eq(creatorBuild.status, "draft")));
-  return new Map(
-    rows.map((r) => [
-      r.lineageId,
-      { sections: buildSectionsSchema.parse(r.sections), charge: r.charge },
-    ]),
-  );
+    .select({ lineageId: creatorCastMember.lineageId })
+    .from(creatorCastMember)
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.status, "draft")));
+  return new Set(rows.map((r) => r.lineageId));
+}
+
+/**
+ * The birth predicate for ONE lineage, resolved to the sheet's address: when
+ * the lineage is unborn (a draft member is still writing into it), returns the
+ * refs its sheet URL needs; null when the character is born (or has no member
+ * at all — blank-editor/imported characters). The chat pages redirect through
+ * this, so typing a chat URL for an unborn character resumes its build instead
+ * of opening a half-written room.
+ */
+export async function unbornSheetRefs(
+  userId: string,
+  lineageId: string,
+): Promise<{ ideaRef: string; memberRef: string } | null> {
+  const rows = await db
+    .select({ memberRef: creatorCastMember.shortId, ideaRef: creatorIdea.shortId })
+    .from(creatorCastMember)
+    .innerJoin(creatorIdea, eq(creatorIdea.id, creatorCastMember.ideaId))
+    .where(
+      and(
+        eq(creatorCastMember.userId, userId),
+        eq(creatorCastMember.lineageId, lineageId),
+        eq(creatorCastMember.status, "draft"),
+      ),
+    )
+    .limit(1);
+  return rows[0] ?? null;
 }
 
 /** Everything the Suggestions + Cast screens read for one idea, in one call. */
@@ -679,12 +796,12 @@ export async function ideaDedupeContext(
  * is safe — the property the whole erasure sweep depends on.
  */
 export async function deleteCreatorDataForUser(userId: string): Promise<void> {
-  // Builds first: they cascade off `creator_idea` too, but also off
-  // `character_lineage`, which erasure does not touch — so deleting them
-  // explicitly keeps the wipe complete regardless of which parent survives.
-  // Portrait batches likewise hang off the lineage, not the idea.
+  // Portrait batches first (they FK the member), then members: members cascade
+  // off `creator_idea` too, but also off `character_lineage`, which erasure
+  // does not touch — so deleting them explicitly keeps the wipe complete
+  // regardless of which parent survives.
   await db.delete(creatorPortraitBatch).where(eq(creatorPortraitBatch.userId, userId));
-  await db.delete(creatorBuild).where(eq(creatorBuild.userId, userId));
+  await db.delete(creatorCastMember).where(eq(creatorCastMember.userId, userId));
   await db.delete(creatorSuggestion).where(eq(creatorSuggestion.userId, userId));
   await db.delete(creatorIdea).where(eq(creatorIdea.userId, userId));
 }

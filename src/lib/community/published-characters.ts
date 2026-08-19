@@ -46,6 +46,7 @@ import {
 } from "@/lib/characters/published-catalog";
 import { getCharacter, type Character } from "@/lib/characters/characters";
 import { getAvatar, getCard, getLineage } from "@/lib/characters/character-store";
+import { unbornSheetRefs } from "@/lib/characters/creator-store";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { ownsGeneratedHash } from "@/lib/images/provenance";
@@ -162,6 +163,14 @@ export async function publishCharacter(
   const character = await getCharacter(userId, lineageId);
   if (!character) return { ok: false, code: "not_found", message: "Character not found." };
   const cardId = character.cardId;
+
+  // 1b. Birth gate: an UNBORN character (a draft cast member is still writing
+  // into this lineage) is invisible product-wide — publishing a half-written
+  // card is never intended, and nothing in the UI offers it. Same miss shape
+  // as not_found: unborn IS "no such character" to the product.
+  if (await unbornSheetRefs(userId, lineageId)) {
+    return { ok: false, code: "not_found", message: "Character not found." };
+  }
 
   // 2. Republish state. Read before the expensive gates so the two cheap answers
   // — "that publication is gone forever" and "nothing changed" — cost nothing.
