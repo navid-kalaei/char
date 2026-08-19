@@ -10,6 +10,12 @@ import { useState } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";
+
+/** The one studio deep-link that pre-fills the look line — shared with §05's
+ *  Ready card so the two doors can never point at different prompts. */
+export function lookStudioHref(detail: CreatorBuildDetailWire): string {
+  return `${studioUrl(detail.characterRef)}?prompt=${encodeURIComponent(detail.look ?? "")}`;
+}
 import { cn } from "@/lib/utils";
 import type { GeneratedImageView } from "@/lib/validators";
 import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
@@ -77,15 +83,7 @@ export function BuildPortraitRail({
   onRetry: () => void;
 }) {
   const phase = phaseOf(detail.sections.portrait?.state);
-  const batch = detail.portraitBatch;
-  const batchQueued = batch?.status === "queued";
-  const inFlight = batchQueued ? Math.max(0, batch.requested - batch.delivered) : 0;
   const firstRendering = phase === "queued" || phase === "writing";
-  // An unpriced batch is an unarmed one: the server 503s the tap when it can't
-  // resolve an image model, so the button must not invite it (and must never
-  // stand in for the missing price with a free-looking "✦ $0.00").
-  const batchMicro = detail.estimate.portraitBatchMicro;
-  const armed = phase === "done" && !batchQueued && !orderingPortraits && batchMicro !== null;
 
   return (
     <aside className="flex flex-col gap-3" aria-label="Portrait">
@@ -106,84 +104,141 @@ export function BuildPortraitRail({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2">
-            {Array.from({ length: inFlight }, (_, i) => (
-              <div
-                key={`inflight-${i}`}
-                className="flex aspect-[3/4] items-center justify-center rounded-[11px] border-[1.5px] border-dashed"
-              >
-                <span className="text-center font-mono text-[10px] text-warning">
-                  rendering…
-                  <br />
-                  ~15s
-                </span>
-              </div>
-            ))}
-            {images.map((img) => {
-              const chosen = img.hash === detail.character.avatarHash;
-              return (
-                <button
-                  key={img.id}
-                  type="button"
-                  onClick={() => onChoose(img.id)}
-                  aria-pressed={chosen}
-                  aria-label={chosen ? "Current avatar" : "Make this the avatar"}
-                  className={cn(
-                    "relative aspect-[3/4] overflow-hidden rounded-[11px] border transition-shadow",
-                    chosen
-                      ? "border-2 border-primary shadow-[0_0_0_3px_hsl(var(--primary)/0.2)]"
-                      : "hover:shadow-[0_0_0_2px_hsl(var(--primary)/0.25)]",
-                  )}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
-                  <img src={img.url} alt="" className="h-full w-full object-cover" />
-                  {chosen ? (
-                    <span className="absolute bottom-[7px] left-[7px] rounded-[5px] bg-primary px-1.5 py-0.5 text-[9.5px] font-semibold text-primary-foreground">
-                      ✓ avatar
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+          <PortraitCandidateGrid detail={detail} images={images} onChoose={onChoose} />
           {phase === "failed" ? <SectionFailed onRetry={onRetry} busy={busyRetry} /> : null}
           <LookLine look={detail.look} pronouns={detail.character.pronouns} onSave={onSaveLook} />
         </>
       )}
 
-      <button
-        type="button"
-        disabled={!armed}
-        onClick={onOrder}
-        className={cn(
-          "rounded-[10px] border px-3.5 py-2.5 text-[12.5px] font-medium transition-colors pointer-coarse:min-h-11",
-          armed
-            ? "border-remix/45 bg-remix/10 text-remix hover:bg-remix/20"
-            : "text-muted-foreground opacity-70",
-        )}
-      >
-        {batchQueued || orderingPortraits ? (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-warning">
-            <RefreshCw className="h-3 w-3 animate-spin" /> rendering 2… ~15s
-          </span>
-        ) : batchMicro === null ? (
-          <span className="font-mono text-[11.5px]">↻ 2 more · price unavailable</span>
-        ) : (
-          <span>
-            ↻ 2 more · <Price micro={batchMicro} />
-          </span>
-        )}
-      </button>
+      {/* The batch button and the studio link only EXIST once the first render
+          has landed. While the build writes they used to sit here disabled —
+          controls the flip to Ready then yanked away unclicked, which read as
+          "I never got to use that". Absent, the rail is honest: it's progress
+          now, controls later (here or on the Ready card, where there's time). */}
+      {phase === "done" ? (
+        <>
+          <OrderPortraitsButton
+            detail={detail}
+            orderingPortraits={orderingPortraits}
+            onOrder={onOrder}
+          />
+
+          <Link
+            href={lookStudioHref(detail)}
+            className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+          >
+            tweak the look →
+          </Link>
+        </>
+      ) : null}
 
       {notice}
-
-      <Link
-        href={`${studioUrl(detail.characterRef)}?prompt=${encodeURIComponent(detail.look ?? "")}`}
-        className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
-      >
-        tweak the look →
-      </Link>
     </aside>
+  );
+}
+
+/** The candidate thumbnails (tap = it's the avatar) plus the in-flight
+ *  placeholders of a queued batch. ONE implementation, shared by the rail and
+ *  §05's Ready card, so choosing works the same wherever portraits are shown. */
+export function PortraitCandidateGrid({
+  detail,
+  images,
+  onChoose,
+}: {
+  detail: CreatorBuildDetailWire;
+  images: GeneratedImageView[];
+  onChoose: (imageId: string) => void;
+}) {
+  const batch = detail.portraitBatch;
+  const inFlight =
+    batch?.status === "queued" ? Math.max(0, batch.requested - batch.delivered) : 0;
+  if (images.length === 0 && inFlight === 0) return null;
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {Array.from({ length: inFlight }, (_, i) => (
+        <div
+          key={`inflight-${i}`}
+          className="flex aspect-[3/4] items-center justify-center rounded-[11px] border-[1.5px] border-dashed"
+        >
+          <span className="text-center font-mono text-[10px] text-warning">
+            rendering…
+            <br />
+            ~15s
+          </span>
+        </div>
+      ))}
+      {images.map((img) => {
+        const chosen = img.hash === detail.character.avatarHash;
+        return (
+          <button
+            key={img.id}
+            type="button"
+            onClick={() => onChoose(img.id)}
+            aria-pressed={chosen}
+            aria-label={chosen ? "Current avatar" : "Make this the avatar"}
+            className={cn(
+              "relative aspect-[3/4] overflow-hidden rounded-[11px] border transition-shadow",
+              chosen
+                ? "border-2 border-primary shadow-[0_0_0_3px_hsl(var(--primary)/0.2)]"
+                : "hover:shadow-[0_0_0_2px_hsl(var(--primary)/0.25)]",
+            )}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
+            <img src={img.url} alt="" className="h-full w-full object-cover" />
+            {chosen ? (
+              <span className="absolute bottom-[7px] left-[7px] rounded-[5px] bg-primary px-1.5 py-0.5 text-[9.5px] font-semibold text-primary-foreground">
+                ✓ avatar
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The priced "↻ 2 more" tap — state while a batch renders, never a dead
+ *  control. Shared by the rail and §05's Ready card. An unpriced batch is an
+ *  unarmed one: the server 503s the tap when it can't resolve an image model,
+ *  so the button must not invite it (and must never stand in for the missing
+ *  price with a free-looking "✦ $0.00"). */
+export function OrderPortraitsButton({
+  detail,
+  orderingPortraits,
+  onOrder,
+}: {
+  detail: CreatorBuildDetailWire;
+  orderingPortraits: boolean;
+  onOrder: () => void;
+}) {
+  const phase = phaseOf(detail.sections.portrait?.state);
+  const batchQueued = detail.portraitBatch?.status === "queued";
+  const batchMicro = detail.estimate.portraitBatchMicro;
+  const armed = phase === "done" && !batchQueued && !orderingPortraits && batchMicro !== null;
+  return (
+    <button
+      type="button"
+      disabled={!armed}
+      onClick={onOrder}
+      className={cn(
+        "rounded-[10px] border px-3.5 py-2.5 text-[12.5px] font-medium transition-colors pointer-coarse:min-h-11",
+        armed
+          ? "border-remix/45 bg-remix/10 text-remix hover:bg-remix/20"
+          : "text-muted-foreground opacity-70",
+      )}
+    >
+      {batchQueued || orderingPortraits ? (
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-warning">
+          <RefreshCw className="h-3 w-3 animate-spin" /> rendering 2… ~15s
+        </span>
+      ) : batchMicro === null ? (
+        <span className="font-mono text-[11.5px]">↻ 2 more · price unavailable</span>
+      ) : (
+        <span>
+          ↻ 2 more · <Price micro={batchMicro} />
+        </span>
+      )}
+    </button>
   );
 }
 

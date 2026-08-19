@@ -18,7 +18,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,7 @@ import {
   type CreatorBuildSection,
   type CreatorCastMemberWire,
 } from "@/lib/characters/creator-schema";
+import { CastCard, buildSheetHref } from "./creator-cast";
 import { CreatorNoticeView } from "./creator-states";
 import { useBuildSheet } from "./use-build-sheet";
 import { BuildIdentityBlock } from "./build-identity-block";
@@ -48,12 +49,15 @@ export function CreatorBuildPanel({
   viewer: { name: string; handle: string | null; personaName: string };
 }) {
   const router = useRouter();
+  const search = useSearchParams();
   const sheet = useBuildSheet(characterRef);
   const { detail } = sheet;
-  // Ready is the resting state of a landed build; "change portrait" opens the
-  // workbench back up. Local, not a URL param: a reload should land on the
-  // finish line again, which is exactly what this gives.
-  const [sheetOpen, setSheetOpen] = useState(false);
+  // Ready is the resting state of a landed build; "Change portrait" opens the
+  // workbench back up. Local state, seeded once from `?sheet=1`: a SIBLING
+  // card's "Change portrait" navigates here (the panel is keyed by ref, so it
+  // remounts) and the param is what carries "open the workbench" across that
+  // remount. The back button strips it so a reload lands on the finish line.
+  const [sheetOpen, setSheetOpen] = useState(search.get("sheet") === "1");
 
   // Newest-landed autoscroll on the sheet's OWN scroll container (§03:
   // "newest section auto-scrolls into view"; scrollTo, never scrollIntoView —
@@ -103,17 +107,15 @@ export function CreatorBuildPanel({
   const c = detail.character;
   const cast = [...sheet.cast].sort((a, b) => a.createdAt - b.createdAt);
   const onReady = ready && !sheetOpen;
-  // Tabs are the WORKBENCH's zoom level. On Ready the §05b cast strip under the
-  // card is the design's answer for a multi-character build, and showing both
-  // would name every sibling twice on one screen — so the first build to land
-  // still hands the batch over to that strip, deliberately.
-  //
-  // What made that read as "my other character disappeared" was not the
-  // handover, it was that the strip went DEAD: its poll stopped the moment a
-  // sibling flipped `ready`, one render before the avatar arrived, so the cell
-  // sat on "⏳ portrait…" forever. The fix is upstream in use-build-sheet's
-  // poll predicate (buildHasWorkPending), plus the live count on the strip's
-  // own header below — not a second copy of every sibling's name up here.
+  // On Ready every landed cast member gets the SAME full card, stacked — the
+  // active build first (its detail is the polled, freshest copy), then each
+  // ready sibling rendering its own detail. No hero/thumbnail split: the owner
+  // ruled the strip treatment out ("keep all of the cards like the first one").
+  const readySiblings = cast.filter((m) => m.characterRef !== characterRef && m.status === "ready");
+  const buildingSiblings = cast.filter(
+    (m) => m.characterRef !== characterRef && m.status !== "ready",
+  );
+  // Tabs are the WORKBENCH's zoom level; on Ready the stack names everyone.
   const showTabs = !onReady && cast.length >= 2 && cast.length <= 4;
 
   const noticeFor = (section: CreatorBuildSection) =>
@@ -161,21 +163,45 @@ export function CreatorBuildPanel({
         </div>
       ) : null}
 
-      {/* NO `overflow-hidden` here, deliberately: it would make this card the
-          scroll container for the sticky Start-chat bar below and quietly turn
-          the bar static on mobile. The two children with their own background
-          round their own outer corners instead. */}
-      <div className="rounded-2xl border bg-card shadow-lg">
-        {onReady ? (
-          <div className="p-5 sm:p-7">
+      {onReady ? (
+        <div className="flex flex-col gap-4">
+          <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
             <BuildReady
               detail={detail}
-              cast={cast}
               viewer={viewer}
+              images={sheet.images}
+              orderingPortraits={sheet.orderingPortraits}
+              onOrderPortraits={sheet.orderPortraits}
+              onChoosePortrait={sheet.chooseAvatar}
+              notice={noticeFor("portrait")}
               onChangePortrait={() => setSheetOpen(true)}
             />
           </div>
-        ) : (
+          {readySiblings.map((m) => (
+            <div key={m.characterRef} className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
+              <SiblingReadyCard characterRef={m.characterRef} viewer={viewer} />
+            </div>
+          ))}
+          {buildingSiblings.length > 0 ? (
+            <div className="flex flex-col gap-2.5 pt-1">
+              <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                <span className="text-warning">⏳ still building · {buildingSiblings.length}</span>{" "}
+                — each becomes a full card here when it lands
+              </span>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,180px)]">
+                {buildingSiblings.map((m) => (
+                  <CastCard key={m.characterRef} member={m} />
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        /* NO `overflow-hidden` here, deliberately: it would make this card the
+           scroll container for the sticky Start-chat bar below and quietly turn
+           the bar static on mobile. The two children with their own background
+           round their own outer corners instead. */
+        <div className="rounded-2xl border bg-card shadow-lg">
           <>
         {/* Stage strip — plain language, zero pipeline vocabulary. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-t-2xl border-b bg-muted/30 px-5 py-2.5">
@@ -356,7 +382,11 @@ export function CreatorBuildPanel({
           {ready ? (
             <button
               type="button"
-              onClick={() => setSheetOpen(false)}
+              onClick={() => {
+                setSheetOpen(false);
+                // Drop a `?sheet=1` so a reload lands on the finish line.
+                if (search.get("sheet")) router.replace(buildSheetHref(characterRef));
+              }}
               className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
               ← back to {c.name || "the finish line"}
@@ -370,9 +400,59 @@ export function CreatorBuildPanel({
           </Link>
         </div>
           </>
-        )}
-      </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+/**
+ * A landed sibling's card on the Ready stack — the SAME BuildReady, fed by its
+ * own build-sheet hook so the portrait grid and "↻ 2 more" work right on the
+ * card. Its "Change portrait" navigates to the sibling's own build URL with
+ * `?sheet=1`, which the remounted panel reads as "open the workbench".
+ */
+function SiblingReadyCard({
+  characterRef,
+  viewer,
+}: {
+  characterRef: string;
+  viewer: { name: string; handle: string | null; personaName: string };
+}) {
+  const router = useRouter();
+  const sheet = useBuildSheet(characterRef);
+  if (!sheet.detail) {
+    // "Couldn't load" is its own state, never a silently missing character.
+    return sheet.detailError ? (
+      <p role="alert" className="text-sm text-muted-foreground">
+        Couldn&rsquo;t load this character —{" "}
+        <Link href={buildSheetHref(characterRef)} className="text-primary hover:underline">
+          open it directly
+        </Link>
+      </p>
+    ) : (
+      <p className="text-sm text-muted-foreground">Loading…</p>
+    );
+  }
+  return (
+    <BuildReady
+      detail={sheet.detail}
+      viewer={viewer}
+      images={sheet.images}
+      orderingPortraits={sheet.orderingPortraits}
+      onOrderPortraits={sheet.orderPortraits}
+      onChoosePortrait={sheet.chooseAvatar}
+      notice={
+        sheet.notice?.section === "portrait" ? (
+          <CreatorNoticeView
+            notice={sheet.notice.body}
+            onRetry={sheet.notice.retry}
+            onDismiss={sheet.dismissNotice}
+          />
+        ) : null
+      }
+      onChangePortrait={() => router.replace(`${buildSheetHref(characterRef)}&sheet=1`)}
+    />
   );
 }
 
