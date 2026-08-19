@@ -124,6 +124,24 @@ new owner-actions here as they come up.
       Until this runs, creator builds serve off the global DeepInfra
       *preference* (fallbacks allowed) instead of the measured lock —
       functional, just slower on bad days (benchmark §11).
+      **STAGING: done 2026-08-18** (deploy of `e7e2291d6`). The DB doc's only
+      delta from the YAML was exactly this change (cost 0.5/3.15 → 0.77/2.56 +
+      the `providerPrefs` block) — no admin edits, no breaker state, so nothing
+      was clobbered. Applied by writing the YAML's plaintext half
+      (`catalog`/`defaultModelId`/`extractionModelId`) over `data` while
+      PRESERVING `credentials_enc`, which reaches the same end state as a
+      force-seed without re-encrypting credentials under a hand-fetched key
+      (deploy.sh's wrong-`CHAR_SECRETS_KEY` footgun). Verified: DB == YAML with
+      zero diff, `/api/health` loads the catalog with `unresolved: []`.
+      **PRODUCTION: nothing to push — verified 2026-08-18.** Prod (`char-app`,
+      image `char-char` built 2026-07-02) predates the catalog→Postgres work:
+      its DB has NO `char_catalog` table, `/api/health` still answers the old
+      `{status,db}` shape, and its volume YAML is the 3-model catalog
+      (char-prime/char-rp/char-saga) with no `char-concept` at all. The pin has
+      no surface to land on until prod is deployed — and when it is, it lands
+      for FREE: deploy.sh syncs the YAML into the volume and, with the doc
+      absent, `seedCatalogIfAbsent` imports it at boot. The force-seed step
+      becomes mandatory for prod only from its SECOND deploy onward.
 
 ## Recurring (not one-offs)
 
