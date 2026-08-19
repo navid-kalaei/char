@@ -16,7 +16,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CreatorCast, castLabel } from "./creator-cast";
+import { CreatorCast } from "./creator-cast";
 import { ApiError } from "@/lib/api-client";
 import { buildHasWorkPending, buildIsWriting } from "@/lib/characters/creator-schema";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
@@ -301,8 +301,8 @@ describe("＋ more suggestions on this idea", () => {
   it("deals through the shared path and lands on the idea page, where picking is priced", async () => {
     wireReadyMaren();
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.getByText("free to look")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /more suggestions on this idea/i }));
+    expect(screen.getByText(/free to meet/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /more suggestions/i }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/characters/ideas/${IDEA}`));
     expect(apiSend).toHaveBeenCalledWith(
       "POST",
@@ -317,7 +317,7 @@ describe("＋ more suggestions on this idea", () => {
     wireReadyMaren();
     apiSend.mockRejectedValue(new ApiError(409, "A deal is already running.", undefined));
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /more suggestions on this idea/i }));
+    fireEvent.click(screen.getByRole("button", { name: /more suggestions/i }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/characters/ideas/${IDEA}`));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
@@ -328,20 +328,11 @@ describe("＋ more suggestions on this idea", () => {
       new ApiError(402, "Insufficient balance", undefined, { requiredMicro: 1_400 }),
     );
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /more suggestions on this idea/i }));
+    fireEvent.click(screen.getByRole("button", { name: /more suggestions/i }));
     await waitFor(() => expect(screen.getByText(/1 suggestion needs/i)).toBeInTheDocument());
     // The cast it refused to grow is still on screen (fragility rules 7 + 13).
     expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
-  });
-});
-
-describe("castLabel — the headline's verbatim head", () => {
-  it("returns a short idea verbatim and cuts a long one on a word boundary", () => {
-    expect(castLabel("a keeper")).toBe("a keeper");
-    expect(castLabel("a melancholy lighthouse keeper who talks to storms")).toBe(
-      "a melancholy lighthouse keeper…",
-    );
   });
 });
 
