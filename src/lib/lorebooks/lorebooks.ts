@@ -497,8 +497,10 @@ export async function setLorebookLinksForCharacter(
 }
 
 export interface CharacterLoreView {
-  /** Books explicitly attached to this character (with their entry count). */
-  attached: { id: string; name: string; entryCount: number }[];
+  /** Books explicitly attached to this character (with their entry count).
+   *  `shortId` is the ref links must use (`lorebookEditorUrl`) — the raw `id`
+   *  is a UUID and UUID URLs deliberately 404 on the humane-URL surfaces. */
+  attached: { id: string; shortId: string; name: string; entryCount: number }[];
   /** The user's other books that could be attached (excludes globals + already-attached). */
   available: { id: string; name: string }[];
   /** How many of the user's books are global (inject into every chat regardless). */
@@ -524,7 +526,14 @@ export async function characterLoreView(
   for (const b of books) {
     if (b.globallyEnabled) view.globalCount++;
     if (attachedSet.has(b.id)) {
-      view.attached.push({ id: b.id, name: b.name, entryCount: b.entries.length });
+      view.attached.push({
+        id: b.id,
+        // Store reads always carry shortId (it's only absent on unsaved
+        // drafts, which can't be attached) — the ?? only narrows the type.
+        shortId: b.shortId ?? b.id,
+        name: b.name,
+        entryCount: b.entries.length,
+      });
     } else if (!b.globallyEnabled) {
       view.available.push({ id: b.id, name: b.name });
     }

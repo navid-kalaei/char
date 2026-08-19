@@ -88,7 +88,7 @@ export function BuildLoreCard({
           ) : null}
           {lore ? (
             <Link
-              href={lorebookEditorUrl(lore.bookId)}
+              href={lorebookEditorUrl(lore.bookRef)}
               className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
               deep editing on the lore page →

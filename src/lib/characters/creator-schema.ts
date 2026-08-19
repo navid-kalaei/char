@@ -772,6 +772,10 @@ export const creatorBuildDetailWireSchema = z.object({
   lore: z
     .object({
       bookId: z.string(),
+      /** The book's humane short id — the ONLY ref links may use
+       *  (`lorebookEditorUrl`); `bookId` is the UUID the entry APIs take,
+       *  and UUID URLs deliberately 404. */
+      bookRef: z.string(),
       entries: z.array(
         z.object({
           id: z.string(),
