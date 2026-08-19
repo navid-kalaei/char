@@ -335,7 +335,10 @@ export function CreatorBuildPanel({
           </div>
         </div>
 
-        {/* Bottom bar — Start chat gates on Voice, never on the portrait.
+        {/* Bottom bar — Start chat gates on the FULL card, portrait included
+            (owner ruling, Phase-4 rework: `ready` flips only when every
+            section AND the avatar landed — in practice the portrait finishes
+            inside the text window, so this costs ~0s).
             §07: sticky on a phone (the sheet is tall and this is the exit),
             parked above AppNav's mobile tab bar and safe-area aware; ordinary
             flow again from `sm` up. Opaque, not `/20`, while sticky — sheet
@@ -347,7 +350,7 @@ export function CreatorBuildPanel({
             </Button>
           </Link>
           <span className="font-mono text-[10px] text-muted-foreground">
-            enables when Voice lands — a still-rendering portrait never blocks chat
+            enables when the whole card — portrait included — is ready
           </span>
           {/* Only once there IS a finish line to go back to. */}
           {ready ? (
