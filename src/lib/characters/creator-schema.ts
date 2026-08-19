@@ -616,6 +616,15 @@ export const creatorBlueprintResultSchema = z.object({
   /** The opening situation in brief; the story expansion grows it, the voice
    *  pieces open inside it. */
   scenario_seed: z.string().trim().min(1).max(1000),
+  /** Exactly 3 distinct opening ANGLES — [0] the first message's, [1]/[2] the
+   *  alternate greetings'. Pinning the angles HERE is what lets the greeting
+   *  writer run in parallel with the first-message writer and still never
+   *  produce a near-twin (v1 made greetings wait for the real firstMessage —
+   *  a measured 40–60s serial tail). */
+  opening_angles: z.array(z.string().trim().min(1).max(200)).length(3),
+  /** OPTIONAL since v3: the lore expansion derives full entries (title + keys
+   *  + content) straight from canon_facts in one call — pre-pinned seeds cost
+   *  ~300 tokens on the blueprint call, the wall-clock's first serial leg. */
   lore_seeds: z
     .array(
       z.object({
@@ -626,7 +635,8 @@ export const creatorBlueprintResultSchema = z.object({
       }),
     )
     .min(4)
-    .max(8),
+    .max(8)
+    .optional(),
   tone: z.array(z.string().trim().min(1).max(64)).min(1).max(6),
 });
 export type CreatorBlueprintResult = z.infer<typeof creatorBlueprintResultSchema>;
