@@ -1,12 +1,15 @@
-// The in-flight build's two tiny progress costumes (design §05b): the stage
-// WORD that fills a dashed portrait slot ("⏳ story…") and the ✓✓⏳·· strip
-// under the name. Both are pure renders of `creator_build.sections`.
+// The in-flight build's progress costume (design §05b): the stage WORD that
+// fills a dashed portrait slot ("⏳ story…") and, under the name, the readable
+// stage list — a filling bar, one labelled pill per stage, and a sentence
+// naming what is being written right now. Both are pure renders of
+// `creator_build.sections`.
 //
 // Deliberately NOT a client module: the cast grid renders these in the browser
 // while /library renders the very same cells on the server, and the design's
 // hard rule is that a pending card looks identical in both places. One file, no
 // "use client", so either side can import it.
 
+import { Check, Loader2 } from "lucide-react";
 import {
   CREATOR_BUILD_SECTIONS,
   CREATOR_STAGE_LABEL,
@@ -38,8 +41,10 @@ export function buildStageWord(sections: CreatorBuildSections): string | null {
 }
 
 /**
- * `✓✓⏳·· writing their story` — green for what landed, amber for what is being
- * written, muted dots for what is still to come.
+ * The stage list: a bar that fills as stages land, one pill per stage (✓ green
+ * landed · spinning amber for the one being written · dashed for still to come
+ * · red for failed) and a plain sentence saying what is happening and how far
+ * along it is.
  *
  * Pronouns are deliberately absent from the sentence: the cast read carries no
  * pronouns, and guessing them from a name is exactly the mistake this codebase
@@ -51,24 +56,82 @@ export function BuildStageStrip({
   className,
 }: {
   sections: CreatorBuildSections;
-  /** Drop the trailing sentence where the cell is too narrow for it. */
+  /** The trailing sentence — the caller passes its own "is this still being
+   *  written?" answer, because a stalled or abandoned draft needs a sentence
+   *  only the caller (which knows the charge) can write. */
   caption?: boolean;
   className?: string;
 }) {
   const done = TEXT_STAGES.filter((k) => sections[k]?.state === "done").length;
   const failed = TEXT_STAGES.filter((k) => sections[k]?.state === "failed").length;
   const running = TEXT_STAGES.some((k) => sections[k]?.state === "running");
-  const rest = TEXT_STAGES.length - done - failed - (running ? 1 : 0);
   const word = buildStageWord(sections);
+  // The bar counts a running stage as half-landed, so it moves on every poll
+  // rather than sitting still for a whole stage.
+  const filled = ((done + (running ? 0.5 : 0)) / TEXT_STAGES.length) * 100;
   return (
-    <span
-      className={cn("font-mono text-[9px] tracking-[0.04em] text-muted-foreground", className)}
-    >
-      {done > 0 ? <span className="text-success">{"✓".repeat(done)}</span> : null}
-      {failed > 0 ? <span className="text-destructive">{"!".repeat(failed)}</span> : null}
-      {running ? <span className="text-warning">⏳</span> : null}
-      {rest > 0 ? "·".repeat(rest) : null}
-      {caption ? <> {running && word ? `writing their ${word}` : "waiting to start"}</> : null}
-    </span>
+    <div className={cn("flex flex-col gap-2", className)}>
+      <div
+        className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={TEXT_STAGES.length}
+        aria-valuenow={done}
+        aria-label="Build progress"
+      >
+        <div
+          className={cn(
+            "h-full rounded-full transition-[width] duration-700 ease-out",
+            failed > 0 ? "bg-destructive/70" : "bg-success",
+          )}
+          style={{ width: `${filled}%` }}
+        />
+      </div>
+
+      <ul className="flex flex-wrap gap-1.5">
+        {TEXT_STAGES.map((stage) => {
+          const state = sections[stage]?.state;
+          return (
+            <li
+              key={stage}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-none",
+                state === "done" && "border-success/30 bg-success/10 text-success",
+                state === "running" && "border-warning/45 bg-warning/10 font-medium text-warning",
+                state === "failed" && "border-destructive/40 bg-destructive/10 text-destructive",
+                (!state || state === "pending") &&
+                  "border-dashed border-border bg-transparent text-muted-foreground/70",
+              )}
+            >
+              {state === "done" ? (
+                <Check className="size-3" aria-hidden />
+              ) : state === "running" ? (
+                <Loader2 className="size-3 animate-spin" aria-hidden />
+              ) : state === "failed" ? (
+                <span aria-hidden>!</span>
+              ) : (
+                <span className="size-1.5 rounded-full bg-current opacity-50" aria-hidden />
+              )}
+              {CREATOR_STAGE_LABEL[stage]}
+            </li>
+          );
+        })}
+      </ul>
+
+      {caption ? (
+        <p className="text-[12px] leading-snug text-muted-foreground">
+          {running && word ? (
+            <>
+              <span className="font-medium text-warning">Writing their {word}…</span>{" "}
+              <span className="tabular-nums">
+                {done + 1} of {TEXT_STAGES.length}
+              </span>
+            </>
+          ) : (
+            "Waiting to start…"
+          )}
+        </p>
+      ) : null}
+    </div>
   );
 }

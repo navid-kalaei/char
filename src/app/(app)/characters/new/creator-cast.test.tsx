@@ -210,8 +210,8 @@ describe("the cast page — cards grow in place", () => {
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
     expect(screen.getByText("Old Edda")).toBeInTheDocument();
     // The stage strip + the portrait slot's stage word.
-    expect(screen.getByText("⏳ story…")).toBeInTheDocument();
-    expect(screen.getByText(/writing their story/)).toBeInTheDocument();
+    expect(screen.getByText("Writing story…")).toBeInTheDocument();
+    expect(screen.getByText(/Writing their story/)).toBeInTheDocument();
     // ✎/↻/retry live on the SHEET — this card only watches, and says where.
     expect(screen.getByRole("link", { name: /open the sheet — watch & edit/i })).toHaveAttribute(
       "href",
@@ -266,7 +266,7 @@ describe("the cast page — cards grow in place", () => {
       }),
     );
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.getByText("draft — open the sheet to finish it")).toBeInTheDocument();
+    expect(screen.getByText("Draft — open the sheet to finish it.")).toBeInTheDocument();
     expect(screen.queryByText(/fills in as sections land/)).not.toBeInTheDocument();
   });
 
@@ -289,7 +289,7 @@ describe("the cast page — cards grow in place", () => {
       }),
     );
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.getByText(/a section couldn.t be written — the sheet has the retry/)).toBeInTheDocument();
+    expect(screen.getByText(/A section couldn.t be written — the sheet has the retry/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /open the sheet — retry/i })).toHaveAttribute(
       "href",
       `/characters/ideas/${IDEA}/cast/mbr-edda`,
@@ -411,8 +411,8 @@ describe("buildHasWorkPending — the WATCHER's question", () => {
   });
 });
 
-describe("the ✓✓⏳·· strip", () => {
-  it("counts landed, writing and still-to-come across the six text stages", () => {
+describe("the stage list", () => {
+  it("names every stage, marks progress and says which one is being written", () => {
     const { container } = render(
       <BuildStageStrip
         sections={{
@@ -422,10 +422,16 @@ describe("the ✓✓⏳·· strip", () => {
         }}
       />,
     );
-    expect(container.textContent).toContain("✓✓");
-    expect(container.textContent).toContain("⏳");
-    expect(container.textContent).toContain("···"); // story, lore, voice
-    expect(container.textContent).toContain("writing their personality");
+    // Every stage is readable by name, not a glyph.
+    for (const label of ["Identity", "Description", "Personality", "Story", "Lore", "Voice & greeting"]) {
+      expect(container.textContent).toContain(label);
+    }
+    expect(container.textContent).toContain("Writing their personality…");
+    expect(container.textContent).toContain("3 of 6");
+    // The bar reflects two landed stages (+ half for the running one).
+    const bar = container.querySelector("[role=progressbar]");
+    expect(bar?.getAttribute("aria-valuenow")).toBe("2");
+    expect(bar?.firstElementChild?.getAttribute("style")).toContain("41.6666");
   });
 
   it("names the next queued stage when nothing is running yet", () => {
