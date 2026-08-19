@@ -1,4 +1,4 @@
-// POST /api/creator/ideas/[ref]/suggestions/[id]/skip — pass on a suggestion.
+// POST /api/characters/ideas/[ideaRef]/suggestions/[id]/skip — pass on a suggestion.
 //
 // A skip is a RELABEL, never a delete: the row survives as the pick-rate signal
 // (slice 1's contract), and "not shown again this session" is the read filter in
@@ -21,12 +21,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ ref: string; id: string }>;
+  params: Promise<{ ideaRef: string; id: string }>;
 }
 
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {
-  const { ref, id } = await params;
-  const resolved = await resolveIdeaRef(userId, decodeURIComponent(ref));
+  const { ideaRef, id } = await params;
+  const resolved = await resolveIdeaRef(userId, decodeURIComponent(ideaRef));
   if (!resolved) return NextResponse.json({ error: "Idea not found." }, { status: 404 });
 
   const ok = await setSuggestionStatus(userId, decodeURIComponent(id), "skipped");

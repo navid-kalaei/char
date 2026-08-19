@@ -1,15 +1,16 @@
-// POST /api/creator/builds/[ref]/portrait — the "↻ 2 more" tap: queue one
-// batch of exactly PORTRAIT_BATCH_SIZE candidate renders (wireframe §04).
+// POST /api/characters/ideas/[ideaRef]/cast/[memberRef]/portrait — the
+// "↻ 2 more" tap: queue one batch of exactly PORTRAIT_BATCH_SIZE candidate
+// renders (wireframe §04).
 //
-// One batch in flight per character (the partial unique index — a second tap
-// is a clean 409, the double-tap spend guard), price disclosed on the button
-// BEFORE the tap (the estimate rides every build-detail read). Renders are
-// ordinary user-paid generations: each settles itself, a failed one is
-// refunded by construction. 202-and-poll like every queued creator surface.
+// One batch in flight per member (the partial unique index — a second tap is a
+// clean 409, the double-tap spend guard), price disclosed on the button BEFORE
+// the tap (the estimate rides every member-detail read). Renders are ordinary
+// user-paid generations: each settles itself, a failed one is refunded by
+// construction. 202-and-poll like every queued creator surface.
 
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { resolveLineageRef } from "@/lib/characters/character-store";
+import { resolveCastMember } from "@/lib/characters/creator-store";
 import {
   enqueuePortraitBatch,
   runDuePortraitBatches,
@@ -21,7 +22,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ ref: string }>;
+  params: Promise<{ ideaRef: string; memberRef: string }>;
 }
 
 const STATUS: Record<Extract<EnqueueBatchResult, { ok: false }>["code"], number> = {
@@ -33,11 +34,15 @@ const STATUS: Record<Extract<EnqueueBatchResult, { ok: false }>["code"], number>
 };
 
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {
-  const ref = decodeURIComponent((await params).ref);
-  const resolved = await resolveLineageRef(userId, ref);
-  if (!resolved) return NextResponse.json({ error: "Build not found." }, { status: 404 });
+  const { ideaRef, memberRef } = await params;
+  const member = await resolveCastMember(
+    userId,
+    decodeURIComponent(ideaRef),
+    decodeURIComponent(memberRef),
+  );
+  if (!member) return NextResponse.json({ error: "Cast member not found." }, { status: 404 });
 
-  const result = await enqueuePortraitBatch(userId, resolved.id);
+  const result = await enqueuePortraitBatch(userId, member.id);
   if (!result.ok) {
     return NextResponse.json(
       {

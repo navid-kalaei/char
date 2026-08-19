@@ -1,7 +1,7 @@
-// PATCH /api/creator/builds/[ref]/look — edit the portrait look line. Editable
-// while the first render is queued and any time after (wireframe §04: "picking
-// an avatar and editing the look line stay live"), deliberately NOT blocked by
-// the build's exclusive write.
+// PATCH /api/characters/ideas/[ideaRef]/cast/[memberRef]/look — edit the
+// portrait look line. Editable while the first render is queued and any time
+// after (wireframe §04: "picking an avatar and editing the look line stay
+// live"), deliberately NOT blocked by the build's exclusive write.
 //
 // DESIGN-DEVIATION: §04 says edits apply to the NEXT batch; a runner reads the
 // look when it leases, so an edit that lands in the seconds between the tap and
@@ -13,14 +13,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { resolveLineageRef } from "@/lib/characters/character-store";
+import { resolveCastMember } from "@/lib/characters/creator-store";
 import { updateBuildLook } from "@/lib/characters/creator-build";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ ref: string }>;
+  params: Promise<{ ideaRef: string; memberRef: string }>;
 }
 
 /** Same ceiling as the description stage's `look` output — one shared bound
@@ -30,12 +30,16 @@ interface Ctx {
 const bodySchema = z.object({ look: z.string().trim().max(300) });
 
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
-  const ref = decodeURIComponent((await params).ref);
+  const { ideaRef, memberRef } = await params;
   const parsed = await readJsonBody(req, bodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const resolved = await resolveLineageRef(userId, ref);
-  if (!resolved) return NextResponse.json({ error: "Build not found." }, { status: 404 });
-  const ok = await updateBuildLook(userId, resolved.id, parsed.data.look);
-  if (!ok) return NextResponse.json({ error: "Build not found." }, { status: 404 });
+  const member = await resolveCastMember(
+    userId,
+    decodeURIComponent(ideaRef),
+    decodeURIComponent(memberRef),
+  );
+  if (!member) return NextResponse.json({ error: "Cast member not found." }, { status: 404 });
+  const ok = await updateBuildLook(userId, member.id, parsed.data.look);
+  if (!ok) return NextResponse.json({ error: "Cast member not found." }, { status: 404 });
   return NextResponse.json({ ok: true });
 });

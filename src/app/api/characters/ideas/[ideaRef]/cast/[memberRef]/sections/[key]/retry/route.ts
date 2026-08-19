@@ -1,4 +1,4 @@
-// POST /api/characters/[id]/sections/[key]/retry — one-tap retry of a FAILED
+// POST …/cast/[memberRef]/sections/[key]/retry — one-tap retry of a FAILED
 // build section ("couldn't write this — ↻ retry", wireframe §03).
 //
 // FREE, unlike a reroll: the failure was ours and the flat build price already
@@ -11,7 +11,7 @@
 
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { resolveLineageRef } from "@/lib/characters/character-store";
+import { resolveCastMember } from "@/lib/characters/creator-store";
 import { CREATOR_BUILD_SECTIONS } from "@/lib/characters/creator-schema";
 import {
   retryBuildSection,
@@ -24,7 +24,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ id: string; key: string }>;
+  params: Promise<{ ideaRef: string; memberRef: string; key: string }>;
 }
 
 const STATUS: Record<Extract<RetryResult, { ok: false }>["code"], number> = {
@@ -36,13 +36,17 @@ const STATUS: Record<Extract<RetryResult, { ok: false }>["code"], number> = {
 };
 
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {
-  const { id, key } = await params;
+  const { ideaRef, memberRef, key } = await params;
   const section = CREATOR_BUILD_SECTIONS.find((s) => s === decodeURIComponent(key));
   if (!section) return NextResponse.json({ error: "Unknown section." }, { status: 400 });
-  const resolved = await resolveLineageRef(userId, decodeURIComponent(id));
-  if (!resolved) return NextResponse.json({ error: "Character not found." }, { status: 404 });
+  const member = await resolveCastMember(
+    userId,
+    decodeURIComponent(ideaRef),
+    decodeURIComponent(memberRef),
+  );
+  if (!member) return NextResponse.json({ error: "Cast member not found." }, { status: 404 });
 
-  const result = await retryBuildSection(userId, resolved.id, section);
+  const result = await retryBuildSection(userId, member.id, section);
   if (!result.ok) {
     return NextResponse.json(
       {

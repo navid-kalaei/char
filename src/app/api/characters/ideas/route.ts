@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
  * Submit a sentence. An exact match (per user, whitespace-trimmed) REOPENS the
  * existing idea instead of forking a twin — so the response also carries what
  * that idea already has, which is what lets Spark send a returning user straight
- * to a populated Suggestions/Cast screen. An empty sentence is valid.
+ * to a populated idea page. An empty sentence is valid.
  */
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, createIdeaBodySchema);

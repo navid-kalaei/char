@@ -1,23 +1,23 @@
-// POST /api/characters/[id]/sections/[key]/reroll — regenerate ONE landed
-// build section (Creator v2 §03: violet ↻, "rerolls this section only").
+// POST …/cast/[memberRef]/sections/[key]/reroll — regenerate ONE landed build
+// section (Creator v2 §03: violet ↻, "rerolls this section only").
 //
 // The wand machinery in a section costume: the same `creator_build_*` task the
 // pipeline ran, executed through `runTask` — per-token metering, entitlement,
 // the wand rate bucket, an llm_task_run row — parented from idea + identity,
 // never touching siblings. The old version stays restorable (prose via the
-// card history this write appends to; lore via the build row's prev_lore).
-// Returns the fresh build detail so the sheet can swap the section in place.
+// card history this write appends to; lore via the member row's prev_lore).
+// Returns the fresh member detail so the sheet can swap the section in place.
 
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { resolveLineageRef } from "@/lib/characters/character-store";
-import { getBuildDetail, rerollSection } from "@/lib/characters/creator-build";
+import { resolveCastMember } from "@/lib/characters/creator-store";
+import { getMemberDetail, rerollSection } from "@/lib/characters/creator-build";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ id: string; key: string }>;
+  params: Promise<{ ideaRef: string; memberRef: string; key: string }>;
 }
 
 /** Local + passed-through runTask codes, one map (Shape A everywhere). */
@@ -38,11 +38,15 @@ const STATUS: Record<string, number> = {
 };
 
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {
-  const { id, key } = await params;
-  const resolved = await resolveLineageRef(userId, decodeURIComponent(id));
-  if (!resolved) return NextResponse.json({ error: "Character not found." }, { status: 404 });
+  const { ideaRef, memberRef, key } = await params;
+  const member = await resolveCastMember(
+    userId,
+    decodeURIComponent(ideaRef),
+    decodeURIComponent(memberRef),
+  );
+  if (!member) return NextResponse.json({ error: "Cast member not found." }, { status: 404 });
 
-  const result = await rerollSection(userId, resolved.id, decodeURIComponent(key));
+  const result = await rerollSection(userId, member.id, decodeURIComponent(key));
   if (!result.ok) {
     const headers = result.retryAfterSec
       ? { "Retry-After": String(result.retryAfterSec) }
@@ -59,6 +63,6 @@ export const POST = withUser(async (_req, { params }: Ctx, userId) => {
     );
   }
 
-  const detail = await getBuildDetail(userId, resolved.id);
+  const detail = await getMemberDetail(userId, member.id);
   return NextResponse.json({ ok: true, detail });
 });

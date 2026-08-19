@@ -1,4 +1,4 @@
-// POST /api/creator/ideas/[ref]/deal — deal one hand of suggestions.
+// POST /api/characters/ideas/[ideaRef]/deal — deal one hand of suggestions.
 //
 // A thin mapper over `enqueueDeal`: the cap, the balance gate and the
 // one-live-deal-per-idea rule all live in the dealer, so a direct API call is
@@ -7,7 +7,7 @@
 // exists.
 //
 // 202, not 200: the batch is accepted, not finished. The client watches it land
-// by polling GET /api/creator/ideas/[ref] while `idea.dealing` is true — the
+// by polling GET /api/characters/ideas/[ideaRef] while `idea.dealing` is true — the
 // app's one live-update pattern for background work (use-studio-thread.ts).
 
 import { NextResponse } from "next/server";
@@ -21,7 +21,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ ref: string }>;
+  params: Promise<{ ideaRef: string }>;
 }
 
 /** The shape three of the four money endpoints already use (images, tasks,
@@ -40,7 +40,7 @@ const STATUS: Record<Extract<EnqueueDealResult, { ok: false }>["code"], number> 
 const dealBodySchema = z.object({ count: z.number().int().min(1).max(8).optional() });
 
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
-  const ref = decodeURIComponent((await params).ref);
+  const ref = decodeURIComponent((await params).ideaRef);
   const resolved = await resolveIdeaRef(userId, ref);
   if (!resolved) return NextResponse.json({ error: "Idea not found." }, { status: 404 });
 
