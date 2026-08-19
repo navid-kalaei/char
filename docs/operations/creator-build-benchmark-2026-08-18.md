@@ -407,6 +407,13 @@ Shipped:
   catalogs — dev DB `char_catalog`, `data/char-models.production.enc.yaml`,
   `data/char-models.staging.enc.yaml` (sops re-encrypted; credentials block
   untouched, verified decrypt + roster intact).
+  **⚠ Seed-only trap (correcting an earlier claim here): the enc-yaml edit
+  does NOT reach an already-seeded staging/prod DB by deploying** — the
+  YAML only seeds an ABSENT `char_catalog` doc. Pushing the lock to a live
+  environment is the explicit operator step deploy.sh documents: diff the
+  DB doc against the YAML (admin edits live only in the DB and a force-seed
+  clobbers them), then `npm run catalog:seed -- --force` with that env's
+  `CHAR_SECRETS_KEY`. Tracked in `operator-backlog.md`.
 - **The gap that made config locks a no-op**: only chat and `runTask`
   forwarded `backend.providerPrefs` to `buildModel`. The build pipeline,
   dealer, both screens, and the studio opener dropped them. All five call
