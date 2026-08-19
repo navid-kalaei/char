@@ -96,6 +96,12 @@ writeFileSync(
     "    price: { inputPerMillion: 1.2, outputPerMillion: 2.4 }",
     "    backends:",
     "      - { credential: test-cred, model: test/prime, priority: 1 }",
+    "  - id: char-concept",
+    "    name: Char Concept",
+    "    description: Test roster twin of the build pin (2026-08-18 GLM repin).",
+    "    price: { inputPerMillion: 0.6, outputPerMillion: 2.2 }",
+    "    backends:",
+    "      - { credential: test-cred, model: test/concept, priority: 1 }",
   ].join("\n"),
 );
 process.env.CHAR_MODELS_CONFIG = CHAR_YAML;
@@ -126,6 +132,8 @@ function check(name: string, cond: boolean, detail = "") {
 const USER_A = "creator-build-a";
 const USER_B = "creator-build-b";
 const USER_C = "creator-build-c"; // the brake's throwaway farm (§9b) — never funded
+const USER_D = "creator-build-d"; // the concurrency-cap 5-pick (§10)
+const USER_E = "creator-build-e"; // §10's neighbour — must not starve behind D's cap
 const IDEA = "a melancholy lighthouse keeper who talks to storms";
 
 async function main() {
@@ -145,10 +153,14 @@ async function main() {
   const imageLib = await import("../src/lib/images/library.ts");
   const catalog = await import("../src/lib/images/image-catalog.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E]);
 
-  // The stages read ACTIVE prompt rows even on the fake path. Absent-only.
-  await prompts.seedPromptsIfAbsent();
+  // The stages read ACTIVE prompt rows even on the fake path. syncPrompts, not
+  // absent-only seeding: the fallback-chain test below needs the CODE seed
+  // (model + fallbackModels) active, exactly as a booted server would have it —
+  // and asserting the propagation here is what catches a repin that never
+  // reaches an already-seeded database.
+  await prompts.syncPrompts();
 
   // Install the throwaway image roster (snapshot → reimport → restore at end).
   const catSnapshot = (
@@ -266,13 +278,11 @@ async function main() {
   check("stages: build is ready", done1?.status === "ready");
   const at = (k: (typeof schema.CREATOR_BUILD_SECTIONS)[number]) => s1[k]?.at ?? 0;
   check(
-    "stages: sequential order identity → description → personality → story",
-    at("identity") <= at("description") &&
-      at("description") <= at("personality") &&
-      at("personality") <= at("story"),
+    "stages: the wave follows the blueprint (no section lands before identity)",
+    (["description", "personality", "story", "lore", "voice"] as const).every(
+      (k) => at(k) >= at("identity"),
+    ),
   );
-  check("stages: lore runs after the story", at("lore") >= at("story"));
-  check("stages: voice runs after the story", at("voice") >= at("story"));
   check(
     "exclusive-write: released once every section landed",
     (await builder.buildHasExclusiveWrite(USER_A, b1.lineageId)) === false,
@@ -286,6 +296,16 @@ async function main() {
   check("card: exactly the 2 fake alternate greetings", c1?.alternateGreetings.length === 2);
   check("card: sample dialogue landed", Boolean(c1?.messageExample?.includes("<START>")));
   check("card: identity extras landed", c1?.identity?.age === "34" && c1?.identity?.pronouns === "she/her");
+  // Phase 4: the canon document persists on the row — resume and retry read it
+  // from here instead of re-buying the blueprint call.
+  const bpRow = await pgPool.query<{ blueprint: unknown }>(
+    `SELECT blueprint FROM creator_build WHERE lineage_id = $1`,
+    [b1.lineageId],
+  );
+  check(
+    "blueprint: persisted on the build row (valid CreatorBlueprintResult)",
+    schema.creatorBlueprintResultSchema.safeParse(bpRow.rows[0]?.blueprint).success,
+  );
 
   // Lore: real lorebook rows, bound to the character.
   const boundBooks = await lorebooks.lorebookIdsForCharacter(USER_A, b1.lineageId);
@@ -416,8 +436,9 @@ async function main() {
     sF.identity?.state === "done" && sF.description?.state === "done" && sF.personality?.state === "done",
   );
   check(
-    "failure: downstream stays pending, untouched",
-    sF.lore?.state === "pending" && sF.voice?.state === "pending",
+    "failure: SIBLINGS complete anyway (no section depends on another)",
+    sF.lore?.state === "done" && sF.voice?.state === "done",
+    JSON.stringify({ lore: sF.lore, voice: sF.voice }),
   );
   check("failure: the portrait still rendered (never blocks)", sF.portrait?.state === "done");
   check(
@@ -425,7 +446,7 @@ async function main() {
     beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
   );
   check(
-    "failure: not chattable yet (voice pending)",
+    "failure: not READY with a failed section (full-card gate)",
     (await store.getBuild(USER_A, bF.lineageId))?.status === "draft",
   );
   check(
@@ -434,12 +455,24 @@ async function main() {
   );
 
   failEnv("");
+  // Phase 4: a single-section retry must NOT re-buy the blueprint — it reads
+  // the stored one. Counted via the fake path's usage rows.
+  const bpCalls = async (): Promise<number> =>
+    Number(
+      (
+        await pgPool.query<{ n: string }>(
+          `SELECT count(*) AS n FROM usage_event WHERE user_id = $1 AND task = 'creator_build_blueprint'`,
+          [USER_A],
+        )
+      ).rows[0]?.n ?? 0,
+    );
+  const bpCallsBefore = await bpCalls();
   const retried = await builder.retryBuildSection(USER_A, bF.lineageId, "story");
   check("retry: accepted on the failed section", retried.ok === true);
   await drain();
   const sF2 = (await store.getBuild(USER_A, bF.lineageId))?.sections ?? {};
   check(
-    "retry: resumed THROUGH the dependents (lore + voice landed)",
+    "retry: re-runs ONLY the failed section; everything is done after",
     sF2.story?.state === "done" && sF2.lore?.state === "done" && sF2.voice?.state === "done",
     JSON.stringify(sF2),
   );
@@ -448,6 +481,94 @@ async function main() {
     "retry: free — no second debit",
     beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
   );
+  check("retry: the blueprint was NOT re-bought (stored one reused)", (await bpCalls()) === bpCallsBefore);
+
+  // --- 4b. the fallback model rescues a stage in the same pass -----------------
+  // The 2026-08-18 repin's reliability half: attempt 1 runs the pin
+  // (char-concept), attempt ≥2 walks fallbackModels (char-prime). A stage that
+  // fails ONLY on the pin must land via the fallback with no human retry.
+  {
+    const activeStory = await prompts.getActivePrompt("creator_build_story");
+    check(
+      "sync: the repinned code seed is the ACTIVE row (model flipped)",
+      activeStory.model === "char-concept" &&
+        activeStory.fallbackModels.length === 1 &&
+        activeStory.fallbackModels[0] === "char-prime",
+      JSON.stringify({ model: activeStory.model, fallbacks: activeStory.fallbackModels }),
+    );
+    const storyRows = async (): Promise<Record<string, number>> =>
+      Object.fromEntries(
+        (
+          await pgPool.query<{ model: string; n: number }>(
+            `SELECT model, count(*)::int AS n FROM usage_event
+             WHERE user_id = $1 AND task = 'creator_build_opening' GROUP BY model`,
+            [USER_A],
+          )
+        ).rows.map((r) => [r.model, r.n]),
+      );
+    const rowsBefore = await storyRows();
+    failEnv("story@char-concept");
+    const ideaFb = (await store.createOrReopenIdea(USER_A, "a build the fallback rescues")).idea;
+    const kickedFb = await builder.enqueueBuilds(USER_A, ideaFb.id, { asWritten: true });
+    const bFb = kickedFb.ok ? kickedFb.builds[0] : undefined;
+    if (!bFb) throw new Error("fallback build failed to enqueue");
+    await drain();
+    failEnv("");
+    const sFb = (await store.getBuild(USER_A, bFb.lineageId))?.sections ?? {};
+    check(
+      "fallback: a pin-only failure still lands the stage (no human retry)",
+      sFb.story?.state === "done" && sFb.voice?.state === "done",
+      JSON.stringify(sFb.story),
+    );
+    check(
+      "fallback: build is ready",
+      (await store.getBuild(USER_A, bFb.lineageId))?.status === "ready",
+    );
+    const rowsAfter = await storyRows();
+    check(
+      "fallback: usage shows one pin miss + one fallback serve",
+      (rowsAfter["char-concept"] ?? 0) - (rowsBefore["char-concept"] ?? 0) === 1 &&
+        (rowsAfter["char-prime"] ?? 0) - (rowsBefore["char-prime"] ?? 0) === 1,
+      JSON.stringify({ before: rowsBefore, after: rowsAfter }),
+    );
+  }
+
+  // --- 4c. READY gates on the FULL card, portrait included (owner ruling) ------
+  {
+    failEnv("identity"); // first pass lands nothing → look column stays NULL...
+    const ideaP = (await store.createOrReopenIdea(USER_A, "a build whose portrait breaks")).idea;
+    const kickedP = await builder.enqueueBuilds(USER_A, ideaP.id, { asWritten: true });
+    const bP = kickedP.ok ? kickedP.builds[0] : undefined;
+    if (!bP) throw new Error("portrait-gate build failed to enqueue");
+    await drain();
+    // ...so a user-tuned look set NOW survives the blueprint (look lands once)
+    await builder.updateBuildLook(USER_A, bP.lineageId, "FAKE_IMAGE_FAIL broken look");
+    failEnv("");
+    const retriedP = await builder.retryBuildSection(USER_A, bP.lineageId, "identity");
+    check("portrait-gate: retry accepted", retriedP.ok === true);
+    await drain();
+    const sP = (await store.getBuild(USER_A, bP.lineageId))?.sections ?? {};
+    check(
+      "portrait-gate: every text section landed, portrait failed",
+      (["identity", "description", "personality", "story", "lore", "voice"] as const).every(
+        (k) => sP[k]?.state === "done",
+      ) && sP.portrait?.state === "failed",
+      JSON.stringify(sP.portrait),
+    );
+    check(
+      "portrait-gate: NOT ready without the avatar (full-card gate)",
+      (await store.getBuild(USER_A, bP.lineageId))?.status === "draft",
+    );
+    await builder.updateBuildLook(USER_A, bP.lineageId, "a fixed look line");
+    const retriedPP = await builder.retryBuildSection(USER_A, bP.lineageId, "portrait");
+    check("portrait-gate: portrait retry accepted", retriedPP.ok === true);
+    await drain();
+    check(
+      "portrait-gate: ready once the portrait lands",
+      (await store.getBuild(USER_A, bP.lineageId))?.status === "ready",
+      JSON.stringify((await store.getBuild(USER_A, bP.lineageId))?.sections.portrait),
+    );
+  }
 
   // --- 5. TOTAL failure → refunded; retry re-charges ---------------------------
   failEnv("identity");
@@ -837,18 +958,101 @@ async function main() {
   );
   check("erasure: no portrait batches survive the creator wipe", Number(residue.rows[0]?.n) === 0);
 
+  // --- 10. per-user concurrency cap (picks past 3 stay queued, none is lost) ---
+  {
+    await drain(); // clear any earlier section's due rows — the leases below must be D's
+    await fund(USER_D, PRICE * 10 + IMG_PRICE * 10);
+    await fund(USER_E, PRICE * 5 + IMG_PRICE * 5);
+    const ideaD = (await store.createOrReopenIdea(USER_D, "a five-pick cast under the cap")).idea;
+    const ids: string[] = [];
+    for (const n of ["One", "Two", "Three", "Four", "Five"]) {
+      ids.push(
+        (await store.recordSuggestion(USER_D, ideaD.id, {
+          name: n,
+          hook: "h",
+          blurb: "b",
+          tags: ["t"],
+          status: "dealt",
+        })) ?? "",
+      );
+    }
+    const kickedD = await builder.enqueueBuilds(USER_D, ideaD.id, { suggestionIds: ids });
+    check("cap: a 5-pick is accepted whole", kickedD.ok === true);
+
+    // Deterministic: lease WITHOUT running. The cap admits 3, then refuses.
+    const l1 = await builder.leaseDueBuild();
+    const l2 = await builder.leaseDueBuild();
+    const l3 = await builder.leaseDueBuild();
+    check(
+      "cap: three leases granted, all D's",
+      [l1, l2, l3].every((b) => b?.userId === USER_D),
+      JSON.stringify([l1, l2, l3].map((b) => b?.userId ?? null)),
+    );
+    check("cap: the 4th pick stays queued while 3 run", (await builder.leaseDueBuild()) === null);
+
+    // Cross-user isolation: D at cap must not starve a neighbour.
+    const ideaE = (await store.createOrReopenIdea(USER_E, "a solo build beside a capped user")).idea;
+    const kickedE = await builder.enqueueBuilds(USER_E, ideaE.id, { asWritten: true });
+    check("cap(isolation): E enqueues beside capped D", kickedE.ok === true);
+    const lE = await builder.leaseDueBuild();
+    check("cap(isolation): E's build leases while D is capped", lE?.userId === USER_E);
+    check("cap: D's 4th is still refused with E running", (await builder.leaseDueBuild()) === null);
+
+    // Run the leased builds; finishing runners + the drain loop clear the queue.
+    for (const b of [l1, l2, l3, lE]) if (b) await builder.runBuild(b);
+    await drain();
+    const castD = await store.listCast(USER_D, ideaD.id);
+    check(
+      "cap: the 5-pick completes ALL 5 (queued picks are never lost)",
+      castD.filter((m) => m.status === "ready").length === 5,
+      JSON.stringify(castD.map((m) => m.status)),
+    );
+    const bE = kickedE.ok ? kickedE.builds[0] : undefined;
+    check(
+      "cap(isolation): E's build completed",
+      (await store.getBuild(USER_E, bE?.lineageId ?? ""))?.status === "ready",
+    );
+  }
+
+  // --- 11. blueprint-drift detector (pure; §12 guard (a)) ----------------------
+  {
+    const bp = {
+      identity: { name: "Maddalena Roze", age: "34", pronouns: "she/her", hook: "h", tags: ["t"] },
+      logline: "l",
+      canon_facts: ["Stole the Tessera Diamond from the Hessler estate"],
+      voice: { register: "r", tics: ["t"], calibration_line: "c" },
+      look: "dark coat",
+      scenario_seed: "The Tessera sits in a velvet case.",
+      opening_angles: ["a", "b", "c"],
+      tone: ["noir"],
+    };
+    const drifted = builder.blueprintDriftWarnings(
+      bp,
+      "She polished the Tessara Diamond while thinking of Hessler.",
+    );
+    check(
+      "drift: a one-character mutation of a pinned noun is flagged",
+      drifted.length === 1 && drifted[0]?.includes("Tessara") === true,
+      JSON.stringify(drifted),
+    );
+    check(
+      "drift: exact matches and unrelated words are silent",
+      builder.blueprintDriftWarnings(bp, "The Tessera Diamond gleamed beside a Lantern.").length === 0,
+    );
+  }
+
   // --- cleanup -----------------------------------------------------------------
   // Blobs + avatar copies this run minted (fake bytes are unique per render).
   const hashes = await pgPool.query<{ hash: string }>(
-    `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2)`,
-    [USER_A, USER_B],
+    `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2, $3, $4)`,
+    [USER_A, USER_B, USER_D, USER_E],
   );
   const { deleteBlob } = await import("../src/lib/images/blobs.ts");
   for (const row of hashes.rows) {
     await deleteBlob(row.hash).catch(() => {});
     await pgPool.query(`DELETE FROM character_avatar WHERE hash = $1`, [row.hash]).catch(() => {});
   }
-  await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2)`, [USER_A, USER_B]);
+  await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2, $3, $4)`, [USER_A, USER_B, USER_D, USER_E]);
   // Restore the dev database's real image roster.
   if (catSnapshot) {
     await pgPool.query(
@@ -859,7 +1063,7 @@ async function main() {
   } else {
     await pgPool.query(`DELETE FROM image_catalog WHERE id = 'global'`).catch(() => {});
   }
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);

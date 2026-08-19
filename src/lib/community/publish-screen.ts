@@ -139,7 +139,8 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
     primary.model,
     cred.apiKey,
     { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
-    { managed: true }, // catalog credential → P5 routing pin
+    // catalog credential → P5 routing pin; backend-scoped prefs override it
+    { managed: true, providerPrefs: primary.providerPrefs },
   );
   const result = await structuredGenerateWithModel(languageModel, {
     messages,
@@ -164,6 +165,7 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
     completionTokens: result.completionTokens,
     hasProviderUsage: result.hasProviderUsage,
     costUsd: result.costUsd,
+    durationMs: result.durationMs,
   });
   // A refusal / filtered / truncated screen is indistinguishable from "no
   // verdict" — fail closed rather than guess.

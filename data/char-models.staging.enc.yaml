@@ -1,10 +1,7 @@
-# Char managed-inference catalog.
-# Edited via the admin "Char models" page (hand-edits are fine too — changes
-# hot-reload within a few seconds). Field docs: data/char-models.example.yaml.
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:o4OfbPJ+sxdhdw==,iv:CO8CAntyItdqIW/UB5vkxlSDkC5Dm8oqPuVENXj68BU=,tag:/ENZDIEkqHpapydkCN7lhA==,type:str]
-        apiKey: ENC[AES256_GCM,data:OWssG7AsTQG327YRq/GleVoZ6cizWS4Iu9dyHhAYWK1pMIgkEQSmX67ZDvrN02OqA9g8pJBrP5hI9meEcuNzItj2AOC5/Rriyw==,iv:BL8fdhpTsc5L8YZd4NbZkbOBLvsbyOufiy6m12AEffY=,tag:+4c5T/WO/mRE5qIzcaZY/g==,type:str]
+        provider: ENC[AES256_GCM,data:kB92d4+ESZl1/g==,iv:P86RWWZVT5Kg/HXSaIu9+9CtFQOTmZI2RLpeUiYr5bM=,tag:0SxrC2CAv9l3EeXlcz+FSA==,type:str]
+        apiKey: ENC[AES256_GCM,data:8rH4vHUzJrCUYvGU/ns1ucE4i56gdWj6HWjgp+fyL67TEr2/TwXOS+2bUmzftCbJvWUrLMhNphO0JNVHV4I/muWfn4cCgUOZ5Q==,iv:yiMNIe137J4qPvMaQSFvYDZ3BJSSd/d39CcJTXr2ukg=,tag:z0AOq4Wj4lK91krlvHuH/g==,type:str]
 defaultModelId: char-prime
 extractionModelId: char-extract
 catalog:
@@ -63,22 +60,13 @@ catalog:
       description: Runs on qwen/qwen2.5-vl-72b-instruct.
       enabled: true
       showToUsers: false
-      # Priced at ~2× backend cost (house rule, cf. image-model-pricing.md).
-      # Backend real cost 2026-08-05 (OpenRouter): in $0.25/M, out $0.75/M — the
-      # old 0.3/0.3 sat BELOW output cost (audit F2's first live catch).
       price:
         inputPerMillion: 0.8
         outputPerMillion: 2.3
       contextWindow: 32768
       structuredOutput: true
-      # EXPLICIT vision capability — the screen tasks (image_screen/publish_screen)
-      # must pin a vision model; check:catalog + boot/health verify it.
       vision: true
       backends:
-        # Qwen-VL-class critic (the image-director pipeline's vision model family).
-        # The screen call is PLATFORM-paid (never metered to a user) — the price
-        # above only bounds internal accounting. Screen calls are structured-output
-        # + image-part; a model swap here is an /admin/prompts repin away.
         - credential: or-primary
           model: qwen/qwen2.5-vl-72b-instruct
           priority: 1
@@ -90,30 +78,15 @@ catalog:
       price:
         inputPerMillion: 0.2
         outputPerMillion: 0.3
-      # Mistral Small 3 (2501) is a 32k-context model (nemo was 128k). Extraction
-      # windows are input-budgeted + chunked (Concern 9), so the smaller window just
-      # means slightly smaller chunks on huge backlogs.
       contextWindow: 32768
       structuredOutput: true
       backends:
-        # Scene-evolve + explicit-NSFW validated (probe:presence 9/9,
-        # probe:structured-nsfw PASS, 2026-07-17 — docs/architecture/memory.md §6).
-        # Replaces mistral-nemo, which echoed the fenced current_scene back
-        # unchanged instead of evolving it (stale `present` → wrong presence gate).
         - credential: or-primary
           model: mistralai/mistral-small-24b-instruct-2501
           priority: 1
-          # Real backend COGS (Item 11 seam) — OpenRouter list price 2026-07-17.
           cost:
             inputPerMillion: 0.05
             outputPerMillion: 0.08
-    # Character Creator suggestion writer. Internal: users pay a flat
-    # SUGGESTION_PRICE_MICRO per surviving card, never these token rates — but
-    # `creator_suggestion` is PINNED to this id (src/lib/prompts/tasks.ts), so an
-    # environment without it fails that task at run time and reds the release
-    # smoke ("prompt models — tasks pinned to a model missing from the catalog").
-    # Added 2026-08-16 to match dev; declared cost is the conservative 2026-08-12
-    # measurement, deliberately NOT the (currently lower) live rate.
     - id: char-concept
       name: 'Z.ai: GLM 5.2'
       description: Runs on z-ai/glm-5.2.
@@ -131,20 +104,25 @@ catalog:
           model: z-ai/glm-5.2
           priority: 1
           cost:
-            inputPerMillion: 0.5
-            outputPerMillion: 3.15
+            inputPerMillion: 0.77
+            outputPerMillion: 2.56
+          providerPrefs:
+            order:
+                - deepinfra
+                - decart
+            allowFallbacks: false
 sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB6Z092T1VMejJqL3o3SUh4
-            MzVzWm9hOVUzMHBYZ2lyWitteEk3L0VnaXpRCnF2ZWhwQVNMdVVNcWlMVXFKTUxC
-            UHBIN2VZd1RmY1M1YVl3QjBveWF3N3MKLS0tIDVUTHBiWWUxVHhEY0k2QldjbmNF
-            MUhJU0N2Q0l3SVlqWE1KL2lBU2RGRTgKiI10Zo8dJGmqDy0Y/oIo29AWqt7FvkpS
-            99UG8nPQ+LFyiAYuyVOn+RmAXibGgzYAyV+3tt/tTIak4XYqaQ5q0Q==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBqUmd1aTgyU1ZVOGk2bWt5
+            a0F4SndPbWJHUGYveVcreHVyalZGbTByc25FCkZTOGd2UUlSWDZoK1labE1nemhG
+            eTRTZS9mbGJUYllXR1djWjk1UElWNlkKLS0tIHgzNFpiNm4rUE5IdWt0R1E0NHBQ
+            NXVGbG1sbmFPeWFrTERKYSs5S2I2eFEKDx8ozx2J5yb3KIMcsK2VWbs+/EosCtWu
+            iIN5D2Wx0x42nvfvGe8A30tCyoZmGTJjwADwStadgIotsIKMLQWB1w==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-17T20:52:11Z"
-    mac: ENC[AES256_GCM,data:XN0+kVfC93d4dhU/AzBb0JD77dZUCZnc2430SQyRlDNNe5ruUSuA9s83Axsm6Y/ilLrLn7bkxcx+IyI8Un2M8kooslKMTOEKlcXJMZ3fpf4WBt1ELqD/S0aC2DiGR6rgm3UYk5oh3jasWKPAAMU3rH7XNwhWsgK50kMS4tpCO2o=,iv:eso/3rcxbO+88TSZHq/Lt1zNPmVLnoMUUaEa1QgCDTA=,tag:vKl/wxRklrwKFB6MA6ZdKA==,type:str]
+    lastmodified: "2026-08-19T00:44:46Z"
+    mac: ENC[AES256_GCM,data:4Q7F8T3WSyoqrhnVy6aVhomGLJD/wUuIvl187jPOCwguSX9joFbR3kLKsWdzU+6K01IhU6InZbKap7StY7jDCETK5wmUw+yqiVT0ym3/fPb6yxLckEwJgKur8vWmovWAn7cjLqh3pHXlket6aTI5JcrsQoCdRX4ETGuYgYs5Hl0=,iv:WPFyTz+VfwHeHsQbnlHMml5bl7poioOJgNmQaaR1WN4=,tag:P/3gK1hEA7bdQ3ZgEasnrQ==,type:str]
     version: 3.13.3

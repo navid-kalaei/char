@@ -139,6 +139,18 @@ async function main() {
     "undeclared {{placeholder}} rejected (R17)",
     await throws(() => admin.saveDraftVersion({ ...good, template: "Hi {{bogus_var}}" })),
   );
+  // Chat-time CARD macros are the one placeholder class that is CORRECT while
+  // undeclared — the renderer leaves them literal for the model to emit. R17
+  // flagging them locked admins out of re-saving the seeded voice/story (and
+  // wand) templates entirely.
+  check(
+    "literal {{user}}/{{char}} card macros are NOT flagged (R17 exemption)",
+    admin.incompatiblePlaceholders(TASK, "Address the reader as {{user}}, speak as {{char}}.").length === 0,
+  );
+  check(
+    "a real undeclared placeholder beside a card macro is still flagged",
+    admin.incompatiblePlaceholders(TASK, "{{user}} meets {{bogus_var}}").join(",") === "bogus_var",
+  );
   check(
     "unknown model rejected",
     await throws(() => admin.saveDraftVersion({ ...good, template: DECLARED_TEMPLATE, model: "no-such-model" })),

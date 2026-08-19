@@ -235,6 +235,15 @@ for (const k of [
   if (set(k) && !/^-?\d+$/.test(env[k]))
     E(`${k}=${env[k]} is not an integer (turns per window; <= 0 disables that window)`);
 }
+// The build-concurrency cap is NOT a rate window: 0 (or a negative) means NO
+// build can ever lease — every paid build queues forever, silently. A typo'd
+// non-integer falls back to the default 3 via numEnv, but an explicit 0 is
+// obeyed, so it must be caught before boot.
+if (set("CHAR_CREATOR_BUILD_MAX_CONCURRENT")) {
+  const v = env.CHAR_CREATOR_BUILD_MAX_CONCURRENT;
+  if (!/^\d+$/.test(v) || Number(v) < 1)
+    E(`CHAR_CREATOR_BUILD_MAX_CONCURRENT=${v} must be an integer >= 1 — 0 would stall EVERY creator build (nothing can lease)`);
+}
 
 // ── Error monitoring (GlitchTip / Sentry; optional) ──────────────────────────
 // A Sentry DSN looks like  <scheme>://<key>@<host>/<project-id>.

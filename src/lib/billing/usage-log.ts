@@ -179,6 +179,10 @@ export function recordInternalTaskUsage(args: {
   completionTokens: number;
   hasProviderUsage: boolean;
   costUsd: number | null;
+  /** Wall-clock call time from the structured-generate result — without it,
+   *  task rows have NULL generation_duration_ms and per-stage latency (e.g.
+   *  "how slow is the voice model, p95?") is unanswerable from usage_event. */
+  durationMs?: number | null;
 }): void {
   const base = quoteBaseCostMicro({
     providerCostUsd: args.costUsd,
@@ -200,6 +204,7 @@ export function recordInternalTaskUsage(args: {
     tokenSource: args.hasProviderUsage ? "provider" : "estimated",
     costUsd: args.costUsd ?? base.costMicro / MICRO_PER_USD,
     priceKnown: base.priceKnown,
+    generationDurationMs: args.durationMs ?? null,
   });
 }
 

@@ -1,0 +1,1 @@
+ALTER TABLE "creator_build" ADD COLUMN "blueprint" jsonb;

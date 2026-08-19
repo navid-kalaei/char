@@ -551,6 +551,12 @@ interface StructuredGenerateResult<T> {
   costUsd: number | null;
   /** Best-effort JSON text (for a tokenizer estimate when usage is absent). */
   text: string;
+  /** Wall-clock call time — usage_event.generation_duration_ms for task calls. */
+  durationMs: number;
+  /** The OpenRouter host that actually served (providerMetadata), null elsewhere —
+   *  the structured-path twin of the streaming path's `servedHost` capture, so a
+   *  latency measurement can tell a pin that held from one that fell back. */
+  servedHost: string | null;
 }
 
 /** OpenRouter surfaces its OWN billed cost via provider metadata (same as the
@@ -640,6 +646,7 @@ export async function structuredGenerateWithModel<T>(
     signal?: AbortSignal;
   }
 ): Promise<StructuredGenerateResult<T>> {
+  const startedAt = Date.now();
   try {
     const result = await generateObject({
       model,
@@ -668,6 +675,8 @@ export async function structuredGenerateWithModel<T>(
           return "";
         }
       })(),
+      durationMs: Date.now() - startedAt,
+      servedHost: parseOpenRouterUsage(result.providerMetadata).servedHost,
     };
   } catch (err) {
     // A refusal / content filter / schema rejection surfaces here. The error
@@ -683,6 +692,8 @@ export async function structuredGenerateWithModel<T>(
         hasProviderUsage: u.ok,
         costUsd: null,
         text: err.text ?? "",
+        durationMs: Date.now() - startedAt,
+        servedHost: null,
       };
     }
     // Any other throw (transport, bad key, provider 5xx) is a HARD error — the

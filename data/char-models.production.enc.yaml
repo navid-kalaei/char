@@ -1,25 +1,7 @@
-# Char managed-inference catalog — PRODUCTION (SCAFFOLD, NOT YET DEPLOYABLE).
-#
-# Created 2026-08-16 from the staging roster. Production has not been cut over
-# (docs/operations/environment-replay-book.md); this file exists so the cutover
-# is a checklist rather than a discovery.
-#
-# BEFORE THE FIRST PROD DEPLOY: replace every CHANGE_ME apiKey with the real
-# production OpenRouter key(s):
-#   npm run catalog:edit -- data/char-models.production.enc.yaml
-# Until then `npm run check:catalog` EXITS 1 — that is deploy.sh step 3/8, so a
-# half-configured catalog cannot reach production.
-#
-# Whether prod shares staging's OpenRouter key or gets its own is an OPEN
-# decision; separate keys are the safer default (one revocation, one blast radius).
-#
-# Char managed-inference catalog.
-# Edited via the admin "Char models" page (hand-edits are fine too — changes
-# hot-reload within a few seconds). Field docs: data/char-models.example.yaml.
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:tr1c/pj0OLw3Vg==,iv:IKWuYoJdmVVbh6H+WzIc7X3KzsbDEGMpQAP2ZcGFyx8=,tag:box/BZXJ8gwRpoMC4Iie/Q==,type:str]
-        apiKey: ENC[AES256_GCM,data:wBIhG5mnfir6zD15U9v/a0PlLGYnh8Tn/VBElCsgCa8/HnIC7+FlxyDy+5L0eJKLyIJiNzSwS2mn0+N1Z/g8aRXcMqZ3oWiJbQ==,iv:JWt1Y00pVKN7LJ5SkOU6pmt6C4ynmtmMduvO1WOu9U0=,tag:8oU/82phZ9WNz0tv3G2qpQ==,type:str]
+        provider: ENC[AES256_GCM,data:AvhJZLvFRQ65WA==,iv:EyfxUWg41K4Lhp8xXJLX/dVMuQspmq3WTF5J5PkANJA=,tag:C0Aykclga92xC0gStRau1A==,type:str]
+        apiKey: ENC[AES256_GCM,data:SktjpoDD9OxgNurxq5AG9iZevIm+z8aDxfdEXWWCp8YDEtAjbwpFh8nyGeMuJSc/PEDTSKloeOeFNebO9HjO4PSc0eax866fUg==,iv:ifCpvpce0ofpv5iUlWVLEbxBCzYnGrDoRQ/B/1zsad4=,tag:VUscvf01CZylTOkNXuZsUw==,type:str]
 defaultModelId: char-prime
 extractionModelId: char-extract
 catalog:
@@ -41,11 +23,6 @@ catalog:
         - credential: or-primary
           model: aion-labs/aion-2.0
           priority: 1
-    # Priced at the 2x house rule from day one (in $1.60/M against the pinned
-    # aion-rp list rate of $0.80/M). Staging still carries in $1/M, which the
-    # realized-margin sweep flags as THIN at 1.25x — deliberately NOT copied
-    # here: no production user has ever been quoted these numbers, so there is
-    # no price-trust reason to inherit a known-thin rate into a fresh catalog.
     - id: char-rp
       name: 'AionLabs: Aion-RP 1.0 (8B)'
       description: Runs on aion-labs/aion-rp-llama-3.1-8b. Built with Llama.
@@ -83,22 +60,13 @@ catalog:
       description: Runs on qwen/qwen2.5-vl-72b-instruct.
       enabled: true
       showToUsers: false
-      # Priced at ~2× backend cost (house rule, cf. image-model-pricing.md).
-      # Backend real cost 2026-08-05 (OpenRouter): in $0.25/M, out $0.75/M — the
-      # old 0.3/0.3 sat BELOW output cost (audit F2's first live catch).
       price:
         inputPerMillion: 0.8
         outputPerMillion: 2.3
       contextWindow: 32768
       structuredOutput: true
-      # EXPLICIT vision capability — the screen tasks (image_screen/publish_screen)
-      # must pin a vision model; check:catalog + boot/health verify it.
       vision: true
       backends:
-        # Qwen-VL-class critic (the image-director pipeline's vision model family).
-        # The screen call is PLATFORM-paid (never metered to a user) — the price
-        # above only bounds internal accounting. Screen calls are structured-output
-        # + image-part; a model swap here is an /admin/prompts repin away.
         - credential: or-primary
           model: qwen/qwen2.5-vl-72b-instruct
           priority: 1
@@ -110,30 +78,15 @@ catalog:
       price:
         inputPerMillion: 0.2
         outputPerMillion: 0.3
-      # Mistral Small 3 (2501) is a 32k-context model (nemo was 128k). Extraction
-      # windows are input-budgeted + chunked (Concern 9), so the smaller window just
-      # means slightly smaller chunks on huge backlogs.
       contextWindow: 32768
       structuredOutput: true
       backends:
-        # Scene-evolve + explicit-NSFW validated (probe:presence 9/9,
-        # probe:structured-nsfw PASS, 2026-07-17 — docs/architecture/memory.md §6).
-        # Replaces mistral-nemo, which echoed the fenced current_scene back
-        # unchanged instead of evolving it (stale `present` → wrong presence gate).
         - credential: or-primary
           model: mistralai/mistral-small-24b-instruct-2501
           priority: 1
-          # Real backend COGS (Item 11 seam) — OpenRouter list price 2026-07-17.
           cost:
             inputPerMillion: 0.05
             outputPerMillion: 0.08
-    # Character Creator suggestion writer. Internal: users pay a flat
-    # SUGGESTION_PRICE_MICRO per surviving card, never these token rates — but
-    # `creator_suggestion` is PINNED to this id (src/lib/prompts/tasks.ts), so an
-    # environment without it fails that task at run time and reds the release
-    # smoke ("prompt models — tasks pinned to a model missing from the catalog").
-    # Added 2026-08-16 to match dev; declared cost is the conservative 2026-08-12
-    # measurement, deliberately NOT the (currently lower) live rate.
     - id: char-concept
       name: 'Z.ai: GLM 5.2'
       description: Runs on z-ai/glm-5.2.
@@ -151,20 +104,25 @@ catalog:
           model: z-ai/glm-5.2
           priority: 1
           cost:
-            inputPerMillion: 0.5
-            outputPerMillion: 3.15
+            inputPerMillion: 0.77
+            outputPerMillion: 2.56
+          providerPrefs:
+            order:
+                - deepinfra
+                - decart
+            allowFallbacks: false
 sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBYN0tVR0haM1RNNUhNcENC
-            UUduSUxWMzB2SUJEZExIcy9MNjdtSG9IUmdnCjhCbFFONDdaQUVZV29ndXIzWjFa
-            bXo1NnJmUGZKZG1YcHMyY1NsWGZ1U1kKLS0tIDhydldIRVhNcnBPREZlcG11UjFS
-            c3BBU1R2Wmg4SHJ0UnlmOGxBd3VqUG8KeuqQRHMOzZn3nCZD8NnjYLs7K3RcxdyT
-            /5+HS76j/eoo1osGBOQxlF2yDG9asXLCbjzqRb72ZgaOzV4L8nF/QQ==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA2aTFzOXpNWGdUdEJPQnd3
+            RlVKMVhNLzFKalN4V2FjM3A3T1l6dzhzbjJVCnpLREhLQkZ0RVJRc2lEN2U5ZDhz
+            Rmp4azJOUDgzb0J5aGhSSzFuakxqbWcKLS0tIG5lcThWVzlXMnVzY3MvYTQ3VFRD
+            WW12M2F6T0o2TWxRMFB4UVRLMStVS1EKkXZgALXv0JbIjJfpc38cuGfuEg4X1q0T
+            m2RbM466T4AVUgvrzLfP2oPAzjcQcjiK6IkoegOhz1kzsxqixEZD7w==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-17T21:15:44Z"
-    mac: ENC[AES256_GCM,data:b1Ih1iTogNy3NxAKT9hsubvdVY1/J0hmS2yCIkZcRC8oOHQyrYwb7L0+TmoamMjXQoDTjcA55SXGlLMFNvXfpH+4RBGxzJN0FiaoNuvv5q6gCmPY0dSWbPkdY8VANcdr7UGJFO696ECGzsC2fxN85o309jntA/yFQAMtoQ0SRqA=,iv:Sz2KhyJHn/c4GReagOJTG7cNQK6Gwf5eagw6co5W+K4=,tag:0j1di6Yll5485HOYJGomsQ==,type:str]
+    lastmodified: "2026-08-19T00:44:46Z"
+    mac: ENC[AES256_GCM,data:9rEYSJKFB0dYCotvMFVe6jRyrKRG8gqPFCPUImVn6lSBl4YzOhSWy3w/t8MWvnQtVRHngnHNtfggaxP0HIYQbNrjZ+Br0KGIhkyq5yomQ/1XBfjQcFc2LY5YWvtUqAsY/DZofxCRx3ylgAUiWseFl9ydq5lljxk0ssXdoZV4RtA=,iv:U8H5AmJNraUKmucyWUZZCvARUJLutKX9vDo7/XOJCiA=,tag:zSXcaVPWWRkHqPsZxT6Vdw==,type:str]
     version: 3.13.3

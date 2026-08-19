@@ -305,6 +305,7 @@ services:
       # nothing lands — same non-wallet-bounded shape, its own bucket.
       CHAR_CREATOR_BUILD_RATE_PER_MIN: ${CHAR_CREATOR_BUILD_RATE_PER_MIN:-6}
       CHAR_CREATOR_BUILD_RATE_PER_DAY: ${CHAR_CREATOR_BUILD_RATE_PER_DAY:-150}
+      CHAR_CREATOR_BUILD_MAX_CONCURRENT: ${CHAR_CREATOR_BUILD_MAX_CONCURRENT:-3}
       # LLM-tasks kill switch — ON unless explicitly off/0/false/no. Forwarded so
       # the feature family can be turned off in prod WITHOUT a deploy.
       CHAR_LLM_TASKS: ${CHAR_LLM_TASKS:-}

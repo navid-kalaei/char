@@ -79,7 +79,8 @@ async function generateStudioOpenerText(
       primary.model,
       cred.apiKey,
       { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
-      { managed: true }, // catalog credential → P5 routing pin
+      // catalog credential → P5 routing pin; backend-scoped prefs override it
+      { managed: true, providerPrefs: primary.providerPrefs },
     );
     const result = await structuredGenerateWithModel(languageModel, {
       messages,
@@ -102,6 +103,7 @@ async function generateStudioOpenerText(
       completionTokens: result.completionTokens,
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
+      durationMs: result.durationMs,
     });
     return result.object?.reply ?? null;
   } catch (err) {

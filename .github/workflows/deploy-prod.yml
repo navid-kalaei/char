@@ -31,12 +31,12 @@ jobs:
       - run: npm ci --ignore-scripts
       # BACKUP_DIR sits OUTSIDE the runner workdir: actions/checkout cleans the
       # work tree, and backups + deploys.log must survive it.
-      # No CATALOG_FILE: the catalog is committed sops-encrypted (see
-      # deploy-staging.yml). ⚠ data/char-models.production.enc.yaml does not
-      # exist YET — until it is created (copy of the live prod catalog,
-      # npm run catalog:edit), a workflow prod deploy fails the catalog
-      # pre-flight loudly. That is deliberate: create the file, don't re-add
-      # a host-path CATALOG_FILE here.
+      # No CATALOG_FILE: the catalog is committed sops-encrypted
+      # (data/char-models.production.enc.yaml — exists since 2026-08-17; see
+      # deploy-staging.yml). ⚠ Remember the seed-only trap (deploy.sh's big
+      # comment): a catalog change in that file does NOT reach an
+      # already-seeded environment by deploying — it needs the explicit
+      # diff-then-`catalog:seed -- --force` operator step.
       - name: Deploy (gated deploy.sh, same script as manual)
         run: |
           BACKUP_DIR="$HOME/char-ops/production/backups" \

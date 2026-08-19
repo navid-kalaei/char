@@ -183,29 +183,31 @@ export type CreatorBuildStatus = (typeof CREATOR_BUILD_STATUSES)[number];
  * sell = **`MARGIN_TARGET` × the MEASURED platform cost** of one full build —
  * 3× since 2026-08-16 (`src/lib/billing/margin-policy.ts`).
  *
- * Measured 2026-08-12 on a real (non-fake) single-character build through the
- * six `creator_build_*` stages (char-prime/aion-2.0, reasoning headroom via the
- * catalog multiplier) + the image screen + one portrait: $0.015415
- * provider-reported LLM spend + the portrait's COGS.
+ * Measured 2026-08-18 on real (non-fake) builds after the six `creator_build_*`
+ * stages were repinned char-prime → char-concept (GLM-5.2, fallback char-prime):
+ * provider-reported LLM spend of $0.0091/build (5-batch) to $0.01135/build
+ * (2-batch, one build served its voice via the char-prime fallback) — worst
+ * observed rounded up to 11,500 µUSD. Full run data:
+ * docs/operations/creator-build-benchmark-2026-08-18.md.
  *
  * Priced off the WORST-CASE portrait tier, not the common one (owner decision
  * 2026-08-16). A build's portrait COGS is 1,250 µUSD on standard (`quick`) but
- * ~5,000 on ultra, so the same build costs 16,665 or ~20,400 depending on a
- * per-user setting this flat price cannot see. 3 × 20,400 = 61,200 is therefore
- * the only flat number that clears 3× for EVERY user (3.67× standard, 3.00×
- * ultra); the alternative, 3× the standard case, would have left ultra users at
- * 2.45× — the same shape of miss that left this constant at 1.67× for them.
+ * ~5,000 on ultra, so the same build costs ~12,750 or 16,500 depending on a
+ * per-user setting this flat price cannot see. 3 × 16,500 = 49,500 is therefore
+ * the only flat number that clears 3× for EVERY user (3.88× standard, 3.00×
+ * ultra); 3× the standard case would leave ultra users at 2.32× — the same
+ * shape of miss that once left this constant at 1.67× for them.
  * Pricing by tier is the better answer and stays open: it needs the price frozen
  * on the build row at reserve time (as `portraitModelId` already is), or a user
  * flipping `studioQuality` mid-build reserves at one price and settles at
  * another. Re-measure whenever a stage is repinned at /admin/prompts.
  */
-export const CREATOR_BUILD_PRICE_MICRO = 61_200;
+export const CREATOR_BUILD_PRICE_MICRO = 49_500;
 
-/** Measured platform COGS of one full build, in µUSD (2026-08-12) — the
+/** Measured platform COGS of one full build, in µUSD (2026-08-18) — the
  *  WORST-CASE (ultra portrait) figure the price above is derived from. Standard
- *  tier measures 16,665; this is the number the flat price must clear. */
-export const CREATOR_BUILD_COST_MICRO = 20_400;
+ *  tier measures ~12,750; this is the number the flat price must clear. */
+export const CREATOR_BUILD_COST_MICRO = 16_500;
 
 /** "↻ 2 more" always renders exactly this many candidates per priced tap —
  *  the design removes the batch-size picker entirely (wireframe §04). */
@@ -589,6 +591,108 @@ export const creatorVoiceResultSchema = z.object({
   messageExample: z.string().trim().max(6000),
 });
 export type CreatorVoiceResult = z.infer<typeof creatorVoiceResultSchema>;
+
+/** The blueprint→parallel rework's canon call (creator-flow rework Phase 3):
+ *  ONE ~12s call that fixes every fact the parallel section expansions must
+ *  agree on — the coherence mechanism the sequential chain used to provide.
+ *  The same leniency rule as the other creator schemas: generous maxima,
+ *  strict minima only where an absent part starves an expansion. */
+export const creatorBlueprintResultSchema = z.object({
+  identity: creatorIdentityResultSchema,
+  /** One sentence naming the character's whole deal — every expansion's compass. */
+  logline: z.string().trim().min(1).max(300),
+  /** The hard canon: facts every section must honour and none may contradict. */
+  canon_facts: z.array(z.string().trim().min(1).max(300)).min(5).max(8),
+  voice: z.object({
+    /** How they talk overall ("dry Yorkshire understatement, invoice-precise"). */
+    register: z.string().trim().min(1).max(300),
+    /** Concrete verbal habits the dialogue pieces reproduce. */
+    tics: z.array(z.string().trim().min(1).max(200)).min(1).max(5),
+    /** ONE line in their exact voice — the sample every dialogue piece imitates. */
+    calibration_line: z.string().trim().min(1).max(400),
+  }),
+  /** The one-line portrait look (same contract as the description stage's). */
+  look: z.string().trim().min(1).max(300),
+  /** The opening situation in brief; the story expansion grows it, the voice
+   *  pieces open inside it. */
+  scenario_seed: z.string().trim().min(1).max(1000),
+  /** Exactly 3 distinct opening ANGLES — [0] the first message's, [1]/[2] the
+   *  alternate greetings'. Pinning the angles HERE is what lets the greeting
+   *  writer run in parallel with the first-message writer and still never
+   *  produce a near-twin (v1 made greetings wait for the real firstMessage —
+   *  a measured 40–60s serial tail). */
+  opening_angles: z.array(z.string().trim().min(1).max(200)).length(3),
+  /** OPTIONAL since v3: the lore expansion derives full entries (title + keys
+   *  + content) straight from canon_facts in one call — pre-pinned seeds cost
+   *  ~300 tokens on the blueprint call, the wall-clock's first serial leg. */
+  lore_seeds: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(120),
+        keys: z.array(z.string().trim().min(1).max(64)).min(1).max(4),
+        /** What the entry is ABOUT — the expansion writes the actual canon text. */
+        gist: z.string().trim().min(1).max(300),
+      }),
+    )
+    .min(4)
+    .max(8)
+    .optional(),
+  tone: z.array(z.string().trim().min(1).max(64)).min(1).max(6),
+});
+export type CreatorBlueprintResult = z.infer<typeof creatorBlueprintResultSchema>;
+
+/** Prose that arrives without terminal punctuation was truncated mid-sentence
+ *  (a real v1-prototype ship) — reject it so the stage retry gets a second
+ *  chance instead of the card carrying a cut-off paragraph. */
+const finishedProse = (s: string): boolean => /[.!?…"”’'»›)\]}~-]$/.test(s.trim());
+const proseField = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(40)
+    .max(max)
+    .refine(finishedProse, "prose looks truncated (no terminal punctuation)");
+
+// ── The blueprint→parallel expansion contracts (rework Phase 4). ONE call per
+// schema; each conditions ONLY on the blueprint (+ pinned angles), which is
+// what lets the whole wave run in parallel. The measured design + judging:
+// docs/operations/creator-build-benchmark-2026-08-18.md §10–§12. ─────────────
+
+/** description + personality from ONE writer — they can't drift apart. */
+export const creatorProfileResultSchema = z.object({
+  description: proseField(6000),
+  personality: proseField(4000),
+});
+export type CreatorProfileResult = z.infer<typeof creatorProfileResultSchema>;
+
+/** story + firstMessage from ONE writer — the opener can't contradict its own
+ *  scenario (and must not restate it; the template owns that rule). */
+export const creatorOpeningResultSchema = z.object({
+  story: proseField(6000),
+  firstMessage: proseField(6000),
+});
+export type CreatorOpeningResult = z.infer<typeof creatorOpeningResultSchema>;
+
+/** Exactly 2 alternate greetings, angle-pinned by the blueprint (the near-twin
+ *  guard that lets this run parallel with the firstMessage writer). */
+export const creatorGreetingsResultSchema = z.object({
+  alternateGreetings: z.array(proseField(6000)).length(2),
+});
+export type CreatorGreetingsResult = z.infer<typeof creatorGreetingsResultSchema>;
+
+export const creatorDialogueResultSchema = z.object({
+  messageExample: z
+    .string()
+    .trim()
+    .min(60)
+    .max(6000)
+    .refine((s) => s.startsWith("<START>"), 'must start with "<START>"')
+    .refine(
+      (s) => (s.match(/\{\{char\}\}:/g) ?? []).length >= 2,
+      "needs at least 2 {{char}}: lines",
+    ),
+});
+export type CreatorDialogueResult = z.infer<typeof creatorDialogueResultSchema>;
 
 /** The five reroll-able section keys — portrait rerolls are the priced batch
  *  endpoint, never a section reroll (wireframe §04). Derived, never re-typed. */

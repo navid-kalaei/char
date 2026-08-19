@@ -110,6 +110,21 @@ new owner-actions here as they come up.
       possible live misconfig), origin lock-down, UK/US-states geo-block kept
       current with new age-verification laws.
 
+## Creator flow rework (2026-08-18) — one-time, after deploying the branch
+
+- [ ] Push the GLM serving-host lock to each live environment's DB catalog.
+      The committed `data/char-models.<env>.enc.yaml` now carries
+      `providerPrefs: {order: [deepinfra, decart], allowFallbacks: false}` +
+      cost 0.77/2.56 on the `char-concept` backend, but the YAML is
+      SEED-ONLY — a deployed environment past first boot never re-reads it
+      (the 2026-08-16 red-staging lesson in `deploy.sh`'s catalog comment).
+      Per env: diff the DB doc against the YAML first (admin edits live only
+      in the DB; a force-seed clobbers them), then
+      `npm run catalog:seed -- --force` with that env's `CHAR_SECRETS_KEY`.
+      Until this runs, creator builds serve off the global DeepInfra
+      *preference* (fallbacks allowed) instead of the measured lock —
+      functional, just slower on bad days (benchmark §11).
+
 ## Recurring (not one-offs)
 
 - [ ] Periodic **logged-out self-crawl** of production, grepped like a
