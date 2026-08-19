@@ -26,13 +26,14 @@ import {
   type CreatorSuggestionStatus,
 } from "../../lib/characters/creator-schema";
 
-// creator-store.ts — Character Creator v2's data layer (design handoff
-// docs/design_handoff_character_creator/, wireframe sections 01 / 02 / 05b).
+// The character creator's data layer (docs/architecture/data-storage.md §creator).
 //
-// Three tables and one rule: the IDEA is the root of everything. A character
-// built in the creator remembers which idea (and which suggestion) it came
-// from, which is what makes "the cast" a GROUP BY rather than a fourth table —
-// and what makes the idea a permanent shelf you can grow forever.
+// One rule: the IDEA is the root of everything. Its dealt SUGGESTIONS become
+// CAST MEMBERS when picked, and a member is the workflow identity of one
+// character being written — the character itself (the lineage) is that member's
+// private storage until the build turns ready ("birth": the one visibility
+// predicate lives in creator-store.ts). The URL/API tree mirrors this ownership:
+// /characters/ideas/<ideaRef>/cast/<memberRef>.
 //
 // Deliberately NOT here: character versioning. `character_lineage` +
 // `character_lineage_history` already are the snapshot chain (character.ts);
@@ -199,23 +200,36 @@ export const creatorDeal = pgTable(
 );
 
 /**
- * The creator's provenance + build state for ONE character. Keyed by the
- * lineage, because the lineage IS the character's identity (character.ts) — and
- * the row exists from BUILD START, which is what makes an abandoned build a
- * resumable DRAFT in the library rather than a lost tab.
+ * A CAST MEMBER: the creator's workflow row for ONE character being built from
+ * an idea. It has its OWN identity (`id` + `short_id` — the [memberRef] every
+ * cast URL and API path carries): the sheet belongs to the cast, not to the
+ * character. The row exists from BUILD START, which is what makes an abandoned
+ * build a resumable draft on the idea's cast page rather than a lost tab.
+ *
+ * `lineage_id` is the member's STORAGE ENGINE, not its identity: the card
+ * snapshot chain, lorebook rows and portraits all live on the lineage from the
+ * first write (character.ts), but the character is only BORN — visible in the
+ * library, chattable, publishable — when this row flips draft→ready. The one
+ * unborn/born predicate is `unbornLineageIds()` in creator-store.ts; the
+ * lineage id itself never crosses the creator wire.
  *
  * `suggestion_id` is nullable and deliberately FK-less: null is the "build my
  * idea as written" escape hatch (wireframe 02), and like every other provenance
  * pointer in this codebase it records what happened rather than enforcing that
- * the referent still exists. `idea_id` IS an FK — a build with no idea has no
- * shelf to live on.
+ * the referent still exists. `idea_id` IS an FK — a member with no idea has no
+ * cast to live on.
  */
-export const creatorBuild = pgTable(
-  "creator_build",
+export const creatorCastMember = pgTable(
+  "creator_cast_member",
   {
-    lineageId: text("lineage_id").primaryKey().notNull(),
+    id: text().primaryKey().notNull(),
+    // Humane URL alias (short-id.ts) — the [memberRef] in
+    // /characters/ideas/<ideaRef>/cast/<memberRef> and the API tree.
+    shortId: text("short_id").notNull(),
     userId: text("user_id").notNull(),
     ideaId: text("idea_id").notNull(),
+    /** The character this member is writing INTO — storage, never identity. */
+    lineageId: text("lineage_id").notNull(),
     suggestionId: text("suggestion_id"),
     /** CreatorBuildStatus — draft (running OR abandoned) | ready. */
     status: text().$type<CreatorBuildStatus>().notNull(),
@@ -269,35 +283,41 @@ export const creatorBuild = pgTable(
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
-    // The cast: every character from one idea, oldest-first (the grid fills in
+    uniqueIndex("creator_cast_member_short_id_uq").on(table.shortId),
+    // ONE member per character: the lineage is this member's private storage.
+    uniqueIndex("creator_cast_member_lineage_uq").on(table.lineageId),
+    // The cast: every member of one idea, oldest-first (the page fills in
     // build order).
-    index("creator_build_idea_idx").on(
+    index("creator_cast_member_idea_idx").on(
       table.ideaId.asc().nullsLast(),
       table.createdAt.asc().nullsLast(),
     ),
-    index("creator_build_user_idx").on(table.userId),
+    index("creator_cast_member_user_idx").on(table.userId),
     // The runner's lease scan: due builds, oldest wake first. Partial on the
     // wake column itself (not status — a ready build can still owe its
     // portrait), so idle rows never enter the index.
-    index("creator_build_lease_idx")
+    index("creator_cast_member_lease_idx")
       .on(table.nextAttemptAt.asc().nullsLast())
       .where(sql`next_attempt_at IS NOT NULL`),
     foreignKey({
       columns: [table.ideaId],
       foreignColumns: [creatorIdea.id],
-      name: "creator_build_idea_fkey",
+      name: "creator_cast_member_idea_fkey",
     }).onDelete("cascade"),
-    // Deleting the character deletes its build row: the cast is a view of live
-    // characters, so a deleted one must leave no ghost cell.
+    // Deleting the character deletes its member row: the cast is a view of live
+    // storage, so a deleted lineage must leave no ghost cell.
     foreignKey({
       columns: [table.lineageId],
       foreignColumns: [characterLineage.id],
-      name: "creator_build_lineage_fkey",
+      name: "creator_cast_member_lineage_fkey",
     }).onDelete("cascade"),
-    check("creator_build_status", sql.raw(`status IN (${sqlList(CREATOR_BUILD_STATUSES)})`)),
-    check("creator_build_sections_obj", sql`jsonb_typeof(sections) = 'object'::text`),
     check(
-      "creator_build_charge",
+      "creator_cast_member_status",
+      sql.raw(`status IN (${sqlList(CREATOR_BUILD_STATUSES)})`),
+    ),
+    check("creator_cast_member_sections_obj", sql`jsonb_typeof(sections) = 'object'::text`),
+    check(
+      "creator_cast_member_charge",
       sql.raw(`charge IS NULL OR charge IN (${sqlList(CREATOR_CHARGE_STATES)})`),
     ),
   ],
@@ -321,7 +341,10 @@ export const creatorPortraitBatch = pgTable(
   {
     id: text().primaryKey().notNull(),
     userId: text("user_id").notNull(),
-    lineageId: text("lineage_id").notNull(),
+    /** The cast member whose look this batch renders. The render itself still
+     *  roots in the member's lineage (generated_image is lineage-keyed, §10.2);
+     *  the runner resolves member → lineage at render time. */
+    memberId: text("member_id").notNull(),
     /** CreatorPortraitBatchStatus — queued (incl. rendering) | done | failed. */
     status: text().$type<CreatorPortraitBatchStatus>().notNull(),
     /** Frozen at enqueue (= PORTRAIT_BATCH_SIZE): the tap's advertised count,
@@ -337,19 +360,20 @@ export const creatorPortraitBatch = pgTable(
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
-    // ONE live batch per character — the §04 lock, as an index.
+    // ONE live batch per member — the §04 lock, as an index.
     uniqueIndex("creator_portrait_batch_live_uq")
-      .on(table.lineageId)
+      .on(table.memberId)
       .where(sql`status = 'queued'`),
     index("creator_portrait_batch_lease_idx")
       .on(table.nextAttemptAt.asc().nullsLast())
       .where(sql`status = 'queued'`),
     index("creator_portrait_batch_user_idx").on(table.userId),
-    // Deleting the character deletes its pending batches with it.
+    // Deleting the member (or its idea/lineage, which cascade into it) deletes
+    // its pending batches with it.
     foreignKey({
-      columns: [table.lineageId],
-      foreignColumns: [characterLineage.id],
-      name: "creator_portrait_batch_lineage_fkey",
+      columns: [table.memberId],
+      foreignColumns: [creatorCastMember.id],
+      name: "creator_portrait_batch_member_fkey",
     }).onDelete("cascade"),
     check(
       "creator_portrait_batch_status",
