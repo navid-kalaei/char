@@ -21,6 +21,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
@@ -303,11 +304,20 @@ function WritingMemberBody({
           >
             <span
               className={cn(
-                "px-2 text-center font-mono text-[10px]",
+                "flex flex-col items-center gap-2 px-2 text-center text-[12px] font-medium leading-snug",
                 portraitFailed ? "text-destructive" : "text-warning",
               )}
             >
-              {writing && word ? `⏳ ${word}…` : portraitFailed ? "! portrait" : "· draft"}
+              {writing && word ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                  Writing {word}…
+                </>
+              ) : portraitFailed ? (
+                "! portrait failed"
+              ) : (
+                "· draft"
+              )}
             </span>
           </div>
         )}
@@ -321,14 +331,14 @@ function WritingMemberBody({
             </span>
           ) : null}
         </div>
-        <BuildStageStrip sections={member.sections} />
-        <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
-          {writing
-            ? "this card fills in as sections land — it becomes the full character right here"
-            : failed
-              ? "a section couldn't be written — the sheet has the retry"
-              : "draft — open the sheet to finish it"}
-        </span>
+        <BuildStageStrip sections={member.sections} caption={writing} />
+        {writing ? null : (
+          <span className="text-[12px] leading-snug text-muted-foreground">
+            {failed
+              ? "A section couldn't be written — the sheet has the retry."
+              : "Draft — open the sheet to finish it."}
+          </span>
+        )}
         <div className="mt-auto pt-1">
           <Link
             href={sheetHref}
