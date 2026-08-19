@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";
+import { usdFromMicro } from "@/components/images/price";
 
 /** The one studio deep-link that pre-fills the look line — shared with §05's
  *  Ready card so the two doors can never point at different prompts. */
@@ -247,18 +248,73 @@ export function OrderPortraitsButton({
   orderingPortraits,
   onOrder,
   className,
+  compact = false,
 }: {
   detail: CreatorBuildDetailWire;
   orderingPortraits: boolean;
   onOrder: () => void;
-  /** Geometry override so the Ready card's footer bar can reshape the button
-   *  into its tile silhouette; the armed/disabled palettes stay this button's. */
+  /** Geometry override; the armed/disabled palettes stay this button's. */
   className?: string;
+  /** The Ready card's ADD-TILE form: a dashed thumb-sized "+2 · price" cell
+   *  that rides at the end of the portrait's candidate strip — the gallery
+   *  "add more" idiom, so WHAT gets generated (more of these portraits) is
+   *  said by placement instead of a sentence. The rail keeps the full-width
+   *  labelled button. */
+  compact?: boolean;
 }) {
   const phase = phaseOf(detail.sections.portrait?.state);
   const batchQueued = detail.portraitBatch?.status === "queued";
   const batchMicro = detail.estimate.portraitBatchMicro;
   const armed = phase === "done" && !batchQueued && !orderingPortraits && batchMicro !== null;
+  if (compact) {
+    return (
+      <button
+        type="button"
+        disabled={!armed}
+        onClick={onOrder}
+        aria-label={
+          batchQueued || orderingPortraits
+            ? "Rendering 2 more portraits"
+            : "Render 2 more portraits"
+        }
+        title={batchMicro === null && !batchQueued ? "price unavailable" : undefined}
+        className={cn(
+          // Always visible directly ON the artwork (the strip's scrim is
+          // hover-only), so it carries its own blur backdrop and white-based
+          // palette instead of theme tokens.
+          "flex aspect-[3/4] w-[52px] flex-none flex-col items-center justify-center gap-0.5 rounded-[8px] border-[1.5px] border-dashed backdrop-blur-md text-[12px] font-semibold transition-colors",
+          // Dark GLASS, not paint — the same base the zoom button uses on
+          // this artwork (bg-black + blur), so the tile sits IN the photo
+          // instead of on top of it. The AI accent rides the dashed border
+          // and the lavender text; a solid violet fill read as a sticker.
+          armed
+            ? "border-remix/70 bg-black/45 text-remix hover:bg-remix-deep/70"
+            : "border-white/40 bg-black/40 text-white/80",
+        )}
+      >
+        {batchQueued || orderingPortraits ? (
+          <>
+            <RefreshCw className="h-3.5 w-3.5 animate-spin text-warning" />
+            <span className="font-mono text-[9px] text-warning">~15s</span>
+          </>
+        ) : (
+          <>
+            <span>+2</span>
+            {/* The price stays (a one-tap PAID action must wear its cost —
+                pricing rule: never a free-looking button) but muted: it is
+                information here, not the highlight. */}
+            {batchMicro === null ? (
+              <span className="font-mono text-[9px] text-white/60">n/a</span>
+            ) : (
+              <span className="font-mono text-[9px] font-medium text-remix/80">
+                {usdFromMicro(batchMicro)}
+              </span>
+            )}
+          </>
+        )}
+      </button>
+    );
+  }
   return (
     <button
       type="button"

@@ -25,9 +25,11 @@ const apiSend = vi.fn();
 const replace = vi.fn();
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
 
+let searchParams = new URLSearchParams();
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: (url: string) => replace(url) }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => searchParams,
 }));
 
 vi.mock("@/lib/api-client", async (importOriginal) => {
@@ -106,6 +108,7 @@ function detailWire(overrides: Record<string, unknown> = {}) {
     },
     lore: {
       bookId: "book-1",
+      bookRef: "lb-short-1",
       entries: [{ id: "e1", title: "Vess Point", keys: ["vess", "light"], content: "The light." }],
     },
     estimate: { portraitBatchMicro: BATCH_MICRO },
@@ -129,28 +132,21 @@ function castMember(ref: string, name: string, status: "draft" | "ready", sectio
 }
 
 /**
- * Slice 6: a LANDED build rests on §05's Ready card, so the workbench — the
- * sections, the rail, every ✎/↻ — now sits one tap behind "change portrait".
- * These suites are about the workbench, so they open it; on a still-building
- * fixture the sheet is already the screen and the click is a no-op.
+ * Slice 6: a LANDED build rests on §05's Ready card; the Ready card carries no
+ * workbench door anymore (post-build it only duplicated the editor), so these
+ * workbench suites open the sheet the way a handover URL does: `?sheet=1`.
  */
 function renderSheet() {
+  searchParams = new URLSearchParams("sheet=1");
   const out = render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-  openWorkbench();
   return {
     ...out,
     // A rerender keeps the component instance (and therefore the already-open
     // workbench), so this is the same call with the same guard.
     rerenderSheet: () => {
       out.rerender(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-      openWorkbench();
     },
   };
-}
-
-function openWorkbench() {
-  const toWorkbench = screen.queryAllByRole("button", { name: /change portrait/i })[0];
-  if (toWorkbench) fireEvent.click(toWorkbench);
 }
 
 function wire(detail: Record<string, unknown>, cast: ReturnType<typeof castMember>[] = []) {
@@ -201,6 +197,7 @@ beforeEach(() => {
   apiSend.mockResolvedValue({});
   replace.mockReset();
   responses = {};
+  searchParams = new URLSearchParams();
 });
 
 describe("the tab rule", () => {
@@ -630,7 +627,6 @@ describe("Ready — chat is the finish line", () => {
   it("rests on the Ready card once the build lands, with NO Create button", () => {
     wire(detailWire());
     render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("button", { name: /change portrait/i })).toBeInTheDocument();
     // The priced batch tap lives ON the card — generating more portraits must
     // never require finding the workbench first.
     expect(screen.getByRole("button", { name: /2 more/i })).toBeEnabled();
@@ -657,7 +653,7 @@ describe("Ready — chat is the finish line", () => {
   it("opens its side doors on the surfaces that already exist", () => {
     wire(detailWire());
     render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    expect(screen.getByRole("link", { name: /full editor/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Edit character" })).toHaveAttribute(
       "href",
       `/characters/${REF}/edit`,
     );
@@ -687,14 +683,17 @@ describe("Ready — chat is the finish line", () => {
     );
   });
 
-  it("keeps the workbench one tap away, and lets it close again", () => {
+  // The Ready card carries no workbench door (one edit door: the editor, whose
+  // fields have their own ✦ wands) — but a `?sheet=1` handover URL still opens
+  // the workbench on a landed build, and it closes back to the card.
+  it("opens the workbench from a ?sheet=1 handover URL, and lets it close again", () => {
     wire(detailWire());
+    searchParams = new URLSearchParams("sheet=1");
     render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /change portrait/i }));
     expect(screen.getByRole("button", { name: "Edit Description" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /back to Maren Voss/i }));
     expect(screen.queryByRole("button", { name: "Edit Description" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /change portrait/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Edit character" })).toBeInTheDocument();
   });
 
   // The owner's ruling on the stack: every landed cast member gets the SAME
@@ -720,7 +719,10 @@ describe("Ready — chat is the finish line", () => {
     expect(screen.queryByText(/still building/i)).not.toBeInTheDocument();
   });
 
-  it("a sibling's Change portrait navigates to ITS workbench (the ?sheet=1 handover)", () => {
+  // The workbench door is gone from the card, but a FAILED portrait's retry is
+  // still the way forward — and on a sibling it must hand over to THAT build's
+  // workbench, not the active one's.
+  it("a sibling's portrait retry navigates to ITS workbench (the ?sheet=1 handover)", () => {
     wire(detailWire(), [
       castMember(REF, "Maren Voss", "ready"),
       castMember("chr-ilya", "Ilya Petrov", "ready"),
@@ -728,13 +730,12 @@ describe("Ready — chat is the finish line", () => {
     responses["/api/creator/builds/chr-ilya"] = {
       data: detailWire({
         characterRef: "chr-ilya",
-        character: { ...detailWire().character, name: "Ilya Petrov" },
+        sections: { ...allDone(), portrait: sec("failed") },
+        character: { ...detailWire().character, name: "Ilya Petrov", avatarUrl: null },
       }),
     };
     render(<CreatorBuildPanel characterRef={REF} viewer={VIEWER} />);
-    const doors = screen.getAllByRole("button", { name: /change portrait/i });
-    expect(doors).toHaveLength(2);
-    fireEvent.click(doors[1] as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: /try the portrait again/i }));
     expect(replace).toHaveBeenCalledWith("/characters/new?build=chr-ilya&sheet=1");
   });
 
