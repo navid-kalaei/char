@@ -434,3 +434,56 @@ Caveats: n=3, one idea, one afternoon; `allowFallbacks: false` means both
 locked hosts down = the task's fallbackModels chain (char-prime) is the
 escape hatch, not a third GLM host — deliberate, per the survey's
 volatility finding. Re-run §5 after any host change.
+
+## 12. n=10 consistency benchmark (2026-08-18) — divergence audit at scale
+
+10 characters, 3 diverse ideas (canal-boat ×3, opera-thief ×4, space-salvage
+×3), each from a distinct pitch, v3 prototype + host lock. Each card audited
+by a blind judge against its OWN blueprint on a stricter rubric than §10:
+blueprint violations (a section contradicting pinned canon), cross-section
+contradictions, invented-canon count, voice-sameness, angle-distinctness.
+
+### 12.1 Timing/cost distribution (the n=3 caveat, addressed)
+
+Wall to full text: **min 25s · median 35s · p90 37s · max 74s** (the one
+outlier was a 40.7s blueprint TTFT hiccup; blueprint median 11.2s). Cost
+$0.0074–0.0090 (avg $0.0081). Zero failures; the completeness guards caught
+2 malformed responses (a `<START>` format miss, a 1-greeting reply) and the
+retry recovered both without moving the wall past 33s.
+
+### 12.2 Fidelity audit
+
+| metric | result across 10 characters |
+|---|---|
+| blueprint violations | **3 chars with exactly 1 each**, 7 clean |
+| cross-section contradictions | 5 instances (3 share a root with a violation) |
+| **distinct defects total** | **~6 → 0.6/char** (chained flow §9: 2/3 chars = 0.67/char) |
+| pinned-fact breaks | **1** (a mes_example counting "ninth hull" against a pinned eighth) |
+| voice-sameness | **9/10 on all ten** |
+| angle-distinctness | 8–9 (opening_angles mechanism works) |
+| prose | 7–8 |
+| invented canon (texture-level) | avg ~4.7/char, judges note mostly compatible |
+
+The §10 "0 contradictions" was small-sample luck, as flagged: at n=10 the
+defect rate settles at **parity with the chained flow (0.6 vs 0.67 per
+character)** — and with a different SEVERITY profile: no v1-style timeline
+disasters; every defect is a single small slip (one proper-noun spelling
+drift "Tessera→Tessara", one off-by-one in one section, an object's
+location, who pays for something, a patch material). One defect originated
+in the blueprint ITSELF (its canon_fact and look fields disagreed about
+where a jar hangs) — the sections faithfully reproduced the split.
+
+**Where the residual risk lives**: 4 of the 6 defects involve a lore entry
+vs the description — two parallel writers inventing the SAME unpinned
+detail differently. The pins themselves hold (1 break in ~70 pinned facts).
+
+**Verdict: consistency holds at scale — parity with the chained flow at 3×
+the speed, with strong blueprint fidelity and uniform voice.** Cheap
+hardening candidates for Phase 4, none blocking: (a) a deterministic
+post-assembly check — proper nouns + numbers extracted from the blueprint,
+near-miss variants flagged (would have caught Tessera/Tessara and the
+hull off-by-one mechanically, no LLM); (b) a post-READY repair call fired
+only when (a) flags (no user-facing wait); (c) one line in the blueprint
+template asking it to keep its own look/canon_facts mutually consistent.
+
+Spend: ≈ $0.081 platform LLM COGS, $0 wallet.
