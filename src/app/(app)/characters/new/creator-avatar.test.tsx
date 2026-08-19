@@ -15,18 +15,18 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
-import { CharacterCreator } from "./character-creator";
+import { BlankCharacterEditor } from "./character-creator";
 
 const apiSend = vi.fn();
 /** key → { data, error } for whatever `useApiQuery` is asked for. */
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
 
-// Creator v2 (slice 4) derives the screen from the URL, and the full editor
-// these cases exercise is now the `?blank` side door — so that is where they
-// mount it. Everything below is unchanged: the editor itself did not move.
+// The full editor these cases exercise is its own page now
+// (/characters/new/blank) — `BlankCharacterEditor`, no props, no searchParams
+// reading. Everything below is unchanged: the editor itself did not move.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams("blank=1"),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/lib/api-client", async (importOriginal) => {
@@ -105,7 +105,7 @@ afterEach(() => {
 
 describe("creator avatar generation — the early-create gate", () => {
   it("blocks generation without a name instead of creating a nameless character", () => {
-    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
+    render(<BlankCharacterEditor />);
     clickGenerateAvatar();
     expect(screen.getByRole("alert")).toHaveTextContent(/name your character first/i);
     expect(apiSend).not.toHaveBeenCalled();
@@ -114,7 +114,7 @@ describe("creator avatar generation — the early-create gate", () => {
   it("first Generate click creates the character (no avatar) and opens the modal", async () => {
     wireHappyModal();
     routeApiSend(() => Promise.resolve({ ...IMAGE, explicit: false, verdict: "allow" }));
-    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
+    render(<BlankCharacterEditor />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
 
@@ -133,7 +133,7 @@ describe("creator avatar generation — the early-create gate", () => {
 
   it("a failed early-create is a visible state, and the modal stays closed", async () => {
     apiSend.mockRejectedValue(new ApiError(502, "Failed to create the character. Try again."));
-    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
+    render(<BlankCharacterEditor />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     await waitFor(() =>
@@ -147,7 +147,7 @@ describe("creator avatar generation — money & safety states (rule 13)", () => 
   it("402 shows the price vs the balance and a top-up path — inside the creator", async () => {
     wireHappyModal();
     routeApiSend(() => Promise.reject(new ApiError(402, "Add credit to generate images.")));
-    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
+    render(<BlankCharacterEditor />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     fireEvent.click(await screen.findByRole("button", { name: /generate — \$0\.02/i }));
@@ -166,7 +166,7 @@ describe("creator avatar generation — money & safety states (rule 13)", () => 
     routeApiSend(() =>
       Promise.reject(new ApiError(422, "Try describing the character without the injury.")),
     );
-    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
+    render(<BlankCharacterEditor />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     fireEvent.click(await screen.findByRole("button", { name: /generate — \$0\.02/i }));
@@ -189,7 +189,7 @@ describe("creator avatar generation — apply and save", () => {
       blob: () => Promise.resolve(new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" })),
     } as unknown as Response);
 
-    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
+    render(<BlankCharacterEditor />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     fireEvent.click(await screen.findByRole("button", { name: /generate — \$0\.02/i }));
@@ -215,7 +215,7 @@ describe("creator avatar generation — apply and save", () => {
     routeApiSend(() => Promise.resolve({ ...IMAGE, explicit: false, verdict: "allow" }));
     vi.mocked(fetch).mockResolvedValue({ ok: false, status: 500 } as unknown as Response);
 
-    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
+    render(<BlankCharacterEditor />);
     nameCharacter("Mirelle");
     clickGenerateAvatar();
     fireEvent.click(await screen.findByRole("button", { name: /generate — \$0\.02/i }));
@@ -227,7 +227,7 @@ describe("creator avatar generation — apply and save", () => {
 
   it("with no generation, Create stays the original POST (no baseCardId)", async () => {
     apiSend.mockResolvedValue({ characterId: LINEAGE, cardId: "card-1" });
-    render(<CharacterCreator viewer={{ name: "You", handle: null, personaName: "Nav" }} />);
+    render(<BlankCharacterEditor />);
     nameCharacter("Solo");
     fireEvent.click(screen.getByRole("button", { name: /^create character$/i }));
     await screen.findByText(/solo is alive/i);

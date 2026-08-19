@@ -28,7 +28,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 function shelfLoaded(cap: 4 | 6 | 8) {
-  responses["/api/creator/ideas"] = {
+  responses["/api/characters/ideas"] = {
     data: {
       ideas: [],
       estimate: { cap, priceMicro: 2_100, maxMicro: 2_100 * cap, buildPriceMicro: 34_000 },

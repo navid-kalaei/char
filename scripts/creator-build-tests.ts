@@ -4,8 +4,13 @@
 //   - STAGE SEQUENCING: identity → description → personality → story, then
 //     lore ∥ voice, portrait auto-rendering off the look line; ready flips at
 //     voice; every section persists as it lands (per-section timestamps)
-//   - EARLY-CREATE + RESUME: the character row exists from build start (the
-//     resumable DRAFT); the queue is the row, so a kicked build finishes
+//   - EARLY-CREATE + RESUME: the CAST MEMBER row (and the lineage — its private
+//     storage) exists from build start; the member row is the queue, so a
+//     kicked build finishes. The wire hands out ONLY the memberRef —
+//     characterRef/lineageId arrive when the build turns ready
+//   - BIRTH AT READY: while the member is a DRAFT its lineage is UNBORN —
+//     absent from listCharacters, publishCharacter answers not_found, and
+//     unbornSheetRefs addresses the member's sheet; draft→ready births it
 //   - FAILURE ISOLATION: a failed stage keeps everything landed, leaves
 //     downstream pending, and its free retry resumes THROUGH the dependents
 //   - REROLL: regenerates one section only (wand-priced, llm_task_run row),
@@ -147,6 +152,7 @@ async function main() {
   const schema = await import("../src/lib/characters/creator-schema.ts");
   const chars = await import("../src/lib/characters/characters.ts");
   const cstore = await import("../src/lib/characters/character-store.ts");
+  const published = await import("../src/lib/community/published-characters.ts");
   const wallet = await import("../src/lib/billing/wallet.ts");
   const prompts = await import("../src/lib/prompts/prompt-store.ts");
   const lorebooks = await import("../src/lib/lorebooks/lorebooks.ts");
@@ -191,6 +197,15 @@ async function main() {
     }
   }
 
+  /** The enqueue wire hands out ONLY the member ref; resolve it back to the
+   *  full cast-member row (id, lineageId, status, sections) the way the
+   *  sheet's routes do. Null-safe: an unresolvable ref is the caller's check
+   *  to fail, not a crash here. */
+  const memberOf = async (userId: string, memberRef: string | undefined) => {
+    const ref = memberRef ? await store.resolveMemberRef(userId, memberRef) : null;
+    return ref ? await store.getMember(userId, ref.id) : null;
+  };
+
   const failEnv = (sections: string): void => {
     if (sections) process.env[builder.FAKE_BUILD_FAIL_ENV] = sections;
     else delete process.env[builder.FAKE_BUILD_FAIL_ENV];
@@ -226,9 +241,13 @@ async function main() {
   const before1 = await wallet.getBalance(USER_A);
   const kicked = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionIds: [sugId ?? ""] });
   check("build: accepted", kicked.ok === true);
-  const b1 = kicked.ok ? kicked.builds[0] : undefined;
-  check("build: returns the character ref", Boolean(b1?.characterRef && b1.lineageId));
-  if (!b1) throw new Error("no build row — cannot continue");
+  const m1 = kicked.ok ? kicked.members[0] : undefined;
+  check(
+    "build: returns the member ref (never a lineage id — that stays server-side)",
+    /^[a-z0-9]{12}$/.test(m1?.memberRef ?? ""),
+  );
+  const b1 = await memberOf(USER_A, m1?.memberRef);
+  if (!b1) throw new Error("no cast member row — cannot continue");
 
   // Early-create: the character row exists NOW, before any stage ran.
   const draftChar = await chars.getCharacter(USER_A, b1.lineageId);
@@ -246,15 +265,37 @@ async function main() {
   // of the card JSON — the one assertion that catches the jsonb path going
   // wrong, since a bad path returns null and renders as a silently blank line.
   const castHook = (await store.listCast(USER_A, ideaA.id)).find(
-    (m) => m.characterRef === b1.characterRef,
+    (m) => m.memberRef === b1.shortId,
   );
   check(
     "cast: the wire hook is the card's hook, verbatim",
     castHook?.hook === draftChar?.identity?.hook,
     JSON.stringify({ wire: castHook?.hook, card: draftChar?.identity?.hook }),
   );
-  const draftBuild = await store.getBuild(USER_A, b1.lineageId);
-  check("early-create: build row is a resumable DRAFT", draftBuild?.status === "draft");
+  check("early-create: member row is a resumable DRAFT", b1.status === "draft");
+  // Birth gate, DRAFT half: the lineage exists (it is the member's storage)
+  // but the CHARACTER does not, anywhere the product looks — the library
+  // excludes it, publish answers not_found, and the sheet refs are what a
+  // typed chat URL would redirect to.
+  check(
+    "birth(draft): listCharacters does NOT include the unborn lineage",
+    !(await chars.listCharacters(USER_A)).some((c) => c.id === b1.lineageId),
+  );
+  const sheetRefs = await store.unbornSheetRefs(USER_A, b1.lineageId);
+  check(
+    "birth(draft): unbornSheetRefs addresses the member's sheet",
+    sheetRefs?.ideaRef === ideaA.shortId && sheetRefs?.memberRef === b1.shortId,
+  );
+  const publishDraft = await published.publishCharacter(USER_A, b1.lineageId, { avatarGate: true });
+  check(
+    "birth(draft): publishCharacter answers not_found for an unborn lineage",
+    publishDraft.ok === false && publishDraft.code === "not_found",
+    JSON.stringify(publishDraft),
+  );
+  check(
+    "isolation: a member ref does not resolve cross-user",
+    (await store.resolveMemberRef(USER_B, b1.shortId)) === null,
+  );
   check(
     "early-create: the pick was claimed (dealt → picked)",
     (await store.listSuggestions(USER_A, ideaA.id, { statuses: ["picked"] })).some(
@@ -268,7 +309,7 @@ async function main() {
 
   await drain();
 
-  const done1 = await store.getBuild(USER_A, b1.lineageId);
+  const done1 = await store.getMember(USER_A, b1.id);
   const s1 = done1?.sections ?? {};
   check(
     "stages: every section landed",
@@ -276,6 +317,15 @@ async function main() {
     JSON.stringify(s1),
   );
   check("stages: build is ready", done1?.status === "ready");
+  // Birth gate, READY half: the flip is the visibility event.
+  check(
+    "birth(ready): listCharacters now includes the born character",
+    (await chars.listCharacters(USER_A)).some((c) => c.id === b1.lineageId),
+  );
+  check(
+    "birth(ready): unbornSheetRefs is null once born",
+    (await store.unbornSheetRefs(USER_A, b1.lineageId)) === null,
+  );
   const at = (k: (typeof schema.CREATOR_BUILD_SECTIONS)[number]) => s1[k]?.at ?? 0;
   check(
     "stages: the wave follows the blueprint (no section lands before identity)",
@@ -299,8 +349,8 @@ async function main() {
   // Phase 4: the canon document persists on the row — resume and retry read it
   // from here instead of re-buying the blueprint call.
   const bpRow = await pgPool.query<{ blueprint: unknown }>(
-    `SELECT blueprint FROM creator_build WHERE lineage_id = $1`,
-    [b1.lineageId],
+    `SELECT blueprint FROM creator_cast_member WHERE id = $1`,
+    [b1.id],
   );
   check(
     "blueprint: persisted on the build row (valid CreatorBlueprintResult)",
@@ -349,19 +399,25 @@ async function main() {
   const debits1 = await debitsOf(USER_A);
   check("money: exactly one debit (no separate image debit)", debits1.length === 1);
   check(
-    "money: the debit is a creator build with real COGS",
+    "money: the debit is a creator build with real COGS, traceable to the member",
     debits1[0]?.meta?.kind === builder.CREATOR_BUILD_LEDGER_META_KIND &&
+      debits1[0]?.meta?.memberId === b1.id &&
+      debits1[0]?.meta?.lineageId === b1.lineageId &&
       typeof debits1[0]?.meta?.baseCostMicro === "number" &&
       (debits1[0].meta.baseCostMicro) >= IMG_COST,
     JSON.stringify(debits1[0]?.meta),
   );
-  check("money: charge state reads settled", (await builder.getBuildDetail(USER_A, b1.lineageId))?.charge === "settled");
+  check("money: charge state reads settled", (await builder.getMemberDetail(USER_A, b1.id))?.charge === "settled");
 
-  // Notification: nobody was watching → a durable inbox row.
-  check("notify: build_ready landed for the unwatched build", (await notifCount(USER_A, b1.characterRef)) === 1);
+  // Notification: nobody was watching → a durable inbox row. `target_id` is
+  // the LINEAGE short id (the born character the inbox links to), never the
+  // member ref — listInbox's private branch resolves characters, not members.
+  const lin1 = await cstore.getLineage(USER_A, b1.lineageId);
+  if (!lin1) throw new Error("no lineage row — cannot continue");
+  check("notify: build_ready landed for the unwatched build", (await notifCount(USER_A, lin1.shortId)) === 1);
 
   // The wire the sheet polls.
-  const detail1 = await builder.getBuildDetail(USER_A, b1.lineageId);
+  const detail1 = await builder.getMemberDetail(USER_A, b1.id);
   check("wire: detail carries the idea + look + card", Boolean(detail1 && detail1.ideaText === IDEA && detail1.look && detail1.character.name === "Maren Voss"));
   check("wire: portrait batch estimate is size × price", detail1?.estimate.portraitBatchMicro === IMG_PRICE * schema.PORTRAIT_BATCH_SIZE);
   check("wire: build estimate rides the deal estimate", (await store.readDealEstimate(USER_A)).buildPriceMicro === PRICE);
@@ -369,7 +425,11 @@ async function main() {
   // and the whole card must ride along (PUT replaces the card, so a one-field
   // commit round-trips this). The rail needs the avatar hash; the Lore card
   // needs the build's hand as addressable rows.
-  check("wire: lineageId + current cardId ride the detail", detail1?.lineageId === b1.lineageId && typeof detail1?.cardId === "string" && detail1.cardId.length > 0);
+  check(
+    "wire: memberRef is the sheet's identity; characterRef is the born character's",
+    detail1?.memberRef === b1.shortId && detail1?.characterRef === lin1.shortId,
+  );
+  check("wire: lineageId (born) + current cardId ride the detail", detail1?.lineageId === b1.lineageId && typeof detail1?.cardId === "string" && detail1.cardId.length > 0);
   check(
     "wire: cardInput is the FULL card (fields the sheet never shows included)",
     detail1?.cardInput.description === detail1?.character.description &&
@@ -398,38 +458,51 @@ async function main() {
     status: "dealt",
   });
   const kicked2 = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionIds: [sug2 ?? ""] });
-  const b2 = kicked2.ok ? kicked2.builds[0] : undefined;
+  const b2 = await memberOf(USER_A, kicked2.ok ? kicked2.members[0]?.memberRef : undefined);
   if (!b2) throw new Error("second build failed to enqueue");
-  await builder.getBuildDetail(USER_A, b2.lineageId); // the sheet polls = watching
+  await builder.getMemberDetail(USER_A, b2.id); // the sheet polls = watching
   await drain();
+  const lin2 = await cstore.getLineage(USER_A, b2.lineageId);
+  if (!lin2) throw new Error("second build has no lineage row");
   check(
     "notify: suppressed while the owner watches the sheet",
-    (await notifCount(USER_A, b2.characterRef)) === 0,
+    (await notifCount(USER_A, lin2.shortId)) === 0,
   );
   check(
     "stages: the watched build still finished",
-    (await store.getBuild(USER_A, b2.lineageId))?.status === "ready",
+    (await store.getMember(USER_A, b2.id))?.status === "ready",
   );
 
   // --- 3. "build my idea as written" (no suggestion) --------------------------
   const ideaW = (await store.createOrReopenIdea(USER_A, "an idea built as written")).idea;
   const kickedW = await builder.enqueueBuilds(USER_A, ideaW.id, { asWritten: true });
   check("as-written: accepted with no suggestion", kickedW.ok === true);
-  const bW = kickedW.ok ? kickedW.builds[0] : undefined;
   await drain();
-  const buildW = bW ? await store.getBuild(USER_A, bW.lineageId) : null;
+  const buildW = await memberOf(USER_A, kickedW.ok ? kickedW.members[0]?.memberRef : undefined);
   check("as-written: suggestionId is null", buildW?.suggestionId === null);
   check("as-written: build completed", buildW?.status === "ready");
+
+  // The canonical-URL rule: BOTH refs must agree — the right member under the
+  // WRONG idea is the same null as an unknown ref, never a redirect (a redirect
+  // would leak that the member exists under some other idea).
+  check(
+    "resolve: the canonical (ideaRef, memberRef) pair resolves",
+    (await store.resolveCastMember(USER_A, ideaA.shortId, b1.shortId))?.id === b1.id,
+  );
+  check(
+    "resolve: the right member ref under the WRONG idea ref is null",
+    (await store.resolveCastMember(USER_A, ideaW.shortId, b1.shortId)) === null,
+  );
 
   // --- 4. failure isolation + free retry through dependents -------------------
   failEnv("story");
   const ideaF = (await store.createOrReopenIdea(USER_A, "a build that stumbles on story")).idea;
   const beforeF = await wallet.getBalance(USER_A);
   const kickedF = await builder.enqueueBuilds(USER_A, ideaF.id, { asWritten: true });
-  const bF = kickedF.ok ? kickedF.builds[0] : undefined;
+  const bF = await memberOf(USER_A, kickedF.ok ? kickedF.members[0]?.memberRef : undefined);
   if (!bF) throw new Error("failure-isolation build failed to enqueue");
   await drain();
-  const sF = (await store.getBuild(USER_A, bF.lineageId))?.sections ?? {};
+  const sF = (await store.getMember(USER_A, bF.id))?.sections ?? {};
   check("failure: the failed stage is marked", sF.story?.state === "failed", JSON.stringify(sF.story));
   check(
     "failure: everything landed stays",
@@ -447,11 +520,11 @@ async function main() {
   );
   check(
     "failure: not READY with a failed section (full-card gate)",
-    (await store.getBuild(USER_A, bF.lineageId))?.status === "draft",
+    (await store.getMember(USER_A, bF.id))?.status === "draft",
   );
   check(
     "reroll: a section that hasn't landed can't be rerolled",
-    (await builder.rerollSection(USER_A, bF.lineageId, "story")).ok === false,
+    (await builder.rerollSection(USER_A, bF.id, "story")).ok === false,
   );
 
   failEnv("");
@@ -467,16 +540,16 @@ async function main() {
       ).rows[0]?.n ?? 0,
     );
   const bpCallsBefore = await bpCalls();
-  const retried = await builder.retryBuildSection(USER_A, bF.lineageId, "story");
+  const retried = await builder.retryBuildSection(USER_A, bF.id, "story");
   check("retry: accepted on the failed section", retried.ok === true);
   await drain();
-  const sF2 = (await store.getBuild(USER_A, bF.lineageId))?.sections ?? {};
+  const sF2 = (await store.getMember(USER_A, bF.id))?.sections ?? {};
   check(
     "retry: re-runs ONLY the failed section; everything is done after",
     sF2.story?.state === "done" && sF2.lore?.state === "done" && sF2.voice?.state === "done",
     JSON.stringify(sF2),
   );
-  check("retry: build is ready now", (await store.getBuild(USER_A, bF.lineageId))?.status === "ready");
+  check("retry: build is ready now", (await store.getMember(USER_A, bF.id))?.status === "ready");
   check(
     "retry: free — no second debit",
     beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
@@ -510,11 +583,11 @@ async function main() {
     failEnv("story@char-concept");
     const ideaFb = (await store.createOrReopenIdea(USER_A, "a build the fallback rescues")).idea;
     const kickedFb = await builder.enqueueBuilds(USER_A, ideaFb.id, { asWritten: true });
-    const bFb = kickedFb.ok ? kickedFb.builds[0] : undefined;
+    const bFb = await memberOf(USER_A, kickedFb.ok ? kickedFb.members[0]?.memberRef : undefined);
     if (!bFb) throw new Error("fallback build failed to enqueue");
     await drain();
     failEnv("");
-    const sFb = (await store.getBuild(USER_A, bFb.lineageId))?.sections ?? {};
+    const sFb = (await store.getMember(USER_A, bFb.id))?.sections ?? {};
     check(
       "fallback: a pin-only failure still lands the stage (no human retry)",
       sFb.story?.state === "done" && sFb.voice?.state === "done",
@@ -522,7 +595,7 @@ async function main() {
     );
     check(
       "fallback: build is ready",
-      (await store.getBuild(USER_A, bFb.lineageId))?.status === "ready",
+      (await store.getMember(USER_A, bFb.id))?.status === "ready",
     );
     const rowsAfter = await storyRows();
     check(
@@ -538,16 +611,16 @@ async function main() {
     failEnv("identity"); // first pass lands nothing → look column stays NULL...
     const ideaP = (await store.createOrReopenIdea(USER_A, "a build whose portrait breaks")).idea;
     const kickedP = await builder.enqueueBuilds(USER_A, ideaP.id, { asWritten: true });
-    const bP = kickedP.ok ? kickedP.builds[0] : undefined;
+    const bP = await memberOf(USER_A, kickedP.ok ? kickedP.members[0]?.memberRef : undefined);
     if (!bP) throw new Error("portrait-gate build failed to enqueue");
     await drain();
     // ...so a user-tuned look set NOW survives the blueprint (look lands once)
-    await builder.updateBuildLook(USER_A, bP.lineageId, "FAKE_IMAGE_FAIL broken look");
+    await builder.updateBuildLook(USER_A, bP.id, "FAKE_IMAGE_FAIL broken look");
     failEnv("");
-    const retriedP = await builder.retryBuildSection(USER_A, bP.lineageId, "identity");
+    const retriedP = await builder.retryBuildSection(USER_A, bP.id, "identity");
     check("portrait-gate: retry accepted", retriedP.ok === true);
     await drain();
-    const sP = (await store.getBuild(USER_A, bP.lineageId))?.sections ?? {};
+    const sP = (await store.getMember(USER_A, bP.id))?.sections ?? {};
     check(
       "portrait-gate: every text section landed, portrait failed",
       (["identity", "description", "personality", "story", "lore", "voice"] as const).every(
@@ -557,16 +630,16 @@ async function main() {
     );
     check(
       "portrait-gate: NOT ready without the avatar (full-card gate)",
-      (await store.getBuild(USER_A, bP.lineageId))?.status === "draft",
+      (await store.getMember(USER_A, bP.id))?.status === "draft",
     );
-    await builder.updateBuildLook(USER_A, bP.lineageId, "a fixed look line");
-    const retriedPP = await builder.retryBuildSection(USER_A, bP.lineageId, "portrait");
+    await builder.updateBuildLook(USER_A, bP.id, "a fixed look line");
+    const retriedPP = await builder.retryBuildSection(USER_A, bP.id, "portrait");
     check("portrait-gate: portrait retry accepted", retriedPP.ok === true);
     await drain();
     check(
       "portrait-gate: ready once the portrait lands",
-      (await store.getBuild(USER_A, bP.lineageId))?.status === "ready",
-      JSON.stringify((await store.getBuild(USER_A, bP.lineageId))?.sections.portrait),
+      (await store.getMember(USER_A, bP.id))?.status === "ready",
+      JSON.stringify((await store.getMember(USER_A, bP.id))?.sections.portrait),
     );
   }
 
@@ -575,33 +648,33 @@ async function main() {
   const ideaT = (await store.createOrReopenIdea(USER_A, "a build that dies at identity")).idea;
   const beforeT = await wallet.getBalance(USER_A);
   const kickedT = await builder.enqueueBuilds(USER_A, ideaT.id, { asWritten: true });
-  const bT = kickedT.ok ? kickedT.builds[0] : undefined;
+  const bT = await memberOf(USER_A, kickedT.ok ? kickedT.members[0]?.memberRef : undefined);
   if (!bT) throw new Error("total-failure build failed to enqueue");
   await drain();
   const afterT = await wallet.getBalance(USER_A);
   check("refund: nothing landed → ledger nets zero", beforeT.balanceMicro === afterT.balanceMicro);
   check("refund: no stranded hold", afterT.heldMicro === 0);
-  const detailT = await builder.getBuildDetail(USER_A, bT.lineageId);
+  const detailT = await builder.getMemberDetail(USER_A, bT.id);
   check("refund: the API says so (charge='refunded')", detailT?.charge === "refunded");
   check(
     "refund: portrait never ran (no look to render)",
     detailT?.portraitBatch === null && detailT?.sections.portrait?.state === "pending",
   );
-  const early = await builder.enqueuePortraitBatch(USER_A, bT.lineageId);
+  const early = await builder.enqueuePortraitBatch(USER_A, bT.id);
   check(
     "batch: refused before the first portrait lands",
     early.ok === false && early.code === "portrait_not_ready",
   );
 
   failEnv("");
-  const retriedT = await builder.retryBuildSection(USER_A, bT.lineageId, "identity");
+  const retriedT = await builder.retryBuildSection(USER_A, bT.id, "identity");
   check("refund-retry: accepted", retriedT.ok === true);
   await drain();
   check(
     "refund-retry: a refunded build re-charges on retry",
     beforeT.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
   );
-  check("refund-retry: completes", (await store.getBuild(USER_A, bT.lineageId))?.status === "ready");
+  check("refund-retry: completes", (await store.getMember(USER_A, bT.id))?.status === "ready");
 
   // --- 6. the balance gate is all-or-nothing ----------------------------------
   const ideaB = (await store.createOrReopenIdea(USER_B, IDEA)).idea;
@@ -680,8 +753,9 @@ async function main() {
   check("claim: a fully claimable selection is accepted", inOrder.ok === true, JSON.stringify(inOrder));
   if (inOrder.ok) {
     const names: (string | undefined)[] = [];
-    for (const b of inOrder.builds) {
-      names.push((await chars.getCharacter(USER_B, b.lineageId))?.name);
+    for (const m of inOrder.members) {
+      const member = await memberOf(USER_B, m.memberRef);
+      names.push(member ? (await chars.getCharacter(USER_B, member.lineageId))?.name : undefined);
     }
     check(
       "claim: builds come back in the user's pick order, not the database's",
@@ -690,13 +764,13 @@ async function main() {
     );
   }
   // Drop the queued builds so the global drain()s below stay USER_A's.
-  await pgPool.query(`DELETE FROM creator_build WHERE user_id = $1`, [USER_B]);
+  await pgPool.query(`DELETE FROM creator_cast_member WHERE user_id = $1`, [USER_B]);
 
   // --- 7. reroll: one section, wand-priced, restorable -------------------------
   const beforeR = await wallet.getBalance(USER_A);
   const beforeCard = await chars.getCharacter(USER_A, b1.lineageId);
   process.env.CHAR_FAKE_INFERENCE = `reply={"personality":"rerolled personality (fake)"};${FAKE_BASE}`;
-  const rerolled = await builder.rerollSection(USER_A, b1.lineageId, "personality");
+  const rerolled = await builder.rerollSection(USER_A, b1.id, "personality");
   check("reroll: accepted on a landed section", rerolled.ok === true, JSON.stringify(rerolled));
   const afterCard = await chars.getCharacter(USER_A, b1.lineageId);
   check(
@@ -750,7 +824,7 @@ async function main() {
     (n) => `{"title":"Rerolled lore ${n}","keys":["reroll-${n}"],"content":"Rerolled fact ${n}."}`,
   );
   process.env.CHAR_FAKE_INFERENCE = `reply={"entries":[${rerolledLore.join(",")}]};${FAKE_BASE}`;
-  const loreReroll = await builder.rerollSection(USER_A, b1.lineageId, "lore");
+  const loreReroll = await builder.rerollSection(USER_A, b1.id, "lore");
   process.env.CHAR_FAKE_INFERENCE = FAKE_BASE;
   check("reroll(lore): accepted", loreReroll.ok === true, JSON.stringify(loreReroll));
   const book2 = book1 ? await lorebooks.getLorebook(USER_A, book1.id) : null;
@@ -766,8 +840,8 @@ async function main() {
     `${book2?.entries.length}`,
   );
   const prevLore = await pgPool.query<{ prev_lore: unknown }>(
-    `SELECT prev_lore FROM creator_build WHERE lineage_id = $1`,
-    [b1.lineageId],
+    `SELECT prev_lore FROM creator_cast_member WHERE id = $1`,
+    [b1.id],
   );
   check(
     "reroll(lore): the replaced entries are stashed for restore",
@@ -777,9 +851,9 @@ async function main() {
   // ...and the stash is REACHABLE: §03's ⋯ "restore previous" for the one
   // section outside the card snapshot chain. The assertion above only proves
   // the column; this proves the contract.
-  const restorableWire = await builder.getBuildDetail(USER_A, b1.lineageId);
+  const restorableWire = await builder.getMemberDetail(USER_A, b1.id);
   check("restore(lore): the sheet is told a previous version exists", restorableWire?.loreRestorable === true);
-  const restored = await builder.restoreLore(USER_A, b1.lineageId);
+  const restored = await builder.restoreLore(USER_A, b1.id);
   check("restore(lore): accepted", restored.ok === true, JSON.stringify(restored));
   const book3 = book1 ? await lorebooks.getLorebook(USER_A, book1.id) : null;
   check(
@@ -793,7 +867,7 @@ async function main() {
     Boolean(book3?.entries.some((e) => e.id === manual?.id)) && book3?.entries.length === 5,
   );
   // Symmetric: restoring stashes what it replaced, so the door swings both ways.
-  const restoredBack = await builder.restoreLore(USER_A, b1.lineageId);
+  const restoredBack = await builder.restoreLore(USER_A, b1.id);
   const book4 = book1 ? await lorebooks.getLorebook(USER_A, book1.id) : null;
   check(
     "restore(lore): undoes itself (the rerolled hand comes back)",
@@ -802,7 +876,7 @@ async function main() {
   );
   // A build that never rerolled its lore has nothing to restore — the ⋯ item
   // must not offer a door to nowhere.
-  const neverRerolled = await builder.restoreLore(USER_A, b2.lineageId);
+  const neverRerolled = await builder.restoreLore(USER_A, b2.id);
   check(
     "restore(lore): refused when nothing is stashed",
     neverRerolled.ok === false && neverRerolled.code === "nothing_to_restore",
@@ -810,32 +884,32 @@ async function main() {
   );
   check(
     "restore(lore): the sheet doesn't offer it either",
-    (await builder.getBuildDetail(USER_A, b2.lineageId))?.loreRestorable === false,
+    (await builder.getMemberDetail(USER_A, b2.id))?.loreRestorable === false,
   );
   check(
     "isolation: B cannot restore A's lore",
-    (await builder.restoreLore(USER_B, b1.lineageId)).ok === false,
+    (await builder.restoreLore(USER_B, b1.id)).ok === false,
   );
 
   // Busy guard: a queued pass blocks rerolls (the double-writer hazard).
-  await pgPool.query(`UPDATE creator_build SET next_attempt_at = 1 WHERE lineage_id = $1`, [
-    b1.lineageId,
+  await pgPool.query(`UPDATE creator_cast_member SET next_attempt_at = 1 WHERE id = $1`, [
+    b1.id,
   ]);
-  const busy = await builder.rerollSection(USER_A, b1.lineageId, "personality");
+  const busy = await builder.rerollSection(USER_A, b1.id, "personality");
   check("reroll: refused while the pipeline owns the card", busy.ok === false && busy.code === "build_busy");
   check(
     "exclusive-write: guard agrees while a pass is queued",
     (await builder.buildHasExclusiveWrite(USER_A, b1.lineageId)) === true,
   );
-  await pgPool.query(`UPDATE creator_build SET next_attempt_at = NULL WHERE lineage_id = $1`, [
-    b1.lineageId,
+  await pgPool.query(`UPDATE creator_cast_member SET next_attempt_at = NULL WHERE id = $1`, [
+    b1.id,
   ]);
 
   // --- 8. portrait batches: exactly 2, one in flight, gallery-kept -------------
   const beforeP = await wallet.getBalance(USER_A);
-  const batch1 = await builder.enqueuePortraitBatch(USER_A, b1.lineageId);
+  const batch1 = await builder.enqueuePortraitBatch(USER_A, b1.id);
   check("batch: accepted with the disclosed price", batch1.ok === true && batch1.priceMicro === IMG_PRICE * 2);
-  const dup = await builder.enqueuePortraitBatch(USER_A, b1.lineageId);
+  const dup = await builder.enqueuePortraitBatch(USER_A, b1.id);
   check("batch: ONE in flight per character (second tap 409s)", dup.ok === false && dup.code === "batch_in_flight");
   await drain();
   const afterP = await wallet.getBalance(USER_A);
@@ -855,19 +929,19 @@ async function main() {
     cAfterBatch?.avatarHash === images1[0]?.hash,
   );
   const batchRow = await pgPool.query<{ status: string; image_ids: string[] }>(
-    `SELECT status, image_ids FROM creator_portrait_batch WHERE lineage_id = $1`,
-    [b1.lineageId],
+    `SELECT status, image_ids FROM creator_portrait_batch WHERE member_id = $1`,
+    [b1.id],
   );
   check(
     "batch: terminal row records both deliveries",
     batchRow.rows[0]?.status === "done" && batchRow.rows[0]?.image_ids.length === 2,
   );
-  const rearm = await builder.enqueuePortraitBatch(USER_A, b1.lineageId);
+  const rearm = await builder.enqueuePortraitBatch(USER_A, b1.id);
   check("batch: re-arms after the last one lands", rearm.ok === true);
   if (rearm.ok) {
     // A failing look → both renders fail → nothing charged, batch failed.
     const beforeFailBatch = await wallet.getBalance(USER_A);
-    await builder.updateBuildLook(USER_A, b1.lineageId, "FAKE_IMAGE_FAIL broken look");
+    await builder.updateBuildLook(USER_A, b1.id, "FAKE_IMAGE_FAIL broken look");
     await drain();
     const afterFailBatch = await wallet.getBalance(USER_A);
     check(
@@ -879,21 +953,21 @@ async function main() {
       [rearm.batchId],
     );
     check("batch: the failed batch is terminal (slot freed)", failedRow.rows[0]?.status === "failed");
-    await builder.updateBuildLook(USER_A, b1.lineageId, "windswept dark hair, oilskin coat");
+    await builder.updateBuildLook(USER_A, b1.id, "windswept dark hair, oilskin coat");
   }
   // --- 9. isolation ------------------------------------------------------------
-  check("isolation: B cannot read A's build", (await builder.getBuildDetail(USER_B, b1.lineageId)) === null);
+  check("isolation: B cannot read A's build", (await builder.getMemberDetail(USER_B, b1.id)) === null);
   check(
     "isolation: B cannot retry A's sections",
-    (await builder.retryBuildSection(USER_B, b1.lineageId, "story")).ok === false,
+    (await builder.retryBuildSection(USER_B, b1.id, "story")).ok === false,
   );
   check(
     "isolation: B cannot reroll A's sections",
-    (await builder.rerollSection(USER_B, b1.lineageId, "personality")).ok === false,
+    (await builder.rerollSection(USER_B, b1.id, "personality")).ok === false,
   );
   check(
     "isolation: B cannot batch A's portraits",
-    (await builder.enqueuePortraitBatch(USER_B, b1.lineageId)).ok === false,
+    (await builder.enqueuePortraitBatch(USER_B, b1.id)).ok === false,
   );
   check(
     "isolation: B cannot build on A's idea",
@@ -940,10 +1014,10 @@ async function main() {
   // A genuinely failed section to retry (§6's retry repaired the real one), so
   // the refusal below is the BRAKE and not the state guard in front of it.
   await pgPool.query(
-    `UPDATE creator_build SET sections = sections || $2::jsonb WHERE lineage_id = $1`,
-    [bF.lineageId, JSON.stringify({ lore: { state: "failed", error: "forced", at: Date.now() } })],
+    `UPDATE creator_cast_member SET sections = sections || $2::jsonb WHERE id = $1`,
+    [bF.id, JSON.stringify({ lore: { state: "failed", error: "forced", at: Date.now() } })],
   );
-  const brakeRetry = await builder.retryBuildSection(USER_A, bF.lineageId, "lore");
+  const brakeRetry = await builder.retryBuildSection(USER_A, bF.id, "lore");
   check(
     "brake: the free retry is bounded by the same budget",
     brakeRetry.ok === false && brakeRetry.code === "rate_limited",
@@ -1007,11 +1081,8 @@ async function main() {
       castD.filter((m) => m.status === "ready").length === 5,
       JSON.stringify(castD.map((m) => m.status)),
     );
-    const bE = kickedE.ok ? kickedE.builds[0] : undefined;
-    check(
-      "cap(isolation): E's build completed",
-      (await store.getBuild(USER_E, bE?.lineageId ?? ""))?.status === "ready",
-    );
+    const bE = await memberOf(USER_E, kickedE.ok ? kickedE.members[0]?.memberRef : undefined);
+    check("cap(isolation): E's build completed", bE?.status === "ready");
   }
 
   // --- 11. blueprint-drift detector (pure; §12 guard (a)) ----------------------

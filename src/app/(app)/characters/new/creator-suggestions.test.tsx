@@ -36,7 +36,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 const IDEA_REF = "idea-abc";
-const KEY = `/api/creator/ideas/${IDEA_REF}`;
+const KEY = `/api/characters/ideas/${IDEA_REF}`;
 /** The live constants, not copies — the point is that the screen prices from
  *  the server's estimate, whatever it currently is. */
 const PRICE = 1_400;
@@ -50,7 +50,7 @@ function card(id: string, name: string) {
     blurb: `${name} blurb`,
     tags: ["a"],
     status: "dealt" as const,
-    characterRef: null,
+    memberRef: null,
   };
 }
 
@@ -237,17 +237,18 @@ describe("committing to a build", () => {
   it("builds the picks and records the rest as skipped", async () => {
     wire([card("s1", "Maren"), card("s2", "Ilya"), card("s3", "Edda")]);
     apiSend.mockImplementation((_m: string, url: string) =>
-      url.endsWith("/build")
-        ? Promise.resolve({ builds: [{ characterRef: "chr-1", lineageId: "lin-1" }], estimate: {} })
+      url.endsWith("/cast")
+        ? Promise.resolve({ members: [{ memberRef: "mbr-1" }], estimate: {} })
         : Promise.resolve({}),
     );
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
     fireEvent.click(screen.getByText("Maren"));
     fireEvent.click(bar());
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/characters/new?build=chr-1"));
+    // Every build lands on the CAST PAGE — one page for a cast of 1 or 8.
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/characters/ideas/${IDEA_REF}/cast`));
     const calls = apiSend.mock.calls as [string, string, unknown][];
-    const build = calls.find(([, url]) => url.endsWith("/build"));
+    const build = calls.find(([, url]) => url.endsWith("/cast"));
     expect(build?.[2]).toEqual({ suggestionIds: ["s1"] });
     const skipped = calls.filter(([, url]) => url.includes("/skip")).map(([, url]) => url);
     expect(skipped).toEqual([`${KEY}/suggestions/s2/skip`, `${KEY}/suggestions/s3/skip`]);
@@ -259,8 +260,8 @@ describe("committing to a build", () => {
   it("the as-written escape hatch is a build action, not a back link", async () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
     apiSend.mockImplementation((_m: string, url: string) =>
-      url.endsWith("/build")
-        ? Promise.resolve({ builds: [{ characterRef: "chr-raw", lineageId: "lin-raw" }], estimate: {} })
+      url.endsWith("/cast")
+        ? Promise.resolve({ members: [{ memberRef: "mbr-raw" }], estimate: {} })
         : Promise.resolve({}),
     );
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
@@ -270,9 +271,10 @@ describe("committing to a build", () => {
     expect(hatch).toHaveTextContent("$0.034"); // priced before the tap
     fireEvent.click(hatch);
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/characters/new?build=chr-raw"));
+    // The 4-vs-5 fork is gone: the escape hatch lands on the cast page too.
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/characters/ideas/${IDEA_REF}/cast`));
     const calls = apiSend.mock.calls as [string, string, unknown][];
-    const build = calls.find(([, url]) => url.endsWith("/build"));
+    const build = calls.find(([, url]) => url.endsWith("/cast"));
     expect(build?.[2]).toEqual({ asWritten: true });
     const skipped = calls.filter(([, url]) => url.includes("/skip")).map(([, url]) => url);
     expect(skipped).toEqual([`${KEY}/suggestions/s1/skip`, `${KEY}/suggestions/s2/skip`]);
