@@ -1,8 +1,6 @@
-import { WalletChip } from "@/components/wallet-chip";
-
 /**
  * The one page shell every creator screen mounts (Spark, blank editor, ideas
- * index, idea, cast, sheet): wallet chip row + centred column. Extracted so the
+ * index, idea, cast, sheet): the centred column. Extracted so the
  * six pages can't drift — a chrome change made on one screen used to have to be
  * re-made on each.
  *
@@ -18,9 +16,6 @@ export function CreatorChrome({
 }) {
   return (
     <main className="container mx-auto max-w-form py-6 sm:py-10">
-      <div className="mb-3 flex items-center gap-3 px-1">
-        <WalletChip />
-      </div>
       <div className={wide ? "mx-auto w-full max-w-[1000px]" : "mx-auto w-full max-w-[760px]"}>
         {children}
       </div>
