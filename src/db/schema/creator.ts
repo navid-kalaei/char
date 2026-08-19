@@ -252,6 +252,11 @@ export const creatorBuild = pgTable(
     loreBookId: text("lore_book_id"),
     loreEntryIds: jsonb("lore_entry_ids").$type<string[]>(),
     prevLore: jsonb("prev_lore"),
+    /** The canon document the blueprint stage lands (CreatorBlueprintResult) —
+     *  every expansion call and every crash-resume reads it from HERE, so a
+     *  retry of one section never re-buys the blueprint. NULL = not landed yet
+     *  (or a pre-rework legacy row — the runner re-derives it then). */
+    blueprint: jsonb(),
     attempts: integer().default(0).notNull(),
     /** Lease/wake time. NULL = idle (nothing queued) — a failed section waits
      *  for a human retry, it does not spin. Also what keeps the partial lease
