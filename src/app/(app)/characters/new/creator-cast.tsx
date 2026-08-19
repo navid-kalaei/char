@@ -21,7 +21,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
@@ -36,30 +36,16 @@ import {
 } from "@/lib/characters/creator-schema";
 import {
   CreatorNoticeView,
-  Price,
   creatorIdeaKey,
   creatorNotice,
   dealIdea,
   type CreatorNotice,
 } from "./creator-states";
+import { usdFromMicro } from "@/components/images/price";
 import { BuildReady } from "./build-ready";
 import { useBuildSheet } from "./use-build-sheet";
 
 const POLL_MS = 3_000;
-
-/** The idea, short enough to sit INSIDE the headline ("Your «a melancholy
- *  lighthouse keeper…» cast · 3"). The design writes a one-word label there
- *  ("your lighthouse cast"), which would need a keyword extractor and a
- *  guess at what the idea is "about"; a verbatim head is honest, needs no
- *  model, and the full sentence is right underneath either way. Cuts on a word
- *  boundary so the head never ends mid-word. */
-export function castLabel(text: string, max = 34): string {
-  const trimmed = text.trim();
-  if (trimmed.length <= max) return trimmed;
-  const head = trimmed.slice(0, max);
-  const lastSpace = head.lastIndexOf(" ");
-  return `${(lastSpace > max / 2 ? head.slice(0, lastSpace) : head).trimEnd()}…`;
-}
 
 export function CreatorCast({
   ideaRef,
@@ -138,33 +124,40 @@ export function CreatorCast({
   // user picked, and a card keeps its slot forever — landing changes what a
   // card SHOWS, never where it sits.
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold tracking-tight">
-          {data.idea.text ? (
-            <>
-              Your <span className="font-normal">&laquo;{castLabel(data.idea.text)}&raquo;</span> cast
-            </>
-          ) : (
-            "Your cast"
-          )}{" "}
-          · {data.idea.castCount}
-        </h1>
-        <span className="font-mono text-[11px] text-muted-foreground">
-          {data.idea.text ? (
-            <>from &ldquo;{data.idea.text}&rdquo;</>
-          ) : (
-            <em>from pure inspiration — no words</em>
-          )}{" "}
-          ·{" "}
-          <Link
-            href={creatorIdeaUrl(ideaRef)}
-            className="underline decoration-border underline-offset-[3px] hover:text-foreground"
-          >
-            back to the idea
-          </Link>
-        </span>
-      </div>
+    <div className="flex flex-col gap-5">
+      <header className="flex flex-col gap-2">
+        <Link
+          href={creatorIdeaUrl(ideaRef)}
+          className="group -ml-1 inline-flex items-center gap-1.5 self-start rounded-md px-1 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground pointer-coarse:min-h-11"
+        >
+          <ArrowLeft
+            className="size-3.5 transition-transform group-hover:-translate-x-0.5"
+            aria-hidden
+          />
+          Back to the idea
+        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+          <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
+            <h1 className="text-[26px] font-bold leading-tight tracking-tight">
+              Your cast{" "}
+              <span className="font-normal tabular-nums text-muted-foreground">
+                · {data.idea.castCount}
+              </span>
+            </h1>
+            <span
+              title={data.idea.text || undefined}
+              className="line-clamp-2 text-pretty text-sm leading-relaxed text-muted-foreground"
+            >
+              {data.idea.text ? (
+                <>from &ldquo;{data.idea.text}&rdquo;</>
+              ) : (
+                <em>from pure inspiration — no words</em>
+              )}
+            </span>
+          </div>
+          <MoreSuggestionsCard estimate={data.estimate} busy={busy} onDeal={() => void dealMore()} />
+        </div>
+      </header>
 
       {data.cast.map((member) => (
         <CastMemberCard
@@ -174,8 +167,6 @@ export function CreatorCast({
           viewer={viewer}
         />
       ))}
-
-      <MoreSuggestionsCard estimate={data.estimate} busy={busy} onDeal={() => void dealMore()} />
 
       {notice ? (
         <CreatorNoticeView
@@ -343,7 +334,7 @@ function WritingMemberBody({
           <Link
             href={sheetHref}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-[10px] border px-3.5 py-2 text-[12.5px] font-medium transition-colors pointer-coarse:min-h-11",
+              "inline-flex items-center gap-1.5 rounded-[10px] border px-4 py-2 text-[13px] font-medium transition-colors pointer-coarse:min-h-11",
               failed
                 ? "border-destructive/40 bg-destructive/[0.06] text-destructive hover:bg-destructive/10"
                 : "bg-background/40 text-foreground/80 hover:bg-muted/60 hover:text-foreground",
@@ -357,9 +348,10 @@ function WritingMemberBody({
   );
 }
 
-/** The dashed violet "＋ more suggestions on this idea" cell. Free to LOOK —
- *  the ✦ price only appears once a card is picked, on the idea page's Build
- *  bar. */
+/** The "more suggestions" CTA — a real button, and it lives in the HEADER row
+ *  beside the cast count, not buried under N full-width member cards where a
+ *  long cast puts it below the fold. Free to LOOK — the ✦ price only appears
+ *  once a card is picked, on the idea page's Build bar. */
 function MoreSuggestionsCard({
   estimate,
   busy,
@@ -370,26 +362,27 @@ function MoreSuggestionsCard({
   onDeal: () => void;
 }) {
   return (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={onDeal}
-      className={cn(
-        "flex flex-col items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-remix/45 bg-remix/[0.06] p-5 text-center transition-colors",
-        busy ? "opacity-60" : "hover:bg-remix/10",
-      )}
-    >
-      <span className="text-[22px] leading-none text-remix" aria-hidden>
-        ＋
+    <div className="flex max-w-full shrink-0 flex-col items-start gap-1.5 sm:items-end">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onDeal}
+        className={cn(
+          "inline-flex items-center gap-2 rounded-full border border-remix/60 bg-remix/15 px-5 py-2.5 text-sm font-semibold text-remix shadow-[0_0_0_3px_hsl(var(--remix)/0.08)] transition-[background-color,border-color,box-shadow] pointer-coarse:min-h-11",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-remix/50",
+          busy ? "opacity-60" : "hover:border-remix hover:bg-remix/25 hover:shadow-[0_0_0_5px_hsl(var(--remix)/0.12)]",
+        )}
+      >
+        {busy ? (
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+        ) : (
+          <Sparkles className="size-4" aria-hidden />
+        )}
+        {busy ? "Dealing…" : "More suggestions"}
+      </button>
+      <span className="whitespace-nowrap text-xs text-muted-foreground">
+        Free to meet, {usdFromMicro(estimate.buildPriceMicro)} to bring one to life
       </span>
-      <span className="text-[12.5px] font-semibold leading-tight">
-        {busy ? "dealing…" : "more suggestions on this idea"}
-      </span>
-      <span className="font-mono text-[10px] text-success">free to look</span>
-      <span className="font-mono text-[9.5px] leading-relaxed text-muted-foreground">
-        deduped against your cast · pick who gets built (
-        <Price micro={estimate.buildPriceMicro} /> each)
-      </span>
-    </button>
+    </div>
   );
 }
