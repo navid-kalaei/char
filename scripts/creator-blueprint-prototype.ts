@@ -110,7 +110,13 @@ async function main() {
       primary.model,
       cred.apiKey,
       { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
-      { ...(disableReasoning ? { disableReasoning: true } : {}), managed: true },
+      // Backend-scoped prefs carry the GLM host lock (deepinfra→decart, no
+      // fallbacks) — without forwarding them the catalog lock is a no-op here.
+      {
+        ...(disableReasoning ? { disableReasoning: true } : {}),
+        managed: true,
+        providerPrefs: primary.providerPrefs,
+      },
     );
   const mult = model.reasoningReserveMultiplier ?? 1;
 
@@ -120,6 +126,7 @@ async function main() {
     costUsd: number | null;
     completion: number;
     attempts: number;
+    servedHost: string | null;
   }
 
   /** One structured call: reasoning OFF first (the dealer's measured win on
@@ -174,6 +181,7 @@ async function main() {
           costUsd: result.costUsd,
           completion: result.completionTokens,
           attempts: attempt,
+          servedHost: result.servedHost,
         });
         return result.object;
       }
@@ -362,12 +370,13 @@ async function main() {
     for (const st of stats) {
       console.log(
         `    ${st.stage.padEnd(12)} ${String(Math.round(st.ms / 1000)).padStart(3)}s  ` +
-          `${String(st.completion).padStart(5)} tok  $${(st.costUsd ?? 0).toFixed(5)}` +
+          `${String(st.completion).padStart(5)} tok  $${(st.costUsd ?? 0).toFixed(5)}  ` +
+          `host=${st.servedHost ?? "?"}` +
           (st.attempts > 1 ? `  (${st.attempts} attempts)` : ""),
       );
     }
     allStats[`blueprint-${i + 1}-wall`] = [
-      { stage: "TOTAL", ms: wallMs, costUsd: cost, completion: 0, attempts: 1 },
+      { stage: "TOTAL", ms: wallMs, costUsd: cost, completion: 0, attempts: 1, servedHost: null },
     ];
   }
 
