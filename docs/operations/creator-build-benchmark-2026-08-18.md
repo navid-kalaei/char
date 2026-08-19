@@ -1,5 +1,13 @@
 # Creator build benchmark — 2026-08-18 baseline
 
+> **NOTE (2026-08-19):** the creator API moved: `/api/creator/ideas/<ref>` →
+> `/api/characters/ideas/<ideaRef>`, `…/build` → `…/cast` (returns
+> `{members:[{memberRef}]}`), and the build-detail poll is now
+> `/api/characters/ideas/<ideaRef>/cast/<memberRef>`. The `creator_build`
+> table is now `creator_cast_member` (own id/short_id; `lineage_id` kept as
+> storage). Adjust the curl/SQL snippets below accordingly.
+
+
 The measured latency, cost, and reliability of the character-creator build
 pipeline on both candidate models, taken before the flow rework (see the
 owner-agreed plan: GLM pins → fallbacks → blueprint→parallel; chart at

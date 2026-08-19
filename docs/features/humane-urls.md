@@ -10,8 +10,18 @@ the short id is the ONLY form the pages resolve.
 | --- | --- |
 | chat room | `/chat/xx7wh8wcqvm9` · `/chat/xx7wh8wcqvm9/k3m2p4q8r7s9` |
 | character pages | `/characters/xx7wh8wcqvm9/edit\|lore` (`…/images` retired — generation lives at `/studio/<ref>`) |
+| creator idea | `/characters/ideas/<ideaRef>` (`creator_idea.short_id`) · index at `/characters/ideas` |
+| creator cast | `/characters/ideas/<ideaRef>/cast` — the idea's finish line |
+| cast member sheet | `/characters/ideas/<ideaRef>/cast/<memberRef>` (`creator_cast_member.short_id`) — a member whose idea ≠ the path's idea is a 404, never a redirect (canonical-URL rule) |
 | persona editor | `/personas/<short>` |
 | lorebook editor | `/lorebooks/<short>` |
+
+The creator's API tree mirrors the pages 1:1 under `/api/characters/ideas/…`
+(detail, `deal`, `cast` commit, and the member's `card` / `look` / `portrait` /
+`portraits` / `avatar` / `sections/<key>/reroll|retry|restore`). The character's
+own refs (`characterRef`, internal lineage id) never appear on the creator wire
+until the member is READY — an unborn character cannot be addressed at all
+(birth-at-ready; see `docs/architecture/data-storage.md` §creator).
 
 A UUID (or any other non-alias ref) in these URLs is a plain 404, exactly like
 a ref that doesn't exist. There is no redirect layer.
