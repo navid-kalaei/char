@@ -413,6 +413,49 @@ async function run(): Promise<void> {
     rawTurnJson.slice(0, 200),
   );
 
+  // ── The streaming turn wire (?stream=1 — the browser client's shape) ──────
+  console.log("\nStreaming turn wire\n");
+  const { FINAL_MARKER, ERROR_MARKER } = await import("@/lib/inference/protocol");
+  const streamRes = await owner.fetch(
+    `/api/studio/sessions/${session.shortId}/turns?stream=1`,
+    json({ text: "Same again, but at dusk" }),
+  );
+  const streamBody = await streamRes.text();
+  const finalIdx = streamBody.indexOf(FINAL_MARKER);
+  check("stream POST is a 200 with a FINAL_MARKER", streamRes.status === 200 && finalIdx !== -1);
+  const preFinal = finalIdx === -1 ? "" : streamBody.slice(0, finalIdx);
+  check("…the reply's text streams BEFORE the final payload", preFinal.includes("Making it now."));
+  check(
+    "…and the live deltas never leak the hidden prompt",
+    !/imagePrompt|striking portrait/.test(preFinal),
+    preFinal.slice(0, 200),
+  );
+  const finalPayload = JSON.parse(streamBody.slice(finalIdx + FINAL_MARKER.length)) as {
+    turn?: Turn;
+    queued?: boolean;
+  };
+  check(
+    "…the FINAL payload is the same {turn, queued} wire shape",
+    finalPayload.turn?.status === "ready" && finalPayload.queued === false,
+  );
+  check(
+    "…and the FINAL payload never carries imagePrompt/modelId",
+    !/imagePrompt|modelId|striking portrait/.test(streamBody.slice(finalIdx)),
+  );
+  // A pre-derivation refusal rides the error channel, not an HTTP status.
+  const streamErrRes = await owner.fetch(
+    `/api/studio/sessions/${session.shortId}/turns?stream=1`,
+    json({ text: "Use my reference", referenceImageId: "00000000-0000-4000-8000-000000000000" }),
+  );
+  const streamErrBody = await streamErrRes.text();
+  check(
+    "🔒 a dead reference streams ERROR_MARKER (code reference_not_found), no turn",
+    streamErrRes.status === 200 &&
+      streamErrBody.includes(ERROR_MARKER + "reference_not_found") &&
+      !streamErrBody.includes(FINAL_MARKER),
+    streamErrBody.slice(0, 120),
+  );
+
   const img1 = await asJson(await owner.fetch(`/api/studio/turns/${turn.id}/images`, json({})));
   const img2 = await asJson(await owner.fetch(`/api/studio/turns/${turn.id}/images`, json({})));
   check(
@@ -430,7 +473,7 @@ async function run(): Promise<void> {
   const detailTurns = detail.turns as Turn[];
   check(
     "the thread read shows the turn with both images",
-    detailTurns?.length === 1 && detailTurns[0]?.images.length === 2,
+    detailTurns?.find((t) => t.id === turn.id)?.images.length === 2,
   );
   check(
     "the wire thread never leaks the prompt either",
@@ -488,7 +531,8 @@ async function run(): Promise<void> {
   const listAfterTurn = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
   const row = (listAfterTurn.sessions as { title: string; thumbHash: string | null; turnCount: number }[])[0];
   check("auto-title = the first user message", row?.title === "Paint her on a cliff at dawn");
-  check("the session list carries turnCount + a thumb hash", row?.turnCount === 1 && !!row?.thumbHash);
+  // 2 turns: the plain-JSON one plus the ?stream=1 one above.
+  check("the session list carries turnCount + a thumb hash", row?.turnCount === 2 && !!row?.thumbHash);
   await owner.fetch(`/api/studio/sessions/${session.shortId}`, patchReq({ title: "Cliff series" }));
   await owner.fetch(`/api/studio/sessions/${session.shortId}/turns`, json({ text: "Another one, closer up" }));
   const listAfterRename = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
