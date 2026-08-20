@@ -1,0 +1,829 @@
+# UI URL inventory — every browser-facing URL, path param, and query param
+
+*The client-side twin of `url-inventory.md` (which is API-first). Compiled
+2026-08-20 by sweeping all **65** `page.tsx` files under `src/app/` plus every
+`searchParams` / `useSearchParams` reader. One row per URL a user can have in
+their address bar: what the page is, its path params and their id format, and
+every query param it actually reads — accepted values, default when the value
+is junk, and any conditional render/redirect the param triggers.*
+
+**Start at §2** — the whole map on one screen: every URL, the page behind it,
+and the params it accepts. §3–§7 are the same rows with the per-param behavior
+(defaults, redirects, 404-vs-fallback); §8 is the cross-cutting smell list.
+§1–§10 are not a proposal — they record what ships today. The proposed target
+scheme is **§11–§16** (principles, target map, migration table, blast radius).
+
+---
+
+## 1. Id formats used in path segments
+
+| token | format | resolves against |
+|---|---|---|
+| **short** | 12 chars, `a–z` minus `l`/`o` + digits `2–9` (`isPublicId`) | `published_*` PKs **and** the `short_id` alias on private tables |
+| **handle** | `[a-z0-9_]`, set-once | community identity |
+| **slug** | decorative, NFKD → `[a-z0-9-]` ≤60 (`slugify`) | never resolved; a wrong slug 308s to canonical |
+| **tagKey** | lowercase alphanumerics only (`tagKey()`) | tags have no table — the key IS the id |
+| **uuid** | raw internal PK | **only** on `/admin/users/[userId]` (better-auth id) |
+| **enum** | a fixed code-side key | `/admin/prompts/[task]` |
+| **free text** | URI-encoded arbitrary string | analytics drilldowns (`[character]`, `[model]`) |
+
+Every other page segment on the platform is a **short** id. UUID page URLs were
+retired 2026-08-03 — a UUID in a page URL 404s.
+
+**Convention on junk values:** public/browse pages *fall back to the default*
+(never 404 a crawler out of a good page); identity-bearing params (`?v=` on
+`/p`, `?img=` on `/c`) *404*. Noted per row where it differs.
+
+---
+
+## 2. At a glance — every page URL and what it accepts
+
+All 65 pages, one line each. Path params are shown inline as `<format>`
+(§1 for the formats); the third column is every query param the page reads.
+`—` = accepts nothing. **ᶜ** = read client-side after hydration, so it is
+invisible to the server render (and three of those self-strip from the URL).
+
+**Public** — `(public)` group: 18+/onboarding gates + `PublicShell`
+
+| URL | page | accepts |
+|---|---|---|
+| `/` | Discover (the ranked grid) | `?tag=<tagKey>` `?q=<text>` |
+| `/c/<short>[/<slug>]` | Character page (public share anchor) | `?t=top\|viewed\|new` `?c=top\|new` `?h=reacted\|viewed` `?img=<short>` |
+| `/p/<short>[/<slug>]` | Published persona | `?v=<seq>` `?t=top\|viewed\|new` |
+| `/s/<short>[/<slug>]` | Story (published chat) | `?c=top\|new` |
+| `/t/<tagKey>` | Tag browse | `?show=all\|characters\|images` |
+| `/u/<handle>` | Public profile | — |
+| `/gallery` | Global image gallery | `?sort=top\|new` |
+| `/terms` | Terms of Service | — |
+| `/eighteen-plus` | 18+ lockout exit | — |
+
+**Auth / entry** — bare top-level routes, self-gating
+
+| URL | page | accepts |
+|---|---|---|
+| `/login` | Sign in | `?next=<path>` `?error=discord` |
+| `/signup` | Create account | `?next=<path>` `?error=discord` |
+| `/two-factor` | Second-factor challenge | `?next=<path>` |
+| `/onboarding` | First-run (handle + demographics) | `?next=<path>` |
+| `/forgot-password` | Request a reset email | — |
+| `/reset-password` | Complete a reset | `?token=<token>`ᶜ `?error=<any>`ᶜ |
+| `/start/<short>` | Clone-then-go (redirect only) | `?v=<seq>` `?to=images` |
+
+**Chat & Studio** — own layouts, every ref is a short id
+
+| URL | page | accepts |
+|---|---|---|
+| `/chat/<short>` | Chat room, latest thread | — |
+| `/chat/<short>/<short>` | Chat room, specific thread | — |
+| `/studio` | Studio home | — |
+| `/studio/<short>` | Resume-or-create (redirect only) | `?prompt=<text>` |
+| `/studio/<short>/<short>` | Image-studio room | `?prompt=<text>`ᶜ `?topup=success`ᶜ |
+
+**Signed-in app** — `(app)` group: auth + 18+/onboarding + `AppNav`
+
+| URL | page | accepts |
+|---|---|---|
+| `/library` | Character library | `?sort=az\|newest\|chatted` |
+| `/chats` | All conversations | — |
+| `/characters/archived` | Archived characters | — |
+| `/images` | My images | — |
+| `/favorites` | Saved content | `?tab=character\|chat\|image` |
+| `/inbox` | Notifications (marks read on visit) | — |
+| `/characters/new` | Creator entry ("Spark") | `?from=<short>` |
+| `/characters/new/blank` | Manual creator | — |
+| `/characters/ideas` | Ideas index | — |
+| `/characters/ideas/<short>` | Idea workspace | — |
+| `/characters/ideas/<short>/cast` | Cast list | — |
+| `/characters/ideas/<short>/cast/<short>` | Build / Ready screen | — |
+| `/characters/<short>/edit` | Character editor | `?copied=1` |
+| `/characters/<short>/lore` | Lorebook binding editor | — |
+| `/personas` | Persona list | — |
+| `/personas/new` | Create persona | — |
+| `/personas/<short>` | Persona editor | — |
+| `/lorebooks` | Lorebook list | — |
+| `/lorebooks/new` | Create lorebook | — |
+| `/lorebooks/<short>` | Lorebook entry editor | — |
+| `/import` | Chat import | — |
+| `/connection` | Provider connection / BYOK | `?code=<oauth>`ᶜ |
+| `/settings` | App defaults | — |
+| `/settings/account` | Account & security | `?enroll=2fa` |
+| `/settings/billing` | Wallet & top-ups | `?topup=success\|cancelled`ᶜ |
+| `/settings/usage` | Your usage log | — |
+
+**Admin** — `(app)` group **+** `requireAdmin()` (admin + 2FA) per page
+
+| URL | page | accepts |
+|---|---|---|
+| `/admin` | User table | `?q=<text>` `?chats=1` `?online=1` `?page=<int>` `?size=10\|25\|50\|100` `?sort=joined\|name\|chats\|messages\|tokens\|active` `?dir=asc` |
+| `/admin/analytics` | Analytics dashboard | `?tab=overview\|engagement\|characters\|models\|prompts\|images` `?range=7d\|30d\|90d\|all` |
+| `/admin/analytics/characters` | Character rankings | `?range=` `?q=<text>` `?sort=requests\|sessions\|users\|tokens\|name` `?dir=asc` `?page=<int>` |
+| `/admin/analytics/characters/<key>` | Character drilldown | `?range=` |
+| `/admin/analytics/models` | Model rankings | `?range=` `?q=<text>` `?sort=requests\|sessions\|users\|tokens\|name` `?dir=asc` `?page=<int>` |
+| `/admin/analytics/models/<slug>` | Model drilldown | `?range=` |
+| `/admin/moderation` | Report queue | `?status=open\|resolved` `?sort=priority\|reports` `?type=<targetKind>` `?reason=<reason>` |
+| `/admin/moderation/audit` | Moderation action log | `?action=dismiss\|remove\|ban` `?admin=<uuid>` `?window=7d\|30d\|all` |
+| `/admin/moderation/item` | Reported-target detail | `?kind=<targetKind>` `?id=<short>` — **required; the identity IS the query** |
+| `/admin/billing` | Billing ops | `?userId=<uuid>`ᶜ |
+| `/admin/users/<uuid>` | User detail / actions | — |
+| `/admin/users/<uuid>/chats` | Chat viewer | `?chat=<uuid>`ᶜ |
+| `/admin/usage` | Cross-user usage log | — |
+| `/admin/char-models` | Managed model catalog | — |
+| `/admin/prompts` | LLM task list | — |
+| `/admin/prompts/<taskKey>` | Prompt editor | — |
+| `/admin/promo` | Promo campaigns | — |
+| `/admin/promo/<short>` | Campaign detail | — |
+
+---
+
+## 3. Public pages (logged-out reachable)
+
+All in the `(public)` group → 18+/onboarding gates + `PublicShell` (signed-in:
+`AppNav`; logged-out: `PublicHeader`). The per-visit 18+ `ConsentGate` is NOT a
+group concern: it is mounted in the **root** layout (`src/app/layout.tsx`) and
+covers every route on the platform, signed-in included, except the two exact
+paths in `EXEMPT_PATHS` (`/terms`, `/eighteen-plus`) — which is why those two
+must stay readable before consenting.
+
+| URL | page | path params | query params | conditional behavior |
+|---|---|---|---|---|
+| `/` | **Discover** — the one ranked grid + filter chips + spotlight + "Jump back in" | — | `tag` = tagKey (activates a chip) · `q` = free text (seeds search) | client mirrors both into `history.replaceState` so back/forward restores filters |
+| `/c/[id]/[[...slug]]` | **Character page** — the public share anchor (art hero, Start chat, stories shelf, highlights, gallery, comments, reactions, remix) | `[id]` = short · `[[...slug]]` = decorative | `t` = `top\|viewed\|new` (stories, def `top`) · `c` = `top\|new` (comments, def `top`) · `h` = `reacted\|viewed` (highlights, def `reacted`) · `img` = image short | wrong/absent slug → 308 to canonical **carrying `t,c,h,img`** · `?img=` re-renders the page as the **lightbox view** (own canonical + OG card, prev/next); an img id not on this character → 404 · owner sees Edit · removed → tombstone stub (noindex) · archived → 404 |
+| `/p/[id]/[[...slug]]` | **Published persona** — current card, version timeline, Use-persona CTA, chats-using-it shelf | `[id]` = short · slug decorative | `v` = version seq, 1–6 digits (def = current) · `t` = `top\|viewed\|new` (chat shelf) | `v` > current or garbage → **404** · slug 308 re-appends `?v=` (drops `?t=`) · removed → tombstone stub |
+| `/s/[id]/[[...slug]]` | **Story page** — a frozen published chat, read end to end, fork CTA | `[id]` = short · slug decorative | `c` = `top\|new` (comments) | removed → tombstone stub |
+| `/t/[tag]` | **Tag browse** — everything carrying one tag | `[tag]` = tagKey | `show` = `all\|characters\|images` (def `all`) | any non-canonical spelling → 308 to the normalized key — **and that 308 drops `?show=`** (§8.4) |
+| `/u/[handle]` | **Public profile** — avatar, bio, tabs of published characters/stories/personas | `[handle]` = handle | **none** | own profile → inline edit controls (name/bio/avatar). Tabs are client state, not URL state (§8.6) |
+| `/gallery` | **Global image gallery** — every published image, masonry | — | `sort` = `top\|new` (def `top`; chip links) | `CHAR_GALLERY` off → plain **404**, and the OG override is withheld too |
+| `/terms` | **Terms of Service** — consent-modal-exempt so it's readable before accepting | — | none | top-level route, self-gating |
+| `/eighteen-plus` | **18+ lockout exit** — renders no user data, offers the configured safe exit | — | none | top-level; where every gate sends a stored minor |
+
+## 4. Auth / entry pages
+
+Bare top-level routes (outside every route group) — which is exactly why they
+sit in `proxy.ts`'s `PUBLIC_PATHS` and must self-gate.
+
+| URL | page | query params | conditional behavior |
+|---|---|---|---|
+| `/login` | **Sign in** — email+password + Discord | `next` = post-auth destination · `error` | `next` root-relative only via `safeNextPath`, falls back `/`; the login↔signup toggle preserves it · already signed in → `redirect(next)` · `error=discord` → OAuth-failure banner · `next` starting `/start/` adds the Discord-start attribution footer |
+| `/signup` | **Create account** | `next` · `error` | same as `/login` (no signed-in redirect) |
+| `/two-factor` | **Second-factor challenge** — after password, before a full session | `next` (sanitized) | proxy-public because only the short-lived 2FA cookie exists at this point |
+| `/onboarding` | **First-run** — handle claim + birthdate/gender | `next` (sanitized) | **redirect matrix:** nothing left to collect → `redirect(next)` · admin still needing 2FA → `/settings/account?enroll=2fa` · stored minor → `/eighteen-plus` · no session → `/login` |
+| `/forgot-password` | **Request a reset email** | none | — |
+| `/reset-password` | **Complete a reset** (email link target) | `token` · `error` | read **client-side** via `useSearchParams` · no `token` → "invalid link" state · any non-empty `error` → link marked invalid/expired |
+| `/start/[id]` | **Clone-then-go** — renders nothing; clones published `[id]` into the visitor's library, then lands in chat or studio | `[id]` = catalog short · `v` = published version seq · `to` = `images` (anything else = chat) | `?v=` also **skips the "already owned" fast path** · logged-out → `/login?next=<this URL>` · minor → `/eighteen-plus` · un-onboarded → `/onboarding?next=<this URL>` · unknown/unpublished → 404 · counts a real start before redirecting |
+
+## 5. Chat & Studio
+
+Both sit outside `(app)` with their own layouts — `chat/layout.tsx` forces the
+64px rail shell (the third `AppNav` mount); `studio/layout.tsx` its own.
+**Every ref is a short id.**
+
+| URL | page | path params | query params | conditional behavior |
+|---|---|---|---|---|
+| `/chat/[id]` | **Chat room, latest thread** — the main product surface (portrait panel, transcript, model picker, memory drawer, gallery panel, publish flow) | `[id]` = lineage short | **none** | unresolvable ref → 404 · **unborn** character (a cast member still writing it) → redirect to `/characters/ideas/…/cast/[memberRef]` |
+| `/chat/[id]/[chatId]` | **Chat room, specific thread** | lineage short + chat short | none | same 404 + unborn redirect |
+| `/studio` | **Studio home** — pick/browse a character to generate with | — | none | a returning user with a last-studio pointer is redirected straight into that session's room |
+| `/studio/[characterRef]` | **Resume-or-create** — renders nothing; finds/creates a session and redirects to its room | lineage short | `prompt` = free text, **forwarded verbatim** onto the room URL (else dropped) | malformed ref → 404 |
+| `/studio/[characterRef]/[sessionRef]` | **Image-studio room** — generation canvas + chat thread + top-up sheet | lineage short + session short | `prompt` · `topup` | both read **client-side** · `?prompt=` seeds the composer once then is stripped via `router.replace` (can't re-fire from history) · `?topup=success` triggers a 5× balance/thread/library re-poll then strips itself · non-short or unknown `sessionRef` → redirect to `/studio/[characterRef]` |
+
+## 6. Signed-in app pages
+
+All at `src/app/(app)<URL>/page.tsx` — the group layout carries auth +
+18+/onboarding + the `AppNav` shell. Path refs are **short** ids.
+
+**Your content**
+
+| URL | page | path params | query params | conditional behavior |
+|---|---|---|---|---|
+| `/library` | **Character library** — grid + chat/edit/publish/archive actions, plus creator idea rows | — | `sort` = `az\|newest\|chatted` (def `az`) | — |
+| `/chats` | **All conversations**, across every character | — | none | — |
+| `/characters/archived` | **Archived characters** (restore/delete) | — | none | — |
+| `/images` | **My images** — full-page library of your generated images | — | none | — |
+| `/favorites` | **Saved content** | — | `tab` = `character\|chat\|image` (def `character`) | all three lists always load so the tab counts are real |
+| `/inbox` | **Notifications** | — | none | **side effect: visiting marks the inbox read** |
+
+**Creating characters**
+
+| URL | page | path params | query params | conditional behavior |
+|---|---|---|---|---|
+| `/characters/new` | **Creator entry ("Spark")** — the one-sentence idea | — | `from` = idea short | `?from=` re-opens an existing idea's sentence for editing |
+| `/characters/new/blank` | **Manual creator** — blank-card form + avatar-generation modal, bypassing the AI pipeline | — | none | — |
+| `/characters/ideas` | **Ideas index** — your creator projects | — | none | — |
+| `/characters/ideas/[ideaRef]` | **Idea workspace** — suggestions, the deal step, cast creation | idea short | none | unknown/foreign ref → 404 |
+| `/characters/ideas/[ideaRef]/cast` | **Cast list** for the idea | idea short | none | — |
+| `/characters/ideas/[ideaRef]/cast/[memberRef]` | **Build / Ready screen** — the build sheet (sections, portraits, rerolls) where a cast member is born into a real character | idea short + member short | none | the destination of every "unborn" redirect from `/chat/[id]` |
+| `/characters/[id]/edit` | **Character editor** (the whole card) | lineage short | `copied` | `copied=1` → "fresh private copy" banner (arrival from remix/clone) |
+| `/characters/[id]/lore` | **Character↔lorebook binding editor** | lineage short | none | — |
+
+**Personas · lorebooks · import**
+
+| URL | page | path params | query params |
+|---|---|---|---|
+| `/personas` | **Persona list** (activate, publish, delete) | — | none |
+| `/personas/new` | **Create persona** | — | none |
+| `/personas/[id]` | **Persona editor** | persona short (only form resolved) | none |
+| `/lorebooks` | **Lorebook list** | — | none |
+| `/lorebooks/new` | **Create lorebook** | — | none |
+| `/lorebooks/[id]` | **Lorebook entry editor** | lorebook short (only form resolved) | none |
+| `/import` | **Chat import** — ST-format file or URL → analyze → commit | — | none |
+
+**Settings**
+
+| URL | page | query params | conditional behavior |
+|---|---|---|---|
+| `/connection` | **Provider connection / BYOK** — keys, provider+model picker, saved profiles | `code` (OAuth) | the OpenRouter **PKCE return target**: read via `window.location.search` (not `useSearchParams`), exchanged server-side, then scrubbed with `history.replaceState` so a refresh can't replay it |
+| `/settings` | **App defaults** (author's-note default, memory model, …) | none | — |
+| `/settings/account` | **Account & security** (email, password, 2FA, delete) | `enroll` | `enroll=2fa` → the prominent forced-enrollment prompt. This URL is the constant `ENROLL_2FA_PATH` — where un-enrolled admins get bounced |
+| `/settings/billing` | **Wallet & top-ups** (balance, ledger, promo redeem, payment methods) | `topup` = `success\|cancelled` | read **client-side** · `success` (Stripe/NOWPayments return) polls balance+ledger 5× · `cancelled` shows "no charge was made" · anything else ignored · **no `session_id` param exists** |
+| `/settings/usage` | **Your usage log** | none | filters live entirely in client state → `/api/usage`'s query string, never the page URL (§8.5) |
+
+## 7. Admin pages
+
+All at `src/app/(app)/admin<rest>/page.tsx` — the `(app)` group **plus**
+`requireAdmin()` (admin + 2FA) at the top of each page.
+
+| URL | page | path params | query params | conditional behavior |
+|---|---|---|---|---|
+| `/admin` | **User table** — search + operate on every account | — | `q` text · `chats=1` (only users with chats) · `online=1` · `page` int ≥1 (def 1) · `size` = `10\|25\|50\|100` (def 25) · `sort` = `joined\|name\|chats\|messages\|tokens\|active` (def `joined`) · `dir` = `asc`, anything else = desc | `sort` maps to fixed SQL, never interpolated · every junk value silently falls back |
+| `/admin/analytics` | **Analytics dashboard** | — | `tab` = `overview\|engagement\|characters\|models\|prompts\|images` · `range` = `7d\|30d\|90d\|all` (def `30d`) | — |
+| `/admin/analytics/characters` | **Character rankings** | — | `range` · `q` · `sort` = `requests\|sessions\|users\|tokens\|name` (def `requests`) · `dir` · `page` | — |
+| `/admin/analytics/characters/[character]` | **Character drilldown** | free text, URI-decoded | `range` | unknown key → 404 |
+| `/admin/analytics/models` | **Model rankings** | — | same set as characters | — |
+| `/admin/analytics/models/[model]` | **Model drilldown** | model slug, URI-decoded | `range` | unknown → 404 |
+| `/admin/moderation` | **Report queue** (one row per reported item) | — | `status` = `open\|resolved` · `sort` = `priority\|reports` · `type` = the 7-kind `COMMUNITY_TARGET_KIND` union · `reason` = 5-value union (unset = all) | strict `pick()`: an unlisted value is dropped, not defaulted |
+| `/admin/moderation/audit` | **Moderation action log** | — | `action` = `dismiss\|remove\|ban` · `admin` = admin userId (validated against the real admin list, else ignored) · `window` = `7d\|30d\|all` | append-only view; no writes |
+| `/admin/moderation/item` | **One reported target's detail** | **none — identity is entirely in the query** | `kind` + `id` | an unknown pair renders a deliberate "not in queue" state at **HTTP 200**, not a 404 (§8.3) |
+| `/admin/billing` | **Billing ops** — ledgers, risk review, rails, integrity checks | — | `userId` = better-auth uuid | read **client-side**; preselects that account — the deep-link target of the payment-anomaly Discord alerts |
+| `/admin/users/[userId]` | **User detail / actions** | **uuid** (better-auth id — the only uuid page segment left) | none | — |
+| `/admin/users/[userId]/chats` | **Chat viewer** into that user's conversations | uuid | `chat` | read **client-side**; preselects one chat (deep link from the Activity tables) |
+| `/admin/usage` | **Cross-user usage log** | — | none | filters are client state feeding `/api/admin/usage` (§8.5) |
+| `/admin/char-models` | **Managed model catalog** (edit/health/reload) | — | none | — |
+| `/admin/prompts` | **LLM task list** | — | none | — |
+| `/admin/prompts/[task]` | **Prompt editor** (versions, rollback, runs) | task **enum** key | none | invalid key → 404 |
+| `/admin/promo` | **Promo campaigns** | — | none | — |
+| `/admin/promo/[id]` | **Campaign detail** (codes, redemptions) | campaign short | none | table paging goes to `/api/admin/promo/…/redemptions`, not the URL |
+
+---
+
+## 8. Smells specific to the browser URLs
+
+Numbered separately from `url-inventory.md` §9 (which is API-first); the
+overlapping items are cross-referenced.
+
+1. **`?img=` is a second page hiding in a query string** —
+   `/c/<id>/<slug>?img=<id>`: two ids that must agree, its own canonical + OG
+   card, its own key handlers, and the OG system already reserved kind `i` for
+   it with no page namespace to match. (`url-inventory.md` §9.1 — the original
+   trigger for the whole audit.)
+2. **Two naming dialects for one concept.** Public content pages use cryptic
+   single letters — `t` (sort), `c` (comment sort), `h` (highlight sort), `v`
+   (version), `img` — while every other surface spells it out: `sort`, `tab`,
+   `show`, `range`, `dir`, `page`, `status`. `t` and `sort` mean the same
+   thing on two neighbouring pages.
+3. **`/admin/moderation/item?kind=&id=`** — the only page on the platform whose
+   *resource identity* lives in query params instead of the path, and the only
+   one that answers an unknown resource with 200 instead of 404.
+4. **Canonical redirects disagree about carrying the query.** `/c`'s slug 308
+   deliberately forwards `t,c,h,img`; `/p`'s forwards only `v` (drops `t`);
+   `/t/[tag]`'s normalization 308 forwards **nothing** — `/t/Sci-Fi?show=images`
+   lands on `/t/sci-fi` reset to `all`.
+5. **Filter state that isn't in the URL at all.** `/settings/usage`,
+   `/admin/usage` and `/u/[handle]`'s tabs keep their filters in client state
+   and feed them to the API — so those views are unbookmarkable and
+   unshareable, the exact opposite of `/admin`'s fully-URL-driven table.
+6. **`/u/[handle]` has no `?tab=`** while `/favorites` does, for the same UI
+   shape.
+7. **Client-read params are invisible to the server render** — `topup`,
+   `prompt`, `userId`, `chat`, `code`, `token`/`error`. They're read after
+   hydration, three of them self-strip (`router.replace` /
+   `history.replaceState`), so the URL you land on isn't the URL you keep. Fine
+   for one-shot returns; a trap if any of them ever needs SSR or an OG card.
+8. **Behavior flags in a URL that isn't a mutation's:** `?copied=1` on the
+   editor exists only to show a banner, and `?from=` on `/characters/new`
+   changes the page from "new" to "edit an idea".
+9. **`/admin/users/[userId]` is the last uuid in a page path** — every other
+   page segment went short in the 2026-08-03 retirement.
+10. **Five near-duplicate query-string serializers** feed these URLs:
+    `buildSearchParams` (`use-url-search-state.ts`), `qs()`
+    (`admin/analytics/ui.tsx`), `filterHref()`/`href()` twice
+    (`admin/moderation/{page,audit}.tsx`), plus an inline one in
+    `comments.tsx`. (`url-inventory.md` §9.7.)
+
+## 9. Hash fragments in use
+
+`#stories` `#highlights` `#gallery` (character page) · `#chats` (persona page) ·
+`#comments` (comment sort links) · `#msg-<seq>` and `#comment-<id>`
+(moderation/report deep links into stories).
+
+## 10. Where these URLs are minted
+
+Never hand-spelled (fragility rule 3; `test:community-urls` fails a literal):
+
+- `src/lib/community/urls.ts` — `profileUrl` `/u/`, `personaUrl` `/p/`,
+  `characterUrl` `/c/`, `characterImageUrl` `/c/…?img=`, `startUrl` `/start/`
+  (+`?v=`, `?to=images`), `publishedChatUrl` `/s/`, `tagUrl` `/t/`,
+  `ogImageUrl` `/og/`, `GALLERY_PATH`, `FAVORITES_PATH`, `INBOX_PATH`.
+- `src/lib/app-urls.ts` — `chatUrl`, `studioUrl`, `characterEditorUrl`
+  (`/edit`|`/lore`), `creatorIdea*Url`, `castMemberUrl`, `personaEditorUrl`,
+  `lorebookEditorUrl`, `characterAvatarUrl`.
+- `src/lib/auth/auth-paths.ts` — `AGE_RESTRICTED_PATH` `/eighteen-plus`,
+  `ENROLL_2FA_PATH` `/settings/account?enroll=2fa`.
+- `?next=` is emitted by `proxy.ts`, `/start/[id]`, `/onboarding`, the auth-form
+  toggle, the 2FA hop and eight logged-out community CTAs — and consumed **only**
+  through `safeNextPath()`.
+- `?topup=success|cancelled` is appended by `withTopupOutcome()` onto a
+  `returnPath` already sanitized by `safeNextPath`.
+
+---
+
+# The target scheme (proposal — §11–§16)
+
+*§1–§10 above are the record of what ships today. Everything below is the
+proposed redesign: URL quality only, no compatibility constraints. Compiled
+2026-08-20; every behavioral claim re-verified against source (`src/proxy.ts`,
+`src/components/consent-gate.tsx`, `src/lib/community/urls.ts`,
+`src/lib/app-urls.ts`, `src/app/**`). Where a claim could not be verified it is
+marked in §15.*
+
+## 11. Principles
+
+Each rule is falsifiable: point at a URL and check it.
+
+1. **A path names a resource; a query names a view of it.** Every path segment
+   is a namespace, a plural collection noun, a resource id, or `new`. Identity
+   never rides a query param — with exactly one content exception, `?version=`
+   (rule 6), plus the one-shot handoffs (rule 10). View state (sort, filter,
+   tab, page, range, search) never rides a path segment.
+2. **Every prefix resolves.** Deleting the last segment lands on the parent
+   resource or its index: `/chats/<c>/<t>` → `/chats/<c>` → `/chats`. A bare
+   public namespace root 308s to its browse surface where one exists (`/c` →
+   `/`, `/t` → `/`, `/i` → `/gallery`) and 404s where none does (`/s`, `/p`,
+   `/u` — until a stories/personas/user-discovery index ships).
+3. **Share namespaces are single letters; everything else is a full word.**
+   The public share anchors keep one-letter prefixes — `/c /s /p /u /t /i` —
+   each mapping 1:1 to its OG kind. This is not just terseness: it hard-splits
+   the public surface from the private word-namespaces (`/c/<id>` public vs
+   `/characters/<id>` private can never collide or share a gate by accident).
+   A full-word root path is session-gated, with the fixed public exceptions:
+   `/gallery`, `/terms`, `/eighteen-plus`, `/start`, and the auth flow.
+4. **One id currency in page URLs: short · handle · tagKey · task-enum.**
+   UUIDs never appear in a page URL — the `user` table gets a short id so
+   `/admin/users/<uuid>` dies. Slugs are decorative only (never resolved). The
+   single carve-out: the admin analytics drilldowns keep free-text keys,
+   because their key is an aggregation bucket (`coalesce(character_name,
+   character_id)` — clones grouped by name, deleted characters included), not
+   a row that could carry a short id.
+5. **No verbs in paths.** `new` is the only reserved flow word inside a
+   collection. The bare member URL IS its editor on private surfaces
+   (`/characters/<id>`, `/personas/<id>`, `/lorebooks/<id>`) — no `/edit`
+   suffix. `/start/<id>` is the single sanctioned action URL; it renders
+   nothing and exists because a share link must survive the login/onboarding
+   gauntlet.
+6. **A conditional render with its own canonical identity is a route.** Own
+   OG card, own share target, own prev/next identity → own path. That promotes
+   the `?img=` lightbox to `/i/<id>`. A different *representation of the same
+   resource* stays a query: `?version=` on `/p` selects a historical card of
+   the same persona (like a git ref), so it stays a param — and, being
+   identity-bearing, it 404s on junk (rule 11). Sorts, tabs, and section
+   orderings are views, never routes.
+7. **One vocabulary, one meaning per name.** The closed set:
+
+   | param | meaning | values |
+   |---|---|---|
+   | `q` | free-text search/filter | text |
+   | `sort` | a page's primary list order | per-page enum |
+   | `dir` | sort direction | `asc\|desc` (junk → desc) |
+   | `page` / `size` | pagination | int ≥1 / `10\|25\|50\|100` |
+   | `tab` | visible segment of a multi-section page | **plural** collection nouns (+`all`) |
+   | `range` | relative time preset | `7d\|30d\|90d\|all` |
+   | `since` / `until` | absolute date bounds | ISO dates |
+   | `status` | lifecycle filter | `open\|resolved`, `active\|archived` |
+   | `kind` | target-kind filter | the union values **verbatim** (`chat_message` incl.) |
+   | `reason` / `action` | moderation filters | their unions |
+   | `user` / `admin` / `provider` / `model` / `character` / `chat` | scoped ref filters | short id (or catalog slug for `model`) |
+   | `has` / `online` | boolean predicates | `has=chats` · `online=1` |
+   | `tag` | tagKey filter on Discover | tagKey |
+   | `version` | persona version seq (identity-bearing) | int seq |
+   | `next` | post-auth destination | `safeNextPath` only |
+   | `to` | `/start` landing | `chat\|images` |
+   | `enroll` | settings/account prompt | `2fa` |
+   | `stories` `comments` `highlights` `chats` | per-section sort on multi-list pages | per-section enum |
+   | `token` `code` `error` `topup` `prompt` | one-shot handoffs (rule 10) | — |
+
+   A page with ONE sortable list uses `sort`; a page with several names each
+   sort after its section. No single-letter params. One name never has two
+   meanings (hence `since`/`until`, not `from`/`to`, for dates — `to` is
+   `/start`'s and `from` is retired). Retired names: `t c h v img show window
+   type userId from copied` and the bare `chats=1`.
+8. **Value dialect:** `tab` values are plural collection nouns
+   (`characters|chats|images|stories|personas|all`); `kind`/filter values are
+   the singular union constants, spelled exactly as the code union spells them
+   — no URL-side aliasing into a second parallel list (fragility rule 5).
+9. **Canonicalization, one policy:** every canonical redirect is a **308 that
+   carries the entire query string** — slug wrong/missing/stale, tagKey
+   normalization, namespace roots, all of it (fixes §8.4: `/t/Sci-Fi?tab=…` no
+   longer loses its tab; `/p`'s slug 308 no longer drops params). Everything
+   lowercase; uppercase in an id is a 404, uppercase in a tag normalizes. No
+   trailing slashes (framework default).
+10. **One-shot handoffs are client-read, self-stripping, and never page
+    state:** `token` (reset email), `code` (OAuth PKCE), `topup` (payment
+    return), `prompt` (composer seed), `error` (OAuth failure). They may exist
+    only because an external redirect or email can carry nothing else, and
+    they strip themselves after consumption. Anything a person would bookmark
+    or share is server-read — which is why `/admin/billing?user=` and the
+    usage filters graduate to real server-read params, and `?copied=1` (an
+    arrival banner reachable only by internal navigation) is deleted from the
+    URL entirely.
+11. **404 policy, uniform:** an unresolvable path identity → 404, always —
+    admin included (`/admin/moderation/<kind>/<id>` 404s for a target that
+    never existed; a real target with no reports is a 200 empty state, which
+    is a different thing). Identity-bearing query junk (`?version=`) → 404.
+    View-state junk → silent default, never 404 (never bounce a crawler).
+    Feature-flagged surfaces (`/gallery`) 404 indistinguishably from absence.
+12. **Filterable list pages keep their filters in the URL.** If the API call
+    behind a table takes filter params, the page URL carries the same filters
+    (`/settings/usage`, `/admin/usage` graduate). Exceptions, deliberate:
+    consent/NSFW treatment (cookie state, never URL — 18+ platform invariant)
+    and mid-mutation UI state.
+13. **Hash fragments are scroll positions only** — `#stories` `#highlights`
+    `#gallery` `#chats` `#comments` `#msg-<seq>` `#comment-<id>` all comply
+    and stay. Anything that changes what renders is a param or a path.
+14. **Page↔API symmetry:** where a page and an API route address the same
+    resource, they use the same noun and the same id currency (short). The API
+    side's uuid retirement is the companion redesign in `url-inventory.md`
+    (§9.2/9.3/9.10 there).
+15. **URLs are minted only by the central builders** (`community/urls.ts`,
+    `app-urls.ts`, `auth-paths.ts`), and query strings only by ONE serializer
+    (§8.10's five collapse into `buildSearchParams`).
+
+## 12. The target map
+
+Same grouping and columns as §2. **ᶜ** = client-read one-shot (rule 10).
+68 URLs total (65 today − 3 absorbed + 6 created).
+
+**Public** — `(public)` group: 18+/onboarding gates + `PublicShell`
+
+| URL | page | accepts |
+|---|---|---|
+| `/` | Discover | `?tag=<tagKey>` `?q=<text>` |
+| `/c/<short>[/<slug>]` | Character page | `?stories=top\|viewed\|new` `?comments=top\|new` `?highlights=reacted\|viewed` |
+| `/i/<short>` | **Published-image page** (the extracted lightbox; no slug — images have no name) | — |
+| `/p/<short>[/<slug>]` | Published persona | `?version=<seq>` `?chats=top\|viewed\|new` |
+| `/s/<short>[/<slug>]` | Story | `?comments=top\|new` |
+| `/t/<tagKey>` | Tag browse | `?tab=all\|characters\|images` |
+| `/u/<handle>` | Public profile | `?tab=characters\|stories\|personas` |
+| `/gallery` | Global image gallery | `?sort=top\|new` |
+| `/terms` | Terms of Service (consent-exempt) | — |
+| `/eighteen-plus` | 18+ lockout exit (consent-exempt) | — |
+
+Bare roots: `/c` and `/t` 308 → `/`; `/i` 308 → `/gallery`; `/s` `/p` `/u` 404
+(rule 2).
+
+**Auth / entry** — bare top-level routes, self-gating, proxy-public
+
+| URL | page | accepts |
+|---|---|---|
+| `/login` | Sign in | `?next=<path>` `?error=discord` |
+| `/signup` | Create account | `?next=<path>` `?error=discord` |
+| `/two-factor` | Second-factor challenge | `?next=<path>` |
+| `/onboarding` | First-run | `?next=<path>` |
+| `/forgot-password` | Request a reset email | — |
+| `/reset-password` | Complete a reset | `?token=`ᶜ `?error=`ᶜ |
+| `/start/<short>` | Clone-then-go (the one action URL) | `?version=<seq>` `?to=chat\|images` |
+
+**Chat & Studio** — `chats/layout.tsx` carries the auth/18+/onboarding gates
+for the whole `/chats` tree; the index + import get the standard `AppNav`
+shell, the rooms keep the rail variant. `studio/layout.tsx` unchanged.
+
+| URL | page | accepts |
+|---|---|---|
+| `/chats` | All conversations | — |
+| `/chats/import` | Chat import (ST file/URL) | — |
+| `/chats/<short>` | Chat room, latest thread | — |
+| `/chats/<short>/<short>` | Chat room, specific thread (leaf resolves; wrong parent 308s to canonical) | — |
+| `/studio` | Studio home (always renders — the resume-last-session redirect becomes a "jump back in" card) | — |
+| `/studio/<short>` | Resume-or-create (redirect only) | `?prompt=<text>` |
+| `/studio/<short>/<short>` | Image-studio room | `?prompt=`ᶜ `?topup=success`ᶜ |
+
+**Signed-in app** — `(app)` group: auth + 18+/onboarding + `AppNav`
+
+| URL | page | accepts |
+|---|---|---|
+| `/characters` | Your characters (was `/library`; archived is a filter) | `?sort=az\|newest\|chatted` `?status=active\|archived` |
+| `/characters/new` | Manual creator (the blank-card form) | — |
+| `/characters/<short>` | Character editor (bare member URL, no `/edit`) | — |
+| `/characters/<short>/lore` | Lorebook binding editor | — |
+| `/ideas` | Ideas index (creator projects) | — |
+| `/ideas/new` | Spark — the one-sentence idea | — |
+| `/ideas/<short>` | Idea workspace | — |
+| `/ideas/<short>/spark` | Re-edit the idea's sentence (was `?from=`) | — |
+| `/ideas/<short>/cast` | Cast list | — |
+| `/ideas/<short>/cast/<short>` | Build / Ready screen | — |
+| `/images` | My images | — |
+| `/favorites` | Saved content | `?tab=characters\|chats\|images` |
+| `/inbox` | Notifications | — |
+| `/personas` | Persona list | — |
+| `/personas/new` | Create persona | — |
+| `/personas/<short>` | Persona editor | — |
+| `/lorebooks` | Lorebook list | — |
+| `/lorebooks/new` | Create lorebook | — |
+| `/lorebooks/<short>` | Lorebook entry editor | — |
+| `/settings` | App defaults | — |
+| `/settings/account` | Account & security | `?enroll=2fa` |
+| `/settings/billing` | Wallet & top-ups | `?topup=success\|cancelled`ᶜ |
+| `/settings/connection` | Provider connection / BYOK (was `/connection`) | `?code=<oauth>`ᶜ |
+| `/settings/usage` | Your usage log (filters graduate to the URL) | `?since=` `?until=` `?provider=` `?model=` `?character=<short>` `?chat=<short>` `?q=` `?page=` `?size=` |
+
+**Admin** — `(app)` group + `requireAdmin()` per page
+
+| URL | page | accepts |
+|---|---|---|
+| `/admin` | 308 → `/admin/users` | — |
+| `/admin/users` | User table (was at `/admin`) | `?q=` `?has=chats` `?online=1` `?page=` `?size=` `?sort=joined\|name\|chats\|messages\|tokens\|active` `?dir=` |
+| `/admin/users/<short>` | User detail / actions (user rows get short ids) | — |
+| `/admin/users/<short>/chats` | Chat viewer | — |
+| `/admin/users/<short>/chats/<short>` | Chat viewer, one chat open (was `?chat=`) | — |
+| `/admin/usage` | Cross-user usage log (filters graduate) | `/settings/usage`'s set + `?user=<short>` |
+| `/admin/billing` | Billing ops | `?user=<short>` (server-read; the Discord deep-link target) |
+| `/admin/analytics` | Analytics dashboard | `?tab=overview\|engagement\|characters\|models\|prompts\|images` `?range=` |
+| `/admin/analytics/characters` | Character rankings | `?range=` `?q=` `?sort=` `?dir=` `?page=` |
+| `/admin/analytics/characters/<key>` | Drilldown (free-text bucket key — rule 4 carve-out) | `?range=` |
+| `/admin/analytics/models` | Model rankings | same set |
+| `/admin/analytics/models/<slug>` | Drilldown | `?range=` |
+| `/admin/moderation` | Report queue | `?status=open\|resolved` `?sort=priority\|reports` `?kind=<targetKind>` `?reason=` |
+| `/admin/moderation/<kind>/<short>` | Reported-target detail (was `/item?kind=&id=`) | — |
+| `/admin/moderation/audit` | Action log | `?action=dismiss\|remove\|ban` `?admin=<short>` `?range=7d\|30d\|all` |
+| `/admin/models` | Managed model catalog (was `/admin/char-models`) | — |
+| `/admin/prompts` | LLM task list | — |
+| `/admin/prompts/<taskKey>` | Prompt editor | — |
+| `/admin/promo` | Promo campaigns | — |
+| `/admin/promo/<short>` | Campaign detail | — |
+
+## 13. Migration table
+
+One row per current URL, all 65, §2 order. `why` cites §11 rules (R) and §8
+smells (S).
+
+**Public**
+
+| current URL | target URL | change | why |
+|---|---|---|---|
+| `/` | `/` | keep | R1/R3 — the index of the public catalog; already correct |
+| `/c/<short>[/<slug>]` | `/c/<short>[/<slug>]` + `/i/<short>` | split | R6/S1 — `?img=` becomes the `/i` page; R7/S2 — `t,c,h` → `stories,comments,highlights` |
+| `/p/<short>[/<slug>]` | `/p/<short>[/<slug>]` | param rename | R7/S2 — `v`→`version`, `t`→`chats`; R9/S4 — slug 308 now carries all params |
+| `/s/<short>[/<slug>]` | `/s/<short>[/<slug>]` | param rename | R7/S2 — `c`→`comments` |
+| `/t/<tagKey>` | `/t/<tagKey>` | param rename | R7/R8 — `show`→`tab`; R9/S4 — normalization 308 stops dropping the query |
+| `/u/<handle>` | `/u/<handle>` | keep | URL keeps; R12/S5/S6 — tabs graduate to `?tab=characters\|stories\|personas` |
+| `/gallery` | `/gallery` | keep | R3 exception list; `sort` already canonical (R7) |
+| `/terms` | `/terms` | keep | consent-exempt (`EXEMPT_PATHS` matches exact pathname); renaming buys nothing |
+| `/eighteen-plus` | `/eighteen-plus` | keep | consent-exempt + `AGE_RESTRICTED_PATH`; every gate redirects here |
+
+**Auth / entry**
+
+| current URL | target URL | change | why |
+|---|---|---|---|
+| `/login` | `/login` | keep | R5 carve-out — auth flow is process, not resource; `next`/`error` canonical (R7/R10) |
+| `/signup` | `/signup` | keep | same |
+| `/two-factor` | `/two-factor` | keep | same; proxy-public by necessity (pre-session) |
+| `/onboarding` | `/onboarding` | keep | same |
+| `/forgot-password` | `/forgot-password` | keep | same |
+| `/reset-password` | `/reset-password` | keep | R10 — `token`/`error` are the canonical one-shot email handoff |
+| `/start/<short>` | `/start/<short>` | param rename | R5 — the one sanctioned action URL; R7 — `v`→`version` |
+
+**Chat & Studio**
+
+| current URL | target URL | change | why |
+|---|---|---|---|
+| `/chat/<short>` | `/chats/<short>` | rename | R3 — collections plural; kills the `/chat`-vs-`/chats` split namespace |
+| `/chat/<short>/<short>` | `/chats/<short>/<short>` | rename | same; R2 — full delete-segment chain to `/chats` |
+| `/studio` | `/studio` | keep | R1 — correct namespace; drop the state-dependent auto-redirect (§15.9) |
+| `/studio/<short>` | `/studio/<short>` | keep | R2 — the linkable per-character entry; redundant-parent policy per §15.7 |
+| `/studio/<short>/<short>` | `/studio/<short>/<short>` | keep | R2/R10 — hierarchy right, `prompt`/`topup` are legit one-shots |
+
+**Signed-in app**
+
+| current URL | target URL | change | why |
+|---|---|---|---|
+| `/library` | `/characters` | rename | R1/R3 — the collection index must share its members' namespace (`/characters/<id>` are its children) |
+| `/chats` | `/chats` | keep | URL right; the page moves into the `chats/` layout tree (§16) so index + rooms share gates |
+| `/characters/archived` | `/characters?status=archived` | merge | R1 — archived is a lifecycle filter of one collection, not a sibling resource |
+| `/images` | `/images` | keep | R3 — plural word, private root; distinct from public `/gallery` |
+| `/favorites` | `/favorites` | param rename | URL keeps; R8 — tab values pluralize (`character`→`characters`, …) |
+| `/inbox` | `/inbox` | keep | R1/R3 — correct as-is |
+| `/characters/new` | `/ideas/new` + `/ideas/<short>/spark` | split | R1 — the spark creates an *idea*, not a character; R1/S8 — `?from=<idea>` was identity in a query, becomes the `/spark` child |
+| `/characters/new/blank` | `/characters/new` | move | R1/R5 — the manual form is the flow that directly creates a character, so it takes the collection's `new` |
+| `/characters/ideas` | `/ideas` | move | R1 — an idea is not a character; `ideas` was a pseudo-id polluting the `/characters` collection |
+| `/characters/ideas/<short>` | `/ideas/<short>` | move | same |
+| `/characters/ideas/<short>/cast` | `/ideas/<short>/cast` | move | same; hierarchy = ownership (idea owns cast) |
+| `/characters/ideas/<short>/cast/<short>` | `/ideas/<short>/cast/<short>` | move | same |
+| `/characters/<short>/edit` | `/characters/<short>` | rename | R5 — the bare member URL is the editor; `?copied=1` deleted (R10/S8) |
+| `/characters/<short>/lore` | `/characters/<short>/lore` | keep | R1 — a real sub-resource (the binding set), correctly nested |
+| `/personas` | `/personas` | keep | R1/R3 — already the pattern the rest now adopts |
+| `/personas/new` | `/personas/new` | keep | R5 |
+| `/personas/<short>` | `/personas/<short>` | keep | R5 — already the bare-member-is-editor shape |
+| `/lorebooks` | `/lorebooks` | keep | R1/R3 |
+| `/lorebooks/new` | `/lorebooks/new` | keep | R5 |
+| `/lorebooks/<short>` | `/lorebooks/<short>` | keep | R5 |
+| `/import` | `/chats/import` | move | R1 — it imports chats; a bare root verb-noun tool page joins its collection |
+| `/connection` | `/settings/connection` | move | R1 — it is provider/BYOK *settings*; also un-pollutes the root (R3). OAuth callback URL changes (§16) |
+| `/settings` | `/settings` | keep | R1 |
+| `/settings/account` | `/settings/account` | keep | R1; `?enroll=2fa` stays (`ENROLL_2FA_PATH` unchanged) |
+| `/settings/billing` | `/settings/billing` | keep | R1/R10 — `topup` is the canonical payment-return one-shot |
+| `/settings/usage` | `/settings/usage` | keep | URL keeps; R12/S5 — filters graduate into the query (`since/until/provider/model/character/chat/q/page/size`) |
+
+**Admin**
+
+| current URL | target URL | change | why |
+|---|---|---|---|
+| `/admin` | `/admin/users` | move | R1/R2 — the table is the users collection; members already lived at `/admin/users/<id>` with no parent index. `/admin` 308s there |
+| `/admin/analytics` | `/admin/analytics` | keep | R7 — `tab`/`range` already canonical; tabs stay query (§15.5) |
+| `/admin/analytics/characters` | `/admin/analytics/characters` | keep | R7 — param set already canonical |
+| `/admin/analytics/characters/<key>` | `/admin/analytics/characters/<key>` | keep | R4 carve-out — the key is a name-aggregation bucket, not a row |
+| `/admin/analytics/models` | `/admin/analytics/models` | keep | same as characters |
+| `/admin/analytics/models/<slug>` | `/admin/analytics/models/<slug>` | keep | R4 — catalog slug is a real stable key |
+| `/admin/moderation` | `/admin/moderation` | param rename | R7 — `type`→`kind` (one name for the target-kind union, matching the detail page) |
+| `/admin/moderation/audit` | `/admin/moderation/audit` | param rename | R7 — `window`→`range`; `admin` value uuid→short (R4) |
+| `/admin/moderation/item` | `/admin/moderation/<kind>/<short>` | param→path | R1/S3 — the only page whose identity lived in the query; R11 — nonexistent target now 404s, real-but-unreported target is a 200 empty state |
+| `/admin/billing` | `/admin/billing` | param rename | R7/R10/S7 — `userId`→`user`, uuid→short, client-read→server-read (it is a bookmarkable deep link, not a handoff) |
+| `/admin/users/<uuid>` | `/admin/users/<short>` | rename | R4/S9 — the last uuid page segment dies; user rows get short ids |
+| `/admin/users/<uuid>/chats` | `/admin/users/<short>/chats` | param→path | R4 for the id; R1/S7 — `?chat=` selected a resource, becomes the `/<chatRef>` child |
+| `/admin/usage` | `/admin/usage` | keep | URL keeps; R12/S5 — filters graduate into the query (+`user=<short>`) |
+| `/admin/char-models` | `/admin/models` | rename | R3 — internal jargon out of the path; the collection is "models" |
+| `/admin/prompts` | `/admin/prompts` | keep | R1/R3 |
+| `/admin/prompts/<task>` | `/admin/prompts/<task>` | keep | R4 — task enum is a legal id format |
+| `/admin/promo` | `/admin/promo` | keep | R1/R3 |
+| `/admin/promo/<short>` | `/admin/promo/<short>` | keep | R1/R4 |
+
+## 14. New URLs the scheme requires
+
+| URL | renders | group / gates |
+|---|---|---|
+| `/i/<short>` | The published-image page — the lightbox promoted: full image, prev/next within its character's gallery (context resolved server-side via `published-images.ts`'s one image→character resolver), link up to `/c/<id>`, own canonical + the existing OG kind `i`. No slug — images have no name | `(public)` — 18+/onboarding + `PublicShell`; **new `/i/` prefix in `proxy.ts`**; root consent gate applies as everywhere |
+| `/ideas/new` | The Spark screen (one-sentence idea; today `/characters/new`) | `(app)` — auth + 18+/onboarding + `AppNav` |
+| `/ideas/<short>/spark` | The Spark screen re-opened on an existing idea's sentence (today `/characters/new?from=`) | `(app)` — same |
+| `/admin/users` | The user table (today rendered at `/admin`) | `(app)` + `requireAdmin()` |
+| `/admin/users/<short>/chats/<short>` | The chat viewer with that chat open (today `?chat=`) | `(app)` + `requireAdmin()` |
+| `/admin/moderation/<kind>/<short>` | Reported-target detail (today `/admin/moderation/item?kind=&id=`); `<kind>` = the 7-value `COMMUNITY_TARGET_KINDS`, verbatim | `(app)` + `requireAdmin()` |
+| `/admin` (stub) | 308 → `/admin/users` | `(app)` + `requireAdmin()` before redirecting |
+| `/c`, `/t`, `/i` (roots) | 308 → `/` · `/` · `/gallery` (rule 2) | `/c` and `/t` bare roots already pass the proxy (`pathname === "/c"` / `"/t"` in `isPublic`); `/i` needs bare + prefix added |
+
+Route-group consequences of the moves (the §13 rows): the `/chats` tree
+becomes `src/app/chats/` with a `layout.tsx` carrying auth + 18+/onboarding
+(as `chat/layout.tsx` does today) and two child layouts — standard `AppNav`
+shell for the index + `/chats/import`, rail variant for the rooms. `/ideas`
+and the renamed `/characters` pages stay in `(app)` (gates unchanged).
+`/settings/connection` moves inside `(app)/settings/` (keeps `(app)` gates,
+gains the settings layout). Nothing moves into or out of proxy-public except
+the new `/i/` prefix.
+
+## 15. Judgement calls
+
+1. **`/i/<id>` standalone vs `/c/<id>/images/<imgId>` nested.** Chose
+   standalone. Nesting keeps the ownership hierarchy visible but reinstates
+   the two-ids-that-must-agree failure mode (§8.1's core defect) and fights
+   the `[[...slug]]` catch-all on `/c`. The image→character edge is already
+   single-sourced server-side, so the parent belongs in the page body, not the
+   URL. `/i` also finally gives OG kind `i` its 1:1 page namespace (R3).
+   Accepted cost: `/i` sits near `/img/<hash>` (bytes); they are different
+   things and the one-letter/word split (R3) is the disambiguator.
+2. **Keep the single-letter public prefixes vs spell them out.** Kept. The
+   expansion candidate (`/characters/<id>` public) collides head-on with the
+   private `/characters` namespace — one namespace, two gate postures, which
+   is exactly the route-group trap. The letters buy brevity on the most-copied
+   URLs *and* structural public/private separation.
+3. **`?version=` stays a query vs `/p/<id>/versions/<seq>`.** Stayed. A
+   version is a historical representation of the same persona (R6's line), it
+   has no OG card of its own, and a path form would fight the slug catch-all.
+   It keeps identity-bearing 404 semantics (R11).
+4. **Merge `/characters/archived` vs keep the page.** Merged to
+   `?status=archived`. The counter-argument — the archived view has different
+   row actions (restore/delete) — describes row state, not a different
+   resource collection. `/admin/moderation?status=` already models the same
+   shape as a filter.
+5. **`/admin/analytics` tabs stay query while `/admin/analytics/characters`
+   is a page.** Kept both. The tab is a section of one dashboard (view
+   state); the rankings page is a drill-down resource with its own filters.
+   The near-collision (`?tab=characters` vs `/characters`) is real but the
+   alternatives are worse: promoting tabs to paths collides with the rankings
+   pages; renaming tab values forks the union (R8).
+6. **Analytics drilldown ids stay free text.** Verified: the key is
+   `coalesce(character_name, character_id)` (`admin-analytics.ts`) — clones
+   grouped by name, deleted characters included. A short ref cannot address
+   that bucket; forcing one would break the aggregation. Explicit R4
+   carve-out rather than a violation.
+7. **Redundant parent segments in `/chats/<c>/<t>` and `/studio/<c>/<s>` vs
+   leaf-only URLs.** Kept the hierarchy — it powers the delete-segment chain
+   (R2) and the two surfaces mirror each other. New policy: the leaf id
+   resolves; a wrong-but-valid parent 308s to the canonical pair (same
+   posture as slugs). Today `/chat/[id]/[chatId]` resolves both refs
+   independently and **never cross-checks that the chat belongs to the
+   lineage** (`chat/[id]/[chatId]/page.tsx` — both userId-scoped, so no
+   leak, but a mismatched pair renders rather than correcting; what
+   `ChatRoom` does with the mismatch is unverified).
+8. **`/start/<id>` survives as a GET with side effects.** A verb URL that
+   clones on visit violates R5's spirit, but it is the mechanism that lets
+   one share link survive login → onboarding → clone → land, and both its
+   redirect chain and its closed `to` set are correct. Sanctioned singleton,
+   named in R5.
+9. **`/studio` auto-redirect for returning users.** Recommend removal (home
+   always renders; resume becomes a card). An index URL that unpredictably
+   redirects away fails "a URL renders the same page" and hides the only
+   browse surface. Judgement, not a URL-shape change — noted here because it
+   is state-dependent routing.
+10. **`/admin/users/<short>` requires minting short ids on the better-auth
+    `user` table.** The alternative (keep uuid, admin-only surface) preserves
+    §8.9 forever and keeps internal PKs in Discord webhook deep links. Chose
+    the mint; it is the only schema change the whole scheme needs.
+11. **`chat_message` stays underscored in `/admin/moderation/<kind>/<id>`.**
+    A hyphenated URL alias would be a second parallel list of the union
+    (fragility rule 5). Verbatim union values win over URL aesthetics.
+12. **Not changed, deliberately:** `/gallery` at root (public browse surface,
+    already in `PUBLIC_PATHS` + sitemap); `/terms` + `/eighteen-plus`
+    (consent-exempt by exact pathname — any rename edits `EXEMPT_PATHS` and
+    buys nothing); the auth-flow URLs; `/favorites`/`/inbox`/`/images` as
+    private root words; `?enroll=2fa` (renders a distinct prompt — page
+    state, so a param, not a fragment); `/inbox`'s mark-read-on-visit (page
+    semantics, out of scope for URL shape); `#`-fragment set (all true
+    anchors, R13).
+13. **Unverified:** what `ChatRoom` renders for a mismatched
+    character/chat pair (see 7); whether `/studio` home is reachable at all
+    for a user with a last-studio pointer (the doc implies not; the room's
+    back path is unverified); whether the moderation *queue*'s `type` filter
+    and the item page's kind set are byte-identical unions (item page
+    verified as `COMMUNITY_TARGET_KINDS`, 7 values, no `account`; the queue's
+    was not re-checked); whether any OG card exists for `/p?v=` historical
+    versions (assumed none).
+
+## 16. Blast radius
+
+An inventory, not a schedule.
+
+**URL builders (the redesign's real diff):**
+- `src/lib/community/urls.ts` — `characterImageUrl` (`?img=`) deleted,
+  replaced by an `/i/` page builder; `startUrl` emits `?version=`; section-
+  sort param names (`stories/comments/highlights/chats`) become exported
+  constants if links spell them.
+- `src/lib/app-urls.ts` — `chatUrl` → `/chats/`; `characterEditorUrl` drops
+  `/edit`; `creatorIdea*Url`/`castMemberUrl` → `/ideas/*`; new
+  `charactersUrl` (ex-library), `importUrl` (`/chats/import`),
+  `connectionUrl` (`/settings/connection`).
+- `src/lib/auth/auth-paths.ts` — unchanged (`AGE_RESTRICTED_PATH`,
+  `ENROLL_2FA_PATH` both survive verbatim).
+- The five query-string serializers (§8.10) collapse into
+  `buildSearchParams`.
+
+**Gating & routing:**
+- `src/proxy.ts` — add the `/i/` prefix (public). No other allowlist change:
+  every rename/move stays on its side of the session wall.
+- `src/components/consent-gate.tsx` — `EXEMPT_PATHS` untouched (`/terms`,
+  `/eighteen-plus` keep their exact pathnames).
+- Route groups — new `src/app/chats/` tree (gate-carrying layout + two shell
+  variants, §14); `(app)/characters/*` restructure (bare-member editor,
+  `new`, `?status=` merge); new `(app)/ideas/*`; `(app)/settings/connection`;
+  `(public)/i/[id]`; admin: `users` index page, `moderation/[kind]/[id]`,
+  `char-models`→`models` directory rename; delete `start`-style stub for
+  `/admin` (redirect). Each moved page re-states its gates via its new
+  layout per the route-group trap — the §14 table is the checklist.
+
+**Public metadata & share surface:**
+- `/og/[kind]/[id]` — kind set `c s p u i g t` unchanged; `i` now has a page
+  namespace behind it. Canonical/OG metadata moves from the `?img=` branch of
+  `/c` into the `/i` page.
+- `src/app/sitemap.ts` + `src/lib/community/sitemap.ts` — today emits
+  characters, stories, personas, profiles (verified; no image entries): add
+  `/i/` entries for live published images, keep static paths.
+- `src/app/robots.ts` — no change (allow-all + sitemap pointer).
+
+**Navigation & inbound links:**
+- `AppNav` (three mounts — `(app)/layout.tsx`, `PublicShell`, chat rail):
+  Library → `/characters`, import/connection entries, chats link unchanged
+  in spelling but new tree.
+- Emails: password reset (`/reset-password?token=` — unchanged),
+  verification `callbackURL`s (`/login`, `/settings/billing` — unchanged),
+  low-balance (`/settings/billing` — unchanged), priority-report (target
+  public path — lightbox targets become `/i/<id>`).
+- Webhooks/alerts: Discord billing alert deep link →
+  `/admin/billing?user=<short>`.
+- Payment returns: Stripe/NOWPayments `returnPath`s (`/settings/billing`,
+  studio room) unchanged; `withTopupOutcome` unchanged.
+- OpenRouter PKCE `callback_url` → `<origin>/settings/connection` —
+  **provider-side dashboard config change**, not just code.
+- Share intents (X/Reddit) — pick up new canonical URLs from the builders.
+
+**Data:**
+- Mint `short_id` on the better-auth `user` table (the scheme's only schema
+  change) — populated for all rows, used by `/admin/users/*`, `?user=`,
+  `?admin=`.
+
+**Guards & tests:**
+- `scripts/community-url-guard.mjs` (`test:community-urls`) — literal list
+  re-pointed at the new builders; hand-built `/chats/…`, `/ideas/…`, `/i/…`
+  literals become failures.
+- `test:route-guard` — new admin pages (`/admin/users` index,
+  `moderation/[kind]/[id]`) must show `requireAdmin`; allowlist review for
+  the moved trees.
+- Redirect/canonicalization tests — the carry-all-query 308 policy (R9)
+  needs one shared helper + tests replacing the three per-page behaviors
+  (§8.4).
+- Runtime probes across user states (logged-out / un-onboarded / minor /
+  onboarded / admin / admin-sans-2FA) for every moved route — the
+  route-group trap's verification bar.
