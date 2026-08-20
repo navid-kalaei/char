@@ -83,6 +83,7 @@ export function StudioThread({
   turns,
   sendingText,
   sendingRef,
+  streamingReply,
   pendingByTurn,
   onSelectImage,
   onRetryImages,
@@ -103,6 +104,8 @@ export function StudioThread({
   sendingText: string | null;
   /** The in-flight message's reference (optimistic bubble thumb). */
   sendingRef?: StudioReference | null;
+  /** The in-flight turn's reply streaming in live (replaces the "…" bubble). */
+  streamingReply?: string | null;
   pendingByTurn: Readonly<Record<string, number>>;
   onSelectImage: (id: string) => void;
   /** Retry a ready turn's missing images (platform-failure Retry chip). */
@@ -116,9 +119,10 @@ export function StudioThread({
   /** ↪ Ref on a thread thumb (hover-revealed; mobile uses the lightbox slot). */
   onReference?: (image: StudioReference) => void;
 }) {
-  // Pin to the latest turn: scroll on thread growth, not on every image tick.
+  // Pin to the latest turn: scroll on thread growth (and as the live reply
+  // streams in), not on every image tick.
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const growthKey = turns.length + (sendingText ? 1 : 0);
+  const growthKey = turns.length + (sendingText ? 1 : 0) + (streamingReply?.length ?? 0);
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -345,9 +349,16 @@ export function StudioThread({
             {sendingRef ? <ReferenceBadge reference={sendingRef} /> : null}
             {sendingText}
           </div>
-          <div className={cn(ASSISTANT_BUBBLE, "text-muted-foreground")} role="status">
-            …
-          </div>
+          {streamingReply ? (
+            // The reply streaming in live — the FINAL turn replaces this bubble.
+            <div className={ASSISTANT_BUBBLE} role="status">
+              <p>{streamingReply}</p>
+            </div>
+          ) : (
+            <div className={cn(ASSISTANT_BUBBLE, "text-muted-foreground")} role="status">
+              …
+            </div>
+          )}
         </div>
       ) : null}
     </div>

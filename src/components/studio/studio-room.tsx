@@ -246,6 +246,7 @@ export function StudioRoom(props: StudioRoomData) {
         turns={thread.turns}
         sendingText={thread.sendingText}
         sendingRef={thread.sendingRef}
+        streamingReply={thread.streamingReply}
         pendingByTurn={thread.pendingByTurn}
         onSelectImage={selectImage}
         onRetryImages={thread.retryTurnImages}
