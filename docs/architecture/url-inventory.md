@@ -6,8 +6,9 @@ route, emitted query param, outbound URL, and hash fragment on the platform —
 each page named by what it's FOR (with example URLs and any conditional
 rendering/redirect behavior per param value), tied to its source file/route
 group, and each API route mapped to the page(s) that call it —
-plus the inconsistencies found while sweeping (§9). Nothing here is proposal —
-this is what exists today.*
+plus the inconsistencies found while sweeping (§9). §1–§9 are not a proposal —
+they record what exists today. The proposed API target scheme is **§10–§15**,
+the REST twin of `ui-url-inventory.md` §11–§16 (one design, two docs).*
 
 ---
 
@@ -461,3 +462,510 @@ Numbered so future instructions can reference them.
     (pages short, APIs uuid), but it means the browser network tab and any
     copied fetch URL expose internal PKs, and it forces every page to resolve
     short → uuid before its client component can talk to the API.
+
+---
+
+# The API target scheme (proposal — §10–§15)
+
+*§1–§9 above record what ships today. Below is the proposed redesign of the
+API/byte surface — the REST twin of the page-URL redesign in
+`ui-url-inventory.md` §11–§16, sharing its vocabulary and id policy. Same
+mandate: URL quality only, no compatibility constraints. Compiled 2026-08-20;
+route list re-verified against `src/app` (122 `route.ts` + `og/[kind]/[id]/
+route.tsx` = 123). Rules below are cited as A1–A12; smells as S1–S10 (§9);
+UI rules as `ui §11.n`.*
+
+## 10. Principles
+
+1. **A path names a resource; a query filters or shapes it.** Required
+   identity never rides a query param — `/api/tasks/binding?task=`,
+   `/api/admin/billing?userId=`, `/api/admin/chats/export?user=`, and
+   reactions' `?targetKind=&targetId=` all graduate to path segments (S4's
+   API-side siblings).
+2. **One id currency, shared with the pages: short.** The two-tier scheme
+   (§7's "pages short, APIs uuid") is retired: every client-visible row ref in
+   an API URL is the short id. Kills S2, S3, S10 — no internal PKs in the
+   network tab, no per-page short→uuid resolution dance, and a ref copied
+   from a page URL works in the API path. Content-addressed ids stay what
+   they are (card 32-hex, `/img` sha256 — the hash IS the identity), as do
+   handle, tagKey, and the task enum. Tables newly needing a short id:
+   chat-memory entities, comments, creator suggestions, generated images,
+   lorebook entries, studio turns (+ `user`, already required by the UI
+   scheme).
+3. **Collections are plural nouns, and a resource has ONE route family.**
+   Today chats are addressed four ways — `/api/chat` (completion),
+   `/api/chats/[characterId]` (per-character collection, character-keyed!),
+   `/api/chat-sessions/[chatId]` (the resource), `/api/chats/import`
+   (importer). Target: `/api/chats/[id]` is the chat, `/api/characters/[id]/
+   chats` is the collection, `/api/chats/[id]/messages` is the completion,
+   `/api/chats/import/*` is the importer. Singular one-offs (`/api/avatar`,
+   `/api/analytics/event`, `/api/promo/mine`) pluralize or get real names.
+4. **Sub-collection over scope-discriminator.** A collection always scoped to
+   exactly one parent nests under it: `GET /api/characters/[id]/images`,
+   `/api/personas/[id]/images`, bare `GET /api/images` = all yours. The
+   exactly-one-of `characterLineageId | personaId | scope=all` pattern (S9)
+   is banned.
+5. **CRUD is a method on a noun; verbs are for genuine domain actions.**
+   CRUD verbs in paths die: `create` → `POST /api/characters`, `rename` →
+   `PATCH /api/characters/[id]`, `edit` → `PATCH`, `generate` → `POST
+   /api/images`. Non-CRUD domain actions stay as `POST <resource>/<action>`
+   — sanctioned on APIs (unlike pages, ui §11.5) because these are
+   code-facing RPC seams: `test`, `redeem`, `fork`, `use`, `remix`, `clone`,
+   `promote`, `extract`, `backfill`, `reroll`, `restore`, `retry`, `skip`,
+   `deal`, `export`, `reload`, `health`, `opener`, `upstream`, `intent`.
+6. **Behavior flags ride the body, not the query** (S8): backfill's
+   `?resume=1` → body. Two sanctioned exceptions: DELETE options stay in the
+   query (`?keep=chats` replaces `?deleteChats=false`) because DELETE bodies
+   are unreliable in the wild, and `?stream=1` stays because it selects the
+   response *representation* (SSE vs JSON), not behavior.
+7. **Query vocabulary = the page vocabulary** (ui §11.7) wherever the concept
+   matches: `q sort dir kind since until character chat persona user provider
+   model source task handle limit`. camelCase param names die (`pageSize`,
+   `targetKind`, `userId`, `characterLineageId`, `personaId`, `deleteChats`).
+   API pagination is **`limit` + `offset`** everywhere (`/api/usage`'s
+   `page/pageSize` converts); pages keep `page/size` and the client
+   translates — two mechanisms, not two dialects. Byte routes may carry a
+   `?v=<ts>` cache-buster (A9); nothing else may use `v`.
+8. **Admin routes mirror the admin page tree.** User-scoped admin reads nest
+   under `/api/admin/users/[id]/…` (`billing`, `chats/export`); the admin
+   door of a publish flow mirrors the user door under
+   `/api/admin/community/…`. One segment never changes id type by method
+   (S2).
+9. **Byte routes are their own tier:** `/img/[hash]`, `/api/avatars/*`,
+   `/api/public-avatars/*` — stable content-addressed paths, no query except
+   the `?v=` cache-buster, and every proxy-public one keeps its own
+   allowlistable prefix (dependency-free-leaf rule in `proxy.ts`).
+10. **404 policy:** unknown path identity → 404; a cross-tenant probe of a
+    real row you don't own → the same 404, never 403 (no existence oracle —
+    the isolation invariant, CLAUDE.md rule 6). Malformed body → 400 via
+    zod. Junk in a filter/view query param → silent default.
+11. **Protocol routes are exempt from A1–A7** and follow their protocol:
+    `/api/auth/[...all]` (Better Auth owns its params), the two
+    signature-verified webhooks, `/api/connection/oauth/openrouter` (PKCE),
+    `/og/[kind]/[id]` (kind set `c s p u i g t`, unchanged — every kind now
+    has a page namespace after ui §12).
+12. **API paths get the builder treatment.** Today only page URLs are minted
+    centrally (§8); the redesign adds per-domain API path builders (the
+    `characterAvatarUrl` pattern in `app-urls.ts`, generalized) and extends
+    `test:community-urls` to fail a hand-spelled `/api/…` literal.
+
+## 11. The target map
+
+Same grouping as §7. Only changes and load-bearing params are annotated;
+`used from` stays as §7 documents it (callers move with their routes).
+
+### billing / usage / promo / tokens
+| route | methods | notes |
+|---|---|---|
+| `/api/billing/balance` | GET | unchanged |
+| `/api/billing/payment-methods` | GET | unchanged |
+| `/api/billing/ledger` | GET | `limit` `offset` (already canonical) |
+| `/api/billing/topups` | POST | was `topup/create` — creation = POST to the collection |
+| `/api/billing/topups/intent` | POST | was `topup/intent` — the Payment-Element creation kind |
+| `/api/billing/webhook/stripe` `/nowpayments` | POST | unchanged (A11; proxy-public) |
+| `/api/usage` | GET | `since` `until` (were `from/to`) · `provider` `model` · `character` `chat` = **short** · `q` · `limit` `offset` (were `page/pageSize`) |
+| `/api/promo/offers` | GET | unchanged |
+| `/api/promo/grants` | GET | was `mine` — names the resource (your live grants) |
+| `/api/promo/redeem` | POST | sanctioned action |
+| `/api/tokens`, `/tokens/context` | POST | unchanged (computations) |
+
+### characters (private) + avatars
+| route | methods | notes |
+|---|---|---|
+| `/api/characters` | POST | was `characters/create` |
+| `/api/characters/[id]` | PUT PATCH DELETE | id = **lineage short**; PATCH absorbs `rename`; DELETE takes `?keep=chats` (was `?deleteChats=false`) |
+| `/api/characters/[id]/history` | GET POST PATCH | short |
+| `/api/characters/[id]/lorebooks` | GET PUT POST | short |
+| `/api/characters/[id]/chats` | GET POST | was `/api/chats/[characterId]` — the per-character chat collection, correctly nested |
+| `/api/characters/[id]/images` | GET | split from `/api/images`' scope discriminator (A4) |
+| `/api/avatars/[cardId]` | GET | was `/api/avatar/[id]`; card hash stays (A2 content-address) |
+| `/api/public-avatars/[cardId]` | GET, no auth | was `/api/public-avatar/[id]`; proxy prefix updates |
+| `/api/public-avatars/personas/[id]/[seq]` | GET, no auth | persona short + seq |
+
+### creator ideas — the whole tree moves `/api/characters/ideas/*` → `/api/ideas/*`
+(mirrors the page move, ui §13; an idea is not a character). Shapes unchanged:
+`/api/ideas` · `…/[ideaRef]` · `…/deal` · `…/cast` · `…/cast/[memberRef]`
+(+ `/avatar` `/card` `/look` `/portrait` `/portraits`) ·
+`…/sections/[key]/reroll|restore|retry` · `…/suggestions/[id]/skip`
+(suggestion uuid → **short**, A2). All actions sanctioned (A5).
+
+### chats
+| route | methods | notes |
+|---|---|---|
+| `/api/chats/[id]` | GET PATCH DELETE | was `/api/chat-sessions/[chatId]`; chat **short** |
+| `/api/chats/[id]/messages` | POST | was `/api/chat` — the completion creates a message in ONE chat; the chat ref moves from body to path |
+| `/api/chats/[id]/export` `/lore` `/memory` `/memory/extract` `/memory/scene` | various | family moves with the base |
+| `/api/chats/[id]/memory/[entityId]` (+`/promote`) | PATCH DELETE / POST | entity uuid → **short** |
+| `/api/chats/[id]/memory/backfill` | GET POST | `?resume=1` → body (A6/S8) |
+| `/api/chats/import/analyze` `/commit` `/upload` `/url` | POST | one importer namespace — absorbs `/api/import/upload` and `/api/import/url` |
+
+### community
+| route | methods | notes |
+|---|---|---|
+| `/api/community/handle` | GET POST | GET `?handle=` kept — a validation over a value, not a resource fetch (§14.7) |
+| `/api/community/profile` (+`/avatar`) | PATCH / POST | unchanged paths |
+| `/api/community/characters` | POST | **the publish door** — body `{characterRef}` (was `…/characters/[id]/publish` with a lineage uuid in a community path); mirrors how chats/images already publish |
+| `/api/community/characters/[id]/clone` | POST | was `/api/characters/[id]/clone` — the subject is the PUBLISHED character (catalog short), so it lives in community (S3) |
+| `/api/community/characters/[id]/remix` | POST | was flat `/api/community/remix` with the target in the body — identity to path (A1) |
+| `/api/community/chats` | POST | unchanged (already the collection-POST publish pattern) |
+| `/api/community/chats/[id]` (+`/fork`) | PATCH DELETE / POST | unchanged; published short |
+| `/api/community/images` | POST | unchanged |
+| `/api/community/images/[id]` | PATCH DELETE | unchanged |
+| `/api/community/personas` | POST | publish door — body `{personaRef}` (was `…/personas/[id]/publish`, private uuid) |
+| `/api/community/personas/[id]/use` | POST | was flat `personas/use` — identity to path (A1); id = published short |
+| `/api/community/comments` (+`/[id]`) | POST / DELETE | comment uuid → **short** |
+| `/api/community/favorites` | POST | unchanged (polymorphic toggle, target in body) |
+| `/api/community/reports` | POST | unchanged (polymorphic mutation, target in body) |
+| `/api/community/reactions` | POST | unchanged (mutation, body) |
+| `/api/community/reactions/[kind]/[id]` | GET | was `?targetKind=&targetId=` — a read addresses its target in the path (A1) |
+
+### studio
+| route | methods | notes |
+|---|---|---|
+| `/api/studio/sessions` | POST GET | GET `?character=<short>` (canonical name already) |
+| `/api/studio/sessions/[ref]` | GET PATCH DELETE | **short only** — the short-or-uuid tolerance dies (S3) |
+| `/api/studio/sessions/[ref]/turns` | POST | `?stream=1` kept (representation, A6) |
+| `/api/studio/sessions/[ref]/opener` | POST | unchanged |
+| `/api/studio/turns/[turnId]/images` | POST | turn uuid → **short** |
+
+### images
+| route | methods | notes |
+|---|---|---|
+| `/api/images` | GET POST | GET = all yours (scope discriminator dies — per-parent lists moved under character/persona, A4/S9); POST = generate (was `images/generate` POST) |
+| `/api/images/entitlement` | GET | was `images/generate` GET — the probe, named for what it answers |
+| `/api/images/[id]` (+`/avatar`) | DELETE / POST | generated_image uuid → **short**; `/avatar` = the §10.3 byte-copy action, kept |
+| `/img/[hash]` | GET | verbatim (A9) |
+
+### personas / lorebooks
+| route | methods | notes |
+|---|---|---|
+| `/api/personas` | GET POST | unchanged |
+| `/api/personas/active` | PUT | URL unchanged (singleton selector); method honesty only |
+| `/api/personas/[id]` | GET PUT DELETE | persona **short** |
+| `/api/personas/[id]/avatar` | GET POST | absorbs `/api/personas/avatar/[id]` — read/write symmetry, kills the static-segment-inside-collection wart; `?v=<ts>` cache-buster stays (A9) |
+| `/api/personas/[id]/upstream` | POST | was `/api/community/personas/[id]/upstream` — it acts on YOUR private copy (verified: the §10.4 offer-answer), so it lives in the private namespace |
+| `/api/lorebooks` (+`/[id]`, `/[id]/entries`, `/[id]/entries/[entryId]`) | CRUD | lorebook + entry uuids → **short** |
+
+### connection / tasks / settings / misc
+| route | methods | notes |
+|---|---|---|
+| `/api/connection/key` `/active` `/favorites` `/test` | various | unchanged (`test` = sanctioned action) |
+| `/api/connection/oauth/openrouter` | GET POST | unchanged (A11) |
+| `/api/connection/models` | GET | `?source=` kept (filter of one collection) |
+| `/api/models` | GET | was `/api/char-models` — jargon dies, mirrors `/admin/models` (ui §13) |
+| `/api/tasks/[task]/binding` | GET PUT | was `/api/tasks/binding?task=` — identity to path (A1) |
+| `/api/tasks/generations` | POST GET PATCH | was `/api/tasks/generate` — the wand's run/read/accept trio on a noun (A5) |
+| `/api/settings` | GET PUT | unchanged |
+| `/api/onboarding` | POST | unchanged |
+| `/api/analytics/events` | POST | plural (A3) |
+| `/api/health` | GET | unchanged (A11-adjacent; proxy-public) |
+| `/api/auth/[...all]` | GET POST | untouchable (framework-owned, A11) |
+| `/og/[kind]/[id]` | GET | unchanged; kind set `c s p u i g t` — all seven now mirror a page namespace |
+
+### admin
+| route | methods | notes |
+|---|---|---|
+| `/api/admin/users` | GET POST | unchanged path; any user refs → **short** |
+| `/api/admin/users/[id]/billing` | GET | was `/api/admin/billing?userId=` — required identity to path (A1/A8); `limit` `offset` |
+| `/api/admin/users/[id]/chats/export` | GET | was `/api/admin/chats/export?user=` — same rule |
+| `/api/admin/billing/stats` `/risk` `/providers` `/integrity` | various | platform-level, unchanged (`stats?days=` stays an int — a count, not a preset `range`) |
+| `/api/admin/usage` | GET | follows `/api/usage`'s param changes + `user=<short>` |
+| `/api/admin/moderation/actions` | POST | was `/api/admin/moderation` — the action collection the audit page reads |
+| `/api/admin/community/characters` | POST | admin publish door, body `{characterRef}` — mirrors the user door |
+| `/api/admin/community/characters/[id]` | PATCH DELETE | catalog **short**, both methods — the S2 two-id-types-by-method overload dies |
+| `/api/admin/characters/[id]/metadata` | PATCH | lineage uuid → **short** |
+| `/api/admin/models` | PATCH | was `char-models/edit` POST — catalog edit is a PATCH (A5) |
+| `/api/admin/models/health` `/reload` | various | were `char-models/*` — sanctioned actions |
+| `/api/admin/prompts/[task]` | PATCH | was `prompts/edit` POST with `task` in the body — identity to path (A1); the action union stays in the body |
+| `/api/admin/prompts/[task]/runs` | GET | was `prompts/runs` POST `{task, limit}` — a read is a GET with `?limit=` |
+| `/api/admin/promo/campaigns` (+`/[id]`, `/codes`, `/redemptions`) | CRUD / GET | unchanged — already short ids + `limit/offset` |
+
+## 12. Migration table
+
+One row per **route file**, all 123, §7 order (creator/chat/promo families
+row-per-file). `why` cites A-rules (§10), S-smells (§9), and ui §-refs.
+
+**billing / usage / promo / tokens (13)**
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/billing/balance` | `/api/billing/balance` | keep | A3 — a correct singleton read |
+| `/api/billing/payment-methods` | `/api/billing/payment-methods` | keep | A3 |
+| `/api/billing/ledger` | `/api/billing/ledger` | keep | A7 — `limit/offset` already canonical |
+| `/api/billing/topup/create` | `/api/billing/topups` | rename | A5 — CRUD verb dies; POST to the collection |
+| `/api/billing/topup/intent` | `/api/billing/topups/intent` | rename | A5 — distinct creation kind under the plural collection |
+| `/api/billing/webhook/stripe` | — | keep | A11 — protocol route; provider-configured |
+| `/api/billing/webhook/nowpayments` | — | keep | A11 |
+| `/api/usage` | `/api/usage` | param rename | A7 — `from/to`→`since/until`, `page/pageSize`→`limit/offset`; A2 — `character/chat` refs go short |
+| `/api/promo/offers` | `/api/promo/offers` | keep | A3 |
+| `/api/promo/mine` | `/api/promo/grants` | rename | A3 — name the resource, not the possessive (session already scopes) |
+| `/api/promo/redeem` | `/api/promo/redeem` | keep | A5 — sanctioned action |
+| `/api/tokens` | `/api/tokens` | keep | A5 — computation |
+| `/api/tokens/context` | `/api/tokens/context` | keep | A5 |
+
+**characters + avatars (10)**
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/characters/create` | `/api/characters` | rename | A5 — POST to the collection |
+| `/api/characters/[id]` | `/api/characters/[id]` | param rename | A2 — uuid→short; A6/A7/S8 — `deleteChats=false`→`keep=chats` |
+| `/api/characters/[id]/history` | — | keep | A2 id change only |
+| `/api/characters/[id]/lorebooks` | — | keep | A2 id change only |
+| `/api/characters/[id]/rename` | `PATCH /api/characters/[id]` | merge | A5 — a narrow rename is a PATCH, not a verb route |
+| `/api/characters/[id]/clone` | `/api/community/characters/[id]/clone` | move | S3 — it takes a CATALOG short; the subject is the published character, so it lives in community |
+| `/api/chats/[characterId]` | `/api/characters/[id]/chats` | move | A3/A4 — a character-keyed path squatting the chats namespace becomes the nested collection |
+| `/api/avatar/[id]` | `/api/avatars/[cardId]` | rename | A3 plural; A9 — card hash stays |
+| `/api/public-avatar/[id]` | `/api/public-avatars/[cardId]` | rename | A3/A9; proxy prefix literal updates |
+| `/api/public-avatar/persona/[id]/[seq]` | `/api/public-avatars/personas/[id]/[seq]` | rename | A3 — plural both levels |
+
+**creator ideas (14)** — every row also inherits `move` `/api/characters/ideas/*`
+→ `/api/ideas/*` (ui §13: an idea is not a character; the API mirrors the page
+tree).
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/characters/ideas` | `/api/ideas` | move | A3/ui §13 |
+| `…/ideas/[ideaRef]` | `/api/ideas/[ideaRef]` | move | same |
+| `…/[ideaRef]/deal` | `/api/ideas/[ideaRef]/deal` | move | A5 action, kept |
+| `…/[ideaRef]/cast` | `/api/ideas/[ideaRef]/cast` | move | hierarchy = ownership |
+| `…/cast/[memberRef]` | `/api/ideas/[ideaRef]/cast/[memberRef]` | move | same |
+| `…/cast/[memberRef]/avatar` | `…(moved)…/avatar` | move | same |
+| `…/cast/[memberRef]/card` | `…/card` | move | same |
+| `…/cast/[memberRef]/look` | `…/look` | move | same |
+| `…/cast/[memberRef]/portrait` | `…/portrait` | move | same |
+| `…/cast/[memberRef]/portraits` | `…/portraits` | move | same |
+| `…/sections/[key]/reroll` | `…/sections/[key]/reroll` | move | A5 action |
+| `…/sections/[key]/restore` | `…/sections/[key]/restore` | move | A5 |
+| `…/sections/[key]/retry` | `…/sections/[key]/retry` | move | A5 |
+| `…/suggestions/[id]/skip` | `…/suggestions/[id]/skip` | move | A5; A2 — suggestion uuid→short |
+
+**chats (12)**
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/chat` | `/api/chats/[id]/messages` | move | A3 — the completion creates a message in ONE chat; the singular namespace dies with its page twin (ui §13 `/chat`→`/chats`) |
+| `/api/chat-sessions/[chatId]` | `/api/chats/[id]` | move | A3 — one route family per resource; A2 short |
+| `…/[chatId]/export` | `/api/chats/[id]/export` | move | family follows the base; A5 action |
+| `…/[chatId]/lore` | `/api/chats/[id]/lore` | move | same |
+| `…/[chatId]/memory` | `/api/chats/[id]/memory` | move | same |
+| `…/memory/extract` | `…/memory/extract` | move | A5 action |
+| `…/memory/scene` | `…/memory/scene` | move | same |
+| `…/memory/[entityId]` | `…/memory/[entityId]` | move | A2 — entity uuid→short |
+| `…/memory/[entityId]/promote` | `…/promote` | move | A5 |
+| `…/memory/backfill` | `…/memory/backfill` | move | A6/S8 — `?resume=1` → body |
+| `/api/chats/import/analyze` | — | keep | already the right namespace (ui §13 `/chats/import`) |
+| `/api/chats/import/commit` | — | keep | same |
+
+**community (18)**
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/community/handle` | — | keep | §14.7 — validation over a value; `?handle=` sanctioned |
+| `/api/community/profile` | — | keep | A3 singleton |
+| `/api/community/profile/avatar` | — | keep | A9 |
+| `/api/community/characters/[id]/publish` | `POST /api/community/characters` | move | A1/A5 — publishing creates a published row: POST to the collection with `{characterRef}`; a private lineage uuid no longer rides a community path |
+| `/api/community/chats` | — | keep | already the collection-POST publish pattern the others adopt |
+| `/api/community/chats/[id]` | — | keep | published short ✓ |
+| `/api/community/chats/[id]/fork` | — | keep | A5 action |
+| `/api/community/comments` | — | keep | polymorphic mutation, target in body |
+| `/api/community/comments/[id]` | — | param rename | A2 — comment uuid→short |
+| `/api/community/favorites` | — | keep | polymorphic toggle, body |
+| `/api/community/images` | — | keep | collection-POST publish ✓ |
+| `/api/community/images/[id]` | — | keep | published short ✓ |
+| `/api/community/personas/[id]/publish` | `POST /api/community/personas` | move | same as characters' publish door |
+| `/api/community/personas/[id]/upstream` | `POST /api/personas/[id]/upstream` | move | verified: acts on the caller's PRIVATE copy (§10.4 offer-answer) — wrong namespace today |
+| `/api/community/personas/use` | `/api/community/personas/[id]/use` | param→path | A1 — the target persona is identity |
+| `/api/community/reactions` | POST keep · GET → `/api/community/reactions/[kind]/[id]` | split | A1 — a read addresses its target in the path; `targetKind/targetId` die (A7) |
+| `/api/community/remix` | `/api/community/characters/[id]/remix` | param→path | A1 — target to path; sits beside `clone` |
+| `/api/community/reports` | — | keep | polymorphic mutation, body |
+
+**studio (5)**
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/studio/sessions` | — | keep | `?character=` already canonical (A7) |
+| `/api/studio/sessions/[ref]` | — | param rename | S3 — short-or-uuid tolerance dies; short only |
+| `/api/studio/sessions/[ref]/turns` | — | keep | `?stream=1` sanctioned (A6) |
+| `/api/studio/sessions/[ref]/opener` | — | keep | A5 action |
+| `/api/studio/turns/[turnId]/images` | — | param rename | A2 — turn uuid→short |
+
+**images (5)**
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/images` | `/api/images` + `/api/characters/[id]/images` + `/api/personas/[id]/images` | split | A4/S9 — the exactly-one-of scope discriminator becomes sub-collections; bare GET = all |
+| `/api/images/generate` | `POST /api/images` + `GET /api/images/entitlement` | split | A5 — generation creates an image (POST collection); the GET probe gets an honest name |
+| `/api/images/[id]` | — | param rename | A2 — generated_image uuid→short |
+| `/api/images/[id]/avatar` | — | keep | the §10.3 byte-copy crossover; A5 action |
+| `/img/[hash]` | — | keep | A9 — content-addressed byte tier, verbatim |
+
+**personas / lorebooks (9)**
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/personas` | — | keep | A3 |
+| `/api/personas/active` | — | keep | singleton selector; method → PUT (URL unchanged) |
+| `/api/personas/[id]` | — | param rename | A2 — uuid→short |
+| `/api/personas/[id]/avatar` | — | keep | gains the GET (next row); `?v=` cache-buster stays (A9) |
+| `/api/personas/avatar/[id]` | `GET /api/personas/[id]/avatar` | merge | A3 — a static segment inside a dynamic collection, and read/write asymmetry with the POST route |
+| `/api/lorebooks` | — | keep | A3 |
+| `/api/lorebooks/[id]` | — | param rename | A2 — uuid→short |
+| `/api/lorebooks/[id]/entries` | — | keep | correctly nested |
+| `/api/lorebooks/[id]/entries/[entryId]` | — | param rename | A2 — entry uuid→short |
+
+**connection / tasks / settings / misc (17)**
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/connection/key` | — | keep | A3 singleton |
+| `/api/connection/active` | — | keep | singleton |
+| `/api/connection/favorites` | — | keep | A3 |
+| `/api/connection/test` | — | keep | A5 action |
+| `/api/connection/oauth/openrouter` | — | keep | A11 protocol |
+| `/api/connection/models` | — | keep | `?source=` is a filter, not identity |
+| `/api/char-models` | `/api/models` | rename | jargon dies; mirrors `/admin/models` (ui §13) |
+| `/api/tasks/binding` | `/api/tasks/[task]/binding` | param→path | A1 — `?task=` is the identity |
+| `/api/tasks/generate` | `/api/tasks/generations` | rename | A5 — a POST/GET/PATCH trio lives on a noun |
+| `/api/settings` | — | keep | singleton |
+| `/api/onboarding` | — | keep | process endpoint (ui §11.5 carve-out's API twin) |
+| `/api/analytics/event` | `/api/analytics/events` | rename | A3 plural |
+| `/api/import/upload` | `/api/chats/import/upload` | move | A3 — one importer namespace; follows the page move (`/import`→`/chats/import`) |
+| `/api/import/url` | `/api/chats/import/url` | move | same |
+| `/api/health` | — | keep | probe; proxy-public |
+| `/api/auth/[...all]` | — | keep | A11 — framework-owned |
+| `/og/[kind]/[id]` | — | keep | A11; kinds unchanged, all seven now page-backed (ui §12) |
+
+**admin (20)**
+
+| current route | target | change | why |
+|---|---|---|---|
+| `/api/admin/billing` | `/api/admin/users/[id]/billing` | param→path | A1/A8 — required `?userId=` was the identity; uuid→short |
+| `/api/admin/billing/stats` | — | keep | platform-level; `?days=` int stays (a count, not a `range` preset) |
+| `/api/admin/billing/risk` | — | keep | platform-level |
+| `/api/admin/billing/providers` | — | keep | platform-level |
+| `/api/admin/billing/integrity` | — | keep | platform-level |
+| `/api/admin/usage` | — | param rename | follows `/api/usage` (A7) + `user`→short (A2) |
+| `/api/admin/users` | — | keep | A3; refs short |
+| `/api/admin/chats/export` | `/api/admin/users/[id]/chats/export` | param→path | A1/A8 — required `?user=` was the identity |
+| `/api/admin/moderation` | `/api/admin/moderation/actions` | rename | A3 — POST creates a moderation action; names the collection the audit log reads |
+| `/api/admin/publish/[id]` | `POST /api/admin/community/characters` + `PATCH/DELETE …/characters/[id]` | split | S2 — one segment, two id types by method, dies; A8 — mirrors the user publish door |
+| `/api/admin/characters/[id]/metadata` | — | param rename | A2 — lineage uuid→short |
+| `/api/admin/char-models/edit` | `PATCH /api/admin/models` | move | A5 — edit is a PATCH; jargon dies |
+| `/api/admin/char-models/health` | `/api/admin/models/health` | move | rename of the family |
+| `/api/admin/char-models/reload` | `/api/admin/models/reload` | move | A5 action, kept |
+| `/api/admin/prompts/edit` | `PATCH /api/admin/prompts/[task]` | move | A1 — `task` rode the body; identity to path (verified: `EditSchema` takes `task` per action) |
+| `/api/admin/prompts/runs` | `GET /api/admin/prompts/[task]/runs` | move | A1 + a read-as-POST becomes a GET with `?limit=` (verified: `RunsSchema {task, limit}`) |
+| `/api/admin/promo/campaigns` | — | keep | A3; campaign short ✓ |
+| `/api/admin/promo/campaigns/[id]` | — | keep | ✓ |
+| `/api/admin/promo/campaigns/[id]/codes` | — | keep | ✓ |
+| `/api/admin/promo/campaigns/[id]/redemptions` | — | keep | `limit/offset` ✓ |
+
+**Row count: 13+10+14+12+18+5+5+9+17+20 = 123.**
+
+## 13. New routes the scheme requires
+
+Routes whose target path has no file today (moves excluded where the family
+merely relocates): `/api/characters` (POST) · `/api/characters/[id]/chats` ·
+`/api/characters/[id]/images` · `/api/personas/[id]/images` ·
+`/api/chats/[id]/messages` · `/api/chats/import/upload` `/url` ·
+`/api/community/characters` (POST) · `/api/community/characters/[id]/clone`
+`/remix` · `/api/community/personas` (POST) ·
+`/api/community/personas/[id]/use` · `/api/community/reactions/[kind]/[id]` ·
+`/api/personas/[id]/upstream` · `/api/images/entitlement` ·
+`/api/billing/topups` (+`/intent`) · `/api/promo/grants` · `/api/models` ·
+`/api/tasks/[task]/binding` · `/api/tasks/generations` ·
+`/api/analytics/events` · `/api/avatars/[cardId]` · `/api/public-avatars/*` ·
+`/api/ideas/*` tree · `/api/admin/users/[id]/billing` ·
+`/api/admin/users/[id]/chats/export` · `/api/admin/moderation/actions` ·
+`/api/admin/community/characters` (+`/[id]`) · `/api/admin/models`
+(+`/health` `/reload`) · `/api/admin/prompts/[task]` (+`/runs`).
+
+All are `withUser`/`withAdmin` per today's wrappers; the only proxy-public
+additions are the renamed byte prefixes (`/api/public-avatars/`) — no new
+public surface.
+
+## 14. Judgement calls
+
+1. **Overturning the deliberate two-tier id scheme** (§7's preamble calls
+   pages-short/APIs-uuid deliberate). Overturned: S10's costs are structural
+   (PK exposure, the short→uuid resolve dance in every page, and the S2/S3
+   overload bug class exists only because two currencies coexist). Cost: six
+   tables need short ids minted (A2's list). The alternative — keep uuid and
+   accept the dance — preserves the bug class forever.
+2. **Actions as POST verbs, sanctioned on APIs but banned on pages.** APIs
+   are code-facing RPC seams; modeling `extract` as `POST /extractions` is
+   ceremony that buys nothing a method + noun doesn't. The line: CRUD never
+   gets a verb; everything on A5's list is genuinely non-CRUD.
+3. **Publish = POST to the published collection** (body carries the private
+   ref) vs a `/publish` action on the private resource. Chose the
+   collection POST: it creates a public row, community/chats and
+   community/images already work exactly this way, and it gives all four
+   publishable kinds one pattern. The admin door mirrors it under
+   `/api/admin/community/…`, which is what kills S2 rather than patching it.
+4. **Reactions: GET promoted to path, POST stays polymorphic-in-body.**
+   Reads address one target (identity → path); writes go through the
+   `targets.ts` polymorphic resolver and a per-kind route family (7 kinds ×
+   n verbs) would explode the surface for nothing.
+5. **`?keep=chats` stays a DELETE query param** (S8 half-accepted). DELETE
+   bodies are legal but unreliable across proxies/clients; backfill's
+   `?resume=1` moves to the body because POST has one.
+6. **`stream=1` stays in the query.** It selects the response representation
+   (SSE vs JSON); the "correct" HTTP citizen (`Accept`) is hostile to
+   `EventSource` and fetch-streaming ergonomics.
+7. **`/api/community/handle?handle=` kept.** It validates a *value*
+   (availability), not fetches a resource; `GET /handles/[handle]` with
+   404-means-available would abuse status semantics and fight A10.
+8. **Webhooks keep singular `/webhook/`** despite A3 — they are RPC
+   receivers, not collections, and renaming means touching Stripe and
+   NOWPayments dashboard config for zero quality gain. Named exception.
+9. **API pagination is `limit/offset`, pages are `page/size`.** Two
+   mechanisms, not two dialects: cursor-ish reads (ledger) don't have pages,
+   and the client translating at the seam is one line. The alternative
+   (one pair everywhere) forces the worse fit on one side.
+10. **`/api/billing/topups/intent` stays a separate route** vs one POST with
+    a `mode` in the body — the two rails return incompatible contracts
+    (redirect URL vs client secret); merging couples response shapes behind
+    one endpoint.
+11. **`/api/personas/active` and `/api/connection/active` keep their URLs**;
+    only the method gets honest (PUT). A `?active=` toggle or a body-ref
+    POST to the collection were both worse than a named singleton selector.
+12. **Unverified:** the precise GET/PATCH semantics of `/api/tasks/generate`
+    (run/read/accept assumed from the wand flow; POST verified as the
+    runTask mapper); what `/api/admin/users` POST mutates; whether any
+    caller depends on `/api/studio/sessions/[ref]`'s uuid tolerance (S3 says
+    it exists; who sends uuids was not traced).
+
+## 15. Blast radius
+
+An inventory, not a schedule. (Additive to `ui-url-inventory.md` §16 — the
+two land as one program.)
+
+- **Call sites:** §7's *used from* column is the authoritative index — every
+  renamed route's callers are already enumerated there. The redesign adds
+  per-domain **API path builders** (A12) so this is the last hand-audit;
+  `test:community-urls` extends to `/api/…` literals.
+- **`src/proxy.ts`:** the inline public byte prefix `/api/public-avatar/` →
+  `/api/public-avatars/` (dependency-free-leaf literal, commented). Webhooks,
+  `/api/auth/`, `/api/health`, `/img/`, `/og/` unchanged. **No new public
+  surface.**
+- **Schema:** short-id mints on chat_memory_entity, community comments,
+  creator suggestions, generated_image, lorebook entries, studio turns
+  (+ `user` from the UI scheme). Drizzle migrations per
+  `docs/operations/db-migrations.md`.
+- **Zod schemas / wire contracts:** every renamed query param (`since/until`,
+  `limit/offset`, `keep`, `kind`) is a `readJsonBody`/searchParams schema
+  edit; body-ref publish doors (`{characterRef}`, `{personaRef}`) replace
+  path uuids; backfill gains a `resume` body field. SWR keys change with
+  paths — the same-SWR-key⇒same-schema guard applies.
+- **Auth wrappers:** every new/moved route keeps `withUser`/`withAdmin`;
+  `test:route-guard` re-run is the check (its allowlist gains nothing —
+  no new public routes).
+- **Isolation tests:** the uuid→short resolution moves INTO the store reads —
+  the cross-user suites (`test:character-store`, `test:secrets`,
+  `test:chat-export`, `test:task-exec`) must assert short-ref resolution is
+  userId-scoped, same bar as today's uuid paths (A10's no-oracle rule).
+- **Provider-side config:** none for APIs (OpenRouter PKCE callback change is
+  the UI doc's `/settings/connection` item; webhook URLs unchanged).
+- **Docs:** §7 of this file becomes the "before"; `docs/architecture/
+  zod-validation.md` examples, `docs/roadmap/community/architecture.md` route
+  references, and the admin-prompts deploy note pick up the new paths.
