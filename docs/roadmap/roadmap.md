@@ -282,6 +282,12 @@ the character + linked lorebook are created. Extends the existing manual creator
 - **Mobile view validation — all pages** (2026-08-05) — systematically validate every
   page's mobile viewport (not just chat, which had its own pass); a browse-driven sweep
   across the route list.
+- **User discovery page** (owner idea, 2026-08-19, unscoped) — users/creators are not
+  discoverable: `/u/[handle]` profiles exist (community slice 1b) but the only ways in are
+  attribution chips and direct links — there is no browse/index surface listing users.
+  Design a page for finding creators (directory/leaderboard/search — scope TBD). Respect
+  the community privacy rules when scoping (e.g. favorites privacy, k-anonymity in ranking
+  signals); only surface users with public output, not every account.
 - **Blog** (owner idea, 2026-08-05, unscoped) — a public blog (announcements, SEO,
   feature write-ups).
 - **Guidelines & best practices** (owner idea, 2026-08-05, unscoped) — published
