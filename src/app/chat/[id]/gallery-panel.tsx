@@ -31,6 +31,7 @@ import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { apiSend } from "@/lib/api-client";
 import { imageDownloadName } from "@/lib/images/urls";
+import { cardArtImages } from "./gallery-segments";
 import type { GeneratedImageView } from "@/lib/validators";
 import { cn } from "@/lib/utils";
 
@@ -133,7 +134,7 @@ export function GalleryPanel({
 
   if (!open) return null;
 
-  const characterImages: GalleryImage[] = [{ src: cardArt }];
+  const characterImages: GalleryImage[] = cardArtImages(cardArt);
   const mineImages: GalleryImage[] = data.images.map((img) => ({ src: img.url, own: img }));
   const shown = segment === "character" ? characterImages : mineImages;
   const totalCount = characterImages.length + mineImages.length;

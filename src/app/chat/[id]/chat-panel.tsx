@@ -55,6 +55,7 @@ const ModelPickerDialog = dynamic(
   () => import("@/components/model-picker-dialog").then((m) => m.ModelPickerDialog),
   { ssr: false }
 );
+import { cardArtImages } from "./gallery-segments";
 import { ChatErrorBanner } from "./chat-error-banner";
 import { ChatCreditNotice } from "./chat-credit-notice";
 import { ChatTruncationNotice } from "./chat-truncation-notice";
@@ -321,7 +322,9 @@ export function ChatPanel({
     loading: imagesLoading,
     retry: () => void retryImages(),
   };
-  const galleryCount = imagesData ? imagesData.images.length + 1 : null;
+  const galleryCount = imagesData
+    ? imagesData.images.length + cardArtImages(avatarPath).length
+    : null;
   const galleryImages = useMemo(() => imagesData?.images ?? [], [imagesData]);
 
   // 4a/4b's unseen state: a render that finished after the last time THIS
