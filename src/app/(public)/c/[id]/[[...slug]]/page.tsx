@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Pencil } from "lucide-react";
 import { characterEditorUrl, studioUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { cache } from "react";
@@ -455,7 +456,17 @@ export default async function CharacterPage(props: PageProps) {
                   variant="icon"
                   className="rounded-lg bg-background/80 backdrop-blur-sm"
                 />
-                {!isOwn ? (
+                {isOwn ? (
+                  // The owner's Edit rides the same action cluster the Report
+                  // menu occupies for everyone else — one slot, role-dependent.
+                  <Link
+                    href={characterEditorUrl(ownLineageRef ?? row.sourceLineageId)}
+                    aria-label="Edit character"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/80 text-muted-foreground backdrop-blur-sm transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+                  >
+                    <Pencil className="h-4 w-4" aria-hidden />
+                  </Link>
+                ) : (
                   <ReportMenu
                     targetKind="character"
                     targetId={row.publicId}
@@ -464,7 +475,7 @@ export default async function CharacterPage(props: PageProps) {
                     returnTo={canonicalPath}
                     className="rounded-lg bg-background/80 backdrop-blur-sm"
                   />
-                ) : null}
+                )}
               </div>
             </div>
             {remixOf ? (
@@ -529,7 +540,17 @@ export default async function CharacterPage(props: PageProps) {
                     label="character"
                     entity={entity}
                   />
-                  {!isOwn ? (
+                  {isOwn ? (
+                    // Owner's slot in the cluster: Edit where everyone else
+                    // gets Report — styled like the Share button beside it.
+                    <Link
+                      href={characterEditorUrl(ownLineageRef ?? row.sourceLineageId)}
+                      className="flex items-center gap-1.5 rounded-9 border border-border bg-card px-3.5 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+                      Edit
+                    </Link>
+                  ) : (
                     <ReportMenu
                       targetKind="character"
                       targetId={row.publicId}
@@ -537,7 +558,7 @@ export default async function CharacterPage(props: PageProps) {
                       signedIn={!!viewerId}
                       returnTo={canonicalPath}
                     />
-                  ) : null}
+                  )}
                 </div>
               </div>
               {tagline ? (
@@ -639,14 +660,6 @@ export default async function CharacterPage(props: PageProps) {
               signedIn={!!viewerId}
               returnTo={canonicalPath}
             />
-            {isOwn ? (
-              <Link
-                href={characterEditorUrl(ownLineageRef ?? row.sourceLineageId)}
-                className="self-start text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
-              >
-                This is yours — edit character →
-              </Link>
-            ) : null}
           </div>
         </section>
 
