@@ -60,6 +60,7 @@ import {
 import { parseCommentSort, parsePublishedChatSort } from "@/lib/community/validators";
 import { BranchFromHere } from "@/components/community/fork-chat";
 import { ImageHideToggle } from "@/components/community/image-controls";
+import { LightboxClose } from "@/components/community/lightbox-close";
 import { LightboxMenu } from "@/components/community/lightbox-menu";
 import { LightboxRail } from "@/components/community/lightbox-rail";
 import { LightboxTouch } from "@/components/community/lightbox-touch";
@@ -1486,13 +1487,10 @@ async function ImageLightbox({
                 the caption's "same contents as the desktop stage footer" wins
                 over the mock drawing only ☆ ⋯. */}
             <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 bg-linear-to-b from-sidebar/80 to-transparent p-3 pb-8 lg:hidden">
-              <Link
-                href={closeHref}
-                aria-label="Close — back to the gallery"
+              <LightboxClose
+                closeHref={closeHref}
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card/85 text-sm text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11"
-              >
-                ✕
-              </Link>
+              />
               {index >= 0 || image.explicit ? (
                 <span className="mt-1.5 rounded-full bg-background/70 px-2.5 py-1 font-mono text-[10px] tabular-nums text-foreground/90 backdrop-blur">
                   {[
@@ -1533,15 +1531,13 @@ async function ImageLightbox({
                 />
               </div>
             </div>
-            <Link
-              href={closeHref}
-              aria-label="Close — back to the gallery"
+            <LightboxClose
+              closeHref={closeHref}
               className="absolute left-4 top-3.5 hidden h-8 w-8 items-center justify-center rounded-lg border border-border bg-card/90 text-sm text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
-            >
-              ✕
-            </Link>
+            />
             {prevHref ? (
               <Link
+                replace
                 href={prevHref}
                 aria-label="Previous image"
                 className="absolute left-4 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card/85 text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
@@ -1551,6 +1547,7 @@ async function ImageLightbox({
             ) : null}
             {nextHref ? (
               <Link
+                replace
                 href={nextHref}
                 aria-label="Next image"
                 className="absolute right-4 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card/85 text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"

@@ -7,6 +7,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { closeLightbox } from "@/components/community/lightbox-close";
 
 export function LightboxKeys({
   prevHref,
@@ -31,10 +32,12 @@ export function LightboxKeys({
       }
       // Escape belongs to an open menu/dialog first (they close on it) — a
       // single press must not ALSO dismiss the whole lightbox underneath it.
-      if (e.key === "ArrowLeft" && prevHref) router.push(prevHref);
-      else if (e.key === "ArrowRight" && nextHref) router.push(nextHref);
+      // Paging REPLACES so the whole lightbox visit is one history entry —
+      // ✕/Esc/back exit in one step instead of unwinding every image seen.
+      if (e.key === "ArrowLeft" && prevHref) router.replace(prevHref);
+      else if (e.key === "ArrowRight" && nextHref) router.replace(nextHref);
       else if (e.key === "Escape" && !document.querySelector("[role='menu'],[role='dialog']"))
-        router.push(closeHref);
+        closeLightbox(router, closeHref);
       else return;
       e.preventDefault();
     }

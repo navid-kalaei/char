@@ -12,6 +12,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { closeLightbox } from "@/components/community/lightbox-close";
 
 export const LIGHTBOX_ART_TAP = "char:lightbox-art-tap";
 
@@ -48,9 +49,10 @@ export function LightboxTouch({
     const dy = t.clientY - s.y;
     if (Math.abs(dx) > SWIPE_MIN_PX && Math.abs(dx) > Math.abs(dy) * SWIPE_AXIS_RATIO) {
       const href = dx < 0 ? nextHref : prevHref;
-      if (href) router.push(href);
+      // Paging REPLACES so the lightbox visit stays one history entry.
+      if (href) router.replace(href);
     } else if (dy > SWIPE_MIN_PX && dy > Math.abs(dx) * SWIPE_AXIS_RATIO) {
-      router.push(closeHref);
+      closeLightbox(router, closeHref);
     } else if (Math.abs(dx) < TAP_MAX_PX && Math.abs(dy) < TAP_MAX_PX) {
       window.dispatchEvent(new CustomEvent(LIGHTBOX_ART_TAP));
     }
