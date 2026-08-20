@@ -223,11 +223,12 @@ function asProviderPrefs(v: unknown, where: string): OpenRouterProviderPrefs {
     return raw as string[];
   };
   for (const key of Object.keys(o))
-    if (!["order", "quantizations", "allowFallbacks"].includes(key))
-      fail(`${where} has unknown key "${key}" (allowed: order, quantizations, allowFallbacks)`);
+    if (!["order", "quantizations", "ignore", "allowFallbacks"].includes(key))
+      fail(`${where} has unknown key "${key}" (allowed: order, quantizations, ignore, allowFallbacks)`);
   const prefs: OpenRouterProviderPrefs = {
     order: strings(o.order, "order"),
     quantizations: strings(o.quantizations, "quantizations"),
+    ignore: strings(o.ignore, "ignore"),
     allowFallbacks:
       o.allowFallbacks === undefined || o.allowFallbacks === null
         ? undefined
@@ -235,7 +236,7 @@ function asProviderPrefs(v: unknown, where: string): OpenRouterProviderPrefs {
           ? o.allowFallbacks
           : fail(`${where}.allowFallbacks must be a boolean`),
   };
-  if (!prefs.order && !prefs.quantizations && prefs.allowFallbacks === undefined)
+  if (!prefs.order && !prefs.quantizations && !prefs.ignore && prefs.allowFallbacks === undefined)
     fail(`${where} is empty — omit the key instead`);
   return prefs;
 }

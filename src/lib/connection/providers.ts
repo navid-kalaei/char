@@ -137,6 +137,13 @@ export interface OpenRouterProviderPrefs {
    *  users can feel; an fp8 fallback of a model users chose by name is a silent
    *  quality change, not an infra detail. */
   quantizations?: string[];
+  /** Serving hosts to EXCLUDE (OpenRouter `provider.ignore`). A denylist, so it
+   *  composes with `allow_fallbacks: true`: it removes the one host that can't
+   *  honour a guarantee (a short context window, a quantization we won't ship)
+   *  while every other host stays available as failover. Prefer this over an
+   *  `order` + `allowFallbacks: false` allowlist, which buys the same guarantee
+   *  by making a two-host outage a total outage. */
+  ignore?: string[];
   /** Default true — a pin without fallbacks is an availability risk. */
   allowFallbacks?: boolean;
 }

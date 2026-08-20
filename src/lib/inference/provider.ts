@@ -185,6 +185,7 @@ export function buildModel(
                     ...(opts.providerPrefs.quantizations
                       ? { quantizations: opts.providerPrefs.quantizations }
                       : {}),
+                    ...(opts.providerPrefs.ignore ? { ignore: opts.providerPrefs.ignore } : {}),
                     allow_fallbacks: opts.providerPrefs.allowFallbacks ?? true,
                   }
                 : { order: [...MANAGED_PROVIDER_ORDER], allow_fallbacks: true },
