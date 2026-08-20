@@ -82,6 +82,7 @@
 import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import yaml from "js-yaml";
+import { pathToFileURL } from "node:url";
 
 // MARGIN_WARN is single-sourced from the app's margin policy (fragility rule 3 —
 // the "2× house rule" used to live only in prose while every guard hard-coded
@@ -259,10 +260,17 @@ const matchesStatic = (id) => STATIC_REASONING.some((re) => re.test(id));
 // PRIMARY signal — OpenRouter model metadata. Each entry carries both capabilities we
 // validate: `reasoning` (for the reserve multiplier) and `structured` (for the
 // structuredOutput flag).
+// Hoisted so the /endpoints fetcher (§11.18b) authenticates the same way the
+// /models fetch does — OPENROUTER_MANAGED_KEY wins over the catalog's own key,
+// mirroring catalog-reprice.ts (a catalog holding a PLACEHOLDER key, as the
+// production scaffold does, otherwise fetches nothing and every check silently
+// degrades to "unverifiable").
+const orKey =
+  process.env.OPENROUTER_MANAGED_KEY ||
+  Object.values(credentials).find((c) => c && c.provider === "openrouter" && c.apiKey)?.apiKey;
+
 async function loadOpenRouterMeta() {
-  const key =
-    process.env.OPENROUTER_MANAGED_KEY ||
-    Object.values(credentials).find((c) => c && c.provider === "openrouter" && c.apiKey)?.apiKey;
+  const key = orKey;
   try {
     const res = await fetch("https://openrouter.ai/api/v1/models", {
       headers: key ? { Authorization: `Bearer ${key}` } : {},
@@ -318,6 +326,85 @@ const oks = [];
 // Actions annotation when running in CI, so "not a build failure" doesn't mean
 // "invisible". Never affects the exit code.
 const marginWarns = [];
+
+/**
+ * §11.18b — what each SERVING HOST actually accepts for one model.
+ *
+ * The model-level `context_length` from /api/v1/models is the MAXIMUM across
+ * hosts, so trusting it lets a declared window sail straight past the host that
+ * would reject it: deepseek-v4-pro lists 1048576 while Together serves it at
+ * 512000 and StreamLake at 1024000. With `allow_fallbacks` on (the managed
+ * default, see buildModel in src/lib/inference/provider.ts) ANY of them can take
+ * a turn, so the real ceiling is the MINIMUM across the hosts allowed to serve.
+ *
+ * Cached per model id — one request per distinct backend model, not per check.
+ */
+const endpointCache = new Map();
+async function loadEndpointLimits(modelId) {
+  const hit = endpointCache.get(modelId);
+  if (hit) return hit;
+  let result;
+  try {
+    const res = await fetch(`https://openrouter.ai/api/v1/models/${modelId}/endpoints`, {
+      headers: orKey ? { Authorization: `Bearer ${orKey}` } : {},
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    const eps = (json.data?.endpoints ?? []).map((e) => {
+      const ctx = Number(e.context_length);
+      return {
+        // `tag` is "<slug>" or "<slug>/<quant>"; the slug is the name that
+        // provider.order uses ("streamlake/fp8" → "streamlake").
+        slug: String(e.tag ?? "").split("/")[0],
+        name: typeof e.provider_name === "string" ? e.provider_name : "?",
+        contextLength: Number.isFinite(ctx) && ctx > 0 ? ctx : null,
+      };
+    });
+    result = { ok: eps.length > 0, endpoints: eps, error: null };
+  } catch (err) {
+    result = { ok: false, endpoints: [], error: String(err?.message ?? err) };
+  }
+  endpointCache.set(modelId, result);
+  return result;
+}
+
+/**
+ * Does the catalog's display name still make a TRUE claim about `upstream`?
+ *
+ * Exact match, or the upstream name with a trailing BUILD TAG dropped. That tag
+ * is OpenRouter's disambiguator between same-family builds ("DeepSeek V4 Pro
+ * 0423" sits beside "…0813"), not the publisher's product name — so showing
+ * "DeepSeek V4 Pro" is accurate, and it STAYS accurate if the id is ever
+ * repointed to a newer build of the same model, where a hard-coded "0423" would
+ * quietly begin to lie. Nothing else is tolerated: a repin to a different model
+ * family under the same catalog id is the claim this guard exists to catch.
+ */
+function nameMatchesUpstream(shown, upstream) {
+  if (shown === upstream) return true;
+  return shown === upstream.replace(/\s+\d{4}$/, "");
+}
+
+/**
+ * Which hosts may serve this backend. Only an EXPLICIT `allowFallbacks: false`
+ * narrows the set to the pinned `order` — buildModel sends `allow_fallbacks:
+ * providerPrefs.allowFallbacks ?? true`, and the global MANAGED_PROVIDER_ORDER
+ * pin likewise allows fallbacks, so in every other case the whole roster of
+ * hosts is reachable and the minimum across ALL of them is the honest ceiling.
+ */
+function servingHosts(endpoints, prefs) {
+  // `ignore` is a denylist and applies unconditionally — OpenRouter drops those
+  // hosts whether or not fallbacks are allowed, so they can never serve.
+  const ignore = Array.isArray(prefs?.ignore) ? prefs.ignore.map(String) : [];
+  const eligible = ignore.length > 0 ? endpoints.filter((e) => !ignore.includes(e.slug)) : endpoints;
+  const order = Array.isArray(prefs?.order) ? prefs.order.map(String) : null;
+  // `order` only narrows when fallbacks are OFF; with them on it is a preference,
+  // not a restriction, and every remaining host can still take a turn.
+  if (order && order.length > 0 && prefs?.allowFallbacks === false) {
+    return { hosts: eligible.filter((e) => order.includes(e.slug)), pinned: true };
+  }
+  return { hosts: eligible, pinned: ignore.length > 0 };
+}
 
 async function main() {
   console.log(`\nValidating managed catalog: ${path}`);
@@ -405,12 +492,16 @@ async function main() {
       const upstream =
         cred?.provider === "openrouter" && or.ok ? (or.map.get(primary.model)?.name ?? null) : null;
       const shown = typeof model?.name === "string" ? model.name : "";
-      if (upstream && shown !== upstream) {
+      if (upstream && !nameMatchesUpstream(shown, upstream)) {
         warns.push(
           `"${id}" displays the name "${shown}" but its primary backend ${primary.model} is really called "${upstream}" (OpenRouter). The display name is what a user reads and what makes a claim — set name to the upstream name verbatim, or repin the backend.`
         );
       } else if (upstream) {
-        oks.push(`"${id}" — display name matches the real model name upstream ("${upstream}").`);
+        oks.push(
+          `"${id}" — display name matches the real model name upstream ("${upstream}"${
+            shown !== upstream ? `, build tag dropped` : ""
+          }).`
+        );
       }
     }
 
@@ -522,15 +613,34 @@ async function main() {
         `"${id}" declares no contextWindow — the budget allocator falls back to the operator maxContextTokens ceiling for this model. Set it to the backend's real limit so the window tracks the model.`
       );
     } else {
-      const known = []; // { backend, limit } for backends whose real limit we know
+      const known = []; // { backend, limit, detail } for backends whose real limit we know
       for (const b of backends) {
         const cred = credentials[b?.credential];
         const provider = cred?.provider;
         const bm = b?.model ?? "";
         if (provider === "openrouter" && or.ok && or.map.has(bm)) {
+          // §11.18b — the ceiling is the SMALLEST host that may serve this
+          // backend, not the model-level maximum. See loadEndpointLimits.
+          const ep = await loadEndpointLimits(bm);
+          const { hosts, pinned } = servingHosts(ep.endpoints, b?.providerPrefs);
+          const measured = hosts.filter((h) => h.contextLength != null);
           const lim = or.map.get(bm).contextLength;
-          if (lim != null) known.push({ backend: bm, limit: lim });
-          else
+          if (ep.ok && measured.length > 0) {
+            const worst = measured.reduce((a, h) => (h.contextLength < a.contextLength ? h : a));
+            known.push({
+              backend: bm,
+              limit: worst.contextLength,
+              detail: `${worst.name}${pinned ? ", pinned" : " — allow_fallbacks"}`,
+            });
+          } else if (lim != null) {
+            // Endpoints unreachable: fall back to the model-level number but SAY
+            // SO. It is an upper bound, so a pass here is weaker than a real one
+            // and must not read as a verified pass (fragility rule 7).
+            known.push({ backend: bm, limit: lim, detail: "model-level MAX — per-host limits unavailable" });
+            warns.push(
+              `"${id}" backend "${bm}" — could not read per-host context limits (${ep.error ?? "no endpoints returned"}); fell back to the model-level context_length ${lim}, which is the MAXIMUM across hosts. A smaller serving host could still reject the prompt.`
+            );
+          } else
             warns.push(
               `"${id}" backend "${bm}" — OpenRouter reports no context_length; cannot verify the declared contextWindow ${declared} against it.`
             );
@@ -544,15 +654,17 @@ async function main() {
       if (overs.length > 0) {
         const ceiling = Math.min(...known.map((k) => k.limit));
         errors.push(
-          `"${id}" declares contextWindow ${declared} but that EXCEEDS backend real limit(s): [${overs
-            .map((k) => `${k.backend}=${k.limit}`)
+          `"${id}" declares contextWindow ${declared} but that EXCEEDS what a serving host accepts: [${overs
+            .map((k) => `${k.backend}=${k.limit} (${k.detail})`)
             .join(
               ", "
-            )}]. The effective ceiling (min across backends) is ${ceiling}. resolveContextWindow() TRUSTS the declared window, so we would compose to ${declared} tokens and the provider would reject the prompt (502 + a wasted wallet hold on a turn that can never fit). Lower contextWindow to ≤ ${ceiling}.`
+            )}]. The effective ceiling (smallest host that may serve) is ${ceiling}. resolveContextWindow() TRUSTS the declared window, so we would compose to ${declared} tokens and that host would reject the prompt (502 + a wasted wallet hold on a turn that can never fit). Lower contextWindow to ≤ ${ceiling}, or pin providerPrefs.order to hosts that carry the full window AND set allowFallbacks:false.`
         );
       } else if (known.length > 0) {
-        const ceiling = Math.min(...known.map((k) => k.limit));
-        oks.push(`"${id}" — contextWindow ${declared} fits every known backend (min real limit ${ceiling}).`);
+        const worst = known.reduce((a, k) => (k.limit < a.limit ? k : a));
+        oks.push(
+          `"${id}" — contextWindow ${declared} fits every host that may serve it (smallest: ${worst.limit}, ${worst.detail}).`
+        );
       }
     }
 
@@ -702,7 +814,16 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((e) => {
-  console.error("catalog check error:", e);
-  process.exit(1);
-});
+// Exported PURE so the pin logic has a unit test that needs no network
+// (scripts/check-catalog-tests.mjs). It decides which hosts a declared
+// contextWindow must clear, so a silent change here silently weakens the gate.
+export { servingHosts, nameMatchesUpstream };
+
+// Run only when invoked as the script, so importing it for the test above does
+// not execute a whole catalog check (and call process.exit).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => {
+    console.error("catalog check error:", e);
+    process.exit(1);
+  });
+}
