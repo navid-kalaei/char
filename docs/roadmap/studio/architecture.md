@@ -242,6 +242,20 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
   reads them server-side. The wire schemas in
   `src/lib/studio/studio-schema.ts` structurally omit them; `test:studio`
   asserts the raw JSON.
+- **The reply streams; the contract doesn't change.** With `?stream=1` (the
+  browser client's only shape) `POST …/turns` answers 200 immediately and
+  streams on the chat wire protocol (`src/lib/inference/protocol.ts`): the
+  reply string's DECODED text delta-by-delta (extracted live from the task's
+  JSON output by `src/lib/studio/reply-stream.ts`), then `FINAL_MARKER` + the
+  SAME `{turn, queued}` JSON; failures ride `ERROR_MARKER` as `code␀message`.
+  The deltas come from an `onDelta` tap on `runTask` → `partsToJsonResponse`
+  (the provider call always streamed internally — the tap just relays it);
+  billing, output-contract validation, and persistence are byte-identical to
+  the plain-JSON shape, which the queue runner, livefire script, and most of
+  `test:studio` still use. If a fallback model retries after the first model
+  emitted text, delta forwarding stops for good (`deltasBroken`) — the FINAL
+  payload corrects the display. A client disconnect never stops the pipeline:
+  the turn still persists.
 - **Images outlive sessions.** Deleting a session cascades turns only; the
   library keeps every image (no FK from turns to images, by design). Deleting
   the CHARACTER cascades both sessions and images — the subject is gone.
