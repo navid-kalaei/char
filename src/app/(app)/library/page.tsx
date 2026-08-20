@@ -14,6 +14,7 @@ import { previewFor } from "@/lib/chat/chat-preview";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { ContinueStrip, type ContinueRow } from "./continue-strip";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FilterChip } from "@/components/community/filter-chip";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { CharacterActions } from "@/components/character-actions";
 import { CharacterPeekButton } from "@/components/discover/character-peek";
@@ -22,6 +23,20 @@ import { Button } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
 
 export const dynamic = "force-dynamic";
+
+// Grid sorts, as plain `?sort=` LINKS (the FilterChip pattern from /gallery):
+// server state, so a sort survives reloads and shared URLs, nothing hydrates.
+// The default (A–Z) stays sort-less so /library remains the canonical URL.
+const LIBRARY_SORTS = [
+  { key: "az", label: "A–Z" },
+  { key: "newest", label: "Newest" },
+  { key: "chatted", label: "Last chatted" },
+] as const;
+type LibrarySort = (typeof LIBRARY_SORTS)[number]["key"];
+
+function parseLibrarySort(raw: string | string[] | undefined): LibrarySort {
+  return LIBRARY_SORTS.find((s) => s.key === raw)?.key ?? "az";
+}
 
 /**
  * The creator's IDEA rows (design §05b): "the library shows an idea row
@@ -87,7 +102,10 @@ function IdeaRows({ ideas }: { ideas: CreatorIdeaWire[] }) {
 // imported, and saved-from-public — in one grid. Discover (`/`) is for
 // acquiring new public characters; this is where the user comes to chat with
 // the ones that are already theirs.
-export default async function LibraryPage() {
+export default async function LibraryPage(props: {
+  searchParams: Promise<{ sort?: string | string[] }>;
+}) {
+  const sort = parseLibrarySort((await props.searchParams).sort);
   const session = await getSession();
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
@@ -141,7 +159,23 @@ export default async function LibraryPage() {
     }
   }
 
+  // listCharacters already returns A–Z; "newest" re-sorts by when the card was
+  // added (createdAt is 0 when unknown, so those sink to the end, still A–Z).
   const owned: Character[] = characters.filter((c) => !c.archived);
+  if (sort === "newest") owned.sort((a, b) => b.createdAt - a.createdAt);
+  if (sort === "chatted") {
+    // listChats is already sorted by last activity, so the first REAL chat
+    // (has a user turn — same predicate as the card's chat count) seen per
+    // lineage is its freshest. Never-chatted characters sink to the end,
+    // still A–Z (stable sort over the alphabetical base).
+    const rank = new Map<string, number>();
+    allChats.forEach((chat, i) => {
+      if (!chat.lineageId || rank.has(chat.lineageId)) return;
+      if (!chat.messages.some((m) => m.role === "user")) return;
+      rank.set(chat.lineageId, i);
+    });
+    owned.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+  }
   // The nav used to carry this count; /characters/archived already treats
   // /library as its parent, so the entry point belongs in this header.
   const archivedCount = characters.length - owned.length;
@@ -219,11 +253,24 @@ export default async function LibraryPage() {
         <>
           <ContinueStrip rows={continueRows} />
           <IdeaRows ideas={castIdeas} />
-          {continueRows.length > 0 || castIdeas.length > 0 ? (
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {/* The heading now always renders: it anchors the sort chips, which
+              are plain links carrying server state (see LIBRARY_SORTS). */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               All characters
             </h2>
-          ) : null}
+            <nav aria-label="Sort characters" className="flex gap-2">
+              {LIBRARY_SORTS.map((s) => (
+                <FilterChip
+                  key={s.key}
+                  href={s.key === "az" ? "/library" : `/library?sort=${s.key}`}
+                  active={s.key === sort}
+                >
+                  {s.label}
+                </FilterChip>
+              ))}
+            </nav>
+          </div>
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {owned.map((c) => {
             const resumeChatId = resumeChatMap[c.id] ?? null;
