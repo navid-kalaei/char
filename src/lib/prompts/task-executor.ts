@@ -241,6 +241,12 @@ export interface RunTaskArgs {
   settings?: AppSettings;
   /** Test seam: per-attempt provider timeout (defaults to TASK_PROVIDER_TIMEOUT_MS). */
   providerTimeoutMs?: number;
+  /** Live raw-output deltas (studio turn streaming). Fires per provider text
+   *  chunk of the attempt that ends up serving; if that attempt dies AFTER
+   *  emitting, later fallback attempts stay silent (the caller's accumulated
+   *  text can't be un-shown — its FINAL result replaces it anyway). Everything
+   *  downstream (output contract, billing, persistence) is unchanged. */
+  onDelta?: (text: string) => void;
 }
 
 interface InferenceRaw {
@@ -466,6 +472,10 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     : TASK_CHAIN_BUDGET_MS;
   const failures: AttemptFailure[] = [];
   let served: (InferenceRaw & { model: CharModel; modelId: string }) | null = null;
+  // Delta forwarding stops for good once any attempt emits and then fails —
+  // a fallback restarting the text would garble what the caller already
+  // relayed (its FINAL result corrects the display regardless).
+  let deltasBroken = false;
   for (const [i, modelId] of chain.entries()) {
     const cm =
       exec.kind === "byok" || modelId === primaryModel.id
@@ -490,13 +500,22 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     const modelBudgetMs = providerTimeoutMsFor(cm, baseTimeoutMs, chainBudgetMs);
     const timeoutMs = i === 0 ? modelBudgetMs : Math.min(modelBudgetMs, remainingMs);
     const attemptStart = Date.now();
+    let emittedThisAttempt = false;
+    const onText =
+      args.onDelta && !deltasBroken
+        ? (t: string) => {
+            emittedThisAttempt = true;
+            args.onDelta?.(t);
+          }
+        : undefined;
     let raw: InferenceRaw | null = null;
     try {
       raw =
         exec.kind === "byok"
-          ? await callModelByok(exec.connection, promptMessages, userId, def.outputTokenCap, timeoutMs)
-          : await callModel(cm, promptMessages, settings.connection, def.outputTokenCap, timeoutMs);
+          ? await callModelByok(exec.connection, promptMessages, userId, def.outputTokenCap, timeoutMs, onText)
+          : await callModel(cm, promptMessages, settings.connection, def.outputTokenCap, timeoutMs, onText);
     } catch (e) {
+      if (emittedThisAttempt) deltasBroken = true;
       const failure: AttemptFailure = {
         modelId,
         code: classifyProviderFailure(e),
@@ -518,6 +537,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       continue;
     }
     if (!raw.text.trim()) {
+      if (emittedThisAttempt) deltasBroken = true;
       failures.push({ modelId, code: "empty_output", ms: Date.now() - attemptStart });
       continue;
     }
@@ -799,10 +819,17 @@ async function callModel(
   connection: ConnectionSettings,
   cap: number,
   timeoutMs: number,
+  onText?: (delta: string) => void,
 ): Promise<InferenceRaw> {
   let res: Response;
   if (isFakeInferenceEnabled()) {
     res = fakeSummaryResponse(resolveFakeConfig());
+    // The fake seam never streams — surface its whole answer as ONE delta so
+    // the streaming code path (route encoding, client decode) is exercisable
+    // in dev/test without a live provider.
+    const raw = await parseInferenceResponse(res, messages, model.backends[0]?.model ?? model.id, model.tokenizer ?? null);
+    onText?.(raw.text);
+    return raw;
   } else {
     const cfg = await loadCharConfig();
     if (!cfg) throw new Error("Char catalog not configured");
@@ -820,10 +847,17 @@ async function callModel(
     // #8: abort a hung provider inside the wall-clock budget — the throw lands in
     // the chain loop's catch, so the run fails over (or fails loud, releasing the
     // reserve) instead of pinning the request on a dead socket.
-    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(timeoutMs), {
-      managed: true, // catalog credential → P5 routing pin
-      providerPrefs: primary.providerPrefs, // backend-scoped override of the pin
-    });
+    res = await nonStreamNativeGenerate(
+      conn,
+      body,
+      cred.apiKey,
+      AbortSignal.timeout(timeoutMs),
+      {
+        managed: true, // catalog credential → P5 routing pin
+        providerPrefs: primary.providerPrefs, // backend-scoped override of the pin
+      },
+      onText,
+    );
   }
   return parseInferenceResponse(res, messages, model.backends[0]?.model ?? model.id, model.tokenizer ?? null);
 }
@@ -841,10 +875,14 @@ async function callModelByok(
   userId: string,
   cap: number,
   timeoutMs: number,
+  onText?: (delta: string) => void,
 ): Promise<InferenceRaw> {
   let res: Response;
   if (isFakeInferenceEnabled()) {
     res = fakeSummaryResponse(resolveFakeConfig());
+    const raw = await parseInferenceResponse(res, messages, conn.model, null);
+    onText?.(raw.text);
+    return raw;
   } else {
     const body = buildGenerateBody(conn, {
       model: conn.model,
@@ -855,7 +893,7 @@ async function callModelByok(
     });
     const secretKey = getProvider(conn.source)?.secretKey ?? "";
     const apiKey = secretKey ? await readSecretValue(userId, secretKey) : null;
-    res = await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(timeoutMs));
+    res = await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(timeoutMs), undefined, onText);
   }
   // BYOK has no catalog entry — token estimates name-sniff the user's model id.
   return parseInferenceResponse(res, messages, conn.model, null);
