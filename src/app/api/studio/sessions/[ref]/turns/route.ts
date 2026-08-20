@@ -2,11 +2,22 @@
 // (lib/studio/turns.ts owns the pipeline). A zero-balance send is persisted as
 // a QUEUED turn (202-shaped success with queued:true), never an error — typing
 // stays free and the prompt fires when credit lands.
+//
+// With `?stream=1` (the browser client) the response is a live text stream on
+// the chat wire protocol instead: the assistant reply's decoded text arrives
+// delta-by-delta while the model generates, then FINAL_MARKER + the SAME
+// `{turn, queued}` JSON payload; failures ride ERROR_MARKER as
+// `code<NUL>message`. Persistence/billing are identical on both shapes — the
+// stream is a live view of the same pipeline, and a client disconnect never
+// stops it (the turn still persists).
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
+import { FINAL_MARKER, encodeError } from "@/lib/inference/protocol";
+import { reportError } from "@/lib/report-error";
+import { createReplyExtractor } from "@/lib/studio/reply-stream";
 import { resolveStudioSession } from "@/lib/studio/sessions";
 import { createStudioTurn, type CreateTurnResult } from "@/lib/studio/turns";
 
@@ -38,6 +49,51 @@ export const POST = withUser(async (req, ctx: Ctx, userId) => {
 
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+
+  if (new URL(req.url).searchParams.get("stream") === "1") {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        // A gone client makes enqueue throw — swallow it and keep going, so the
+        // turn still persists (same drain discipline as the chat pump).
+        const send = (s: string) => {
+          try {
+            controller.enqueue(encoder.encode(s));
+          } catch {
+            /* client disconnected */
+          }
+        };
+        try {
+          const result = await createStudioTurn(
+            userId,
+            session,
+            parsed.data.text,
+            parsed.data.referenceImageId,
+            createReplyExtractor(send),
+          );
+          if (result.ok) {
+            send(FINAL_MARKER + JSON.stringify({ turn: result.turn, queued: result.queued }));
+          } else {
+            send(encodeError(result.code, result.message));
+          }
+        } catch (err) {
+          reportError("studio.turn/stream", err);
+          send(encodeError("assistant_failed", "That one failed on my end — nothing was charged."));
+        }
+        try {
+          controller.close();
+        } catch {
+          /* already closed */
+        }
+      },
+    });
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+      },
+    });
+  }
 
   const result = await createStudioTurn(
     userId,
