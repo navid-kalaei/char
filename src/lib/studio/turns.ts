@@ -110,6 +110,8 @@ export async function deriveAssistant(
   ctx: AssistantContext,
   text: string,
   turnId: string,
+  /** Live raw task-output deltas (route streaming); absent on the queue runner. */
+  onDelta?: (text: string) => void,
 ): Promise<DeriveOutcome> {
   const character = await getCharacter(userId, ctx.session.characterLineageId);
   const sheet = character
@@ -135,6 +137,7 @@ export async function deriveAssistant(
     },
     groupId: turnId,
     attempt: 1,
+    onDelta,
   });
 
   if (!run.ok) {
@@ -291,6 +294,8 @@ export async function createStudioTurn(
   session: StudioSessionRow,
   text: string,
   referenceImageId?: string,
+  /** Live raw task-output deltas (route streaming); persistence is unchanged. */
+  onDelta?: (text: string) => void,
 ): Promise<CreateTurnResult> {
   const settings = await readSettings(userId);
   const tier = settings.studioQuality;
@@ -350,6 +355,7 @@ export async function createStudioTurn(
     { session, tier, imagesPerTurn: clampedImagesPerTurn, referenceImageId: reference?.id ?? null },
     text,
     turnId,
+    onDelta,
   );
   if (!outcome.ok) {
     // A mid-flight balance race still queues rather than erroring the send.

@@ -8,7 +8,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mutate as globalMutate } from "swr";
-import { apiSend, ApiError } from "@/lib/api-client";
+import { apiSend, ApiError, parseApiErrorBody } from "@/lib/api-client";
+import { decodeError, decodeLiveText } from "@/lib/inference/protocol";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { imageListKey } from "@/components/images/image-library";
 import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
@@ -53,6 +54,9 @@ export interface StudioThread {
   sendingText: string | null;
   /** The in-flight message's reference, for the optimistic bubble's thumb. */
   sendingRef: StudioReference | null;
+  /** The assistant reply streaming in live for the in-flight turn ("" until
+   *  the first delta; null when nothing is in flight). */
+  streamingReply: string | null;
   sendTurn: (text: string, reference?: StudioReference | null) => Promise<SendResult>;
   /** In-flight image generations per turn id — one spinner tile each. */
   pendingByTurn: Readonly<Record<string, number>>;
@@ -74,6 +78,7 @@ export function useStudioThread(args: {
   const { sessionRef, lineageId } = args;
   const [sendingText, setSendingText] = useState<string | null>(null);
   const [sendingRef, setSendingRef] = useState<StudioReference | null>(null);
+  const [streamingReply, setStreamingReply] = useState<string | null>(null);
   const [pendingByTurn, setPendingByTurn] = useState<Readonly<Record<string, number>>>({});
 
   const lastQueuedSeenAt = useRef(0);
@@ -268,28 +273,78 @@ export function useStudioThread(args: {
       if (!text) return { ok: false, message: "" };
       setSendingText(text);
       setSendingRef(reference ?? null);
+      // Rule 12: the stream read aborts with the component.
+      const controller = new AbortController();
+      abortsRef.current.add(controller);
       try {
-        const res = await apiSend(
-          "POST",
-          `${detailKey(sessionRef)}/turns`,
-          { text, ...(reference ? { referenceImageId: reference.id } : {}) },
-          StudioTurnResponseSchema,
-        );
+        // Raw fetch, not api-client: the reply streams live over the chat wire
+        // protocol (deltas, then FINAL_MARKER + the {turn, queued} JSON;
+        // failures ride ERROR_MARKER) — see the turns route.
+        const res = await fetch(`${detailKey(sessionRef)}/turns?stream=1`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, ...(reference ? { referenceImageId: reference.id } : {}) }),
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) {
+          // Pre-stream rejection (bad body, dead session) — plain JSON error.
+          const body: unknown = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            message: parseApiErrorBody(body).error || "Couldn't reach the studio — your message wasn't sent.",
+          };
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let acc = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          acc += decoder.decode(value, { stream: true });
+          const live = decodeLiveText(acc);
+          // Once FINAL lands, `live.text` is the turn JSON — never render it.
+          if (!live.finalReceived && !decodeError(acc)) setStreamingReply(live.text);
+        }
+        const streamErr = decodeError(acc);
+        if (streamErr) {
+          if (streamErr.code === "assistant_failed") {
+            // The turn persisted server-side as failed — show it in-thread.
+            void mutate();
+            return { ok: true, queued: false };
+          }
+          return {
+            ok: false,
+            message: streamErr.message || "Couldn't reach the studio — your message wasn't sent.",
+          };
+        }
+        const live = decodeLiveText(acc);
+        // The FINAL payload is a wire boundary — safeParse, never trust (rule 4).
+        let parsed: z.infer<typeof StudioTurnResponseSchema> | null = null;
+        if (live.finalReceived) {
+          try {
+            const r = StudioTurnResponseSchema.safeParse(JSON.parse(live.text));
+            parsed = r.success ? r.data : null;
+          } catch {
+            parsed = null;
+          }
+        }
+        if (!parsed) {
+          // Truncated/garbled stream: the turn may still have persisted —
+          // revalidate so it shows up rather than silently vanishing.
+          void mutate();
+          return { ok: false, message: "The studio's answer got cut off — check the thread." };
+        }
+        const { turn, queued } = parsed;
         void mutate(
           (cur: Detail | undefined) =>
-            cur ? { ...cur, turns: [...cur.turns, res.turn] } : cur,
+            cur ? { ...cur, turns: [...cur.turns, turn] } : cur,
           { revalidate: false },
         );
-        if (!res.queued && res.turn.status === "ready" && res.turn.imagesRequested > 0) {
-          runTurnImages(res.turn);
+        if (!queued && turn.status === "ready" && turn.imagesRequested > 0) {
+          runTurnImages(turn);
         }
-        return { ok: true, queued: res.queued };
+        return { ok: true, queued };
       } catch (err) {
-        if (err instanceof ApiError && err.status === 502) {
-          // The turn persisted server-side as failed — show it in-thread.
-          void mutate();
-          return { ok: true, queued: false };
-        }
         return {
           ok: false,
           message:
@@ -298,8 +353,10 @@ export function useStudioThread(args: {
               : "Couldn't reach the studio — your message wasn't sent.",
         };
       } finally {
+        abortsRef.current.delete(controller);
         setSendingText(null);
         setSendingRef(null);
+        setStreamingReply(null);
       }
     },
     [sessionRef, mutate, runTurnImages],
@@ -318,6 +375,7 @@ export function useStudioThread(args: {
     turns: data?.turns ?? args.fallback.turns,
     sendingText,
     sendingRef,
+    streamingReply,
     sendTurn,
     pendingByTurn,
     retryTurnImages,

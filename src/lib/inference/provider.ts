@@ -488,14 +488,23 @@ export async function streamNativeGenerate(
  * Non-streaming generate — accumulates the part stream into an OpenAI-shaped JSON
  * `Response` (`{choices:[{message:{content}}], usage}`). Used by the summariser,
  * card moderation, and the connection-test probe.
+ *
+ * `onText` (optional) fires per text delta as it arrives from the provider —
+ * the upstream call streams either way (generateParts uses streamText); this
+ * merely lets a caller observe the accumulation live (studio turn streaming).
  */
-export async function partsToJsonResponse(parts: AsyncGenerator<GenPart>): Promise<Response> {
+export async function partsToJsonResponse(
+  parts: AsyncGenerator<GenPart>,
+  onText?: (delta: string) => void,
+): Promise<Response> {
   let text = "";
   let usage: ProviderUsage | null = null;
   let firstError: { status: number; message: string } | null = null;
   for await (const part of parts) {
-    if (part.type === "text") text += part.text;
-    else if (part.type === "usage") usage = part;
+    if (part.type === "text") {
+      text += part.text;
+      onText?.(part.text);
+    } else if (part.type === "usage") usage = part;
     else if (part.type === "error" && !firstError) firstError = part;
   }
   if (firstError && !text) {
@@ -530,9 +539,10 @@ export async function nonStreamNativeGenerate(
   payload: GeneratePayload,
   apiKey: string | null,
   signal?: AbortSignal,
-  opts?: BuildModelOptions
+  opts?: BuildModelOptions,
+  onText?: (delta: string) => void
 ): Promise<Response> {
-  return partsToJsonResponse(generateParts(connection, payload, apiKey, signal, opts));
+  return partsToJsonResponse(generateParts(connection, payload, apiKey, signal, opts), onText);
 }
 
 // ── Structured output (memory extractor, Concern 1) ─────────────────────────
