@@ -218,7 +218,7 @@ ignores these rules opens a hole**. Full detail + rationale:
 > this hole in three routes at once (`/`, `/chat`, `/start`). There is no single
 > choke point for pages; the 18+ lockout (`isMinor` → `/eighteen-plus`, checked
 > FIRST) and the onboarding gate (`needsOnboarding` → `/onboarding`) are enforced
-> in FOUR places: `(app)/layout.tsx`, `(public)/layout.tsx`, `chat/layout.tsx`,
+> in FOUR places: `(app)/layout.tsx`, `(public)/layout.tsx`, `chats/layout.tsx`,
 > and `start/[id]/page.tsx`. APIs enforce the 18+ lockout centrally
 > (`withUser`/`withAdmin` → 403 `age_restricted`). Therefore:
 > - **Adding a new route group or top-level route is the dangerous moment.**
@@ -226,14 +226,20 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   modal exemption?) and wire them.
 > - **The app SHELL has the same multi-places problem as the gates.** `AppNav` is
 >   the shell (sidebar + mobile chrome wrapped around the page body) and is
->   mounted in **THREE** places: `(app)/layout.tsx`, `PublicShell`
+>   mounted in **FOUR** places: `(app)/layout.tsx`, `PublicShell`
 >   (`src/components/public-shell.tsx` — the dual-state wrap every public page
->   uses: signed-in shell / logged-out `PublicHeader`; Discover (`/`) and
->   `/u/[handle]` mount it, later community pages reuse it), and
->   `chat/layout.tsx` (forced `variant="rail"`: 64px icon
->   rail, no mobile chrome — chat's art header owns the mobile viewport). Same for
->   `AppThemeShell`. A shell change made in only one place makes the others
->   silently diverge. See `docs/architecture/app-shell-and-navigation.md`.
+>   uses: signed-in shell / logged-out `PublicHeader`; Discover (`/`), `/u/[handle]`,
+>   `/c`, `/s`, `/p`, `/i`, `/t` all mount it), `chats/(index)/layout.tsx`
+>   (the full shell for `/chats` + `/chats/import`), and `chats/[id]/layout.tsx`
+>   (forced `variant="rail"`: 64px icon rail, no mobile chrome — chat's art
+>   header owns the mobile viewport). Same for `AppThemeShell`. A shell change
+>   made in only one place makes the others silently diverge. See
+>   `docs/architecture/app-shell-and-navigation.md`.
+> - **`/chats` is the worked example of splitting gates from shells.** Its rooms
+>   need a different shell from its index, and a route group binds ONE shell to
+>   ONE gate — so `chats/layout.tsx` carries the gates for the whole tree and the
+>   two child layouts carry only the shell. Copy that shape rather than
+>   duplicating gates the way `/chat` vs `/chats` used to.
 > - **Enforce gates in a LAYOUT, not a page** — `redirect()` from a layout is a
 >   clean 307; from a `force-dynamic` page it degrades to a 1-second `<meta refresh>`.
 > - **`proxy.ts` only checks session-cookie PRESENCE** (not validity, not
@@ -271,8 +277,8 @@ and note the ONE "is this card any published version of a live character"
 predicate, `publishedCharacterForCard()`, lives beside the catalog in
 `characters/published-catalog.ts` and is shared by the chat-publish gate, its UX
 twin, and the public-avatar gate), image publishing (`published-images.ts` — the
-gallery/lightbox reads plus the ONE "which public character does this image land
-on" resolver, and the tombstone that purges the CDN and drops the R2 object only
+`/i` gallery + image-page reads plus the ONE "which public character does this
+image land on" resolver, and the tombstone that purges the CDN and drops the R2 object only
 when nothing references it), the browse surfaces (`gallery.ts` — the global feed
 plus the `CHAR_GALLERY` launch gate and its 24-image nav threshold; `tags.ts` —
 PURE and client-safe, because a tag has no table and `tagKey()` is the ONE
@@ -289,9 +295,12 @@ unions + zod schemas every later community slice extends; see
 `utils`, `validation`, `validators`, `env-flags`, `now`, `relative-time`, `user-paths`,
 `client-ip`, `api-client`, `report-error`, `sentry-scrub`, `text-limits`, `ssrf`,
 `rate-limit`, `image-validation`, `short-id` (the §7.1 humane-id generator, used by
-both published_* PKs and the private short_id URL aliases), `app-urls` (the private
+both published_* PKs and the private short_id URL aliases), `url-params` (the ONE
+query-string serializer — `buildSearchParams`/`queryString`/`withParam`; every
+canonical 308 and filter chip is built from it, see
+`docs/architecture/ui-url-inventory.md` §11), `app-urls` (the private
 URL builders — `chatUrl`/`characterEditorUrl`/… — the twin of `community/urls.ts`;
-hand-built `/chat/…`-style paths fail `test:community-urls`; see
+hand-built `/chats/…`-style paths fail `test:community-urls`; see
 `docs/features/humane-urls.md`). If a new file belongs to a domain, put it in that
 folder; only add to the root when it is truly used across domains with no domain home.
 Intra-`lib` imports use the `@/lib/...` alias (never `../sibling`), so a file moves

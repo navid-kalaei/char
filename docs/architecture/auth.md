@@ -509,7 +509,7 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |
 | Route handler (self-gate) | `img/[hash]/route.ts` | per-image ownership + 18+ lockout; public branch per hash | `/img/*` is in `PUBLIC_PATHS` (it must serve logged-out visitors + OG scrapers), so authorization is PER IMAGE: owner of a non-refused `generated_image` row → private bytes; a hash that is some non-banned user's CURRENT profile avatar (slice 3a, provenance re-verified per request) → public bytes; **everything else is the same 404**. NOT `withUser` — a wrapper would 401 the logged-out reader the route exists for. Slice 5 extends the public branch to `published_image`. |
 | Route handler (self-gate) | `og/[kind]/[id]/route.tsx` | per-subject liveness; never explicit imagery | The OG link-preview card (community slice 8). `/og/*` is in `PUBLIC_PATHS` because an OG scraper carries **no cookie** and a 307-to-`/login` would unfurl every shared link as a broken image. It renders only LIVE public subjects — unknown, tombstoned and admin-archived all resolve to `null` → **404**, so a taken-down page previews the site default, never what it used to be. It leaks nothing a logged-out visitor cannot already read on the page, and an explicit-flagged subject renders the BLURRED variant (decision 16), decided from stored classification, never from the request. |
-| Static (crawler plumbing) | `sitemap.ts`, `robots.ts` | live public pages only | `/sitemap.xml` + `/robots.txt` are in `PUBLIC_PATHS` (slice 8). The sitemap lists only pages a logged-out visitor can read: tombstoned/archived rows are excluded at the query, banned users' profiles are excluded (a ban is the §5 account tombstone, so the profile 404s), `/gallery` appears only while `CHAR_GALLERY` is on, and no signed-in surface is listed. |
+| Static (crawler plumbing) | `sitemap.ts`, `robots.ts` | live public pages only | `/sitemap.xml` + `/robots.txt` are in `PUBLIC_PATHS` (slice 8). The sitemap lists only pages a logged-out visitor can read: tombstoned/archived rows are excluded at the query, banned users' profiles are excluded (a ban is the §5 account tombstone, so the profile 404s), the `/i` gallery index appears only while `CHAR_GALLERY` is on (its `/i/<id>` image pages are listed regardless), and no signed-in surface is listed. |
 | Route handler (self-gate) | `api/public-avatar/persona/[id]/[seq]/route.ts` | per-row publication state | Published-persona version avatars (slice 3a): a frozen byte copy on the version row, served logged-out. Unknown id/seq, avatar-less versions, and MODERATION-removed personas are the same 404; author tombstones keep serving (pinned snapshots in published chats must keep rendering). Rides the already-public `/api/public-avatar/` prefix. |
 | Admin layout | `(app)/admin/layout.tsx` | admin role | Plus `withAdmin` on every admin API. |
 | Per-route | `requireUserId` / `requireAdmin` (pages), `withUser` / `withAdmin` (APIs) | auth + 18+ lockout + (admin) + 2FA-for-admins | The real per-request enforcement; APIs re-validate the session. |
@@ -602,7 +602,7 @@ choke point** for pages, so:
 
 ### Verified gate matrix (runtime, not code reading)
 
-| State | `/` | `/u/[handle]`, `/p/[id]`, `/s/[id]`, `/c/[id]`, `/gallery`, `/t/[tag]` | `/library`, `/chats`, `/settings` | `/chat/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
+| State | `/` | `/u/[handle]`, `/p/[id]`, `/s/[id]`, `/c/[id]`, `/i`, `/i/[id]`, `/t/[tag]` | `/characters`, `/settings` | `/chats/*`, `/start/*` | `/admin` | `/api/*` (user) | `/api/admin/*` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Logged out | 200 (Discover) | 200 (public page) | 307 → /login | 307 → /login | 307 → /login | 401 | 401 |
 | Authed, not onboarded | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 307 → /onboarding | 200 (own data) | 403 |
@@ -679,7 +679,8 @@ curation, §10.2) — never the screen. The same route's **`PATCH`** (also
 entry by its PUBLIC id — deliberately not the lineage id the POST/DELETE take,
 since an admin curates characters they did not publish.
 
-**Slice 5c adds a VIEW, not a route.** The image lightbox is `/c/[id]?img=<id>`
+**Slice 5c added a VIEW; the 2026-08-21 URL cutover promoted it to a ROUTE.**
+The image page is `/i/[id]` (it was `/c/[id]?img=<id>`)
 — there is no `/i/[id]` and no new `PUBLIC_PATHS` entry — so it inherits the
 character page's whole column: the same gates, the same slug 308 (`img` rides
 through with `t`/`c`/`h`), the same consent overlay. Its own rules: an image id
@@ -750,13 +751,14 @@ data pointing at a public id), and the ACTOR is dropped for `reacted`
 at the call sites, so a new call site cannot leak an identity by passing one.
 Probed by `npm run test:community-notifications`.
 
-**Slice 6c adds two PUBLIC pages and, again, no API route.** `/gallery` and
+**Slice 6c adds two PUBLIC pages and, again, no API route.** The gallery (`/i`
+since the URL cutover; `/gallery` before it) and
 `/t/[tag]` join the public column above — same `(public)` group, same six states,
 probed by `npm run test:community-browse`. Both are pure reads with no mutation
 of their own, so the only new wiring is two `PUBLIC_PATHS` prefixes (each with
 its rationale comment) and, for the gallery, one extra gate:
 
-- **`/gallery` is additionally behind the `CHAR_GALLERY` launch flag** (default
+- **The `/i` gallery is additionally behind the `CHAR_GALLERY` launch flag** (default
   OFF), enforced by the PAGE as a plain `notFound()`. It is deliberately NOT
   enforced in `proxy.ts`: that file is the public/private allowlist, not a
   feature-flag registry, and bouncing to `/login` would tell a visitor the
@@ -874,7 +876,7 @@ on unpatched Next.js. Affected: `<12.3.5`, `<13.5.9`, `<14.2.25`, `<15.2.3`
 
 - **This app runs Next.js 16.2.9** — well past the patch.
 - **Verified at runtime:** every exploit payload (`middleware`, `src/middleware`,
-  `src/proxy`, `pages/_middleware`, repeated-segment form) sent at `/library`,
+  `src/proxy`, `pages/_middleware`, repeated-segment form) sent at `/characters`,
   `/api/personas`, `/api/admin/users` stayed gated (307 → /login, 401) —
   identical to the no-header control. No bypass.
 - **Even if it weren't patched**, the per-handler guards above would still block

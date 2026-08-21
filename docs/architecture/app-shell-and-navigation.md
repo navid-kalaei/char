@@ -39,9 +39,10 @@ sidebar, then the content column. It is mounted by:
 
 | File | Covers | Variant |
 | --- | --- | --- |
-| `src/app/(app)/layout.tsx` | every authenticated page except `/`, `/u/*`, `/chat/*` and `/studio/*` | `full` |
+| `src/app/(app)/layout.tsx` | every authenticated page except `/`, `/u/*`, `/chats/*` and `/studio/*` | `full` |
 | `src/components/public-shell.tsx` (`PublicShell`) | every public page's signed-in branch — `/` (Discover) and `/u/[handle]` today, later community pages as they ship | `full` |
-| `src/app/chat/layout.tsx` | `/chat/[id]` (+ `/[chatId]`) | `rail` (forced) |
+| `src/app/chats/(index)/layout.tsx` | `/chats`, `/chats/import` | `full` |
+| `src/app/chats/[id]/layout.tsx` | `/chats/[id]` (+ `/[chatId]`) | `rail` (forced) |
 | `src/app/studio/layout.tsx` | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/roadmap/studio/architecture.md); a copy of the chat layout, same gate order, same prop list | `rail` (forced) |
 
 **Public pages mount the shell through ONE component** (community slice 1b):
@@ -62,7 +63,9 @@ choke point for pages. (Discover's page file sits in the nested
 Suspense boundary above a public content page would break its real-404 status,
 see auth.md §13.)
 
-`/chat/[id]` sits outside both groups and mounts the shell itself with
+`/chats/*` sits outside both groups. Since the 2026-08-21 URL cutover its GATES
+live once in `src/app/chats/layout.tsx` and the two child layouts carry only the
+shell — `(index)` the full one, `[id]` the rail. `/chats/[id]` mounts it with
 **`variant="rail"`** — a forced 64px icon rail on desktop (the collapse
 preference is not consulted, there is no expand toggle, and the brand mark is a
 plain link home) and **no mobile chrome at all** (no top header, no tab bar, no
@@ -131,16 +134,16 @@ cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
 - **Gallery and Favorites are ONE array, `browseItems`** — read by the sidebar,
   by the More sheet, and by `moreActive`. That last one is why the array exists:
   6c inlined Gallery into the sheet but never added it to `moreActive`, so
-  standing on `/gallery` on a phone lit **no tab at all** — the "you are nowhere"
+  standing on the gallery on a phone lit **no tab at all** — the "you are nowhere"
   state the derivation below was introduced to prevent. A hand-inlined sheet row
   is how that regression happens; an array is how it can't.
 - **No Create item.** "Create character" is a page action in the Discover
   header, not navigation.
 - **Connection is not in the nav.** It is reached from Settings, which already
-  carries a "Connection & model →" button; `/connection` still exists.
-- **Archived characters** are reached from the `/library` header
+  is a settings TAB since the URL cutover: `/settings/connection`.
+- **Archived characters** are reached from the `/characters` header
   (`Archived (N)`), not the nav — `/characters/archived` already treats
-  `/library` as its parent.
+  `/characters` as its parent — it is `?status=archived` on that page now.
 
 ### Collapse
 
@@ -251,10 +254,11 @@ inherits the same vars. Two rules keep that honest:
 | Concern | File |
 | --- | --- |
 | The shell: sidebar, mobile header, tab bar, More sheet, account menu, rail variant | `src/components/app-nav.tsx` |
-| Mount for every authenticated page except `/`, `/u/*` and `/chat/*` | `src/app/(app)/layout.tsx` |
+| Mount for every authenticated page except `/`, `/u/*` and `/chats/*` | `src/app/(app)/layout.tsx` |
 | Mount for public pages (dual-state: signed-in shell / logged-out header) | `src/components/public-shell.tsx` |
 | The logged-out light bar public pages share | `src/components/public-header.tsx` |
-| Mount for `/chat/*` (forced `variant="rail"`, no mobile chrome) | `src/app/chat/layout.tsx` |
+| Mount for `/chats/[id]` (forced `variant="rail"`, no mobile chrome) | `src/app/chats/[id]/layout.tsx` |
+| Mount for `/chats` + `/chats/import` (full shell) | `src/app/chats/(index)/layout.tsx` |
 | Tab-bar clearance + global footer | `src/components/app-footer.tsx` |
 | Accent class + `<html>` mirror | `src/components/app-theme-shell.tsx` |
 | Surface/brand tokens | `src/app/globals.css` |

@@ -129,7 +129,7 @@ Prod deploys are a deliberate act; this checklist is what earns one.
      (reserve → inference → settle), check the wallet moved sensibly
    - exercise whichever surface the release touched (create/publish/generate)
    - open Discover logged out + one public page (`/c/…`)
-   - sign in as admin (2FA) and load /admin + the moderation queue
+   - sign in as admin (2FA) and load /admin (308s to /admin/users) + the moderation queue
    - check GlitchTip for anything the pass just threw
 4. **Deploy prod** — steps 1–8 gate it; a failure at any step leaves the old
    version serving.
@@ -190,7 +190,7 @@ postgres-healthy → migrate-succeeded → app-start.
   Migration `0013` (applied in step 1) just adds the `char_catalog` table. The new
   app **auto-seeds** it from `data/char-models.yaml` on first boot (credentials
   encrypted); until then reads fall back to the YAML, so managed inference stays up
-  the whole time — **no extra step, zero downtime**. Thereafter edit via `/admin` →
+  the whole time — **no extra step, zero downtime**. Thereafter edit via `/admin/models` →
   "Char models"; push a later YAML hand-edit with `npm run catalog:seed -- --force`.
   Requires `CHAR_SECRETS_KEY`/`BETTER_AUTH_SECRET` (already set for BYOK).
 - **Avatars in Postgres (item #16):** avatar blobs moved off local disk into
@@ -541,7 +541,7 @@ Strongly recommended for a public instance: Turnstile keys (bot protection),
 
 > Email: to send password-reset / verification mail to real users, set
 > `RESEND_API_KEY` and an `EMAIL_FROM` on a domain you've **verified in Resend**.
-> Leave `RESEND_API_KEY` blank to disable email (admins can still reset at /admin).
+> Leave `RESEND_API_KEY` blank to disable email (admins can still reset at /admin/users).
 
 > ⚠️ **Build-time vs runtime — this determines how you apply a change.**
 > Every `NEXT_PUBLIC_*` variable is **inlined into the client bundle at image
@@ -576,7 +576,8 @@ webhook URLs use your real domain in place of `char.chat`.
 | **Discord community funnel** (Join buttons everywhere) | `NEXT_PUBLIC_DISCORD_INVITE_URL` (build) | build | Discord → server → **Invite People → Edit invite link → Expire: Never, Max uses: No limit → Copy**. Confirm it's live (not expired): `curl -s https://discord.com/api/v10/invites/<code>` returns the guild, not `Unknown Invite`. Blank = all Discord community surfaces self-hide. |
 | **Discord live online count** | `DISCORD_GUILD_ID` (runtime) | runtime | Discord → **Server Settings → Widget → Enable Server Widget**. Guild id is the first number in a `discord.com/channels/<guild>/<channel>` URL. Strip hides itself under 20 online. |
 | **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime), `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (build-time) | mixed | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…` + its `pk_live_…` sibling — the publishable key is BUILD-TIME: Dockerfile ARG + compose build arg; blank = the studio top-up sheet falls back to hosted Checkout). Add a webhook → endpoint `https://char.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/architecture/payments-billing.md`. |
-| **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key char uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps char's total bill. Branded models + their prices live in `data/char-models.yaml`; **reasoning models cost more than their visible output** — see [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs). |
+| **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key char uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin/models` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps char's total bill. Branded models + their prices live in `data/char-models.yaml`; **reasoning models cost more than their visible output** — see [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs). |
+| **OpenRouter BYOK one-click connect** (PKCE) | none (no key/secret — PKCE) | none | **Provider-side config only, and it MOVED.** The `callback_url` char sends is `<origin>/settings/connection` — it was `<origin>/connection` until the 2026-08-21 URL cutover (`ui-url-inventory.md` §13). Update the return URL in the **OpenRouter dashboard** to match, or the one-click "Connect with OpenRouter" flow returns to a 404 and no key is exchanged. Nothing in the app or the env files needs changing: the code builds it from `CONNECTION_PATH` (`src/lib/app-urls.ts`), so the route and the outbound URL cannot drift from each other. Manual key paste is unaffected. |
 | **Inference rate limit** | `CHAT_RATE_PER_MIN` (def 30), `CHAT_RATE_PER_DAY` (def 2000) (runtime) | runtime | None — per-user cap on `/api/chat`; admins exempt; window `0` disables. Defaults apply if blank. The only request-rate brake for BYOK users. |
 | **Chat import/export rate limit** | `CHAR_IMPORT_RATE_PER_MIN` (def 6), `CHAR_IMPORT_RATE_PER_DAY` (def 100), `CHAR_EXPORT_RATE_PER_MIN` (def 20), `CHAR_EXPORT_RATE_PER_DAY` (def 300) (runtime) | runtime | None — defaults apply if blank; `0` disables a window. Own bucket, so an import can't eat a user's message allowance. **Also enforced per-IP at 4×** these numbers, so a compromised session can't vacuum an account's history in a loop. |
 | **Trusted proxy hops** | `CHAR_TRUST_PROXY_HOPS` (def 1) (runtime) | runtime | **Set this correctly or per-IP rate limiting is wrong.** It's how many reverse proxies APPEND to `X-Forwarded-For` before the request reaches the app. Plain host nginx (`proxy_add_x_forwarded_for`) is **1**; behind a CDN that also appends, **2**. nginx appends the real peer to whatever XFF the *client* sent, so the trustworthy entry is the **rightmost** — too high and a client can forge its IP to bypass limits; too low and everyone behind the proxy shares one bucket. ⚠ **This deployment sits behind Cloudflare, so the live value is 2, not the 1 that `.env.production.example` ships.** Don't set it from memory — `npm run verify:edge -- --url https://<domain>` detects the topology and tells you the required value ([cloudflare.md](cloudflare.md) task 0). Re-run it after any change to the proxy chain. |
@@ -878,7 +879,7 @@ Reload nginx: `nginx -t && systemctl reload nginx`.
 ## 6. First user = admin
 
 The **first account to register** on `https://char.chat/signup` becomes the char
-admin and can manage users at `/admin`. Register yourself first — do it
+admin and can manage users at `/admin/users`. Register yourself first — do it
 immediately after the stack is public.
 
 > Note: registration happens in the browser. If Turnstile is enabled (it should
@@ -921,12 +922,12 @@ npm run verify:edge -- --url https://char.chat --origin <origin-ip>
 for i in 1 2 3 4 5; do curl -s -o /dev/null -X POST https://char.chat/api/billing/webhook/stripe -d x; done
 ```
 
-Then in a browser: sign up (first account = admin), open `/admin`, create a
+Then in a browser: sign up (first account = admin), open `/admin/users`, create a
 character, send a chat message (requires connecting a provider key in settings).
 
 ## 8. Post-deploy configuration (optional)
 
-- **Admin settings** — `/admin` exposes instance-wide settings (policy prompts,
+- **Admin settings** — the `/admin` tabs expose instance-wide settings (policy prompts,
   model/embedding overrides, context budget). They persist in
   `data/admin-settings.json` inside the `char-data` volume.
 - **Public character library** — the logged-out home page shows the
@@ -964,9 +965,9 @@ character, send a chat message (requires connecting a provider key in settings).
   an image runs no screen either (images are judged at generation), so what the
   limit protects is other people's character pages, which anyone holding the
   character can publish onto.
-- **The `/gallery` LAUNCH FLAG (community slice 6c) — the one browse surface that
+- **The `/i` gallery LAUNCH FLAG (community slice 6c) — the one browse surface that
   ships OFF.** `CHAR_GALLERY` is unset by default, and while it is unset
-  `/gallery` is a plain 404 and the sidebar entry is hidden. This is a product
+  `/i` is a plain 404 and the sidebar entry is hidden. This is a product
   gate, not a safety one: set `CHAR_GALLERY=on` (compose already forwards it, so
   it is an env edit + restart, **no rebuild**) when there is enough published art
   for the page to read as a place. `npm run check:env` WARNS while it is off, so
@@ -1060,7 +1061,7 @@ npm run catalog:seed            # absent-only: seed the DB from the YAML (no-op 
 npm run catalog:seed -- --force # RE-IMPORT: overwrite the DB catalog from the YAML
 ```
 
-After the first seed, **edit via `/admin` → "Char models"** (DB-backed; changes
+After the first seed, **edit via `/admin/models`** (DB-backed; changes
 hot-reload across replicas within a few seconds — no restart, no button). The admin
 page edits **every model field** (price, name, description, context window, reasoning
 flag + reserve multiplier, tokenizer, structured-output, visibility, default
@@ -1223,7 +1224,7 @@ context length `C`. It resolves `C` in order: branded catalog → **live OpenRou
   the result; it's never written at runtime. Stale only means a brand-new model
   falls back to the 8192 default until refreshed.
 - BYOK users on undetectable providers can set a manual **context window override**
-  on `/connection` (per-user, capped at 2M; `0` = auto, a detected window always
+  on `/settings/connection` (per-user, capped at 2M; `0` = auto, a detected window always
   wins). A prompt that exceeds the provider's real window returns a friendly
   `context_overflow` to the user; the raw provider error is logged for admins via
   `report-error` (see §8). No deploy config needed.

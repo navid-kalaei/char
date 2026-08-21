@@ -8,15 +8,17 @@ the short id is the ONLY form the pages resolve.
 
 | surface | URL |
 | --- | --- |
-| chat room | `/chat/xx7wh8wcqvm9` · `/chat/xx7wh8wcqvm9/k3m2p4q8r7s9` |
+| chat room | `/chats/xx7wh8wcqvm9` · `/chats/xx7wh8wcqvm9/k3m2p4q8r7s9` |
 | character pages | `/characters/xx7wh8wcqvm9/edit\|lore` (`…/images` retired — generation lives at `/studio/<ref>`) |
-| creator idea | `/characters/ideas/<ideaRef>` (`creator_idea.short_id`) · index at `/characters/ideas` |
-| creator cast | `/characters/ideas/<ideaRef>/cast` — the idea's finish line |
-| cast member sheet | `/characters/ideas/<ideaRef>/cast/<memberRef>` (`creator_cast_member.short_id`) — a member whose idea ≠ the path's idea is a 404, never a redirect (canonical-URL rule) |
+| creator idea | `/ideas/<ideaRef>` (`creator_idea.short_id`) · index at `/ideas` |
+| creator cast | `/ideas/<ideaRef>/cast` — the idea's finish line |
+| cast member sheet | `/ideas/<ideaRef>/cast/<memberRef>` (`creator_cast_member.short_id`) — a member whose idea ≠ the path's idea is a 404, never a redirect (canonical-URL rule) |
 | persona editor | `/personas/<short>` |
 | lorebook editor | `/lorebooks/<short>` |
 
-The creator's API tree mirrors the pages 1:1 under `/api/characters/ideas/…`
+The creator's API tree still lives under `/api/characters/ideas/…` — the
+2026-08-21 URL cutover moved PAGE urls only, so the pages are `/ideas/…` while
+their API keeps its path
 (detail, `deal`, `cast` commit, and the member's `card` / `look` / `portrait` /
 `portraits` / `avatar` / `sections/<key>/reroll|retry|restore`). The character's
 own refs (`characterRef`, internal lineage id) never appear on the creator wire
@@ -59,7 +61,7 @@ a ref that doesn't exist. There is no redirect layer.
     components take an `editRef` for the same split.
   - `/start` resolves the clone's ref before redirecting; fork/remix APIs
     return short-ref URLs.
-- **No slugs on private URLs.** In `/chat/[id]/[chatId]` a name-slug is
+- **No slugs on private URLs.** In `/chats/[id]/[chatId]` a name-slug is
   grammatically ambiguous with the chatId segment, and private editors aren't
   share targets; the slug's memorability job is done by the public pages.
 
@@ -77,10 +79,10 @@ a ref that doesn't exist. There is no redirect layer.
 `src/lib/app-urls.ts` is the private twin of `community/urls.ts` — `chatUrl()`,
 `characterEditorUrl()`, `personaEditorUrl()`, `lorebookEditorUrl()` — and the
 static guard (`npm run test:community-urls`) fails any hand-built
-`/chat/… /characters/… /personas/… /lorebooks/…` template outside it.
+`/chats/… /characters/… /ideas/… /personas/… /lorebooks/…` template outside it.
 
 `npm run test:short-ids` (in the CI DB list): mint-shape, short-resolves /
 UUID-does-NOT-resolve, cross-user isolation for all four tables, alias
 stability across the chat metadata upsert, and refs carried on store reads.
 Runtime probes: short → 200, UUID → 404, wrong-user ref → 404, `/start` →
-`/chat/<short>` directly.
+`/chats/<short>` directly.
