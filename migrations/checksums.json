@@ -62,5 +62,6 @@
   "0060_user_short_id.sql": "020ae317558075aacb9c1560b5c435da44974b939f7fc98514310cf795b4ebed",
   "0061_windy_maelstrom.sql": "dfbe7cfb3a9d6522426b401373dd22144c230f76d5f438862d44f18112117d33",
   "0062_usage_character_is_lineage.sql": "830f4d840dfb6a509bf46a07ec55cfc69ec7d2687f4b4f2f9cfdbc31fa1d118b",
-  "0063_illegal_rage.sql": "cef68c7756d42fc2618fc86d7de4aec9afeac8394cef511ceb00765e361ed08e"
+  "0063_illegal_rage.sql": "cef68c7756d42fc2618fc86d7de4aec9afeac8394cef511ceb00765e361ed08e",
+  "0064_cooing_blockbuster.sql": "18f1b7c8945857ac361e03abfbe3a85bac64adb2ad3cd63a65fcd07fbeb6829c"
 }
