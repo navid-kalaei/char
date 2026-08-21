@@ -151,6 +151,62 @@ async function main() {
         erasure.DELETED_ACCOUNT_RETENTION_DAYS === 30,
     );
 
+    // ── COVERAGE: every user-keyed table is classified ────────────────────────
+    // The sweep is a hand-written list of DELETEs. Nothing about adding a new
+    // user-keyed table forces anyone to think about erasing it, so a table
+    // holding conversation-grade content could go unerased silently and forever
+    // — the failure mode this guard exists to make impossible. It is the schema
+    // equivalent of `assertNever`: classify the table or fail.
+    console.log("\n  erasure coverage (schema exhaustiveness):");
+    {
+      const cov = erasure.ERASURE_COVERAGE;
+      const declared = new Set<string>([
+        ...cov.erased,
+        ...cov.scrubbed,
+        ...Object.keys(cov.survives),
+      ]);
+      const { rows } = await pgPool.query<{ table_name: string }>(
+        `SELECT DISTINCT c.table_name
+           FROM information_schema.columns c
+           JOIN information_schema.tables t
+             ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+          WHERE c.table_schema = 'public'
+            AND c.column_name = 'user_id'
+            AND t.table_type = 'BASE TABLE'
+          ORDER BY 1`,
+      );
+      const live = rows.map((r) => r.table_name);
+      const unclassified = live.filter((t) => !declared.has(t));
+      const stale = [...declared].filter((t) => !live.includes(t));
+      check(
+        "every user-keyed table is classified erased/scrubbed/survives",
+        unclassified.length === 0,
+        unclassified.length
+          ? `UNCLASSIFIED: ${unclassified.join(", ")} — add it to ERASURE_COVERAGE and say what happens to it`
+          : "",
+      );
+      check(
+        "…and no classified table has been dropped from the schema",
+        stale.length === 0,
+        stale.length ? `STALE: ${stale.join(", ")}` : "",
+      );
+      const noReason = Object.entries(cov.survives).filter(([, why]) => !why || why.length < 12);
+      check(
+        "every survivor carries a reason",
+        noReason.length === 0,
+        noReason.map(([t]) => t).join(", "),
+      );
+      // A table cannot be in two buckets — that would make the policy ambiguous
+      // and let a rename silently pass the exhaustiveness check above.
+      const seen = new Set<string>();
+      const dupes = [...cov.erased, ...cov.scrubbed, ...Object.keys(cov.survives)].filter((t) => {
+        if (seen.has(t)) return true;
+        seen.add(t);
+        return false;
+      });
+      check("no table is classified twice", dupes.length === 0, dupes.join(", "));
+    }
+
     console.log("\n  erasure sweep:");
     const res = await erasure.eraseExpiredDeletedAccounts();
     check("sweep found the expired account", res.scanned >= 1, JSON.stringify(res));
