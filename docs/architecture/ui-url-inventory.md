@@ -355,16 +355,20 @@ Each rule is falsifiable: point at a URL and check it.
    tab, page, range, search) never rides a path segment.
 2. **Every prefix resolves.** Deleting the last segment lands on the parent
    resource or its index: `/chats/<c>/<t>` → `/chats/<c>` → `/chats`. A bare
-   public namespace root 308s to its browse surface where one exists (`/c` →
-   `/`, `/t` → `/`, `/i` → `/gallery`) and 404s where none does (`/s`, `/p`,
-   `/u` — until a stories/personas/user-discovery index ships).
+   public namespace root renders its index where one exists (`/i` = the image
+   gallery), 308s to it where the index lives elsewhere (`/c` → `/`, `/t` →
+   `/` — Discover is the character index and the homepage), and 404s where
+   none does (`/s`, `/p`, `/u` — until a stories/personas/user-discovery
+   index ships; the namespace root is where such an index lands).
 3. **Share namespaces are single letters; everything else is a full word.**
    The public share anchors keep one-letter prefixes — `/c /s /p /u /t /i` —
    each mapping 1:1 to its OG kind. This is not just terseness: it hard-splits
    the public surface from the private word-namespaces (`/c/<id>` public vs
    `/characters/<id>` private can never collide or share a gate by accident).
    A full-word root path is session-gated, with the fixed public exceptions:
-   `/gallery`, `/terms`, `/eighteen-plus`, `/start`, and the auth flow.
+   `/terms`, `/eighteen-plus`, `/start`, and the auth flow — all platform/
+   entry pages, never content: every public content surface is a letter
+   namespace (which is why the gallery moves to `/i`, §15.14).
 4. **One id currency in page URLs: short · handle · tagKey · task-enum.**
    UUIDs never appear in a page URL — the `user` table gets a short id so
    `/admin/users/<uuid>` dies. Slugs are decorative only (never resolved). The
@@ -438,7 +442,8 @@ Each rule is falsifiable: point at a URL and check it.
     never existed; a real target with no reports is a 200 empty state, which
     is a different thing). Identity-bearing query junk (`?version=`) → 404.
     View-state junk → silent default, never 404 (never bounce a crawler).
-    Feature-flagged surfaces (`/gallery`) 404 indistinguishably from absence.
+    Feature-flagged surfaces (the `/i` gallery under `CHAR_GALLERY`) 404
+    indistinguishably from absence.
 12. **Filterable list pages keep their filters in the URL.** If the API call
     behind a table takes filter params, the page URL carries the same filters
     (`/settings/usage`, `/admin/usage` graduate). Exceptions, deliberate:
@@ -454,6 +459,20 @@ Each rule is falsifiable: point at a URL and check it.
 15. **URLs are minted only by the central builders** (`community/urls.ts`,
     `app-urls.ts`, `auth-paths.ts`), and query strings only by ONE serializer
     (§8.10's five collapse into `buildSearchParams`).
+16. **The publish wall: a share affordance emits only a public URL, and only
+    for a published row.** Publishing mints a NEW short id in a `published_*`
+    table, so a resource's public URL is never derivable from its private one
+    — two id currencies, one per side of the wall. Share controls exist only
+    on public surfaces (`ShareSheet` mounts on `/c` `/s` `/p` `/u`; its
+    `path` prop is builder-minted by contract) or, on a private surface, only
+    AFTER a successful publish, copying the public URL the publish API
+    returned (`publish-chat.tsx`, `publish-persona.tsx`). An unpublished
+    resource renders **Publish, never Share**, gated fail-closed by the
+    published-row resolvers (`publishedCharacterForCard()`, the story-publish
+    B1 checks). A private URL that escapes anyway (address-bar copy — the one
+    channel no affordance controls) resolves only for its owner (owner-scoped
+    404, rule 11) and unfurls no OG card (`/og` renders live public subjects
+    only). A new share control anywhere must satisfy all three clauses.
 
 ## 12. The target map
 
@@ -471,12 +490,12 @@ Same grouping and columns as §2. **ᶜ** = client-read one-shot (rule 10).
 | `/s/<short>[/<slug>]` | Story | `?comments=top\|new` |
 | `/t/<tagKey>` | Tag browse | `?tab=all\|characters\|images` |
 | `/u/<handle>` | Public profile | `?tab=characters\|stories\|personas` |
-| `/gallery` | Global image gallery | `?sort=top\|new` |
+| `/i` | Global image gallery — the `i` namespace index (was `/gallery`) | `?sort=top\|new` |
 | `/terms` | Terms of Service (consent-exempt) | — |
 | `/eighteen-plus` | 18+ lockout exit (consent-exempt) | — |
 
-Bare roots: `/c` and `/t` 308 → `/`; `/i` 308 → `/gallery`; `/s` `/p` `/u` 404
-(rule 2).
+Bare roots: `/c` and `/t` 308 → `/`; `/i` renders the gallery; `/s` `/p` `/u`
+404 (rule 2).
 
 **Auth / entry** — bare top-level routes, self-gating, proxy-public
 
@@ -573,7 +592,7 @@ smells (S).
 | `/s/<short>[/<slug>]` | `/s/<short>[/<slug>]` | param rename | R7/S2 — `c`→`comments` |
 | `/t/<tagKey>` | `/t/<tagKey>` | param rename | R7/R8 — `show`→`tab`; R9/S4 — normalization 308 stops dropping the query |
 | `/u/<handle>` | `/u/<handle>` | keep | URL keeps; R12/S5/S6 — tabs graduate to `?tab=characters\|stories\|personas` |
-| `/gallery` | `/gallery` | keep | R3 exception list; `sort` already canonical (R7) |
+| `/gallery` | `/i` | rename | R2/R3 — the gallery is the `i` namespace's index; kills R3's only content-page exception (§15.14) |
 | `/terms` | `/terms` | keep | consent-exempt (`EXEMPT_PATHS` matches exact pathname); renaming buys nothing |
 | `/eighteen-plus` | `/eighteen-plus` | keep | consent-exempt + `AGE_RESTRICTED_PATH`; every gate redirects here |
 
@@ -606,7 +625,7 @@ smells (S).
 | `/library` | `/characters` | rename | R1/R3 — the collection index must share its members' namespace (`/characters/<id>` are its children) |
 | `/chats` | `/chats` | keep | URL right; the page moves into the `chats/` layout tree (§16) so index + rooms share gates |
 | `/characters/archived` | `/characters?status=archived` | merge | R1 — archived is a lifecycle filter of one collection, not a sibling resource |
-| `/images` | `/images` | keep | R3 — plural word, private root; distinct from public `/gallery` |
+| `/images` | `/images` | keep | R3 — plural word, private root; the public gallery is `/i` (R16 — the two sides of the wall no longer share a vocabulary) |
 | `/favorites` | `/favorites` | param rename | URL keeps; R8 — tab values pluralize (`character`→`characters`, …) |
 | `/inbox` | `/inbox` | keep | R1/R3 — correct as-is |
 | `/characters/new` | `/ideas/new` + `/ideas/<short>/spark` | split | R1 — the spark creates an *idea*, not a character; R1/S8 — `?from=<idea>` was identity in a query, becomes the `/spark` child |
@@ -664,7 +683,8 @@ smells (S).
 | `/admin/users/<short>/chats/<short>` | The chat viewer with that chat open (today `?chat=`) | `(app)` + `requireAdmin()` |
 | `/admin/moderation/<kind>/<short>` | Reported-target detail (today `/admin/moderation/item?kind=&id=`); `<kind>` = the 7-value `COMMUNITY_TARGET_KINDS`, verbatim | `(app)` + `requireAdmin()` |
 | `/admin` (stub) | 308 → `/admin/users` | `(app)` + `requireAdmin()` before redirecting |
-| `/c`, `/t`, `/i` (roots) | 308 → `/` · `/` · `/gallery` (rule 2) | `/c` and `/t` bare roots already pass the proxy (`pathname === "/c"` / `"/t"` in `isPublic`); `/i` needs bare + prefix added |
+| `/i` | The global image gallery — the `i` namespace index (today `/gallery`; the `CHAR_GALLERY` flag still gates it as a 404) | `(public)` — 18+/onboarding + `PublicShell`; the new bare-`/i` + `/i/` proxy entries REPLACE the `/gallery` ones |
+| `/c`, `/t` (roots) | 308 → `/` (rule 2) | both bare roots already pass the proxy (`pathname === "/c"` / `"/t"` in `isPublic`) |
 
 Route-group consequences of the moves (the §13 rows): the `/chats` tree
 becomes `src/app/chats/` with a `layout.tsx` carrying auth + 18+/onboarding
@@ -736,8 +756,7 @@ the new `/i/` prefix.
 11. **`chat_message` stays underscored in `/admin/moderation/<kind>/<id>`.**
     A hyphenated URL alias would be a second parallel list of the union
     (fragility rule 5). Verbatim union values win over URL aesthetics.
-12. **Not changed, deliberately:** `/gallery` at root (public browse surface,
-    already in `PUBLIC_PATHS` + sitemap); `/terms` + `/eighteen-plus`
+12. **Not changed, deliberately:** `/terms` + `/eighteen-plus`
     (consent-exempt by exact pathname — any rename edits `EXEMPT_PATHS` and
     buys nothing); the auth-flow URLs; `/favorites`/`/inbox`/`/images` as
     private root words; `?enroll=2fa` (renders a distinct prompt — page
@@ -752,13 +771,36 @@ the new `/i/` prefix.
     verified as `COMMUNITY_TARGET_KINDS`, 7 values, no `account`; the queue's
     was not re-checked); whether any OG card exists for `/p?v=` historical
     versions (assumed none).
+14. **`/i` as the gallery vs keeping `/gallery`** (supersedes the earlier
+    "keep" verdict). Chose `/i`: the gallery is the browse surface of the
+    image namespace, and rendering it at the namespace root removes rule 3's
+    only content-page exception, completes `/i/<id>` → `/i`, and sets the
+    pattern the backlogged user-discovery page will want at `/u`. "Gallery"
+    survives as the nav LABEL, not a path — and never as an API path: a
+    future feed endpoint is `GET /api/community/images` (the resource is
+    published images; "gallery" is presentation). Accepted cost: bare `/i`
+    reads worse aloud than `/gallery`; gallery links are clicked and
+    unfurled, not dictated.
+15. **The publish wall (rule 16) — how true it is today.** Verified: the
+    ShareSheet mounts only on `/c` `/s` `/p` `/u` and documents its `path`
+    prop as builder-minted; the only copy-link on private surfaces is inside
+    the publish flows (`publish-chat.tsx`, `publish-persona.tsx`), rendered
+    after success and copying the publish API's returned public URL; story
+    publishing is fail-closed on unpublished pieces ("isn't in the public
+    catalog, so this chat can't be published yet"). The other clipboard
+    writers (2FA codes, promo codes) copy no URLs. The residual channel is
+    the address bar — uncontrollable by design, and defused by the id split
+    (public short ≠ private short), owner-scoped 404s, and the OG route's
+    live-public-only rendering. So the invariant holds by construction;
+    rule 16 exists to make it survive the next share control.
 
 ## 16. Blast radius
 
 An inventory, not a schedule.
 
 **URL builders (the redesign's real diff):**
-- `src/lib/community/urls.ts` — `characterImageUrl` (`?img=`) deleted,
+- `src/lib/community/urls.ts` — `GALLERY_PATH` becomes `/i`;
+  `characterImageUrl` (`?img=`) deleted,
   replaced by an `/i/` page builder; `startUrl` emits `?version=`; section-
   sort param names (`stories/comments/highlights/chats`) become exported
   constants if links spell them.
@@ -772,7 +814,8 @@ An inventory, not a schedule.
   `buildSearchParams`.
 
 **Gating & routing:**
-- `src/proxy.ts` — add the `/i/` prefix (public). No other allowlist change:
+- `src/proxy.ts` — add bare `/i` + the `/i/` prefix (public) and retire the
+  `/gallery` entries. No other allowlist change:
   every rename/move stays on its side of the session wall.
 - `src/components/consent-gate.tsx` — `EXEMPT_PATHS` untouched (`/terms`,
   `/eighteen-plus` keep their exact pathnames).
@@ -790,13 +833,15 @@ An inventory, not a schedule.
   `/c` into the `/i` page.
 - `src/app/sitemap.ts` + `src/lib/community/sitemap.ts` — today emits
   characters, stories, personas, profiles (verified; no image entries): add
-  `/i/` entries for live published images, keep static paths.
+  `/i/` entries for live published images; the `/gallery` static path
+  becomes `/i` (still flag-conditional). OG kind `g` survives as the index
+  card of the `i` namespace (id = sort, unchanged).
 - `src/app/robots.ts` — no change (allow-all + sitemap pointer).
 
 **Navigation & inbound links:**
 - `AppNav` (three mounts — `(app)/layout.tsx`, `PublicShell`, chat rail):
-  Library → `/characters`, import/connection entries, chats link unchanged
-  in spelling but new tree.
+  Library → `/characters`, Gallery → `/i` (label unchanged),
+  import/connection entries, chats link unchanged in spelling but new tree.
 - Emails: password reset (`/reset-password?token=` — unchanged),
   verification `callbackURL`s (`/login`, `/settings/billing` — unchanged),
   low-balance (`/settings/billing` — unchanged), priority-report (target

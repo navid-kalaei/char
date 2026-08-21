@@ -609,7 +609,7 @@ Same grouping as §7. Only changes and load-bearing params are annotated;
 | `/api/community/characters/[id]/remix` | POST | was flat `/api/community/remix` with the target in the body — identity to path (A1) |
 | `/api/community/chats` | POST | unchanged (already the collection-POST publish pattern) |
 | `/api/community/chats/[id]` (+`/fork`) | PATCH DELETE / POST | unchanged; published short |
-| `/api/community/images` | POST | unchanged |
+| `/api/community/images` | POST | unchanged; a future gallery feed is `GET` here (`?sort=&limit=&offset=`) — "gallery" is a presentation word and never appears in an API path (ui §15.14) |
 | `/api/community/images/[id]` | PATCH DELETE | unchanged |
 | `/api/community/personas` | POST | publish door — body `{personaRef}` (was `…/personas/[id]/publish`, private uuid) |
 | `/api/community/personas/[id]/use` | POST | was flat `personas/use` — identity to path (A1); id = published short |
@@ -934,6 +934,14 @@ public surface.
     runTask mapper); what `/api/admin/users` POST mutates; whether any
     caller depends on `/api/studio/sessions/[ref]`'s uuid tolerance (S3 says
     it exists; who sends uuids was not traced).
+13. **Share URLs are a publish-API contract, not a client guess.** The
+    public URL a share/copy control hands out is the one the publish
+    response returns (`done.url` in `publish-chat.tsx` /
+    `publish-persona.tsx`) — minted server-side from the freshly created
+    `published_*` row. Keep it that way: a client must never derive a public
+    URL from a private ref (the two id currencies make it impossible by
+    construction, ui §11.16), so publish/read responses for publishable
+    kinds always carry the canonical public URL alongside the public id.
 
 ## 15. Blast radius
 
