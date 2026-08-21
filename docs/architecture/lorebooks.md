@@ -147,7 +147,7 @@ sequenceDiagram
     Note over API: withUser + zod + ownership-gated
     U->>UI: attach / forget / create a book
     UI->>API: PUT { lorebookIds:[...] }  (or POST { name })
-    API->>API: getCharacter(userId, id)  ← verify ownership
+    API->>API: resolveLineageRef(userId, ref)  ← verify ownership
     API->>LIB: setLorebookLinksForCharacter()  /  createLorebook()
     LIB->>LIB: ownedBook() per id  ← verify each book is yours
     LIB->>DB: replace this character's junction rows
@@ -267,9 +267,12 @@ and never fails an otherwise-good import (`src/lib/import.ts`).
 - Every `/api/characters/[id]/lorebooks` and `/api/lorebooks/*` handler is
   `withUser` + `readJsonBody`+zod (no bare handlers, no hand-rolled session
   checks). Identity comes only from the session.
-- Character ownership is verified via `getCharacter(userId, id)` **before** any
-  link is written; each lorebook id is re-checked with `ownedBook()` inside the
-  lib. A user can never attach/read another user's book or character (returns
+- Character ownership is verified **before** any link is written — the route
+  resolves the humane `characterRef` with `resolveLineageRef(userId, ref)`,
+  which matches `short_id` AND `user_id`, so the resolve IS the gate; each
+  lorebook id is re-checked with `ownedBook()` inside the lib. A body that
+  pre-links characters carries `characterRefs`, resolved the same way
+  (`ownedCharacterIds`), never raw lineage uuids. A user can never attach/read another user's book or character (returns
   404; covered by `npm run test:character-lorebook`).
 - Entry/junction tables have no `userId`; any direct query **must** join back to
   `lorebook` to stay user-scoped.

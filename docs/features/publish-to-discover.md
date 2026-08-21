@@ -61,7 +61,9 @@ Publishing operates over the **lineage** identity (see
   has now. Unpublish is catalog-addressed instead — see below.
 - The catalog's `public_id` is the Discover/clone identity; `clonePublicCharacter`
   takes it and mints the cloner a fresh per-user lineage over the shared `card_id`
-  (no bytes copied — the dedup win).
+  (no bytes copied — the dedup win). It returns BOTH ids of that lineage,
+  `{ lineageId, ref }`: the uuid for the store calls that follow, the humane ref
+  for the URL the caller redirects to — so nothing re-reads the row to find it.
 
 ## Avatars: content-addressed bytes in Postgres
 
@@ -82,7 +84,7 @@ archivePublishedByPublicId(publicId)       → boolean
 ```
 
 **publishCharacter:** resolve the source lineage in the admin's own library
-(`getCharacter`; 404 if absent) → `upsertPublished({sourceUserId, sourceLineageId,
+(`getCharacterById`; 404 if absent) → `upsertPublished({sourceUserId, sourceLineageId,
 cardId, tagsOverride})`. Idempotent per source lineage: first publish mints a
 `public_id`; republish UPDATES the same row's `card_id` (+ tags) and clears
 `archived_at`, keeping the `public_id`. → `revalidateTag(PUBLIC_LIBRARY_TAG)`.

@@ -7,7 +7,7 @@ what it deliberately deferred, and what turned up along the way. Every item says
 what is broken TODAY, not what it would be nice to have.*
 
 **Nothing here blocks launch.** Items 3–5 are places where the shipped behavior
-is narrower than §12; 6 is unrelated and pre-existing; 7–11 are what the API
+is narrower than §12; 6 is unrelated and pre-existing; 7–9 are what the API
 cutover left. Ticked items should be deleted, not left ticked.
 
 *Updated 2026-08-21 (second pass), after the API cutover
@@ -17,9 +17,14 @@ and `user.short_id` shipped inside it — every admin page URL and admin API pat
 now names an account by that ref, so uuid is no longer any URL's id format.
 Item 4's "needs a resolve step" note is resolved too: the `?character=`/`?chat=`
 usage filters take short refs and resolve at the API boundary; only the UI
-controls are missing. Items 7–11 are new, and they are the honest remainder of
-the API half — two deliberate carve-outs, two coverage gaps, and one hazard the
-migration walked into.*
+controls are missing.*
+
+*Updated 2026-08-21 (third pass), after the follow-up that closed the API half's
+two deliberate carve-outs — F7 (the character/chat id currency) and F8 (the
+wand's `runId`), branch `url-refactor-finish`. Both are DONE and therefore
+deleted, and the remaining items renumbered; what is left is two coverage gaps
+and one hazard the migration walked into. See `url-inventory.md` §14.12 for what
+that follow-up cost and the one bug it caused.*
 
 ---
 
@@ -102,45 +107,7 @@ is not something to fold into a URL migration.
 
 ---
 
-## 7. `Character.id` is still the lineage uuid on server-rendered props
-
-**Status:** deliberate carve-out (recorded as F7 in `url-inventory.md` §14.12).
-
-Every character *path* and every named body ref (`characterRef`) is the short id.
-But the `Character` view type still carries `id` = lineage uuid with `shortId`
-beside it (`lib/characters/characters.ts:55`), and `LorebookInput.characterIds`
-(`lib/lorebooks/lorebook-types.ts:82`) still carries lineage uuids in a request
-body — the one place a character uuid still crosses the wire.
-
-Why it was left: A2's text scopes to "every client-visible row ref **in an API
-URL**", and no character URL carries a uuid. Collapsing the view type is the same
-shape as the persona/lorebook/studio/image collapses that DID ship (one `id` that
-IS the ref, uuid confined to the store module) — a coherent follow-up, not a
-half-flip to smuggle into a commit about something else.
-
-Worth doing because the dual field is exactly the two-currency smell A2 exists to
-kill, and it is the reason `character-actions.tsx` carried an `editRef` prop
-beside `characterId` until phase 3.9 deleted it.
-
-- [ ] Collapse `Character.id` to the short ref; keep the uuid inside `characters.ts` / `character-store.ts`
-- [ ] Rename `LorebookInput.characterIds` → `characterRefs`, resolving in `assertOwnedCharacters`
-- [ ] Sweep the internal callers that pass a lineage uuid (`creator-build.ts`, `characters/[id]/lorebooks` route, `chat-memory-entities.ts`)
-
-## 8. `llm_task_run.runId` crosses as a uuid in a request body
-
-**Status:** deliberate carve-out (F8).
-
-`PATCH /api/tasks/generations` takes `runId: z.string().uuid()` — a client-visible
-row ref that is still an internal PK. `llm_task_run` is not in A2's list of tables
-needing a short id, and the id rides a body rather than a URL, which is why the
-cutover did not mint a seventh short-id column for it.
-
-The same reasoning covers `UsageRow.chatId` / `characterId`: they are display
-join keys the client renders through a name map and never puts in a URL.
-
-- [ ] Decide whether the wand's run id is worth a `short_id` migration, or whether "not in a URL" is the permanent line
-
-## 9. Two API families have no HTTP-level test coverage
+## 7. Two API families have no HTTP-level test coverage
 
 **Status:** gap the cutover inherited and did not close.
 
@@ -157,7 +124,7 @@ suites + a hand-run probe rather than a standing net. The probes were throwaway.
 - [ ] Add an HTTP smoke pass for the ideas tree (create idea → cast → member sheet → one section action)
 - [ ] Add one for the admin catalog PATCH and the prompt PATCH/runs GET (needs a 2FA-enrolled admin — copy `moderation-queue-tests.mjs`'s TOTP enrollment)
 
-## 10. The URL guard covers `src/` only, so `scripts/` can spell a dead path
+## 8. The URL guard covers `src/` only, so `scripts/` can spell a dead path
 
 **Status:** scope decision taken during the cutover; the consequence is real.
 
@@ -173,7 +140,7 @@ gets, and it only fires for paths a suite actually exercises — see item 9.
 
 - [ ] Decide: extend the guard to `scripts/` with a literal allowlist, or accept the gap and say so in the guard's header
 
-## 11. Nothing stops a script-loaded module importing `next/headers`
+## 9. Nothing stops a script-loaded module importing `next/headers`
 
 **Status:** hazard hit once during the cutover, fixed by hand, not guarded.
 
@@ -232,7 +199,25 @@ doc as findings **F1–F4** (the tasks GET was an entitlement probe, not a read 
 runs; the images GET was a model roster, so `/api/images/entitlement` was never a
 real route; `/api/admin/users` POST touches Better Auth only; the studio uuid
 tolerance had zero callers). **F5–F6** record the two places reality forced the
-plan to change, and **F7–F8** are items 7 and 8 above.
+plan to change, and **F7–F8** — the character/chat id currency and the wand's
+`runId` — were CLOSED on 2026-08-21 by the follow-up documented in
+`url-inventory.md` §14.12. They used to be items 7 and 8 here; the items below
+were renumbered when they were removed.
+
+That follow-up also surfaced two defects of its own, both recorded in §14.12
+rather than here because neither is open work:
+
+6. **A cross-unit invariant broke silently.** Repointing
+   `usage_event.character_id` from the pinned cardId to the lineage — right for
+   the usage page and the `?character=<ref>` filter — emptied the Discover usage
+   fan-in, which joins that column against
+   `published_character_version.card_id`. Popularity, trending, engaging and
+   segments all read zero, taking their k-anonymity floor with them. Both
+   columns are `text`, so nothing typechecked differently. Migration `0063`
+   gives the pinned snapshot its own `usage_event.card_id`.
+7. **`npx tsc --noEmit` is not `npm run typecheck`.** It skips
+   `tsconfig.scripts.json`; six suites were type-broken and invisible until both
+   projects ran.
 
 Six defects surfaced and were **fixed in the commit that found them**:
 
