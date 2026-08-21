@@ -26,7 +26,11 @@ function check(name: string, cond: boolean, detail = "") {
 const ADMIN = "publib-test-admin";
 const USER_A = "publib-test-user-a";
 const USER_B = "publib-test-user-b";
-const USERS = [ADMIN, USER_A, USER_B];
+// A third chatter, needed only to clear the k=3 privacy floor in the ranking
+// block. It MUST be in USERS: it never signs up, so nothing else would ever
+// delete its usage rows and `test:db-residue` fails on the leak.
+const USER_C = "publib-test-user-c";
+const USERS = [ADMIN, USER_A, USER_B, USER_C];
 
 // revalidateTag throws outside a Next request; the catalog write happens before
 // it, so tolerate the throw and assert the resulting state.
@@ -156,7 +160,7 @@ async function main() {
 
     // Three distinct users chat the CURRENT card (v1 of this publication).
     const v1Card = (await entryOf(publicId!))!.cardId;
-    for (const u of [USER_A, USER_B, "publib-test-user-c"]) {
+    for (const u of [USER_A, USER_B, USER_C]) {
       await pgPool.query(
         // `card_id` is the fan-in key — the pinned snapshot every cloner
         // shares. `character_id` (the chatter's own lineage) deliberately does
