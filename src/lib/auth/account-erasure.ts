@@ -121,8 +121,10 @@ export const ERASURE_COVERAGE = {
     persona_pref: "library asset — the active/default pointer",
     lorebook: "library asset, not conversation (open policy question)",
     generated_image: "library asset; bytes are content-addressed and may be shared",
-    studio_session: "library asset — the image studio's own history (open policy question)",
-    studio_turn: "OPEN: holds user-typed image prompts, which are conversation-grade",
+    studio_session: "library asset — the studio's own history; rides the studio_turn decision",
+    studio_turn:
+      "OPEN — holds user-typed image prompts, which are conversation-grade. " +
+      "Options + cost in docs/reviews/open-gaps-2026-07-19.md (library-assets entry)",
     studio_active: "pointer only, no content",
     comment: "public prose; tombstoned by the §5 cascade rather than deleted",
     reaction: "public social signal, no prose",
