@@ -11,10 +11,34 @@
  * all import the same builder.
  */
 
-/** The chat room: /chat/[characterRef] (active chat) or /chat/[..]/[chatRef]. */
+/** The conversations index — the parent every chat room deletes back to (§11.2). */
+export const CHATS_PATH = "/chats";
+
+/** The chat room: /chats/[characterRef] (active chat) or /chats/[..]/[chatRef].
+ *  Plural since the URL redesign: one namespace for the index, the import tool
+ *  and the rooms, instead of the old `/chat` vs `/chats` split (§13). */
 export function chatUrl(characterRef: string, chatRef?: string): string {
-  const base = `/chat/${encodeURIComponent(characterRef)}`;
+  const base = `${CHATS_PATH}/${encodeURIComponent(characterRef)}`;
   return chatRef ? `${base}/${encodeURIComponent(chatRef)}` : base;
+}
+
+/** Chat import (ST file/URL) — a tool that imports CHATS, so it lives with them
+ *  rather than owning a bare root word (§13: `/import` → `/chats/import`). */
+export const CHAT_IMPORT_PATH = "/chats/import";
+
+/**
+ * True on a chat ROOM, false on the `/chats` index and on `/chats/import`.
+ *
+ * The chat room suppresses page chrome (the footer, the Discord invite modal):
+ * it owns the whole viewport and its own header. That used to be
+ * `pathname.startsWith("/chat")`, which was exact while `/chat` was a namespace
+ * of its own — after the `/chat` → `/chats` merge (§13) the same test would
+ * silently strip the chrome off the index and the import tool too, so the
+ * predicate lives here once and both call sites import it.
+ */
+export function isChatRoom(pathname: string | null | undefined): boolean {
+  if (!pathname || !pathname.startsWith(`${CHATS_PATH}/`)) return false;
+  return pathname !== CHAT_IMPORT_PATH && !pathname.startsWith(`${CHAT_IMPORT_PATH}/`);
 }
 
 /** The chat-driven image Studio: /studio/[characterRef] (resumes the active
@@ -25,13 +49,27 @@ export function studioUrl(characterRef?: string, sessionRef?: string): string {
   return sessionRef ? `${base}/${encodeURIComponent(sessionRef)}` : base;
 }
 
+/** Your characters — the private collection index (was `/library`; §13: an index
+ *  must share its members' namespace, and `/characters/<id>` are its children). */
+export const CHARACTERS_PATH = "/characters";
+
+/** The blank-card creator — the flow that directly creates a character, so it
+ *  takes the collection's `new` (§13). The AI pipeline starts at `/ideas/new`. */
+export const CHARACTER_NEW_PATH = "/characters/new";
+
 // "images" was retired with the form-based image page (2026-08-17) — image
 // generation lives in the Studio (studioUrl); the old route is gone and 404s.
-export type CharacterSubpage = "edit" | "lore";
+// `lore` is the only real sub-resource left: since the URL redesign the BARE
+// member URL is the editor (§11.5 — no verbs in paths), so `edit` is not a
+// segment any more.
+export type CharacterSubpage = "lore";
 
-/** A character's private pages — there is no bare /characters/[id] page. */
-export function characterEditorUrl(ref: string, sub: CharacterSubpage = "edit"): string {
-  return `/characters/${encodeURIComponent(ref)}/${sub}`;
+/** A character's private pages. With no `sub` this is the EDITOR: the bare
+ *  member URL is the editing surface on private surfaces (§11.5), the same shape
+ *  `/personas/<id>` and `/lorebooks/<id>` already had. */
+export function characterEditorUrl(ref: string, sub?: CharacterSubpage): string {
+  const base = `${CHARACTERS_PATH}/${encodeURIComponent(ref)}`;
+  return sub ? `${base}/${sub}` : base;
 }
 
 /**
@@ -58,14 +96,26 @@ export function characterAvatarUrl(cardId: string): string {
 // creator_cast_member.short_id. The character's own ref only appears once the
 // member is READY (born) — via chatUrl/characterEditorUrl, never here.
 
-/** The ideas index — the "Your ideas" shelf. */
+/** The ideas index — the "Your ideas" shelf. A root namespace since the URL
+ *  redesign: an idea is not a character, and `ideas` was a pseudo-id polluting
+ *  the `/characters` collection (§13). */
 export function creatorIdeasUrl(): string {
-  return "/characters/ideas";
+  return "/ideas";
 }
+
+/** Spark — the one-sentence idea that starts the AI pipeline (was
+ *  `/characters/new`, which created an IDEA rather than a character). */
+export const IDEA_NEW_PATH = "/ideas/new";
 
 /** One idea: its nominees, deal / pick / build. */
 export function creatorIdeaUrl(ideaRef: string): string {
-  return `/characters/ideas/${encodeURIComponent(ideaRef)}`;
+  return `${creatorIdeasUrl()}/${encodeURIComponent(ideaRef)}`;
+}
+
+/** Re-open an existing idea's sentence for editing (was `/characters/new?from=`,
+ *  which put identity in a query — §11.1). */
+export function creatorIdeaSparkUrl(ideaRef: string): string {
+  return `${creatorIdeaUrl(ideaRef)}/spark`;
 }
 
 /** The idea's cast — every member, watch & finish. */
@@ -85,3 +135,9 @@ export function personaEditorUrl(ref: string): string {
 export function lorebookEditorUrl(ref: string): string {
   return `/lorebooks/${encodeURIComponent(ref)}`;
 }
+
+/** Provider connection / BYOK — it is provider SETTINGS, so it lives under
+ *  `/settings` instead of owning a bare root word (§13). This is also the
+ *  OpenRouter PKCE `callback_url`: changing it means changing the OpenRouter
+ *  dashboard too (docs/operations/deployment.md). */
+export const CONNECTION_PATH = "/settings/connection";

@@ -781,7 +781,7 @@ async function run(pool) {
     const liveNow = (
       await pool.query(`SELECT count(*)::int AS n FROM published_image WHERE removed_at IS NULL`)
     ).rows[0].n;
-    const below = await html(await reader.fetch("/library"));
+    const below = await html(await reader.fetch("/characters"));
     check(
       `below the threshold (${liveNow} live images) the sidebar offers no Gallery entry`,
       !/href="\/i"/.test(below),
@@ -791,7 +791,7 @@ async function run(pool) {
     // Fill past the threshold with bare rows — the gate asks the TABLE, so this
     // is the honest fixture (no publish flow to re-test here).
     await seedFillerImages(pool, creatorId, charA, 30);
-    const above = await html(await reader.fetch("/library"));
+    const above = await html(await reader.fetch("/characters"));
     check(
       "at/above the threshold the sidebar offers Gallery",
       /href="\/i"/.test(above),

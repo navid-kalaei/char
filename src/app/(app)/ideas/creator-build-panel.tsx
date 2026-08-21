@@ -1,0 +1,324 @@
+"use client";
+
+// THE SHEET — /ideas/[ideaRef]/cast/[memberRef]: one cast member's
+// workbench, a render of PERSISTED state plus a live tail. Reload (or a return
+// from the cast page) resumes with no client state to restore; the state
+// machinery lives in `use-build-sheet.ts`.
+//
+// The page rules this component obeys (the creator rework's state law):
+//   • Page = f(URL), never f(build status): this is ALWAYS the workbench. It
+//     never swaps itself for a finished-card layout — the cast page
+//     (/…/cast) is the finish line, and going there is a CLICK, never a poll
+//     side-effect. When the build lands, the progress line flips to ✓s, the
+//     sticky bar's Start chat enables, and "✓ view the cast" is the way out.
+//   • The progress line is STATUS, not navigation — small inline chips under
+//     the header, deliberately not styled like a tab strip (the old card-edge
+//     strip read as dead tabs, a real owner-reported misread).
+
+import { useEffect, useRef } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { chatUrl, characterEditorUrl, creatorIdeaCastUrl } from "@/lib/app-urls";
+import { cn } from "@/lib/utils";
+import {
+  CREATOR_BUILD_SECTIONS,
+  CREATOR_STAGE_LABEL,
+  type CreatorBuildSection,
+} from "@/lib/characters/creator-schema";
+import { CreatorNoticeView } from "./creator-states";
+import { useBuildSheet } from "./use-build-sheet";
+import { BuildIdentityBlock } from "./build-identity-block";
+import { BuildSectionCard } from "./build-section-card";
+import { BuildLoreCard } from "./build-lore-card";
+import { BuildVoiceCard } from "./build-voice-card";
+import { BuildPortraitRail, BuildPortraitThumb } from "./build-portrait-rail";
+
+export function CreatorBuildPanel({
+  ideaRef,
+  memberRef,
+}: {
+  ideaRef: string;
+  memberRef: string;
+}) {
+  const sheet = useBuildSheet(ideaRef, memberRef);
+  const { detail } = sheet;
+
+  // Newest-landed autoscroll on the sheet's OWN scroll container (§03:
+  // "newest section auto-scrolls into view"; scrollTo, never scrollIntoView —
+  // that would drag the page). First data only seeds the diff: a reloaded
+  // half-built sheet must not jump.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const prevStates = useRef<Partial<Record<CreatorBuildSection, string | undefined>> | null>(null);
+  useEffect(() => {
+    if (!detail) return;
+    const cur: Partial<Record<CreatorBuildSection, string | undefined>> = {};
+    for (const key of CREATOR_BUILD_SECTIONS) cur[key] = detail.sections[key]?.state;
+    const prev = prevStates.current;
+    prevStates.current = cur;
+    if (!prev) return;
+    // Never yank the viewport out from under an open editor.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) return;
+    let landed: CreatorBuildSection | null = null;
+    for (const key of CREATOR_BUILD_SECTIONS) {
+      if (key === "portrait") continue;
+      if (cur[key] === "done" && prev[key] !== "done") landed = key;
+    }
+    const container = scrollRef.current;
+    const el =
+      container && landed
+        ? container.querySelector<HTMLElement>(`[data-build-section="${landed}"]`)
+        : null;
+    if (container && el) {
+      container.scrollTo({ top: Math.max(0, el.offsetTop - 16), behavior: "smooth" });
+    }
+  }, [detail]);
+
+  if (!detail) {
+    return sheet.detailError ? (
+      <p role="alert" className="text-sm text-muted-foreground">
+        Couldn&rsquo;t load this sheet — the build is still running on the server.{" "}
+        <Link href={creatorIdeaCastUrl(ideaRef)} className="text-primary hover:underline">
+          Back to the cast
+        </Link>
+      </p>
+    ) : (
+      <p className="text-sm text-muted-foreground">Loading…</p>
+    );
+  }
+
+  const ready = detail.status === "ready";
+  const c = detail.character;
+
+  const noticeFor = (section: CreatorBuildSection) =>
+    sheet.notice?.section === section ? (
+      <CreatorNoticeView
+        notice={sheet.notice.body}
+        onRetry={sheet.notice.retry}
+        onDismiss={sheet.dismissNotice}
+      />
+    ) : null;
+
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Where am I: one member of the idea's cast. The cast page is one click
+          up — the URL tree made real in the chrome. */}
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
+        <Link
+          href={creatorIdeaCastUrl(ideaRef)}
+          className="text-[11.5px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+        >
+          ← the cast
+        </Link>
+        <span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground">
+          {c.name || "New character"}&rsquo;s sheet · your idea: &laquo;
+          {detail.ideaText || "pure inspiration"}&raquo;
+        </span>
+      </div>
+
+      <div className="rounded-2xl border bg-card shadow-lg">
+        {/* Progress line — plain language, zero pipeline vocabulary, and
+            deliberately NOT tab-shaped: a centered inline row of status words
+            with a leading label, nothing sitting on the card edge. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-t-2xl border-b bg-muted/30 px-5 py-2.5">
+          <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted-foreground">
+            {ready ? "✓ written" : "writing · ~1 min"}
+          </span>
+          {CREATOR_BUILD_SECTIONS.map((key) => {
+            const state = detail.sections[key]?.state;
+            const writing = state === "running" || sheet.busySection === key;
+            return (
+              <span
+                key={key}
+                className={cn(
+                  "font-mono text-[11px]",
+                  writing && "font-bold text-warning",
+                  !writing && state === "done" && "text-success",
+                  !writing && state === "failed" && "text-destructive",
+                  !writing && (state == null || state === "pending") && "text-muted-foreground",
+                )}
+              >
+                {writing ? "⏳" : state === "done" ? "✓" : state === "failed" ? "!" : "·"}{" "}
+                {CREATOR_STAGE_LABEL[key]}
+              </span>
+            );
+          })}
+        </div>
+
+        <div className="md:grid md:grid-cols-[minmax(0,1fr)_270px]">
+          {/* The sheet — its own scroll container (autoscroll target). */}
+          <div
+            ref={scrollRef}
+            className="relative flex flex-col gap-4 p-5 sm:p-6 md:max-h-[calc(100dvh-280px)] md:min-h-[420px] md:overflow-y-auto"
+          >
+            {detail.charge === "refunded" ? (
+              <div
+                role="status"
+                className="rounded-lg border border-warning/35 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed"
+              >
+                <span className="text-warning">Nothing could be written this time.</span>{" "}
+                <span className="font-medium text-success">You were not charged.</span>{" "}
+                <span className="text-muted-foreground">
+                  Retrying a section below runs the build again — it re-reserves the flat price.
+                </span>
+              </div>
+            ) : null}
+
+            <BuildIdentityBlock
+              state={detail.sections.identity?.state}
+              name={c.name}
+              age={c.age}
+              pronouns={c.pronouns}
+              hook={c.hook}
+              tags={c.tags}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "identity"}
+              hasStash={sheet.hasStash("identity")}
+              notice={noticeFor("identity")}
+              onCommit={(patch) => sheet.saveCard("identity", patch)}
+              onReroll={() => sheet.reroll("identity")}
+              onRetry={() => sheet.retrySection("identity")}
+              onRestore={() => sheet.restoreSection("identity")}
+              media={<BuildPortraitThumb detail={detail} />}
+            />
+
+            <BuildSectionCard
+              title="Description"
+              promise="queued — who they are on the page: what you'd notice, what they do, what they carry"
+              state={detail.sections.description?.state}
+              text={c.description}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "description"}
+              hasStash={sheet.hasStash("description")}
+              notice={noticeFor("description")}
+              onCommit={(text) => sheet.saveCard("description", { description: text })}
+              onReroll={() => sheet.reroll("description")}
+              onRetry={() => sheet.retrySection("description")}
+              onRestore={() => sheet.restoreSection("description")}
+              dataSection="description"
+            />
+
+            <BuildSectionCard
+              title="Personality"
+              promise="queued — how they talk, what they want, what they hide"
+              state={detail.sections.personality?.state}
+              text={c.personality}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "personality"}
+              hasStash={sheet.hasStash("personality")}
+              notice={noticeFor("personality")}
+              onCommit={(text) => sheet.saveCard("personality", { personality: text })}
+              onReroll={() => sheet.reroll("personality")}
+              onRetry={() => sheet.retrySection("personality")}
+              onRestore={() => sheet.restoreSection("personality")}
+              dataSection="personality"
+            />
+
+            <BuildSectionCard
+              title="Story & scenario"
+              promise="queued — the scenario you meet them in, grown from your idea"
+              state={detail.sections.story?.state}
+              text={c.scenario}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "story"}
+              hasStash={sheet.hasStash("story")}
+              notice={noticeFor("story")}
+              onCommit={(text) => sheet.saveCard("story", { scenario: text })}
+              onReroll={() => sheet.reroll("story")}
+              onRetry={() => sheet.retrySection("story")}
+              onRestore={() => sheet.restoreSection("story")}
+              dataSection="story"
+            />
+
+            <BuildLoreCard
+              state={detail.sections.lore?.state}
+              lore={detail.lore}
+              loreRestorable={detail.loreRestorable}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "lore"}
+              notice={noticeFor("lore")}
+              onReroll={() => sheet.reroll("lore")}
+              onRetry={() => sheet.retrySection("lore")}
+              onRestore={sheet.restoreLore}
+              onSaveEntry={sheet.saveLoreEntry}
+              onDeleteEntry={sheet.deleteLoreEntry}
+              dataSection="lore"
+            />
+
+            <BuildVoiceCard
+              state={detail.sections.voice?.state}
+              firstMessage={c.firstMessage}
+              alternateGreetings={c.alternateGreetings}
+              messageExample={c.messageExample}
+              canEdit={sheet.canEdit}
+              busy={sheet.busySection === "voice"}
+              hasStash={sheet.hasStash("voice")}
+              notice={noticeFor("voice")}
+              onCommit={(patch) => sheet.saveCard("voice", patch)}
+              onReroll={() => sheet.reroll("voice")}
+              onRetry={() => sheet.retrySection("voice")}
+              onRestore={() => sheet.restoreSection("voice")}
+              dataSection="voice"
+            />
+          </div>
+
+          <div className="border-t p-5 md:border-l md:border-t-0">
+            <BuildPortraitRail
+              detail={detail}
+              images={sheet.images}
+              orderingPortraits={sheet.orderingPortraits}
+              busyRetry={sheet.busySection === "portrait"}
+              notice={noticeFor("portrait")}
+              onSaveLook={sheet.saveLook}
+              onOrder={sheet.orderPortraits}
+              onChoose={sheet.chooseAvatar}
+              onRetry={() => sheet.retrySection("portrait")}
+            />
+          </div>
+        </div>
+
+        {/* Bottom bar — Start chat gates on the FULL card, portrait included
+            (owner ruling: `ready` flips only when every section AND the avatar
+            landed — in practice the portrait finishes inside the text window,
+            so this costs ~0s). The finish line is the CAST PAGE, one click
+            away — landing never swaps this layout out from under the user.
+            §07: sticky on a phone (the sheet is tall and this is the exit),
+            parked above AppNav's mobile tab bar and safe-area aware; ordinary
+            flow again from `sm` up. Opaque, not `/20`, while sticky — sheet
+            content scrolls UNDER it and must not read through. */}
+        <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t bg-card/95 px-5 py-4 backdrop-blur-sm sm:static sm:bg-muted/20 sm:backdrop-blur-none">
+          <Link
+            href={ready && detail.characterRef ? chatUrl(detail.characterRef) : "#"}
+            tabIndex={ready ? undefined : -1}
+          >
+            <Button type="button" size="lg" disabled={!ready}>
+              Start chat →
+            </Button>
+          </Link>
+          {ready ? (
+            <Link
+              href={creatorIdeaCastUrl(ideaRef)}
+              className="text-[11.5px] font-medium text-success underline decoration-border underline-offset-[3px] hover:text-foreground"
+            >
+              ✓ view the finished cast →
+            </Link>
+          ) : (
+            <span className="font-mono text-[10px] text-muted-foreground">
+              enables when the whole card — portrait included — is ready
+            </span>
+          )}
+          {/* The full editor is a CHARACTER page — it only exists once the
+              character is born (ready). Pre-birth, this sheet IS the editor. */}
+          {ready && detail.characterRef ? (
+            <Link
+              href={characterEditorUrl(detail.characterRef)}
+              className="ml-auto text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+            >
+              open full editor
+            </Link>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -82,7 +82,13 @@
     ".next-charmq/types/**/*.ts",
     ".next-charmq/dev/types/**/*.ts",
     ".next-charrm/types/**/*.ts",
-    ".next-charrm/dev/types/**/*.ts"
+    ".next-charrm/dev/types/**/*.ts",
+    ".next-onboard/types/**/*.ts",
+    ".next-onboard/dev/types/**/*.ts",
+    ".next-charmix/types/**/*.ts",
+    ".next-charmix/dev/types/**/*.ts",
+    ".next-chatimport/types/**/*.ts",
+    ".next-chatimport/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

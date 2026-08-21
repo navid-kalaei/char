@@ -3,9 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { CONNECTION_PATH } from "@/lib/app-urls";
 
 const TABS = [
   { href: "/settings", label: "Prompt" },
+  // Connection & model — provider/BYOK settings, moved under /settings by the
+  // URL redesign (§13). It used to be a bare `/connection` root reached from a
+  // floating button above the tab bar; now that it is a settings page it takes
+  // a settings tab like every sibling.
+  { href: CONNECTION_PATH, label: "Connection" },
   { href: "/settings/account", label: "Account" },
   { href: "/settings/billing", label: "Billing" },
   { href: "/settings/usage", label: "Usage" },

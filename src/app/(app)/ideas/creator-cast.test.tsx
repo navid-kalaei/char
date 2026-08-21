@@ -1,0 +1,433 @@
+// The cast page (/ideas/[ideaRef]/cast) and the pure primitives its
+// cells share with /characters, which renders the same progress costume on the
+// server.
+//
+// What is load-bearing here:
+//   • Page = f(URL), never f(status): every member is one full-width card that
+//     GROWS IN PLACE — a writing member shows its stage strip and the door to
+//     its sheet; the moment its detail reads ready the SAME card becomes the
+//     full Ready card (Start chat, publish corner). The page itself never
+//     navigates on a poll.
+//   • "＋ more suggestions" spends money through the same `dealIdea` path Spark
+//     uses, and a 409 (a deal already in flight) is a SUCCESS: cards are coming.
+//   • `buildIsWriting` separates "still being written" from an abandoned DRAFT —
+//     `status: "draft"` alone cannot, and a wrong answer either spins forever or
+//     tells the user a live build is dead.
+
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CreatorCast } from "./creator-cast";
+import { ApiError } from "@/lib/api-client";
+import { buildHasWorkPending, buildIsWriting } from "@/lib/characters/creator-schema";
+import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
+
+const apiSend = vi.fn();
+const push = vi.fn();
+let responses: Record<string, { data?: unknown; error?: Error }> = {};
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: (url: string) => push(url), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiSend: (...args: unknown[]) => apiSend(...args) };
+});
+
+vi.mock("@/lib/hooks/use-api-query", () => ({
+  useApiQuery: (key: string | null) => {
+    const r = key ? responses[key] : undefined;
+    return { data: r?.data, error: r?.error, isLoading: false, mutate: vi.fn() };
+  },
+}));
+
+const IDEA = "idea-1";
+const IDEA_KEY = `/api/characters/ideas/${IDEA}`;
+const VIEWER = { name: "You", handle: null, personaName: "Nav" };
+
+const sec = (state: "pending" | "running" | "done" | "failed") => ({ state, at: 1 });
+const allDone = () => ({
+  identity: sec("done"),
+  description: sec("done"),
+  personality: sec("done"),
+  story: sec("done"),
+  lore: sec("done"),
+  voice: sec("done"),
+  portrait: sec("done"),
+});
+/** Mid-build: story is being written, the rest of the pass is still to come. */
+const writingSections = () => ({
+  identity: sec("done"),
+  description: sec("done"),
+  personality: sec("done"),
+  story: sec("running"),
+  lore: sec("pending"),
+  voice: sec("pending"),
+  portrait: sec("pending"),
+});
+
+/** One row of the idea read's cast — the card's data until its detail lands. */
+function member(over: Record<string, unknown> = {}) {
+  return {
+    memberRef: "mbr-maren",
+    characterRef: "chr-maren" as string | null,
+    name: "Maren Voss",
+    hook: "the storm that answered back",
+    avatarHash: "hash-1" as string | null,
+    avatarPath: "/api/avatar/card-maren" as string | null,
+    status: "ready",
+    sections: allDone(),
+    charge: "settled",
+    suggestionId: null,
+    createdAt: 1,
+    ...over,
+  };
+}
+
+/** The member's OWN detail (each card polls it through useBuildSheet). */
+function detail(memberRef: string, over: Record<string, unknown> = {}) {
+  return {
+    memberRef,
+    characterRef: "chr-maren",
+    lineageId: "lin-1",
+    cardId: "card-7",
+    ideaRef: IDEA,
+    ideaText: "a melancholy lighthouse keeper who talks to storms",
+    status: "ready",
+    sections: allDone(),
+    look: "windswept dark hair, oilskin coat",
+    loreRestorable: false,
+    charge: "settled",
+    portraitBatch: null,
+    character: {
+      name: "Maren Voss",
+      age: "34",
+      pronouns: "she/her",
+      hook: "the storm that answered back",
+      tags: ["melancholy"],
+      description: "Keeper of the light.",
+      personality: "Quiet.",
+      scenario: "The light was decommissioned.",
+      firstMessage: "The radio crackles.",
+      alternateGreetings: [],
+      messageExample: "<START>",
+      avatarUrl: "/img/hash-1",
+      avatarHash: "hash-1",
+    },
+    cardInput: {
+      name: "Maren Voss",
+      description: "Keeper of the light.",
+      personality: "Quiet.",
+      scenario: "The light was decommissioned.",
+      firstMessage: "The radio crackles.",
+      alternateGreetings: [],
+      messageExample: "<START>",
+      tags: ["melancholy"],
+    },
+    lore: null,
+    published: null,
+    estimate: { portraitBatchMicro: 20_000 },
+    ...over,
+  };
+}
+
+function wireIdea(cast: Record<string, unknown>[]) {
+  responses[IDEA_KEY] = {
+    data: {
+      idea: {
+        ref: IDEA,
+        text: "a melancholy lighthouse keeper who talks to storms",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        suggestionCounts: {},
+        buildCounts: {},
+        castCount: cast.length,
+        castAvatars: [],
+        dealing: false,
+      },
+      suggestions: [],
+      cast,
+      estimate: { cap: 6, priceMicro: 1_400, maxMicro: 8_400, buildPriceMicro: 34_000 },
+    },
+  };
+  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+}
+
+function wireMember(memberRef: string, d: Record<string, unknown>) {
+  responses[`${IDEA_KEY}/cast/${memberRef}`] = { data: d };
+  responses[`${IDEA_KEY}/cast/${memberRef}/portraits`] = { data: { images: [] } };
+}
+
+/** A member mid-write, wired both through the idea read and its own detail. */
+function wireWritingEdda() {
+  wireIdea([
+    member({
+      memberRef: "mbr-edda",
+      characterRef: null,
+      name: "Old Edda",
+      status: "draft",
+      charge: "held",
+      avatarHash: null,
+      avatarPath: null,
+      sections: writingSections(),
+    }),
+  ]);
+  wireMember(
+    "mbr-edda",
+    detail("mbr-edda", {
+      characterRef: null,
+      lineageId: null,
+      status: "draft",
+      charge: "held",
+      sections: writingSections(),
+      character: {
+        ...detail("mbr-edda").character,
+        name: "Old Edda",
+        avatarUrl: null,
+        avatarHash: null,
+      },
+    }),
+  );
+}
+
+/** A landed member, wired the same two ways. */
+function wireReadyMaren(detailOver: Record<string, unknown> = {}) {
+  wireIdea([member()]);
+  wireMember("mbr-maren", detail("mbr-maren", detailOver));
+}
+
+beforeEach(() => {
+  apiSend.mockReset();
+  apiSend.mockResolvedValue({});
+  push.mockReset();
+  responses = {};
+});
+
+describe("the cast page — cards grow in place", () => {
+  it("shows a WRITING member as a progress body with the door to its sheet", () => {
+    wireWritingEdda();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("Old Edda")).toBeInTheDocument();
+    // The stage strip + the portrait slot's stage word.
+    expect(screen.getByText("Writing story…")).toBeInTheDocument();
+    expect(screen.getByText(/Writing their story/)).toBeInTheDocument();
+    // ✎/↻/retry live on the SHEET — this card only watches, and says where.
+    expect(screen.getByRole("link", { name: /open the sheet — watch & edit/i })).toHaveAttribute(
+      "href",
+      `/ideas/${IDEA}/cast/mbr-edda`,
+    );
+    // An unborn character can't be chatted with.
+    expect(screen.queryByRole("link", { name: /start chat/i })).not.toBeInTheDocument();
+  });
+
+  it("renders a READY member as the full Ready card, chat one click away — and never navigates itself", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /start chat/i })).toHaveAttribute(
+      "href",
+      "/chats/chr-maren",
+    );
+    // The Ready card's lifecycle corner rides along.
+    expect(screen.getByRole("button", { name: "Publish…" })).toBeInTheDocument();
+    // Landing changed what the card SHOWS — the page never pushed anywhere.
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("shows the first message the way chat shows it — {{user}} substituted", () => {
+    wireReadyMaren({
+      character: {
+        ...detail("mbr-maren").character,
+        firstMessage: 'The lamp room smells of salt. "Third visit this week, {{user}}."',
+      },
+    });
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText(/Third visit this week, Nav\./)).toBeInTheDocument();
+    expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
+  });
+
+  it("calls an ABANDONED draft a draft, not a build that never finishes", () => {
+    const stale = {
+      status: "draft",
+      charge: "settled",
+      sections: { identity: sec("done"), description: sec("done") },
+    };
+    wireIdea([
+      member({ memberRef: "mbr-half", characterRef: null, name: "Halfway", avatarHash: null, avatarPath: null, ...stale }),
+    ]);
+    wireMember(
+      "mbr-half",
+      detail("mbr-half", {
+        characterRef: null,
+        lineageId: null,
+        character: { ...detail("mbr-half").character, name: "Halfway", avatarUrl: null, avatarHash: null },
+        ...stale,
+      }),
+    );
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("Draft — open the sheet to finish it.")).toBeInTheDocument();
+    expect(screen.queryByText(/fills in as sections land/)).not.toBeInTheDocument();
+  });
+
+  it("points a FAILED build at the sheet, where the retry lives", () => {
+    const stalled = {
+      status: "draft",
+      charge: "settled",
+      sections: { ...writingSections(), story: sec("failed") },
+    };
+    wireIdea([
+      member({ memberRef: "mbr-edda", characterRef: null, name: "Old Edda", avatarHash: null, avatarPath: null, ...stalled }),
+    ]);
+    wireMember(
+      "mbr-edda",
+      detail("mbr-edda", {
+        characterRef: null,
+        lineageId: null,
+        character: { ...detail("mbr-edda").character, name: "Old Edda", avatarUrl: null, avatarHash: null },
+        ...stalled,
+      }),
+    );
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText(/A section couldn.t be written — the sheet has the retry/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open the sheet — retry/i })).toHaveAttribute(
+      "href",
+      `/ideas/${IDEA}/cast/mbr-edda`,
+    );
+  });
+});
+
+describe("＋ more suggestions on this idea", () => {
+  it("deals through the shared path and lands on the idea page, where picking is priced", async () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText(/free to meet/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /more suggestions/i }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}`));
+    expect(apiSend).toHaveBeenCalledWith(
+      "POST",
+      `${IDEA_KEY}/deal`,
+      undefined,
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("treats a deal already in flight (409) as cards on their way", async () => {
+    wireReadyMaren();
+    apiSend.mockRejectedValue(new ApiError(409, "A deal is already running.", undefined));
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    fireEvent.click(screen.getByRole("button", { name: /more suggestions/i }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}`));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("refuses in place when the wallet cannot cover one suggestion", async () => {
+    wireReadyMaren();
+    apiSend.mockRejectedValue(
+      new ApiError(402, "Insufficient balance", undefined, { requiredMicro: 1_400 }),
+    );
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    fireEvent.click(screen.getByRole("button", { name: /more suggestions/i }));
+    await waitFor(() => expect(screen.getByText(/1 suggestion needs/i)).toBeInTheDocument());
+    // The cast it refused to grow is still on screen (fragility rules 7 + 13).
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("buildIsWriting — the ONE predicate three surfaces share", () => {
+  it("is true while a section runs, or has not started on a live pass", () => {
+    expect(buildIsWriting({ story: sec("running") }, "held")).toBe(true);
+    expect(buildIsWriting({ identity: sec("done") }, null)).toBe(true);
+    expect(buildIsWriting({ ...allDone(), voice: sec("pending") }, "settled")).toBe(true);
+  });
+
+  it("is false for a landed build and for an abandoned one", () => {
+    expect(buildIsWriting(allDone(), "settled")).toBe(false);
+    // Settled + nothing running + sections that never started = abandoned.
+    expect(buildIsWriting({ identity: sec("done") }, "settled")).toBe(false);
+    expect(buildIsWriting({}, "refunded")).toBe(false);
+  });
+
+  it("ignores the portrait, which never blocks anything", () => {
+    expect(buildIsWriting({ ...allDone(), portrait: sec("running") }, "settled")).toBe(false);
+  });
+
+  it("calls a STALLED build (a section failed, nothing moving) a draft, not writing", () => {
+    // The pass ended on identity; downstream stays `pending` until a human
+    // retries — "still building… forever" was the lie this fixes.
+    expect(
+      buildIsWriting(
+        { identity: sec("failed"), description: sec("pending"), voice: sec("pending") },
+        "held",
+      ),
+    ).toBe(false);
+    // But a failure BESIDE live work (the lore ∥ voice leg) is still writing.
+    expect(buildIsWriting({ lore: sec("failed"), voice: sec("running") }, "held")).toBe(true);
+  });
+});
+
+describe("buildHasWorkPending — the WATCHER's question", () => {
+  it("differs from buildIsWriting by exactly the portrait", () => {
+    const rendering = { ...allDone(), portrait: sec("running") };
+    // This gap is the bug it exists to close: a build flips `ready` when Voice
+    // lands and renders afterwards, so anything that stopped watching on
+    // `status === "draft"` froze the cell without its avatar.
+    expect(buildIsWriting(rendering, "settled")).toBe(false);
+    expect(buildHasWorkPending(rendering, "settled")).toBe(true);
+    expect(buildHasWorkPending({ ...allDone(), portrait: sec("pending") }, "settled")).toBe(true);
+  });
+
+  it("agrees with buildIsWriting on everything else", () => {
+    expect(buildHasWorkPending({ story: sec("running") }, "held")).toBe(true);
+    expect(buildHasWorkPending(allDone(), "settled")).toBe(false);
+    // A failed portrait is FINISHED work, not pending — watching it forever is
+    // exactly the freeze this replaced.
+    expect(buildHasWorkPending({ ...allDone(), portrait: sec("failed") }, "settled")).toBe(false);
+    expect(buildHasWorkPending({ identity: sec("done") }, "settled")).toBe(false);
+  });
+
+  it("stops watching a stalled build — its pending portrait can't start either", () => {
+    expect(
+      buildHasWorkPending(
+        { identity: sec("failed"), description: sec("pending"), portrait: sec("pending") },
+        "held",
+      ),
+    ).toBe(false);
+    // A portrait already rendering still finishes, stalled text or not.
+    expect(
+      buildHasWorkPending({ story: sec("failed"), portrait: sec("running") }, "settled"),
+    ).toBe(true);
+  });
+});
+
+describe("the stage list", () => {
+  it("names every stage, marks progress and says which one is being written", () => {
+    const { container } = render(
+      <BuildStageStrip
+        sections={{
+          identity: sec("done"),
+          description: sec("done"),
+          personality: sec("running"),
+        }}
+      />,
+    );
+    // Every stage is readable by name, not a glyph.
+    for (const label of ["Identity", "Description", "Personality", "Story", "Lore", "Voice & greeting"]) {
+      expect(container.textContent).toContain(label);
+    }
+    expect(container.textContent).toContain("Writing their personality…");
+    expect(container.textContent).toContain("3 of 6");
+    // The bar reflects two landed stages (+ half for the running one).
+    const bar = container.querySelector("[role=progressbar]");
+    expect(bar?.getAttribute("aria-valuenow")).toBe("2");
+    expect(bar?.firstElementChild?.getAttribute("style")).toContain("41.6666");
+  });
+
+  it("names the next queued stage when nothing is running yet", () => {
+    expect(buildStageWord({ identity: sec("done") })).toBe("description");
+    expect(buildStageWord({ story: sec("running"), identity: sec("done") })).toBe("story");
+    expect(buildStageWord(allDone())).toBeNull();
+  });
+});

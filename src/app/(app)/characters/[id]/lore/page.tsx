@@ -6,7 +6,7 @@ import { characterEditorUrl } from "@/lib/app-urls";
 import { getCharacter, characterToCardInput } from "@/lib/characters/characters";
 import { characterLoreView } from "@/lib/lorebooks/lorebooks";
 import { Button } from "@/components/ui/button";
-import { CharacterLoreSection } from "../edit/CharacterLoreSection";
+import { CharacterLoreSection } from "../CharacterLoreSection";
 
 export const dynamic = "force-dynamic";
 

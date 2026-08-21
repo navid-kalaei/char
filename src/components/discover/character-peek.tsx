@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { characterEditorUrl } from "@/lib/app-urls";
+import { COPIED_TO_EDIT_KEY } from "@/lib/copied-to-edit";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import { useRouter } from "next/navigation";
@@ -66,7 +67,19 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
         `/api/characters/${encodeURIComponent(peek.lineageId)}/clone`
       );
       if (data.lineageId) {
-        router.push(characterEditorUrl(data.shortId ?? data.lineageId) + "?copied=1");
+        const ref = data.shortId ?? data.lineageId;
+        // The "this is your private copy" banner used to ride `?copied=1`. It is
+        // an arrival note reachable ONLY by this internal navigation — never
+        // bookmarked, never shared — so §11.10 keeps it out of the URL. A
+        // one-shot sessionStorage handoff carries it instead; the form clears
+        // the key on read, so a later visit to the same editor is clean.
+        try {
+          sessionStorage.setItem(COPIED_TO_EDIT_KEY, ref);
+        } catch {
+          // Private windows / blocked site data: the banner is a nicety, the
+          // navigation is not. Never let storage failure eat the push.
+        }
+        router.push(characterEditorUrl(ref));
       }
     } finally {
       setCopying(false);

@@ -13,6 +13,7 @@ import { useIsClient } from "usehooks-ts";
 import type { z } from "zod";
 import { sameModelRef } from "@/lib/settings/settings-schema";
 import { AppliedConnectionSchema } from "@/lib/validators";
+import { CONNECTION_PATH } from "@/lib/app-urls";
 import {
   buildSections,
   type ModelRef,
@@ -236,7 +237,7 @@ export function ModelPickerDialog({
                   Add your own provider API key to start chatting.
                 </p>
                 <Link
-                  href="/connection"
+                  href={CONNECTION_PATH}
                   onClick={onClose}
                   className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
                 >
@@ -284,7 +285,7 @@ export function ModelPickerDialog({
         {/* Footer */}
         <div className="border-t">
           <Link
-            href="/connection"
+            href={CONNECTION_PATH}
             className="block px-4 py-3 text-sm text-muted-foreground hover:bg-accent"
           >
             Manage connections…

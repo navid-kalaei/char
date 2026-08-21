@@ -1,8 +1,8 @@
 "use client";
 
-// The BLANK full editor — /characters/new/blank: every field by hand, nothing
+// The BLANK full editor — /characters/new: every field by hand, nothing
 // generated. The "skip AI" side door off Spark; the AI path lives on its own
-// pages (/characters/new → /characters/ideas/<ideaRef> → …/cast/<memberRef>).
+// pages (/characters/new → /ideas/<ideaRef> → …/cast/<memberRef>).
 //
 // What is REAL in here: the character create/update (unchanged multipart
 // contracts), the six per-field wands, the lorebook persistence, and the

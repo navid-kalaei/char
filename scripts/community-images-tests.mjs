@@ -784,7 +784,7 @@ async function run(pool) {
       `${pinnedBefore} → ${pinnedAfter}`,
     );
 
-    const room = await text(await holder.page(`/chat/${encodeURIComponent(await lineageRef(chatRow.lineage_id))}`));
+    const room = await text(await holder.page(`/chats/${encodeURIComponent(await lineageRef(chatRow.lineage_id))}`));
     check(
       "the holder is OFFERED the new version in the room",
       room.includes("The creator published"),
@@ -798,7 +798,7 @@ async function run(pool) {
     check("…and merely rendering the offer changes nothing", stillPinned === pinnedBefore);
 
     const creatorRoom = await text(
-      await creator.page(`/chat/${encodeURIComponent(await lineageRef(hero.lineageId))}`),
+      await creator.page(`/chats/${encodeURIComponent(await lineageRef(hero.lineageId))}`),
     );
     check(
       "the CREATOR never sees the upstream offer on their own character",

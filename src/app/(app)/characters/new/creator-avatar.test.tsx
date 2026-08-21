@@ -22,7 +22,7 @@ const apiSend = vi.fn();
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
 
 // The full editor these cases exercise is its own page now
-// (/characters/new/blank) — `BlankCharacterEditor`, no props, no searchParams
+// (/characters/new) — `BlankCharacterEditor`, no props, no searchParams
 // reading. Everything below is unchanged: the editor itself did not move.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),

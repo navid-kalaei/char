@@ -25,6 +25,7 @@ import {
 } from "@/lib/validators";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
+import { CHARACTERS_PATH } from "@/lib/app-urls";
 
 /** The library page this nav entry owns. */
 export const MY_IMAGES_PATH = "/images";
@@ -161,7 +162,7 @@ export function YourLatestCard({
   const newest = images[0];
   const generateHref = newest?.characterLineageShortId
     ? studioUrl(newest.characterLineageShortId)
-    : "/library";
+    : CHARACTERS_PATH;
 
   return (
     <div className="mt-2 flex flex-col gap-2 rounded-11 border border-sidebar-border bg-card p-2.5">

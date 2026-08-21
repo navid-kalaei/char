@@ -14,9 +14,10 @@
 //   1. a DYNAMIC path built by hand — `` `/c/${id}` `` and friends. This is the
 //      slug-emission bug class: the interpolation is exactly where a name would
 //      have gone.
-//   2. a bare literal for one of the fixed community routes (`/i` — the image
-//      gallery, ex-`/gallery` — plus `/favorites` and `/inbox`), which have
-//      named constants for the same reason.
+//   2. a bare literal for one of the fixed routes that HAS a named constant
+//      (`/i` the gallery, `/favorites`, `/inbox`, `/chats`, `/characters`,
+//      `/ideas`) — plus the retired spellings `/gallery`, `/library`, `/import`
+//      and `/connection`, which must fail loudly rather than 404 in production.
 //
 // ESCAPE HATCH: a scoped `// url-guard-ok: <reason>` comment on the line or the
 // line above, same posture as a scoped eslint-disable.
@@ -42,21 +43,22 @@ const SRC = path.join(ROOT, "src");
 const ALLOW = new Set([
   path.join(SRC, "lib", "community", "urls.ts"),
   path.join(SRC, "lib", "images", "urls.ts"),
-  // The private-surface twin (humane short-id URLs): /chat, /characters,
-  // /personas, /lorebooks are spelled ONLY there.
+  // The private-surface twin (humane short-id URLs): /chats, /characters,
+  // /ideas, /personas, /lorebooks are spelled ONLY there.
   path.join(SRC, "lib", "app-urls.ts"),
   path.join(SRC, "proxy.ts"),
 ]);
 
-/** `/c/${…}` — a dynamic public OR private app path assembled by hand.
- *  `characters(\/ideas)?` also catches the creator tree (`/characters/ideas/${…}`),
- *  whose static middle segment would otherwise slip past the `${`-after-prefix
- *  shape. */
-const DYNAMIC = /["'`]\/(c|s|p|u|t|i|img|start|chat|characters(\/ideas)?|personas|lorebooks|studio)\/\$\{/;
-/** A fixed community route with a named constant in urls.ts. `/i` is the image
- *  namespace root (GALLERY_PATH); `/gallery` is its retired spelling, kept here
- *  so a stale link fails loudly with the same "import the builder" advice. */
-const LITERAL = /["'`]\/(i|gallery|favorites|inbox)["'`]/;
+/** `/c/${…}` — a dynamic public OR private app path assembled by hand. The
+ *  private half tracks the post-redesign namespaces: `chats` (index, import and
+ *  rooms in one tree), `ideas` (the creator, no longer under `/characters`). */
+const DYNAMIC = /["'`]\/(c|s|p|u|t|i|img|start|chats|characters|ideas|personas|lorebooks|studio)\/\$\{/;
+/** A fixed route with a named constant in urls.ts / app-urls.ts. `/i` is the
+ *  image namespace root (GALLERY_PATH); `/gallery`, `/library`, `/import` and
+ *  `/connection` are RETIRED spellings, kept here so a stale link fails loudly
+ *  with the same "import the builder" advice rather than 404ing in production. */
+const LITERAL =
+  /["'`]\/(i|gallery|favorites|inbox|chats|characters|ideas|library|import|connection)["'`]/;
 
 const OK_COMMENT = /url-guard-ok/;
 

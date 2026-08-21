@@ -783,7 +783,7 @@ async function run(pool) {
   const publicHtml = publicMount.status === 200 ? await publicMount.text() : "";
   // The chat page resolves ONLY the humane short id now (legacy UUID URLs
   // retired) — mount via the seeded lineage's alias.
-  const railMount = await creator.page(`/chat/${encodeURIComponent(await lineageRef(heroSafe.lineageId))}`);
+  const railMount = await creator.page(`/chats/${encodeURIComponent(await lineageRef(heroSafe.lineageId))}`);
   const railHtml = railMount.status === 200 ? await railMount.text() : "";
 
   check("(app) layout mount renders the shell", appHtml.includes("Primary"), `status ${appMount.status}`);

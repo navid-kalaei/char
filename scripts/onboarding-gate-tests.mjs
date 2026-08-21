@@ -188,17 +188,23 @@ async function run() {
   const homeGated = await u.fetch("/");
   check("🔒 un-onboarded user is redirected from / to /onboarding (307)", redirectsTo(homeGated, "/onboarding"), `status ${homeGated.status} loc ${homeGated.headers.get("location")}`);
 
-  // The gate also holds on (app) routes (unchanged behavior).
-  for (const path of ["/library", "/chats", "/personas"]) {
+  // The gate also holds on (app) routes (unchanged behavior). `/ideas` and
+  // `/settings/connection` are new tree positions from the URL redesign — both
+  // are inside (app), and this is what proves it (the route-group trap).
+  for (const path of ["/characters", "/chats", "/personas", "/ideas", "/settings/connection"]) {
     const r = await u.fetch(path);
     check(`un-onboarded user is redirected from ${path} to /onboarding`, redirectsTo(r, "/onboarding"), `status ${r.status} loc ${r.headers.get("location")}`);
   }
 
   // And on the routes OUTSIDE the (app)/(public) groups that act on user data:
-  // /chat (its own layout gate) and /start (a proxy-public page that self-gates).
-  // The gate must fire before any character resolution, so a bogus id is fine.
-  const chatGated = await u.fetch("/chat/nonexistent-id");
-  check("🔒 un-onboarded user is redirected from /chat/* to /onboarding", redirectsTo(chatGated, "/onboarding"), `status ${chatGated.status} loc ${chatGated.headers.get("location")}`);
+  // the whole /chats tree (its own gate layout — index, import AND rooms, which
+  // the URL redesign merged into one namespace with THREE shells) and /start (a
+  // proxy-public page that self-gates). The gate must fire before any character
+  // resolution, so a bogus id is fine.
+  const chatGated = await u.fetch("/chats/nonexistent-id");
+  check("🔒 un-onboarded user is redirected from /chats/* to /onboarding", redirectsTo(chatGated, "/onboarding"), `status ${chatGated.status} loc ${chatGated.headers.get("location")}`);
+  const importGated = await u.fetch("/chats/import");
+  check("🔒 un-onboarded user is redirected from /chats/import to /onboarding", redirectsTo(importGated, "/onboarding"), `status ${importGated.status} loc ${importGated.headers.get("location")}`);
   const startGated = await u.fetch("/start/nonexistent-id");
   check("🔒 un-onboarded user is redirected from /start/* to /onboarding", redirectsTo(startGated, "/onboarding"), `status ${startGated.status} loc ${startGated.headers.get("location")}`);
 
@@ -220,7 +226,7 @@ async function run() {
   // ── community @handle step (slice 1a) ─────────────────────────────────────
   // Handle-missing must hold at all FOUR gate mounts, exactly like demographics —
   // the whole point of extending the one predicate instead of adding a fifth gate.
-  for (const path of ["/", "/library", "/chats", "/chat/nonexistent-id", "/start/nonexistent-id"]) {
+  for (const path of ["/", "/characters", "/chats", "/chats/import", "/chats/nonexistent-id", "/ideas", "/start/nonexistent-id"]) {
     const r = await u.fetch(path);
     check(`🔒 handle-less user is redirected from ${path} to /onboarding`, redirectsTo(r, "/onboarding"), `status ${r.status} loc ${r.headers.get("location")}`);
   }
@@ -271,8 +277,10 @@ async function run() {
   // IMMEDIATELY rather than minutes later.
   const homeOk = await u.fetch("/");
   check("onboarded user reaches Discover at / (200) right after claiming", homeOk.status === 200, `status ${homeOk.status} loc ${homeOk.headers.get("location")}`);
-  const libOk = await u.fetch("/library");
-  check("onboarded user reaches /library (200)", libOk.status === 200, `status ${libOk.status} loc ${libOk.headers.get("location")}`);
+  for (const path of ["/characters", "/chats", "/chats/import", "/ideas", "/settings/connection"]) {
+    const r = await u.fetch(path);
+    check(`onboarded user reaches ${path} (200)`, r.status === 200, `status ${r.status} loc ${r.headers.get("location")}`);
+  }
   const onboardDone = await u.fetch("/onboarding");
   check("fully-onboarded user is bounced OFF /onboarding", redirectsTo(onboardDone, "/"), `status ${onboardDone.status} loc ${onboardDone.headers.get("location")}`);
 
@@ -379,7 +387,7 @@ async function run() {
   const signin = await m.fetch("/api/auth/sign-in/email", json({ email: EMAIL, password: PASSWORD }));
   check("minor account can still authenticate (lockout is at the gates)", signin.status === 200, `status ${signin.status}`);
 
-  for (const path of ["/", "/library", "/chat/nonexistent-id", "/start/nonexistent-id", "/onboarding"]) {
+  for (const path of ["/", "/characters", "/chats", "/chats/import", "/chats/nonexistent-id", "/ideas", "/settings/connection", "/start/nonexistent-id", "/onboarding"]) {
     const r = await m.fetch(path);
     check(`🔒 minor is redirected from ${path} to /eighteen-plus`, redirectsTo(r, "/eighteen-plus"), `status ${r.status} loc ${r.headers.get("location")}`);
   }

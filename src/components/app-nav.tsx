@@ -31,6 +31,7 @@ import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
 import { MyImagesRow, MY_IMAGES_PATH, useNavImages, YourLatestCard } from "@/components/nav-images";
 import { cn, initialsFrom } from "@/lib/utils";
+import { CHARACTERS_PATH, CHAT_IMPORT_PATH, CHATS_PATH, creatorIdeasUrl } from "@/lib/app-urls";
 
 type NavItem = {
   href: string;
@@ -43,11 +44,15 @@ type NavItem = {
 /** Daily-use destinations — the top of the sidebar, no section header. */
 const PRIMARY: NavItem[] = [
   { href: "/", label: "Discover", icon: Compass },
-  // A chat lives at /chat/[id], not under /chats — but it is the Chats section,
-  // and design frame 4a lights this row while you're in a conversation.
-  { href: "/chats", label: "Chats", icon: MessagesSquare, also: ["/chat"] },
-  // The creator and the editor (/characters/*) are library surfaces.
-  { href: "/library", label: "My characters", icon: User, also: ["/characters"] },
+  // Chats, the import tool and every room now share ONE namespace, so this
+  // section needs no `also` prefix — `/chats/<id>` is under `/chats` (§13).
+  { href: CHATS_PATH, label: "Chats", icon: MessagesSquare },
+  // The creator lives at /ideas since the URL redesign (an idea is not a
+  // character), but it is still the "my characters" section of the nav.
+  // url-guard-ok: IDEAS_PATH is the constant; `also` takes a path PREFIX, and
+  // the builder exports the index as a function (creatorIdeasUrl) because every
+  // other idea URL hangs off it.
+  { href: CHARACTERS_PATH, label: "My characters", icon: User, also: [creatorIdeasUrl()] },
   // The chat-driven image studio (docs/roadmap/studio/architecture.md).
   { href: "/studio", label: "Studio", icon: Palette },
 ];
@@ -77,14 +82,14 @@ const FAVORITES_ITEM: NavItem = { href: FAVORITES_PATH, label: "Favorites", icon
 const WORKSHOP: NavItem[] = [
   { href: "/personas", label: "Personas", icon: UserCog },
   { href: "/lorebooks", label: "Lorebooks", icon: BookOpen },
-  { href: "/import", label: "Import", icon: Download },
+  { href: CHAT_IMPORT_PATH, label: "Import", icon: Download },
 ];
 
 /** The three destination tabs of the mobile bar; "More" is a sheet, not a route.
  *  Derived from PRIMARY (only the Characters label is shorter) so a section's
  *  href and `also` prefixes exist once — a copy here would drift. */
 const TABS: NavItem[] = PRIMARY.map((item) =>
-  item.href === "/library" ? { ...item, label: "Characters" } : item
+  item.href === CHARACTERS_PATH ? { ...item, label: "Characters" } : item
 );
 
 /** The mobile sheet's form of the ✨ My images row (the sidebar renders the
@@ -93,6 +98,19 @@ const MY_IMAGES_ITEM: NavItem = { href: MY_IMAGES_PATH, label: "My images", icon
 
 const SETTINGS_ITEM: NavItem = { href: "/settings", label: "Settings", icon: Settings };
 const ADMIN_ITEM: NavItem = { href: "/admin", label: "Admin", icon: Shield };
+
+/** Every destination the nav can light, for the most-specific-wins match below.
+ *  Built from the same tables the nav renders, so a new entry can't be forgotten
+ *  here and re-open the double-highlight. */
+const ALL_NAV_ITEMS: NavItem[] = [
+  ...PRIMARY,
+  GALLERY_ITEM,
+  FAVORITES_ITEM,
+  MY_IMAGES_ITEM,
+  ...WORKSHOP,
+  SETTINGS_ITEM,
+  ADMIN_ITEM,
+];
 
 const COLLAPSE_KEY = "char:sidebar-collapsed";
 
@@ -409,17 +427,31 @@ export function AppNav({
     }
   }
 
-  // Prefix matching, but on SEGMENT boundaries: "/chat" must not light up for
-  // "/chats", and a section stays lit on its own sub-routes. Discover is "/",
+  // Prefix matching, but on SEGMENT boundaries: "/i" must not light up for
+  // "/images", and a section stays lit on its own sub-routes. Discover is "/",
   // which prefixes everything, so it matches exactly.
   const underPath = (prefix: string) =>
     prefix === "/"
       ? pathname === "/"
       : pathname === prefix || pathname.startsWith(`${prefix}/`);
-  const isActive = (item: NavItem | string) =>
-    typeof item === "string"
-      ? underPath(item)
-      : underPath(item.href) || (item.also?.some(underPath) ?? false);
+  // MOST SPECIFIC WINS. Since the URL redesign one section can nest inside
+  // another — Import is `/chats/import`, under Chats — and a plain prefix test
+  // lights BOTH rows, which reads as "you are in two places". The longest
+  // matching href is the one you are actually on; every shorter match is its
+  // ancestor and stays dark. `also` prefixes count at their own length, so
+  // Characters still lights on `/ideas`.
+  const matchLength = (item: NavItem | string): number => {
+    const hrefs = typeof item === "string" ? [item] : [item.href, ...(item.also ?? [])];
+    return Math.max(0, ...hrefs.filter(underPath).map((h) => h.length));
+  };
+  const bestMatch = Math.max(
+    0,
+    ...ALL_NAV_ITEMS.map(matchLength),
+  );
+  const isActive = (item: NavItem | string) => {
+    const len = matchLength(item);
+    return len > 0 && len >= bestMatch;
+  };
 
   const initials = initialsFrom(userName || userEmail);
   const discordTitle =

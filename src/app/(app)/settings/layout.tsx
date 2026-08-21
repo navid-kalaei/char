@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { DiscordIcon, GithubIcon, RedditIcon, XIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
 import { SettingsTabs } from "./settings-tabs";
@@ -17,17 +15,11 @@ const SOCIAL_LINK_CLASS =
   "flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-discord-brand/50 hover:text-foreground";
 
 // Shared shell for the settings hub: one header + tab bar, with each tab's
-// page (Prompt at /settings, Account at /settings/account) rendered below.
+// page (Prompt at /settings, Connection at /settings/connection, Account at
+// /settings/account, …) rendered below.
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
     <main className="container mx-auto max-w-form py-10">
-      <div className="mb-6 flex items-center justify-end">
-        <Link href="/connection">
-          <Button variant="outline" size="sm">
-            Connection & model →
-          </Button>
-        </Link>
-      </div>
       <header className="mb-4">
         <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
       </header>

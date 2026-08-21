@@ -29,6 +29,7 @@ import { ImageStudio, type StudioSubject } from "@/components/images/image-studi
 import { ImagePickerGrid, imageListKey } from "@/components/images/image-library";
 import { FIELD_LABEL } from "@/components/images/image-model-picker";
 import { cn } from "@/lib/utils";
+import { CHARACTERS_PATH } from "@/lib/app-urls";
 
 export interface AvatarGenerationModalProps {
   open: boolean;
@@ -247,7 +248,7 @@ export function AvatarGenerationModal({
                     : "No images of this subject yet — generate the first one."}
                 </p>
                 {pickOnly ? (
-                  <Link href="/library">
+                  <Link href={CHARACTERS_PATH}>
                     <Button type="button" className="min-h-11">
                       Go to my characters
                     </Button>

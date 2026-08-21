@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Info, X } from "lucide-react";
 import { apiSend, ApiError } from "@/lib/api-client";
+import { takeCopiedToEdit } from "@/lib/copied-to-edit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -21,6 +22,7 @@ import type { CharacterCardInput } from "@/lib/characters/character-card";
 import { ReviewFields } from "./character-review-fields";
 import { CharacterHistory } from "./character-history";
 import { CharacterImageLibrary } from "@/components/images/image-library";
+import { CHARACTERS_PATH } from "@/lib/app-urls";
 
 export function EditCharacterForm({
   lineageId,
@@ -29,7 +31,6 @@ export function EditCharacterForm({
   initialAvatarUrl,
   baseCardId,
   currentVersion,
-  isCopy = false,
   lore,
   library,
 }: {
@@ -44,7 +45,6 @@ export function EditCharacterForm({
   /** Current version number, for the "Saves as version {n+1}" note. Null → omit it. */
   currentVersion: number | null;
   /** Just-forked public character → show the clone-to-edit banner. */
-  isCopy?: boolean;
   /** Server-derived rows placed between History and Save — the lore pointer and
    *  the character's private image library (slice 2c). DATA, not JSX: a JSX
    *  subtree handed across the RSC→client prop boundary trips React's dev key
@@ -67,7 +67,20 @@ export function EditCharacterForm({
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [showClone, setShowClone] = useState(isCopy);
+  // The clone-to-edit arrival note. Read from the one-shot sessionStorage
+  // handoff rather than a `?copied=1` URL flag (§11.10) — see lib/copied-to-edit.
+  // In an effect, not during render: sessionStorage is unavailable during SSR,
+  // and reading it in the initializer would hydrate-mismatch.
+  const [showClone, setShowClone] = useState(false);
+  useEffect(() => {
+    // A ONE-SHOT read of an external store (sessionStorage) that exists only on
+    // the client — the "subscribe to an external system" case the rule's own text
+    // blesses; it cannot tell a single mount-time read from a render cascade.
+    // Reading it in the useState initializer instead would hydrate-mismatch AND
+    // burn the flag on a render React may discard.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- see above
+    if (takeCopiedToEdit(lineageRef)) setShowClone(true);
+  }, [lineageRef]);
   const [saveBusy, setSaveBusy] = useState(false);
   // Per-field wand busy map: while a field's wand generates, THAT textarea is held
   // non-editable until Accept. Keyed by field so concurrent wands never collide.
@@ -336,7 +349,7 @@ export function EditCharacterForm({
         </Button>
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs text-muted-foreground">{versionNote}</span>
-          <Link href="/library">
+          <Link href={CHARACTERS_PATH}>
             <Button
               type="button"
               variant="ghost"

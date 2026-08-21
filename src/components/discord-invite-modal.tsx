@@ -13,6 +13,7 @@ import {
   recordDiscordClick,
 } from "@/lib/discord/discord-funnel";
 import { cn } from "@/lib/utils";
+import { isChatRoom } from "@/lib/app-urls";
 
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.
 const INVITE_URL = process.env.NEXT_PUBLIC_DISCORD_INVITE_URL;
@@ -43,7 +44,8 @@ export function DiscordInviteModal() {
     // Belt-and-suspenders: never interrupt an active chat (this layout doesn't
     // mount there anyway). Re-evaluating on pathname change lets a re-ask fire
     // when the user lands on a calm page, not only on a hard mount.
-    if (pathname?.startsWith("/chat")) return;
+    // The chat ROOM only — the index and /chats/import are ordinary app pages.
+    if (isChatRoom(pathname)) return;
     const { show, trigger } = evaluateModal();
     if (!show) return;
     // Reveal inside an async boundary so the open isn't a synchronous setState in

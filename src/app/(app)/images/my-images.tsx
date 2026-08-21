@@ -17,6 +17,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { markImagesSeen } from "@/lib/images/unseen";
 import { useImagesInFlight } from "@/lib/images/generation-activity";
 import { ImageListResponseSchema } from "@/lib/validators";
+import { CHARACTERS_PATH } from "@/lib/app-urls";
 
 export function MyImages() {
   const { data, error, mutate } = useApiQuery(
@@ -61,7 +62,7 @@ export function MyImages() {
           Images you generate for your characters and personas collect here. Open a character and
           use ✨ Image in the chat bar, or the studio.
         </p>
-        <Link href="/library" className="mt-1">
+        <Link href={CHARACTERS_PATH} className="mt-1">
           <Button type="button" size="sm">
             Pick a character
           </Button>

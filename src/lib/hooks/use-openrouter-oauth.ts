@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { apiGet, apiSend } from "@/lib/api-client";
 import { ConnectionKeysSchema, OAuthExchangeSchema } from "@/lib/validators";
 import type { KeyState, OAuthState } from "@/lib/connection/connection-types";
+import { CONNECTION_PATH } from "@/lib/app-urls";
 
 const VERIFIER_STORAGE_KEY = "char_openrouter_code_verifier";
 
@@ -53,7 +54,12 @@ export function useOpenRouterOAuth({
       const verifier = generateCodeVerifier();
       const challenge = await generateCodeChallenge(verifier);
       window.localStorage.setItem(VERIFIER_STORAGE_KEY, verifier);
-      const callbackUrl = `${window.location.origin}/connection`;
+      // The PKCE return target. It moved with the page (`/connection` →
+      // `/settings/connection`, §13), and OpenRouter validates it against the
+      // value configured in THEIR dashboard — so this change is only half the
+      // edit; see docs/operations/deployment.md. Built from CONNECTION_PATH so
+      // the code half can never drift from the route.
+      const callbackUrl = `${window.location.origin}${CONNECTION_PATH}`;
       window.location.href =
         `https://openrouter.ai/auth?callback_url=${encodeURIComponent(callbackUrl)}` +
         `&code_challenge=${challenge}&code_challenge_method=S256`;

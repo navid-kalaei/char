@@ -33,7 +33,7 @@ import {
 // character being written — the character itself (the lineage) is that member's
 // private storage until the build turns ready ("birth": the one visibility
 // predicate lives in creator-store.ts). The URL/API tree mirrors this ownership:
-// /characters/ideas/<ideaRef>/cast/<memberRef>.
+// /ideas/<ideaRef>/cast/<memberRef>.
 //
 // Deliberately NOT here: character versioning. `character_lineage` +
 // `character_lineage_history` already are the snapshot chain (character.ts);
@@ -224,7 +224,7 @@ export const creatorCastMember = pgTable(
   {
     id: text().primaryKey().notNull(),
     // Humane URL alias (short-id.ts) — the [memberRef] in
-    // /characters/ideas/<ideaRef>/cast/<memberRef> and the API tree.
+    // /ideas/<ideaRef>/cast/<memberRef> and the API tree.
     shortId: text("short_id").notNull(),
     userId: text("user_id").notNull(),
     ideaId: text("idea_id").notNull(),

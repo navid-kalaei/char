@@ -682,7 +682,7 @@ async function run(pool) {
   let authorHtml = "";
   {
     // The badge first — the chrome is what makes the inbox discoverable.
-    const shell = await author.html("/library");
+    const shell = await author.html("/characters");
     const unread = await pool.query(
       `SELECT count(*)::int AS n FROM notification WHERE user_id = $1 AND read_at IS NULL`,
       [authorId],
@@ -715,7 +715,7 @@ async function run(pool) {
       "every entry links to its target (character, story and image URLs present)",
       authorHtml.includes(`/c/${charId}`) &&
         authorHtml.includes(`/s/${forkPublicId}`) &&
-        authorHtml.includes(`img=${imageId}`),
+        authorHtml.includes(`/i/${imageId}`),
       "target links missing",
     );
   }
@@ -754,7 +754,7 @@ async function run(pool) {
       [authorId],
     );
     check("opening /inbox marked every row read", open.rows[0].n === 0, `still ${open.rows[0].n} open`);
-    const shell = await author.html("/library");
+    const shell = await author.html("/characters");
     check(
       "the bell badge is gone",
       !shell.includes("unread") || shell.includes('aria-label="Notifications"'),

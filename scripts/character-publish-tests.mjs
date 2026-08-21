@@ -709,7 +709,7 @@ async function run(pool) {
     const dest = start.headers.get("location") ?? "";
     // The redirect carries the lineage's humane short id (§7.1 inward); accept
     // the legacy UUID form too so this check doesn't pin the URL scheme.
-    const clonedLineage = decodeURIComponent(dest.replace("/chat/", ""));
+    const clonedLineage = decodeURIComponent(dest.replace("/chats/", ""));
     const clonedCard = (
       await pool.query(
         `SELECT current_card_id FROM character_lineage WHERE id = $1 OR short_id = $1`,

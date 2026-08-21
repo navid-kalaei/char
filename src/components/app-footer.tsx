@@ -14,6 +14,7 @@ import {
   type SocialPlatform,
 } from "@/components/social-links";
 import { cn } from "@/lib/utils";
+import { CHARACTERS_PATH, CHARACTER_NEW_PATH, CHATS_PATH, CHAT_IMPORT_PATH, isChatRoom } from "@/lib/app-urls";
 
 // Build-time inlined (static property access only) — gates the Community
 // column and the contact strip, which are all Discord-backed. Without it
@@ -42,13 +43,13 @@ const HAS_OTHER_SOCIALS = Boolean(
 
 const EXPLORE_LINKS = [
   { href: "/", label: "Discover characters" },
-  { href: "/library", label: "My characters" },
-  { href: "/chats", label: "Chats" },
+  { href: CHARACTERS_PATH, label: "My characters" },
+  { href: CHATS_PATH, label: "Chats" },
 ];
 
 const CREATE_LINKS = [
-  { href: "/characters/new", label: "Create a character" },
-  { href: "/import", label: "Import a card" },
+  { href: CHARACTER_NEW_PATH, label: "Create a character" },
+  { href: CHAT_IMPORT_PATH, label: "Import a card" },
   { href: "/personas", label: "Personas" },
   { href: "/lorebooks", label: "Lorebooks" },
 ];
@@ -146,7 +147,7 @@ export function AppFooter({
   // Chat is a full-height app surface: on mobile the page is h-dvh and must
   // not scroll (the composer stays pinned while the message panel scrolls), so
   // a footer there would be unreachable or force page scroll behind the chat.
-  if (pathname?.startsWith("/chat")) return null;
+  if (isChatRoom(pathname)) return null;
   // The studio is a full-height surface like chat.
   if (pathname?.startsWith("/studio")) return null;
 

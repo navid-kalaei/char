@@ -13,13 +13,15 @@
  * `?stories=` shelf already use) and `chats` in the counts.
  */
 
+import { CHARACTERS_PATH, CHATS_PATH } from "@/lib/app-urls";
+
 export const PROFILE_TABS = [
   {
     key: "characters",
     countKey: "characters",
     label: "Characters",
     noun: "characters",
-    ownHref: "/library",
+    ownHref: CHARACTERS_PATH,
     ownCta: "Go to your characters",
   },
   {
@@ -27,7 +29,7 @@ export const PROFILE_TABS = [
     countKey: "chats",
     label: "Chats",
     noun: "chats",
-    ownHref: "/chats",
+    ownHref: CHATS_PATH,
     ownCta: "Go to your chats",
   },
   {
@@ -35,7 +37,7 @@ export const PROFILE_TABS = [
     countKey: "images",
     label: "Images",
     noun: "images",
-    ownHref: "/library",
+    ownHref: CHARACTERS_PATH,
     ownCta: "Go to your characters",
   },
   {

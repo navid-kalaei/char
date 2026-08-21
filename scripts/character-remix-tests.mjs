@@ -368,7 +368,7 @@ async function run(pool, remix_) {
     ).rows[0]?.short_id;
     check(
       "the response points at the EDITOR for the new copy (H1)",
-      ok.body.editUrl === `/characters/${encodeURIComponent(remixShort ?? "")}/edit`,
+      ok.body.editUrl === `/characters/${encodeURIComponent(remixShort ?? "")}`,
       ok.body.editUrl,
     );
     check("…and reports the source version it pinned", ok.body.sourceSeq === 1, JSON.stringify(ok.body));

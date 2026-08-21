@@ -24,8 +24,8 @@ import {
   type CharacterFieldKey,
 } from "@/lib/characters/character-fields";
 import { Field, GreetingsSection, SamplingSection } from "./character-form-sections";
-import { CreatorField } from "./new/creator-field";
-import { TagChipEditor } from "./new/tag-chips";
+import { CreatorField } from "./creator-field";
+import { TagChipEditor } from "./tag-chips";
 
 /** A shared `<details>` disclosure matching the design's `▸ Section` rows. */
 export function Disclosure({

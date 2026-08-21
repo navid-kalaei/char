@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { FadeInImage } from "@/components/fade-in-image";
+import { CHATS_PATH } from "@/lib/app-urls";
 
 export interface ResumeCardData {
   /** The viewer's own lineage id — stable React key. */
@@ -34,7 +35,7 @@ export function DiscoverResumeRow({ items }: { items: ResumeCardData[] }) {
       <div className="flex items-baseline gap-3">
         <h2 className="text-sm font-medium text-muted-foreground">Jump back in</h2>
         <Link
-          href="/chats"
+          href={CHATS_PATH}
           className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
           See all

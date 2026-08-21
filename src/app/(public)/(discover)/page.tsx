@@ -35,7 +35,7 @@ import {
 } from "@/lib/discover/discover-rank";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeInfoMap } from "@/lib/chat/chats";
-import { chatUrl, studioUrl } from "@/lib/app-urls";
+import { CHARACTERS_PATH, chatUrl, studioUrl } from "@/lib/app-urls";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { Button } from "@/components/ui/button";
@@ -92,7 +92,7 @@ const buildPopularTags = (items: DiscoverItem[]): string[] =>
 // tile. Filtering happens in place; nothing navigates. For signed-in viewers,
 // cards they already own are marked "Saved ✓" and link to their existing chat;
 // everything else opens via /start (clone-then-chat). Their own characters live
-// on /library.
+// on /characters.
 export default async function Home(
   props: {
     searchParams: Promise<{ tag?: string | string[]; q?: string | string[] }>;
@@ -502,7 +502,7 @@ export default async function Home(
             </p>
             {userId ? (
               <div className="flex items-center justify-center gap-3">
-                <Link href="/library">
+                <Link href={CHARACTERS_PATH}>
                   <Button>Go to my characters</Button>
                 </Link>
                 <Link href="/characters/new">
