@@ -58,17 +58,16 @@ const MODEL = {
   promptFormat: "booru" as const,
 };
 const IMAGE = { id: "img-1", hash: "a".repeat(64), url: `/img/${"a".repeat(64)}` };
-const LINEAGE = "lin-new";
-// The humane SHORT ref. The create response carries it and the follow-up PUT
-// addresses the character by it (§10 A2) — the internal lineage id is only the
-// avatar-generation subject now.
+// The humane SHORT ref — since the F7 collapse the create response carries ONLY
+// this, and it is what the follow-up PUT addresses and what avatar generation
+// takes as its subject (§10 A2). No lineage uuid crosses the wire at all.
 const LINEAGE_REF = "lnnew2qte4fk";
 
-/** Wire the creator's dependencies for a character that early-creates as LINEAGE. */
+/** Wire the creator's dependencies for a character that early-creates as LINEAGE_REF. */
 function wireHappyModal() {
   responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
   responses[IMAGE_MODELS_API] = { data: { models: [MODEL] } };
-  responses[`/api/images?characterLineageId=${LINEAGE}`] = { data: { images: [] } };
+  responses[`/api/characters/${LINEAGE_REF}/images`] = { data: { images: [] } };
 }
 
 function nameCharacter(name: string) {
@@ -83,11 +82,11 @@ function clickGenerateAvatar() {
 function routeApiSend(
   onGenerate: () => Promise<unknown>,
   onSave: (method: string, fd: FormData) => Promise<unknown> = () =>
-    Promise.resolve({ characterId: LINEAGE, shortId: LINEAGE_REF, cardId: "card-2" }),
+    Promise.resolve({ ref: LINEAGE_REF, cardId: "card-2" }),
 ) {
   apiSend.mockImplementation((method: string, url: string, body?: unknown) => {
     if (url === CHARACTERS_API && method === "POST") {
-      return Promise.resolve({ characterId: LINEAGE, shortId: LINEAGE_REF, cardId: "card-1" });
+      return Promise.resolve({ ref: LINEAGE_REF, cardId: "card-1" });
     }
     if (url === IMAGES_API) return onGenerate();
     if (url === `/api/characters/${LINEAGE_REF}`) return onSave(method, body as FormData);
@@ -231,7 +230,7 @@ describe("creator avatar generation — apply and save", () => {
   });
 
   it("with no generation, Create stays the original POST (no baseCardId)", async () => {
-    apiSend.mockResolvedValue({ characterId: LINEAGE, cardId: "card-1" });
+    apiSend.mockResolvedValue({ ref: LINEAGE_REF, cardId: "card-1" });
     render(<BlankCharacterEditor />);
     nameCharacter("Solo");
     fireEvent.click(screen.getByRole("button", { name: /^create character$/i }));
