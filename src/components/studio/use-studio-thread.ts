@@ -72,11 +72,13 @@ export interface StudioThread {
 export function useStudioThread(args: {
   sessionRef: string;
   lineageId: string;
+  /** The same character's humane SHORT ref — what the images list is keyed by. */
+  lineageRef: string;
   fallback: { session: StudioSessionWire; turns: StudioTurnWire[] };
   /** Fired per delivered image (canvas auto-follow). */
   onImageDelivered?: (image: { id: string; url: string }) => void;
 }): StudioThread {
-  const { sessionRef, lineageId } = args;
+  const { sessionRef, lineageId, lineageRef } = args;
   const [sendingText, setSendingText] = useState<string | null>(null);
   const [sendingRef, setSendingRef] = useState<StudioReference | null>(null);
   const [streamingReply, setStreamingReply] = useState<string | null>(null);
@@ -126,9 +128,9 @@ export function useStudioThread(args: {
   useEffect(() => {
     if (serverImageCount === prevImageCount.current) return;
     prevImageCount.current = serverImageCount;
-    void globalMutate(imageListKey({ kind: "character", lineageId }));
+    void globalMutate(imageListKey({ kind: "character", lineageRef }));
     void refreshBalance();
-  }, [serverImageCount, lineageId, refreshBalance]);
+  }, [serverImageCount, lineageRef, refreshBalance]);
 
   const bump = useCallback((turnId: string, delta: number) => {
     setPendingByTurn((p) => {
@@ -190,10 +192,10 @@ export function useStudioThread(args: {
         { revalidate: false },
       );
       // The filmstrip/canvas/grid all share the library key.
-      void globalMutate(imageListKey({ kind: "character", lineageId }));
+      void globalMutate(imageListKey({ kind: "character", lineageRef }));
       onDeliveredRef.current?.(image);
     },
-    [mutate, lineageId],
+    [mutate, lineageRef],
   );
 
   const generateOne = useCallback(
@@ -284,7 +286,7 @@ export function useStudioThread(args: {
         const res = await fetch(studioTurnsApi(sessionRef, { stream: true }), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, ...(reference ? { referenceImageId: reference.id } : {}) }),
+          body: JSON.stringify({ text, ...(reference ? { referenceImageRef: reference.id } : {}) }),
           signal: controller.signal,
         });
         if (!res.ok || !res.body) {

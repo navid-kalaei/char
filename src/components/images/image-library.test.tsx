@@ -55,12 +55,13 @@ const IMG: GeneratedImageView = {
   createdAt: Date.UTC(2026, 6, 26),
 };
 
-const LIST_KEY = "/api/images?characterLineageId=lin-1";
+// §10 A4: the per-subject list is a sub-collection under its parent now.
+const LIST_KEY = "/api/characters/lin2345abcdq/images";
 const STUDIO = "/studio/lin1short2345";
 
 function library() {
   return render(
-    <CharacterImageLibrary lineageId="lin-1" characterName="Mirelle" studioHref={STUDIO} />,
+    <CharacterImageLibrary lineageRef="lin2345abcdq" characterName="Mirelle" studioHref={STUDIO} />,
   );
 }
 
@@ -141,6 +142,7 @@ describe("AvatarGenerationModal", () => {
   const SUBJECT = {
     kind: "character" as const,
     lineageId: "lin-1",
+    ref: "lin2345abcdq",
     name: "Mirelle",
     description: "d",
     personality: "p",

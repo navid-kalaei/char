@@ -34,7 +34,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // The in-process half decrypts the REAL image-catalog doc (the dev roster with
 // its tiered models is the suite's roster — no temp catalog to juggle), so the
@@ -446,7 +446,7 @@ async function run(): Promise<void> {
   // A pre-derivation refusal rides the error channel, not an HTTP status.
   const streamErrRes = await owner.fetch(
     `/api/studio/sessions/${session.shortId}/turns?stream=1`,
-    json({ text: "Use my reference", referenceImageId: "00000000-0000-4000-8000-000000000000" }),
+    json({ text: "Use my reference", referenceImageRef: "nosuchimg22a" }),
   );
   const streamErrBody = await streamErrRes.text();
   check(
@@ -604,7 +604,7 @@ async function run(): Promise<void> {
   // Happy path over HTTP: reference accepted, echoed as {id,url} ONLY.
   const refTurnRes = await owner.fetch(
     `/api/studio/sessions/${session.shortId}/turns`,
-    json({ text: "Same scene, but at night", referenceImageId: refSource.id }),
+    json({ text: "Same scene, but at night", referenceImageRef: refSource.id }),
   );
   const refTurnBody = await asJson(refTurnRes);
   const refTurn = refTurnBody.turn as Turn & { reference: { id: string; url: string } | null };
@@ -622,19 +622,24 @@ async function run(): Promise<void> {
   const refDelivered = refImgRes.image as { id: string } | undefined;
   check("a reference turn delivers an image", typeof refDelivered?.id === "string");
   if (refDelivered) {
+    // §10 A2: both ids came from the API, so they are humane short refs.
     const refRow = await pgPool.query<{ params: Record<string, unknown> }>(
-      `SELECT params FROM generated_image WHERE id = $1`,
+      `SELECT params FROM generated_image WHERE short_id = $1`,
       [refSource.id],
     );
     const genRow = await pgPool.query<{ params: Record<string, unknown> }>(
-      `SELECT params FROM generated_image WHERE id = $1`,
+      `SELECT params FROM generated_image WHERE short_id = $1`,
       [refDelivered.id],
     );
     const refParams = refRow.rows[0]?.params ?? {};
     const genParams = genRow.rows[0]?.params ?? {};
     check(
       "…whose params record referenceImageId + strength (provenance)",
-      genParams.referenceImageId === refSource.id && typeof genParams.strength === "number",
+      // `params.referenceImageId` is stored provenance — the INTERNAL id — so it
+      // is compared against the row `refSource`'s ref resolves to, not the ref.
+      genParams.referenceImageId ===
+        (await pgPool.query<{ id: string }>(`SELECT id FROM generated_image WHERE short_id = $1`, [refSource.id]))
+          .rows[0]?.id && typeof genParams.strength === "number",
       JSON.stringify(genParams).slice(0, 200),
     );
     check(
@@ -659,12 +664,12 @@ async function run(): Promise<void> {
   if (!otherSess) throw new Error("other session create failed");
   const foreignRef = await other.fetch(
     `/api/studio/sessions/${otherSess.shortId}/turns`,
-    json({ text: "steal that image as a reference", referenceImageId: refSource.id }),
+    json({ text: "steal that image as a reference", referenceImageRef: refSource.id }),
   );
   check("🔒 user B's image id as user A's reference is a 404", foreignRef.status === 404, `status ${foreignRef.status}`);
   const unknownRef = await owner.fetch(
     `/api/studio/sessions/${session.shortId}/turns`,
-    json({ text: "reference nothing", referenceImageId: randomUUID() }),
+    json({ text: "reference nothing", referenceImageRef: "nosuchimg22a" }),
   );
   check("🔒 an unknown reference id is the same 404", unknownRef.status === 404);
   const refusedId = randomUUID();
@@ -673,9 +678,11 @@ async function run(): Promise<void> {
      VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'quick', 'refused thing', NULL, '{}'::jsonb, false, 'refuse', 'test', $5)`,
     [refusedId, ownerId, lineageId, "0".repeat(64), Date.now()],
   );
+  // §10 A2: a reference names an image by its humane short ref.
+  const refusedRefShort = await shortIdOf(pgPool, "generated_image", refusedId);
   const refusedRef = await owner.fetch(
     `/api/studio/sessions/${session.shortId}/turns`,
-    json({ text: "reference the refused one", referenceImageId: refusedId }),
+    json({ text: "reference the refused one", referenceImageRef: refusedRefShort }),
   );
   check("🔒 a refuse-verdict image can NEVER be a reference (404)", refusedRef.status === 404);
 
@@ -726,7 +733,7 @@ async function run(): Promise<void> {
   if (!survivingRef) throw new Error("no surviving reference image");
   const crossCharRef = await owner.fetch(
     `/api/studio/sessions/${char2Sess.shortId}/turns`,
-    json({ text: "use the other character's image", referenceImageId: survivingRef }),
+    json({ text: "use the other character's image", referenceImageRef: survivingRef }),
   );
   check(
     "🔒 an owned image of ANOTHER character as reference is the same 404",
@@ -735,7 +742,7 @@ async function run(): Promise<void> {
   );
   const sameCharStill = await owner.fetch(
     `/api/studio/sessions/${session.shortId}/turns`,
-    json({ text: "same character still works", referenceImageId: survivingRef }),
+    json({ text: "same character still works", referenceImageRef: survivingRef }),
   );
   check("…while the SAME character's session accepts it", sameCharStill.status === 200);
 
@@ -1232,8 +1239,17 @@ async function run(): Promise<void> {
     check("…and the FIRST image (the grant's promise) delivers off the grant", first.ok, first.ok ? "" : `code=${first.code}`);
     const second = await generateStudioTurnImage(freeUserId, freeTurnResult.turn.id);
     check(
-      "…and a further image either fits the leftovers or fails cleanly as insufficient_balance",
-      second.ok || second.code === "insufficient_balance",
+      "…and a further image either fits the leftovers or fails cleanly (never a charge)",
+      // THREE clean outcomes, all roster-dependent and none of them a charge:
+      //   ok                    — the leftovers covered another image;
+      //   insufficient_balance  — they did not;
+      //   turn_not_ready        — the turn only ever ASKED for one image, because
+      //                           `clampedImagesPerTurn` floors imagesPerTurn at
+      //                           what the balance affords, and a 1-image grant
+      //                           affords exactly one. That is the grant's
+      //                           contract working, not a failure.
+      // Anything else means an image was attempted past what was paid for.
+      second.ok || second.code === "insufficient_balance" || second.code === "turn_not_ready",
       second.ok ? "delivered off leftovers" : `code=${second.code}`,
     );
   }

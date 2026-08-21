@@ -52,7 +52,7 @@ export function EditCharacterForm({
    *  warning on the deserialized child arrays (keys don't silence it), so the
    *  rows render HERE and the page sends only what they need. */
   lore: { summary: string; href: string };
-  library: Omit<React.ComponentProps<typeof CharacterImageLibrary>, "lineageId">;
+  library: Omit<React.ComponentProps<typeof CharacterImageLibrary>, "lineageRef">;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<CharacterCardInput>(() => initial);
@@ -317,7 +317,7 @@ export function EditCharacterForm({
             </Button>
           </Link>
         </div>
-        <CharacterImageLibrary lineageId={lineageId} {...library} />
+        <CharacterImageLibrary lineageRef={lineageRef} {...library} />
       </div>
 
       {error ? (

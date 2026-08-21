@@ -17,6 +17,7 @@ import { withChatTx, lockKey, type Tx } from "@/lib/chat/chat-locks";
 import { newPublicId } from "@/lib/short-id";
 import { nowMs } from "@/lib/now";
 import { imagePath } from "@/lib/images/urls";
+import { findUserImage } from "@/lib/images/library";
 import {
   studioAssistantBlobSchema,
   imageIdListSchema,
@@ -129,15 +130,24 @@ export function sessionToWire(s: StudioSessionRow): StudioSessionWire {
 /** Wire projection of a turn. `imagePrompt`/`modelId`/`orientation` NEVER cross
  *  here — the product hides prompt engineering entirely. Image ids resolve to
  *  URLs through the caller-supplied hash map (deleted images silently drop). */
-export function turnToWire(t: StudioTurnRow, hashById: Map<string, string>): StudioTurnWire {
+/**
+ * `byId` maps the INTERNAL image id to the pair the wire needs: the bytes URL,
+ * and the image's humane SHORT ref. Turn rows store internal ids (`image_ids`,
+ * `reference_image_id`), but since §10 A2 the client only ever sees refs — so
+ * the translation happens here, once, at the wire boundary.
+ */
+export function turnToWire(
+  t: StudioTurnRow,
+  byId: Map<string, { hash: string; ref: string }>,
+): StudioTurnWire {
   const images: { id: string; url: string }[] = [];
   for (const id of t.imageIds) {
-    const hash = hashById.get(id);
-    if (hash) images.push({ id, url: imagePath(hash) });
+    const row = byId.get(id);
+    if (row) images.push({ id: row.ref, url: imagePath(row.hash) });
   }
-  // Same resolution rule as images: no hash in the map (deleted / refused /
-  // not included by the caller) → the wire simply carries no reference.
-  const refHash = t.referenceImageId ? hashById.get(t.referenceImageId) : undefined;
+  // Same resolution rule as images: not in the map (deleted / refused / not
+  // included by the caller) → the wire simply carries no reference.
+  const refRow = t.referenceImageId ? byId.get(t.referenceImageId) : undefined;
   return {
     id: t.id,
     seq: t.seq,
@@ -147,16 +157,19 @@ export function turnToWire(t: StudioTurnRow, hashById: Map<string, string>): Stu
     imagesRequested: t.imagesRequested,
     images,
     failures: t.failures,
-    reference:
-      t.referenceImageId && refHash ? { id: t.referenceImageId, url: imagePath(refHash) } : null,
+    reference: refRow ? { id: refRow.ref, url: imagePath(refRow.hash) } : null,
   };
 }
 
-/** id → hash for the OWNER's non-refused images (provenance discipline). */
-export async function imageHashMap(userId: string, ids: string[]): Promise<Map<string, string>> {
+/** internal id → { hash, humane ref } for the OWNER's non-refused images
+ *  (provenance discipline). */
+export async function imageHashMap(
+  userId: string,
+  ids: string[],
+): Promise<Map<string, { hash: string; ref: string }>> {
   if (ids.length === 0) return new Map();
   const rows = await db
-    .select({ id: generatedImage.id, hash: generatedImage.hash })
+    .select({ id: generatedImage.id, hash: generatedImage.hash, ref: generatedImage.shortId })
     .from(generatedImage)
     .where(
       and(
@@ -165,7 +178,7 @@ export async function imageHashMap(userId: string, ids: string[]): Promise<Map<s
         sql`${generatedImage.screenVerdict} <> 'refuse'`,
       ),
     );
-  return new Map(rows.map((r) => [r.id, r.hash]));
+  return new Map(rows.map((r) => [r.id, { hash: r.hash, ref: r.ref }]));
 }
 
 // ── resolution ───────────────────────────────────────────────────────────────
@@ -363,12 +376,12 @@ export async function listStudioSessions(
 
   return {
     sessions: rows.map((r) => {
-      const selectedHash = r.lastSelectedImageId ? hashes.get(r.lastSelectedImageId) : undefined;
+      const selectedHash = r.lastSelectedImageId ? hashes.get(r.lastSelectedImageId)?.hash : undefined;
       const imgId = lastImageId.get(r.id);
       return {
         ...sessionToWire(toSessionRow(r)),
         turnCount: countBy.get(r.id) ?? 0,
-        thumbHash: selectedHash ?? (imgId && hashes.get(imgId)) ?? null,
+        thumbHash: selectedHash ?? (imgId ? (hashes.get(imgId)?.hash ?? null) : null),
       };
     }),
     activeSessionId: active[0]?.sessionId ?? null,
@@ -381,11 +394,21 @@ export async function listStudioSessions(
 export async function setLastSelectedImage(
   userId: string,
   session: StudioSessionRow,
-  imageId: string,
+  imageRef: string,
 ): Promise<void> {
+  // The client names the image by its humane SHORT ref (§10 A2), but the column
+  // is internal storage — the same tier as `studio_turn.image_ids` — so it is
+  // resolved once here rather than storing whatever string arrived.
+  //
+  // An unresolvable ref (foreign, unknown, refused, since-deleted) CLEARS the
+  // pointer rather than being ignored, which keeps the documented behaviour
+  // ("validated at read time, falls back to LATEST") while never persisting a
+  // client-supplied value: picking a dead image drops the stale thumbnail
+  // instead of pinning the previous one forever.
+  const image = await findUserImage(userId, imageRef);
   await db
     .update(studioSession)
-    .set({ lastSelectedImageId: imageId })
+    .set({ lastSelectedImageId: image?.id ?? null })
     .where(and(eq(studioSession.userId, userId), eq(studioSession.id, session.id)));
 }
 

@@ -217,6 +217,7 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
         // Only a real cancel (no apply) returns to the gate.
         onClose={() => setStep((prev) => (prev === "confirm" ? prev : "avatarGate"))}
         personaId={persona.id}
+        personaRef={persona.ref}
         name={persona.name}
         description={persona.description}
         reason="Publishing needs a generated avatar."

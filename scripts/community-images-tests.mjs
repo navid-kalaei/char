@@ -289,7 +289,9 @@ async function seedImage(pool, uid, lineageId, tag, { verdict = "allow", explici
      VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, $5, $6, NULL, $7)`,
     [id, uid, lineageId, hash, explicit, verdict, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: `/api/images/…` and the listing both speak the humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 async function publishCharacter(c, lineageId, body = {}) {
@@ -303,8 +305,8 @@ async function publishCharacter(c, lineageId, body = {}) {
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
-async function publishImage(c, imageId) {
-  const res = await c.fetch("/api/community/images", json({ imageId }));
+async function publishImage(c, imageRef) {
+  const res = await c.fetch("/api/community/images", json({ imageRef }));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -365,15 +367,15 @@ async function run(pool) {
   console.log("\n— publish gates —");
   const imgA = await seedImage(pool, creatorId, hero.lineageId, "a");
   {
-    const res = await anon.fetch("/api/community/images", json({ imageId: imgA.id }));
+    const res = await anon.fetch("/api/community/images", json({ imageRef: imgA.ref }));
     check("401 without a session", res.status === 401, `got ${res.status}`);
   }
   {
-    const r = await publishImage(unverified, imgA.id);
+    const r = await publishImage(unverified, imgA.ref);
     check("403 for an unverified email (§9 gate)", r.status === 403, `got ${r.status}`);
   }
   {
-    const r = await publishImage(holder, imgA.id);
+    const r = await publishImage(holder, imgA.ref);
     check("404 for another user's image (isolation)", r.status === 404, `got ${r.status}`);
   }
   {
@@ -382,12 +384,12 @@ async function run(pool) {
   }
   {
     const refused = await seedImage(pool, creatorId, hero.lineageId, "b", { verdict: "refuse" });
-    const r = await publishImage(creator, refused.id);
+    const r = await publishImage(creator, refused.ref);
     check("404 for a screen-REFUSED image (never in the provenance set)", r.status === 404);
   }
   {
     const priv = await seedImage(pool, creatorId, secret.lineageId, "c");
-    const r = await publishImage(creator, priv.id);
+    const r = await publishImage(creator, priv.ref);
     check(
       "422 when the character isn't public",
       r.status === 422 && r.body.code === "character_not_public",
@@ -396,7 +398,7 @@ async function run(pool) {
   }
 
   console.log("\n— publishing —");
-  const firstPublish = await publishImage(creator, imgA.id);
+  const firstPublish = await publishImage(creator, imgA.ref);
   check("creator publishes their image", firstPublish.status === 200, JSON.stringify(firstPublish.body));
   const imageAPublicId = firstPublish.body.publicId;
   check(
@@ -405,7 +407,7 @@ async function run(pool) {
     firstPublish.body.url,
   );
   {
-    const again = await publishImage(creator, imgA.id);
+    const again = await publishImage(creator, imgA.ref);
     check("409 on a second publish of the same image", again.status === 409, `got ${again.status}`);
   }
   {
@@ -427,7 +429,7 @@ async function run(pool) {
   // The explicit flag rides across, untouched by anything the client sends.
   {
     const spicy = await seedImage(pool, creatorId, hero.lineageId, "explicit", { explicit: true });
-    const r = await publishImage(creator, spicy.id);
+    const r = await publishImage(creator, spicy.ref);
     check("an explicit image publishes", r.status === 200);
     const row = (
       await pool.query(`SELECT explicit FROM published_image WHERE public_id = $1`, [r.body.publicId])
@@ -453,7 +455,7 @@ async function run(pool) {
   // The creator's studio opt-in (allow_image_generation) gates HOLDER
   // publications. The hero was published without it (default false), so:
   {
-    const blocked = await publishImage(holder, holderImg.id);
+    const blocked = await publishImage(holder, holderImg.ref);
     check(
       "🔒 a holder is refused while the creator's opt-in is OFF",
       blocked.status === 403 && blocked.body.code === "images_not_allowed",
@@ -461,7 +463,7 @@ async function run(pool) {
     );
     // The creator themselves is never gated by their own flag.
     const creatorImg = await seedImage(pool, creatorId, hero.lineageId, "flag-off-own");
-    const own = await publishImage(creator, creatorImg.id);
+    const own = await publishImage(creator, creatorImg.ref);
     check(
       "…while the CREATOR still publishes with the flag off",
       own.status === 200,
@@ -472,7 +474,7 @@ async function run(pool) {
     check("flag-only flip republish succeeds (setup)", flip.status === 200, JSON.stringify(flip.body));
   }
 
-  const holderPublish = await publishImage(holder, holderImg.id);
+  const holderPublish = await publishImage(holder, holderImg.ref);
   check(
     "a holder's image publishes to the ORIGINAL character's page once the opt-in is ON",
     holderPublish.status === 200,
@@ -525,7 +527,7 @@ async function run(pool) {
     const pub = await publishCharacter(third, other.lineageId);
     check("second character publishes (setup)", pub.status === 200, JSON.stringify(pub.body));
     const otherImg = await seedImage(pool, thirdId, other.lineageId, "shared");
-    const otherPublished = await publishImage(third, otherImg.id);
+    const otherPublished = await publishImage(third, otherImg.ref);
     check("its image publishes (setup)", otherPublished.status === 200, JSON.stringify(otherPublished.body));
     const res = await anon.page(
       `/i/${encodeURIComponent(otherPublished.body.publicId)}`,
@@ -623,10 +625,10 @@ async function run(pool) {
     // My images / the studio never mount the social components; GET /api/images
     // annotates each row with its live publication (public URL + reaction and
     // comment counts) so the private surface can LINK to where the thread lives.
-    const res = await creator.fetch("/api/images?scope=all");
+    const res = await creator.fetch("/api/images");
     check("creator's own listing is 200", res.status === 200, `got ${res.status}`);
     const list = await res.json().catch(() => ({ images: [] }));
-    const rowA = list.images.find((i) => i.id === imgA.id);
+    const rowA = list.images.find((i) => i.id === imgA.ref);
     check(
       "a published image carries its publication",
       rowA?.published?.id === imageAPublicId,
@@ -654,9 +656,9 @@ async function run(pool) {
   {
     // The HOLDER's copy published to the creator's page: the URL is the image's
     // own `/i/<id>`, same as the publish response returned.
-    const res = await holder.fetch("/api/images?scope=all");
+    const res = await holder.fetch("/api/images");
     const list = await res.json().catch(() => ({ images: [] }));
-    const row = list.images.find((i) => i.id === holderImg.id);
+    const row = list.images.find((i) => i.id === holderImg.ref);
     check(
       "a holder's listing links their publication to its image page",
       row?.published?.id === holderImagePublicId &&
@@ -839,12 +841,12 @@ async function run(pool) {
       serves.status === 404,
       `got ${serves.status}`,
     );
-    const again = await publishImage(creator, imgA.id);
+    const again = await publishImage(creator, imgA.ref);
     check("…republishing is refused FOREVER", again.status === 409, `got ${again.status}`);
   }
   {
     // Now the UNreferenced case: delete the private row too, and the object goes.
-    const res = await creator.fetch(`/api/images/${encodeURIComponent(imgA.id)}`, {
+    const res = await creator.fetch(`/api/images/${encodeURIComponent(imgA.ref)}`, {
       method: "DELETE",
       headers: { Origin: BASE },
     });
@@ -872,7 +874,7 @@ async function run(pool) {
       ])
     ).rows[0];
     check("(the holder's publication is live before the private delete)", row?.removed_at === null);
-    const res = await holder.fetch(`/api/images/${encodeURIComponent(holderImg.id)}`, {
+    const res = await holder.fetch(`/api/images/${encodeURIComponent(holderImg.ref)}`, {
       method: "DELETE",
       headers: { Origin: BASE },
     });
@@ -889,7 +891,7 @@ async function run(pool) {
   console.log("\n— §5 cascade: the character takes its images with it —");
   {
     const img = await seedImage(pool, creatorId, hero.lineageId, "cascade");
-    const pub = await publishImage(creator, img.id);
+    const pub = await publishImage(creator, img.ref);
     check("(an image is published on the character)", pub.status === 200);
     // §10 A2: the private character API is addressed by the humane short ref.
     const heroRef = await shortIdOf(pool, "character_lineage", hero.lineageId);

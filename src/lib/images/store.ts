@@ -48,10 +48,14 @@ export interface NewGeneratedImage {
   createdAt: number;
 }
 
-export async function insertGeneratedImage(row: NewGeneratedImage): Promise<void> {
-  // The humane ref is minted HERE, not by callers: it is a storage concern, and
-  // one mint site means no generation path can ever forget it.
-  await db.insert(generatedImage).values({ ...row, shortId: newPublicId() });
+/** Inserts the row and returns its humane SHORT ref — minted HERE, not by
+ *  callers: it is a storage concern, and one mint site means no generation path
+ *  can forget it. Returned because the caller's own response has to carry it
+ *  (§10 A2: the client-visible image id IS this ref). */
+export async function insertGeneratedImage(row: NewGeneratedImage): Promise<string> {
+  const shortId = newPublicId();
+  await db.insert(generatedImage).values({ ...row, shortId });
+  return shortId;
 }
 
 /**

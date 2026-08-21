@@ -30,7 +30,7 @@ import { ImagePickerGrid, imageListKey } from "@/components/images/image-library
 import { FIELD_LABEL } from "@/components/images/image-model-picker";
 import { cn } from "@/lib/utils";
 import { CHARACTERS_PATH } from "@/lib/app-urls";
-import { IMAGES_GENERATE_API, imageAvatarApi } from "@/lib/api-urls";
+import { IMAGE_MODELS_API, imageAvatarApi } from "@/lib/api-urls";
 
 export interface AvatarGenerationModalProps {
   open: boolean;
@@ -93,8 +93,8 @@ export function AvatarGenerationModal({
         pickScope === "all" || !subject
           ? { kind: "all" }
           : subject.kind === "character"
-            ? { kind: "character", lineageId: subject.lineageId }
-            : { kind: "persona", personaId: subject.personaId },
+            ? { kind: "character", lineageRef: subject.ref }
+            : { kind: "persona", personaRef: subject.ref },
       )
     : null;
   const { data: listData, error: listError, mutate: refreshList } = useApiQuery(
@@ -106,7 +106,7 @@ export function AvatarGenerationModal({
   // The roster comes over the wire here (the modal opens inside client-side
   // flows, so there is no server component above it to pass it down).
   const { data: roster, error: rosterError } = useApiQuery(
-    open && !pickOnly ? IMAGES_GENERATE_API : null,
+    open && !pickOnly ? IMAGE_MODELS_API : null,
     ImageRosterResponseSchema,
   );
 
@@ -285,6 +285,7 @@ export function PersonaAvatarModal({
   open,
   onClose,
   personaId,
+  personaRef,
   name,
   description,
   reason,
@@ -293,6 +294,8 @@ export function PersonaAvatarModal({
   open: boolean;
   onClose: () => void;
   personaId: string;
+  /** The persona's humane SHORT ref — its images sub-collection (§10 A4). */
+  personaRef: string;
   name: string;
   description: string;
   reason?: string;
@@ -302,10 +305,10 @@ export function PersonaAvatarModal({
     <AvatarGenerationModal
       open={open}
       onClose={onClose}
-      subject={{ kind: "persona", personaId, name, description }}
+      subject={{ kind: "persona", personaId, ref: personaRef, name, description }}
       reason={reason}
       onApply={async (image) => {
-        await apiSend("POST", imageAvatarApi(image.id), { personaId });
+        await apiSend("POST", imageAvatarApi(image.id), { personaRef });
         onApplied?.();
       }}
     />

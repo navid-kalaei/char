@@ -326,7 +326,9 @@ async function seedImage(pool, uid, lineageId, tag) {
      VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: the images API names a row by its humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 /** A private chat + messages at the row level (chat creation is other suites'
@@ -397,8 +399,8 @@ async function publishChat(c, chatId, title) {
   return body.publicId;
 }
 
-async function publishImage(c, imageId) {
-  const res = await c.fetch("/api/community/images", json({ imageId }));
+async function publishImage(c, imageRef) {
+  const res = await c.fetch("/api/community/images", json({ imageRef }));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200 || !body.publicId) {
     throw new Error(`image publish failed: ${res.status} ${JSON.stringify(body)}`);
@@ -499,10 +501,10 @@ async function run(pool, removal) {
   const i2 = await seedImage(pool, publisherId, pubHold3.lineageId, "i2");
   const i3 = await seedImage(pool, doomedId, dooHold1.lineageId, "i3");
   const i4 = await seedImage(pool, bannedId, banHold1.lineageId, "i4");
-  const I1 = (await publishImage(publisher, i1.id)).publicId;
-  const I2 = (await publishImage(publisher, i2.id)).publicId;
-  const I3 = (await publishImage(doomed, i3.id)).publicId;
-  const I4 = (await publishImage(banned, i4.id)).publicId;
+  const I1 = (await publishImage(publisher, i1.ref)).publicId;
+  const I2 = (await publishImage(publisher, i2.ref)).publicId;
+  const I3 = (await publishImage(doomed, i3.ref)).publicId;
+  const I4 = (await publishImage(banned, i4.ref)).publicId;
 
   // Published chats. Distinctive message content drives the highlight check.
   const HIGHLIGHT_MSG = `The moonlit oath of run ${RUN}`;

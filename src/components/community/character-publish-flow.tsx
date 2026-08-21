@@ -369,6 +369,7 @@ function Flow({
         subject={{
           kind: "character",
           lineageId: character.id,
+          ref: character.ref,
           name,
           description: character.description,
           personality: character.personality,

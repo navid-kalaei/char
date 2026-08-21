@@ -119,7 +119,7 @@ export function PublishImagesModal({
         await apiSend(
           "POST",
           COMMUNITY_IMAGES_API,
-          { imageId: image.id },
+          { imageRef: image.id },
           ImagePublishedSchema,
           { signal: ctrl.signal },
         );
@@ -268,7 +268,7 @@ function PublishImageModal({
       const res = await apiSend(
         "POST",
         COMMUNITY_IMAGES_API,
-        { imageId },
+        { imageRef: imageId },
         ImagePublishedSchema,
         { signal: ctrl.signal },
       );

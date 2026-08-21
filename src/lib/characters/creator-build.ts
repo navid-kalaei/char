@@ -1719,7 +1719,8 @@ async function runFirstPortrait(
   if (result.costMicro !== null) money.costMicro += result.costMicro;
   else money.costKnown = false;
   const applied = await serialized(() =>
-    applyImageAsAvatar(userId, result.id, { kind: "character", characterLineageId: build.lineageId }),
+    // The avatar apply takes the humane ref (§10 A2); `image_ids` keep the uuid.
+    applyImageAsAvatar(userId, result.ref, { kind: "character", characterLineageId: build.lineageId }),
   );
   if (!applied.ok) {
     // The render EXISTS (gallery + bytes); only the avatar apply lost — landing

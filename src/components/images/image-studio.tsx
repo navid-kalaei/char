@@ -41,16 +41,23 @@ import { cn } from "@/lib/utils";
 
 /** What a generation is rooted in. The wand variables come straight off it, so a
  *  caller supplies real card/persona text once and the studio never re-fetches. */
+/**
+ * What a generation is rooted in. Two ids per variant on purpose: the internal
+ * one is what the generate POST's `subject` body carries (the server keys rows
+ * on it), and `ref` is the humane short id the images sub-collection is
+ * addressed by since §10 A4 — a path segment, so it cannot be a uuid.
+ */
 export type StudioSubject =
   | {
       kind: "character";
       lineageId: string;
+      ref: string;
       name: string;
       description: string;
       personality: string;
       tags: string;
     }
-  | { kind: "persona"; personaId: string; name: string; description: string };
+  | { kind: "persona"; personaId: string; ref: string; name: string; description: string };
 
 /** "single-select model, last choice remembered" (§01). `useLocalStorage`
  *  already owns the SSR/hydration dance and the private-mode failure, so this is a
@@ -125,8 +132,8 @@ export function ImageStudio({
   const genSubject = useMemo(
     () =>
       subject.kind === "character"
-        ? { characterLineageId: subject.lineageId }
-        : { personaId: subject.personaId },
+        ? { characterRef: subject.ref }
+        : { personaRef: subject.ref },
     [subject],
   );
   const onDelivered = useCallback(

@@ -76,7 +76,7 @@ export function StudioRoom(props: StudioRoomData) {
   const [refImage, setRefImage] = useState<StudioReference | null>(null);
 
   // ── shared data: library, balance, session list ───────────────────────────
-  const libraryKey = imageListKey({ kind: "character", lineageId: character.lineageId });
+  const libraryKey = imageListKey({ kind: "character", lineageRef: character.ref });
   const {
     data: libraryData,
     error: libraryError,
@@ -103,6 +103,7 @@ export function StudioRoom(props: StudioRoomData) {
   const thread = useStudioThread({
     sessionRef: props.session.shortId,
     lineageId: character.lineageId,
+    lineageRef: character.ref,
     fallback: { session: props.session, turns: props.turns },
     onImageDelivered: () => {
       // Canvas auto-follows the newest image unless the user walked away.
@@ -298,7 +299,7 @@ export function StudioRoom(props: StudioRoomData) {
             characterName={character.name}
             avatarPath={character.avatarPath}
             avatarHash={character.avatarHash}
-            lineageId={character.lineageId}
+            lineageRef={character.ref}
             publish={props.publish}
             onDeleted={() => {
               setSelectedId(null);

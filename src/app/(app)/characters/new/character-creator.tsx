@@ -298,6 +298,7 @@ export function BlankCharacterEditor() {
           subject={{
             kind: "character",
             lineageId: createdChar.lineageId,
+            ref: createdChar.shortId,
             name: form.name,
             description: form.description,
             personality: form.personality,

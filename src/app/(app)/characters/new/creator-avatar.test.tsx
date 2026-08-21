@@ -16,7 +16,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
 import { BlankCharacterEditor } from "./character-creator";
-import { BILLING_BALANCE_API, CHARACTERS_API, IMAGES_GENERATE_API } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, CHARACTERS_API, IMAGES_API, IMAGE_MODELS_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 /** key → { data, error } for whatever `useApiQuery` is asked for. */
@@ -67,7 +67,7 @@ const LINEAGE_REF = "lnnew2qte4fk";
 /** Wire the creator's dependencies for a character that early-creates as LINEAGE. */
 function wireHappyModal() {
   responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
-  responses[IMAGES_GENERATE_API] = { data: { models: [MODEL] } };
+  responses[IMAGE_MODELS_API] = { data: { models: [MODEL] } };
   responses[`/api/images?characterLineageId=${LINEAGE}`] = { data: { images: [] } };
 }
 
@@ -89,7 +89,7 @@ function routeApiSend(
     if (url === CHARACTERS_API && method === "POST") {
       return Promise.resolve({ characterId: LINEAGE, shortId: LINEAGE_REF, cardId: "card-1" });
     }
-    if (url === IMAGES_GENERATE_API) return onGenerate();
+    if (url === IMAGES_API) return onGenerate();
     if (url === `/api/characters/${LINEAGE_REF}`) return onSave(method, body as FormData);
     return Promise.reject(new Error(`unexpected call: ${method} ${url}`));
   });

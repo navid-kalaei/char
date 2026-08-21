@@ -270,7 +270,9 @@ async function seedImage(pool, uid, lineageId, tag) {
      VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: the images API names a row by its humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 /**
@@ -357,7 +359,7 @@ async function run(pool) {
   SEEDED_PUBLIC_IDS.push(charId);
 
   const gallery = await seedImage(pool, creatorId, hero.lineageId, "gallery");
-  const imgRes = await creator.fetch("/api/community/images", json({ imageId: gallery.id }));
+  const imgRes = await creator.fetch("/api/community/images", json({ imageRef: gallery.ref }));
   const imgBody = await imgRes.json().catch(() => ({}));
   check("image publishes (setup)", imgRes.status === 200, JSON.stringify(imgBody));
   const imageId = imgBody.publicId;

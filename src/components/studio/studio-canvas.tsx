@@ -33,7 +33,7 @@ export function StudioCanvas({
   characterName,
   avatarPath,
   avatarHash,
-  lineageId,
+  lineageRef,
   publish,
   onDeleted,
   onReference,
@@ -49,7 +49,9 @@ export function StudioCanvas({
   /** sha256 of the character's current avatar — an image whose `hash` matches
    *  already IS the avatar, so its pill shows state instead of an action. */
   avatarHash: string | null;
-  lineageId: string;
+  /** The character's humane SHORT ref — what the §10.3 avatar crossover names
+   *  its target by since §10 A2. */
+  lineageRef: string;
   publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   onDeleted: (id: string) => void;
   /** ↪ Ref: load the shown image as the composer's reference chip. */
@@ -99,7 +101,7 @@ export function StudioCanvas({
     setActionError(null);
     try {
       await apiSend("POST", imageAvatarApi(shown.id), {
-        characterLineageId: lineageId,
+        characterRef: lineageRef,
       });
       setAppliedAvatarHash(shown.hash);
     } catch (err) {
@@ -107,7 +109,7 @@ export function StudioCanvas({
     } finally {
       setBusy(false);
     }
-  }, [shown, busy, isAvatar, lineageId]);
+  }, [shown, busy, isAvatar, lineageRef]);
 
   const deleteShown = useCallback(async () => {
     if (!shown) return;

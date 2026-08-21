@@ -486,7 +486,8 @@ export const DisplayNameSchema = z
 /** POST /api/community/images — publish one of the caller's generated images to
  *  its character's page. The character is resolved SERVER-side from the image's
  *  subject (never named by the client), so this is the whole body. */
-export const ImagePublishSchema = z.object({ imageId: z.string().min(1).max(128) });
+/** The private image to publish, by its humane SHORT ref (§10 A2). */
+export const ImagePublishSchema = z.object({ imageRef: z.string().min(1).max(128) });
 
 /** POST /api/community/images response. */
 export const ImagePublishedSchema = z.object({

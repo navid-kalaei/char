@@ -51,7 +51,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
 
   let result;
   try {
-    result = await publishImage(userId, parsed.data.imageId);
+    result = await publishImage(userId, parsed.data.imageRef);
   } catch (err) {
     reportError("community.image.publish", err, { userId });
     return NextResponse.json({ error: "Publishing failed. Please try again." }, { status: 500 });

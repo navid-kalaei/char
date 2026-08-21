@@ -105,9 +105,9 @@ export const getPublicProfile = cache(async (handle: string): Promise<PublicProf
  */
 export async function setProfileAvatar(
   userId: string,
-  imageId: string | null,
+  imageRef: string | null,
 ): Promise<{ ok: true; avatarUrl: string | null } | { ok: false }> {
-  if (imageId === null) {
+  if (imageRef === null) {
     await db.update(user).set({ avatarImageHash: null }).where(eq(user.id, userId));
     return { ok: true, avatarUrl: null };
   }
@@ -116,7 +116,9 @@ export async function setProfileAvatar(
     .from(generatedImage)
     .where(
       and(
-        eq(generatedImage.id, imageId),
+        // §10 A2: the picker lists images by their humane short ref, so the
+        // pick names one by the same id it was shown.
+        eq(generatedImage.shortId, imageRef),
         eq(generatedImage.userId, userId),
         sql`${generatedImage.screenVerdict} <> 'refuse'`,
       ),

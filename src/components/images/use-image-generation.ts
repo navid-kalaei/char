@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
-import { BILLING_BALANCE_API, IMAGES_GENERATE_API } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, IMAGES_API } from "@/lib/api-urls";
 import {
   BalanceResponseSchema,
   GenerateImageResponseSchema,
@@ -26,7 +26,8 @@ import {
 } from "@/lib/validators";
 
 /** Exactly one subject per generation (§10.2) — the API refuses anything else. */
-export type ImageSubject = { characterLineageId: string } | { personaId: string };
+/** The generation's subject, by humane SHORT ref (§10 A2). */
+export type ImageSubject = { characterRef: string } | { personaRef: string };
 
 /** The money/safety notices. Generation is not a phase but a COUNT: Generate
  *  stays live during a run and every extra press queues more requests. */
@@ -115,7 +116,7 @@ export function useImageGeneration(
           try {
             const image = await apiSend(
               "POST",
-              IMAGES_GENERATE_API,
+              IMAGES_API,
               { modelId: model.id, subject, prompt: promptText },
               GenerateImageResponseSchema,
               { signal: controller.signal },

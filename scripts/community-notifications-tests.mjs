@@ -289,7 +289,9 @@ async function seedImage(pool, uid, lineageId, tag) {
      VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: the images API names a row by its humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 async function seedChat(pool, userId, cardId, title) {
@@ -381,7 +383,7 @@ async function run(pool) {
   const storyId = pubChatBody.publicId;
 
   const gallery = await seedImage(pool, authorId, hero.lineageId, "gallery");
-  const pubImg = await author.fetch("/api/community/images", json({ imageId: gallery.id }));
+  const pubImg = await author.fetch("/api/community/images", json({ imageRef: gallery.ref }));
   const pubImgBody = await pubImg.json().catch(() => ({}));
   if (pubImg.status !== 200) throw new Error(`image publish failed: ${JSON.stringify(pubImgBody)}`);
   const imageId = pubImgBody.publicId;

@@ -48,7 +48,7 @@ import { useImageGeneration } from "@/components/images/use-image-generation";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import type { Message } from "@/lib/chat/chat-message";
 import { cn } from "@/lib/utils";
-import { IMAGES_GENERATE_API } from "@/lib/api-urls";
+import { IMAGE_MODELS_API } from "@/lib/api-urls";
 
 /** Always the tooltip, at every rung of the discoverability ladder. */
 const TOOLTIP = "Generate an image";
@@ -164,6 +164,8 @@ interface Batch {
 
 export interface ChatImageModeOptions {
   lineageId: string;
+  /** The character's humane SHORT ref — what the generate subject names (§10 A2). */
+  characterRef: string;
   characterName: string;
   /** Card description — wand context beside the scene. */
   description: string;
@@ -201,6 +203,7 @@ export interface ChatImageMode {
 
 export function useChatImageMode({
   lineageId,
+  characterRef,
   characterName,
   description,
   userName,
@@ -245,7 +248,7 @@ export function useChatImageMode({
   // its "Another" fires a generation with no bar, and a null key would drop the
   // roster — leaving `model` null and that button silently dead.
   const { data: roster, error: rosterError } = useApiQuery(
-    active || batches.length > 0 ? IMAGES_GENERATE_API : null,
+    active || batches.length > 0 ? IMAGE_MODELS_API : null,
     ImageRosterResponseSchema,
   );
   const models = useMemo(() => roster?.models ?? [], [roster]);
@@ -253,7 +256,7 @@ export function useChatImageMode({
   const model: PublicImageModel | null =
     models.find((m) => m.id === pickedModel) ?? models[0] ?? null;
 
-  const subject = useMemo(() => ({ characterLineageId: lineageId }), [lineageId]);
+  const subject = useMemo(() => ({ characterRef: characterRef }), [characterRef]);
   const onDelivered = useCallback(
     (image: GenerateImageResponse, tag: string) => {
       setBatches((prev) =>

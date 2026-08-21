@@ -352,10 +352,15 @@ export function studioTurnImagesApi(turnId: string): string {
 
 // ── images ───────────────────────────────────────────────────────────────────
 
+/** The collection. GET lists ALL of the viewer's images (the §10.2 picker's
+ *  scope); POST generates one — the `generate` verb died with §10 A5, because a
+ *  POST to a collection already means "create". */
 export const IMAGES_API = "/api/images";
 
-/** Generation: POST runs it, GET is the roster probe the modal opens with. */
-export const IMAGES_GENERATE_API = "/api/images/generate";
+/** The image-model roster. Was `GET /api/images/generate` — §12 assumed it was an
+ *  entitlement probe and sent it to `/api/images/entitlement`; it actually
+ *  returns the catalog, so it mirrors `/api/models` instead. */
+export const IMAGE_MODELS_API = "/api/images/models";
 
 export function imageApi(id: string): string {
   return `${IMAGES_API}/${encodeURIComponent(id)}`;
@@ -367,21 +372,25 @@ export function imageAvatarApi(id: string): string {
   return `${imageApi(id)}/avatar`;
 }
 
-/** The viewer's own images. Exactly one scope, and `all` must be asked for
- *  explicitly so a caller can't get the full set by omitting a filter. */
+/**
+ * The viewer's images, by subject. A collection scoped to exactly one parent
+ * nests UNDER that parent (§10 A4), so the three competing query params
+ * (`characterLineageId | personaId | scope=all`, S9) became two sub-collections
+ * and a bare collection read.
+ */
 export type ImageScopeQuery =
-  | { kind: "character"; lineageId: string }
-  | { kind: "persona"; personaId: string }
+  | { kind: "character"; lineageRef: string }
+  | { kind: "persona"; personaRef: string }
   | { kind: "all" };
 
 export function imagesApi(scope: ImageScopeQuery): string {
   switch (scope.kind) {
     case "character":
-      return `${IMAGES_API}?characterLineageId=${encodeURIComponent(scope.lineageId)}`;
+      return `${characterApi(scope.lineageRef)}/images`;
     case "persona":
-      return `${IMAGES_API}?personaId=${encodeURIComponent(scope.personaId)}`;
+      return `${personaApi(scope.personaRef)}/images`;
     case "all":
-      return `${IMAGES_API}?scope=all`;
+      return IMAGES_API;
   }
 }
 

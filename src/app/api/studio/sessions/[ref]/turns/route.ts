@@ -26,12 +26,24 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ ref: string }> };
 
-const BodySchema = z.object({
-  text: z.string().trim().min(1).max(4_000),
-  /** ↪ Reference: an image id the SENDER owns — the only client-sent reference
-   *  datum; ownership is re-verified server-side (foreign/refused ≡ absent). */
-  referenceImageId: z.string().uuid().optional(),
-});
+/**
+ * STRICT on purpose. zod's default is to STRIP an unrecognised key, and this
+ * body has an optional field — so a client sending the retired `referenceImageId`
+ * spelling would have its reference silently dropped and get a perfectly
+ * successful turn with no reference at all. That is not hypothetical: it is
+ * exactly what happened to this route's own cross-character isolation test
+ * during the §10 A2 cutover, which went green while asserting nothing. A stale
+ * field name must be a 400, not a quiet no-op.
+ */
+const BodySchema = z
+  .object({
+    text: z.string().trim().min(1).max(4_000),
+    /** ↪ Reference (img2img): an owned image by its humane SHORT ref — the only
+     *  client-sent reference datum; ownership is re-verified server-side
+     *  (foreign/refused ≡ absent). It was a uuid before §10 A2. */
+    referenceImageRef: z.string().min(1).max(128).optional(),
+  })
+  .strict();
 
 type TurnErrorCode = Extract<CreateTurnResult, { ok: false }>["code"];
 const STATUS: Record<TurnErrorCode, number> = {
@@ -68,7 +80,7 @@ export const POST = withUser(async (req, ctx: Ctx, userId) => {
             userId,
             session,
             parsed.data.text,
-            parsed.data.referenceImageId,
+            parsed.data.referenceImageRef,
             createReplyExtractor(send),
           );
           if (result.ok) {
@@ -99,7 +111,7 @@ export const POST = withUser(async (req, ctx: Ctx, userId) => {
     userId,
     session,
     parsed.data.text,
-    parsed.data.referenceImageId,
+    parsed.data.referenceImageRef,
   );
   if (result.ok) {
     return NextResponse.json({ turn: result.turn, queued: result.queued });

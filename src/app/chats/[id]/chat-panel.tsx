@@ -327,7 +327,7 @@ export function ChatPanel({
   // state (rule 13): the chip drops its count and the panel offers a retry,
   // never a fake "1".
   const { data: imagesData, error: imagesError, isLoading: imagesLoading, mutate: retryImages } =
-    useApiQuery(imageListKey({ kind: "character", lineageId: characterId }), ImageListResponseSchema);
+    useApiQuery(imageListKey({ kind: "character", lineageRef: characterRef }), ImageListResponseSchema);
   const galleryData: GalleryData = {
     images: imagesData?.images ?? [],
     error: !!imagesError,
@@ -372,6 +372,7 @@ export function ChatPanel({
   // joins the gallery, so it refreshes the same SWR list the ▤ chip counts.
   const image = useChatImageMode({
     lineageId: characterId,
+    characterRef,
     // Ladder rung 2: typing collapses the label to the icon.
     typing: draft.trim().length > 0,
     characterName,

@@ -15,14 +15,16 @@ export const dynamic = "force-dynamic";
  * No emailVerified/rate gate: §9 covers ranking-currency mutations; an avatar
  * pick feeds nothing rankable (same posture as the display-name edit).
  */
-const BodySchema = z.object({ imageId: z.string().min(1).max(200).nullable() });
+/** The picked image, by its humane SHORT ref (§10 A2) — the same id the
+ *  picker's listing hands out. `null` clears the profile avatar. */
+const BodySchema = z.object({ imageRef: z.string().min(1).max(200).nullable() });
 
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
   try {
-    const result = await setProfileAvatar(userId, parsed.data.imageId);
+    const result = await setProfileAvatar(userId, parsed.data.imageRef);
     if (!result.ok) {
       // Foreign, unknown, refused — the same miss (isolation rule 6).
       return NextResponse.json({ error: "Image not found." }, { status: 404 });

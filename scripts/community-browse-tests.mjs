@@ -306,12 +306,14 @@ async function seedImage(pool, uid, lineageId, tag) {
      VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: the images API names a row by its humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 /** Publish an image through the real route, returning its public id. */
-async function publishImage(c, imageId) {
-  const res = await c.fetch("/api/community/images", json({ imageId }));
+async function publishImage(c, imageRef) {
+  const res = await c.fetch("/api/community/images", json({ imageRef }));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200) throw new Error(`image publish failed: ${res.status} ${JSON.stringify(body)}`);
   SEEDED_PUBLIC_IDS.push(body.publicId);
@@ -379,10 +381,10 @@ async function run(pool) {
   const g2 = await seedImage(pool, creatorId, heroA.lineageId, "g2");
   const g3 = await seedImage(pool, creatorId, heroB.lineageId, "g3");
   const gDead = await seedImage(pool, creatorId, heroB.lineageId, "gdead");
-  const imgVisible = await publishImage(creator, g1.id);
-  const imgHidden = await publishImage(creator, g2.id);
-  const imgOther = await publishImage(creator, g3.id);
-  const imgRemoved = await publishImage(creator, gDead.id);
+  const imgVisible = await publishImage(creator, g1.ref);
+  const imgHidden = await publishImage(creator, g2.ref);
+  const imgOther = await publishImage(creator, g3.ref);
+  const imgRemoved = await publishImage(creator, gDead.ref);
 
   // Creator-hide one, tombstone another — the two rules that must NOT be the
   // same rule (§4/§5).

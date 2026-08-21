@@ -77,7 +77,7 @@ export function ProfileAvatar({
           onClick={async () => {
             setClearing(true);
             try {
-              await apiSend("POST", COMMUNITY_PROFILE_AVATAR_API, { imageId: null });
+              await apiSend("POST", COMMUNITY_PROFILE_AVATAR_API, { imageRef: null });
               router.refresh();
             } catch {
               // Non-destructive miss — the button stays; the user retries.
@@ -100,7 +100,7 @@ export function ProfileAvatar({
         tileShape="round"
         title="Choose a profile picture"
         onApply={async (image) => {
-          await apiSend("POST", COMMUNITY_PROFILE_AVATAR_API, { imageId: image.id });
+          await apiSend("POST", COMMUNITY_PROFILE_AVATAR_API, { imageRef: image.id });
           router.refresh();
         }}
       />
