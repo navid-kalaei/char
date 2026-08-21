@@ -93,6 +93,33 @@ async function main() {
   check("masked empty after delete", Object.keys(await secrets.readMaskedSecrets(USER)).length === 0);
   check("readSecretValue null for unknown key", (await secrets.readSecretValue(USER, "api_key_openai")) === null);
 
+  // --- account deletion purges EVERY credential, immediately ----------------
+  // Not on the 30-day content sweep: that window exists so a late abuse report
+  // or chargeback can be answered, and an API key answers neither. A surviving
+  // credential after deletion is liability, so this is the behavioural half of
+  // the `user_secret` entry in ERASURE_COVERAGE (the classification alone would
+  // pass even if nothing actually deleted the rows).
+  await secrets.writeSecret(USER, KEY, "sk-purge-me", "primary");
+  await secrets.writeSecret(USER, "api_key_openai", "sk-purge-me-too", "second");
+  await secrets.writeSecret(USER_B, KEY, "sk-keep-mine", "b");
+  check("two credentials seeded for the doomed user", (await secrets.hasAnySecret(USER)) === true);
+
+  const { retireDeletedUser } = await import("../src/lib/auth/account-cleanup.ts");
+  await retireDeletedUser({ id: USER, email: null, name: null });
+
+  check("account deletion purged every credential", (await secrets.hasAnySecret(USER)) === false);
+  check(
+    "…including the second key, not just the first",
+    (await secrets.readSecretValue(USER, "api_key_openai")) === null,
+  );
+  check(
+    "🔒 and ANOTHER user's credential is untouched",
+    (await secrets.readSecretValue(USER_B, KEY)) === "sk-keep-mine",
+  );
+  // Idempotent: the delete hook can be retried, and a second run must not throw.
+  await retireDeletedUser({ id: USER, email: null, name: null });
+  check("a second purge is a clean no-op", (await secrets.hasAnySecret(USER)) === false);
+
   await cleanup();
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
