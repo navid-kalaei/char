@@ -349,14 +349,26 @@ async function main() {
   }
   check("user B cannot write to user A's chat memory (404)", isoWrite === "404");
 
-  let isoEntity = "no throw";
-  try {
-    await mem.deleteEntity(userB, chatA.id, created.id);
-  } catch (e) {
-    isoEntity = e instanceof mem.MemoryError ? `${e.status}` : "other";
-  }
-  check("user B cannot delete a foreign entity (404)", isoEntity === "404");
+  const refusal = async (fn: () => Promise<unknown>): Promise<string> => {
+    try {
+      await fn();
+      return "no throw";
+    } catch (e) {
+      return e instanceof mem.MemoryError ? `${e.status}:${e.message}` : "other";
+    }
+  };
+  const isoEntity = await refusal(() => mem.deleteEntity(userB, chatA.id, created.id));
+  check("user B cannot delete a foreign entity (404)", isoEntity.startsWith("404:"));
   check("the entity survived B's failed delete", (await mem.listEntities(userA, chatA.id)).length === 1);
+  // §10 A10 (no oracle): the refusal for someone else's REAL entity must be
+  // indistinguishable from the one for a ref that doesn't exist — status AND
+  // message, since a differing message is itself an existence oracle.
+  const isoUnknown = await refusal(() => mem.deleteEntity(userB, chatA.id, "zzzzzzzzzzzz"));
+  check(
+    "…and it is identical to deleting a ref that doesn't exist (A10)",
+    isoEntity === isoUnknown,
+    `${isoEntity} vs ${isoUnknown}`,
+  );
 
   // ── 3. Extraction WRITES (deterministic via CHAR_FAKE_EXTRACTION) ─────────-
   console.log("\nMemory — extraction + injection");

@@ -778,6 +778,16 @@ async function run(pool) {
       foreign.status === 404,
       `status ${foreign.status}`,
     );
+    // §10 A10 (no oracle): "someone else's real comment" and "no such comment"
+    // must be the SAME answer — status and body — now that the id in the path is
+    // a short ref someone could otherwise probe for.
+    const unknownDel = await forker.fetch("/api/community/comments/zzzzzzzzzzzz", { method: "DELETE" });
+    check(
+      "🔒 …byte-identical to deleting a comment ref that doesn't exist (A10)",
+      unknownDel.status === foreign.status &&
+        (await unknownDel.text()) === (await foreign.text()),
+      `foreign ${foreign.status} unknown ${unknownDel.status}`,
+    );
     const mine = await other.fetch(`/api/community/comments/${rootId}`, { method: "DELETE" });
     check("author deletes their own comment → 200", mine.status === 200, `status ${mine.status}`);
     const again = await other.fetch(`/api/community/comments/${rootId}`, { method: "DELETE" });

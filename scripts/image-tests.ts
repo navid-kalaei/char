@@ -986,6 +986,16 @@ async function testStudioRoutes(
   check("🔒 deleting ANOTHER user's image is a 404", foreignDelete.status === 404, `status ${foreignDelete.status}`);
   check("🔒 …and the row is still there (the 404 wasn't a silent delete)", await rowExists(doomed.id));
   check("🔒 …and its bytes are still there", await blobExists(doomed.hash));
+  // §10 A10 (no oracle): the refusal must not distinguish "someone else's real
+  // image" from "no such image" — same status AND same body, or the difference
+  // itself tells an attacker which refs exist.
+  const unknownDelete = await other.fetch("/api/images/zzzzzzzzzzzz", { method: "DELETE" });
+  check(
+    "🔒 …and it is byte-identical to deleting a ref that doesn't exist (A10)",
+    unknownDelete.status === foreignDelete.status &&
+      (await unknownDelete.text()) === (await foreignDelete.text()),
+    `foreign ${foreignDelete.status} unknown ${unknownDelete.status}`,
+  );
 
   const del = await owner.fetch(`/api/images/${doomed.ref}`, { method: "DELETE" });
   check("owner deletes their own image → 200", del.status === 200, `status ${del.status}`);

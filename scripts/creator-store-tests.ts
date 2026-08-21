@@ -168,6 +168,13 @@ async function main() {
     "isolation: B cannot relabel A's suggestion",
     (await store.setSuggestionStatus(USER_B, edda, "picked")) === false
   );
+  // §10 A10 (no oracle): B's answer for A's REAL suggestion ref must be the same
+  // as for a ref that doesn't exist — `false` either way, never a distinguishing
+  // throw, now that the ref (not a uuid) is what a client holds.
+  check(
+    "isolation: …identical to relabelling a ref that doesn't exist (A10)",
+    (await store.setSuggestionStatus(USER_B, "zzzzzzzzzzzz", "picked")) === false
+  );
 
   // --- cast members: the cast is a group-by ----------------------------------
   const avatar = await cstore.putAvatar(Buffer.from("PNG-creator-test-avatar"));
