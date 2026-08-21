@@ -18,6 +18,7 @@ import {
 } from "@/lib/billing/promo/promo-config";
 import { adminPromoErrorMessage } from "./admin-error-messages";
 import { CAMPAIGN_KIND_LABEL } from "./promo-ui";
+import { ADMIN_PROMO_CAMPAIGNS_API } from "@/lib/api-urls";
 import {
   RedemptionCodeFields,
   TopupBonusFields,
@@ -80,7 +81,7 @@ export function CreateCampaignForm({
     const config =
       kind === "redemption_code" ? buildRedemptionConfig(redemption) : buildTopupConfig(topup);
     try {
-      const data = await apiSend<{ id: string }>("POST", "/api/admin/promo/campaigns", {
+      const data = await apiSend<{ id: string }>("POST", ADMIN_PROMO_CAMPAIGNS_API, {
         name: name.trim(),
         kind,
         config,

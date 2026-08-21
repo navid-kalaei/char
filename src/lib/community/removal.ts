@@ -406,7 +406,7 @@ export async function moderationRemove(
       const rows = await db
         .update(comment)
         .set({ removedAt: nowMs(), removedKind: "moderation" satisfies RemovalKind })
-        .where(and(eq(comment.id, input.targetId), isNull(comment.removedAt)))
+        .where(and(eq(comment.shortId, input.targetId), isNull(comment.removedAt)))
         .returning({ ownerUserId: comment.userId });
       const row = rows[0];
       if (!row) return removedOrMissing("comment", input.targetId);
@@ -534,7 +534,9 @@ async function removedOrMissing(
     chat: [publishedChat, publishedChat.publicId],
     character: [publishedCharacter, publishedCharacter.publicId],
     persona: [publishedPersona, publishedPersona.publicId],
-    comment: [comment, comment.id],
+    // A comment is addressed by its humane short ref everywhere a client can
+    // name one (§10 A2), so the existence probe must key on the same column.
+    comment: [comment, comment.shortId],
     bio: [user, user.id],
   } as const;
   const [table, idCol] = probe[kind];

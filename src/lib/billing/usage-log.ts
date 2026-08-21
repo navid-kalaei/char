@@ -16,7 +16,7 @@ import { db, usageEvent } from "@/db/index";
 import { quoteBaseCostMicro, MICRO_PER_USD, type CatalogPrice } from "@/lib/billing/usage-pricing";
 import { MANAGED_SOURCE } from "@/lib/connection/providers";
 import { asStr, asStrOrNull, asNum, asNumOrNull, asBool, asIso } from "@/db/coerce";
-import type { UsageRow as UsageRowDTO, UsageResult as UsageResultDTO } from "@/lib/validators";
+import { USAGE_PAGE_SIZE, type UsageRow as UsageRowDTO, type UsageResult as UsageResultDTO } from "@/lib/validators";
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
 // typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
@@ -220,13 +220,15 @@ export interface UsageQuery {
   /** Exact model match. */
   model?: string;
   /** Exact character id match. */
-  characterId?: string;
+  /** Humane SHORT ref, resolved to the uuid column in the WHERE below. */
+  characterRef?: string;
   /** Exact chat id match. */
-  chatId?: string;
+  /** Humane SHORT ref (see `characterRef`). */
+  chatRef?: string;
   /** Free-text — ILIKE across model / provider / character_id / chat_id. */
   q?: string;
-  page?: number;
-  pageSize?: number;
+  limit?: number;
+  offset?: number;
 }
 
 export type UsageResult = UsageResultDTO;
@@ -343,8 +345,17 @@ export async function queryUsage(query: UsageQuery): Promise<UsageResult> {
   if (query.to) conds.push(sql`created_at < ${query.to}`);
   if (query.provider) conds.push(sql`provider = ${query.provider}`);
   if (query.model) conds.push(sql`model = ${query.model}`);
-  if (query.characterId) conds.push(sql`character_id = ${query.characterId}`);
-  if (query.chatId) conds.push(sql`chat_id = ${query.chatId}`);
+  // §10 A2: `?character=`/`?chat=` carry the HUMANE SHORT refs (the ids a page
+  // URL shows), while these columns hold the internal uuids — so each ref is
+  // resolved by a scalar subquery against its table's unique short_id index. No
+  // ownership scope is needed here: `user_id = $userId` above already fences the
+  // user route, and the admin route is deliberately cross-user.
+  if (query.characterRef) {
+    conds.push(sql`character_id = (SELECT id FROM character_lineage WHERE short_id = ${query.characterRef})`);
+  }
+  if (query.chatRef) {
+    conds.push(sql`chat_id = (SELECT id FROM chat WHERE short_id = ${query.chatRef})`);
+  }
   if (query.q && query.q.trim()) {
     const needle = `%${query.q.trim()}%`;
     conds.push(
@@ -367,17 +378,13 @@ export async function queryUsage(query: UsageQuery): Promise<UsageResult> {
   const totalsRow = totalsRes.rows[0];
   const total = Number(totalsRow?.requests ?? 0);
 
-  const page = Math.max(1, Math.floor(query.page ?? 1));
-  const pageSize = Math.min(
-    MAX_PAGE_SIZE,
-    Math.max(1, Math.floor(query.pageSize ?? 50))
-  );
-  const offset = (page - 1) * pageSize;
+  const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(query.limit ?? USAGE_PAGE_SIZE)));
+  const offset = Math.max(0, Math.floor(query.offset ?? 0));
 
   const rowsRes = await db.execute(
     sql`SELECT * FROM usage_event${whereSql}
           ORDER BY created_at DESC
-          LIMIT ${pageSize} OFFSET ${offset}`
+          LIMIT ${limit} OFFSET ${offset}`
   );
 
   return {
@@ -387,8 +394,8 @@ export async function queryUsage(query: UsageQuery): Promise<UsageResult> {
       costUsd: Number(totalsRow?.cost ?? 0),
     },
     rows: rowsRes.rows.map(rowFrom),
-    page,
-    pageSize,
+    limit,
+    offset,
     total,
   };
 }
@@ -408,15 +415,18 @@ export function parseUsageParams(url: URL): Omit<UsageQuery, "userId"> {
     return Number.isFinite(n) ? n : undefined;
   };
   return {
-    from: str("from"),
-    to: str("to"),
+    // §10 A7: `since`/`until` (the names the page URL already used) and
+    // `limit`/`offset` (what the SQL actually does) — `from`/`to`/`page`/
+    // `pageSize` were three different vocabularies for two ideas.
+    from: str("since"),
+    to: str("until"),
     provider: str("provider"),
     model: str("model"),
-    characterId: str("character"),
-    chatId: str("chat"),
+    characterRef: str("character"),
+    chatRef: str("chat"),
     q: str("q"),
-    page: num("page"),
-    pageSize: num("pageSize"),
+    limit: num("limit"),
+    offset: num("offset"),
   };
 }
 

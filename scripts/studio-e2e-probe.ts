@@ -31,6 +31,7 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // Real providers are the point: kill every fake seam before any import.
 delete process.env.CHAR_FAKE_INFERENCE;
@@ -121,7 +122,7 @@ async function main(): Promise<void> {
   );
   await pgPool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, USER_ID, cardId, now],
   );
   await pgPool.query(
@@ -142,7 +143,7 @@ async function main(): Promise<void> {
   if (!turn.ok || turn.turn.status !== "ready") return;
   console.log(`    reply: ${turn.turn.assistant?.reply?.slice(0, 140)}`);
   const row = await pgPool.query<{ image_prompt: string; model_id: string; orientation: string | null }>(
-    `SELECT image_prompt, model_id, orientation FROM studio_turn WHERE id = $1`,
+    `SELECT image_prompt, model_id, orientation FROM studio_turn WHERE short_id = $1`,
     [turn.turn.id],
   );
   const derived = row.rows[0];
@@ -196,7 +197,7 @@ async function main(): Promise<void> {
   check("…the wire echoes the reference {id,url}", refTurn.turn.reference?.id === image.id);
   const refDerived = (
     await pgPool.query<{ image_prompt: string; reference_image_id: string | null }>(
-      `SELECT image_prompt, reference_image_id FROM studio_turn WHERE id = $1`,
+      `SELECT image_prompt, reference_image_id FROM studio_turn WHERE short_id = $1`,
       [refTurn.turn.id],
     )
   ).rows[0];

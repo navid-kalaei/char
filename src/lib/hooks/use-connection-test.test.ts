@@ -9,6 +9,7 @@ vi.mock("@/lib/api-client", async (importActual) => {
   return { ...actual, apiSend: vi.fn().mockResolvedValue({}) };
 });
 import { ApiError, apiSend } from "@/lib/api-client";
+import { CONNECTION_TEST_API } from "@/lib/api-urls";
 const apiSendMock = vi.mocked(apiSend);
 
 afterEach(() => vi.clearAllMocks());
@@ -86,7 +87,7 @@ describe("useConnectionTest", () => {
     await waitFor(() => expect(h.result.current.models).toEqual([{ id: "a" }]));
     expect(apiSendMock).toHaveBeenCalledWith(
       "POST",
-      "/api/connection/test",
+      CONNECTION_TEST_API,
       expect.anything(),
       expect.anything(),
     );

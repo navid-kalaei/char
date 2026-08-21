@@ -16,6 +16,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
 import { BlankCharacterEditor } from "./character-creator";
+import { BILLING_BALANCE_API, CHARACTERS_API, IMAGES_API, IMAGE_MODELS_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 /** key → { data, error } for whatever `useApiQuery` is asked for. */
@@ -58,11 +59,15 @@ const MODEL = {
 };
 const IMAGE = { id: "img-1", hash: "a".repeat(64), url: `/img/${"a".repeat(64)}` };
 const LINEAGE = "lin-new";
+// The humane SHORT ref. The create response carries it and the follow-up PUT
+// addresses the character by it (§10 A2) — the internal lineage id is only the
+// avatar-generation subject now.
+const LINEAGE_REF = "lnnew2qte4fk";
 
 /** Wire the creator's dependencies for a character that early-creates as LINEAGE. */
 function wireHappyModal() {
-  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
-  responses["/api/images/generate"] = { data: { models: [MODEL] } };
+  responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+  responses[IMAGE_MODELS_API] = { data: { models: [MODEL] } };
   responses[`/api/images?characterLineageId=${LINEAGE}`] = { data: { images: [] } };
 }
 
@@ -78,14 +83,14 @@ function clickGenerateAvatar() {
 function routeApiSend(
   onGenerate: () => Promise<unknown>,
   onSave: (method: string, fd: FormData) => Promise<unknown> = () =>
-    Promise.resolve({ characterId: LINEAGE, cardId: "card-2" }),
+    Promise.resolve({ characterId: LINEAGE, shortId: LINEAGE_REF, cardId: "card-2" }),
 ) {
   apiSend.mockImplementation((method: string, url: string, body?: unknown) => {
-    if (url === "/api/characters/create" && method === "POST") {
-      return Promise.resolve({ characterId: LINEAGE, cardId: "card-1" });
+    if (url === CHARACTERS_API && method === "POST") {
+      return Promise.resolve({ characterId: LINEAGE, shortId: LINEAGE_REF, cardId: "card-1" });
     }
-    if (url === "/api/images/generate") return onGenerate();
-    if (url === `/api/characters/${LINEAGE}`) return onSave(method, body as FormData);
+    if (url === IMAGES_API) return onGenerate();
+    if (url === `/api/characters/${LINEAGE_REF}`) return onSave(method, body as FormData);
     return Promise.reject(new Error(`unexpected call: ${method} ${url}`));
   });
 }
@@ -122,7 +127,7 @@ describe("creator avatar generation — the early-create gate", () => {
     expect(apiSend).toHaveBeenCalledTimes(1);
     const [method, url, fd] = apiSend.mock.calls[0] as [string, string, FormData];
     expect(method).toBe("POST");
-    expect(url).toBe("/api/characters/create");
+    expect(url).toBe(CHARACTERS_API);
     expect(fd.get("avatar")).toBeNull(); // early-create carries NO avatar
     expect(fd.get("baseCardId")).toBeNull();
     // The prompt arrives pre-seeded for free (no metered wand run on open).
@@ -202,7 +207,7 @@ describe("creator avatar generation — apply and save", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^create character$/i }));
     await screen.findByText(/mirelle is alive/i);
-    const save = apiSend.mock.calls.find(([, url]) => url === `/api/characters/${LINEAGE}`);
+    const save = apiSend.mock.calls.find(([, url]) => url === `/api/characters/${LINEAGE_REF}`);
     expect(save).toBeDefined();
     const [method, , fd] = save as [string, string, FormData];
     expect(method).toBe("PUT"); // update the early-created character, not a second create
@@ -233,7 +238,7 @@ describe("creator avatar generation — apply and save", () => {
     await screen.findByText(/solo is alive/i);
     const [method, url, fd] = apiSend.mock.calls[0] as [string, string, FormData];
     expect(method).toBe("POST");
-    expect(url).toBe("/api/characters/create");
+    expect(url).toBe(CHARACTERS_API);
     expect(fd.get("baseCardId")).toBeNull();
   });
 });

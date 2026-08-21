@@ -4,6 +4,7 @@ import { listChats } from "@/lib/chat/chats";
 import { usageFacets } from "@/lib/billing/usage-log";
 import { UsageTable } from "@/components/usage/usage-table";
 import { parseUsageUrlState } from "@/components/usage/usage-filters";
+import { USAGE_API } from "@/lib/api-urls";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +39,7 @@ export default async function UsagePage(props: {
       </header>
       <UsageTable
         mode="user"
-        endpoint="/api/usage"
+        endpoint={USAGE_API}
         basePath="/settings/usage"
         initial={initial}
         providers={facets.providers}

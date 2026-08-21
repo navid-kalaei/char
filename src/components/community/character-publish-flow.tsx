@@ -36,11 +36,18 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
+import {
+  ADMIN_COMMUNITY_CHARACTERS_API,
+  characterApi,
+  communityCharacterPublishApi,
+  imageAvatarApi,
+} from "@/lib/api-urls";
 
 /** What the flow needs to know about the character being published. */
 export interface CharacterPublishTarget {
-  /** The LINEAGE id — a character's identity across edits (what the API takes). */
-  id: string;
+  /** The character's humane SHORT ref — §10 A2's one id: what the character API,
+   *  the user publish door and the admin publish door all take. */
+  ref: string;
   name: string;
   description: string;
   personality: string;
@@ -66,7 +73,7 @@ export interface CharacterPublishFlowProps {
   active: boolean;
   /**
    * Offer the §10.2 provenance waiver at the avatar gate (admin curation).
-   * Server-gated by `isActiveAdmin` at the mount site; `POST /api/admin/publish`
+   * Server-gated by `isActiveAdmin` at the mount site; `POST /api/admin/community/characters`
    * is `withAdmin`, so a forged `true` buys nothing. This is what replaced the
    * separate "Publish to Discover" menu item: the same waiver, offered at the
    * moment it is needed rather than as a second look-alike door.
@@ -128,8 +135,8 @@ function Flow({
     try {
       const res = await apiSend(
         "POST",
-        `/api/community/characters/${encodeURIComponent(character.id)}/publish`,
-        { allowImageGeneration: allowGen },
+        communityCharacterPublishApi,
+        { characterRef: character.ref, allowImageGeneration: allowGen },
         CharacterPublishedSchema,
       );
       router.refresh();
@@ -149,7 +156,7 @@ function Flow({
       }
       throw err;
     }
-  }, [character.id, allowGen, router, onPublished]);
+  }, [character.ref, allowGen, router, onPublished]);
 
   /**
    * The admin curation waiver: publish through the admin door, which runs the
@@ -163,8 +170,10 @@ function Flow({
     try {
       const res = await apiSend(
         "POST",
-        `/api/admin/publish/${encodeURIComponent(character.id)}`,
-        {},
+        // The admin door is a COLLECTION POST now, same body shape as the
+        // user-facing one above — a different GATE, not a different call.
+        ADMIN_COMMUNITY_CHARACTERS_API,
+        { characterRef: character.ref },
         CharacterPublishedSchema,
       );
       router.refresh();
@@ -175,7 +184,7 @@ function Flow({
         err instanceof ApiError ? err.message : "Couldn't publish. Try again."
       );
     }
-  }, [character.id, router, onPublished]);
+  }, [character.ref, router, onPublished]);
 
   const preview = (
     <>
@@ -349,7 +358,7 @@ function Flow({
             setAvatarFrom("distinctness");
             setStep("generate");
           }}
-          characterId={character.id}
+          characterRef={character.ref}
           onPublish={publish}
           confirmLabel={isRepublish ? `Publish v${nextSeq}` : "Publish character"}
         />
@@ -363,7 +372,7 @@ function Flow({
         onClose={() => setStep((prev) => (prev === "generate" ? avatarFrom : prev))}
         subject={{
           kind: "character",
-          lineageId: character.id,
+          ref: character.ref,
           name,
           description: character.description,
           personality: character.personality,
@@ -379,8 +388,8 @@ function Flow({
           // new card snapshot, which is what makes the provenance hash match on
           // the next attempt (and what keeps the avatar alive if the generated
           // image is later deleted).
-          await apiSend("POST", `/api/images/${encodeURIComponent(image.id)}/avatar`, {
-            characterLineageId: character.id,
+          await apiSend("POST", imageAvatarApi(image.id), {
+            characterRef: character.ref,
           });
           setAvatarPath(image.url);
           router.refresh();
@@ -407,7 +416,7 @@ function DistinctnessStep({
   hit,
   name,
   avatarPath,
-  characterId,
+  characterRef,
   onRenamed,
   onPickAvatar,
   onPublish,
@@ -418,7 +427,7 @@ function DistinctnessStep({
   hit: DistinctnessHit;
   name: string;
   avatarPath: string;
-  characterId: string;
+  characterRef: string;
   onRenamed: (name: string) => void;
   onPickAvatar: () => void;
   onPublish: () => Promise<boolean>;
@@ -451,8 +460,8 @@ function DistinctnessStep({
     ctrlRef.current = ctrl;
     try {
       const res = await apiSend(
-        "POST",
-        `/api/characters/${encodeURIComponent(characterId)}/rename`,
+        "PATCH",
+        characterApi(characterRef),
         { name: trimmed },
         CharacterRenamedSchema,
         { signal: ctrl.signal },

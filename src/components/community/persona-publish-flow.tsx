@@ -16,10 +16,14 @@ import { Modal } from "@/components/ui/modal";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { PersonaAvatarModal } from "@/components/images/avatar-generation-modal";
+import { communityPersonaPublishApi } from "@/lib/api-urls";
 
 /** What the flow needs to know about the persona being published. */
 export interface PersonaPublishTarget {
-  id: string;
+  /** The persona's humane SHORT ref — §10 A2's one id: what the publish door
+   *  names it by (a body field, since publishing is a POST to the collection)
+   *  and what the avatar-gate sub-flow addresses. */
+  ref: string;
   name: string;
   description: string;
   avatarPath: string | null;
@@ -58,14 +62,14 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
     async (avatarless: boolean) => {
       const res = await apiSend(
         "POST",
-        `/api/community/personas/${encodeURIComponent(persona.id)}/publish`,
-        { avatarless },
+        communityPersonaPublishApi,
+        { personaRef: persona.ref, avatarless },
         PersonaPublishedSchema,
       );
       router.refresh();
       onPublished(res);
     },
-    [persona.id, router, onPublished],
+    [persona.ref, router, onPublished],
   );
 
   const preview = (
@@ -211,7 +215,7 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
         // plain setStep("avatarGate") here would clobber it back to the gate.
         // Only a real cancel (no apply) returns to the gate.
         onClose={() => setStep((prev) => (prev === "confirm" ? prev : "avatarGate"))}
-        personaId={persona.id}
+        personaRef={persona.ref}
         name={persona.name}
         description={persona.description}
         reason="Publishing needs a generated avatar."

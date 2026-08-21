@@ -14,6 +14,7 @@ import type { z } from "zod";
 import { sameModelRef } from "@/lib/settings/settings-schema";
 import { AppliedConnectionSchema } from "@/lib/validators";
 import { CONNECTION_PATH } from "@/lib/app-urls";
+import { CONNECTION_ACTIVE_API, CONNECTION_FAVORITES_API } from "@/lib/api-urls";
 import {
   buildSections,
   type ModelRef,
@@ -121,7 +122,7 @@ export function ModelPickerDialog({
       try {
         const data = await apiSend(
           "POST",
-          "/api/connection/active",
+          CONNECTION_ACTIVE_API,
           payload,
           AppliedConnectionSchema
         );
@@ -151,7 +152,7 @@ export function ModelPickerDialog({
         pinned ? [ref, ...prev.filter((f) => !sameModelRef(f, ref))] : prev.filter((f) => !sameModelRef(f, ref))
       );
       try {
-        await apiSend("POST", "/api/connection/favorites", { ...ref, pinned });
+        await apiSend("POST", CONNECTION_FAVORITES_API, { ...ref, pinned });
       } catch {
         // Revert on failure.
         setFavorites((prev) =>

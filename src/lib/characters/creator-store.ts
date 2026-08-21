@@ -33,7 +33,7 @@ import {
   creatorSuggestion,
 } from "@/db/schema/creator";
 import { characterCard, characterLineage } from "@/db/schema/character";
-import { characterAvatarUrl } from "@/lib/app-urls";
+import { characterAvatarUrl } from "@/lib/api-urls";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import { nowMs } from "@/lib/now";
 import { readSettings } from "@/lib/settings/settings";
@@ -294,8 +294,14 @@ export async function recordSuggestion(
 ): Promise<string | null> {
   if (!(await getIdea(userId, ideaId))) return null;
   const id = randomUUID();
+  // Returns the humane SHORT ref, not the uuid: since §10 A2 that is the id the
+  // whole suggestion surface speaks — `listSuggestions` exposes it as `id`, the
+  // skip route addresses by it, and the build claim matches on it. One currency
+  // in and out, so a caller cannot hold an id the next call will not accept.
+  const shortId = newPublicId();
   await db.insert(creatorSuggestion).values({
     id,
+    shortId,
     ideaId,
     userId,
     name: input.name,
@@ -305,7 +311,7 @@ export async function recordSuggestion(
     status: input.status,
     createdAt: nowMs(),
   });
-  return id;
+  return shortId;
 }
 
 /** Move a suggestion's lifecycle forward (skip, pick, …). Returns false for a
@@ -316,13 +322,13 @@ export async function recordSuggestion(
  *  a re-admitted card re-stamps it, so the window restarts from the last skip. */
 export async function setSuggestionStatus(
   userId: string,
-  suggestionId: string,
+  suggestionRef: string,
   status: CreatorSuggestionStatus,
 ): Promise<boolean> {
   const rows = await db
     .update(creatorSuggestion)
     .set({ status, ...(status === "skipped" ? { skippedAt: nowMs() } : {}) })
-    .where(and(eq(creatorSuggestion.userId, userId), eq(creatorSuggestion.id, suggestionId)))
+    .where(and(eq(creatorSuggestion.userId, userId), eq(creatorSuggestion.shortId, suggestionRef)))
     .returning({ id: creatorSuggestion.id });
   return rows.length > 0;
 }
@@ -358,7 +364,10 @@ export async function listSuggestions(
       );
   const rows = await db
     .select({
-      id: creatorSuggestion.id,
+      // §10 A2: the client-visible suggestion id IS the humane short ref — it is
+      // the only thing the client does with it (the skip path and the build
+      // body), so the internal uuid has no reason to leave the server.
+      id: creatorSuggestion.shortId,
       name: creatorSuggestion.name,
       hook: creatorSuggestion.hook,
       blurb: creatorSuggestion.blurb,
@@ -407,7 +416,7 @@ export interface CastMemberRef {
  * and marks the source suggestion `picked`, in ONE transaction so a member can
  * never exist without its suggestion being labelled.
  *
- * `suggestionId` is null for the "build my idea as written" escape hatch.
+ * `suggestionRef` is null for the "build my idea as written" escape hatch.
  * Returns null unless BOTH the idea and the lineage are this user's — the row
  * carries a denormalized user_id, so validating only one of them would let a
  * caller stamp their own provenance onto someone else's character. A lineage
@@ -416,7 +425,7 @@ export interface CastMemberRef {
  */
 export async function createCastMember(
   userId: string,
-  args: { lineageId: string; ideaId: string; suggestionId?: string | null },
+  args: { lineageId: string; ideaId: string; suggestionRef?: string | null },
 ): Promise<CastMemberRef | null> {
   const owned = await db
     .select({ id: characterLineage.id })
@@ -425,6 +434,25 @@ export async function createCastMember(
     .limit(1);
   if (owned.length === 0) return null;
   if (!(await getIdea(userId, args.ideaId))) return null;
+  // The caller names the suggestion by its humane SHORT ref (§10 A2 — the one
+  // currency the whole suggestion surface speaks). The FK column stores the
+  // internal id, so resolve it here rather than making every caller hold both.
+  // Scoped by userId: a foreign ref simply does not resolve.
+  let suggestionId: string | null = null;
+  if (args.suggestionRef) {
+    const found = await db
+      .select({ id: creatorSuggestion.id })
+      .from(creatorSuggestion)
+      .where(
+        and(
+          eq(creatorSuggestion.userId, userId),
+          eq(creatorSuggestion.shortId, args.suggestionRef),
+        ),
+      )
+      .limit(1);
+    suggestionId = found[0]?.id ?? null;
+    if (!suggestionId) return null;
+  }
   const now = nowMs();
   return await db.transaction(async (tx) => {
     const inserted = await tx
@@ -435,7 +463,7 @@ export async function createCastMember(
         lineageId: args.lineageId,
         userId,
         ideaId: args.ideaId,
-        suggestionId: args.suggestionId ?? null,
+        suggestionId,
         status: "draft",
         sections: {},
         createdAt: now,
@@ -460,14 +488,14 @@ export async function createCastMember(
       member = existing[0] ?? null;
     }
     if (!member) return null;
-    if (args.suggestionId) {
+    if (suggestionId) {
       await tx
         .update(creatorSuggestion)
         .set({ status: "picked" })
         .where(
           and(
             eq(creatorSuggestion.userId, userId),
-            eq(creatorSuggestion.id, args.suggestionId),
+            eq(creatorSuggestion.id, suggestionId),
           ),
         );
     }

@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { RateLimitedBodySchema } from "@/lib/validators";
 import { sendVerificationEmail } from "@/lib/auth/client";
+import { PROMO_REDEEM_API } from "@/lib/api-urls";
 
 type RedeemState =
   | { s: "idle" }
@@ -106,7 +107,7 @@ export function RedeemCard({
     try {
       const data = await apiSend<{ ok: true; amountUsd: number; balanceUsd: number }>(
         "POST",
-        "/api/promo/redeem",
+        PROMO_REDEEM_API,
         { code: trimmed },
       );
       setCode("");

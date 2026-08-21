@@ -32,6 +32,7 @@ export type SelectiveLogic =
   (typeof SELECTIVE_LOGIC)[keyof typeof SELECTIVE_LOGIC];
 
 export interface LorebookEntry {
+  /** The entry's humane short ref — §10 A2's one id (see `Lorebook.id`). */
   id: string;
   /** Friendly title (free text). */
   title: string;
@@ -69,10 +70,10 @@ export interface LorebookEntry {
 }
 
 export interface Lorebook {
+  /** The humane short ref (short-id.ts) — §10 A2's single id currency: URLs,
+   *  API paths and request bodies all carry this. The uuid PK is confined to
+   *  `lib/lorebooks/lorebooks.ts`. */
   id: string;
-  /** Humane URL alias (short-id.ts) — the ref links pass to `lorebookEditorUrl()`.
-   *  Set on rows read from the store; absent on a not-yet-inserted draft. */
-  shortId?: string;
   name: string;
   description: string;
   /** Inject this book on every chat regardless of character link. */

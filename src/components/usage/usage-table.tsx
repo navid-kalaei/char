@@ -20,7 +20,7 @@ import {
   type UsageFilters,
   type UsageUrlState,
 } from "@/components/usage/usage-filters";
-import { UsageResultSchema } from "@/lib/validators";
+import { USAGE_PAGE_SIZE, UsageResultSchema } from "@/lib/validators";
 import type { AdminUserOption } from "@/app/(app)/admin/billing/page";
 
 export interface UsageTableProps {
@@ -125,9 +125,10 @@ export function UsageTable(props: UsageTableProps) {
   // concurrent requests and ignores out-of-order responses (replacing the manual
   // reqId guard). keepPreviousData keeps the prior page visible while the next loads.
   const queryUrl = useMemo(() => {
-    // The API's `to` is exclusive; push a custom end date to end-of-day so it's
-    // included. (The API keeps its own `from`/`to` names — this redesign moves
-    // page URLs, not API ones.)
+    // The API's `until` is exclusive; push a custom end date to end-of-day so
+    // it's included. Since the §10 cutover the API speaks the same `since`/
+    // `until` the page URL does — it used to be `from`/`to` here and `since`/
+    // `until` there, for the same two dates.
     const fromValue = range === "custom" ? since : (presetFrom(range) ?? "");
     const toValue = range === "custom" && until ? `${until}T23:59:59.999` : "";
     const qs = buildSearchParams(
@@ -136,18 +137,20 @@ export function UsageTable(props: UsageTableProps) {
         { key: "provider" },
         { key: "model" },
         { key: "user" },
-        { key: "from" },
-        { key: "to" },
-        { key: "page" }, // no default → always emitted (client fetch, not a canonical URL)
+        { key: "since" },
+        { key: "until" },
+        { key: "limit" },
+        { key: "offset" }, // no default → always emitted (client fetch, not a canonical URL)
       ],
       {
         q: debouncedQ,
         provider,
         model,
         user: mode === "admin" ? user : "",
-        from: fromValue,
-        to: toValue,
-        page,
+        since: fromValue,
+        until: toValue,
+        limit: USAGE_PAGE_SIZE,
+        offset: (page - 1) * USAGE_PAGE_SIZE,
       },
     );
     return `${endpoint}?${qs}`;
@@ -187,7 +190,7 @@ export function UsageTable(props: UsageTableProps) {
 
   const totals = data?.totals;
   const rows = data?.rows ?? [];
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
 
   const charLabel = (id: string | null) =>
     id ? characterNames?.[id] ?? id : "—";
@@ -474,10 +477,10 @@ export function UsageTable(props: UsageTableProps) {
       )}
 
       {/* Pagination */}
-      {data && data.total > data.pageSize && (
+      {data && data.total > data.limit && (
         <div className="flex items-center justify-between text-sm">
           <span className="text-muted-foreground">
-            Page {data.page} of {totalPages} · {numFmt.format(data.total)} events
+            Page {Math.floor(data.offset / data.limit) + 1} of {totalPages} · {numFmt.format(data.total)} events
           </span>
           <div className="flex gap-2">
             <Button

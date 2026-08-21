@@ -18,6 +18,7 @@
 
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { userRefOf } from "./lib/test-ids.mjs";
 
 const CHAR = process.env.CHAR_BASE ?? "http://localhost:3199";
 const EMAIL = process.env.CHAR_ADMIN_EMAIL ?? "billing-admin@local.dev";
@@ -73,6 +74,13 @@ const DENSE_MESSAGE =
 async function main() {
   console.log(`\nREAL managed-inference billing verification → ${CHAR}  (actor: ${EMAIL})`);
   if (!CHARACTER_ID) { skip("entire verify", "CHAR_TEST_CHARACTER_ID not set"); return done(); }
+  // §10 A3: a turn posts into ONE chat. CHAR_TEST_CHARACTER_ID is copied out of a
+  // chat URL, so it is the character's humane SHORT ref — open (or resume) its
+  // chat once and address every turn below by that chat's ref.
+  const chatRef = (
+    await (await f(`/api/characters/${encodeURIComponent(CHARACTER_ID)}/chats`, post({}))).json().catch(() => ({}))
+  ).chat?.shortId;
+  if (!chatRef) { skip("entire verify", "could not open a chat for CHAR_TEST_CHARACTER_ID"); return done(); }
   const url = dbUrl();
   if (!url) { skip("entire verify", "DATABASE_URL not resolvable"); return done(); }
   const pool = new pg.Pool({ connectionString: url });
@@ -81,6 +89,8 @@ async function main() {
   const session = await (await f("/api/auth/get-session")).json().catch(() => ({}));
   const userId = session?.user?.id;
   if (!userId || session.user.role !== "admin") { skip("entire verify", "need an admin session"); await pool.end(); return done(); }
+  // §10 A2: admin routes address an account by `user.short_id`, not the uuid.
+  const userRef = await userRefOf(pool, userId);
 
   const bal0 = await (await f("/api/billing/balance")).json();
   if (!bal0.managedEnabled) { skip("entire verify", "managed inference disabled (need OPENROUTER_MANAGED_KEY + admin toggle)"); await pool.end(); return done(); }
@@ -88,7 +98,8 @@ async function main() {
   const startBalanceUsd = bal0.balanceUsd;
 
   const balanceMicro = async () => (await (await f("/api/billing/balance")).json()).balanceMicro;
-  const adjust = (amountUsd, note) => f("/api/admin/billing", post({ userId, amountUsd, note: `REALVERIFY ${note}` }));
+  const adjust = (amountUsd, note) =>
+    f(`/api/admin/users/${userRef}/billing`, post({ amountUsd, note: `REALVERIFY ${note}` }));
   const setBalance = async (target) => { const b = await (await f("/api/billing/balance")).json(); const d = target - b.balanceUsd; if (Math.abs(d) > 1e-9) await adjust(d, `set→${target}`); await sleep(200); };
   // Newest reserve row for this user (the one this turn created).
   const newestReserve = async () => (await pool.query(
@@ -108,7 +119,7 @@ async function main() {
       await setBalance(5);
       const before = await balanceMicro();
 
-      const r = await f("/api/chat", post({ characterId: CHARACTER_ID, message: DENSE_MESSAGE }));
+      const r = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, post({ message: DENSE_MESSAGE }));
       if (r.status !== 200) {
         const body = await r.json().catch(() => ({}));
         // A provider/model failure is itself a valid billing observation: the hold

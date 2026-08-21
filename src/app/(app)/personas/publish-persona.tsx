@@ -84,7 +84,7 @@ export function PublishPersonaSection({
 
       <PersonaPublishFlow
         persona={{
-          id: persona.id,
+          ref: persona.id,
           name: persona.name,
           description: persona.description,
           avatarPath: persona.avatarPath ?? null,

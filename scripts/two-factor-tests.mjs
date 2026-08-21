@@ -212,6 +212,15 @@ async function promoteToAdmin(email) {
   await withPool((pool) => pool.query(`UPDATE "user" SET role = 'admin' WHERE email = $1`, [email]));
 }
 
+/** The internal uuid for an email — used to prove it is NOT an id the admin
+ *  surfaces accept (§10 A2: one id currency, the short ref). */
+async function uuidOf(email) {
+  return withPool(async (pool) => {
+    const { rows } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [email]);
+    return rows[0]?.id ?? null;
+  });
+}
+
 /** Read the DB-of-record `role` for an email (source of truth, past any client typing). */
 async function roleOf(email) {
   return withPool(async (pool) => {
@@ -385,6 +394,28 @@ async function run() {
   await enroll(adminLogin);
   const adminAllowed = await adminLogin.fetch("/api/admin/users");
   check("admin route works once the admin has enrolled in 2FA (200)", adminAllowed.status === 200, `status ${adminAllowed.status}`);
+
+  // §10 A2: admin routes address an account by `user.short_id`. An unknown ref
+  // must 404 — never fall through to an UNSCOPED read of everyone's data, which
+  // is what a missing resolve-or-404 would silently produce here.
+  const ghostBilling = await adminLogin.fetch("/api/admin/users/zzzzzzzzzzzz/billing");
+  check(
+    "🔒 an unknown user ref on an admin route → 404, not an unscoped read",
+    ghostBilling.status === 404,
+    `status ${ghostBilling.status}`,
+  );
+  const ghostExport = await adminLogin.fetch("/api/admin/users/zzzzzzzzzzzz/chats/export");
+  check("🔒 …same for the chat export door", ghostExport.status === 404, `status ${ghostExport.status}`);
+  // The uuid is not an id this surface accepts either (the two-tier scheme is gone).
+  const adminUuid = await uuidOf(EMAIL_ADMIN);
+  const uuidBilling = await adminLogin.fetch(
+    `/api/admin/users/${encodeURIComponent(adminUuid)}/billing`,
+  );
+  check(
+    "🔒 the internal uuid is a 404 on the admin door (one id currency)",
+    uuidBilling.status === 404,
+    `status ${uuidBilling.status}`,
+  );
 
   // ...now (as an active admin) confirm that un-enrolled write never landed.
   const settingsNow = await (await adminLogin.fetch("/api/settings")).json().catch(() => ({}));

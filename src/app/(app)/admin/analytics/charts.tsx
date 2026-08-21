@@ -125,15 +125,23 @@ export function TopUsersTable({
           {users.map((u, i) => {
             const pct = totalRequests ? Math.round((u.requests / totalRequests) * 100) : 0;
             return (
-              <tr key={u.userId} className="hover:bg-muted/20">
+              <tr key={u.userRef ?? `${i}`} className="hover:bg-muted/20">
                 <td className="py-2.5 pr-2 text-xs tabular-nums text-muted-foreground/60">{i + 1}</td>
                 <td className="py-2.5 pr-2">
-                  <Link
-                    href={adminUserUrl(u.userId)}
-                    className="block max-w-[260px] truncate font-medium text-primary hover:underline"
-                  >
-                    {u.email ?? u.userId}
-                  </Link>
+                  {/* A deleted account has no ref, so there is nowhere to link:
+                      render the label rather than a URL that would 404. */}
+                  {u.userRef ? (
+                    <Link
+                      href={adminUserUrl(u.userRef)}
+                      className="block max-w-[260px] truncate font-medium text-primary hover:underline"
+                    >
+                      {u.email ?? u.userRef}
+                    </Link>
+                  ) : (
+                    <span className="block max-w-[260px] truncate text-muted-foreground">
+                      {u.email ?? "deleted account"}
+                    </span>
+                  )}
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums">{u.sessions}</td>
                 <td className="py-2.5 px-3 text-right tabular-nums">

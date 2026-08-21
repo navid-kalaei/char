@@ -17,6 +17,7 @@ import { useConnectionProfiles } from "@/lib/hooks/use-connection-profiles";
 import { SavedConnections } from "./connection-saved";
 import { Field, NumberField, ProviderFieldInput } from "./connection-form-fields";
 import { ApiKeyField, ByokModelPicker, CharModelPicker } from "./connection-form-sections";
+import { CONNECTION_KEY_API, SETTINGS_API } from "@/lib/api-urls";
 
 export function ConnectionForm({
   initial,
@@ -182,7 +183,7 @@ export function ConnectionForm({
     try {
       // Persist a newly-entered key first, so it's never lost on save.
       if (apiKey.trim() && provider.secretKey) {
-        await apiSend("POST", "/api/connection/key", { source: form.source, value: apiKey.trim() });
+        await apiSend("POST", CONNECTION_KEY_API, { source: form.source, value: apiKey.trim() });
         setSavedKeys((prev) => ({
           ...prev,
           [provider.secretKey]: [
@@ -208,7 +209,7 @@ export function ConnectionForm({
           p.id === activeId ? { ...p, connection: form } : p
         );
       }
-      await apiSend("PUT", "/api/settings", {
+      await apiSend("PUT", SETTINGS_API, {
         connection: form,
         connectionProfiles: nextProfiles,
         activeProfileId: nextActiveId,
@@ -237,7 +238,7 @@ export function ConnectionForm({
   async function clearKey() {
     if (!activeSecret) return;
     try {
-      await apiSend("DELETE", "/api/connection/key", { source: form.source });
+      await apiSend("DELETE", CONNECTION_KEY_API, { source: form.source });
       // Only reflect removal once the server confirmed it — an optimistic
       // clear here used to mask failed deletes until the next page load.
       setSavedKeys((prev) => ({ ...prev, [provider.secretKey]: null }));

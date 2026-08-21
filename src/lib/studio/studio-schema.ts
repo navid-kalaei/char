@@ -56,6 +56,8 @@ export type StudioAssistantBlob = z.infer<typeof studioAssistantBlobSchema>;
 
 /** One turn as the client sees it. */
 export const studioTurnWireSchema = z.object({
+  /** The turn's humane short ref (§10 A2) — what `/api/studio/turns/[ref]/images`
+   *  takes. Was the uuid PK before the cutover. */
   id: z.string(),
   seq: z.number(),
   userText: z.string(),
@@ -72,8 +74,9 @@ export const studioTurnWireSchema = z.object({
 export type StudioTurnWire = z.infer<typeof studioTurnWireSchema>;
 
 export const studioSessionWireSchema = z.object({
+  /** The session's humane short ref — §10 A2's one id: the URL, the API path and
+   *  every client comparison. The uuid PK stays in `lib/studio/sessions.ts`. */
   id: z.string(),
-  shortId: z.string(),
   title: z.string(),
   titleLocked: z.boolean(),
   /** LLM lore-hook opener text, once generated (slice 5) — null = the client
@@ -94,7 +97,7 @@ export type StudioSessionListItem = z.infer<typeof studioSessionListItemSchema>;
 
 export const StudioSessionListResponseSchema = z.object({
   sessions: z.array(studioSessionListItemSchema),
-  activeSessionId: z.string().nullable(),
+  activeSessionRef: z.string().nullable(),
 });
 
 export const StudioSessionDetailResponseSchema = z.object({
@@ -160,7 +163,7 @@ export interface StudioCommunityCharacter {
   /** Catalog public id — the clone route's `[id]`. */
   publicId: string;
   name: string;
-  /** `/api/public-avatar/{cardId}` — auth-free, viewer-independent. */
+  /** `/api/public-avatars/{cardId}` — auth-free, viewer-independent. */
   avatarPath: string;
   /** Display tags (feeds the browse modal's chips via popularTags/tagKey). */
   tags: string[];

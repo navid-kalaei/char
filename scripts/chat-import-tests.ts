@@ -280,9 +280,14 @@ async function main() {
   // truncating uploads again — which is exactly how this was found. Fail loudly.
   const limits = await import("../src/lib/chat-import/limits.ts");
   const nextConfig = readFileSync("next.config.mjs", "utf8");
-  const configured = /middlewareClientMaxBodySize:\s*["']([^"']+)["']/.exec(nextConfig)?.[1];
+  // `proxyClientMaxBodySize` since Next 16 renamed it — this regex still said
+  // `middlewareClientMaxBodySize`, so it matched nothing and the check had been
+  // failing on `undefined` rather than on real drift. (`npm run test:body-ceiling`
+  // is the stronger guard: it validates the key against Next's own config schema,
+  // so the NEXT rename trips there instead of rotting the same way.)
+  const configured = /proxyClientMaxBodySize:\s*["']([^"']+)["']/.exec(nextConfig)?.[1];
   check(
-    "next.config.mjs middlewareClientMaxBodySize matches MAX_REQUEST_BODY_CONFIG",
+    "next.config.mjs proxyClientMaxBodySize matches MAX_REQUEST_BODY_CONFIG",
     configured === limits.MAX_REQUEST_BODY_CONFIG,
     `next.config=${configured} limits=${limits.MAX_REQUEST_BODY_CONFIG}`
   );

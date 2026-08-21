@@ -36,6 +36,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3184: below community-browse's 3185 (3186 notifications, 3187 favorites,
 // 3188 images, 3189 remix, 3190 character-publish, 3191 chat-fork, 3192
@@ -124,6 +125,14 @@ function client(initial = "") {
 
 const json = (body) => ({
   method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** PATCH twin of json() — the character API's narrow edits (rename, archive)
+ *  are a PATCH on the resource since §10 A5 retired the `/rename` verb route. */
+const patchJson = (body) => ({
+  method: "PATCH",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
@@ -281,7 +290,7 @@ async function seedCharacter(pool, uid, { tag, name, avatarTag = null, cardId = 
   const lineageId = `charrm-${RUN}-lin-${tag}`;
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, id, now],
   );
   await pool.query(
@@ -296,9 +305,9 @@ async function seedCharacter(pool, uid, { tag, name, avatarTag = null, cardId = 
   if (avatarTag) {
     await pool.query(
       `INSERT INTO generated_image
-         (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+         (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
           params, explicit, screen_verdict, screen_reason, created_at)
-       VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded avatar', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+       VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded avatar', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
       [`charrm-${RUN}-gen-${tag}`, uid, lineageId, avatar, now],
     );
   }
@@ -312,12 +321,14 @@ async function seedImage(pool, uid, lineageId, tag) {
   writeBlob(hash);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: the images API names a row by its humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 /** A private chat + messages at the row level (chat creation is other suites'
@@ -327,7 +338,7 @@ async function seedChat(pool, uid, cardId, messages, { title = "" } = {}) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, $5, $5)`,
     [chatId, uid, cardId, title, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {
@@ -348,8 +359,8 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publishPersona(c, personaId) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json({}));
+async function publishPersona(c, personaRef) {
+  const res = await c.fetch("/api/community/personas", json({ personaRef }));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200) throw new Error(`persona publish failed: ${res.status}`);
   return body; // { publicId, ... }
@@ -357,10 +368,17 @@ async function publishPersona(c, personaId) {
 
 async function publishCharacter(c, lineageId) {
   const res = await c.fetch(
-    `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
+    "/api/community/characters",
     // Opt-in ON: this suite publishes images from HOLDER lineages as cascade
     // seed data, which the creator's studio opt-in now gates.
-    json({ allowImageGeneration: true }),
+    json({
+      // Resolve the fixture id to the ref the door takes; pass the raw value
+      // through when it resolves to nothing, so an UNKNOWN id still reaches the
+      // route as an unknown ref and gets the 404 the test is asserting —
+      // rather than a null that zod would reject as a 400.
+      characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId,
+      allowImageGeneration: true,
+    }),
   );
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200 || !body.publicId) {
@@ -381,8 +399,8 @@ async function publishChat(c, chatId, title) {
   return body.publicId;
 }
 
-async function publishImage(c, imageId) {
-  const res = await c.fetch("/api/community/images", json({ imageId }));
+async function publishImage(c, imageRef) {
+  const res = await c.fetch("/api/community/images", json({ imageRef }));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200 || !body.publicId) {
     throw new Error(`image publish failed: ${res.status} ${JSON.stringify(body)}`);
@@ -483,10 +501,10 @@ async function run(pool, removal) {
   const i2 = await seedImage(pool, publisherId, pubHold3.lineageId, "i2");
   const i3 = await seedImage(pool, doomedId, dooHold1.lineageId, "i3");
   const i4 = await seedImage(pool, bannedId, banHold1.lineageId, "i4");
-  const I1 = (await publishImage(publisher, i1.id)).publicId;
-  const I2 = (await publishImage(publisher, i2.id)).publicId;
-  const I3 = (await publishImage(doomed, i3.id)).publicId;
-  const I4 = (await publishImage(banned, i4.id)).publicId;
+  const I1 = (await publishImage(publisher, i1.ref)).publicId;
+  const I2 = (await publishImage(publisher, i2.ref)).publicId;
+  const I3 = (await publishImage(doomed, i3.ref)).publicId;
+  const I4 = (await publishImage(banned, i4.ref)).publicId;
 
   // Published chats. Distinctive message content drives the highlight check.
   const HIGHLIGHT_MSG = `The moonlit oath of run ${RUN}`;
@@ -532,12 +550,12 @@ async function run(pool, removal) {
   const F2_CHAT = f2Body.chatId;
 
   // Remix of C3, renamed (H2) and published.
-  const rmx = await forker.fetch("/api/community/remix", json({ publicId: C3 }));
+  const rmx = await forker.fetch(`/api/community/characters/${encodeURIComponent(C3)}/remix`, json({}));
   const rmxBody = await rmx.json().catch(() => ({}));
   if (rmx.status !== 200 || !rmxBody.lineageId) throw new Error(`remix failed: ${rmx.status}`);
   const rn = await forker.fetch(
-    `/api/characters/${encodeURIComponent(rmxBody.lineageId)}/rename`,
-    json({ name: `Rm Origin Redux ${RUN}` }),
+    `/api/characters/${encodeURIComponent(rmxBody.lineageRef)}`,
+    patchJson({ name: `Rm Origin Redux ${RUN}` }),
   );
   if (rn.status !== 200) throw new Error(`rename failed: ${rn.status}`);
   const R1 = (await publishCharacter(forker, rmxBody.lineageId)).publicId;
@@ -575,7 +593,7 @@ async function run(pool, removal) {
     const ghtml = await gallery.text();
     check("pre: /i shows I1", ghtml.includes(I1));
     const avatar = await client().fetch(
-      `/api/public-avatar/persona/${personas.scrub.publicId}/1`,
+      `/api/public-avatars/personas/${personas.scrub.publicId}/1`,
     );
     check("pre: scrub persona version avatar serves", avatar.status === 200, `status ${avatar.status}`);
   }
@@ -830,7 +848,7 @@ async function run(pool, removal) {
       "S4's persona chip flattened to neutral \"User\" (name gone, story live)",
       story.status === 200 && !html.includes(personas.scrub.name) && /chip stays neutral/.test(html),
     );
-    const avatar = await client().fetch(`/api/public-avatar/persona/${personas.scrub.publicId}/1`);
+    const avatar = await client().fetch(`/api/public-avatars/personas/${personas.scrub.publicId}/1`);
     check("the scrubbed persona's version avatar 404s", avatar.status === 404, `status ${avatar.status}`);
     const stub = await client().page(`/p/${personas.scrub.publicId}`);
     check("/p renders the moderation stub", stub.status === 200 && /Removed by moderation/i.test(await stub.text()));
@@ -943,7 +961,9 @@ async function run(pool, removal) {
       "moderationRemove(comment): removed = {comment}, nothing else",
       res.ok && sameSet(res.cascade.removed, [{ kind: "comment", id: c.id }]) && res.cascade.purgedUrls.length === 0,
     );
-    const row = await pool.query(`SELECT removed_kind, body FROM comment WHERE id = $1`, [c.id]);
+    // §10 A2: a comment's client-visible id IS its short ref, so the raw check
+    // keys on short_id — the uuid PK never leaves the server.
+    const row = await pool.query(`SELECT removed_kind, body FROM comment WHERE short_id = $1`, [c.id]);
     check("comment tombstoned `moderation`, body retained in row", row.rows[0]?.removed_kind === "moderation" && row.rows[0]?.body.length > 0);
     const page = await client().page(`/c/${C1}`);
     const html = await page.text();

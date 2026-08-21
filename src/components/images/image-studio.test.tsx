@@ -16,6 +16,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
 import { ImageStudio, type StudioSubject } from "./image-studio";
+import { IMAGES_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 const recordOutcome = vi.fn();
@@ -78,7 +79,7 @@ const MODEL = {
 
 const SUBJECT: StudioSubject = {
   kind: "character",
-  lineageId: "lin-1",
+  ref: "lin2345abcdq",
   name: "Mirelle",
   description: "a tall alchemist",
   personality: "wry",
@@ -165,7 +166,7 @@ describe("ImageStudio — the form", () => {
     expect(apiSend).toHaveBeenNthCalledWith(
       1,
       "POST",
-      "/api/images/generate",
+      IMAGES_API,
       expect.objectContaining({ prompt: "red hair, freckles" }),
       expect.anything(),
       expect.anything(),
@@ -173,7 +174,7 @@ describe("ImageStudio — the form", () => {
     expect(apiSend).toHaveBeenNthCalledWith(
       2,
       "POST",
-      "/api/images/generate",
+      IMAGES_API,
       expect.objectContaining({ prompt: "green hair instead" }),
       expect.anything(),
       expect.anything(),

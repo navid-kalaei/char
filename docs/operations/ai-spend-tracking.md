@@ -19,7 +19,7 @@
 | 6 | `image_screen` (`images/screen.ts`) | **every** image generation | managed key (char-screen) | ✗ deliberate — platform COGS inside the per-image markup | ✓ `usage_event` kind=`screen` (2026-08-05) | ✓ same row (provider cost / backend-cost fallback) |
 | 7 | `publish_screen` (`community/publish-screen.ts`) | every persona/character/chat publish | managed key (char-extract pin) | ✗ deliberate — free feature, platform-paid | ✓ `usage_event` kind=`screen` (2026-08-05) | ✓ same row |
 | 8 | Image generation (`images/generate.ts`) | user generates an image | **Novita** key | ✓ fixed per-image price (2× measured cost) | `generated_image` row + PostHog events (not an LLM → no `usage_event`) | ✓ `baseCostMicro` = catalog `costMicroPerImage` on the debit (2026-08-05) |
-| 9 | Avatar generation (creator + AvatarGenerationModal) | user | Novita key | ✓ same `/api/images/generate` path as #8 | same as #8 | same as #8 |
+| 9 | Avatar generation (creator + AvatarGenerationModal) | user | Novita key | ✓ same `POST /api/images` path as #8 | same as #8 | same as #8 |
 | 10 | Admin health probe (`billing/char-health.ts`) | admin opens the health panel | managed key | ✗ platform | ✗ | ✗ (tiny bounded probes — accepted) |
 | 11 | Memory embeddings (`memory/embedder.ts`) | every turn / import backfill | **local ONNX (free)** | — | — | — |
 | 12 | Model-capability lookups, `check:catalog` | boot/deploy/UI | public metadata endpoints (free) | — | — | — |

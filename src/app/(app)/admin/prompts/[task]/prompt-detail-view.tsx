@@ -17,12 +17,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { apiSend } from "@/lib/api-client";
+import { apiGet, apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { lineDiff } from "@/lib/prompts/line-diff";
 import { TASK_CHAIN_BUDGET_MS } from "@/lib/prompts/task-timing";
+import { adminPromptApi, adminPromptRunsApi } from "@/lib/api-urls";
 import type {
   PromptDetailView as DetailView,
   PromptVersion,
@@ -52,9 +53,8 @@ export function PromptDetailView({ initial, models }: { initial: DetailView; mod
   const [confirm, setConfirm] = useState<{ version: PromptVersion; rollback: boolean } | null>(null);
 
   const save = useAsyncAction(async (payload: Record<string, unknown>) => {
-    const d = await apiSend<{ view: DetailView }>("POST", "/api/admin/prompts/edit", {
+    const d = await apiSend<{ view: DetailView }>("PATCH", adminPromptApi(view.task), {
       action: "saveVersion",
-      task: view.task,
       ...payload,
     });
     setView(d.view);
@@ -62,9 +62,8 @@ export function PromptDetailView({ initial, models }: { initial: DetailView; mod
   });
 
   const activate = useAsyncAction(async (promptId: string) => {
-    const d = await apiSend<{ view: DetailView }>("POST", "/api/admin/prompts/edit", {
+    const d = await apiSend<{ view: DetailView }>("PATCH", adminPromptApi(view.task), {
       action: "activate",
-      task: view.task,
       promptId,
     });
     setView(d.view);
@@ -471,7 +470,7 @@ function AuditTrail({ audit }: { audit: DetailView["audit"] }) {
 function RecentRuns({ task }: { task: string }) {
   const [runs, setRuns] = useState<PromptRun[] | null>(null);
   const load = useAsyncAction(async () => {
-    const d = await apiSend<{ runs: PromptRun[] }>("POST", "/api/admin/prompts/runs", { task });
+    const d = await apiGet<{ runs: PromptRun[] }>(adminPromptRunsApi(task));
     setRuns(d.runs);
   });
 

@@ -6,6 +6,7 @@ import { ApiError, apiSend, apiBlob } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { AdminUser } from "../admin-users-table";
+import { ADMIN_USERS_API, adminChatsExportApi } from "@/lib/api-urls";
 
 /** Exactly the fields these actions need, projected off the one admin user shape. */
 export type ActionUser = Pick<
@@ -32,7 +33,7 @@ export function AdminUserActions({ user, isSelf }: { user: ActionUser; isSelf: b
     setError(null);
     setBusy(true);
     try {
-      await apiSend("POST", "/api/admin/users", { userId: user.id, ...payload });
+      await apiSend("POST", ADMIN_USERS_API, { userRef: user.id, ...payload });
       router.refresh();
       return true;
     } catch (err) {
@@ -49,7 +50,7 @@ export function AdminUserActions({ user, isSelf }: { user: ActionUser; isSelf: b
     setBusy(true);
     try {
       const { blob, filename } = await apiBlob(
-        `/api/admin/chats/export?user=${encodeURIComponent(user.id)}`,
+        adminChatsExportApi(user.id),
       );
       const href = URL.createObjectURL(blob);
       const a = document.createElement("a");

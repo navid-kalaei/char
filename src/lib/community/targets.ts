@@ -115,7 +115,7 @@ export async function publicTargetExists(
       const rows = await db
         .select({ targetKind: comment.targetKind, targetId: comment.targetId })
         .from(comment)
-        .where(and(eq(comment.id, id), isNull(comment.removedAt)))
+        .where(and(eq(comment.shortId, id), isNull(comment.removedAt)))
         .limit(1);
       const row = rows[0];
       if (!row) return false;
@@ -208,7 +208,7 @@ export async function targetOwner(
       const rows = await db
         .select({ userId: comment.userId })
         .from(comment)
-        .where(eq(comment.id, id))
+        .where(eq(comment.shortId, id))
         .limit(1);
       return rows[0]?.userId ?? null;
     }

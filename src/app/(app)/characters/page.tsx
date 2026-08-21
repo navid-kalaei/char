@@ -139,7 +139,7 @@ export default async function CharactersPage(props: {
   const userId = session.user.id;
   // Admin curation (feature/unpublish, and the §10.2 publish waiver) is gated
   // HERE, server-side: non-admins never receive the state, so the controls can't
-  // render for them (and /api/admin/publish rejects them regardless).
+  // render for them (and the admin publish door rejects them regardless).
   //
   // isActiveAdmin, NOT `role === "admin"` (auth.md §12 rule 4): the raw check
   // would offer admin powers to an admin who has not satisfied 2FA, which is the
@@ -322,8 +322,7 @@ export default async function CharactersPage(props: {
             return (
               <li key={c.id} className="relative">
                 <CharacterActions
-                  characterId={c.id}
-                  {...(c.shortId ? { editRef: c.shortId } : {})}
+                  characterRef={c.shortId ?? c.id}
                   name={c.name}
                   archived={false}
                   publish={
@@ -495,8 +494,7 @@ async function ArchivedGrid({ userId }: { userId: string }) {
                     ) : null}
                     <div className="mt-auto pt-2">
                       <CharacterActions
-                        characterId={c.id}
-                        {...(c.shortId ? { editRef: c.shortId } : {})}
+                        characterRef={c.shortId ?? c.id}
                         name={c.name}
                         archived
                         layout="inline"

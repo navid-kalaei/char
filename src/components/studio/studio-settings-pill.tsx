@@ -12,6 +12,7 @@ import { apiSend } from "@/lib/api-client";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
+import { SETTINGS_API } from "@/lib/api-urls";
 
 const QUALITIES = [
   { value: "standard", label: "Standard", hint: "fast drafts" },
@@ -40,7 +41,7 @@ export function StudioSettingsPill({
       imagesPerTurn: (next.imagesPerTurn ?? imagesPerTurn) as 1 | 2 | 4,
     };
     onChange(merged); // optimistic — the server re-reads on every turn anyway
-    void apiSend("PUT", "/api/settings", {
+    void apiSend("PUT", SETTINGS_API, {
       studioQuality: merged.quality,
       studioImagesPerTurn: merged.imagesPerTurn,
     }).catch(() => {

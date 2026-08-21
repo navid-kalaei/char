@@ -317,7 +317,7 @@ Regressions green: `test:community-social` 77, `test:persona-publish` 83,
   over `BETTER_AUTH_URL`** when the two disagree — the previous checks only ever
   looked at `BETTER_AUTH_URL`, so an APP_URL typo passed clean.
 - **The `entity_shared` event is PostHog-only**, like `entity_viewed` and for the
-  same reason: `/api/analytics/event` is `withUser`, so a dual-fire would 401 on
+  same reason: `/api/analytics/events` is `withUser`, so a dual-fire would 401 on
   exactly the logged-out visitors whose shares matter most. There is therefore no
   server-side share count to rank on — deliberate, since a share is not the §9
   ranking currency.

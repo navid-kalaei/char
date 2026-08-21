@@ -25,6 +25,7 @@ import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { userRefOf } from "./lib/test-ids.mjs";
 import { totp } from "./totp.mjs";
 
 // Pull .env.local into process.env (DATABASE_URL etc. for the child server, and
@@ -348,6 +349,15 @@ function bootServer() {
       // path with three parallel requests. Every other chat turn in this suite
       // is sequential, so a cap of 1 is invisible to them.
       CHAR_CHAT_MAX_CONCURRENT: "1",
+      // Pin the chat rate limit LOW so TEST 8's burst is small and fast. It used
+      // to ride the production default of 30/min, which was survivable while the
+      // burst addressed a bogus character and every request failed instantly.
+      // Since §10 A3 put the chat in the path, the route resolves it BEFORE the
+      // limiter, so the burst has to be real turns — and 33 sequential turns
+      // against a concurrency cap of 1 take longer than the limiter's own
+      // one-minute window, so the count reset and the 429 never came. A low
+      // limit makes the test independent of how long a turn takes.
+      CHAT_RATE_PER_MIN: "5",
       // Crypto rail (TEST 9): dummy keys + the fake provider-HTTP seam make the
       // section hermetic — IPN verification, crediting, idempotency and alerts
       // all run REAL; only NOWPayments' invoice/payment HTTP is faked.
@@ -386,6 +396,16 @@ async function cleanupUser() {
   }
 }
 
+/** One short-lived pool for the handful of DB lookups the HTTP suite needs. */
+async function withPool(fn) {
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  try {
+    return await fn(pool);
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
 async function runTests() {
   console.log(`\nBilling tests → ${CHAR}`);
 
@@ -396,19 +416,21 @@ async function runTests() {
     check("GET /api/billing/balance without session → 401", b.status === 401);
     const l = await fetch(`${CHAR}/api/billing/ledger`);
     check("GET /api/billing/ledger without session → 401", l.status === 401);
-    const t = await fetch(`${CHAR}/api/billing/topup/create`, json({ amountUsd: 25 }));
-    check("POST /api/billing/topup/create without session → 401", t.status === 401);
-    const i = await fetch(`${CHAR}/api/billing/topup/intent`, json({ amountUsd: 25 }));
-    check("POST /api/billing/topup/intent without session → 401", i.status === 401);
+    const t = await fetch(`${CHAR}/api/billing/topups`, json({ amountUsd: 25 }));
+    check("POST /api/billing/topups without session → 401", t.status === 401);
+    const i = await fetch(`${CHAR}/api/billing/topups/intent`, json({ amountUsd: 25 }));
+    check("POST /api/billing/topups/intent without session → 401", i.status === 401);
     const pm = await fetch(`${CHAR}/api/billing/payment-methods`);
     check("GET /api/billing/payment-methods without session → 401", pm.status === 401);
-    const a = await fetch(`${CHAR}/api/admin/billing?userId=x`);
-    check("GET /api/admin/billing without session → 401", a.status === 401);
+    const a = await fetch(`${CHAR}/api/admin/users/zzzzzzzzzzzz/billing`);
+    check("GET /api/admin/users/[id]/billing without session → 401", a.status === 401);
   }
 
   const f = await signIn(EMAIL, PASSWORD, "billing-test");
   const userId = await getUserId(f);
   check("resolved a session userId", typeof userId === "string" && userId.length > 0);
+  // §10 A2: admin routes address an account by `user.short_id`, not the uuid.
+  const userRef = await withPool((pool) => userRefOf(pool, userId));
 
   // TEST 1 — balance shape.
   console.log("\nTEST 1 — balance endpoint shape");
@@ -425,15 +447,15 @@ async function runTests() {
   console.log("\nTEST 2 — top-up amount validation (server-authoritative)");
   {
     // Min lowered $10 → $2 for the Studio's dollar packs (owner, 2026-08-10).
-    const tooSmall = await f("/api/billing/topup/create", json({ amountUsd: 1 }));
+    const tooSmall = await f("/api/billing/topups", json({ amountUsd: 1 }));
     check("below $2 minimum → 400", tooSmall.status === 400);
     // Cool down the per-user throttle before the next create.
     await new Promise((r) => setTimeout(r, 2100));
     // Audit F5: a card-testing-sized amount must be refused server-side.
-    const tooBig = await f("/api/billing/topup/create", json({ amountUsd: 10_000 }));
+    const tooBig = await f("/api/billing/topups", json({ amountUsd: 10_000 }));
     check("above $500 maximum → 400", tooBig.status === 400);
     await new Promise((r) => setTimeout(r, 2100));
-    const ten = await f("/api/billing/topup/create", json({ amountUsd: 10 }));
+    const ten = await f("/api/billing/topups", json({ amountUsd: 10 }));
     if (STRIPE_SECRET) {
       const data = await ten.json().catch(() => ({}));
       check("$10 with Stripe configured → 200 + Checkout url", ten.status === 200 && typeof data.url === "string");
@@ -443,23 +465,23 @@ async function runTests() {
     // Provider registry dispatch: an explicit known provider behaves like the
     // default (wire-compat), an unknown one fails zod validation.
     await new Promise((r) => setTimeout(r, 2100));
-    const explicit = await f("/api/billing/topup/create", json({ amountUsd: 10, provider: "stripe" }));
+    const explicit = await f("/api/billing/topups", json({ amountUsd: 10, provider: "stripe" }));
     check(
       "explicit provider:'stripe' → same branch as default",
       STRIPE_SECRET ? explicit.status === 200 : explicit.status === 503
     );
     await new Promise((r) => setTimeout(r, 2100));
-    const bogus = await f("/api/billing/topup/create", json({ amountUsd: 25, provider: "bogus" }));
+    const bogus = await f("/api/billing/topups", json({ amountUsd: 25, provider: "bogus" }));
     check("unknown provider → 400 (invalid_amount body parse)", bogus.status === 400);
     // Hourly hard cap (card-testing wall). Only meaningful on the self-booted
     // server (CHAR_TOPUP_MAX_PER_HOUR=3) with Stripe keys (each 200 create
     // writes the payment_topup row the cap counts). Rows so far: 2 (ten + explicit).
     if (STRIPE_SECRET && !EXTERNAL) {
       await new Promise((r) => setTimeout(r, 2100));
-      const third = await f("/api/billing/topup/create", json({ amountUsd: 10 }));
+      const third = await f("/api/billing/topups", json({ amountUsd: 10 }));
       check("3rd create in the hour still passes (count 2 < cap 3)", third.status === 200);
       await new Promise((r) => setTimeout(r, 2100));
-      const fourth = await f("/api/billing/topup/create", json({ amountUsd: 10 }));
+      const fourth = await f("/api/billing/topups", json({ amountUsd: 10 }));
       const fb = await fourth.json().catch(() => ({}));
       check("4th create → 429 rate_limited (hourly cap)", fourth.status === 429 && fb?.code === "rate_limited", `${fourth.status} ${JSON.stringify(fb)}`);
     } else {
@@ -731,13 +753,13 @@ async function runTests() {
         check("fresh user → 200 { cards: [] }", fresh.status === 200 && Array.isArray(freshBody.cards) && freshBody.cards.length === 0, JSON.stringify(freshBody));
 
         // Amount validation is the same registry gate as topup/create.
-        const tooSmall = await piF("/api/billing/topup/intent", json({ amountUsd: 1 }));
+        const tooSmall = await piF("/api/billing/topups/intent", json({ amountUsd: 1 }));
         check("intent below $2 minimum → 400", tooSmall.status === 400);
         await new Promise((r) => setTimeout(r, 2100));
 
         // Happy path: create returns a client secret and writes the
         // payment_topup row (the hourly card-testing cap COUNTS these rows).
-        const ok = await piF("/api/billing/topup/intent", json({ amountUsd: 5 }));
+        const ok = await piF("/api/billing/topups/intent", json({ amountUsd: 5 }));
         const okBody = await ok.json().catch(() => ({}));
         const clientSecret = typeof okBody.clientSecret === "string" ? okBody.clientSecret : "";
         check("intent $5 → 200 + client secret", ok.status === 200 && /^pi_.+_secret_/.test(clientSecret), `${ok.status} ${JSON.stringify(okBody)}`);
@@ -753,7 +775,7 @@ async function runTests() {
         );
 
         // Double-click cooldown is shared with topup/create.
-        const rapid = await piF("/api/billing/topup/intent", json({ amountUsd: 5 }));
+        const rapid = await piF("/api/billing/topups/intent", json({ amountUsd: 5 }));
         check("immediate second intent → 429 (shared cooldown)", rapid.status === 429);
 
         // Webhook credit: trust Stripe's settled figures, once per event id.
@@ -805,7 +827,7 @@ async function runTests() {
 
         // payment_intent.payment_failed: credits nothing, marks OUR row failed.
         await new Promise((r) => setTimeout(r, 2100));
-        const second = await piF("/api/billing/topup/intent", json({ amountUsd: 5 }));
+        const second = await piF("/api/billing/topups/intent", json({ amountUsd: 5 }));
         const secondBody = await second.json().catch(() => ({}));
         const secondPi = typeof secondBody.clientSecret === "string" ? secondBody.clientSecret.split("_secret")[0] : "";
         const failed = await postWebhook(stripe, {
@@ -853,11 +875,11 @@ async function runTests() {
           theirs.status === 200 && Array.isArray(theirsBody.cards) && !theirsBody.cards.some((c) => c.id === pm.id),
           JSON.stringify(theirsBody)
         );
-        const foreign = await isoF("/api/billing/topup/intent", json({ amountUsd: 5, paymentMethodId: pm.id }));
+        const foreign = await isoF("/api/billing/topups/intent", json({ amountUsd: 5, paymentMethodId: pm.id }));
         const foreignBody = await foreign.json().catch(() => ({}));
         check("🔒 one-tap with ANOTHER user's pm id → 402 card_declined", foreign.status === 402 && foreignBody.code === "card_declined", `${foreign.status} ${JSON.stringify(foreignBody)}`);
         await new Promise((r) => setTimeout(r, 2100));
-        const unknown = await isoF("/api/billing/topup/intent", json({ amountUsd: 5, paymentMethodId: "pm_does_not_exist_123" }));
+        const unknown = await isoF("/api/billing/topups/intent", json({ amountUsd: 5, paymentMethodId: "pm_does_not_exist_123" }));
         const unknownBody = await unknown.json().catch(() => ({}));
         check("one-tap with an UNKNOWN pm id → 402 card_declined", unknown.status === 402 && unknownBody.code === "card_declined", `${unknown.status} ${JSON.stringify(unknownBody)}`);
         const isoBal = (await getBalance(isoF)).balanceUsd;
@@ -866,7 +888,7 @@ async function runTests() {
         // The one-tap happy path (server-side confirm with the owner's card).
         await new Promise((r) => setTimeout(r, 2100));
         const oneTapBefore = (await getBalance(piF)).balanceUsd;
-        const oneTap = await piF("/api/billing/topup/intent", json({ amountUsd: 5, paymentMethodId: pm.id }));
+        const oneTap = await piF("/api/billing/topups/intent", json({ amountUsd: 5, paymentMethodId: pm.id }));
         const oneTapBody = await oneTap.json().catch(() => ({}));
         check("one-tap with the OWNER's saved card → 200 succeeded", oneTap.status === 200 && oneTapBody.status === "succeeded", `${oneTap.status} ${JSON.stringify(oneTapBody)}`);
         await new Promise((r) => setTimeout(r, 300));
@@ -890,7 +912,7 @@ async function runTests() {
     try {
       const admin = await signIn(process.env.CHAR_ADMIN_EMAIL, process.env.CHAR_ADMIN_PASSWORD, "admin");
       const before = (await getBalance(f)).balanceUsd;
-      const res = await admin("/api/admin/billing", json({ userId, amountUsd: 7, note: "test grant" }));
+      const res = await admin(`/api/admin/users/${userRef}/billing`, json({ amountUsd: 7, note: "test grant" }));
       const data = await res.json().catch(() => ({}));
       check("admin credit → ok", res.status === 200 && data.ok === true, JSON.stringify(data));
       await new Promise((r) => setTimeout(r, 200));
@@ -921,12 +943,19 @@ async function runTests() {
     if (admin) await admin("/api/settings", put({ managedInferenceEnabled: true }));
     await f("/api/settings", put({ connection: { source: "char", model: MODEL, maxTokens: 512 } }));
     let characterId = process.env.CHAR_TEST_CHARACTER_ID ?? null;
+    let chatRef = null;
     try {
       const form = new FormData();
       form.append("payload", JSON.stringify({ name: "Billing Test Char", firstMessage: "Hello from billing tests." }));
-      const cc = await f("/api/characters/create", { method: "POST", body: form });
+      const cc = await f("/api/characters", { method: "POST", body: form });
       const cb = await cc.json().catch(() => ({}));
-      if (cc.ok && typeof cb.characterId === "string") characterId = cb.characterId;
+      if (cc.ok && typeof cb.characterId === "string") {
+        characterId = cb.characterId;
+        // §10 A3: a turn is a message posted into ONE chat, so open the chat here
+        // — `/api/chat` no longer get-or-creates the character's active one.
+        const opened = await (await f(`/api/characters/${encodeURIComponent(cb.shortId)}/chats`, json({}))).json();
+        chatRef = opened?.chat?.shortId ?? null;
+      }
     } catch { /* fall back to CHAR_TEST_CHARACTER_ID */ }
 
     if (!process.env.CHAR_FAKE_INFERENCE) {
@@ -937,12 +966,11 @@ async function runTests() {
       skip("metered inference debit", "character create failed and CHAR_TEST_CHARACTER_ID unset");
     } else {
       // Ensure enough balance for a turn (top up via admin if we can).
-      if (admin) await admin("/api/admin/billing", json({ userId, amountUsd: 5, note: "fake-inference test float" }));
+      if (admin) await admin(`/api/admin/users/${userRef}/billing`, json({ amountUsd: 5, note: "fake-inference test float" }));
       await new Promise((r) => setTimeout(r, 200));
 
       const before = (await getBalance(f)).balanceUsd;
-      const turn = await f("/api/chat", json({
-        characterId,
+      const turn = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({
         message: "Test turn for billing.",
         fakeInference: { costUsd, promptTokens: 1500, completionTokens: 400 },
       }));
@@ -974,11 +1002,11 @@ async function runTests() {
       if (!admin) {
         skip("/api/chat concurrency cap", "CHAR_ADMIN_EMAIL / CHAR_ADMIN_PASSWORD not set (can't fund the wave)");
       } else {
-        await admin("/api/admin/billing", json({ userId, amountUsd: 5, note: "concurrency test float" }));
+        await admin(`/api/admin/users/${userRef}/billing`, json({ amountUsd: 5, note: "concurrency test float" }));
         const slow = { costUsd, promptTokens: 1500, completionTokens: 400, delayMs: 2000 };
         const fire = async (n) => {
           const t0 = Date.now();
-          const res = await f("/api/chat", json({ characterId, message: `concurrent ${n}`, fakeInference: slow }));
+          const res = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: `concurrent ${n}`, fakeInference: slow }));
           const body = res.status === 200 ? await res.text() : await res.json().catch(() => ({}));
           return { status: res.status, body, retryAfter: res.headers.get("Retry-After"), ms: Date.now() - t0 };
         };
@@ -1005,7 +1033,7 @@ async function runTests() {
         // The slot must come BACK — a leaked release turns the cap into a
         // permanent capacity loss for the life of the process.
         await new Promise((r) => setTimeout(r, 300));
-        const after = await f("/api/chat", json({ characterId, message: "after the wave", fakeInference: { costUsd } }));
+        const after = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: "after the wave", fakeInference: { costUsd } }));
         await after.text().catch(() => "");
         check("the slot is released — a later turn is seated again", after.status === 200, `status ${after.status}`);
       }
@@ -1014,11 +1042,10 @@ async function runTests() {
       // BEFORE any provider call — so it bills nothing (no debit, no ledger row).
       if (admin) {
         const cur = (await getBalance(f)).balanceUsd;
-        if (cur > 0) await admin("/api/admin/billing", json({ userId, amountUsd: -cur, note: "fake-inference test drain" }));
+        if (cur > 0) await admin(`/api/admin/users/${userRef}/billing`, json({ amountUsd: -cur, note: "fake-inference test drain" }));
         await new Promise((r) => setTimeout(r, 200));
         const ledgerBefore = await ledgerSum(f);
-        const blocked = await f("/api/chat", json({
-          characterId,
+        const blocked = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({
           message: "Should be blocked.",
           fakeInference: { costUsd },
         }));
@@ -1044,15 +1071,33 @@ async function runTests() {
   // per-minute window is exhausted. The limiter runs before character validation,
   // so a dummy characterId is fine. Tune the burst to exceed CHAT_RATE_PER_MIN
   // (default 30; set it low on the server for a faster/cheaper run).
-  console.log("\nTEST 8 — /api/chat per-user rate limit (non-admin)");
+  console.log("\nTEST 8 — chat-turn per-user rate limit (non-admin)");
   {
-    const perMin = Number(process.env.CHAT_RATE_PER_MIN ?? 30);
+    // The limiter now sits BEHIND the route's chat resolution (§10 A3 put the
+    // chat in the path), so this needs a real conversation to burst against —
+    // an unknown ref would 404 before the limiter ever ran, and the test would
+    // pass while proving nothing.
+    const rlForm = new FormData();
+    rlForm.append("payload", JSON.stringify({ name: "Rate Limit Char", firstMessage: "hi" }));
+    const rlCreated = await (await f("/api/characters", { method: "POST", body: rlForm })).json().catch(() => ({}));
+    const rlChatRef = rlCreated.shortId
+      ? (await (await f(`/api/characters/${encodeURIComponent(rlCreated.shortId)}/chats`, json({}))).json())?.chat?.shortId
+      : null;
+    check("rate-limit fixture chat opened", typeof rlChatRef === "string", String(rlChatRef));
+    // Must match the server boot env above (EXTERNAL runs can override both).
+    const perMin = Number(process.env.CHAT_RATE_PER_MIN ?? 5);
     const burst = Math.max(perMin + 3, 5);
     const results = [];
     for (let i = 0; i < burst; i++) {
-      const r = await f("/api/chat", json({ characterId: "rate-test", message: "x" }));
+      const r = await f(`/api/chats/${encodeURIComponent(rlChatRef)}/messages`, json({ message: "x" }));
       let code;
       if (r.status === 429) code = (await r.json().catch(() => ({}))).code;
+      // DRAIN a streamed 200 before the next iteration. These are real turns now
+      // (the burst addresses a real chat since the chat moved into the path), and
+      // TEST 7b left the per-process concurrency cap at 1 — an undrained stream
+      // still owns the slot, so the next request would come back 503 and the
+      // burst would never reach the rate limiter at all.
+      else if (r.status === 200) await r.text().catch(() => {});
       results.push({ status: r.status, code });
     }
     const limited = results.filter((r) => r.status === 429 && r.code === "rate_limited");
@@ -1089,10 +1134,10 @@ async function runTests() {
     );
 
     // Per-rail limits: $10 is valid on the card rail (TEST 2) but below crypto's floor.
-    const small = await f2("/api/billing/topup/create", json({ amountUsd: 10, provider: "nowpayments" }));
+    const small = await f2("/api/billing/topups", json({ amountUsd: 10, provider: "nowpayments" }));
     check("$10 on the crypto rail → 400 (min is $15)", small.status === 400);
     await new Promise((r) => setTimeout(r, 2100));
-    const createA = await f2("/api/billing/topup/create", json({ amountUsd: 16, provider: "nowpayments" }));
+    const createA = await f2("/api/billing/topups", json({ amountUsd: 16, provider: "nowpayments" }));
     const createABody = await createA.json().catch(() => ({}));
     check(
       "$16 crypto create → 200 + hosted invoice url",
@@ -1100,7 +1145,7 @@ async function runTests() {
       `${createA.status} ${JSON.stringify(createABody)}`
     );
     await new Promise((r) => setTimeout(r, 2100));
-    const createB = await f2("/api/billing/topup/create", json({ amountUsd: 16, provider: "nowpayments" }));
+    const createB = await f2("/api/billing/topups", json({ amountUsd: 16, provider: "nowpayments" }));
     check("second crypto create (mismatch/partial fixture) → 200", createB.status === 200);
 
     // order_id = the payment_topup row id; the DB is the only place the
@@ -1364,17 +1409,17 @@ async function runTests() {
       check("refund replay claws nothing more", (await getBalance(f3v)).balanceUsd === balAfterRefund);
       check("ledger equals balance after the clawbacks", (await ledgerSum(f3v)) === balAfterRefund);
 
-      // TEST 11 — the promo read endpoints backing the UI (/api/promo/mine,
+      // TEST 11 — the promo read endpoints backing the UI (/api/promo/grants,
       // /api/promo/offers, admin redemptions list). Reuses TEST 10's state:
       // the $2 code grant is still live (the refund clawed the top-up + bonus,
       // never the code grant), the bonus campaign is still active.
       console.log("\nTEST 11 — promo read endpoints (mine / offers / admin redemptions)");
-      for (const path of ["/api/promo/mine", "/api/promo/offers", `/api/admin/promo/campaigns/${campCode}/redemptions`]) {
+      for (const path of ["/api/promo/grants", "/api/promo/offers", `/api/admin/promo/campaigns/${campCode}/redemptions`]) {
         const res = await fetch(`${CHAR}${path}`);
         check(`unauthenticated ${path} → 401`, res.status === 401, `${res.status}`);
       }
 
-      const mine = await f3v("/api/promo/mine");
+      const mine = await f3v("/api/promo/grants");
       const mineBody = await mine.json().catch(() => ({}));
       const grant = mineBody.grants?.[0];
       check(
@@ -1411,7 +1456,7 @@ async function runTests() {
 
       // Cross-user isolation over HTTP: a second account sees NO grants.
       const f4 = await signIn(`billing-test-promo2-${RUN}@local.dev`, PASSWORD, "billing-test-promo2");
-      const mine2 = await f4("/api/promo/mine");
+      const mine2 = await f4("/api/promo/grants");
       const mine2Body = await mine2.json().catch(() => ({}));
       check(
         "mine is scoped by session — second account sees zero grants",

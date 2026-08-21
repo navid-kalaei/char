@@ -84,8 +84,8 @@ const CHARS = [
     turns: ["How are you feeling today?", "Calculate 17 times 23.", "What was the number I asked you to multiply first?"] },
 ];
 
-async function lastReply(f, characterId) {
-  const r = await (await f(`/api/chats/${encodeURIComponent(characterId)}`)).json().catch(() => ({}));
+async function lastReply(f, characterRef) {
+  const r = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json().catch(() => ({}));
   const chat = Array.isArray(r.chats) ? r.chats[0] : null;
   if (!chat) return null;
   const msgs = chat.messages.filter((m) => m.role === "character");
@@ -104,18 +104,26 @@ async function run() {
   for (const c of CHARS) {
     const form = new FormData();
     form.append("payload", JSON.stringify({ name: c.name, description: c.description, firstMessage: c.first_mes }));
-    const created = await (await f("/api/characters/create", { method: "POST", body: form })).json().catch(() => ({}));
+    const created = await (await f("/api/characters", { method: "POST", body: form })).json().catch(() => ({}));
     const id = created.characterId;
+    // §10 A2: the chats collection is addressed by the humane SHORT ref.
+    const ref = created.shortId;
+  // §10 A3: a turn is a message posted into ONE chat, addressed by its humane
+    // short ref — `/api/chat` and its "use the active chat" fallback are gone.
+    const chatRef = (
+      await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`, json({}))).json()
+    ).chat?.shortId;
+
     console.log(`\n### ${c.name}  (id ${String(id).slice(0, 8)})`);
     console.log(`[greeting] ${c.first_mes}`);
     if (!id) { console.log("  ✗ create failed"); continue; }
     for (const msg of c.turns) {
       console.log(`\n[you] ${msg}`);
       const t0 = Date.now();
-      const res = await f("/api/chat", json({ characterId: id, message: msg }));
+      const res = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: msg }));
       await res.text().catch(() => "");
       await new Promise((r) => setTimeout(r, 400));
-      const reply = await lastReply(f, id);
+      const reply = await lastReply(f, ref);
       const ms = Date.now() - t0;
       if (res.status !== 200) { console.log(`  ✗ chat status ${res.status}`); break; }
       console.log(`[${c.name}] (${ms}ms) ${reply ?? "(no reply captured)"}`);

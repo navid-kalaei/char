@@ -27,6 +27,7 @@ import { publishedChatUrl, publishedImageUrl } from "@/lib/community/urls";
 import { type FavoriteTargetKind } from "@/lib/community/types";
 import { assertNever } from "@/lib/utils";
 import { nowMs } from "@/lib/now";
+import { publicAvatarApi } from "@/lib/api-urls";
 
 export interface FavoriteTarget {
   kind: FavoriteTargetKind;
@@ -167,7 +168,7 @@ export async function listFavorites(
         title: c.name,
         subtitle: c.chatStartedCount > 0 ? `${c.chatStartedCount} chats` : "",
         href: c.url,
-        imageUrl: `/api/public-avatar/${encodeURIComponent(c.cardId)}`,
+        imageUrl: publicAvatarApi(c.cardId),
         savedAt: savedAt.get(c.publicId) ?? c.publishedAt,
       }));
     }

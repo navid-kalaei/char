@@ -150,7 +150,7 @@ async function createCharacter(f, name) {
   };
   const form = new FormData();
   form.append("file", new File([JSON.stringify(card)], `${name}.json`, { type: "application/json" }));
-  const res = await f("/api/import/upload", { method: "POST", body: form });
+  const res = await f("/api/chats/import/upload", { method: "POST", body: form });
   if (!res.ok) throw new Error(`card import failed: ${res.status} ${await res.text()}`);
   const body = await res.json();
   return body.characterId; // = lineageId
@@ -191,7 +191,7 @@ async function run() {
     body: new FormData(),
   });
   check("POST /api/chats/import/analyze without a session → 401", noAuth.status === 401, `status ${noAuth.status}`);
-  const noAuthExport = await fetch(`${BASE}/api/chat-sessions/whatever/export`, { headers: { Origin: BASE } });
+  const noAuthExport = await fetch(`${BASE}/api/chats/whatever/export`, { headers: { Origin: BASE } });
   check("GET  …/export without a session → 401", noAuthExport.status === 401, `status ${noAuthExport.status}`);
 
   const a = await signIn(EMAIL_A);
@@ -252,6 +252,9 @@ async function run() {
   check("commit → 200", cRes.status === 200, `status ${cRes.status}`);
   check("the chat was imported", cBody.results?.[0]?.ok === true, JSON.stringify(cBody.results?.[0]));
   const chatId = cBody.results?.[0]?.chatId;
+  // §10 A2: /api/chats/… is addressed by the humane short ref, which the commit
+  // result already carries; `chatId` stays for the direct SQL assertions.
+  const chatRef = cBody.results?.[0]?.chatShortId;
 
   const { body: dupBody } = await commit(a, [["Akiko - chat.jsonl", good]], [{ sha256: sha, lineageId: lineageA }]);
   check("re-committing the same bytes is refused as a duplicate", dupBody.results?.[0]?.ok === false);
@@ -268,17 +271,17 @@ async function run() {
     idorBody.results?.[0]?.ok ? "IMPORTED — IDOR!" : ""
   );
 
-  const bReadsA = await b(`/api/chat-sessions/${encodeURIComponent(chatId)}/export`);
+  const bReadsA = await b(`/api/chats/${encodeURIComponent(chatRef)}/export`);
   check(
     "user B CANNOT export user A's chat → 404 (not 403, so ids can't be enumerated)",
     bReadsA.status === 404,
     `status ${bReadsA.status}`
   );
-  const bBackfill = await b(`/api/chat-sessions/${encodeURIComponent(chatId)}/memory/backfill`);
+  const bBackfill = await b(`/api/chats/${encodeURIComponent(chatRef)}/memory/backfill`);
   check("user B CANNOT read the backfill quote for A's chat → 404", bBackfill.status === 404, `status ${bBackfill.status}`);
 
   section("Export — the download, and what it must not contain");
-  const exp = await a(`/api/chat-sessions/${encodeURIComponent(chatId)}/export`);
+  const exp = await a(`/api/chats/${encodeURIComponent(chatRef)}/export`);
   check("owner CAN export their own chat → 200", exp.status === 200, `status ${exp.status}`);
   const disposition = exp.headers.get("content-disposition") ?? "";
   check("Content-Disposition: attachment", /^attachment;/.test(disposition), disposition);
@@ -301,7 +304,7 @@ async function run() {
   );
   check("…and no other user's anything", !body.includes(EMAIL_B));
 
-  const crossSite = await a(`/api/chat-sessions/${encodeURIComponent(chatId)}/export`, {
+  const crossSite = await a(`/api/chats/${encodeURIComponent(chatRef)}/export`, {
     headers: { "Sec-Fetch-Site": "cross-site" },
   });
   check(

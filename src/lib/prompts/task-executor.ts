@@ -207,7 +207,7 @@ export type TaskErrorCode =
   | "prompt_unavailable"
   | "generation_failed"
   // Split out of generation_failed so the HTTP status tells the truth (504, not
-  // 502): "POST /api/tasks/generate 502 in 60s" in an access log reads as a bug
+  // 502): "POST /api/tasks/generations 502 in 60s" in an access log reads as a bug
   // in us, when it was a model that never answered.
   | "generation_timeout";
 

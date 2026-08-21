@@ -11,6 +11,7 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import type { RedemptionsResponse } from "@/app/api/admin/promo/campaigns/[id]/redemptions/route";
 import { REDEMPTIONS_PAGE_SIZE as PAGE_SIZE } from "../constants";
 import { fmtDate, usdFromMicro } from "../promo-ui";
+import { adminPromoRedemptionsApi } from "@/lib/api-urls";
 
 export function RedemptionsPanel({
   campaignId,
@@ -29,7 +30,7 @@ export function RedemptionsPanel({
     setError(null);
     try {
       const data = await apiGet<RedemptionsResponse>(
-        `/api/admin/promo/campaigns/${campaignId}/redemptions?limit=${PAGE_SIZE}&offset=${nextOffset}`
+        `${adminPromoRedemptionsApi(campaignId)}?limit=PAGE_SIZE&offset=nextOffset`
       );
       setPage(data);
       setOffset(nextOffset);

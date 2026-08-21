@@ -20,6 +20,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { COMMENT_BODY_MAX, CommentCreatedSchema } from "@/lib/community/validators";
 import type { CommentTargetKind } from "@/lib/community/types";
 import { cn } from "@/lib/utils";
+import { COMMUNITY_COMMENTS_API, communityCommentApi } from "@/lib/api-urls";
 
 export interface ComposerProps {
   targetKind: CommentTargetKind;
@@ -108,7 +109,7 @@ export function CommentComposer({
     try {
       await apiSend(
         "POST",
-        "/api/community/comments",
+        COMMUNITY_COMMENTS_API,
         { targetKind, targetId, body: text, ...(parentId ? { parentId } : {}) },
         CommentCreatedSchema,
         { signal: ctrl.signal },
@@ -270,7 +271,7 @@ export function CommentDelete({ commentId }: { commentId: string }) {
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
     try {
-      await apiSend("DELETE", `/api/community/comments/${encodeURIComponent(commentId)}`, undefined, undefined, {
+      await apiSend("DELETE", communityCommentApi(commentId), undefined, undefined, {
         signal: ctrl.signal,
       });
       router.refresh();

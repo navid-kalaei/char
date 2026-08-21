@@ -1,5 +1,5 @@
 // End-to-end client wiring for the Char panel (audit #26), with REAL SWR and a
-// mocked apiGet. Covers the subtle case live-testing surfaced: /api/char-models
+// mocked apiGet. Covers the subtle case live-testing surfaced: /api/models
 // swallows a catalog LOAD failure into 200 `{ models: [], error:
 // "catalog_unavailable" }`, so the hook must treat that as an error — not a
 // valid empty catalog — or the outage hides behind the "no models" empty state.
@@ -32,7 +32,7 @@ function wrapper({ children }: { children: ReactNode }) {
 /** Route each SWR fetch by URL to a resolved value or a thrown error. */
 function routes(map: { catalog?: unknown; balance?: unknown; catalogThrows?: boolean; balanceThrows?: boolean }) {
   apiGetMock.mockImplementation(async (url: string) => {
-    if (url.includes("char-models")) {
+    if (url.includes("/api/models")) {
       if (map.catalogThrows) throw new Error("500");
       return map.catalog;
     }

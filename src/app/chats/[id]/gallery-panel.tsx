@@ -34,6 +34,7 @@ import { imageDownloadName } from "@/lib/images/urls";
 import { cardArtImages } from "./gallery-segments";
 import type { GeneratedImageView } from "@/lib/validators";
 import { cn } from "@/lib/utils";
+import { imageApi } from "@/lib/api-urls";
 
 type Segment = "character" | "mine";
 
@@ -151,7 +152,7 @@ export function GalleryPanel({
     setDeleting(true);
     setDeleteError(null);
     try {
-      await apiSend("DELETE", `/api/images/${encodeURIComponent(img.id)}`);
+      await apiSend("DELETE", imageApi(img.id));
       setConfirmDelete(null);
       setViewIdx(null);
       data.retry();

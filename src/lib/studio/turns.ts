@@ -16,7 +16,8 @@ import { readSettings } from "@/lib/settings/settings";
 import { runTask } from "@/lib/prompts/task-executor";
 import { studioTurnResultSchema, type StudioTurnResult } from "@/lib/prompts/tasks";
 import { generateImage, type GenerateImageResult } from "@/lib/images/generate";
-import { findUserImage } from "@/lib/images/library";
+import { findUserImage, findUserImageById } from "@/lib/images/library";
+import { newPublicId } from "@/lib/short-id";
 import { pickStudioModel, tierPriceMicro, tierStyleLines, type StudioTier } from "@/lib/studio/models";
 import {
   studioLockKey,
@@ -80,6 +81,8 @@ interface AssistantContext {
   imagesPerTurn: number;
   /** ↪ Reference: resolved to its stored prompt HERE (owner-scoped), so both
    *  entry points share one lookup; a since-deleted image degrades to "(none)". */
+  /** The INTERNAL id of an owned image — both entry points have already
+   *  resolved the client's ref by the time they build this. */
   referenceImageId?: string | null;
 }
 
@@ -121,7 +124,7 @@ export async function deriveAssistant(
   const [strikes, styles, refImage] = await Promise.all([
     deriveStrikes(ctx.session.id),
     tierStyleLines(ctx.tier),
-    ctx.referenceImageId ? findUserImage(userId, ctx.referenceImageId) : Promise.resolve(null),
+    ctx.referenceImageId ? findUserImageById(userId, ctx.referenceImageId) : Promise.resolve(null),
   ]);
 
   const run = await runTask({
@@ -293,7 +296,7 @@ export async function createStudioTurn(
   userId: string,
   session: StudioSessionRow,
   text: string,
-  referenceImageId?: string,
+  referenceImageRef?: string,
   /** Live raw task-output deltas (route streaming); persistence is unchanged. */
   onDelta?: (text: string) => void,
 ): Promise<CreateTurnResult> {
@@ -311,15 +314,19 @@ export async function createStudioTurn(
   // same-user image of another character (or a persona-rooted image) is the
   // SAME 404 as foreign/refused/absent. Checked before anything persists, so
   // a probe learns nothing and a queued turn never starts dead.
-  let reference: { id: string; hash: string } | null = null;
-  if (referenceImageId) {
-    const ref = await findUserImage(userId, referenceImageId);
+  let reference: { id: string; hash: string; ref: string } | null = null;
+  if (referenceImageRef) {
+    const ref = await findUserImage(userId, referenceImageRef);
     if (!ref || ref.characterLineageId !== session.characterLineageId) {
       return { ok: false, code: "reference_not_found", message: "Reference image not found." };
     }
-    reference = { id: ref.id, hash: ref.hash };
+    reference = { id: ref.id, hash: ref.hash, ref: referenceImageRef };
   }
-  const refMap = reference ? new Map([[reference.id, reference.hash]]) : new Map<string, string>();
+  // The wire map is keyed on the INTERNAL id and carries the humane ref, so
+  // `turnToWire` can echo the reference by the same id the client sent.
+  const refMap = reference
+    ? new Map([[reference.id, { hash: reference.hash, ref: reference.ref }]])
+    : new Map<string, { hash: string; ref: string }>();
 
   const turnId = randomUUID();
   const { availableMicro } = await getBalance(userId);
@@ -434,6 +441,7 @@ async function insertTurn(
     const seq = (maxSeq[0]?.m ?? 0) + 1;
     const raw = {
       id: turnId,
+      shortId: newPublicId(),
       sessionId: session.id,
       userId,
       seq,
@@ -476,15 +484,18 @@ export type TurnImageResult =
 /** Generate ONE image for a ready turn, using the PERSISTED prompt/model —
  *  the client sends nothing but the turn id. Called in parallel by the client
  *  (N requests per turn) and sequentially by the queue runner. */
+/** `turnRef` is the turn's humane SHORT ref (§10 A2) — the only id the client
+ *  has. userId-scoped, so a foreign ref is the same `turn_not_found` as an
+ *  unknown one (A10). */
 export async function generateStudioTurnImage(
   userId: string,
-  turnId: string,
+  turnRef: string,
 ): Promise<TurnImageResult> {
   const rows = await db
     .select({ turn: studioTurn, session: studioSession })
     .from(studioTurn)
     .innerJoin(studioSession, eq(studioSession.id, studioTurn.sessionId))
-    .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turnId)))
+    .where(and(eq(studioTurn.userId, userId), eq(studioTurn.shortId, turnRef)))
     .limit(1);
   const hit = rows[0];
   if (!hit) return { ok: false, code: "turn_not_found", message: "Turn not found." };
@@ -537,7 +548,8 @@ export async function generateStudioTurnImage(
     return next.length;
   });
 
-  return { ok: true, image: { id: result.id, url: result.url }, imageCount };
+  // The wire carries the humane ref; `image_ids` above stored the internal id.
+  return { ok: true, image: { id: result.ref, url: result.url }, imageCount };
 }
 
 export async function recordTurnFailure(

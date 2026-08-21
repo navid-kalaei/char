@@ -34,6 +34,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3190: below chat-fork's 3191 (3192 chat-publish, 3193 social, 3194 persona,
 // 3195 chat-import, 3196 onboarding, 3197 profile/billing, 3198 images/2FA,
@@ -151,8 +152,8 @@ function bootServer() {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  child.stdout.on("data", () => {});
-  child.stderr.on("data", () => {});
+  child.stdout.on("data", (d) => { if (process.env.CHAR_TEST_SERVER_LOG) process.stdout.write(d); });
+  child.stderr.on("data", (d) => { if (process.env.CHAR_TEST_SERVER_LOG) process.stderr.write(d); });
   return child;
 }
 
@@ -240,7 +241,7 @@ async function seedCharacter(pool, uid, { tag, name, card = {}, avatar = null })
   const lineageId = `charpub-${RUN}-lin-${tag}`;
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -296,17 +297,24 @@ async function editCharacter(pool, lineageId, { tag, name, card = {}, avatar = n
 async function seedGeneratedImage(pool, uid, lineageId, hash, { verdict = "allow" } = {}) {
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, $5, NULL, $6)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, $5, NULL, $6)`,
     [crypto.randomUUID(), uid, lineageId, hash, verdict, Date.now()],
   );
 }
 
 async function publish(c, lineageId, body = {}) {
   const res = await c.fetch(
-    `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-    json(body),
+    "/api/community/characters",
+    // Resolve the fixture id to the ref the door takes; pass the raw value
+    // through when it resolves to nothing, so an UNKNOWN id still reaches the
+    // route as an unknown ref and gets the 404 the test asserts — rather than a
+    // null that zod would reject as a 400.
+    json({
+      characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId,
+      ...body,
+    }),
   );
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
@@ -324,7 +332,7 @@ async function seedChat(pool, uid, cardId, messages) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, '', $4, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, '', $4, $4)`,
     [chatId, uid, cardId, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {
@@ -376,7 +384,7 @@ async function run(pool) {
       avatar: generated,
     });
 
-    const noCookie = await fetch(`${BASE}/api/community/characters/${lineageId}/publish`, {
+    const noCookie = await fetch(`${BASE}/api/community/characters`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: BASE },
       body: "{}",
@@ -593,7 +601,12 @@ async function run(pool) {
     // survives a real version bump (the sticky path through upsertPublished).
     await publish(owner, lineageId, { allowImageGeneration: true });
 
-    globalThis.__hero = { lineageId, publicId: row.public_id, cardId: row.card_id, generated };
+    // `lineageRef` is the humane short id — since §10 A2 that is what the
+    // private character API (the DELETE below) addresses.
+    const lineageRef = (
+      await pool.query(`SELECT short_id FROM character_lineage WHERE id = $1`, [lineageId])
+    ).rows[0]?.short_id;
+    globalThis.__hero = { lineageId, lineageRef, publicId: row.public_id, cardId: row.card_id, generated };
   }
 
   // ── 2. The §10.1 screen ────────────────────────────────────────────────────
@@ -741,7 +754,7 @@ async function run(pool) {
   console.log("\n4. Widened B1 chat-publish gate");
   {
     const persona = await createPersona(raw, `Reader ${RUN}`, "A quiet reader.");
-    const pp = await raw.fetch(`/api/community/personas/${persona.id}/publish`, json({}));
+    const pp = await raw.fetch("/api/community/personas", json({ personaRef: persona.id }));
     if (pp.status !== 200) throw new Error(`persona publish failed: ${pp.status}`);
     const rawId = await userId(pool, RAW_EMAIL);
 
@@ -1023,11 +1036,11 @@ async function run(pool) {
     check("an ARCHIVED character 404s (no stub — it was never announced)", archPage.status === 404, `got ${archPage.status}`);
     const archStart = await raw.fetch(`/start/${archPublic}`);
     check("…and /start 404s for it", archStart.status === 404, `got ${archStart.status}`);
-    const archAvatar = await anon.fetch(`/api/public-avatar/${archCard}`);
+    const archAvatar = await anon.fetch(`/api/public-avatars/${archCard}`);
     check("…and its avatar bytes are no longer public", archAvatar.status === 404, `got ${archAvatar.status}`);
 
     // Removed (tombstone): a stub, forever.
-    const delRes = await owner.fetch(`/api/characters/${encodeURIComponent(hero.lineageId)}`, {
+    const delRes = await owner.fetch(`/api/characters/${encodeURIComponent(hero.lineageRef)}`, {
       method: "DELETE",
       headers: { Origin: BASE },
     });
@@ -1097,7 +1110,7 @@ async function run(pool) {
     const theirLineage = `charpub-${RUN}-lin-clone`;
     await pool.query(
       `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-       VALUES ($1, substr(md5($1),1,12), $2, $3, 'public', NULL, $4)`,
+       VALUES ($1, ${shortIdSql()}, $2, $3, 'public', NULL, $4)`,
       [theirLineage, otherId, cardId, Date.now()],
     );
     await pool.query(

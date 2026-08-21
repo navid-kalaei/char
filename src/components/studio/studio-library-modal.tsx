@@ -14,6 +14,7 @@ import { PublishImagesModal } from "@/components/community/publish-image";
 import { apiSend } from "@/lib/api-client";
 import { imageDownloadName } from "@/lib/images/urls";
 import type { GeneratedImageView } from "@/lib/validators";
+import { imageApi } from "@/lib/api-urls";
 
 export function StudioLibraryModal({
   open,
@@ -60,7 +61,7 @@ export function StudioLibraryModal({
     setBusy(true);
     try {
       for (const img of picked) {
-        await apiSend("DELETE", `/api/images/${encodeURIComponent(img.id)}`);
+        await apiSend("DELETE", imageApi(img.id));
       }
       setConfirmDelete(false);
       setSelected(new Set());

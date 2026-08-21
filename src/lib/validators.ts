@@ -76,7 +76,7 @@ export const OAuthExchangeSchema = z.object({
   error: z.string().optional(),
 });
 
-/** A branded Char catalog model as served by GET /api/char-models (no backends/keys). */
+/** A branded Char catalog model as served by GET /api/models (no backends/keys). */
 export const PublicCharModelSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -87,7 +87,7 @@ export const PublicCharModelSchema = z.object({
 });
 export type PublicCharModel = z.infer<typeof PublicCharModelSchema>;
 
-/** GET /api/char-models — the keys-stripped branded catalog projection. */
+/** GET /api/models — the keys-stripped branded catalog projection. */
 export const CharModelsResponseSchema = z.object({
   models: z.array(PublicCharModelSchema).optional(),
   // The route returns 200 with `error: "catalog_unavailable"` when the catalog
@@ -97,7 +97,7 @@ export const CharModelsResponseSchema = z.object({
   error: z.string().optional(),
 });
 
-/** One choice in a task's model picker (GET /api/tasks/binding). Token-priced
+/** One choice in a task's model picker (GET /api/tasks/[task]/binding). Token-priced
  *  entries carry per-1M rates; the flat-priced nominee task carries a per-card
  *  µUSD price instead. Names are the real upstream model names (legal rule). */
 export const TaskModelChoiceSchema = z.object({
@@ -111,7 +111,7 @@ export const TaskModelChoiceSchema = z.object({
 });
 export type TaskModelChoice = z.infer<typeof TaskModelChoiceSchema>;
 
-/** GET/PUT /api/tasks/binding — a task's picker state: whether BYOK refs are
+/** GET/PUT /api/tasks/[task]/binding — a task's picker state: whether BYOK refs are
  *  accepted, the user's current binding (null = admin default), the offer list. */
 export const TaskBindingResponseSchema = z.object({
   task: z.string(),
@@ -193,7 +193,7 @@ export const PublicImageModelSchema = z.object({
 });
 export type PublicImageModel = z.infer<typeof PublicImageModelSchema>;
 
-/** GET /api/images/generate — the roster probe (mirrors GET /api/tasks/generate's
+/** GET /api/images/models — the roster probe (mirrors GET /api/tasks/entitlement's
  *  entitlement probe). Enabled models only; an empty array is a real answer
  *  ("no image models configured"), a failed request is NOT (rule 13). */
 export const ImageRosterResponseSchema = z.object({
@@ -217,10 +217,11 @@ export const GeneratedImageViewSchema = z.object({
   prompt: z.string(),
   negative: z.string().nullable(),
   explicit: z.boolean(),
-  characterLineageId: z.string().nullable(),
-  /** The subject lineage's humane URL ref — what studio links emit. */
-  characterLineageShortId: z.string().nullable(),
-  personaId: z.string().nullable(),
+  /** The subject character's humane ref — what studio links emit. Null when the
+   *  image is persona-rooted or subjectless. The two uuid FKs that used to ride
+   *  beside it are gone: no client read them, and §10 A2 keeps internal PKs off
+   *  the wire. */
+  characterRef: z.string().nullable(),
   createdAt: z.number(),
   /** The image's live GALLERY publication, or null (slice 5c). Non-null means
    *  the library shows "Published ✓" and a link instead of the Publish action —
@@ -289,12 +290,18 @@ export const UsageRowSchema = z.object({
 });
 export type UsageRow = z.infer<typeof UsageRowSchema>;
 
-/** GET /api/usage (+ admin variant) — paginated usage rows + totals. */
+/** Rows per usage-log page. Lives HERE, not in `billing/usage-log.ts`, because
+ *  the table that sends `?limit=` is a client component and that module is
+ *  server-only — one declaration, both halves (fragility rule 3). */
+export const USAGE_PAGE_SIZE = 50;
+
+/** GET /api/usage (+ admin variant) — a window of usage rows + totals. */
 export const UsageResultSchema = z.object({
   totals: z.object({ requests: z.number(), tokens: z.number(), costUsd: z.number() }),
   rows: z.array(UsageRowSchema),
-  page: z.number(),
-  pageSize: z.number(),
+  /** §10 A7: LIMIT/OFFSET, the shape the query actually has. Was page/pageSize. */
+  limit: z.number(),
+  offset: z.number(),
   total: z.number(),
 });
 export type UsageResult = z.infer<typeof UsageResultSchema>;
@@ -351,7 +358,7 @@ export type BackendHealth = z.infer<typeof BackendHealthSchema>;
 export type ModelHealth = z.infer<typeof ModelHealthSchema>;
 export type HealthReport = z.infer<typeof HealthReportSchema>;
 
-/** GET /api/admin/char-models/health — the last persisted health snapshot. */
+/** GET /api/admin/models/health — the last persisted health snapshot. */
 export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.optional() });
 
 // ── in-chat memory drawer ───────────────────────────────────────────────────
@@ -364,6 +371,9 @@ export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.op
 /** One remembered entity, as the Memory drawer renders it. */
 export const MemoryEntitySchema = z.object({
   id: z.string(),
+  /** The entity's humane SHORT ref — what `/api/chats/[id]/memory/[entityId]`
+   *  addresses since §10 A2. `id` stays the internal uuid the drawer keys on. */
+  ref: z.string(),
   type: z.enum(ENTITY_TYPES),
   name: z.string(),
   aliases: z.array(z.string()),

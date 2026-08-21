@@ -1,0 +1,733 @@
+import { NextResponse } from "next/server";
+import { withUser } from "@/lib/auth/current-user";
+import { isImported } from "@/lib/characters/character-trust";
+import {
+  addSwipe,
+  appendMessage,
+  editMessage,
+  readChatById,
+  resolveChatRef,
+  type ChatMessage,
+} from "@/lib/chat/chats";
+import { prepareChatTurn } from "@/lib/chat/prepare-chat-turn";
+import { recallMemories } from "@/lib/memory/chat-memory";
+import { maybeSummarise } from "@/lib/memory/chat-summarisation";
+import { maybeExtractEntities } from "@/lib/entity-extraction";
+import { hasLiveMemoryJob } from "@/lib/memory/memory-jobs";
+import { combinedOwnsSummary, isMemoryMaintenanceTurn } from "@/lib/memory/memory-maintenance";
+import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
+import { compose } from "@/lib/prompts/prompt-composer";
+import { preloadTokenizer, isExactTokenizer } from "@/lib/prompts/tokenizer";
+import { catalogTokenizerId } from "@/lib/billing/char-catalog";
+import { computeContextBudget, resolveContextWindow } from "@/lib/prompts/context-budget";
+import { getModelCapabilities } from "@/lib/connection/model-capabilities";
+import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
+import { recordUsage } from "@/lib/billing/usage-log";
+import { MANAGED_SOURCE } from "@/lib/connection/providers";
+import {
+  estimateCost,
+  effectiveMaxCompletion,
+  MICRO_PER_USD,
+} from "@/lib/billing/usage-pricing";
+import { releaseReserve } from "@/lib/billing/wallet";
+import { resolveUpstream } from "@/lib/inference/chat-inference";
+import { acquireChatSlot, CHAT_BUSY_RETRY_AFTER_SEC } from "@/lib/inference/chat-concurrency";
+import { reserveTurn, settleMeteredTurn } from "@/lib/billing/chat-billing";
+import { pumpTurn, type PumpResult } from "@/lib/inference/pump";
+import { encodeNotice, type TrimSource } from "@/lib/inference/protocol";
+import { buildStopStrings, cleanResponse } from "@/lib/inference/response-cleaner";
+import { applyTemplating } from "@/lib/prompts/templating";
+import {
+  handleUpstreamError,
+  logUpstreamError,
+  messageForCode,
+} from "@/lib/inference/upstream-error";
+
+
+// ST-style continue nudge — the final user-role message in continue mode,
+// telling the model to extend its last reply rather than answer it.
+const CONTINUE_NUDGE =
+  "[Continue your last message. Do not repeat any part of it — pick up " +
+  "exactly where it left off, with capitalization and punctuation as if the " +
+  "new text were part of the same message.]";
+
+/** Glue a continuation onto the existing reply: a single space, unless the new
+ * text opens with punctuation that binds to the previous word. */
+function joinContinuation(base: string, next: string): string {
+  const b = base.replace(/\s+$/, "");
+  if (!b) return next;
+  if (/^[,.;:!?)\]}…]/.test(next)) return b + next;
+  return `${b} ${next}`;
+}
+
+// Fraction of the context window at which the budget trace escalates to a "near
+// the limit" warning (below this it's info-level). A heads-up threshold only —
+// the allocator itself never overflows.
+const NEAR_LIMIT_WARN_RATIO = 0.9;
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * One chat turn. Wrapped by the concurrency guard below (`POST`), which owns the
+ * slot: `claimSlot()` hands it to the pump for the streaming phase, and every
+ * other exit from here — early return, 400/402/502, a throw — releases it in the
+ * wrapper's finally. Nothing in this function needs to think about it.
+ */
+async function runTurn(
+  req: Request,
+  userId: string,
+  chatId: string,
+  claimSlot: () => () => void
+): Promise<Response> {
+  // Parse, authorise, and load the turn — every can-fail precondition
+  // (validation, rate limit, dry-run/NSFW/managed gates, chat ownership,
+  // swipe/continue guards) returns its own response from here.
+  const prep = await prepareChatTurn(req, userId, chatId);
+  if (!prep.ok) return prep.response;
+  const {
+    body,
+    characterId,
+    lineageId,
+    dryRun,
+    swipe,
+    continueTurn,
+    character,
+    persona,
+    settings,
+    lorebooks,
+    chat,
+    charModel,
+    isManaged,
+    history,
+    swipeIndex,
+    continueIndex,
+    continueBase,
+    scene,
+  } = prep.ctx;
+
+  // Item 13 SITE B — the tokenizer for THIS turn. For a managed turn
+  // `settings.connection.model` is the BRANDED id (e.g. "char-prime"), which no
+  // name-sniffer recognises → it used to silently drop to char/4, skewing the
+  // budget + overflow margin. Resolve the real tokenizer from the catalog
+  // (explicit `tokenizer` field, else sniff the primary backend), and thread it
+  // everywhere the branded id is passed as a tokenizer selector. BYOK has no
+  // catalog → null → the connection model is name-sniffed as before.
+  const turnTokenizerId = charModel ? catalogTokenizerId(charModel) : null;
+
+  // Three independent loads, STARTED together and awaited where each is first
+  // needed — they used to run back to back, putting a tokenizer read, a provider
+  // round-trip and a Postgres query in series ahead of every single turn.
+  //
+  //  - the real tokenizer for the active model, so all budget math (summary
+  //    keep-recent and the composer) is exact (unknown models keep char/4).
+  //    It resolves into tokenizer.ts's module-level `loaded` map, which the
+  //    SYNCHRONOUS `isExactTokenizer`/`countTokens` read — so it must be
+  //    AWAITED before the budget below, not merely started. That ordering is
+  //    the reason these are not one Promise.all at the far end.
+  //  - BYOK capabilities. Kept behind the `charModel` ternary: a managed turn
+  //    has the catalog and must not spend a provider round-trip here.
+  //  - whether the card was imported (untrusted for prompt overrides).
+  const tokenizerReady = preloadTokenizer(settings.connection.model, turnTokenizerId);
+  const capsPending = charModel
+    ? null
+    : getModelCapabilities(settings.connection.source, settings.connection.model);
+  const importedPending = isImported(userId, lineageId);
+
+  // Completion cap for this turn: a user's maxTokens has no hard upper bound, so
+  // clamp it to the context budget. Used for the reply reservation, the reserve
+  // ceiling, and the provider's max_tokens so all three agree.
+  const effMaxTokens = effectiveMaxCompletion(
+    settings.connection.maxTokens,
+    settings.maxContextTokens
+  );
+
+  // === P0: model-capability-aware context budget (memory doc §3.1). =========
+  // Derive the input budget from the model ABOUT TO BE CALLED, every turn — so
+  // in-chat model switching (200k → 8k → 200k) re-sizes history + summary
+  // immediately. C: catalog contextWindow → BYOK provider metadata → the
+  // operator's maxContextTokens fallback. M reuses the SAME per-model
+  // reasoningReserveMultiplier the billing reserve uses, so memory budgeting and
+  // the wallet hold agree. keepRecent + summary length are driven off this, not
+  // fixed counts, so the summariser and composer always agree on the budget.
+  // C / O_max from the model about to be called: catalog (branded) → live
+  // provider metadata (cached, public, no key) → static table → operator
+  // fallback. O_max lets the reply reserve actually clamp on output-capped
+  // models instead of assuming C. M reuses the SAME per-model
+  // reasoningReserveMultiplier the billing reserve uses.
+  // Both in-flight since the top. Awaiting the tokenizer HERE is load-bearing:
+  // `isExactTokenizer` below is synchronous and reads the map it populates.
+  const [, byokCaps] = await Promise.all([tokenizerReady, capsPending]);
+  const detected = charModel?.contextWindow ?? byokCaps?.contextWindow ?? null;
+  const contextWindow = resolveContextWindow({
+    detected,
+    override: settings.connection.contextWindowOverride,
+    fallback: settings.maxContextTokens,
+  });
+  const maxOutput = charModel?.contextWindow ?? byokCaps?.maxOutput ?? contextWindow;
+  const reasoningMult = charModel?.reasoningReserveMultiplier ?? 1;
+  const contextBudget = computeContextBudget({
+    contextWindow,
+    maxOutput,
+    targetReply: effMaxTokens,
+    reasoningReserveMultiplier: reasoningMult,
+    exactTokenizer: isExactTokenizer(settings.connection.model, turnTokenizerId),
+  });
+
+  // === Summarise older messages if we've grown past the threshold. =========
+  // Mutates chat.summary / chat.summarisedThrough in place; best-effort (a
+  // failure carries on without a refresh). Managed turns debit the summary too.
+  // Concern 6 — co-gated with the post-reply extractor on ONE boundary
+  // (isMemoryMaintenanceTurn, keyed on the extraction pointer + the extraction
+  // cadence), so the two memory-write calls fire on the same turns instead of
+  // independently. maybeSummarise keeps its own window/budget necessity check;
+  // this only decides WHICH turns it's allowed to run on.
+  // Imported cards are untrusted for prompt overrides — the composer demotes
+  // their system_prompt/PHI so they can't replace the operator prompt or take
+  // the jailbreak slot. Cards authored here aren't in the registry → trusted.
+  // Resolved BEFORE the pre-flight gate below: it changes the system prompt, so
+  // the gate's compose() must see the same value the real compose() will.
+  const cardOverridesTrusted = !(await importedPending);
+
+  // === Pre-flight context gate (runs BEFORE anything billable). =============
+  // The composer clamps depth injections and degrades the droppable tiers, so
+  // `overflow` means even the must-send block doesn't fit this window — a
+  // pathological config (e.g. a catalog contextWindow smaller than the prompt
+  // scaffolding). Reject here, ahead of the summariser (which debits the wallet
+  // on a managed turn), the wallet reserve, and the provider call.
+  //
+  // Composing twice is safe AND cheap: `overflow` is derived (computeOverflow)
+  // from the must-send block ALONE — the NON-droppable core only. computeOverflow
+  // measures coreSystemContent, which excludes every part graceful degradation can
+  // shed (isDroppableSystemPart: example dialogue, non-depth lorebook, summary), plus
+  // the recalled-memory block is a separate message outside the must-send set. So the
+  // flag depends only on inputs this probe and the real compose() SHARE, and is
+  // invariant to the summary and the recalled memories — which is why passing the
+  // pre-refresh summary and no memories yields the same flag the real compose() will.
+  // (This must-send-only measurement is what closed a false-reject: counting a droppable
+  // survivor made overflow depend on how deep degradation ran, hence on the memory
+  // reserve the probe omits — see isDroppableSystemPart in prompt-composer.ts.) The
+  // authoritative gate stays below.
+  // Dry-run is exempt: the inspector must still be able to show the overflowing
+  // prompt, which is the surface you debug it on.
+  if (!dryRun) {
+    const preflight = compose({
+      character,
+      persona,
+      settings,
+      lorebooks,
+      history,
+      summary: chat.summary,
+      summarisedThrough: chat.summarisedThrough,
+      maxContextTokens: settings.maxContextTokens,
+      reservedReplyTokens: effMaxTokens,
+      budget: contextBudget,
+      retrievedMemories: [],
+      userNameOverride: body.userName,
+      model: settings.connection.model,
+      tokenizer: turnTokenizerId ?? undefined,
+      cardOverridesTrusted,
+      // Roadmap P2 — loaded once in prepareChatTurn; extraction writes post-reply,
+      // so the probe and the real compose below see the SAME scene (probe parity).
+      scene,
+    });
+    if (preflight.budget.overflow) {
+      console.warn(
+        `[chat:budget] overflow (pre-flight) user=${userId} model=${settings.connection.model} ` +
+          `window=${contextWindow} est=${preflight.budget.estimatedTokens}`
+      );
+      return NextResponse.json(
+        { error: messageForCode("context_overflow"), code: "context_overflow" },
+        { status: 400 }
+      );
+    }
+  }
+
+  const memoryEveryN = Math.max(1, Math.floor(settings.memoryExtractionEveryNTurns || 1));
+  const maintenanceDue = isMemoryMaintenanceTurn(chat.extractedThrough, history.length, memoryEveryN);
+  // Concern 6 — when the shared combined pass is on, the post-reply extractor ALSO
+  // returns and writes the summary, so skip the standalone pre-compose summariser
+  // to avoid a second billed call. This turn uses the prior summary; the combined
+  // refresh lands next turn (a bounded one-turn lag). OFF by default.
+  //
+  // THE SKIP AND THE WRITE SHARE ONE GATE: `combinedOwnsSummary` is the same
+  // predicate maybeExtractEntities uses to decide whether to ask for and persist the
+  // summary — same settings, same chat, same budget. Skipping on a weaker condition
+  // than the write requires is exactly how a chat ended up with no summary at all.
+  const combinedOwns = combinedOwnsSummary({
+    settings,
+    extractionFailures: chat.extractionFailures,
+    hasBudget: true, // contextBudget above is always constructed
+    dryRun: dryRun === true,
+  });
+  if (maintenanceDue && !combinedOwns) {
+    await maybeSummarise({
+      userId,
+      chat,
+      history,
+      settings,
+      characterName: character.name,
+      characterId,
+      personaName: persona?.name,
+      userNameFallback: body.userName,
+      charModel,
+      budget: contextBudget,
+      model: settings.connection.model,
+      dryRun: dryRun === true,
+    });
+  }
+
+  // === Semantic memory: embed aged-out turns, recall the relevant ones. =====
+  // Best-effort throughout — any failure leaves recall empty and the chat
+  // proceeds on summary + verbatim history alone.
+  const retrievedMemories = await recallMemories({
+    userId,
+    chat,
+    history,
+    settings,
+    characterName: character.name,
+    personaName: persona?.name,
+    userNameFallback: body.userName,
+    dryRun: dryRun === true,
+  });
+
+  const composed = compose({
+    character,
+    persona,
+    settings,
+    lorebooks,
+    history,
+    summary: chat.summary,
+    summarisedThrough: chat.summarisedThrough,
+    maxContextTokens: settings.maxContextTokens,
+    reservedReplyTokens: effMaxTokens,
+    budget: contextBudget,
+    retrievedMemories,
+    userNameOverride: body.userName,
+    model: settings.connection.model,
+    tokenizer: turnTokenizerId ?? undefined,
+    cardOverridesTrusted,
+    scene,
+  });
+
+  // Allocator trace for developers/auditing — full detail so an overflow or a
+  // wrong override is debuggable, while the user only ever sees the friendly
+  // upstream-error message. Warn when degraded or near the limit; info otherwise.
+  const windowSrc = charModel ? "catalog" : detected != null ? "detected" : (settings.connection.contextWindowOverride > 0 ? "override" : "fallback");
+  const near = composed.budget.estimatedTokens >= contextWindow * NEAR_LIMIT_WARN_RATIO;
+  const trace =
+    `[chat:budget] user=${userId} model=${settings.connection.model} src=${settings.connection.source} ` +
+    `window=${contextWindow}(${windowSrc}) override=${settings.connection.contextWindowOverride} maxOut=${maxOutput} ` +
+    `est=${composed.budget.estimatedTokens} history=${composed.budget.includedHistory} ` +
+    `trimmed=depth:${composed.budget.depthTrimmed},history:${composed.budget.historyTrimmed} ` +
+    `degraded=[${composed.budget.degraded.join(",")}]`;
+  // A clamped newest turn means we truncated the user's OWN message to fit the
+  // window — always worth a warn, never a silent info line (fragility rule 7).
+  if (composed.budget.degraded.length > 0 || composed.budget.historyTrimmed > 0 || near) {
+    console.warn(trace);
+  } else console.info(trace);
+
+  // Continue mode: one last user-role nudge AFTER everything (continuity
+  // reminder and jailbreak included) telling the model to extend its reply.
+  if (continueTurn) {
+    composed.annotated.push({
+      role: "user",
+      content: CONTINUE_NUDGE,
+      source: "composer.continueNudge",
+    });
+    composed.messages.push({ role: "user", content: CONTINUE_NUDGE });
+  }
+
+  if (dryRun) {
+    return NextResponse.json({
+      chatId: chat.id,
+      messages: composed.annotated,
+      userName: composed.userName,
+      triggeredEntries: composed.triggeredEntries.map((e) => ({
+        id: e.id,
+        title: e.title,
+        position: e.position,
+      })),
+      summary: chat.summary,
+      summarisedThrough: chat.summarisedThrough,
+      budget: composed.budget,
+    });
+  }
+
+  // === Pre-flight context gate — the authoritative one. =====================
+  // The pre-flight probe above rejects the overflowing turn before the summariser
+  // debits anything, but it composes without the recalled memories. This gate sees
+  // the REAL composed prompt, so it is the one that decides. It should be
+  // unreachable in practice (overflow is invariant to the droppable tiers); it
+  // stays because a silent divergence must still be a cheap 400 and not a held
+  // reserve plus a provider error. Dry-run falls through above so the inspector
+  // can still show the overflowing prompt.
+  if (composed.budget.overflow) {
+    console.warn(
+      `[chat:budget] overflow user=${userId} model=${settings.connection.model} ` +
+        `window=${contextWindow}(${windowSrc}) est=${composed.budget.estimatedTokens}`
+    );
+    return NextResponse.json(
+      { error: messageForCode("context_overflow"), code: "context_overflow" },
+      { status: 400 }
+    );
+  }
+
+  const model = settings.connection.model;
+
+  // === Pre-flight reserve gate (managed inference only). ====================
+  // Estimate the turn's MAXIMUM possible cost (prompt tokens at the input rate +
+  // the full completion cap at the output rate, + commission) and hold it
+  // against the wallet. If available credit can't cover the ceiling, BLOCK the
+  // request before any stream starts. Reserving the ceiling guarantees a started
+  // stream can always finish; the unused reserve is released at settle.
+  const reservation = await reserveTurn({
+    userId,
+    charModel,
+    isManaged,
+    messages: composed.messages,
+    model,
+    effMaxTokens,
+    chatId: chat.id,
+  });
+  if (!reservation.ok) {
+    return NextResponse.json(
+      {
+        error:
+          "You don't have enough credit to run this turn. Add funds to continue.",
+        code: "insufficient_credit",
+        requiredUsd: reservation.requiredMicro / MICRO_PER_USD,
+        availableUsd: Math.max(0, reservation.availableMicro) / MICRO_PER_USD,
+      },
+      { status: 402 }
+    );
+  }
+  const reserveId = reservation.reserveId;
+
+  // Stop strings keep the model from rolling on into the user's turn — the
+  // usual cause of rambling/repetitive replies. Build them from the resolved
+  // names plus any user-configured custom strings (with templating applied).
+  const customStops = settings.customStopStrings
+    .split("\n")
+    .map((s) => applyTemplating(s, character.name, composed.userName));
+  const stop = buildStopStrings({
+    charName: character.name,
+    userName: composed.userName,
+    namesAsStopStrings: settings.namesAsStopStrings,
+    customStopStrings: customStops,
+  });
+
+  // Resolve the upstream streaming response. A Char-catalog turn tries its
+  // backends in priority order with FAILOVER (before any byte streams, so it's
+  // transparent); BYOK is a single attempt on the user's own account. Either
+  // way we get a streamable 200 in `upstream`, or `terminalError` set. No wallet
+  // state is touched here — the reserve below is released on failure.
+  const { upstream: upstreamResp, terminalError, servedBackend } =
+    await resolveUpstream({
+      userId,
+      charModel,
+      connection: settings.connection,
+      messages: composed.messages,
+      stop,
+      effMaxTokens,
+      fakeOverride: body.fakeInference,
+    });
+
+  if (!upstreamResp) {
+    // No backend produced a streamable response. Nothing streamed, so the hold
+    // is released — the credit returns to available and the user isn't charged.
+    if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
+    const e = terminalError ?? {
+      message: messageForCode("backend_unreachable"),
+      code: "backend_unreachable",
+      status: 502,
+    };
+    return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
+  }
+  const upstream: Response = upstreamResp;
+
+  const chatIdForPersist = chat.id;
+
+  // Usage capture + settle. Prefer the provider's exact counts (the figure they
+  // bill, and the only source that sees hidden reasoning tokens); otherwise
+  // estimate — prompt tokens are exact, completion counts `assembled` (the raw
+  // text generated THIS call, not `cleaned` which strips billed text, nor the
+  // continue base which isn't in `assembled`).
+  async function settleBilling(
+    args: Pick<
+      PumpResult,
+      "assembled" | "cleaned" | "providerUsage" | "messageId" | "swipeId" | "ttftMs" | "durationMs"
+    >,
+  ): Promise<void> {
+    if (args.cleaned) {
+      const promptTokens = args.providerUsage
+        ? args.providerUsage.promptTokens
+        : estimateMessagesTokens(composed.messages, model, turnTokenizerId);
+      const completionTokens = args.providerUsage
+        ? args.providerUsage.completionTokens
+        : estimateTokens(args.assembled, model, turnTokenizerId);
+      // Prefer the provider's OWN billed cost (OpenRouter usage.cost) — exact
+      // and inclusive of cache discounts / reasoning / tiers. Else estimate.
+      const cost =
+        args.providerUsage?.costUsd != null
+          ? { costUsd: args.providerUsage.costUsd, priceKnown: true }
+          : estimateCost(model, promptTokens, completionTokens);
+      void recordUsage({
+        userId,
+        kind: "chat",
+        // A catalog turn logs the BRANDED model under provider "char" so admin
+        // breakdowns group by branded model; BYOK logs the real source.
+        provider: charModel ? MANAGED_SOURCE : settings.connection.source,
+        model,
+        // Per-serve attribution (C2): the real backend model + credential that
+        // served this turn — on a failover, THIS is the only record of which
+        // backend answered. BYOK turns have no catalog credential.
+        servedModel: servedBackend?.model ?? (charModel ? null : settings.connection.model),
+        servedCredential: servedBackend?.credential ?? null,
+        chatId: chatIdForPersist,
+        messageId: args.messageId,
+        swipeId: args.swipeId,
+        characterId,
+        characterName: character?.name ?? null,
+        promptTokens,
+        completionTokens,
+        // Reasoning/thinking tokens (subset of completion) when the provider
+        // reports them; null on the estimate path (we can't infer thinking).
+        reasoningTokens: args.providerUsage ? args.providerUsage.reasoningTokens : null,
+        tokenSource: args.providerUsage ? "provider" : "estimated",
+        ttftMs: args.ttftMs,
+        generationDurationMs: args.durationMs,
+        costUsd: cost.costUsd,
+        priceKnown: cost.priceKnown,
+      });
+      // Managed: settle the reserve — debit the ACTUAL cost, release the unused
+      // hold (idempotent on reserveId; durable anchor written first). No-op for
+      // BYOK. Branded all-in charge + REAL-backend base cost for margin.
+      await settleMeteredTurn({
+        userId,
+        charModel,
+        isManaged,
+        reserveId,
+        billable: true,
+        promptTokens,
+        completionTokens,
+        providerCostUsd: args.providerUsage?.costUsd ?? null,
+        servedBackend,
+        servedHost: args.providerUsage?.servedHost ?? null,
+        chatId: chatIdForPersist,
+        characterId,
+      });
+    } else {
+      // No billable output (empty/aborted before any text) — release the hold
+      // so the reserved credit returns to available immediately.
+      await settleMeteredTurn({
+        userId,
+        charModel,
+        isManaged,
+        reserveId,
+        billable: false,
+        promptTokens: 0,
+        completionTokens: 0,
+        providerCostUsd: null,
+        servedBackend: null,
+        servedHost: null,
+        chatId: chatIdForPersist,
+        characterId,
+      });
+    }
+  }
+
+  // Post-reply memory write (P3): off the critical path — the stream is
+  // already finished. If we mutated an existing reply (swipe/continue), roll
+  // back its now-stale extracted entities first, then re-extract over the fresh
+  // history (which now includes the just-persisted reply). Fire-and-forget +
+  // best-effort so it never delays settle or the close. Everything it needs is
+  // an outer local of this handler — it takes no arguments.
+  function scheduleMemoryMaintenance(): void {
+    void (async () => {
+      try {
+        if (swipe || continueTurn) {
+          await rollbackEntities(userId, chatIdForPersist, swipe ? swipeIndex : continueIndex);
+        }
+        // While a "Build memory" backfill is draining this chat, PAUSE the
+        // per-turn auto-pass: the job re-reads the chat each lease and extracts
+        // messages sent mid-backfill itself, so running both only races the
+        // commitExtraction CAS — correctness holds either way, but the CAS loser
+        // is a real provider call we paid for and can't bill. Cadence resumes
+        // on the first turn after the job completes.
+        if (await hasLiveMemoryJob(userId, chatIdForPersist, "memory_backfill")) return;
+        const fresh = await readChatById(userId, chatIdForPersist);
+        if (fresh) {
+          await maybeExtractEntities({
+            userId,
+            chat: fresh,
+            history: fresh.messages,
+            settings,
+            characterName: character.name,
+            characterId,
+            personaName: persona?.name,
+            userNameFallback: body.userName,
+            charModel,
+            budget: contextBudget,
+            model: settings.connection.model,
+            dryRun: false,
+          });
+        }
+      } catch (err) {
+        console.warn("Post-reply entity extraction failed", err);
+      }
+    })();
+  }
+
+  // Per-turn truncation notice (§11.19). The composer CLAMPS (never drops) three
+  // non-droppable sources to fit the window — the newest turn (the user's own
+  // message), the must-send card block, and the at-depth notes — and reports the
+  // tokens cut as three budget counters. Any non-zero counter means the user is
+  // silently losing content this turn; surface which sources were shortened so a
+  // half-answered question or an ignored instruction isn't a mystery. All three
+  // are 0 on a sane setup (recomputed every turn: a larger window makes the
+  // notice vanish), so this stays empty in normal operation and no notice fires.
+  const trimmedSources: TrimSource[] = [];
+  if (composed.budget.historyTrimmed > 0) trimmedSources.push("message");
+  if (composed.budget.fixedTrimmed > 0) trimmedSources.push("card");
+  if (composed.budget.depthTrimmed > 0) trimmedSources.push("notes");
+  const truncationNotice =
+    trimmedSources.length > 0
+      ? encodeNotice({ model: settings.connection.model, trimmed: trimmedSources })
+      : "";
+
+  // From here the PUMP owns the concurrency slot: it is released the moment the
+  // model's stream ends (onStreamEnd), on every termination path including a
+  // client disconnect. Claimed synchronously, before the Response is returned,
+  // so the wrapper's finally can never free it out from under the stream.
+  const releaseSlot = claimSlot();
+
+  const stream = pumpTurn(upstream, {
+    // Cleanup the finished reply: cut where the model starts writing the user's
+    // turn, strip leaked speaker labels, drop a dangling half-sentence. Fall back
+    // to the raw text if cleanup somehow empties an otherwise non-empty reply.
+    cleanReply(assembled) {
+      return (
+        cleanResponse(assembled, {
+          charName: character.name,
+          userName: composed.userName,
+          trimIncompleteSentences: settings.trimIncompleteSentences,
+          collapseNewlines: settings.collapseNewlines,
+          stopStrings: stop,
+        }) || assembled.trim()
+      );
+    },
+    // Continue mode glues the new text onto the existing reply — the joined whole
+    // is what gets persisted and shown. Identity for ordinary turns / swipes.
+    finalize(cleaned) {
+      return continueTurn && continueBase
+        ? joinContinuation(continueBase.content, cleaned)
+        : cleaned;
+    },
+    // Swipe: the new text joins the existing reply's alternatives (and becomes
+    // active). Continue: rewrite the reply in place (editMessage keeps the active
+    // swipe in sync and invalidates derived summary/vector state). Otherwise:
+    // append a new character turn.
+    async persistReply({ cleaned, finalText }) {
+      const persist = swipe
+        ? addSwipe(userId, chatIdForPersist, swipeIndex, cleaned)
+        : continueTurn
+          ? editMessage(userId, chatIdForPersist, continueIndex, finalText)
+          : appendMessage(userId, chatIdForPersist, {
+              role: "character",
+              content: cleaned,
+            });
+      const persisted = await persist.catch((err) => {
+        console.warn("Failed to persist assistant turn:", err);
+        return null;
+      });
+      if (!persisted) return null;
+      // append → last message; swipe → swipeIndex; continue → continueIndex.
+      const idx = swipe ? swipeIndex : continueTurn ? continueIndex : persisted.messages.length - 1;
+      const m = persisted.messages[idx];
+      return { messageId: m?.id ?? null, swipeId: m?.swipe_id ?? 0 };
+    },
+    // Provider errors mid-stream carry raw text (key fragments, request ids).
+    // Log it; the client gets a classified message, not character dialogue.
+    classifyMidStreamError(rawMessage) {
+      const friendly = handleUpstreamError("chat/stream", null, rawMessage);
+      return { code: friendly.code, message: friendly.message };
+    },
+    classifyTransportError(err) {
+      logUpstreamError("chat/stream", null, err);
+      return {
+        code: "provider_down",
+        message: "The connection to the model was interrupted. Try regenerating the reply.",
+      };
+    },
+    // Usage capture + settle, then the memory write (fire-and-forget: the pump
+    // never awaits this). Ordering is load-bearing — the memory pass only starts
+    // once settlement has resolved, and only for a billable reply, so a failed
+    // settle takes the memory work with it.
+    async meterTurn({ assembled, cleaned, providerUsage, messageId, swipeId, ttftMs, durationMs }) {
+      await settleBilling({
+        assembled,
+        cleaned,
+        providerUsage,
+        messageId,
+        swipeId,
+        ttftMs,
+        durationMs,
+      });
+      if (cleaned) scheduleMemoryMaintenance();
+    },
+  }, { notice: truncationNotice, onStreamEnd: releaseSlot });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
+/**
+ * One chat turn: `POST /api/chats/[id]/messages`.
+ *
+ * The completion CREATES a message in exactly one chat, so the chat is identity
+ * and rides the path (§10 A3) — it used to be an optional `chatId` in the body of
+ * a flat `/api/chat`, with "the character's active chat, creating one if absent"
+ * as the fallback. That made this a second, quieter chat-create door; starting a
+ * chat is `POST /api/characters/[id]/chats` and only that.
+ *
+ * `[id]` is the chat's humane SHORT ref, resolved userId-scoped, so a foreign
+ * chat answers with the same 404 as an unknown one (A10).
+ */
+export const POST = withUser(async (req, { params }: { params: Promise<{ id: string }> }, userId) => {
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // Per-process cap on concurrent turns (chat-concurrency.ts). The wallet
+  // reserve bounds what a burst COSTS and the per-user limiter bounds how OFTEN
+  // one account starts a turn; neither bounds how many streams are open at once,
+  // which is what the box's memory actually pays for. Taken FIRST — before the
+  // reserve, before any provider call — so a refused turn leaves no hold behind.
+  const release = acquireChatSlot();
+  if (!release) {
+    return NextResponse.json(
+      {
+        error: "The server is busy right now — try again in a moment.",
+        code: "busy",
+        retryAfterSec: CHAT_BUSY_RETRY_AFTER_SEC,
+      },
+      { status: 503, headers: { "Retry-After": String(CHAT_BUSY_RETRY_AFTER_SEC) } }
+    );
+  }
+  let pumpOwnsSlot = false;
+  try {
+    return await runTurn(req, userId, resolved.id, () => {
+      pumpOwnsSlot = true;
+      return release;
+    });
+  } finally {
+    // Every exit that does NOT stream — validation, rate limit, dry-run, 402,
+    // an unreachable backend, a throw — ends the turn right here. Only a claimed
+    // slot outlives this function, and the pump always releases it.
+    if (!pumpOwnsSlot) release();
+  }
+});

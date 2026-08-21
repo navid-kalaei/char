@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { BIO_MAX, BIO_LINK_MAX, BioSchema, BioLinkSchema } from "@/lib/community/validators";
 import { EDIT_CHIP } from "./edit-name";
+import { COMMUNITY_PROFILE_API } from "@/lib/api-urls";
 
 /**
  * The own-profile bio editor (slice 3b; the columns landed dormant in 1a and
@@ -66,7 +67,7 @@ export function EditBioButton({
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
     try {
-      const res = await fetch("/api/community/profile", {
+      const res = await fetch(COMMUNITY_PROFILE_API, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ bio: parsedBio.data, bioLink: parsedLink.data }),

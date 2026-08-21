@@ -18,6 +18,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { ModelsResponseSchema } from "@/lib/validators";
 import { ModelSelect, type ModelOption } from "@/components/ui/model-select";
 import { Button } from "@/components/ui/button";
+import { connectionModelsApi } from "@/lib/api-urls";
 
 export function MemoryModelField({
   value,
@@ -33,7 +34,7 @@ export function MemoryModelField({
   // It never probes a keyless BYOK provider (returns curated suggestions or an
   // empty list instead), so the error/empty path below is a real, reachable state.
   const { data, error, isLoading } = useApiQuery(
-    `/api/connection/models?source=${encodeURIComponent(source)}`,
+    connectionModelsApi(source),
     ModelsResponseSchema,
     { revalidateOnFocus: false }
   );

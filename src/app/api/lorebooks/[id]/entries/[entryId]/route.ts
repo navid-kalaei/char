@@ -12,11 +12,11 @@ export const PUT = withUser(async (
   { params }: { params: Promise<{ id: string; entryId: string }> },
   userId
 ) => {
-  const { id, entryId } = await params;
+  const { id: bookRef, entryId: entryRef } = await params;
   const parsed = await readJsonBody(req, LorebookEntryInputSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    const entry = await updateEntry(userId, id, entryId, parsed.data);
+    const entry = await updateEntry(userId, bookRef, entryRef, parsed.data);
     return NextResponse.json({ entry });
   } catch (err) {
     if (err instanceof LorebookError) {
@@ -31,9 +31,9 @@ export const DELETE = withUser(async (
   { params }: { params: Promise<{ id: string; entryId: string }> },
   userId
 ) => {
-  const { id, entryId } = await params;
+  const { id: bookRef, entryId: entryRef } = await params;
   try {
-    await deleteEntry(userId, id, entryId);
+    await deleteEntry(userId, bookRef, entryRef);
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof LorebookError) {

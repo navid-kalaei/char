@@ -14,7 +14,7 @@ import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
 import { characterLineage } from "@/db/schema/character";
-import { characterAvatarUrl } from "@/lib/app-urls";
+import { characterAvatarUrl } from "@/lib/api-urls";
 import { getBlob } from "@/lib/images/blobs";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import {
@@ -107,7 +107,10 @@ export async function listUserImages(
       ? reactionsByTarget.get(publication.publicId)
       : undefined;
     return {
-      id: r.id,
+      // §10 A2: the client-visible image id IS the humane short ref — every
+      // `/api/images/…` call and the §10.3 avatar crossover address it by this.
+      // The uuid PK stays internal (publication joins, `studio_turn.image_ids`).
+      id: r.shortId,
       hash: r.hash,
       url: imagePath(r.hash),
       modelId: r.modelId,
@@ -116,11 +119,9 @@ export async function listUserImages(
       prompt: r.prompt,
       negative: r.negative,
       explicit: r.explicit,
-      characterLineageId: r.characterLineageId,
-      characterLineageShortId: r.characterLineageId
+      characterRef: r.characterLineageId
         ? (shortByLineage.get(r.characterLineageId) ?? null)
         : null,
-      personaId: r.personaId,
       createdAt: r.createdAt,
       published: publication
         ? {
@@ -147,7 +148,39 @@ export interface OwnedImageRow {
 /** One of the viewer's own, non-refused images — or null (foreign id and absent
  *  id are the same answer). Exported for the studio's ↪ Reference flow: this is
  *  the ONE id-keyed "is this image mine and usable?" gate (refused excluded). */
-export async function findUserImage(userId: string, id: string): Promise<OwnedImageRow | null> {
+/** One of the viewer's images by its humane SHORT ref (§10 A2) — the CLIENT
+ *  boundary. userId-scoped, so a foreign ref answers exactly like an unknown
+ *  one (A10). Use `findUserImageById` for a row the server already resolved. */
+export async function findUserImage(userId: string, ref: string): Promise<OwnedImageRow | null> {
+  const rows = await db
+    .select({
+      id: generatedImage.id,
+      hash: generatedImage.hash,
+      characterLineageId: generatedImage.characterLineageId,
+      personaId: generatedImage.personaId,
+      params: generatedImage.params,
+      prompt: generatedImage.prompt,
+    })
+    .from(generatedImage)
+    .where(
+      and(
+        eq(generatedImage.shortId, ref),
+        eq(generatedImage.userId, userId),
+        ne(generatedImage.screenVerdict, "refuse"),
+      ),
+    )
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/**
+ * The same read keyed on the INTERNAL id — for server code that already holds a
+ * resolved row (a stored `studio_turn.reference_image_id`, a queued job), where
+ * round-tripping through the humane ref would be a lookup to undo a lookup.
+ *
+ * Still userId-scoped: internal or not, a row is only ever read for its owner.
+ */
+export async function findUserImageById(userId: string, id: string): Promise<OwnedImageRow | null> {
   const rows = await db
     .select({
       id: generatedImage.id,
@@ -178,12 +211,12 @@ export async function findUserImage(userId: string, id: string): Promise<OwnedIm
  * chains derived from it, and a row kept around would stay in the provenance
  * registry, which would let a "deleted" image still authorize a publish.
  */
-export async function deleteUserImage(userId: string, id: string): Promise<boolean> {
-  const image = await findUserImage(userId, id);
+export async function deleteUserImage(userId: string, ref: string): Promise<boolean> {
+  const image = await findUserImage(userId, ref);
   if (!image) return false;
   await db
     .delete(generatedImage)
-    .where(and(eq(generatedImage.id, id), eq(generatedImage.userId, userId)));
+    .where(and(eq(generatedImage.shortId, ref), eq(generatedImage.userId, userId)));
   // Slice 5c: deleting the private image takes its gallery publication with it.
   // The publication is the SAME bytes — leaving it live would keep serving what
   // the user just deleted — and §10.3 makes published gallery images deletable
@@ -191,7 +224,9 @@ export async function deleteUserImage(userId: string, id: string): Promise<boole
   // row delete: its comments and reactions keep their anchor and the direct URL
   // renders a stub. It also purges the edge and drops the object if nothing else
   // references it, which is why the unconditional purge below is not enough.
-  const publication = (await publishedImageIdsFor(userId, [id])).get(id);
+  // Keyed on the INTERNAL id — `published_image` joins the generated_image PK,
+  // not the humane ref the caller handed in.
+  const publication = (await publishedImageIdsFor(userId, [image.id])).get(image.id);
   if (publication) await tombstoneOwnPublishedImage(userId, publication.publicId);
   // After the row is gone: any remaining non-refused row on this hash (a twin
   // in another subject, or another user's identical bytes) keeps the object.
@@ -204,7 +239,9 @@ export async function deleteUserImage(userId: string, id: string): Promise<boole
  *  (slices 3a/3) pull from ALL of a user's images, any subject. */
 export type AvatarTarget =
   | { kind: "character"; characterLineageId: string }
-  | { kind: "persona"; personaId: string };
+  // A persona is addressed by its ref end to end now (§10 A2), so this arm needs
+  // no resolve step above it — the store read is already userId-scoped.
+  | { kind: "persona"; personaRef: string };
 
 export type ApplyAvatarResult =
   | { ok: true; kind: "character"; avatarUrl: string; version: number | null; changed: boolean }
@@ -224,10 +261,10 @@ export type ApplyAvatarResult =
  */
 export async function applyImageAsAvatar(
   userId: string,
-  imageId: string,
+  imageRef: string,
   target: AvatarTarget,
 ): Promise<ApplyAvatarResult> {
-  const image = await findUserImage(userId, imageId);
+  const image = await findUserImage(userId, imageRef);
   if (!image) return { ok: false, code: "not_found", message: "Image not found." };
 
   // The bytes are ours: generated by this pipeline, content-addressed, and
@@ -244,9 +281,9 @@ export async function applyImageAsAvatar(
   }
 
   if (target.kind === "persona") {
-    const persona = await getPersona(userId, target.personaId);
+    const persona = await getPersona(userId, target.personaRef);
     if (!persona) return { ok: false, code: "not_found", message: "Persona not found." };
-    const updated = await saveAvatar(userId, target.personaId, bytes);
+    const updated = await saveAvatar(userId, target.personaRef, bytes);
     return { ok: true, kind: "persona", avatarUrl: updated.avatarPath ?? "" };
   }
 

@@ -18,6 +18,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 // to avoid colliding with local `persona` variables below.
 import { db, persona as personaTable, personaPref } from "@/db/index";
 import { tombstoneOwnPersona } from "@/lib/community/published-personas";
+import { personaAvatarApi } from "@/lib/api-urls";
 
 export {
   type Persona,
@@ -44,10 +45,12 @@ const VALID_ROLES = new Set<number>([0, 1, 2]);
 
 type PersonaRow = typeof personaTable.$inferSelect;
 
+// §10 A2: `Persona.id` IS the humane short ref. The uuid PK never leaves this
+// module — the handful of callers that hold one (an image's persona FK, a
+// published copy's sourcePersonaId) read through `getPersonaById`.
 function rowToPersona(r: PersonaRow): Persona {
   return {
-    id: r.id,
-    shortId: r.shortId,
+    id: r.shortId,
     name: r.name,
     description: r.description,
     title: r.title,
@@ -75,17 +78,21 @@ function normaliseInput(input: PersonaInput): Required<PersonaInput> {
   };
 }
 
-function makePersona(input: PersonaInput, id = randomUUID()): Persona {
+/** A fresh row: the uuid PK plus the wire-shaped persona whose `id` is its ref. */
+function makePersona(input: PersonaInput): { rowId: string; persona: Persona } {
   const now = Date.now();
   const fields = normaliseInput(input);
-  // Minted here so the create API's response already carries the URL ref.
-  return { id, shortId: newPublicId(), ...fields, avatarPath: null, createdAt: now, updatedAt: now };
+  return {
+    rowId: randomUUID(),
+    // Minted here so the create API's response already carries the URL ref.
+    persona: { id: newPublicId(), ...fields, avatarPath: null, createdAt: now, updatedAt: now },
+  };
 }
 
-async function insertPersona(userId: string, p: Persona): Promise<void> {
+async function insertPersona(userId: string, rowId: string, p: Persona): Promise<void> {
   await db.insert(personaTable).values({
-    id: p.id,
-    shortId: p.shortId ?? newPublicId(),
+    id: rowId,
+    shortId: p.id,
     userId,
     name: p.name,
     description: p.description,
@@ -122,7 +129,14 @@ export async function listPersonas(userId: string): Promise<{
       .orderBy(asc(personaTable.createdAt)),
     readPref(userId),
   ]);
-  return { personas: rows.map(rowToPersona), ...pref };
+  // The pref row holds uuids (it's an FK); the wire wants refs, and every
+  // persona it can point at is already in `rows`.
+  const refById = new Map(rows.map((r) => [r.id, r.shortId]));
+  return {
+    personas: rows.map(rowToPersona),
+    activeId: pref.activeId ? (refById.get(pref.activeId) ?? null) : null,
+    defaultId: pref.defaultId ? (refById.get(pref.defaultId) ?? null) : null,
+  };
 }
 
 /**
@@ -140,7 +154,20 @@ export async function resolvePersonaRef(userId: string, ref: string): Promise<Re
   return rows[0] ?? null;
 }
 
-export async function getPersona(userId: string, id: string): Promise<Persona | null> {
+/** By the wire ref (§10 A2). userId-scoped, so a foreign ref reads exactly like
+ *  an unknown one — null, never an existence oracle (A10). */
+export async function getPersona(userId: string, ref: string): Promise<Persona | null> {
+  const rows = await db
+    .select()
+    .from(personaTable)
+    .where(and(eq(personaTable.shortId, ref), eq(personaTable.userId, userId)))
+    .limit(1);
+  return rows[0] ? rowToPersona(rows[0]) : null;
+}
+
+/** By the uuid PK — for the few callers that hold an internal FK (a generated
+ *  image's `personaId`, a published copy's `sourcePersonaId`), never a URL. */
+export async function getPersonaById(userId: string, id: string): Promise<Persona | null> {
   const rows = await db
     .select()
     .from(personaTable)
@@ -151,23 +178,23 @@ export async function getPersona(userId: string, id: string): Promise<Persona | 
 
 export async function createPersona(userId: string, input: PersonaInput): Promise<Persona> {
   if (!input.name?.trim()) throw new PersonaError(400, "Persona name is required");
-  const persona = makePersona(input);
-  await insertPersona(userId, persona);
+  const { rowId, persona } = makePersona(input);
+  await insertPersona(userId, rowId, persona);
   // First persona for this user becomes the active + default; later creates
   // no-op (ON CONFLICT) so concurrent first-creates can't fight over the pref.
   await db
     .insert(personaPref)
-    .values({ userId, activeId: persona.id, defaultId: persona.id })
+    .values({ userId, activeId: rowId, defaultId: rowId })
     .onConflictDoNothing();
   return persona;
 }
 
 export async function updatePersona(
   userId: string,
-  id: string,
+  ref: string,
   input: PersonaInput
 ): Promise<Persona> {
-  const existing = await getPersona(userId, id);
+  const existing = await getPersona(userId, ref);
   if (!existing) throw new PersonaError(404, "Persona not found");
   const fields = normaliseInput({
     name: input.name ?? existing.name,
@@ -192,11 +219,14 @@ export async function updatePersona(
       lorebook: fields.lorebook,
       updatedAt,
     })
-    .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)));
+    .where(and(eq(personaTable.shortId, ref), eq(personaTable.userId, userId)));
   return { ...existing, ...fields, updatedAt };
 }
 
-export async function deletePersona(userId: string, id: string): Promise<void> {
+export async function deletePersona(userId: string, ref: string): Promise<void> {
+  const resolved = await resolvePersonaRef(userId, ref);
+  if (!resolved) throw new PersonaError(404, "Persona not found");
+  const id = resolved.id;
   // The first remaining persona (ordered as listPersonas does) inherits an
   // active/default slot the deleted persona held — matching the old behavior.
   const remaining = await db
@@ -231,10 +261,14 @@ export async function deletePersona(userId: string, id: string): Promise<void> {
   }
 }
 
-async function setSlot(userId: string, slot: "active" | "default", id: string | null): Promise<void> {
-  if (id !== null) {
-    const exists = await getPersona(userId, id);
-    if (!exists) throw new PersonaError(404, "Persona not found");
+/** `ref` is the wire ref; the pref columns are uuid FKs, so it resolves here —
+ *  and the userId scope makes a foreign ref a 404, same as an unknown one. */
+async function setSlot(userId: string, slot: "active" | "default", ref: string | null): Promise<void> {
+  let id: string | null = null;
+  if (ref !== null) {
+    const resolved = await resolvePersonaRef(userId, ref);
+    if (!resolved) throw new PersonaError(404, "Persona not found");
+    id = resolved.id;
   }
   // Explicit per-slot branches (not a dynamic ${column}) so the upsert stays
   // a typed, parameterised builder call.
@@ -251,61 +285,58 @@ async function setSlot(userId: string, slot: "active" | "default", id: string | 
   }
 }
 
-export async function setActivePersona(userId: string, id: string | null): Promise<void> {
-  await setSlot(userId, "active", id);
+export async function setActivePersona(userId: string, ref: string | null): Promise<void> {
+  await setSlot(userId, "active", ref);
 }
 
-export async function setDefaultPersona(userId: string, id: string | null): Promise<void> {
-  await setSlot(userId, "default", id);
+export async function setDefaultPersona(userId: string, ref: string | null): Promise<void> {
+  await setSlot(userId, "default", ref);
 }
 
 export async function getActivePersona(userId: string): Promise<Persona | null> {
+  // The pref column is the uuid FK, so this is a by-id read, not a ref one.
   const { activeId } = await readPref(userId);
-  return activeId ? getPersona(userId, activeId) : null;
+  return activeId ? getPersonaById(userId, activeId) : null;
 }
 
 export async function saveAvatar(
   userId: string,
-  id: string,
+  ref: string,
   data: Uint8Array
 ): Promise<Persona> {
-  const existing = await getPersona(userId, id);
+  const existing = await getPersona(userId, ref);
   if (!existing) throw new PersonaError(404, "Persona not found");
   // Bytes now live ON the user-scoped persona row (fragility audit #16 — off
   // local disk so a second replica can serve them). Version the URL by write
   // time so a freshly uploaded avatar isn't masked by the old cached image (the
   // route serves bytes as immutable for a year).
   const now = Date.now();
-  const avatarPath = `/api/personas/avatar/${id}?v=${now}`;
+  const avatarPath = personaAvatarApi(ref, now);
   await db
     .update(personaTable)
     .set({ avatarBlob: Buffer.from(data), avatarPath, updatedAt: now })
-    .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)));
+    .where(and(eq(personaTable.shortId, ref), eq(personaTable.userId, userId)));
   return { ...existing, avatarPath, updatedAt: now };
 }
 
-// Persona ids are UUIDs, so a strict allowlist both validates the id and makes
-// path traversal impossible regardless of URL-encoding tricks. The resolved
-// path is also confined to the user's avatar dir as belt-and-suspenders.
-const SAFE_ID = /^[A-Za-z0-9_-]+$/;
-
-export async function readAvatar(userId: string, id: string): Promise<Buffer | null> {
-  if (!SAFE_ID.test(id)) return null;
-  // Isolation boundary: the blob is scoped to (id AND user_id) — user B can't
-  // read user A's avatar even with a valid persona id.
+export async function readAvatar(userId: string, ref: string): Promise<Buffer | null> {
+  // Isolation boundary: the blob is scoped to (short_id AND user_id) — user B
+  // can't read user A's avatar even with a valid persona ref. The old
+  // path-traversal allowlist is gone with the uuid currency: the disk filename
+  // below is now the uuid this query RETURNED, never client-supplied text.
   const rows = await db
-    .select({ avatarBlob: personaTable.avatarBlob })
+    .select({ id: personaTable.id, avatarBlob: personaTable.avatarBlob })
     .from(personaTable)
-    .where(and(eq(personaTable.id, id), eq(personaTable.userId, userId)))
+    .where(and(eq(personaTable.shortId, ref), eq(personaTable.userId, userId)))
     .limit(1);
-  if (rows[0]?.avatarBlob) return rows[0].avatarBlob;
+  const row = rows[0];
+  if (!row) return null;
+  if (row.avatarBlob) return row.avatarBlob;
   // ROLLOUT FALLBACK — remove once the backfill is confirmed on all envs. A
   // persona avatar written to disk before the cutover (and not yet backfilled)
-  // is served from disk so a mid-deploy GET never 404s. Both traversal guards
-  // (SAFE_ID above + the dir-containment check) still apply.
+  // is served from disk so a mid-deploy GET never 404s.
   const dir = avatarDir(userId);
-  const target = path.resolve(dir, `${id}.png`);
-  if (path.dirname(target) !== path.resolve(dir)) return null;
+  const target = path.resolve(dir, `${row.id}.png`);
   try {
     return await fs.readFile(target);
   } catch {

@@ -23,6 +23,7 @@ import { ReviewFields } from "./character-review-fields";
 import { CharacterHistory } from "./character-history";
 import { CharacterImageLibrary } from "@/components/images/image-library";
 import { CHARACTERS_PATH } from "@/lib/app-urls";
+import { characterApi } from "@/lib/api-urls";
 
 export function EditCharacterForm({
   lineageId,
@@ -51,7 +52,7 @@ export function EditCharacterForm({
    *  warning on the deserialized child arrays (keys don't silence it), so the
    *  rows render HERE and the page sends only what they need. */
   lore: { summary: string; href: string };
-  library: Omit<React.ComponentProps<typeof CharacterImageLibrary>, "lineageId">;
+  library: Omit<React.ComponentProps<typeof CharacterImageLibrary>, "lineageRef">;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<CharacterCardInput>(() => initial);
@@ -158,7 +159,7 @@ export function EditCharacterForm({
         cardId?: string;
         version?: number | null;
         changed?: boolean;
-      }>("PUT", `/api/characters/${encodeURIComponent(lineageId)}`, fd);
+      }>("PUT", characterApi(lineageRef), fd);
       if (!data.characterId) throw new Error(data.error ?? "Save failed");
       if (data.cardId) setBase(data.cardId); // advance the base for the next save
       if (data.version != null) setShownVersion(data.version);
@@ -299,7 +300,7 @@ export function EditCharacterForm({
         </div>
       </div>
 
-      <CharacterHistory lineageId={lineageId} lineageRef={lineageRef} reloadSignal={savedAt} openSignal={openHistory} />
+      <CharacterHistory lineageRef={lineageRef} reloadSignal={savedAt} openSignal={openHistory} />
 
       {/* Lore stays on its own page (the versioned card form doesn't edit it) and
           so does the image studio; these are the compact pointer rows between
@@ -316,7 +317,7 @@ export function EditCharacterForm({
             </Button>
           </Link>
         </div>
-        <CharacterImageLibrary lineageId={lineageId} {...library} />
+        <CharacterImageLibrary lineageRef={lineageRef} {...library} />
       </div>
 
       {error ? (

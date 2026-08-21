@@ -13,6 +13,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorSuggestions, buildBarLead } from "./creator-suggestions";
+import { BILLING_BALANCE_API, SETTINGS_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 const push = vi.fn();
@@ -36,7 +37,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 const IDEA_REF = "idea-abc";
-const KEY = `/api/characters/ideas/${IDEA_REF}`;
+const KEY = `/api/ideas/${IDEA_REF}`;
 /** The live constants, not copies — the point is that the screen prices from
  *  the server's estimate, whatever it currently is. */
 const PRICE = 1_400;
@@ -76,7 +77,7 @@ function wire(
       estimate: { cap: 6, priceMicro: PRICE, maxMicro: PRICE * 6, buildPriceMicro: BUILD_PRICE },
     },
   };
-  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+  responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
 }
 
 // The Build BAR, as distinct from the as-written escape hatch (which now also
@@ -167,7 +168,7 @@ describe("cards stream in", () => {
     const calls = apiSend.mock.calls as [string, string, unknown][];
     const deal = calls.find(([, url]) => url.endsWith("/deal"));
     expect(deal?.[2]).toEqual({ count: 2 });
-    expect(calls.some(([, url]) => url === "/api/settings")).toBe(false);
+    expect(calls.some(([, url]) => url === SETTINGS_API)).toBe(false);
   });
 
   it("the default press still deals the full cap, body-less", async () => {
@@ -249,7 +250,7 @@ describe("committing to a build", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA_REF}/cast`));
     const calls = apiSend.mock.calls as [string, string, unknown][];
     const build = calls.find(([, url]) => url.endsWith("/cast"));
-    expect(build?.[2]).toEqual({ suggestionIds: ["s1"] });
+    expect(build?.[2]).toEqual({ suggestionRefs: ["s1"] });
     const skipped = calls.filter(([, url]) => url.includes("/skip")).map(([, url]) => url);
     expect(skipped).toEqual([`${KEY}/suggestions/s2/skip`, `${KEY}/suggestions/s3/skip`]);
   });

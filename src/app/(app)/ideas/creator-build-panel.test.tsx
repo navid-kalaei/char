@@ -23,6 +23,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorBuildPanel } from "./creator-build-panel";
+import { BILLING_BALANCE_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
@@ -57,7 +58,7 @@ const MEMBER = "mbr-maren";
 /** The BORN character's ref — only present once the member is ready. */
 const CHAR_REF = "chr-maren";
 const LINEAGE = "lin-1";
-const MEMBER_KEY = `/api/characters/ideas/${IDEA}/cast/${MEMBER}`;
+const MEMBER_KEY = `/api/ideas/${IDEA}/cast/${MEMBER}`;
 const IMAGES_KEY = `${MEMBER_KEY}/portraits`;
 const BATCH_MICRO = 20_000;
 
@@ -143,7 +144,7 @@ function renderSheet() {
 function wire(detail: Record<string, unknown>) {
   responses[MEMBER_KEY] = { data: detail };
   responses[IMAGES_KEY] = { data: { images: [] } };
-  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+  responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
 }
 
 function image(id: string, hash: string) {
@@ -157,10 +158,8 @@ function image(id: string, hash: string) {
     prompt: "p",
     negative: null,
     explicit: false,
-    characterLineageId: LINEAGE,
-    characterLineageShortId: CHAR_REF,
-    personaId: null,
-    createdAt: 1,
+    characterRef: CHAR_REF,
+      createdAt: 1,
     published: null,
   };
 }

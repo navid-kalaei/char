@@ -174,14 +174,14 @@ rather than propagates them. To promote local tuning:
 Two task classes:
 
 - **User-invocable** (the default): metered to the caller through `runTask`
-  (`/api/tasks/generate`), surfaced by `generate-wand.tsx`. Includes the
+  (`/api/tasks/generations`), surfaced by `generate-wand.tsx`. Includes the
   character-field family and the slice-2b image prompt-derivation pair
   **`image_prompt_from_character`** / **`image_prompt_from_persona`** (card or
   persona → an image-generation prompt in the chosen image model's format —
   the format/hint variables come from the image catalog, trusted; the card/
   persona fields are fenced untrusted data).
 - **`internal: true`** tasks are executed by a dedicated server flow and are
-  REJECTED by `/api/tasks/generate` (400): their cost is platform-paid and
+  REJECTED by `/api/tasks/generations` (400): their cost is platform-paid and
   their inputs are server-assembled. The one instance is **`image_screen`**
   (community §10.1): the multimodal screen-at-generation gate in
   `src/lib/images/screen.ts` — provider structured output against
@@ -209,7 +209,7 @@ makes any change a visible diff):
 
 - **`userSelectable`** — the task reads `AppSettings.taskBindings[task]`
   (a `{source, model}` ref, same shape as chat's connection; written ONLY by
-  `PUT /api/tasks/binding`, which validates task name + eligibility). Eligibility
+  `PUT /api/tasks/[task]/binding`, which validates task name + eligibility). Eligibility
   is DERIVED, never a parallel list: per-token tasks offer the public chat menu
   (enabled + showToUsers); `creator_suggestion` offers the keys of
   `SUGGESTION_PRICES_MICRO` (each entry a measured ×3 flat price — the map IS

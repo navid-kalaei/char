@@ -5,6 +5,7 @@ import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import { listCharacterHistory, revertCharacter, setVersionLabel } from "@/lib/characters/characters";
 import { buildHasExclusiveWrite } from "@/lib/characters/creator-build";
+import { resolveLineageRef } from "@/lib/characters/character-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,9 +14,19 @@ interface Ctx {
   params: Promise<{ id: string }>;
 }
 
+/** `[id]` is the humane SHORT ref (§10 A2). Resolution is `userId`-scoped, so a
+ *  foreign ref answers exactly like an unknown one (A10, no existence oracle). */
+async function lineageIdFrom(params: Ctx["params"], userId: string): Promise<string | null> {
+  const ref = decodeURIComponent((await params).id);
+  return (await resolveLineageRef(userId, ref))?.id ?? null;
+}
+
+const notFound = () => NextResponse.json({ error: "Character not found." }, { status: 404 });
+
 /** The character's quiet edit history (newest-first). [id] = lineageId. */
 export const GET = withUser(async (_req, { params }: Ctx, userId) => {
-  const lineageId = decodeURIComponent((await params).id);
+  const lineageId = await lineageIdFrom(params, userId);
+  if (!lineageId) return notFound();
   const entries = await listCharacterHistory(userId, lineageId);
   return NextResponse.json({ entries });
 });
@@ -23,7 +34,8 @@ export const GET = withUser(async (_req, { params }: Ctx, userId) => {
 /** Revert to an earlier snapshot. Body: { cardId }. Linear + append-only —
  *  nothing is destroyed, and existing chats stay pinned (applies to new chats). */
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
-  const lineageId = decodeURIComponent((await params).id);
+  const lineageId = await lineageIdFrom(params, userId);
+  if (!lineageId) return notFound();
   const parsed = await readJsonBody(req, z.object({ cardId: z.string().min(1) }));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   // Creator v2 §03: no pointer moves while the build pipeline owns the card.
@@ -44,7 +56,8 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
 
 /** Rename a version: set (or clear, when blank) its label. Body: { cardId, label }. */
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
-  const lineageId = decodeURIComponent((await params).id);
+  const lineageId = await lineageIdFrom(params, userId);
+  if (!lineageId) return notFound();
   const parsed = await readJsonBody(
     req,
     z.object({ cardId: z.string().min(1), label: z.string().max(80) })

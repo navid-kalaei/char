@@ -23,6 +23,7 @@ import path from "node:path";
 import pg from "pg";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 function loadEnvLocal(): void {
   let raw = "";
@@ -203,9 +204,11 @@ async function run(): Promise<void> {
   );
   await pgPool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, userId, cardId, now],
   );
+  // §10 A2: the generate subject names its character by the humane short ref.
+  const lineageRef = await shortIdOf(pgPool, "character_lineage", lineageId);
   await credit({ userId, amountMicro: 2_000_000, source: "admin", refId: `imgconc-${RUN}` });
 
   const models = await getPublicImageCatalog();
@@ -218,8 +221,8 @@ async function run(): Promise<void> {
     Array.from({ length: WAVE }, () =>
       c
         .fetch(
-          "/api/images/generate",
-          json({ modelId: model.id, subject: { characterLineageId: lineageId }, prompt: "load test portrait" }),
+          "/api/images",
+          json({ modelId: model.id, subject: { characterRef: lineageRef }, prompt: "load test portrait" }),
         )
         .then(async (res) => ({
           status: res.status,
@@ -256,8 +259,8 @@ async function run(): Promise<void> {
 
   // Slots release: one more generation after the wave completes goes through.
   const again = await c.fetch(
-    "/api/images/generate",
-    json({ modelId: model.id, subject: { characterLineageId: lineageId }, prompt: "after the wave" }),
+    "/api/images",
+    json({ modelId: model.id, subject: { characterRef: lineageRef }, prompt: "after the wave" }),
   );
   const againBody = (await again.json().catch(() => ({}))) as { hash?: string };
   check("slots RELEASE — the next wave generates normally", again.status === 200, `status ${again.status}`);

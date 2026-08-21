@@ -1,13 +1,37 @@
+// One persona's avatar bytes: GET reads, POST writes. The read used to live on
+// `/api/personas/avatar/[id]` — a sibling path that made the same avatar two
+// different resources (§10 A3). `[id]` is the persona's humane short ref, and
+// the store scopes every read/write by userId, so a foreign ref is the same 404
+// as an unknown one (A10).
+
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
-import { PersonaError, saveAvatar } from "@/lib/personas/personas";
+import { PersonaError, readAvatar, saveAvatar } from "@/lib/personas/personas";
 import { readValidatedImage } from "@/lib/image-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_BYTES = 5 * 1024 * 1024;
+
+export const GET = withUser(async (
+  _req,
+  { params }: { params: Promise<{ id: string }> },
+  userId
+) => {
+  const buf = await readAvatar(userId, (await params).id);
+  if (!buf) return new NextResponse("not found", { status: 404 });
+  return new NextResponse(new Uint8Array(buf), {
+    headers: {
+      "Content-Type": "image/png",
+      // The bytes for a given URL never change (saveAvatar bumps the ?v= query
+      // on every upload), so the browser can hold this for a long time and skip
+      // the re-download that the old "no-cache" forced on every navigation.
+      "Cache-Control": "public, max-age=31536000, immutable",
+    },
+  });
+});
 
 export const POST = withUser(async (
   req,

@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionPill } from "./session-pill";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
+import { STUDIO_SESSIONS_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({}));
 vi.mock("@/lib/api-client", async (importOriginal) => {
@@ -22,8 +23,8 @@ const onChanged = vi.fn();
 
 function session(over: Partial<StudioSessionListItem> = {}): StudioSessionListItem {
   return {
-    id: "s1",
-    shortId: "sess2345abcd",
+    // §10 A2: the wire id IS the short ref — there is no second field.
+    id: "sess2345abcd",
     title: "Cliff series",
     titleLocked: false,
     openerText: null,
@@ -40,7 +41,7 @@ function pill(sessions = [session()]) {
     <SessionPill
       characterRef="char2345abcd"
       sessions={sessions}
-      currentId="s1"
+      currentRef="sess2345abcd"
       currentTitle="Cliff series"
       onChanged={onChanged}
     />,
@@ -114,12 +115,12 @@ describe("SessionPill", () => {
   });
 
   it("+ New session POSTs and routes to the fresh session's URL", async () => {
-    apiSend.mockResolvedValueOnce({ session: { shortId: "fresh2345abc" } });
+    apiSend.mockResolvedValueOnce({ session: { id: "fresh2345abc" } });
     pill();
     open();
     fireEvent.click(screen.getByRole("button", { name: /\+ new session/i }));
     await waitFor(() =>
-      expect(apiSend).toHaveBeenCalledWith("POST", "/api/studio/sessions", {
+      expect(apiSend).toHaveBeenCalledWith("POST", STUDIO_SESSIONS_API, {
         characterId: "char2345abcd",
       }),
     );

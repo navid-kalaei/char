@@ -100,7 +100,7 @@ sequenceDiagram
   on the reply critical path (§10.7).
 - **On-demand "Update memory now" (3.4):** a button in the Memory drawer forces
   ONE extraction pass over the unprocessed window regardless of cadence, via
-  `POST /api/chat-sessions/[chatId]/memory/extract` (`withUser`, no body → returns
+  `POST /api/chats/[chatId]/memory/extract` (`withUser`, no body → returns
   the fresh `memoryView`). It runs with `maybeExtractEntities({ manual: true })`,
   which **bypasses the cadence gate AND the circuit-breaker** — so it is also the
   escape hatch for a breaker-paused chat: a resulting success resets
@@ -449,7 +449,7 @@ showing title · keys · the injected text, with `always`/`off` flags), and a
 from `authoredLoreView()` → `lorebooksForCharacter()` — the **same** query the
 inference path runs (`prepare-chat-turn.ts`), so the view can never drift from
 what actually injects, and there is exactly one path into the lorebook tables.
-The chat-panel fetches it (`GET /api/chat-sessions/[chatId]/lore`) so a **"Lore
+The chat-panel fetches it (`GET /api/chats/[chatId]/lore`) so a **"Lore
 (N)"** badge can show on the brain button before the drawer is even opened.
 Editing stays in the editor — the drawer is a view surface only.
 
@@ -554,7 +554,7 @@ exact static bytes.
 **Manual override.** The drawer's **Scene** section (location/time/in-progress
 edit + per-cast **present/away** chips) and the conversational **`(scene: …)`**
 verb (client-consumed like `(remember:)`; text lands in `note`) both `PATCH
-/api/chat-sessions/[chatId]/memory/scene` (`withUser` + zod, caps from
+/api/chats/[chatId]/memory/scene` (`withUser` + zod, caps from
 `SCENE_CAPS`): field-wise merge onto the current scene (omitted = keep, `""` =
 clear), appended as a **user-origin snapshot at the current message count**.
 `memoryView` carries `scene` so the drawer renders it.
@@ -651,19 +651,19 @@ delivered.
 | Concern | File |
 |---|---|
 | Schema | `src/db/schema/chat-memory.ts` (`chat_memory_entity` + `chat_scene_state`, migration `0016`) + `chat.extractedThrough` / `chat.extractionFailures` (`schema/chat.ts`; breaker column via migration `0011`) |
-| Scene state (P2): schema, CRUD, presence predicate | `SceneStateSchema` / `readCurrentScene` / `appendSceneSnapshot` / `sceneForTurn` / `characterPresentInScene` (`src/lib/memory/chat-memory-entities.ts`); prompt strings `buildSceneStateBlock` / `PERCEPTION_RULE` / `ABSENCE_DIRECTIVE` (`src/lib/prompts/composer.ts`); `SCENE_STATE_CAP` (`context-budget.ts`); override route `PATCH /api/chat-sessions/[chatId]/memory/scene`; the `(scene: …)` verb (`chat-panel.tsx`); live probe `scripts/presence-probe.ts` (`npm run probe:presence`) |
+| Scene state (P2): schema, CRUD, presence predicate | `SceneStateSchema` / `readCurrentScene` / `appendSceneSnapshot` / `sceneForTurn` / `characterPresentInScene` (`src/lib/memory/chat-memory-entities.ts`); prompt strings `buildSceneStateBlock` / `PERCEPTION_RULE` / `ABSENCE_DIRECTIVE` (`src/lib/prompts/composer.ts`); `SCENE_STATE_CAP` (`context-budget.ts`); override route `PATCH /api/chats/[chatId]/memory/scene`; the `(scene: …)` verb (`chat-panel.tsx`); live probe `scripts/presence-probe.ts` (`npm run probe:presence`) |
 | Entity lib (CRUD, dedup, rollback, buildMemoryBook, promote) | `src/lib/chat-memory-entities.ts` |
 | Extraction (clone of the summariser) | `src/lib/entity-extraction.ts` |
 | Structured-output policy + strict-schema call | `src/lib/model-capabilities.ts` (`structuredExtractionCapability`) + `structuredGenerate` (`src/lib/inference/provider.ts`); managed opt-in via the `structuredOutput` catalog flag (toggle on the admin "Char models" page → `adminSetStructuredOutput`) |
 | Injection merge point | `src/lib/prepare-chat-turn.ts` (push `memoryBookForTurn`) |
 | Post-reply extraction + swipe/continue rollback | `src/app/api/chat/route.ts` (`meterTurn`) |
-| On-demand extraction ("Update memory now", 3.4) | `runManualExtraction()` (`src/lib/memory-extract-on-demand.ts`) → `POST /api/chat-sessions/[chatId]/memory/extract`; `maybeExtractEntities({ manual: true })` bypasses cadence + breaker |
-| Edit/hide/swipe/truncate rollback | `src/app/api/chat-sessions/[chatId]/route.ts` |
+| On-demand extraction ("Update memory now", 3.4) | `runManualExtraction()` (`src/lib/memory-extract-on-demand.ts`) → `POST /api/chats/[chatId]/memory/extract`; `maybeExtractEntities({ manual: true })` bypasses cadence + breaker |
+| Edit/hide/swipe/truncate rollback | `src/app/api/chats/[chatId]/route.ts` |
 | Pointer + invalidation + breaker | `src/lib/chats.ts` (`setExtracted`, `commitExtraction`, `recordExtractionFailure`, `invalidateDerivedFrom`) |
-| Routes (GET/POST/PATCH/DELETE/promote) | `src/app/api/chat-sessions/[chatId]/memory/**` |
-| Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chat-sessions/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
+| Routes (GET/POST/PATCH/DELETE/promote) | `src/app/api/chats/[chatId]/memory/**` |
+| Authored-lore read view (read-only) | `authoredLoreView()` (`src/lib/lorebooks.ts`) → `GET /api/chats/[chatId]/lore`; rendered by the `AuthoredLoreSection` in `memory-drawer.tsx`, badge in `chat-panel.tsx` |
 | Memory drawer + capture | `src/components/memory-drawer.tsx`, `src/app/chat/[id]/memory-selection-toolbar.tsx`, `message-row.tsx`, `chat-panel.tsx` |
 | Settings | **Per-user:** `memoryEnabled` / `memoryExtractionEveryNTurns` / `memoryModel` (`settings-schema.ts`). **Admin instance (`ADMIN_SETTING_KEYS`, `PUT /api/settings` gated by `isActiveAdmin`, override every user at read time):** `memoryCombinedPass` (Concern 6, default OFF), `extractionFailureBreaker` (Concern 7, default 3), plus the catalog-root `extractionModelId` (Concern 3, admin "Char models" dropdown). Editable in **Settings → Character memory** (admin-only fields) + the admin Char-models page |
 | Memory-cost metering + co-gate (Concern 6) | `memoryMaintenance()` (`admin-analytics.ts`), `memory_extraction` event + `memoryExtractionStats()` (`analytics-events.ts`); **the shared gates** `isMemoryMaintenanceTurn()` / `combinedOwnsSummary()` / `extractionPaused()` (`memory-maintenance.ts`) — one predicate for the summariser SKIP and the combined WRITE, with `ensureSummary()` (`entity-extraction.ts`) as the fail-safe fallback; combined pass `StructuredCombinedSchema` / `extractEntities({combined})` (`entity-extraction.ts`); A/B probe `scripts/combined-memory-probe.ts` (`npm run probe:combined-memory`) |
-| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), cadence gate + on-demand manual pass + breaker-bypass (3.4, scenario P), relevance roster (Concern 4/10, scenario Q), meter-together + path/refusal telemetry + co-gate + combined-pass-bills-once (Concern 6, scenario R), best-match resolution + forget safety + canon seed + roster labeling (Concern 4b + Smaller gaps, scenario S), eval (planted fact + state mutation), promotion. Shared skip/write gate + boundary maths (Concern 6, DB-free unit): `src/lib/memory-maintenance.test.ts` (`npm test`). Route-level co-gate end-to-end (Concern 6): `scripts/memory-cogate-e2e.mjs` (`npm run test:memory:cogate`) — an isolated fake-inference/fake-extraction server proving `/api/chat` respects the cadence setting and that `memoryCombinedPass` (enabled the way an admin would: via the `app_settings` doc, restored on cleanup) skips the pre-compose summariser (a summary is written but ZERO `kind='summary'` usage rows). Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model). Route contract (auth-gated `POST /memory/extract` → 200 + view shape, 401 no-session): `scripts/e2e-smoke.mjs` |
+| Tests | `scripts/memory-tests.ts` (`npm run test:memory`) — CRUD, isolation, extraction (fake-seam), injection, untrusted, invalidation, refusal, tri-state, structured-output capability + both paths (scenario H), dedicated-extractor escalation + refusal-refund (I/J), circuit-breaker + refund-on-refusal (scenario L), input budgeting + chunking (Concern 9, scenario M/N), output-cap sizing + truncation recovery (Concern 5, scenario O), cadence gate + on-demand manual pass + breaker-bypass (3.4, scenario P), relevance roster (Concern 4/10, scenario Q), meter-together + path/refusal telemetry + co-gate + combined-pass-bills-once (Concern 6, scenario R), best-match resolution + forget safety + canon seed + roster labeling (Concern 4b + Smaller gaps, scenario S), eval (planted fact + state mutation), promotion. Shared skip/write gate + boundary maths (Concern 6, DB-free unit): `src/lib/memory-maintenance.test.ts` (`npm test`). Route-level co-gate end-to-end (Concern 6): `scripts/memory-cogate-e2e.mjs` (`npm run test:memory:cogate`) — an isolated fake-inference/fake-extraction server proving `/api/chats/[id]/messages` respects the cadence setting and that `memoryCombinedPass` (enabled the way an admin would: via the `app_settings` doc, restored on cleanup) skips the pre-compose summariser (a summary is written but ZERO `kind='summary'` usage rows). Structured-call mapping: `scripts/inference-tests.ts` (`structuredGenerateWithModel` + `normalizeFinishReason`, mock model). Route contract (auth-gated `POST /memory/extract` → 200 + view shape, 401 no-session): `scripts/e2e-smoke.mjs` |
 | Deterministic test seam | `CHAR_FAKE_EXTRACTION` (NODE_ENV-guarded + `check:env` denylist) |

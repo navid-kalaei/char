@@ -32,6 +32,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3187: below community-images' 3188 (3189 character-remix, 3190 character-publish,
 // 3191 chat-fork, 3192 chat-publish, 3193 social, 3194 persona, 3195 chat-import,
@@ -243,7 +244,7 @@ async function seedCharacter(pool, uid, { tag, name, avatar }) {
   const lineageId = `charfav-${RUN}-lin-${tag}`;
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -264,12 +265,14 @@ async function seedImage(pool, uid, lineageId, tag) {
   writeBlob(hash);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: the images API names a row by its humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 /**
@@ -347,8 +350,8 @@ async function run(pool) {
   });
   await seedImage(pool, creatorId, hero.lineageId, "avatar");
   const pubRes = await creator.fetch(
-    `/api/community/characters/${encodeURIComponent(hero.lineageId)}/publish`,
-    json({}),
+    "/api/community/characters",
+    json({ characterRef: await shortIdOf(pool, "character_lineage", hero.lineageId) }),
   );
   const pubBody = await pubRes.json().catch(() => ({}));
   check("character publishes (setup)", pubRes.status === 200, JSON.stringify(pubBody));
@@ -356,7 +359,7 @@ async function run(pool) {
   SEEDED_PUBLIC_IDS.push(charId);
 
   const gallery = await seedImage(pool, creatorId, hero.lineageId, "gallery");
-  const imgRes = await creator.fetch("/api/community/images", json({ imageId: gallery.id }));
+  const imgRes = await creator.fetch("/api/community/images", json({ imageRef: gallery.ref }));
   const imgBody = await imgRes.json().catch(() => ({}));
   check("image publishes (setup)", imgRes.status === 200, JSON.stringify(imgBody));
   const imageId = imgBody.publicId;

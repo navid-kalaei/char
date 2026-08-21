@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { RemixedSchema } from "@/lib/community/validators";
+import { communityCharacterRemixApi } from "@/lib/api-urls";
 
 export interface RemixButtonProps {
   /** The ORIGINAL's catalog public id. */
@@ -96,7 +97,7 @@ function RemixModal({
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
     try {
-      const res = await apiSend("POST", "/api/community/remix", { publicId }, RemixedSchema, {
+      const res = await apiSend("POST", communityCharacterRemixApi(publicId), undefined, RemixedSchema, {
         signal: ctrl.signal,
       });
       // Straight into the editor — a remix is only worth anything once it

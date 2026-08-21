@@ -1,5 +1,7 @@
 "use client";
 
+import { ANALYTICS_EVENTS_API } from "@/lib/api-urls";
+
 /**
  * Client → Postgres behavioral-event sink. Mirrors what we send to PostHog, but
  * lands in our own DB so the admin dashboard owns the data. Fire-and-forget and
@@ -8,7 +10,7 @@
 export function recordEvent(name: string, props?: Record<string, unknown>, path?: string): void {
   if (typeof window === "undefined") return;
   try {
-    void fetch("/api/analytics/event", {
+    void fetch(ANALYTICS_EVENTS_API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, props: props ?? null, path: path ?? null }),

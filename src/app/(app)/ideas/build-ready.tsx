@@ -323,7 +323,7 @@ export function BuildReady({
       <CharacterPublishFlow
         active={publishing}
         character={{
-          id: lineageId,
+          ref: characterRef,
           name: c.name,
           description: c.description,
           personality: c.personality,

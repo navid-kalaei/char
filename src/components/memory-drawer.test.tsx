@@ -73,7 +73,7 @@ const LORE: AuthoredLoreViewDTO = {
 function renderDrawer(props: Partial<React.ComponentProps<typeof MemoryDrawer>> = {}) {
   return render(
     <MemoryDrawer
-      chatId="chat-1"
+      chatRef="chat-1"
       characterId="lin-1"
       characterRef="lin1short2345"
       open

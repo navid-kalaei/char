@@ -33,6 +33,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3182: below moderation-queue's 3183 (3184 removal, 3185 browse, 3186
 // notifications, 3187 favorites, 3188 images, 3189 remix, 3190
@@ -327,7 +328,7 @@ async function seedCharacter(pool, uid, { tag, name, avatar }) {
   const lineageId = `charshare-${RUN}-lin-${tag}`;
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -351,13 +352,15 @@ async function seedImage(pool, uid, lineageId, tag, { explicit = false, art: a, 
   writeBlob(piece);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, $5, 'allow', NULL, $6)
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, $5, 'allow', NULL, $6)
      ON CONFLICT (id) DO NOTHING`,
     [id, uid, lineageId, h, explicit, Date.now()],
   );
-  return { id, hash: h, art: piece };
+  // §10 A2: the images API names a row by its humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash: h, art: piece };
 }
 
 async function seedChat(pool, uid, cardId, title) {
@@ -365,7 +368,7 @@ async function seedChat(pool, uid, cardId, title) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, $5, $5)`,
     [chatId, uid, cardId, title, now],
   );
   const msgs = [
@@ -449,8 +452,8 @@ async function run(pool) {
 
   const publishCharacter = async (lineageId) => {
     const res = await creator.fetch(
-      `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-      json({}),
+      "/api/community/characters",
+      json({ characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId }),
     );
     const body = await res.json().catch(() => ({}));
     if (res.status !== 200) throw new Error(`publish failed: ${res.status} ${JSON.stringify(body)}`);
@@ -472,17 +475,17 @@ async function run(pool) {
     explicit: true,
   });
   const gDead = await seedImage(pool, creatorId, heroSafe.lineageId, "g-dead");
-  const publishImage = async (imageId) => {
-    const res = await creator.fetch("/api/community/images", json({ imageId }));
+  const publishImage = async (imageRef) => {
+    const res = await creator.fetch("/api/community/images", json({ imageRef }));
     const body = await res.json().catch(() => ({}));
     if (res.status !== 200)
       throw new Error(`image publish failed: ${res.status} ${JSON.stringify(body)}`);
     SEEDED_PUBLIC_IDS.push(body.publicId);
     return body.publicId;
   };
-  const imgSafe = await publishImage(gSafe.id);
-  const imgExplicit = await publishImage(gExplicit.id);
-  const imgRemoved = await publishImage(gDead.id);
+  const imgSafe = await publishImage(gSafe.ref);
+  const imgExplicit = await publishImage(gExplicit.ref);
+  const imgRemoved = await publishImage(gDead.ref);
   const delImg = await creator.fetch(`/api/community/images/${encodeURIComponent(imgRemoved)}`, {
     method: "DELETE",
   });
@@ -494,10 +497,10 @@ async function run(pool) {
     json({ name: `Lio ${RUN}`, description: `A quiet archivist ${RUN}.` }),
   );
   const personaBody = await personaRes.json().catch(() => ({}));
-  const personaId = personaBody.persona?.id;
+  const personaRef = personaBody.persona?.id;
   const personaPub = await creator.fetch(
-    `/api/community/personas/${personaId}/publish`,
-    json({ avatarless: true }),
+    "/api/community/personas",
+    json({ personaRef, avatarless: true }),
   );
   const personaPubBody = await personaPub.json().catch(() => ({}));
   const personaPublicId = personaPubBody.publicId;

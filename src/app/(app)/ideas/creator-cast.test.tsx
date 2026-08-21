@@ -20,6 +20,7 @@ import { CreatorCast } from "./creator-cast";
 import { ApiError } from "@/lib/api-client";
 import { buildHasWorkPending, buildIsWriting } from "@/lib/characters/creator-schema";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
+import { BILLING_BALANCE_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 const push = vi.fn();
@@ -43,7 +44,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 const IDEA = "idea-1";
-const IDEA_KEY = `/api/characters/ideas/${IDEA}`;
+const IDEA_KEY = `/api/ideas/${IDEA}`;
 const VIEWER = { name: "You", handle: null, personaName: "Nav" };
 
 const sec = (state: "pending" | "running" | "done" | "failed") => ({ state, at: 1 });
@@ -75,7 +76,7 @@ function member(over: Record<string, unknown> = {}) {
     name: "Maren Voss",
     hook: "the storm that answered back",
     avatarHash: "hash-1" as string | null,
-    avatarPath: "/api/avatar/card-maren" as string | null,
+    avatarPath: "/api/avatars/card-maren" as string | null,
     status: "ready",
     sections: allDone(),
     charge: "settled",
@@ -151,7 +152,7 @@ function wireIdea(cast: Record<string, unknown>[]) {
       estimate: { cap: 6, priceMicro: 1_400, maxMicro: 8_400, buildPriceMicro: 34_000 },
     },
   };
-  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+  responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
 }
 
 function wireMember(memberRef: string, d: Record<string, unknown>) {

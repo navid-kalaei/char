@@ -16,9 +16,8 @@ the short id is the ONLY form the pages resolve.
 | persona editor | `/personas/<short>` |
 | lorebook editor | `/lorebooks/<short>` |
 
-The creator's API tree still lives under `/api/characters/ideas/…` — the
-2026-08-21 URL cutover moved PAGE urls only, so the pages are `/ideas/…` while
-their API keeps its path
+The creator's API tree mirrors the pages at `/api/ideas/…` — the API cutover
+the same day moved it out from under `/api/characters/`, so page and API agree
 (detail, `deal`, `cast` commit, and the member's `card` / `look` / `portrait` /
 `portraits` / `avatar` / `sections/<key>/reroll|retry|restore`). The character's
 own refs (`characterRef`, internal lineage id) never appear on the creator wire
@@ -49,16 +48,19 @@ a ref that doesn't exist. There is no redirect layer.
   resolvers.
 - **Every emitter hands out short refs natively** — there is no fallback layer
   to lean on:
-  - `Character.shortId` / `Persona.shortId` / `Lorebook.shortId` /
-    `ChatSession.shortId` are set on every store read; `ResumeInfo` carries
-    `chatShortId`; `GeneratedImageView` carries `characterLineageShortId`.
-  - Create/clone/import API responses include the ref (`/api/characters/create`,
-    `…/clone`, `/api/import/*`, chat creation, chat-import commit outcomes,
-    persona/lorebook creates).
+  - `Character.shortId` and `ChatSession.shortId` are set on every store read;
+    `ResumeInfo` carries `chatShortId`; `GeneratedImageView` carries
+    `characterRef`. Since the API cutover (2026-08-21), `Persona`, `Lorebook`,
+    `LorebookEntry`, the studio session/turn and the generated image have no
+    separate `shortId` field at all — their `id` **is** the ref, and the uuid
+    stays inside the owning store module.
+  - Create/clone/import API responses include the ref (`POST /api/characters`,
+    `…/clone`, `/api/chats/import/*`, chat creation, chat-import commit
+    outcomes, persona/lorebook creates).
   - The chat room tree threads a `characterRef` prop (page → ChatPanel →
-    ChatMenu/HistoryDropdown/MemoryDrawer) so client pushes emit short URLs
-    while API calls keep internal ids; `CharacterActions` and the list-action
-    components take an `editRef` for the same split.
+    ChatMenu/HistoryDropdown/MemoryDrawer). The `editRef`-beside-`id` split the
+    list actions used to carry is gone: one ref prop now serves the link AND the
+    API call, because since the API cutover both take the same id.
   - `/start` resolves the clone's ref before redirecting; fork/remix APIs
     return short-ref URLs.
 - **No slugs on private URLs.** In `/chats/[id]/[chatId]` a name-slug is

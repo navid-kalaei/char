@@ -36,6 +36,11 @@ export const lorebookEntry = pgTable(
   "lorebook_entry",
   {
     id: text().primaryKey().notNull(),
+    // Humane URL alias (short-id.ts): the [entryId] segment of
+    // /api/lorebooks/[id]/entries/[entryId]. The UUID PK stays the internal key.
+    // This table has no user_id, so resolution goes through the owned parent
+    // lorebook — a foreign ref 404s exactly like an unknown one.
+    shortId: text("short_id").notNull(),
     lorebookId: text("lorebook_id").notNull(),
     title: text().default("").notNull(),
     // Live DB default is the single-empty-string array '{""}' — matched exactly
@@ -58,6 +63,7 @@ export const lorebookEntry = pgTable(
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    uniqueIndex("lorebook_entry_short_id_uq").on(table.shortId),
     index("lorebook_entry_book_idx").using(
       "btree",
       table.lorebookId.asc().nullsLast(),

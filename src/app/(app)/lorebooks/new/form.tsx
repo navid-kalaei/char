@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Lorebook } from "@/lib/lorebooks/lorebook-types";
+import { LOREBOOKS_API } from "@/lib/api-urls";
 
 export function NewLorebookForm() {
   const router = useRouter();
@@ -27,12 +28,12 @@ export function NewLorebookForm() {
     setBusy(true);
     setError(null);
     try {
-      const data = await apiSend<{ lorebook: Lorebook }>("POST", "/api/lorebooks", {
+      const data = await apiSend<{ lorebook: Lorebook }>("POST", LOREBOOKS_API, {
         name,
         description,
         globallyEnabled,
       });
-      router.push(lorebookEditorUrl(data.lorebook.shortId ?? data.lorebook.id));
+      router.push(lorebookEditorUrl(data.lorebook.id));
       router.refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Network error");

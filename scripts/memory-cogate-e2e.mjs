@@ -71,7 +71,8 @@ async function signIn(email, password, name) {
 const json = (b) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 const putSettings = (f, patch) => f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
 // Drive one turn and wait for the fire-and-forget post-reply memory tail to settle.
-async function turn(f, id, message) { const r = await f("/api/chat", json({ characterId: id, message })); await r.text().catch(() => {}); await sleep(1200); return r.status; }
+// §10 A3: a turn is a message posted into ONE chat, addressed by its short ref.
+async function turn(f, chatRef, message) { const r = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message })); await r.text().catch(() => {}); await sleep(1200); return r.status; }
 
 function boot() {
   console.log(`Booting next dev :${PORT} (faked inference + faked extraction, isolated)…`);
@@ -145,7 +146,11 @@ async function run() {
 
   const form = new FormData();
   form.append("payload", JSON.stringify({ name: "Mara", description: "A guide who remembers.", firstMessage: "Welcome. What shall we do?" }));
-  const id = (await (await f("/api/characters/create", { method: "POST", body: form })).json()).characterId;
+  const createdChar = await (await f("/api/characters", { method: "POST", body: form })).json();
+  const id = createdChar.characterId;
+  const chatRef = (
+    await (await f(`/api/characters/${encodeURIComponent(createdChar.shortId)}/chats`, json({}))).json()
+  ).chat?.shortId;
   check("character created", !!id);
 
   // ── Check 1 — cadence gate through the route, tested via the setting itself ──
@@ -154,13 +159,13 @@ async function run() {
   // turn must NOT extract; drop it to 1 and the next turn must.
   await setCombinedPass(p, false); // instance-wide: the two-call path for check 1
   await putSettings(f, { connection: { source: "openrouter", model: "openai/gpt-4o-mini" }, memoryEnabled: true, summaryEnabled: true, memoryExtractionEveryNTurns: 50 });
-  await turn(f, id, "We set out from the village at dawn.");
+  await turn(f, chatRef, "We set out from the village at dawn.");
   let c = await chatRow(p, uid);
   check("CADENCE: below everyN the extractor is a no-op (pointer held at 0)", Number(c?.extracted_through) === 0, `extracted_through=${c?.extracted_through}`);
   check("CADENCE: below everyN no extraction usage row", (await usageCount(p, uid, "extraction")) === 0);
 
   await putSettings(f, { memoryExtractionEveryNTurns: 1 }); // partial patch — connection preserved
-  await turn(f, id, "We follow the river north and make camp.");
+  await turn(f, chatRef, "We follow the river north and make camp.");
   c = await chatRow(p, uid);
   check("CADENCE: at the boundary the extractor runs (pointer advances)", Number(c?.extracted_through) > 0, `extracted_through=${c?.extracted_through}`);
   check("CADENCE: the boundary produced an extraction usage row", (await usageCount(p, uid, "extraction")) >= 1);
@@ -176,7 +181,7 @@ async function run() {
   // kind 'summary' ever exist (the summariser was never called).
   await setCombinedPass(p, true); // instance-wide (admin key) — a per-user PUT would be dropped
   await putSettings(f, { connection: { source: "openrouter", model: "myco/private-llm-cogate", contextWindowOverride: 1200, maxTokens: 256 }, memoryEnabled: true, summaryEnabled: true, memoryExtractionEveryNTurns: 1 });
-  for (let i = 0; i < 12; i++) await turn(f, id, `${FILLER.repeat(3)}(${i})`);
+  for (let i = 0; i < 12; i++) await turn(f, chatRef, `${FILLER.repeat(3)}(${i})`);
   await sleep(800);
   c = await chatRow(p, uid);
   console.log(`[dbg] after check2: msgs=${await msgCount(p, c.id)} extracted=${c?.extracted_through} summarised=${c?.summarised_through} summaryLen=${(c?.summary ?? "").length} extractionRows=${await usageCount(p, uid, "extraction")} summaryRows=${await usageCount(p, uid, "summary")}`);

@@ -42,6 +42,7 @@ import {
   type AuthoredLoreEntryDTO,
 } from "@/lib/validators";
 import { cn } from "@/lib/utils";
+import { chatMemoryApi, chatMemoryEntityApi, chatMemoryPromoteApi } from "@/lib/api-urls";
 
 // In-chat "Memory" surface, revised per Nav Hi-Fi 4e/4f: live memory first
 // (Scene as a tinted card, then Pinned, then Cast open / Places / Facts
@@ -60,7 +61,7 @@ import { cn } from "@/lib/utils";
 // authored lore stays in the character editor.
 
 interface Props {
-  chatId: string;
+  chatRef: string;
   /** lineageId — used to link to the character's editor for managing lore. */
   characterId: string;
   /** Humane URL ref (short id) — what the editor link emits. */
@@ -93,7 +94,7 @@ const SECTION_LABEL =
   "text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground";
 
 export function MemoryDrawer({
-  chatId,
+  chatRef,
   characterId,
   characterRef,
   open,
@@ -120,7 +121,7 @@ export function MemoryDrawer({
   const [editingId, setEditingId] = useState<string | null>(null);
   // Which entity the touch action sheet is open for (coarse pointers only).
   const [sheetFor, setSheetFor] = useState<MemoryEntityDTO | null>(null);
-  const base = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory`;
+  const base = chatMemoryApi(chatRef);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -163,25 +164,25 @@ export function MemoryDrawer({
     setError(err instanceof ApiError ? err.message : fallback);
   }
 
-  async function patch(id: string, body: Record<string, unknown>) {
+  async function patch(ref: string, body: Record<string, unknown>) {
     try {
-      await apiSend("PATCH", `${base}/${encodeURIComponent(id)}`, body, MemoryEntityResponseSchema);
+      await apiSend("PATCH", chatMemoryEntityApi(chatRef, ref), body, MemoryEntityResponseSchema);
       await load();
     } catch (err) {
       fail(err, "Couldn’t save that change. Try again.");
     }
   }
-  async function forget(id: string) {
+  async function forget(ref: string) {
     try {
-      await apiSend("DELETE", `${base}/${encodeURIComponent(id)}`);
+      await apiSend("DELETE", chatMemoryEntityApi(chatRef, ref));
       await load();
     } catch (err) {
       fail(err, "Couldn’t forget that. Try again.");
     }
   }
-  async function promote(id: string) {
+  async function promote(ref: string) {
     try {
-      await apiSend("POST", `${base}/${encodeURIComponent(id)}/promote`, undefined, MemoryEntityResponseSchema);
+      await apiSend("POST", chatMemoryPromoteApi(chatRef, ref), undefined, MemoryEntityResponseSchema);
       await load();
       router.refresh(); // a new character now exists in the library
     } catch (err) {
@@ -251,9 +252,9 @@ export function MemoryDrawer({
 
   const itemProps = {
     coarse,
-    onPin: (id: string, p: boolean) => void patch(id, { pinned: p }),
-    onSave: (id: string, body: Record<string, unknown>) => void patch(id, body),
-    onForget: (id: string) => void forget(id),
+    onPin: (ref: string, p: boolean) => void patch(ref, { pinned: p }),
+    onSave: (ref: string, body: Record<string, unknown>) => void patch(ref, body),
+    onForget: (ref: string) => void forget(ref),
     editingId,
     onBeginEdit: setEditingId,
     onEndEdit: () => setEditingId(null),
@@ -413,7 +414,7 @@ export function MemoryDrawer({
             </div>
           ) : null}
           {/* Only renders on a chat with unprocessed history — i.e. an imported one. */}
-          {view.memoryEnabled ? <MemoryBackfillPanel chatId={chatId} refreshKey={refreshKey} /> : null}
+          {view.memoryEnabled ? <MemoryBackfillPanel chatRef={chatRef} refreshKey={refreshKey} /> : null}
         </div>
       </div>
 
@@ -421,10 +422,10 @@ export function MemoryDrawer({
         entity={sheetFor}
         canPromote={sheetFor != null && view.cast.some((e) => e.id === sheetFor.id)}
         onClose={() => setSheetFor(null)}
-        onPin={(e) => void patch(e.id, { pinned: !e.pinned })}
+        onPin={(e) => void patch(e.ref, { pinned: !e.pinned })}
         onEdit={(e) => setEditingId(e.id)}
-        onPromote={(e) => void promote(e.id)}
-        onForget={(e) => void forget(e.id)}
+        onPromote={(e) => void promote(e.ref)}
+        onForget={(e) => void forget(e.ref)}
       />
     </aside>
   );
@@ -553,9 +554,12 @@ function SceneCard({
 
 interface ItemCallbacks {
   coarse: boolean;
-  onPin: (id: string, pinned: boolean) => void;
-  onSave: (id: string, body: Record<string, unknown>) => void;
-  onForget: (id: string) => void;
+  /** These carry the entity's humane SHORT ref — the id the API addresses
+   *  (§10 A2). `onBeginEdit` below is the exception: it is local editing state,
+   *  compared against `entity.id`, and never reaches a request. */
+  onPin: (ref: string, pinned: boolean) => void;
+  onSave: (ref: string, body: Record<string, unknown>) => void;
+  onForget: (ref: string) => void;
   editingId: string | null;
   onBeginEdit: (id: string) => void;
   onEndEdit: () => void;
@@ -568,7 +572,7 @@ interface SectionProps extends ItemCallbacks {
   open: boolean;
   onToggle: () => void;
   canPromote?: boolean;
-  onPromote?: (id: string) => void;
+  onPromote?: (ref: string) => void;
   /** Scene presence (roadmap P2, Cast only): whether this name is in the tracked
    *  scene's present list. Undefined → no scene tracked → no chips. */
   isPresent?: (name: string) => boolean;
@@ -640,7 +644,7 @@ function MemoryItem({
 }: ItemCallbacks & {
   entity: MemoryEntityDTO;
   canPromote?: boolean;
-  onPromote?: (id: string) => void;
+  onPromote?: (ref: string) => void;
   /** Roadmap P2 (Cast with a tracked scene only): in the scene's present list? */
   present?: boolean;
   onTogglePresent?: () => void;
@@ -670,7 +674,7 @@ function MemoryItem({
     onBeginEdit(entity.id);
   }
   function save() {
-    onSave(entity.id, { name: name.trim() || entity.name, description, state });
+    onSave(entity.ref, { name: name.trim() || entity.name, description, state });
     onEndEdit();
   }
 
@@ -746,7 +750,7 @@ function MemoryItem({
               <IconButton
                 aria-label={entity.pinned ? "Unpin" : "Pin (always send)"}
                 title={entity.pinned ? "Unpin" : "Pin (always send)"}
-                onClick={() => onPin(entity.id, !entity.pinned)}
+                onClick={() => onPin(entity.ref, !entity.pinned)}
                 className={cn(
                   "h-6 w-6 transition-opacity",
                   entity.pinned
@@ -792,7 +796,7 @@ function MemoryItem({
                           type="button"
                           onClick={() => {
                             setMenuOpen(false);
-                            onPromote(entity.id);
+                            onPromote(entity.ref);
                           }}
                           className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground/90 hover:bg-accent"
                         >
@@ -803,7 +807,7 @@ function MemoryItem({
                         type="button"
                         onClick={() => {
                           setMenuOpen(false);
-                          onForget(entity.id);
+                          onForget(entity.ref);
                         }}
                         className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive hover:bg-destructive/10"
                       >

@@ -22,14 +22,14 @@ async function main() {
       cmd?: string;
       charHash?: string;
       personaUserId?: string;
-      personaId?: string;
+      personaRef?: string;
     };
     if (msg?.cmd === "read") {
       try {
         const char = msg.charHash ? await store.getAvatar(msg.charHash) : null;
         const persona =
-          msg.personaUserId && msg.personaId
-            ? await personas.readAvatar(msg.personaUserId, msg.personaId)
+          msg.personaUserId && msg.personaRef
+            ? await personas.readAvatar(msg.personaUserId, msg.personaRef)
             : null;
         process.send?.({
           charHex: char ? char.toString("hex") : null,

@@ -20,6 +20,7 @@ import pg from "pg";
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 function loadEnvLocal() {
   let raw = "";
@@ -192,7 +193,7 @@ async function seedCharacter(uid) {
   );
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -232,7 +233,7 @@ async function main() {
 
   // Zero balance → the send must persist a QUEUED turn.
   const created = await (await f("/api/studio/sessions", json({ characterId: charRef }))).json();
-  const sessionRef = created.session?.shortId;
+  const sessionRef = created.session?.id; // §10 A2: the wire id IS the ref
   check("studio session created", typeof sessionRef === "string");
   const turnRes = await f(`/api/studio/sessions/${sessionRef}/turns`, json({ text: "A portrait when funds land" }));
   const turnBody = await turnRes.json();
@@ -295,7 +296,7 @@ async function main() {
   // and the credit must land via the forwarded signed delivery ONLY.
   console.log("\nIn-sheet PaymentIntent rail (real confirm + delivery)\n");
   const balBefore = await (await f("/api/billing/balance")).json();
-  const intentRes = await f("/api/billing/topup/intent", json({ amountUsd: 5 }));
+  const intentRes = await f("/api/billing/topups/intent", json({ amountUsd: 5 }));
   const intentBody = await intentRes.json();
   const clientSecret = intentBody.clientSecret ?? "";
   check("intent route returns a client secret", intentRes.status === 200 && /^pi_/.test(clientSecret), JSON.stringify(intentBody));

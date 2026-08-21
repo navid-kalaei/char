@@ -628,7 +628,9 @@ export async function modelList(
 }
 
 export interface UserSlice {
-  userId: string;
+  /** The account's ADMIN ref (§10 A2). Null when the usage row's user is gone —
+   *  the row still counts, it just isn't linkable. */
+  userRef: string | null;
   email: string | null;
   requests: number;
   sessions: number;
@@ -655,13 +657,15 @@ export interface CharacterDetail {
  * same cap. */
 async function topUsersByWhere(where: SQL): Promise<UserSlice[]> {
   const { rows } = await db.execute(
-    sql`SELECT user_id, u.email, count(*) AS requests, count(DISTINCT chat_id) AS sessions,
+    // `u.short_id` rides along because this slice is rendered as a LINK to
+    // /admin/users/<ref> — §10 A2's id, never the uuid the events key on.
+    sql`SELECT user_id, u.short_id, u.email, count(*) AS requests, count(DISTINCT chat_id) AS sessions,
                coalesce(sum(total_tokens),0) AS tokens, extract(epoch FROM max(created_at)) * 1000 AS last_at
           FROM usage_event LEFT JOIN "user" u ON u.id = user_id
-         WHERE ${where} GROUP BY user_id, u.email ORDER BY requests DESC LIMIT 15`
+         WHERE ${where} GROUP BY user_id, u.short_id, u.email ORDER BY requests DESC LIMIT 15`
   );
   return rows.map((x) => ({
-    userId: String(x.user_id),
+    userRef: x.short_id ? String(x.short_id) : null,
     email: x.email ? String(x.email) : null,
     requests: num(x.requests),
     sessions: num(x.sessions),

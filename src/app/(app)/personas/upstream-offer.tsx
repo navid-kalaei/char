@@ -29,9 +29,11 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import type { UpstreamChange } from "@/lib/community/persona-copies";
 import type { UpstreamMode } from "@/lib/community/types";
 import { cn } from "@/lib/utils";
+import { personaUpstreamApi } from "@/lib/api-urls";
 
 export interface UpstreamOfferProps {
-  personaId: string;
+  /** The caller's own copy, by its short ref (§10 A2). */
+  personaRef: string;
   /** The version this copy is reconciled with, and the source's latest. */
   basedOnSeq: number;
   currentSeq: number;
@@ -67,7 +69,7 @@ function editedChoices(seq: number): { mode: UpstreamMode; label: string; detail
 }
 
 export function UpstreamOffer({
-  personaId,
+  personaRef,
   basedOnSeq,
   currentSeq,
   edited,
@@ -95,7 +97,7 @@ export function UpstreamOffer({
     try {
       await apiSend(
         "POST",
-        `/api/community/personas/${encodeURIComponent(personaId)}/upstream`,
+        personaUpstreamApi(personaRef),
         { mode },
         undefined,
         { signal: ctrl.signal },

@@ -31,6 +31,7 @@ import {
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import { CreatorReview } from "./creator-review";
 import type { AvatarCandidate } from "./avatar-rail";
+import { CHARACTERS_API, LOREBOOKS_API, characterApi, lorebookEntriesApi } from "@/lib/api-urls";
 
 /** The editor's per-field "still generating" set. Always empty now: the v1
  *  whole-character mock that staggered field reveals is gone from this machine —
@@ -53,7 +54,7 @@ export function BlankCharacterEditor() {
   // Image generation must root in an owned lineage (§10.2), so the first
   // generation creates the character from the current draft; from then on the
   // final Create is an UPDATE against this pair (cardId = the PUT's baseCardId).
-  const [createdChar, setCreatedChar] = useState<{ lineageId: string; cardId: string; shortId?: string } | null>(
+  const [createdChar, setCreatedChar] = useState<{ lineageId: string; cardId: string; shortId: string } | null>(
     null,
   );
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -153,14 +154,18 @@ export function BlankCharacterEditor() {
       fd.append("payload", JSON.stringify(buildPayload()));
       const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
         "POST",
-        "/api/characters/create",
+        CHARACTERS_API,
         fd,
       );
       if (!data.characterId || !data.cardId) throw new Error(data.error ?? "Request failed");
+      // shortId is what the follow-up PUT addresses (§10 A2), so a create that
+      // somehow answered without one cannot be saved against — treat it as the
+      // failed request it is instead of storing an unusable pair.
+      if (!data.shortId) throw new Error(data.error ?? "Request failed");
       setCreatedChar({
         lineageId: data.characterId,
         cardId: data.cardId,
-        ...(data.shortId ? { shortId: data.shortId } : {}),
+        shortId: data.shortId,
       });
       setDirty(true); // the draft now outlives the tab, but edits since are unsaved
       setGenerateOpen(true);
@@ -226,8 +231,8 @@ export function BlankCharacterEditor() {
       const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
         createdChar ? "PUT" : "POST",
         createdChar
-          ? `/api/characters/${encodeURIComponent(createdChar.lineageId)}`
-          : "/api/characters/create",
+          ? characterApi(createdChar.shortId)
+          : CHARACTERS_API,
         fd,
       );
       if (!data.characterId) throw new Error(data.error ?? "Request failed");
@@ -292,7 +297,7 @@ export function BlankCharacterEditor() {
           onClose={() => setGenerateOpen(false)}
           subject={{
             kind: "character",
-            lineageId: createdChar.lineageId,
+            ref: createdChar.shortId,
             name: form.name,
             description: form.description,
             personality: form.personality,
@@ -349,14 +354,14 @@ async function persistLore(
   const usable = entries.filter((e) => e.content.trim() || e.keys.length);
   if (!usable.length) return "";
   try {
-    const { lorebook } = await apiSend<{ lorebook: { id: string } }>("POST", "/api/lorebooks", {
+    const { lorebook } = await apiSend<{ lorebook: { id: string } }>("POST", LOREBOOKS_API, {
       name: `${characterName} — lore`,
       characterIds: [characterId],
     });
     for (const entry of usable) {
       await apiSend(
         "POST",
-        `/api/lorebooks/${encodeURIComponent(lorebook.id)}/entries`,
+        lorebookEntriesApi(lorebook.id),
         { title: entry.title, keys: entry.keys, content: entry.content },
       );
     }

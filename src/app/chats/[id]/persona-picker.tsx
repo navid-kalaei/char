@@ -8,6 +8,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
+import { PERSONA_ACTIVE_API } from "@/lib/api-urls";
 
 /** The slim persona view the chat header needs — never the full Persona
  * (its prompt-side fields don't belong in this component's props). */
@@ -52,7 +53,7 @@ export function PersonaPicker({
     setPending(true);
     setError(null);
     try {
-      await apiSend("POST", "/api/personas/active", { activeId: id });
+      await apiSend("PUT", PERSONA_ACTIVE_API, { activeId: id });
       const name = personas.find((p) => p.id === id)?.name ?? "You";
       onSwitched?.(name);
       setOpen(false);

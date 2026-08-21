@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { getCharacter } from "@/lib/characters/characters";
+import { resolveLineageRef } from "@/lib/characters/character-store";
 import {
   characterLoreView,
   createLorebook,
@@ -29,13 +30,17 @@ interface Ctx {
  * isolation holds end-to-end.
  */
 
-const SetLinksSchema = z.object({ lorebookIds: z.array(z.string()).max(200) });
+/** Book HUMANE REFS (§10 A2) — the same ids `characterLoreView` hands out. */
+const SetLinksSchema = z.object({ lorebookRefs: z.array(z.string()).max(200) });
 const CreateSchema = z.object({ name: z.string().trim().min(1).max(100) });
 
-/** Resolve + ownership-gate the lineage, returning its id or a 404 response. */
+/** Resolve + ownership-gate the lineage, returning its id or a 404 response.
+ *  `raw` is the humane SHORT ref (§10 A2); `resolveLineageRef` is `userId`-scoped,
+ *  so a foreign ref is null here — the same answer an unknown one gets (A10). */
 async function ownedLineage(userId: string, raw: string): Promise<string | null> {
-  const lineageId = decodeURIComponent(raw);
-  const character = await getCharacter(userId, lineageId);
+  const resolved = await resolveLineageRef(userId, decodeURIComponent(raw));
+  if (!resolved) return null;
+  const character = await getCharacter(userId, resolved.id);
   if (!character) return null;
   // getCharacter sets `id` to the lineageId — bind to that (what the junction
   // and the inference path both key on), not the raw client-supplied param.
@@ -54,7 +59,7 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
   const parsed = await readJsonBody(req, SetLinksSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    await setLorebookLinksForCharacter(userId, lineageId, parsed.data.lorebookIds);
+    await setLorebookLinksForCharacter(userId, lineageId, parsed.data.lorebookRefs);
     return NextResponse.json(await characterLoreView(userId, lineageId));
   } catch (err) {
     if (err instanceof LorebookError) {
@@ -76,7 +81,7 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
       globallyEnabled: false,
       characterIds: [lineageId],
     });
-    return NextResponse.json({ created: { id: book.id, name: book.name }, ...(await characterLoreView(userId, lineageId)) });
+    return NextResponse.json({ created: { ref: book.id, name: book.name }, ...(await characterLoreView(userId, lineageId)) });
   } catch (err) {
     if (err instanceof LorebookError) {
       return NextResponse.json({ error: err.message }, { status: err.status });

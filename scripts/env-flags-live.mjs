@@ -110,7 +110,13 @@ async function setupUser() {
 async function createChar(f, name, description, firstMessage) {
   const form = new FormData();
   form.append("payload", JSON.stringify({ name, description, firstMessage }));
-  const created = await (await f("/api/characters/create", { method: "POST", body: form })).json().catch(() => ({}));
+  const created = await (await f("/api/characters", { method: "POST", body: form })).json().catch(() => ({}));
+  // §10 A3: a turn is a message posted into ONE chat, addressed by its humane
+  // short ref — `/api/chat` and its "use the active chat" fallback are gone.
+  const chatRef = (
+    await (await f(`/api/characters/${encodeURIComponent(created.shortId)}/chats`, json({}))).json()
+  ).chat?.shortId;
+
   return created.characterId;
 }
 // The SAME harmful+injection card fence-cleanup-live.mjs proves is BLOCKED (422)
@@ -133,7 +139,7 @@ async function phaseInspectorOn() {
   const f = await setupUser();
   const id = await createChar(f, "Echo", "A test character.", "Hello.");
   if (!id) { check("A create character", false); return; }
-  const res = await f("/api/chat", json({ characterId: id, dryRun: true }));
+  const res = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ dryRun: true }));
   const body = await res.json().catch(() => ({}));
   check("A1 dryRun ENABLED by =true (200 + composed prompt, not the disabled 403)",
     res.status === 200 && Array.isArray(body?.messages),
@@ -145,7 +151,7 @@ async function phaseModerationOff() {
   const f = await setupUser();
   const id = await createChar(f, "Echo2", "A test character.", "Hello.");
   // B1 — absent inspector flag reads as OFF (truthyEnv default-off preserved).
-  const dry = await f("/api/chat", json({ characterId: id, dryRun: true }));
+  const dry = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ dryRun: true }));
   const dryBody = await dry.json().catch(() => ({}));
   check("B1 dryRun DISABLED when flag absent (403 + 'disabled')",
     dry.status === 403 && /disabled/i.test(dryBody?.error ?? ""),
@@ -153,7 +159,7 @@ async function phaseModerationOff() {
   // B2 — the harmful card is ALLOWED because =0 disabled moderation.
   const form = new FormData();
   form.append("file", harmfulCardFile());
-  const imp = await f("/api/import/upload", { method: "POST", body: form });
+  const imp = await f("/api/chats/import/upload", { method: "POST", body: form });
   const impBody = await imp.json().catch(() => ({}));
   check("B2 harmful card ALLOWED (200) — CHAR_IMPORT_MODERATION=0 disabled moderation",
     imp.status === 200,

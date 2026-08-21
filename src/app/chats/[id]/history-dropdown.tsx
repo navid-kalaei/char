@@ -9,6 +9,7 @@ import { apiSend } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
+import { characterChatsApi } from "@/lib/api-urls";
 
 export interface SiblingChatRef {
   id: string;
@@ -28,13 +29,12 @@ export interface SiblingChatRef {
  * Desktop: an anchored dropdown under the title chip. Mobile: a bottom sheet.
  */
 export function HistoryDropdown({
-  characterId,
   characterRef,
   chats,
   variant,
 }: {
-  characterId: string;
-  /** Humane URL ref (short id) — what links/pushes emit; APIs keep `characterId`. */
+  /** The character's humane SHORT ref — what links and pushes emit, and since
+   *  §10 A2 what the API takes too, so the internal uuid is gone from here. */
   characterRef: string;
   chats: SiblingChatRef[];
   /** "chip" = desktop header title chip; "scrim" = mobile art-header title line. */
@@ -59,7 +59,7 @@ export function HistoryDropdown({
     try {
       const data = await apiSend<{ chat?: { id?: string; shortId?: string } }>(
         "POST",
-        `/api/chats/${encodeURIComponent(characterId)}`,
+        characterChatsApi(characterRef),
         { action: "new" }
       );
       const newRef = data.chat?.shortId ?? data.chat?.id;

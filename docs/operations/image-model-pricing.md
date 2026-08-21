@@ -122,6 +122,6 @@ family joins the roster:
    Real cost/image = delta ÷ N ÷ 10 000 USD.
 5. Update this doc's tables + the YAML (`costMicroPerImage` = measured,
    `priceMicroPerImage` = 2×), then `npm run image-catalog:seed -- --force`.
-6. Sanity-check `/api/images/generate` returns the new `priceMicroPerImage`
+6. Sanity-check `POST /api/images` returns the new `priceMicroPerImage`
    values and the picker modal renders them (sub-cent prices need
    `usdFromMicro`, which already handles four decimals).

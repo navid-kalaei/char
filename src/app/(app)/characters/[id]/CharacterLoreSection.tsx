@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { LorebookBindingPaths } from "@/components/lorebook-binding-paths";
 import type { CharacterLoreView } from "@/lib/lorebooks/lorebooks";
+import { characterLorebooksApi } from "@/lib/api-urls";
 
 // `/api/characters/[id]/lorebooks` returns the server type verbatim — alias it so
 // the wire shape can't drift from the producer (type-only: erased at build).
@@ -25,11 +26,14 @@ type LoreView = CharacterLoreView;
  * (withUser + zod + per-user isolation) and return the fresh view.
  */
 export function CharacterLoreSection({
-  lineageId,
+  lineageRef,
   initial,
   importedWorld,
 }: {
-  lineageId: string;
+  /** The character's humane SHORT ref — the same one the page URL carries, and
+   *  since §10 A2 the same one the API takes. The internal lineage uuid no
+   *  longer crosses to the client. */
+  lineageRef: string;
   initial: LoreView;
   /** The card's `world` metadata — offered as a one-click "create & attach". */
   importedWorld: string;
@@ -43,7 +47,7 @@ export function CharacterLoreSection({
   // point instead of a dropdown + a name field + a button all competing.
   const [adding, setAdding] = useState(false);
 
-  const base = `/api/characters/${encodeURIComponent(lineageId)}/lorebooks`;
+  const base = characterLorebooksApi(lineageRef);
 
   async function run(fn: () => Promise<LoreView>) {
     setBusy(true);
@@ -57,18 +61,18 @@ export function CharacterLoreSection({
     }
   }
 
-  function setLinks(ids: string[]) {
-    return run(() => apiSend<LoreView>("PUT", base, { lorebookIds: ids }));
+  function setLinks(refs: string[]) {
+    return run(() => apiSend<LoreView>("PUT", base, { lorebookRefs: refs }));
   }
 
-  function attach(id: string) {
-    if (!id) return;
+  function attach(ref: string) {
+    if (!ref) return;
     setPicker("");
-    return setLinks([...view.attached.map((b) => b.id), id]);
+    return setLinks([...view.attached.map((b) => b.ref), ref]);
   }
 
-  function detach(id: string) {
-    return setLinks(view.attached.map((b) => b.id).filter((x) => x !== id));
+  function detach(ref: string) {
+    return setLinks(view.attached.map((b) => b.ref).filter((x) => x !== ref));
   }
 
   function create(name: string) {
@@ -110,10 +114,10 @@ export function CharacterLoreSection({
       {view.attached.length > 0 ? (
         <ul className="divide-y rounded-lg border">
           {view.attached.map((b) => (
-            <li key={b.id} className="group flex items-center gap-2.5 px-3 py-2 text-sm">
+            <li key={b.ref} className="group flex items-center gap-2.5 px-3 py-2 text-sm">
               <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
               <Link
-                href={lorebookEditorUrl(b.shortId)}
+                href={lorebookEditorUrl(b.ref)}
                 className="truncate font-medium hover:underline"
               >
                 {b.name}
@@ -124,14 +128,14 @@ export function CharacterLoreSection({
                   : `${b.entryCount} ${b.entryCount === 1 ? "entry" : "entries"}`}
               </span>
               <Link
-                href={lorebookEditorUrl(b.shortId)}
+                href={lorebookEditorUrl(b.ref)}
                 className="ml-auto shrink-0 text-xs font-medium text-muted-foreground hover:text-primary hover:underline"
               >
                 {b.entryCount === 0 ? "add an entry →" : "edit →"}
               </Link>
               <button
                 type="button"
-                onClick={() => detach(b.id)}
+                onClick={() => detach(b.ref)}
                 disabled={busy}
                 aria-label={`Remove ${b.name}`}
                 title={`Remove ${b.name}`}
@@ -176,7 +180,7 @@ export function CharacterLoreSection({
             >
               <option value="">Attach an existing book…</option>
               {view.available.map((b) => (
-                <option key={b.id} value={b.id}>
+                <option key={b.ref} value={b.ref}>
                   {b.name}
                 </option>
               ))}

@@ -33,6 +33,14 @@ export const user = pgTable(
     gender: text(),
     // Added by the two-factor plugin (created via `@better-auth/cli migrate`).
     twoFactorEnabled: boolean("twoFactorEnabled"),
+    // ── humane user ref (migration 0059) ──
+    // The short id every admin URL carries — page (`/admin/users/[id]`) and API
+    // (`/api/admin/users/[id]/billing`) alike, so the two never disagree. Added
+    // by a hand-written Drizzle migration for the same reason as the stat
+    // columns and `handle` below: `user` is Better-Auth-owned and excluded from
+    // drizzle-kit's diff, so `generate` never emits it. NOT NULL with a unique
+    // index; minted at signup by the databaseHooks in lib/auth/auth.ts.
+    shortId: text("short_id").notNull(),
     // ── app stat columns (migration 0001) ──
     lastActiveAt: timestamp("lastActiveAt", { withTimezone: true, mode: "string" }),
     chatCount: integer("chatCount").default(0).notNull(),

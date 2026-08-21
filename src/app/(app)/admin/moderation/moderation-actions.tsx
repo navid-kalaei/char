@@ -4,7 +4,7 @@
 // island on the moderation surface.
 //
 // It implements no removal semantics. Each button posts a command to
-// `/api/admin/moderation`, which dispatches straight into the 7a engine
+// `/api/admin/moderation/actions`, which dispatches straight into the 7a engine
 // (`moderationDismiss` / `moderationRemove` / `banUser`); the dialog's job is to
 // state the blast radius before firing and to report the CascadeAudit that came
 // back after. The per-kind "what dies, what survives" copy is the §5 matrix
@@ -37,6 +37,7 @@ import {
   type ReportReason,
 } from "@/lib/community/types";
 import { cn } from "@/lib/utils";
+import { ADMIN_MODERATION_ACTIONS_API } from "@/lib/api-urls";
 
 /** §4's four line weights: what dies (red ✕), what only gets flagged (amber ⚑),
  *  what merely changes (blue ↻), what survives (muted •). */
@@ -203,7 +204,7 @@ export function ModerationActions({
   /** Pre-selects the reason the audit entry records. */
   topReason: ReportReason;
   openReports: number;
-  author: { userId: string; label: string; avatarUrl: string | null } | null;
+  author: { userRef: string; label: string; avatarUrl: string | null } | null;
   counts: CascadeCounts;
 }) {
   const router = useRouter();
@@ -220,7 +221,7 @@ export function ModerationActions({
     try {
       const res = await apiSend(
         "POST",
-        "/api/admin/moderation",
+        ADMIN_MODERATION_ACTIONS_API,
         command,
         ModerationResultSchema,
       );
@@ -432,7 +433,7 @@ export function ModerationActions({
           destructive
           busy={busy}
           onCancel={() => setPending(null)}
-          onConfirm={() => void run({ action: "ban", userId: author.userId, reason })}
+          onConfirm={() => void run({ action: "ban", userRef: author.userRef, reason })}
         >
           <p className="mb-3 font-mono text-[10.5px] leading-relaxed text-muted-foreground">
             Resolves {n(openReports, "report")} on this item + closes open reports across their

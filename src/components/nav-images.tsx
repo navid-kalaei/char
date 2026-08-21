@@ -26,6 +26,7 @@ import {
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { CHARACTERS_PATH } from "@/lib/app-urls";
+import { BILLING_BALANCE_API } from "@/lib/api-urls";
 
 /** The library page this nav entry owns. */
 export const MY_IMAGES_PATH = "/images";
@@ -47,7 +48,7 @@ export function useNavImages(enabled: boolean): {
     { revalidateOnFocus: false },
   );
   const { data: balance } = useApiQuery(
-    enabled ? "/api/billing/balance" : null,
+    enabled ? BILLING_BALANCE_API : null,
     BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
@@ -160,8 +161,8 @@ export function YourLatestCard({
   // studio of the newest image's own subject. A persona-rooted image has no
   // character studio, so it falls through to the library rather than a 404.
   const newest = images[0];
-  const generateHref = newest?.characterLineageShortId
-    ? studioUrl(newest.characterLineageShortId)
+  const generateHref = newest?.characterRef
+    ? studioUrl(newest.characterRef)
     : CHARACTERS_PATH;
 
   return (

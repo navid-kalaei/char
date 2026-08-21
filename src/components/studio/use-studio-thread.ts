@@ -23,6 +23,7 @@ import {
   type StudioTurnWire,
 } from "@/lib/studio/studio-schema";
 import { z } from "zod";
+import { BILLING_BALANCE_API, studioSessionApi, studioOpenerApi, studioTurnImagesApi, studioTurnsApi } from "@/lib/api-urls";
 
 /** Wait out a minute-window rate brake; longer windows surface as failure. */
 const RETRY_MAX_SEC = 120;
@@ -44,7 +45,7 @@ const DetailSchema = StudioSessionDetailResponseSchema;
 type Detail = z.infer<typeof DetailSchema>;
 
 export function detailKey(sessionRef: string): string {
-  return `/api/studio/sessions/${encodeURIComponent(sessionRef)}`;
+  return studioSessionApi(sessionRef);
 }
 
 export interface StudioThread {
@@ -71,11 +72,13 @@ export interface StudioThread {
 export function useStudioThread(args: {
   sessionRef: string;
   lineageId: string;
+  /** The same character's humane SHORT ref — what the images list is keyed by. */
+  lineageRef: string;
   fallback: { session: StudioSessionWire; turns: StudioTurnWire[] };
   /** Fired per delivered image (canvas auto-follow). */
   onImageDelivered?: (image: { id: string; url: string }) => void;
 }): StudioThread {
-  const { sessionRef, lineageId } = args;
+  const { sessionRef, lineageId, lineageRef } = args;
   const [sendingText, setSendingText] = useState<string | null>(null);
   const [sendingRef, setSendingRef] = useState<StudioReference | null>(null);
   const [streamingReply, setStreamingReply] = useState<string | null>(null);
@@ -107,7 +110,7 @@ export function useStudioThread(args: {
   // Same schema'd read as every balance consumer (shared-key discipline —
   // balance-schema.test.ts): the mutate is how each outcome refreshes money.
   const { mutate: refreshBalance } = useApiQuery(
-    "/api/billing/balance",
+    BILLING_BALANCE_API,
     BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
@@ -125,9 +128,9 @@ export function useStudioThread(args: {
   useEffect(() => {
     if (serverImageCount === prevImageCount.current) return;
     prevImageCount.current = serverImageCount;
-    void globalMutate(imageListKey({ kind: "character", lineageId }));
+    void globalMutate(imageListKey({ kind: "character", lineageRef }));
     void refreshBalance();
-  }, [serverImageCount, lineageId, refreshBalance]);
+  }, [serverImageCount, lineageRef, refreshBalance]);
 
   const bump = useCallback((turnId: string, delta: number) => {
     setPendingByTurn((p) => {
@@ -158,7 +161,7 @@ export function useStudioThread(args: {
     openerRequestedRef.current = true;
     const controller = new AbortController();
     abortsRef.current.add(controller);
-    apiSend("POST", `${detailKey(sessionRef)}/opener`, {}, StudioOpenerResponseSchema, {
+    apiSend("POST", studioOpenerApi(sessionRef), {}, StudioOpenerResponseSchema, {
       signal: controller.signal,
     })
       .then((res) => {
@@ -189,10 +192,10 @@ export function useStudioThread(args: {
         { revalidate: false },
       );
       // The filmstrip/canvas/grid all share the library key.
-      void globalMutate(imageListKey({ kind: "character", lineageId }));
+      void globalMutate(imageListKey({ kind: "character", lineageRef }));
       onDeliveredRef.current?.(image);
     },
-    [mutate, lineageId],
+    [mutate, lineageRef],
   );
 
   const generateOne = useCallback(
@@ -207,7 +210,7 @@ export function useStudioThread(args: {
           try {
             const res = await apiSend(
               "POST",
-              `/api/studio/turns/${encodeURIComponent(turnId)}/images`,
+              studioTurnImagesApi(turnId),
               {},
               StudioTurnImageResponseSchema,
               { signal: controller.signal },
@@ -280,10 +283,10 @@ export function useStudioThread(args: {
         // Raw fetch, not api-client: the reply streams live over the chat wire
         // protocol (deltas, then FINAL_MARKER + the {turn, queued} JSON;
         // failures ride ERROR_MARKER) — see the turns route.
-        const res = await fetch(`${detailKey(sessionRef)}/turns?stream=1`, {
+        const res = await fetch(studioTurnsApi(sessionRef, { stream: true }), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, ...(reference ? { referenceImageId: reference.id } : {}) }),
+          body: JSON.stringify({ text, ...(reference ? { referenceImageRef: reference.id } : {}) }),
           signal: controller.signal,
         });
         if (!res.ok || !res.body) {

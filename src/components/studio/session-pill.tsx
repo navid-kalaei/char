@@ -16,17 +16,19 @@ import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { imagePath } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
+import { STUDIO_SESSIONS_API, studioSessionApi } from "@/lib/api-urls";
 
 export function SessionPill({
   characterRef,
   sessions,
-  currentId,
+  currentRef,
   currentTitle,
   onChanged,
 }: {
   characterRef: string;
   sessions: StudioSessionListItem[];
-  currentId: string;
+  /** The open session's short ref — §10 A2's one id. */
+  currentRef: string;
   currentTitle: string;
   /** List mutated (rename/delete) — the room revalidates its lists. */
   onChanged: () => void;
@@ -45,7 +47,7 @@ export function SessionPill({
     setEditingId(null);
     if (!value || value === s.title) return;
     try {
-      await apiSend("PATCH", `/api/studio/sessions/${encodeURIComponent(s.shortId)}`, {
+      await apiSend("PATCH", studioSessionApi(s.id), {
         title: value,
       });
       onChanged();
@@ -59,9 +61,9 @@ export function SessionPill({
     if (!window.confirm("Delete this session? Its images stay in the library.")) return;
     setBusy(true);
     try {
-      await apiSend("DELETE", `/api/studio/sessions/${encodeURIComponent(s.shortId)}`);
+      await apiSend("DELETE", studioSessionApi(s.id));
       onChanged();
-      if (s.id === currentId) {
+      if (s.id === currentRef) {
         router.push(studioUrl(characterRef));
         router.refresh();
       }
@@ -73,13 +75,13 @@ export function SessionPill({
   async function newSession() {
     setBusy(true);
     try {
-      const data = await apiSend<{ session?: { shortId?: string } }>(
+      const data = await apiSend<{ session?: { id?: string } }>(
         "POST",
-        "/api/studio/sessions",
+        STUDIO_SESSIONS_API,
         { characterId: characterRef },
       );
       setOpen(false);
-      if (data.session?.shortId) router.push(studioUrl(characterRef, data.session.shortId));
+      if (data.session?.id) router.push(studioUrl(characterRef, data.session.id));
       else router.refresh();
     } finally {
       setBusy(false);
@@ -131,13 +133,13 @@ export function SessionPill({
                     <div
                       className={cn(
                         "flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2",
-                        s.id === currentId
+                        s.id === currentRef
                           ? "bg-accent font-medium"
                           : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
                       )}
                     >
                       <Link
-                        href={studioUrl(characterRef, s.shortId)}
+                        href={studioUrl(characterRef, s.id)}
                         onClick={() => setOpen(false)}
                         onDoubleClick={(e) => {
                           e.preventDefault();

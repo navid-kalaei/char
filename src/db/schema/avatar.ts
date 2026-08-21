@@ -21,7 +21,7 @@ export const bytea = customType<{ data: Buffer; driverData: Buffer }>({
 // is sha256(bytes) (== character_card.avatar_hash), and distinct cards can share
 // one hash, so this is a hash-keyed blob table (not a per-card column) to keep
 // the dedup win. NOT per-user: character avatars are shared content, served by a
-// public route (/api/public-avatar) for logged-out Discover — content-addressing
+// public route (/api/public-avatars) for logged-out Discover — content-addressing
 // itself prevents cross-user corruption (same bytes → same hash → an idempotent
 // no-op write).
 export const characterAvatar = pgTable("character_avatar", {

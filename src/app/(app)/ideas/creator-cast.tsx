@@ -278,7 +278,7 @@ function WritingMemberBody({
     <div className="flex flex-row gap-4 sm:gap-6">
       <div className="w-1/3 max-w-[200px] flex-none sm:w-1/4">
         {member.avatarPath ? (
-          // eslint-disable-next-line @next/next/no-img-element -- /api/avatar/<cardId> is a withUser-gated route
+          // eslint-disable-next-line @next/next/no-img-element -- /api/avatars/<cardId> is a withUser-gated route
           <img
             src={member.avatarPath}
             alt=""

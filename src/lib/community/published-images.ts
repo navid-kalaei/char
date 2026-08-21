@@ -88,7 +88,7 @@ export async function publicCharacterForLineage(
   return held ? { publicId: held.publicId, imagesAllowed: held.allowImageGeneration } : null;
 }
 
-export async function publishImage(userId: string, imageId: string): Promise<PublishImageResult> {
+export async function publishImage(userId: string, imageRef: string): Promise<PublishImageResult> {
   // 1. Ownership + eligibility. userId-scoped, so a foreign or unknown id is the
   // SAME miss (rule 6). `refuse`d rows are not part of the provenance registry
   // and their bytes are already purged.
@@ -103,7 +103,9 @@ export async function publishImage(userId: string, imageId: string): Promise<Pub
     .from(generatedImage)
     .where(
       and(
-        eq(generatedImage.id, imageId),
+        // §10 A2: an image is named by its humane short ref everywhere a client
+        // can name one — the listing hands out the same id this accepts.
+        eq(generatedImage.shortId, imageRef),
         eq(generatedImage.userId, userId),
         ne(generatedImage.screenVerdict, "refuse"),
       ),

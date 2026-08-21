@@ -96,17 +96,26 @@ async function run() {
 
   const form = new FormData();
   form.append("payload", JSON.stringify({ name: "Mara", description: "A guide.", firstMessage: "Welcome. What shall we do?" }));
-  const id = (await (await f("/api/characters/create", { method: "POST", body: form })).json()).characterId;
+  const created = await (await f("/api/characters", { method: "POST", body: form })).json();
+  const id = created.characterId;
+  // §10 A2: the per-character chats collection takes the humane SHORT ref.
+  const ref = created.shortId;
   check("character created", !!id);
+  // §10 A3: a turn is a message posted into ONE chat, so the chat must exist
+  // first — `/api/chat` no longer creates one as a side effect. A bare POST to
+  // the character's chats collection get-or-creates its active chat.
+  const chatRef = (
+    await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`, json({}))).json()
+  ).chat?.shortId;
 
-  const sane = await f("/api/chat", json({ characterId: id, message: "Hello there.", dryRun: true }));
+  const sane = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: "Hello there.", dryRun: true }));
   const saneBudget = (await sane.json().catch(() => ({}))).budget ?? {};
   check("window resolves to the 4k override", saneBudget.limit === WINDOW, `limit=${saneBudget.limit}`);
   check("a normal message is not trimmed", saneBudget.historyTrimmed === 0);
 
   // ── 1. The edge cap: over MAX_MESSAGE_CHARS → 400 at the zod boundary ──────
   const overCap = "x".repeat(MAX_MESSAGE_CHARS + 1);
-  const rejected = await f("/api/chat", json({ characterId: id, message: overCap }));
+  const rejected = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: overCap }));
   check("over-cap message → 400 at the zod boundary", rejected.status === 400, `HTTP ${rejected.status}`);
 
   const p = pool();
@@ -125,7 +134,7 @@ async function run() {
   const paste = "wordy ".repeat(8000);
   check("the paste is comfortably under the edge cap", paste.length < MAX_MESSAGE_CHARS);
 
-  const dry = await f("/api/chat", json({ characterId: id, message: paste, dryRun: true }));
+  const dry = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: paste, dryRun: true }));
   const b = (await dry.json().catch(() => ({}))).budget ?? {};
   console.log("dry-run budget:", JSON.stringify(b));
   check("the paste IS clamped, and the trim is reported", (b.historyTrimmed ?? 0) > 0, `historyTrimmed=${b.historyTrimmed}`);
@@ -138,13 +147,13 @@ async function run() {
   check("the turn still has history to answer", (b.includedHistory ?? 0) >= 1);
 
   // ── 3. A REAL turn: 200 and an answer, not a 400 and not a provider error ──
-  const real = await f("/api/chat", json({ characterId: id, message: paste }));
+  const real = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: paste }));
   const status = real.status;
   await real.text();
   check("the same paste sent for real → HTTP 200 (truncated, not refused)", status === 200, `HTTP ${status}`);
 
   await new Promise((r) => setTimeout(r, 1000));
-  const got = await (await f(`/api/chats/${encodeURIComponent(id)}`)).json();
+  const got = await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`)).json();
   const msgs = got.chats?.[0]?.messages ?? [];
   const lastUser = [...msgs].reverse().find((m) => m.role === "user");
   const lastChar = [...msgs].reverse().find((m) => m.role === "character");

@@ -19,6 +19,7 @@ import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import type { CodeRow } from "@/lib/billing/promo/promo-admin";
 import { adminPromoErrorMessage } from "../admin-error-messages";
 import { fmtDate } from "../promo-ui";
+import { adminPromoCodesApi } from "@/lib/api-urls";
 
 function codeStatus(c: CodeRow): { variant: "active" | "warning" | "error"; label: string } {
   if (c.disabled) return { variant: "error", label: "disabled" };
@@ -43,7 +44,7 @@ export function CodesPanel({
   codes: CodeRow[];
   onChanged: () => void;
 }) {
-  const codesUrl = `/api/admin/promo/campaigns/${campaignId}/codes`;
+  const codesUrl = adminPromoCodesApi(campaignId);
 
   // Transient "Copied" flag; the timeout lives in a ref and dies with the
   // component (rule 12).

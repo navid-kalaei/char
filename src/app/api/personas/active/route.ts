@@ -7,12 +7,15 @@ import { PersonaError, setActivePersona, setDefaultPersona } from "@/lib/persona
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Both are persona SHORT refs (§10 A2), or null to clear the slot. */
 const BodySchema = z.object({
   activeId: z.string().nullable().optional(),
   defaultId: z.string().nullable().optional(),
 });
 
-export const POST = withUser(async (req, _ctx, userId) => {
+// PUT, not POST: this REPLACES a named singleton (§14.11) — there is nothing to
+// create, and sending it twice is the same as sending it once.
+export const PUT = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;

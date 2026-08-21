@@ -73,6 +73,7 @@ import { MessageContent } from "@/components/message-content";
 import { displayTags } from "@/lib/community/tags";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { applyTemplating } from "@/lib/prompts/templating";
+import { publicAvatarApi } from "@/lib/api-urls";
 
 /**
  * The public character page — `/c/[id]` (community §3.1/§7, character wireframe
@@ -354,7 +355,7 @@ export default async function CharacterPage(props: PageProps) {
           <div className="relative -mx-4 h-[21rem] overflow-hidden sm:hidden">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={`/api/public-avatar/${encodeURIComponent(row.cardId)}`}
+              src={publicAvatarApi(row.cardId)}
               alt={`${character.name} portrait`}
               className="absolute inset-0 h-full w-full object-cover object-top"
             />
@@ -427,7 +428,7 @@ export default async function CharacterPage(props: PageProps) {
               public-avatar route, whose gate now accepts any published version. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={`/api/public-avatar/${encodeURIComponent(row.cardId)}`}
+            src={publicAvatarApi(row.cardId)}
             alt={`${character.name} portrait`}
             width={224}
             height={288}
@@ -855,7 +856,7 @@ export default async function CharacterPage(props: PageProps) {
                       {/* §01: every story row leads with the character art. */}
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={`/api/public-avatar/${encodeURIComponent(row.cardId)}`}
+                        src={publicAvatarApi(row.cardId)}
                         alt=""
                         width={40}
                         height={50}
@@ -1129,7 +1130,7 @@ export default async function CharacterPage(props: PageProps) {
                           <span className="relative block overflow-hidden rounded-lg">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
-                              src={`/api/public-avatar/${encodeURIComponent(r.cardId)}`}
+                              src={publicAvatarApi(r.cardId)}
                               alt=""
                               width={144}
                               height={96}
@@ -1212,7 +1213,7 @@ function ChainNode({
       {cardId ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={`/api/public-avatar/${encodeURIComponent(cardId)}`}
+          src={publicAvatarApi(cardId)}
           alt=""
           width={22}
           height={28}

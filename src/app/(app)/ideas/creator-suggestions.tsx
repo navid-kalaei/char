@@ -21,6 +21,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { Button } from "@/components/ui/button";
 import { creatorIdeaCastUrl, creatorIdeaSparkUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
+import { ideaCastApi, ideaDealApi, suggestionSkipApi } from "@/lib/api-urls";
 import {
   creatorBuildAcceptedWireSchema,
   creatorDealAcceptedWireSchema,
@@ -154,7 +155,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       const res = await withAbort((signal) =>
         apiSend(
           "POST",
-          `${creatorIdeaKey(ideaRef)}/deal`,
+          ideaDealApi(ideaRef),
           count == null ? undefined : { count },
           creatorDealAcceptedWireSchema,
           { signal },
@@ -186,22 +187,22 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   /** Fire the builds, then route. The character rows exist the moment this
    *  returns (the server early-creates them), so the Build sheet has an address
    *  before anything has been written. */
-  async function build(picks: { suggestionIds: string[] } | { asWritten: true }) {
+  async function build(picks: { suggestionRefs: string[] } | { asWritten: true }) {
     if (busy) return;
     setBusy(true);
     setNotice(null);
-    const count = "asWritten" in picks ? 1 : picks.suggestionIds.length;
+    const count = "asWritten" in picks ? 1 : picks.suggestionRefs.length;
     try {
       await withAbort((signal) =>
         apiSend(
           "POST",
-          `${creatorIdeaKey(ideaRef)}/cast`,
+          ideaCastApi(ideaRef),
           picks,
           creatorBuildAcceptedWireSchema,
           { signal },
         ),
       );
-      recordSkips("asWritten" in picks ? [] : picks.suggestionIds);
+      recordSkips("asWritten" in picks ? [] : picks.suggestionRefs);
       void mutate();
       // The shelf's rollups just changed (a build started) — same shared key,
       // so the ideas index shows "⏳ building" the moment the user goes back.
@@ -233,7 +234,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       if (chosen.has(card.id)) continue;
       void apiSend(
         "POST",
-        `${creatorIdeaKey(ideaRef)}/suggestions/${encodeURIComponent(card.id)}/skip`,
+        suggestionSkipApi(ideaRef, card.id),
       ).catch(() => {});
     }
   }
@@ -369,7 +370,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
         <Button
           type="button"
           disabled={busy || pickedCards.length === 0}
-          onClick={() => void build({ suggestionIds: pickedCards.map((c) => c.id) })}
+          onClick={() => void build({ suggestionRefs: pickedCards.map((c) => c.id) })}
           className="ml-auto h-auto rounded-[11px] px-6 py-3 text-sm font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
         >
           {/* ONE inline child: the Button is a flex container, and whitespace-only

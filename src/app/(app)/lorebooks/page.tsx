@@ -100,8 +100,7 @@ export default async function LorebooksPage() {
                         </p>
                       </div>
                       <LorebookListActions
-                        id={book.id}
-                        {...(book.shortId ? { editRef: book.shortId } : {})}
+                        lorebookRef={book.id}
                       />
                     </div>
                   </CardHeader>

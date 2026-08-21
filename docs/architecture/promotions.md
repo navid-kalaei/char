@@ -334,7 +334,7 @@ Two user-facing reads back the billing page (both `withUser`):
 
 | Route | Does |
 | --- | --- |
-| `GET /api/promo/mine` | the caller's LIVE grants (`remaining > 0`, unexpired), soonest expiry first — the "promo credit, expires Sep 9" line |
+| `GET /api/promo/grants` | the caller's LIVE grants (`remaining > 0`, unexpired), soonest expiry first — the "promo credit, expires Sep 9" line |
 | `GET /api/promo/offers` | display-safe projection of ACTIVE `topup_bonus` campaigns (name, min, %/flat, cap, first-only, `expiresDays`, `endsAt`). The projection lives in `activeBonusOffers()` — id/budget/granted/per-user caps never cross the lib boundary. `withUser`, not public, on purpose: logged-out visitors can't enumerate live promos (making it public later is a deliberate `proxy.ts` edit). |
 
 ### The UI (shipped 2026-08-10)
@@ -415,7 +415,7 @@ src/lib/billing/stripe.ts               bonus hook + clawBonusForProviderTx
 src/lib/billing/nowpayments.ts          bonus hook (settle path)
 src/instrumentation-node.ts             sweep wiring (reconcile loop)
 src/lib/billing/ledger-labels.ts        shared (kind, source, meta.kind) → label map
-src/app/api/promo/mine|offers/**        user-facing reads (§7)
+src/app/api/promo/grants|offers/**        user-facing reads (§7)
 src/app/(app)/settings/billing/**       redeem-card, topup-offers + wiring
 src/app/(app)/admin/promo/**            campaigns list/create/detail UI (§7)
 src/app/(app)/admin/billing/payment-rails.tsx  rail health + drift incidents

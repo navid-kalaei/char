@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { PersonaPublishFlow } from "@/components/community/persona-publish-flow";
+import { COMMUNITY_CHATS_API, communityChatApi } from "@/lib/api-urls";
 
 /** Server-derived publish state, computed in chat-room.tsx (RSC) and refreshed
  *  by router.refresh() — no client effects re-derive any of it. */
@@ -34,7 +35,9 @@ export interface ChatPublishInfo {
   characterPublic: boolean;
   /** The ACTIVE persona — what the publish pins. Null = none selected. */
   persona: {
-    id: string;
+    /** The persona's humane SHORT ref — §10 A2's one id, and what the publish
+     *  door names it by. */
+    ref: string;
     name: string;
     description: string;
     avatarPath: string | null;
@@ -197,7 +200,7 @@ function Flows({
     info.persona !== null ? (
       <PersonaPublishFlow
         persona={{
-          id: info.persona.id,
+          ref: info.persona.ref,
           name: info.persona.name,
           description: info.persona.description,
           avatarPath: info.persona.avatarPath,
@@ -420,7 +423,7 @@ function Flows({
         if (!title.trim()) throw new Error("Give your story a title first.");
         const res = await apiSend(
           "POST",
-          "/api/community/chats",
+          COMMUNITY_CHATS_API,
           { chatId: info.chatId, title: title.trim(), description: description.trim(), anonymous },
           ChatPublishedSchema,
         );
@@ -504,7 +507,7 @@ function Flows({
               setManageBusy(true);
               setManageError(null);
               try {
-                await apiSend("PATCH", `/api/community/chats/${encodeURIComponent(published.publicId)}`, {
+                await apiSend("PATCH", communityChatApi(published.publicId), {
                   title: editTitle.trim(),
                   description: editDescription.trim(),
                 });
@@ -614,7 +617,7 @@ function Flows({
       cancelLabel="Keep it"
       busyLabel="Deleting…"
       onConfirm={async () => {
-        await apiSend("DELETE", `/api/community/chats/${encodeURIComponent(published.publicId)}`);
+        await apiSend("DELETE", communityChatApi(published.publicId));
         router.refresh();
         onClose();
       }}

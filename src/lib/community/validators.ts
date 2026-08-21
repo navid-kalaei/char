@@ -335,6 +335,10 @@ export type ChatForked = z.infer<typeof ChatForkedSchema>;
  * means "keep the current value", so an update publish never silently flips it.
  */
 export const CharacterPublishSchema = z.object({
+  /** The private character to publish, by its humane SHORT ref. It rides the
+   *  BODY because publishing is a POST to the published collection — the row it
+   *  addresses does not exist yet, so there is no path to put it in (§14.3). */
+  characterRef: z.string().min(1),
   allowImageGeneration: z.boolean().optional(),
 });
 
@@ -356,13 +360,16 @@ export type CharacterPublished = z.infer<typeof CharacterPublishedSchema>;
  * own lineages). No version parameter: a remix always pins the version the
  * remixer is looking at, resolved server-side (H1).
  */
-export const RemixSchema = z.object({ publicId: z.string().min(1).max(64) });
+// `RemixSchema` is gone: the remixed character is identity and rides the path
+// now (§10 A1, `/api/community/characters/[id]/remix`), so there is no body to
+// validate. Same for `UsePersonaSchema` below.
 
 /** The remix response: where the remixer's new PRIVATE copy lives. */
 export const RemixedSchema = z.object({
   lineageId: z.string().min(1),
   name: z.string().min(1),
   /** Canonical editor path; clients navigate, never rebuild it. */
+  lineageRef: z.string().min(1),
   editUrl: z.string().min(1),
   /** The source version this copy pins, forever. */
   sourceSeq: z.number().int().min(1),
@@ -454,11 +461,10 @@ export function parsePublishedChatSort(raw: string | undefined): PublishedChatSo
 // ── "Use this persona" + the upstream update offer (§3.4 / §10.4) ────────────
 
 /** POST /api/community/personas/use */
-export const UsePersonaSchema = z.object({ publicId: z.string().min(1).max(64) });
-
 /** The copy response: where the user's copy lives, and whether this tap made it. */
 export const PersonaCopiedSchema = z.object({
-  personaId: z.string().min(1),
+  /** The new (or already-held) copy, by its short ref — §10 A2. */
+  personaRef: z.string().min(1),
   seq: z.number().int().min(1),
   /** True when the user already had a copy — the CTA opens it, never duplicates. */
   alreadyHad: z.boolean(),
@@ -481,7 +487,8 @@ export const DisplayNameSchema = z
 /** POST /api/community/images — publish one of the caller's generated images to
  *  its character's page. The character is resolved SERVER-side from the image's
  *  subject (never named by the client), so this is the whole body. */
-export const ImagePublishSchema = z.object({ imageId: z.string().min(1).max(128) });
+/** The private image to publish, by its humane SHORT ref (§10 A2). */
+export const ImagePublishSchema = z.object({ imageRef: z.string().min(1).max(128) });
 
 /** POST /api/community/images response. */
 export const ImagePublishedSchema = z.object({
@@ -575,7 +582,7 @@ export type CascadeAudit = z.infer<typeof CascadeAuditSchema>;
 // ── The moderation queue's one mutation door (slice 7b — §4/§5, Epic J2) ─────
 
 /**
- * `POST /api/admin/moderation` — the queue's ONE body, a discriminated union
+ * `POST /api/admin/moderation/actions` — the queue's ONE body, a discriminated union
  * over the three §4 actions. It is spelled here (the client-safe seam) because
  * the confirm dialogs are a client island and the route is a server module:
  * two hand-maintained copies of one payload always drift (rule 11).
@@ -601,8 +608,9 @@ export const ModerationCommandSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("ban"),
-    /** A ban's target is a USER, not content (§4's `account` target kind). */
-    userId: z.string().min(1).max(128),
+    /** A ban's target is a USER, not content (§4's `account` target kind), by
+     *  its ADMIN-surface ref (`user.short_id`, §10 A2). */
+    userRef: z.string().min(1).max(128),
     reason: z.enum(REPORT_REASONS),
   }),
 ]);

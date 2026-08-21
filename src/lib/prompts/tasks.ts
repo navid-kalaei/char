@@ -207,7 +207,7 @@ export interface TaskDef {
   outputTokenCap: number;
   /** An internal task is executed by a dedicated server flow (its cost is
    *  platform-paid, its inputs are server-assembled) and must NOT be invocable
-   *  through the public /api/tasks/generate route — which would meter it to the
+   *  through the public /api/tasks/generations route — which would meter it to the
    *  caller and skip its real pipeline. The route rejects these with a 400. */
   internal?: boolean;
   /**

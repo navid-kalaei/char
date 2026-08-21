@@ -22,7 +22,7 @@ three existing doors.
 | Queue page | `src/app/(app)/admin/moderation/page.tsx` | server-rendered table + link filters |
 | Detail page | `src/app/(app)/admin/moderation/item/page.tsx` | one item: reports, author history, live link, actions |
 | Confirms | `src/app/(app)/admin/moderation/moderation-actions.tsx` | the ONE client island — blast radius, persona depth, result |
-| Action door | `src/app/api/admin/moderation/route.ts` | `withAdmin` + zod, dispatch into 7a |
+| Action door | `src/app/api/admin/moderation/actions/route.ts` | `withAdmin` + zod, dispatch into 7a |
 | Shared schemas | `ModerationCommandSchema` / `ModerationResultSchema` in `validators.ts` | one declaration for the client island and the route (rule 11) |
 | Tests | `scripts/moderation-queue-tests.mjs` (`npm run test:moderation-queue`) | 82 checks |
 

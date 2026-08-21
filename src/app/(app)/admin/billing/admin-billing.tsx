@@ -9,6 +9,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { ledgerEntryLabel } from "@/lib/billing/ledger-labels";
 import type { AdminUserOption } from "./page";
 import type { DriftRow, IntegrityResponse } from "@/app/api/admin/billing/integrity/route";
+import { ADMIN_BILLING_INTEGRITY_API, adminUserBillingApi } from "@/lib/api-urls";
 
 interface Entry {
   id: string;
@@ -239,7 +240,7 @@ type Integrity = IntegrityResponse;
 function LedgerIntegrity({ users }: { users: AdminUserOption[] }) {
   const emailFor = React.useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users]);
   const { data, error: loadError, isLoading, isValidating, mutate } = useApiQuery<Integrity>(
-    "/api/admin/billing/integrity",
+    ADMIN_BILLING_INTEGRITY_API,
     undefined,
     { revalidateOnFocus: false },
   );
@@ -349,7 +350,7 @@ export function AdminBilling({
   // SWR keys on the selected user, so switching swaps the detail automatically;
   // `mutate()` refreshes it after an adjustment.
   const { data: detail, mutate } = useApiQuery<Detail>(
-    userId ? `/api/admin/billing?userId=${encodeURIComponent(userId)}` : null,
+    userId ? adminUserBillingApi(userId) : null,
     undefined,
     { revalidateOnFocus: false },
   );
@@ -373,8 +374,9 @@ export function AdminBilling({
     try {
       const data = await apiSend<{ ok?: boolean; balanceUsd?: number; error?: string }>(
         "POST",
-        "/api/admin/billing",
-        { userId, amountUsd: value, note: note || undefined },
+        // The account is the path now (§10 A1) — `userId` is no longer a body field.
+        adminUserBillingApi(userId),
+        { amountUsd: value, note: note || undefined },
       );
       if (!data.ok) {
         setMsg({ kind: "err", text: data.error ?? "Adjustment failed." });

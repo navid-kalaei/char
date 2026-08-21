@@ -37,6 +37,7 @@ import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // 3191: below chat-publish's 3192 (3193 social, 3194 persona, 3195 chat-import,
 // 3196 onboarding, 3197 profile/billing, 3198 images/2FA, 3199 e2e). A foreign
@@ -204,8 +205,8 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publishPersona(c, personaId) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json({}));
+async function publishPersona(c, personaRef) {
+  const res = await c.fetch("/api/community/personas", json({ personaRef }));
   if (res.status !== 200) throw new Error(`persona publish failed: ${res.status}`);
   return res.json();
 }
@@ -246,7 +247,7 @@ async function seedChat(pool, userId, cardId, messages, { title = "" } = {}) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, $5, $5)`,
     [chatId, userId, cardId, title, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {
@@ -703,8 +704,16 @@ async function run(pool) {
     `status ${deep.status} code ${deep.body.code}`,
   );
   {
-    const n = (await pool.query(`SELECT COUNT(*)::int AS n FROM comment WHERE parent_id = $1`, [replyId]))
-      .rows[0]?.n;
+    // `parent_id` is an FK to the uuid PK while `replyId` is the short ref the
+    // API handed back (§10 A2) — comparing them directly would count 0 whatever
+    // the server did, so this assertion would pass vacuously. Resolve first.
+    const n = (
+      await pool.query(
+        `SELECT COUNT(*)::int AS n FROM comment
+          WHERE parent_id = (SELECT id FROM comment WHERE short_id = $1)`,
+        [replyId],
+      )
+    ).rows[0]?.n;
     check("🔒 the refused third level wrote NO row", n === 0, `rows ${n}`);
   }
   const ghostParent = await comment(forker, {
@@ -769,12 +778,22 @@ async function run(pool) {
       foreign.status === 404,
       `status ${foreign.status}`,
     );
+    // §10 A10 (no oracle): "someone else's real comment" and "no such comment"
+    // must be the SAME answer — status and body — now that the id in the path is
+    // a short ref someone could otherwise probe for.
+    const unknownDel = await forker.fetch("/api/community/comments/zzzzzzzzzzzz", { method: "DELETE" });
+    check(
+      "🔒 …byte-identical to deleting a comment ref that doesn't exist (A10)",
+      unknownDel.status === foreign.status &&
+        (await unknownDel.text()) === (await foreign.text()),
+      `foreign ${foreign.status} unknown ${unknownDel.status}`,
+    );
     const mine = await other.fetch(`/api/community/comments/${rootId}`, { method: "DELETE" });
     check("author deletes their own comment → 200", mine.status === 200, `status ${mine.status}`);
     const again = await other.fetch(`/api/community/comments/${rootId}`, { method: "DELETE" });
     check("🔒 double delete → 404 (already tombstoned)", again.status === 404, `status ${again.status}`);
     const row = (
-      await pool.query(`SELECT removed_at, removed_kind, body FROM comment WHERE id = $1`, [rootId])
+      await pool.query(`SELECT removed_at, removed_kind, body FROM comment WHERE short_id = $1`, [rootId])
     ).rows[0];
     check(
       "delete is a TOMBSTONE — the row survives with removed_kind 'author'",
@@ -802,7 +821,9 @@ async function run(pool) {
   // Moderation removal renders the other placeholder.
   {
     await pool.query(
-      `UPDATE comment SET removed_at = $1, removed_kind = 'moderation' WHERE id = $2`,
+      // §10 A2: `replyId` is the comment's short ref (what the API handed back),
+      // so the raw fixture UPDATE keys on short_id rather than the uuid PK.
+      `UPDATE comment SET removed_at = $1, removed_kind = 'moderation' WHERE short_id = $2`,
       [Date.now(), replyId],
     );
     const res = await fetch(`${BASE}${canonicalMain}`, { redirect: "manual" });

@@ -58,10 +58,14 @@ import { readJsonBody } from "@/lib/validation";
 import { truthyEnv } from "@/lib/env-flags";
 import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 
+// The chat is IDENTITY, so since §10 A3/A2 it rides the path
+// (`POST /api/chats/[id]/messages`) rather than the body, and the character is
+// derived from it — a turn belongs to exactly one chat, and that chat already
+// knows its character. The old body carried `characterId` (required) plus an
+// OPTIONAL `chatId` that fell back to "the character's active chat, created if
+// absent"; that fallback is what made `/api/chat` a second, quieter chat-create
+// door, and it is gone.
 const ChatRequestSchema = z.object({
-  characterId: z.string().optional(),
-  /** Specific chat session to use. Defaults to the character's active chat. */
-  chatId: z.string().optional(),
   /** When provided we'll persist this as the next user turn. Pass null/empty
    * to "regenerate" — reuse the existing history without appending.
    *
@@ -120,19 +124,24 @@ export type PrepareResult =
   | { ok: true; ctx: ChatTurnContext };
 
 /** Validate, authorise, and load a chat turn. Returns the populated context or
- * the user-facing error response for the first failing precondition. */
-export async function prepareChatTurn(req: Request, userId: string): Promise<PrepareResult> {
+ * the user-facing error response for the first failing precondition.
+ *
+ * `chatId` is the INTERNAL chat id, already resolved from the route's `[id]`
+ * segment under this `userId` — so by the time this runs, ownership of the chat
+ * is settled and the character is whatever that chat is bound to. */
+export async function prepareChatTurn(
+  req: Request,
+  userId: string,
+  chatId: string,
+): Promise<PrepareResult> {
   const parsed = await readJsonBody(req, ChatRequestSchema);
   if (!parsed.ok) return { ok: false, response: NextResponse.json({ error: parsed.error }, { status: parsed.status }) };
   const body = parsed.data;
 
-  const { characterId, chatId, message } = body;
+  const { message } = body;
   const dryRun = body.dryRun === true;
   const swipe = body.swipe === true;
   const continueTurn = body.continue === true;
-  if (!characterId) {
-    return { ok: false, response: NextResponse.json({ error: "characterId required" }, { status: 400 }) };
-  }
   if (swipe && continueTurn) {
     return {
       ok: false,
@@ -181,10 +190,27 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
     };
   }
 
-  // characterId from the client is a lineageId (the character identity). `current`
-  // resolves the lineage's live snapshot; the chat may be PINNED to an older one.
+  // The chat is the subject of this route, so it is read FIRST and the character
+  // follows from it — the reverse of the old order, where a client-named
+  // character decided which chat to use. `readChatById` is userId-scoped, but the
+  // route already resolved the ref under this user, so a miss here means the row
+  // vanished between the two reads.
+  let chat = await readChatById(userId, chatId);
+  if (!chat) {
+    return { ok: false, response: NextResponse.json({ error: "Chat session not found" }, { status: 404 }) };
+  }
+  // Nullable by schema: a chat outlives the character being deleted from the
+  // owner's library. There is nothing to compose against then, and that is a
+  // gone-resource answer, not a bad request.
+  if (!chat.lineageId) {
+    return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
+  }
+  const lineageId = chat.lineageId;
+
+  // `current` resolves the lineage's live snapshot; the chat may be PINNED to an
+  // older one (see getCharacterSnapshot below).
   const [current, persona, settings] = await Promise.all([
-    getCharacter(userId, characterId),
+    getCharacter(userId, lineageId),
     getActivePersona(userId),
     readEffectiveSettings(userId),
   ]);
@@ -192,10 +218,6 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   if (!current) {
     return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
   }
-  // Resolve the lineageId from `current` (getCharacter is tolerant of legacy
-  // cardId values): lorebook attachments are re-keyed to lineageId, so querying
-  // by the raw client id would miss them for a bare-cardId caller.
-  const lineageId = current.id;
   const characterBooks = await lorebooksForCharacter(userId, lineageId);
 
   // No per-character NSFW age gate here anymore: Char is an 18+-only platform,
@@ -232,30 +254,6 @@ export async function prepareChatTurn(req: Request, userId: string): Promise<Pre
   // merged in as one more in-memory "memory book" below (once `chat` is known),
   // so it shares selectEntries()'s keyword matching + world-info token budget.
   // See src/lib/chat-memory-entities.ts (buildMemoryBook).
-
-  // Resolve the chat session: explicit chatId wins, otherwise the active chat
-  // (created/pinned to the lineage's current snapshot if none exists yet).
-  let chat = chatId
-    ? await readChatById(userId, chatId)
-    : await getOrCreateActiveChat(userId, lineageId, current.cardId, {
-        // Seed built-in canon into memory when this path is the one that first
-        // creates the chat (idempotent + best-effort; skipped when it resumes one).
-        seedCanon: {
-          name: current.name,
-          description: current.description,
-          personality: current.personality,
-          scenario: current.scenario,
-        },
-      });
-  if (!chat) {
-    return { ok: false, response: NextResponse.json({ error: "Chat session not found" }, { status: 404 }) };
-  }
-  if (chat.lineageId !== lineageId) {
-    return {
-      ok: false,
-      response: NextResponse.json({ error: "Chat session does not belong to this character" }, { status: 400 }),
-    };
-  }
 
   // Merge the chat's dynamic entity store as a synthetic in-memory book (no DB
   // row). It flows into compose({ lorebooks }) → selectEntries() exactly like the

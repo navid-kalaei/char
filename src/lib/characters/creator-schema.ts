@@ -413,7 +413,7 @@ export const creatorCastMemberWireSchema = z.object({
    *  (a card is tappable the moment Voice lands — the portrait never blocks).
    *  A PRESENCE signal only — never build a URL from it: see `avatarPath`. */
   avatarHash: z.string().nullable(),
-  /** Where to actually FETCH the avatar: `/api/avatar/<cardId>` (app-urls'
+  /** Where to actually FETCH the avatar: `/api/avatars/<cardId>` (api-urls'
    *  `characterAvatarUrl`), the same route the library and §05's Ready card use.
    *  Null when there is no avatar yet.
    *
@@ -450,7 +450,7 @@ export const creatorIdeaWireSchema = z.object({
   /** The cast size the row shows ("cast · 3") — every build, draft included. */
   castCount: z.number(),
   /** First three cast avatars for the row's stacked thumbnails, as ready-to-use
-   *  `/api/avatar/<cardId>` PATHS (not hashes — same reason as the cast cell's
+   *  `/api/avatars/<cardId>` PATHS (not hashes — same reason as the cast cell's
    *  `avatarPath`: `/img/<hash>` is the generated-image gate and 404s for any
    *  avatar without a live `generated_image` row). A member with no portrait yet
    *  contributes a null, so the count and the strip agree. */
@@ -476,7 +476,7 @@ export const creatorDealEstimateWireSchema = z.object({
 });
 export type CreatorDealEstimateWire = z.infer<typeof creatorDealEstimateWireSchema>;
 
-/** GET /api/characters/ideas/[ideaRef] — everything the idea + cast pages read. */
+/** GET /api/ideas/[ideaRef] — everything the idea + cast pages read. */
 export const creatorIdeaDetailWireSchema = z.object({
   idea: creatorIdeaWireSchema,
   suggestions: z.array(creatorSuggestionWireSchema),
@@ -485,7 +485,7 @@ export const creatorIdeaDetailWireSchema = z.object({
 });
 export type CreatorIdeaDetailWire = z.infer<typeof creatorIdeaDetailWireSchema>;
 
-/** POST /api/characters/ideas body. `.trim()` is the match key AND what gets
+/** POST /api/ideas body. `.trim()` is the match key AND what gets
  *  stored: "verbatim" means we never rewrite the sentence, only strip the
  *  surrounding whitespace an input box adds. An empty string is VALID. */
 export const createIdeaBodySchema = z.object({
@@ -497,27 +497,27 @@ export const createIdeaBodySchema = z.object({
 // the client validates at the boundary (fragility rule 4) instead of casting —
 // and so a route that changes its envelope breaks a type, not a render.
 
-/** GET /api/characters/ideas — the "Your ideas" shelf + the price of a deal. */
+/** GET /api/ideas — the "Your ideas" shelf + the price of a deal. */
 export const creatorIdeaListWireSchema = z.object({
   ideas: z.array(creatorIdeaWireSchema),
   estimate: creatorDealEstimateWireSchema,
 });
 export type CreatorIdeaListWire = z.infer<typeof creatorIdeaListWireSchema>;
 
-/** POST /api/characters/ideas — the detail, plus whether this SENTENCE already
+/** POST /api/ideas — the detail, plus whether this SENTENCE already
  *  existed (an exact match reopens instead of forking a twin). */
 export const creatorIdeaCreatedWireSchema = creatorIdeaDetailWireSchema.extend({
   reopened: z.boolean(),
 });
 
-/** POST /api/characters/ideas/[ideaRef]/deal — 202, the batch is accepted not
+/** POST /api/ideas/[ideaRef]/deal — 202, the batch is accepted not
  *  finished; the cards land through the idea detail read. */
 export const creatorDealAcceptedWireSchema = z.object({
   deal: z.object({ id: z.string(), cap: z.number() }),
   estimate: creatorDealEstimateWireSchema,
 });
 
-/** POST /api/characters/ideas/[ideaRef]/cast — 202. Each cast member row already
+/** POST /api/ideas/[ideaRef]/cast — 202. Each cast member row already
  *  exists, so its ref is the sheet's address immediately. The character itself
  *  is UNBORN until the build lands — no character ref crosses this wire. */
 export const creatorBuildAcceptedWireSchema = z.object({
@@ -714,7 +714,7 @@ export const creatorPortraitBatchWireSchema = z.object({
 export type CreatorPortraitBatchWire = z.infer<typeof creatorPortraitBatchWireSchema>;
 
 /**
- * GET /api/characters/ideas/[ideaRef]/cast/[memberRef] — everything the
+ * GET /api/ideas/[ideaRef]/cast/[memberRef] — everything the
  * member's sheet polls. The card content rides along because the sheet IS a
  * render of the persisted character + a live tail; candidate images ride the
  * member-scoped `…/portraits` list instead of being duplicated here. No

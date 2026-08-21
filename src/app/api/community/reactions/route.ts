@@ -3,7 +3,7 @@ import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { emailVerifiedGate } from "@/lib/community/guards";
 import { ReactionToggleSchema } from "@/lib/community/validators";
-import { readReactions, toggleReaction } from "@/lib/community/reactions";
+import { toggleReaction } from "@/lib/community/reactions";
 import { publicTargetExists } from "@/lib/community/targets";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { reportError } from "@/lib/report-error";
@@ -58,24 +58,4 @@ export const POST = withUser(async (req, _ctx, userId) => {
     reportError("community.reaction.toggle", err, { userId, targetKind });
     return NextResponse.json({ error: "Couldn't save your reaction. Try again." }, { status: 500 });
   }
-});
-
-/**
- * Re-read one target's state. The page server-renders the initial counts, so
- * this exists for the client's post-sign-in refresh — and it stays `withUser`
- * (rule: every API route is wrapped) because the only caller is a signed-in
- * viewer; logged-out visitors read counts from the server-rendered page.
- */
-export const GET = withUser(async (req, _ctx, userId) => {
-  const url = new URL(req.url);
-  const parsed = ReactionToggleSchema.omit({ emoji: true }).safeParse({
-    targetKind: url.searchParams.get("targetKind"),
-    targetId: url.searchParams.get("targetId"),
-  });
-  if (!parsed.success) return NextResponse.json({ error: "Bad target." }, { status: 400 });
-  const state = await readReactions(
-    { kind: parsed.data.targetKind, id: parsed.data.targetId },
-    userId,
-  );
-  return NextResponse.json(state);
 });

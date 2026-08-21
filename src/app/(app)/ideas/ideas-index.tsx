@@ -202,7 +202,7 @@ export function IdeasIndex() {
 
 /** The row's stacked cast thumbnails (first three). A member whose portrait is
  *  still rendering contributes a null, so the strip and the count agree.
- *  Takes ready-made `/api/avatar/<cardId>` paths from the wire — see
+ *  Takes ready-made `/api/avatars/<cardId>` paths from the wire — see
  *  `castAvatars` in creator-schema for why these are not hashes. */
 function CastAvatars({ paths }: { paths: (string | null)[] }) {
   if (!paths.length) return null;
@@ -210,7 +210,7 @@ function CastAvatars({ paths }: { paths: (string | null)[] }) {
     <span className="flex shrink-0 -space-x-2.5">
       {paths.map((path, i) =>
         path ? (
-          // eslint-disable-next-line @next/next/no-img-element -- /api/avatar/<cardId> is a withUser-gated route
+          // eslint-disable-next-line @next/next/no-img-element -- /api/avatars/<cardId> is a withUser-gated route
           <img
             key={`${i}-${path}`}
             src={path}

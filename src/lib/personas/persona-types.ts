@@ -25,10 +25,10 @@ export const PERSONA_ROLE = {
 export type PersonaRole = (typeof PERSONA_ROLE)[keyof typeof PERSONA_ROLE];
 
 export interface Persona {
+  /** The humane short ref (short-id.ts) — §10 A2's single id currency: what
+   *  URLs, API paths and request bodies carry. The uuid PK is confined to
+   *  `lib/personas/personas.ts`. */
   id: string;
-  /** Humane URL alias (short-id.ts) — the ref links pass to `personaEditorUrl()`.
-   *  Set on rows read from the store; absent on a not-yet-inserted draft. */
-  shortId?: string;
   name: string;
   description: string;
   title: string;

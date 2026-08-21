@@ -34,6 +34,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3186: below community-favorites' 3187 (3188 community-images, 3189 character-remix,
 // 3190 character-publish, 3191 chat-fork, 3192 chat-publish, 3193 social, 3194 persona,
@@ -123,6 +124,14 @@ function client() {
 
 const json = (body) => ({
   method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** PATCH twin of json() — the character API's narrow edits (rename, archive)
+ *  are a PATCH on the resource since §10 A5 retired the `/rename` verb route. */
+const patchJson = (body) => ({
+  method: "PATCH",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
@@ -252,7 +261,7 @@ async function seedCharacter(pool, uid, { tag, name, avatar = null, lineageId = 
   const lid = lineageId ?? `charnotif-${RUN}-lin-${tag}`;
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4) ON CONFLICT (id) DO NOTHING`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4) ON CONFLICT (id) DO NOTHING`,
     [lid, uid, cardId, now],
   );
   await pool.query(
@@ -275,12 +284,14 @@ async function seedImage(pool, uid, lineageId, tag) {
   writeBlob(hash);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: the images API names a row by its humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 async function seedChat(pool, userId, cardId, title) {
@@ -288,7 +299,7 @@ async function seedChat(pool, userId, cardId, title) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, $5, $5)`,
     [chatId, userId, cardId, title, now],
   );
   const lines = [
@@ -310,7 +321,7 @@ async function createPersona(c, name) {
   const res = await c.fetch("/api/personas", json({ name, description: `${name} description` }));
   const body = await res.json().catch(() => ({}));
   if (!body.persona?.id) throw new Error(`persona create failed: ${res.status}`);
-  const pub = await c.fetch(`/api/community/personas/${body.persona.id}/publish`, json({}));
+  const pub = await c.fetch("/api/community/personas", json({ personaRef: body.persona.id }));
   if (pub.status !== 200) throw new Error(`persona publish failed: ${pub.status}`);
   return body.persona;
 }
@@ -355,8 +366,8 @@ async function run(pool) {
   });
   await seedImage(pool, authorId, hero.lineageId, "avatar");
   const pubChar = await author.fetch(
-    `/api/community/characters/${encodeURIComponent(hero.lineageId)}/publish`,
-    json({}),
+    "/api/community/characters",
+    json({ characterRef: (await shortIdOf(pool, "character_lineage", hero.lineageId)) ?? hero.lineageId }),
   );
   const pubCharBody = await pubChar.json().catch(() => ({}));
   if (pubChar.status !== 200) throw new Error(`character publish failed: ${JSON.stringify(pubCharBody)}`);
@@ -372,7 +383,7 @@ async function run(pool) {
   const storyId = pubChatBody.publicId;
 
   const gallery = await seedImage(pool, authorId, hero.lineageId, "gallery");
-  const pubImg = await author.fetch("/api/community/images", json({ imageId: gallery.id }));
+  const pubImg = await author.fetch("/api/community/images", json({ imageRef: gallery.ref }));
   const pubImgBody = await pubImg.json().catch(() => ({}));
   if (pubImg.status !== 200) throw new Error(`image publish failed: ${JSON.stringify(pubImgBody)}`);
   const imageId = pubImgBody.publicId;
@@ -576,11 +587,13 @@ async function run(pool) {
   // ── remixed + remix_published ──────────────────────────────────────────────
   console.log("\n— remixed / remix_published —");
   let remixLineage = null;
+  let remixRef = null;
   {
-    const res = await actor.fetch("/api/community/remix", json({ publicId: charId }));
+    const res = await actor.fetch(`/api/community/characters/${encodeURIComponent(charId)}/remix`, json({}));
     const body = await res.json().catch(() => ({}));
     check("remix succeeds", res.status === 200, JSON.stringify(body));
     remixLineage = body.lineageId;
+    remixRef = body.lineageRef;
     const rows = await rowsFor(pool, authorId, "remixed");
     check(
       "the original's creator is notified, pointing at THEIR character",
@@ -591,13 +604,13 @@ async function run(pool) {
   {
     // H2: a remix must be tellable apart before it can publish.
     const renamed = await actor.fetch(
-      `/api/characters/${encodeURIComponent(remixLineage)}/rename`,
-      json({ name: `Vesper Reborn ${RUN}` }),
+      `/api/characters/${encodeURIComponent(remixRef)}`,
+      patchJson({ name: `Vesper Reborn ${RUN}` }),
     );
     check("the remix is renamed (H2)", renamed.status === 200, `got ${renamed.status}`);
     const res = await actor.fetch(
-      `/api/community/characters/${encodeURIComponent(remixLineage)}/publish`,
-      json({}),
+      "/api/community/characters",
+      json({ characterRef: await shortIdOf(pool, "character_lineage", remixLineage) }),
     );
     const body = await res.json().catch(() => ({}));
     check("the remix publishes", res.status === 200, JSON.stringify(body));
@@ -616,7 +629,7 @@ async function run(pool) {
     // `upstreamCharacterUpdate` recognises per chat.
     await pool.query(
       `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-       VALUES ($1, substr(md5($1),1,12), $2, $3, 'public', NULL, $4)`,
+       VALUES ($1, ${shortIdSql()}, $2, $3, 'public', NULL, $4)`,
       [`charnotif-${RUN}-lin-held`, holderId, hero.cardId, Date.now()],
     );
     // v2: the author's lineage moves to new bytes, then republishes.
@@ -645,8 +658,8 @@ async function run(pool) {
     );
     const chatsBefore = await pool.query(`SELECT character_id FROM chat WHERE user_id = $1`, [holderId]);
     const res = await author.fetch(
-      `/api/community/characters/${encodeURIComponent(hero.lineageId)}/publish`,
-      json({}),
+      "/api/community/characters",
+      json({ characterRef: (await shortIdOf(pool, "character_lineage", hero.lineageId)) ?? hero.lineageId }),
     );
     const body = await res.json().catch(() => ({}));
     check("a second version publishes", res.status === 200 && body.seq === 2, JSON.stringify(body));

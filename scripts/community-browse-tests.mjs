@@ -34,6 +34,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3185: below community-notifications' 3186 (3187 favorites, 3188 images, 3189
 // remix, 3190 character-publish, 3191 chat-fork, 3192 chat-publish, 3193 social,
@@ -279,7 +280,7 @@ async function seedCharacter(pool, uid, { tag, name, avatar, tags }) {
   const lineageId = `charbrowse-${RUN}-lin-${tag}`;
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -300,17 +301,19 @@ async function seedImage(pool, uid, lineageId, tag) {
   writeBlob(hash);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: the images API names a row by its humane SHORT ref.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 /** Publish an image through the real route, returning its public id. */
-async function publishImage(c, imageId) {
-  const res = await c.fetch("/api/community/images", json({ imageId }));
+async function publishImage(c, imageRef) {
+  const res = await c.fetch("/api/community/images", json({ imageRef }));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200) throw new Error(`image publish failed: ${res.status} ${JSON.stringify(body)}`);
   SEEDED_PUBLIC_IDS.push(body.publicId);
@@ -361,8 +364,8 @@ async function run(pool) {
 
   const publish = async (lineageId) => {
     const res = await creator.fetch(
-      `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-      json({}),
+      "/api/community/characters",
+      json({ characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId }),
     );
     const body = await res.json().catch(() => ({}));
     if (res.status !== 200) throw new Error(`publish failed: ${res.status} ${JSON.stringify(body)}`);
@@ -378,10 +381,10 @@ async function run(pool) {
   const g2 = await seedImage(pool, creatorId, heroA.lineageId, "g2");
   const g3 = await seedImage(pool, creatorId, heroB.lineageId, "g3");
   const gDead = await seedImage(pool, creatorId, heroB.lineageId, "gdead");
-  const imgVisible = await publishImage(creator, g1.id);
-  const imgHidden = await publishImage(creator, g2.id);
-  const imgOther = await publishImage(creator, g3.id);
-  const imgRemoved = await publishImage(creator, gDead.id);
+  const imgVisible = await publishImage(creator, g1.ref);
+  const imgHidden = await publishImage(creator, g2.ref);
+  const imgOther = await publishImage(creator, g3.ref);
+  const imgRemoved = await publishImage(creator, gDead.ref);
 
   // Creator-hide one, tombstone another — the two rules that must NOT be the
   // same rule (§4/§5).

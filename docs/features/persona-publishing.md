@@ -42,11 +42,11 @@ and "Use this persona".
 | `POST /api/community/personas/[id]/publish` | `withUser` + zod + `emailVerifiedGate` (§9) + `persona_publish` rate bucket | Body `{avatarless?: bool}`. Gate order: ownership (foreign = 404) → §10.2 avatar gate (422, BEFORE the screen so a miss costs no LLM call) → `publish_screen` (fail-closed: refuse 422 with reason, error 503, flag stored) → versioned upsert. Returns `{publicId, seq, url}` (`PersonaPublishedSchema`). |
 | `POST /api/community/profile/avatar` | `withUser` + zod | `{imageId}` picks (owned + non-refused only; foreign/unknown/refused = same 404), `{imageId: null}` clears. Writes the `user.avatar_image_hash` POINTER — reads re-verify provenance, so image deletion falls back to initials. |
 | `GET /p/[id]/[[...slug]]` | `(public)` group | Id-canonical (§7.1): bare/stale slugs 308; `?v=N` frozen views; tombstones 200 + noindex. |
-| `GET /api/public-avatar/persona/[id]/[seq]` | self-authorizing | Version-avatar byte copy; 404 for moderation-removed personas + avatar-less versions; author tombstones keep serving. |
+| `GET /api/public-avatars/persona/[id]/[seq]` | self-authorizing | Version-avatar byte copy; 404 for moderation-removed personas + avatar-less versions; author tombstones keep serving. |
 | `GET /img/[hash]` | self-authorizing | Gained its first PUBLIC branch: a hash that is some non-banned user's current, provenance-verified profile avatar serves to anyone (`public, max-age=86400`). |
 
 `publish_screen` is an **internal** registry task (rejected by
-`/api/tasks/generate`), platform-paid, pinned to `char-screen`, with the
+`/api/tasks/generations`), platform-paid, pinned to `char-screen`, with the
 hard-block category list injected from the SAME `moderation-policy.yaml` that
 gates card imports. It is deliberately NOT `moderateCardText` — that runs on
 the user's own connection, which a publish gate must never trust. Executor:

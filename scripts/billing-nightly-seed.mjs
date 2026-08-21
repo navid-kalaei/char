@@ -78,7 +78,7 @@ async function main() {
   // require a 2FA-SATISFIED admin session; a bare admin has NO admin powers
   // (the real platform rule, so the CI admin must be shaped like a real one:
   // the billing audit's first true CI run failed exactly here, its
-  // /api/admin/billing credits silently 403ing). Enroll TOTP, then sign in
+  // the admin credit route silently 403ing). Enroll TOTP, then sign in
   // fresh and complete the challenge; the secret is exported so the audit and
   // billing suites can pass their OWN sign-in challenge.
   let totpSecret = process.env.CHAR_ADMIN_TOTP_SECRET || "";
@@ -116,7 +116,7 @@ async function main() {
   // Create a character owned by the admin (the audit chats with it as admin).
   const form = new FormData();
   form.append("payload", JSON.stringify({ name: "Billing Nightly Char", firstMessage: "Hello." }));
-  const created = await f("/api/characters/create", { method: "POST", body: form });
+  const created = await f("/api/characters", { method: "POST", body: form });
   const body = await created.json().catch(() => ({}));
   const characterId = body.characterId;
   if (!created.ok || typeof characterId !== "string") {

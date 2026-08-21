@@ -414,6 +414,20 @@
       "when": 1787165420840,
       "tag": "0058_known_queen_noir",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1787296539099,
+      "tag": "0059_tearful_sprite",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1787296572892,
+      "tag": "0060_user_short_id",
+      "breakpoints": true
     }
   ]
 }

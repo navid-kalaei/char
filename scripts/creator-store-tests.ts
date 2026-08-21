@@ -19,6 +19,7 @@
 //   npm run test:creator-store
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { newPublicId } from "../src/lib/short-id.ts";
 ensureDatabaseUrl();
 
 let pass = 0;
@@ -146,7 +147,9 @@ async function main() {
   // "aren't shown again THIS SESSION" (§02) is a window, not a tombstone. There
   // is no clock seam in this layer, so the row IS the clock: age the skip past
   // SKIP_SESSION_MS and the card must return to the deck.
-  await pgPool.query("UPDATE creator_suggestion SET skipped_at = $1 WHERE id = $2", [
+  // `edda` is the humane SHORT ref now (§10 A2: the store speaks one currency),
+  // so the raw fixture UPDATE keys on short_id rather than the uuid PK.
+  await pgPool.query("UPDATE creator_suggestion SET skipped_at = $1 WHERE short_id = $2", [
     Date.now() - 31 * 60_000,
     edda,
   ]);
@@ -165,6 +168,13 @@ async function main() {
     "isolation: B cannot relabel A's suggestion",
     (await store.setSuggestionStatus(USER_B, edda, "picked")) === false
   );
+  // §10 A10 (no oracle): B's answer for A's REAL suggestion ref must be the same
+  // as for a ref that doesn't exist — `false` either way, never a distinguishing
+  // throw, now that the ref (not a uuid) is what a client holds.
+  check(
+    "isolation: …identical to relabelling a ref that doesn't exist (A10)",
+    (await store.setSuggestionStatus(USER_B, "zzzzzzzzzzzz", "picked")) === false
+  );
 
   // --- cast members: the cast is a group-by ----------------------------------
   const avatar = await cstore.putAvatar(Buffer.from("PNG-creator-test-avatar"));
@@ -181,7 +191,7 @@ async function main() {
   const memberMaren = await store.createCastMember(USER_A, {
     lineageId: linMaren,
     ideaId: first.idea.id,
-    suggestionId: maren,
+    suggestionRef: maren,
   });
   check(
     "member: created with its own humane short ref",
@@ -190,7 +200,7 @@ async function main() {
   const memberIlya = await store.createCastMember(USER_A, {
     lineageId: linIlya,
     ideaId: first.idea.id,
-    suggestionId: ilya,
+    suggestionRef: ilya,
   });
   // The "build my idea as written" escape hatch — an idea, no suggestion.
   await store.createCastMember(USER_A, { lineageId: linAsWritten, ideaId: first.idea.id });
@@ -201,7 +211,7 @@ async function main() {
       await store.createCastMember(USER_A, {
         lineageId: linMaren,
         ideaId: first.idea.id,
-        suggestionId: maren,
+        suggestionRef: maren,
       })
     )?.id === memberMaren?.id
   );
@@ -330,8 +340,8 @@ async function main() {
   // hash, and not `/img/<hash>` (the generated-image gate, which 404s for any
   // avatar with no live `generated_image` row).
   check(
-    "shelf: avatars are /api/avatar/<cardId> paths, never bare hashes",
-    row?.castAvatars.every((a) => a === null || (a.startsWith("/api/avatar/") && !a.includes(avatar))) === true,
+    "shelf: avatars are /api/avatars/<cardId> paths, never bare hashes",
+    row?.castAvatars.every((a) => a === null || (a.startsWith("/api/avatars/") && !a.includes(avatar))) === true,
     JSON.stringify(row?.castAvatars)
   );
   check("shelf: an untouched idea rolls up to zero", shelf.find((i) => i.ref === other.idea.shortId)?.castCount === 0);
@@ -365,11 +375,17 @@ async function main() {
   // stays honest. Seeded in bulk: this is a read-path property, not a write one.
   const big = await store.createOrReopenIdea(USER_A, "a whole crowd of lighthouse keepers");
   const overflow = schema.CREATOR_LIST_LIMIT + 5;
+  // short_id is NOT NULL (migration 0059), and this fixture bypasses the store's
+  // mint — so the refs come from newPublicId() here rather than a second
+  // alphabet in SQL (fragility rule 3). `unnest(...) WITH ORDINALITY` replaces
+  // generate_series so each row gets its own ref while keeping the 1..n ordering
+  // the "keeps the NEWEST cards" assertion below depends on.
+  const shortIds = Array.from({ length: overflow }, () => newPublicId());
   await pgPool.query(
-    `INSERT INTO creator_suggestion (id, idea_id, user_id, name, hook, blurb, tags, status, created_at)
-     SELECT gen_random_uuid()::text, $1, $2, 'Keeper ' || g, 'h', 'b', '[]'::jsonb, 'dealt', $3::bigint + g
-       FROM generate_series(1, $4) g`,
-    [big.idea.id, USER_A, Date.now(), overflow]
+    `INSERT INTO creator_suggestion (id, short_id, idea_id, user_id, name, hook, blurb, tags, status, created_at)
+     SELECT gen_random_uuid()::text, s.sid, $1, $2, 'Keeper ' || s.g, 'h', 'b', '[]'::jsonb, 'dealt', $3::bigint + s.g
+       FROM unnest($4::text[]) WITH ORDINALITY AS s(sid, g)`,
+    [big.idea.id, USER_A, Date.now(), shortIds]
   );
   const capped = await store.listSuggestions(USER_A, big.idea.id);
   check("cap: the list stops at CREATOR_LIST_LIMIT", capped.length === schema.CREATOR_LIST_LIMIT);

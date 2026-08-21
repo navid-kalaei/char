@@ -6,18 +6,18 @@ import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { personaEditorUrl } from "@/lib/app-urls";
+import { PERSONA_ACTIVE_API, personaApi } from "@/lib/api-urls";
 
 export function PersonaListActions({
-  id,
-  editRef,
+  personaRef,
   isActive,
   isDefault,
   isPublished = false,
 }: {
-  id: string;
-  /** URL ref for the Edit link (humane short id); falls back to `id`. The API
-   *  mutations here keep using the internal `id`. */
-  editRef?: string;
+  /** The persona's humane short ref — §10 A2's one id: the Edit link's URL and
+   *  the API mutations below both name it by this. NOT spelled `ref`: React
+   *  reserves that prop name. */
+  personaRef: string;
   isActive: boolean;
   isDefault: boolean;
   /** Live on a public page — deleting then leaves a permanent tombstone (§1.3). */
@@ -29,7 +29,7 @@ export function PersonaListActions({
   async function makeActive() {
     setBusy("activate");
     try {
-      await apiSend("POST", "/api/personas/active", { activeId: id });
+      await apiSend("PUT", PERSONA_ACTIVE_API, { activeId: personaRef });
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
@@ -41,7 +41,7 @@ export function PersonaListActions({
   async function makeDefault() {
     setBusy("default");
     try {
-      await apiSend("POST", "/api/personas/active", { defaultId: id });
+      await apiSend("PUT", PERSONA_ACTIVE_API, { defaultId: personaRef });
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
@@ -57,7 +57,7 @@ export function PersonaListActions({
     if (!confirm(warning)) return;
     setBusy("delete");
     try {
-      await apiSend("DELETE", `/api/personas/${id}`);
+      await apiSend("DELETE", personaApi(personaRef));
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
@@ -68,7 +68,7 @@ export function PersonaListActions({
 
   return (
     <div className="flex flex-wrap gap-2">
-      <Link href={personaEditorUrl(editRef ?? id)}>
+      <Link href={personaEditorUrl(personaRef)}>
         <Button variant="outline" size="sm">
           Edit
         </Button>

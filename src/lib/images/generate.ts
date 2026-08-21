@@ -25,7 +25,7 @@
 import { createHash, randomUUID } from "crypto";
 import { disabledEnv, numEnv } from "@/lib/env-flags";
 import { getLineage } from "@/lib/characters/character-store";
-import { getPersona } from "@/lib/personas/personas";
+import { getPersonaById } from "@/lib/personas/personas";
 import {
   resolveImageModel,
   imageCredentialKey,
@@ -46,7 +46,7 @@ import { renderImage, IMG2IMG_STRENGTH } from "@/lib/images/render";
 import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
 import { screenGeneratedImage } from "@/lib/images/screen";
 import { getBlob, putBlob } from "@/lib/images/blobs";
-import { findUserImage } from "@/lib/images/library";
+import { findUserImageById } from "@/lib/images/library";
 import {
   insertGeneratedImage,
   deleteBlobIfUnreferenced,
@@ -80,7 +80,10 @@ export type GenerateImageErrorCode =
 export type GenerateImageResult =
   | {
       ok: true;
+      /** INTERNAL row id — what `studio_turn.image_ids` and provenance store. */
       id: string;
+      /** The humane SHORT ref: the client-visible image id (§10 A2). */
+      ref: string;
       hash: string;
       url: string;
       explicit: boolean;
@@ -116,6 +119,8 @@ export interface GenerateImageInput {
    *  reference deleted between queueing and generating fails as
    *  generation_failed BEFORE any money is held. When set, render dims follow
    *  the reference (img2img geometry), overriding `orientation`. */
+  /** The INTERNAL id of an owned image. Callers resolve the client's humane
+   *  ref before they get here — this is re-read for ownership + liveness. */
   referenceImageId?: string;
   /**
    * PLATFORM-paid render (Creator v2 slice 3: the build's first portrait is
@@ -164,7 +169,7 @@ export async function generateImage(
   const subjectOk = input.characterLineageId
     ? (await getLineage(userId, input.characterLineageId)) !== null
     : input.personaId
-      ? (await getPersona(userId, input.personaId)) !== null
+      ? (await getPersonaById(userId, input.personaId)) !== null
       : false;
   if (!subjectOk) {
     return { ok: false, code: "subject_not_found", message: "Character or persona not found." };
@@ -186,7 +191,7 @@ export async function generateImage(
   let reference: { id: string; hash: string; dims: { width: number; height: number } | null } | null =
     null;
   if (input.referenceImageId) {
-    const ref = await findUserImage(userId, input.referenceImageId);
+    const ref = await findUserImageById(userId, input.referenceImageId);
     // The reference must be an image OF THIS SUBJECT (product rule: the studio
     // generates around ONE character) — a same-user image of another character,
     // or a persona-rooted image (null lineage), fails exactly like a deleted
@@ -343,7 +348,7 @@ export async function generateImage(
     // the exact upstream params, screen verdict + classifier-stamped explicit.
     stage = "record";
     const id = randomUUID();
-    await insertGeneratedImage({
+    const ref = await insertGeneratedImage({
       id,
       userId,
       characterLineageId: input.characterLineageId ?? null,
@@ -439,6 +444,7 @@ export async function generateImage(
     return {
       ok: true,
       id,
+      ref,
       hash,
       url: imagePath(hash),
       explicit: screen.explicit,

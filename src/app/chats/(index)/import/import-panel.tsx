@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { DiscordNudge } from "@/components/discord-nudge";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { IMPORT_UPLOAD_API, IMPORT_URL_API } from "@/lib/api-urls";
 
 interface ImportResult {
   characterId?: string;
@@ -41,7 +42,7 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     const form = new FormData();
     form.append("file", file);
     try {
-      const data = await apiSend<ImportResult>("POST", "/api/import/upload", form);
+      const data = await apiSend<ImportResult>("POST", IMPORT_UPLOAD_API, form);
       if (!data.characterId) {
         setStatus({ kind: "error", message: data.error ?? "Upload failed" });
         return;
@@ -65,7 +66,7 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     if (!target) return;
     setStatus({ kind: "uploading", label: `Fetching ${target}…` });
     try {
-      const data = await apiSend<ImportResult>("POST", "/api/import/url", { url: target });
+      const data = await apiSend<ImportResult>("POST", IMPORT_URL_API, { url: target });
       if (!data.characterId) {
         setStatus({ kind: "error", message: data.error ?? "Import failed" });
         return;

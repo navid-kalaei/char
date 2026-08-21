@@ -46,6 +46,7 @@ import { liveOnly as liveChat } from "@/lib/community/published-chats";
 import { liveOnly as liveImage } from "@/lib/community/published-images";
 import { liveOnly as livePersona } from "@/lib/community/published-personas";
 import { AUTO_FLAG_NOTE } from "@/lib/community/removal";
+import { resolveUserRef, userRefsById } from "@/lib/auth/user-refs";
 import { attributionUsers } from "@/lib/community/profiles";
 import {
   resolveTargets,
@@ -126,7 +127,10 @@ export interface QueueItem {
   /** Preview — shared with the inbox's resolver so both name a target the same. */
   display: TargetDisplay;
   author: {
-    userId: string;
+    /** The account's ADMIN-surface ref (`user.short_id`, §10 A2) — what the ban
+     *  dialog sends and what `adminUserUrl` links to. The uuid stays inside
+     *  this module; nothing the client holds is a Better Auth PK. */
+    userRef: string;
     name: string;
     handle: string | null;
     banned: boolean;
@@ -258,7 +262,13 @@ async function decorate(
   const owners = await Promise.all(
     items.map((i) => targetOwner(i.targetKind, i.targetId).catch(() => null)),
   );
-  const users = await attributionUsers(owners.flatMap((o) => (o ? [o] : [])));
+  const ownerIds = owners.flatMap((o) => (o ? [o] : []));
+  const [users, refById] = await Promise.all([
+    attributionUsers(ownerIds),
+    // `attributionUsers` is shared with the PUBLIC profile surfaces, so the
+    // admin ref is looked up here rather than added to that projection.
+    userRefsById(ownerIds),
+  ]);
   return items.map((item, i) => {
     // A `chat_message` resolves through its STORY, exactly as the inbox does.
     const displayId =
@@ -274,7 +284,10 @@ async function decorate(
         href: null,
         imageUrl: null,
       },
-      author: ownerId && owner ? { userId: ownerId, ...owner } : null,
+      author:
+        ownerId && owner && refById.get(ownerId)
+          ? { userRef: refById.get(ownerId) as string, ...owner }
+          : null,
     };
   });
 }
@@ -385,9 +398,10 @@ export async function getQueueItem(
     ];
   });
 
-  const authorHistory = decorated.author
-    ? await listAuthorActions(decorated.author.userId)
-    : [];
+  // The history query keys on the uuid — resolve back from the ref the wire
+  // shape carries (one indexed lookup on a single-item detail read).
+  const authorUuid = decorated.author ? await resolveUserRef(decorated.author.userRef) : null;
+  const authorHistory = authorUuid ? await listAuthorActions(authorUuid) : [];
 
   return {
     item: decorated,
@@ -469,7 +483,9 @@ async function listAuthorActions(authorUserId: string): Promise<ModerationHistor
       owned("chat", publishedChat.publicId, publishedChat.publisherUserId),
       owned("persona", publishedPersona.publicId, publishedPersona.sourceUserId),
       owned("image", publishedImage.publicId, publishedImage.publisherUserId),
-      owned("comment", comment.id, comment.userId),
+      // A comment is named by its short ref everywhere a report or action can
+      // reference one (§10 A2), so the ownership join keys on the same column.
+      owned("comment", comment.shortId, comment.userId),
       // A `chat_message` action's target is `<storyId>:<seq>` (§4).
       and(
         eq(moderationAction.targetKind, "chat_message"),
@@ -536,8 +552,10 @@ async function countRemixes(publicId: string): Promise<number> {
 export async function cascadePreview(
   targetKind: CommunityTargetKind,
   targetId: string,
-  authorUserId: string | null,
+  /** The author by ADMIN ref (§10 A2) — resolved to the uuid the counts key on. */
+  authorRef: string | null,
 ): Promise<CascadeCounts> {
+  const authorUserId = authorRef ? await resolveUserRef(authorRef) : null;
   const author = authorUserId
     ? {
         characters: await countRows(
@@ -699,14 +717,17 @@ async function decorateActions(entries: ModerationHistoryEntry[]): Promise<Audit
 
 /** The admins who appear in the log — the §5 "All admins ▾" filter's options.
  *  Distinct over a table that only an admin action ever appends to. */
-export async function auditAdmins(): Promise<{ userId: string; label: string }[]> {
+export async function auditAdmins(): Promise<{ userRef: string; label: string }[]> {
   const rows = await db.selectDistinct({ id: moderationAction.adminUserId }).from(moderationAction);
-  const people = await attributionUsers(rows.map((r) => r.id));
-  return rows.map((r) => {
+  const ids = rows.map((r) => r.id);
+  // §10 A2: the filter value lands in `?admin=` — a URL — so it is the short
+  // ref, never the Better Auth uuid. An admin whose account is gone has no ref
+  // and so no filter chip; their entries still show under "All admins".
+  const [people, refById] = await Promise.all([attributionUsers(ids), userRefsById(ids)]);
+  return rows.flatMap((r) => {
+    const ref = refById.get(r.id);
+    if (!ref) return [];
     const p = people.get(r.id);
-    return {
-      userId: r.id,
-      label: p ? (p.handle ? `@${p.handle}` : p.name) : `${r.id.slice(0, 8)}…`,
-    };
+    return [{ userRef: ref, label: p ? (p.handle ? `@${p.handle}` : p.name) : `${ref.slice(0, 8)}…` }];
   });
 }

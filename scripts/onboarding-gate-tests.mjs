@@ -393,13 +393,17 @@ async function run() {
   }
 
   // APIs refuse too — a live minor session must not reach content/billing.
-  const minorChat = await m.fetch("/api/chat", json({}));
+  // The chat ref is deliberately nonsense: the 18+ lockout lives in `withUser`
+  // and fires BEFORE the route resolves its `[id]`, so a minor must be refused
+  // without the server ever looking a chat up. A 404 here would mean the gate
+  // moved behind resolution.
+  const minorChat = await m.fetch("/api/chats/nosuchchat22/messages", json({}));
   const minorChatBody = await minorChat.json().catch(() => ({}));
-  check("🔒 minor POST /api/chat → 403 age_restricted", minorChat.status === 403 && minorChatBody.code === "age_restricted", `status ${minorChat.status} code ${minorChatBody.code}`);
+  check("🔒 minor POST /api/chats/:ref/messages → 403 age_restricted", minorChat.status === 403 && minorChatBody.code === "age_restricted", `status ${minorChat.status} code ${minorChatBody.code}`);
   const minorOnboard = await m.fetch("/api/onboarding", json({ birthdate: "1990-01-01", gender: "male" }));
   check("🔒 minor POST /api/onboarding → 403 (no aging-up)", minorOnboard.status === 403, `status ${minorOnboard.status}`);
-  const minorTopup = await m.fetch("/api/billing/topup/create", json({ amountUsd: 10 }));
-  check("🔒 minor POST /api/billing/topup/create → 403", minorTopup.status === 403, `status ${minorTopup.status}`);
+  const minorTopup = await m.fetch("/api/billing/topups", json({ amountUsd: 10 }));
+  check("🔒 minor POST /api/billing/topups → 403", minorTopup.status === 403, `status ${minorTopup.status}`);
   const minorSettings = await m.fetch("/api/settings");
   check("🔒 minor GET /api/settings → 403", minorSettings.status === 403, `status ${minorSettings.status}`);
   // The 18+ lockout covers the community surface too — a locked-out account must

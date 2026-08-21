@@ -24,6 +24,7 @@ import { apiSend } from "@/lib/api-client";
 import { imageDownloadName } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import type { GeneratedImageView } from "@/lib/validators";
+import { imageApi, imageAvatarApi } from "@/lib/api-urls";
 
 export function StudioCanvas({
   images,
@@ -32,7 +33,7 @@ export function StudioCanvas({
   characterName,
   avatarPath,
   avatarHash,
-  lineageId,
+  lineageRef,
   publish,
   onDeleted,
   onReference,
@@ -48,7 +49,9 @@ export function StudioCanvas({
   /** sha256 of the character's current avatar — an image whose `hash` matches
    *  already IS the avatar, so its pill shows state instead of an action. */
   avatarHash: string | null;
-  lineageId: string;
+  /** The character's humane SHORT ref — what the §10.3 avatar crossover names
+   *  its target by since §10 A2. */
+  lineageRef: string;
   publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   onDeleted: (id: string) => void;
   /** ↪ Ref: load the shown image as the composer's reference chip. */
@@ -97,8 +100,8 @@ export function StudioCanvas({
     setBusy(true);
     setActionError(null);
     try {
-      await apiSend("POST", `/api/images/${encodeURIComponent(shown.id)}/avatar`, {
-        characterLineageId: lineageId,
+      await apiSend("POST", imageAvatarApi(shown.id), {
+        characterRef: lineageRef,
       });
       setAppliedAvatarHash(shown.hash);
     } catch (err) {
@@ -106,14 +109,14 @@ export function StudioCanvas({
     } finally {
       setBusy(false);
     }
-  }, [shown, busy, isAvatar, lineageId]);
+  }, [shown, busy, isAvatar, lineageRef]);
 
   const deleteShown = useCallback(async () => {
     if (!shown) return;
     setBusy(true);
     setActionError(null);
     try {
-      await apiSend("DELETE", `/api/images/${encodeURIComponent(shown.id)}`);
+      await apiSend("DELETE", imageApi(shown.id));
       setConfirmDelete(false);
       onDeleted(shown.id);
     } catch (err) {

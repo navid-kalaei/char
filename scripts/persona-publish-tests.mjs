@@ -38,6 +38,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3194: the first port NOT claimed by another suite (3195 chat-import, 3196
 // onboarding, 3197 profile/billing, 3198 images/2FA, 3199 e2e + the manual
@@ -199,18 +200,34 @@ function writeBlob(hash, bytes) {
   writtenBlobs.push(hash);
 }
 
-async function seedImage(pool, userId, personaId, bytes, { verdict = "allow", store = true } = {}) {
+// §10 A2: the API hands out short refs, but `persona.id` / `persona_id` /
+// `source_persona_id` are all the uuid PK. Every raw-SQL statement below that
+// keys a persona goes through this — comparing a ref to a uuid column silently
+// matches ZERO rows, which turns a "left no rows behind" assertion into a
+// vacuous pass rather than a failure.
+async function personaUuid(pool, ref) {
+  const { rows } = await pool.query(`SELECT id FROM persona WHERE short_id = $1`, [ref]);
+  const id = rows[0]?.id;
+  if (!id) throw new Error(`no persona row for ref ${ref}`);
+  return id;
+}
+
+async function seedImage(pool, userId, personaRef, bytes, { verdict = "allow", store = true } = {}) {
   const hash = sha256(bytes);
   const id = crypto.randomUUID();
+  const personaId = await personaUuid(pool, personaRef);
   if (store) writeBlob(hash, bytes);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1,$2,NULL,$3,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
+     VALUES ($1, ${shortIdSql()},$2,NULL,$3,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
     [id, userId, personaId, hash, JSON.stringify({ seed: 1 }), verdict, Date.now()],
   );
-  return { id, hash };
+  // §10 A2: the images API and the profile-avatar pick both name an image by
+  // its humane SHORT ref, so hand both back — `id` for direct SQL assertions.
+  const ref = await shortIdOf(pool, "generated_image", id);
+  return { id, ref, hash };
 }
 
 async function waitForServer(timeoutMs = 180_000) {
@@ -299,8 +316,10 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publish(c, personaId, body = {}) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json(body));
+async function publish(c, personaRef, body = {}) {
+  // §10 A5/§14.3: publishing is a POST to the COLLECTION; the private persona
+  // rides the body by its humane short ref.
+  const res = await c.fetch("/api/community/personas", json({ personaRef, ...body }));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -328,7 +347,7 @@ async function run(pool) {
   const personaKeep = await createPersona(publisher, NAME_KEEP, `Keep description ${RUN}.`);
 
   // ── Route gates ────────────────────────────────────────────────────────────
-  const anonPub = await client().fetch(`/api/community/personas/${personaA.id}/publish`, json({}));
+  const anonPub = await client().fetch("/api/community/personas", json({ personaRef: personaA.id }));
   check("🔒 unauthenticated publish → 401", anonPub.status === 401, `status ${anonPub.status}`);
 
   const unverPersona = await createPersona(unverified, `Unverified P ${RUN}`, "desc");
@@ -362,7 +381,7 @@ async function run(pool) {
     check(
       "parent row: source pair + current_seq 1, not removed",
       parent?.source_user_id === publisherId &&
-        parent?.source_persona_id === personaA.id &&
+        parent?.source_persona_id === (await personaUuid(pool, personaA.id)) &&
         parent?.current_seq === 1 &&
         parent?.removed_at === null,
       JSON.stringify(parent),
@@ -419,7 +438,7 @@ async function run(pool) {
   {
     const rows = await pool.query(
       `SELECT 1 FROM published_persona WHERE source_persona_id IN ($1, $2)`,
-      [personaRefuse.id, personaError.id],
+      [await personaUuid(pool, personaRefuse.id), await personaUuid(pool, personaError.id)],
     );
     check("🔒 refused/errored publishes left ZERO published rows", rows.rows.length === 0);
   }
@@ -430,7 +449,7 @@ async function run(pool) {
       `SELECT v.screen_verdict FROM published_persona p
          JOIN published_persona_version v ON v.public_id = p.public_id AND v.seq = p.current_seq
        WHERE p.source_persona_id = $1`,
-      [personaFlag.id],
+      [await personaUuid(pool, personaFlag.id)],
     )
   ).rows[0];
   check(
@@ -458,7 +477,7 @@ async function run(pool) {
   // ── §10.2 avatar gate ──────────────────────────────────────────────────────
   const personaAv = await createPersona(publisher, `Avatar Owl ${RUN}`, `has an avatar ${RUN}`);
   const uploadedBytes = png("uploaded");
-  await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE id = $2`, [uploadedBytes, personaAv.id]);
+  await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE short_id = $2`, [uploadedBytes, personaAv.id]);
 
   const gate = await publish(publisher, personaAv.id);
   check(
@@ -489,15 +508,15 @@ async function run(pool) {
       Buffer.isBuffer(version?.avatar_blob) && Buffer.compare(version.avatar_blob, uploadedBytes) === 0,
     );
   }
-  const avatarServe = await fetch(`${BASE}/api/public-avatar/persona/${publicIdAv}/2`, { redirect: "manual" });
+  const avatarServe = await fetch(`${BASE}/api/public-avatars/personas/${publicIdAv}/2`, { redirect: "manual" });
   check("version avatar serves logged-out (200 PNG)", avatarServe.status === 200 && avatarServe.headers.get("content-type") === "image/png", `status ${avatarServe.status}`);
-  const avatarMissing = await fetch(`${BASE}/api/public-avatar/persona/${publicIdAv}/1`, { redirect: "manual" });
+  const avatarMissing = await fetch(`${BASE}/api/public-avatars/personas/${publicIdAv}/1`, { redirect: "manual" });
   check("avatar-less version's avatar → 404", avatarMissing.status === 404, `status ${avatarMissing.status}`);
 
   // A REFUSED generated image is not provenance (§10.2 excludes refuse).
   const personaMod = await createPersona(publisher, `Mod Owl ${RUN}`, `moderation case ${RUN}`);
   const modBytes = png("mod");
-  await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE id = $2`, [modBytes, personaMod.id]);
+  await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE short_id = $2`, [modBytes, personaMod.id]);
   await seedImage(pool, publisherId, personaMod.id, modBytes, { verdict: "refuse", store: false });
   const refusedProvenance = await publish(publisher, personaMod.id);
   check(
@@ -641,23 +660,23 @@ async function run(pool) {
     store: false,
   });
 
-  const anonPick = await client().fetch("/api/community/profile/avatar", json({ imageId: keepImage.id }));
+  const anonPick = await client().fetch("/api/community/profile/avatar", json({ imageRef: keepImage.ref }));
   check("🔒 unauthenticated avatar pick → 401", anonPick.status === 401, `status ${anonPick.status}`);
-  const foreignPick = await other.fetch("/api/community/profile/avatar", json({ imageId: keepImage.id }));
+  const foreignPick = await other.fetch("/api/community/profile/avatar", json({ imageRef: keepImage.ref }));
   check("🔒 foreign image pick → 404", foreignPick.status === 404, `status ${foreignPick.status}`);
-  const refusedPick = await publisher.fetch("/api/community/profile/avatar", json({ imageId: refusedImage.id }));
+  const refusedPick = await publisher.fetch("/api/community/profile/avatar", json({ imageRef: refusedImage.ref }));
   check("🔒 refused image pick → 404 (provenance excludes refuse)", refusedPick.status === 404, `status ${refusedPick.status}`);
 
-  const listRes = await publisher.fetch("/api/images?scope=all");
+  const listRes = await publisher.fetch("/api/images");
   const listBody = await listRes.json().catch(() => ({}));
   const listedIds = (listBody.images ?? []).map((i) => i.id);
   check(
     "🔒 picker listing offers ONLY provenance-passing images (refused excluded)",
-    listedIds.includes(keepImage.id) && !listedIds.includes(refusedImage.id),
+    listedIds.includes(keepImage.ref) && !listedIds.includes(refusedImage.ref),
     `listed ${listedIds.length}`,
   );
 
-  const pick = await publisher.fetch("/api/community/profile/avatar", json({ imageId: keepImage.id }));
+  const pick = await publisher.fetch("/api/community/profile/avatar", json({ imageRef: keepImage.ref }));
   const pickBody = await pick.json().catch(() => ({}));
   check(
     "avatar pick succeeds with the /img url",
@@ -675,7 +694,7 @@ async function run(pool) {
     `status ${imgPublic.status} cc ${imgPublic.headers.get("cache-control")}`,
   );
 
-  const clear = await publisher.fetch("/api/community/profile/avatar", json({ imageId: null }));
+  const clear = await publisher.fetch("/api/community/profile/avatar", json({ imageRef: null }));
   const clearBody = await clear.json().catch(() => ({}));
   check("avatar clear succeeds", clear.status === 200 && clearBody.avatarUrl === null, JSON.stringify(clearBody));
   const imgAfterClear = await fetch(`${BASE}/img/${keepImage.hash}`, { redirect: "manual" });
@@ -703,7 +722,7 @@ async function run(pool) {
   // Deleting the avatar persona CASCADES its generated_image rows away — the
   // version's byte COPY must keep serving (the §10.3 asymmetry).
   await publisher.fetch(`/api/personas/${personaAv.id}`, { method: "DELETE" });
-  const avAfterDelete = await fetch(`${BASE}/api/public-avatar/persona/${publicIdAv}/2`, { redirect: "manual" });
+  const avAfterDelete = await fetch(`${BASE}/api/public-avatars/personas/${publicIdAv}/2`, { redirect: "manual" });
   check(
     "🔒 tombstoned persona's pinned avatar snapshot still serves",
     avAfterDelete.status === 200,
@@ -719,7 +738,7 @@ async function run(pool) {
   const modHtml = modRes.status === 200 ? await modRes.text() : "";
   check("moderation-removed page renders the stub", modRes.status === 200 && modHtml.includes("Removed by moderation"), `status ${modRes.status}`);
   check("🔒 moderation removal scrubs the attribution chip", !modHtml.includes(`@${PUBLISHER_HANDLE}`));
-  const modAvatar = await fetch(`${BASE}/api/public-avatar/persona/${publicIdMod}/1`, { redirect: "manual" });
+  const modAvatar = await fetch(`${BASE}/api/public-avatars/personas/${publicIdMod}/1`, { redirect: "manual" });
   check("🔒 moderation removal stops avatar serving (404)", modAvatar.status === 404, `status ${modAvatar.status}`);
   void modAllowed;
 
@@ -727,7 +746,7 @@ async function run(pool) {
   // its private persona still exists — republish must 409.
   await pool.query(
     `UPDATE published_persona SET removed_at = $1, removed_kind = 'author' WHERE source_persona_id = $2`,
-    [Date.now(), personaFlag.id],
+    [Date.now(), await personaUuid(pool, personaFlag.id)],
   );
   const resurrect = await publish(publisher, personaFlag.id);
   check(

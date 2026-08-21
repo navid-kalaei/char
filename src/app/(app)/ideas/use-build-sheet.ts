@@ -34,6 +34,7 @@ import {
   type CreatorCastMemberWire,
 } from "@/lib/characters/creator-schema";
 import { castMemberKey, creatorIdeaKey, creatorNotice, type CreatorNotice } from "./creator-states";
+import { castMemberPartApi, castSectionApi, lorebookEntryApi } from "@/lib/api-urls";
 
 /** Poll cadence while the build moves — must stay well under the server's 20s
  *  watch window or the sheet stops counting as "watching". */
@@ -204,7 +205,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
   // Candidate images — the member-scoped list (same GeneratedImageView shape
   // as the library's) — no interval of its own; the detail poll is the newness
   // signal (effect below).
-  const imagesKey = `${memberKey}/portraits`;
+  const imagesKey = castMemberPartApi(ideaRef, memberRef, "portraits");
   const { data: imageList, mutate: mutateImages } = useApiQuery(imagesKey, ImageListResponseSchema, {
     revalidateOnFocus: false,
   });
@@ -243,7 +244,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
         fd.append("baseCardId", d.cardId);
         try {
           await withAbort((signal) =>
-            apiSend("PUT", `${memberKey}/card`, fd, undefined, {
+            apiSend("PUT", castMemberPartApi(ideaRef, memberRef, "card"), fd, undefined, {
               signal,
             }),
           );
@@ -289,7 +290,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
         const res = await withAbort((signal) =>
           apiSend(
             "POST",
-            `${memberKey}/sections/${section}/reroll`,
+            castSectionApi(ideaRef, memberRef, section, "reroll"),
             undefined,
             creatorSectionRerollWireSchema,
             { signal },
@@ -329,7 +330,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
     void (async () => {
       try {
         await withAbort((signal) =>
-          apiSend("POST", `${memberKey}/sections/${section}/retry`, undefined, undefined, {
+          apiSend("POST", castSectionApi(ideaRef, memberRef, section, "retry"), undefined, undefined, {
             signal,
           }),
         );
@@ -372,7 +373,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
     void (async () => {
       try {
         await withAbort((signal) =>
-          apiSend("POST", `${memberKey}/sections/lore/restore`, undefined, undefined, {
+          apiSend("POST", castSectionApi(ideaRef, memberRef, "lore", "restore"), undefined, undefined, {
             signal,
           }),
         );
@@ -394,7 +395,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
     if (!d || look === (d.look ?? "")) return;
     try {
       await withAbort((signal) =>
-        apiSend("PATCH", `${memberKey}/look`, { look }, undefined, { signal }),
+        apiSend("PATCH", castMemberPartApi(ideaRef, memberRef, "look"), { look }, undefined, { signal }),
       );
       void mutateDetail();
     } catch (err) {
@@ -414,7 +415,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
     void (async () => {
       try {
         await withAbort((signal) =>
-          apiSend("POST", `${memberKey}/portrait`, undefined, undefined, {
+          apiSend("POST", castMemberPartApi(ideaRef, memberRef, "portrait"), undefined, undefined, {
             signal,
           }),
         );
@@ -449,7 +450,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
     void (async () => {
       try {
         await withAbort((signal) =>
-          apiSend("POST", `${memberKey}/avatar`, { imageId }, undefined, { signal }),
+          apiSend("POST", castMemberPartApi(ideaRef, memberRef, "avatar"), { imageId }, undefined, { signal }),
         );
       } catch (err) {
         if (!(err instanceof ApiError && err.status === 409)) {
@@ -477,7 +478,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
       await withAbort((signal) =>
         apiSend(
           "PUT",
-          `/api/lorebooks/${encodeURIComponent(lore.bookId)}/entries/${encodeURIComponent(entryId)}`,
+          lorebookEntryApi(lore.bookId, entryId),
           patch,
           undefined,
           { signal },
@@ -500,7 +501,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
       await withAbort((signal) =>
         apiSend(
           "DELETE",
-          `/api/lorebooks/${encodeURIComponent(lore.bookId)}/entries/${encodeURIComponent(entryId)}`,
+          lorebookEntryApi(lore.bookId, entryId),
           undefined,
           undefined,
           { signal },

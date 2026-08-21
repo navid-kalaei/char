@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
+import { resolveUserRef } from "@/lib/auth/user-refs";
 import {
   AUDIT_LIMIT,
   AUDIT_WINDOWS,
@@ -96,10 +97,13 @@ export default async function ModerationAuditPage({
     ? (sp.range as AuditWindow)
     : "7d";
   const admins = await auditAdmins();
-  const adminUserId = admins.some((a) => a.userId === sp.admin) ? sp.admin : undefined;
+  // `?admin=` carries the short ref (§10 A2); the audit query filters on the
+  // uuid column, so the ref is validated against the offered set and resolved.
+  const adminRef = admins.some((a) => a.userRef === sp.admin) ? sp.admin : undefined;
+  const adminUserId = adminRef ? ((await resolveUserRef(adminRef)) ?? undefined) : undefined;
   // The canonical form of what is on screen — every chip is one `withParam` off
   // it (§8.10: this page owned another of the five query-string serializers).
-  const base = "/admin/moderation/audit" + queryString({ action, admin: adminUserId, range: window });
+  const base = "/admin/moderation/audit" + queryString({ action, admin: adminRef, range: window });
   const entries = await listAuditLog({ action, adminUserId, window });
 
   return (
@@ -138,10 +142,10 @@ export default async function ModerationAuditPage({
                   label="Admin"
                   base={base}
                   paramKey="admin"
-                  selected={adminUserId}
+                  selected={adminRef}
                   options={[
                     { value: null, label: "All admins" },
-                    ...admins.map((a) => ({ value: a.userId, label: a.label })),
+                    ...admins.map((a) => ({ value: a.userRef, label: a.label })),
                   ]}
                 />
               </>

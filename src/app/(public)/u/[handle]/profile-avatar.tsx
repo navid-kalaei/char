@@ -12,6 +12,7 @@ import { Pencil } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
 import { initialsFrom } from "@/lib/utils";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
+import { COMMUNITY_PROFILE_AVATAR_API } from "@/lib/api-urls";
 
 export function ProfileAvatar({
   name,
@@ -76,7 +77,7 @@ export function ProfileAvatar({
           onClick={async () => {
             setClearing(true);
             try {
-              await apiSend("POST", "/api/community/profile/avatar", { imageId: null });
+              await apiSend("POST", COMMUNITY_PROFILE_AVATAR_API, { imageRef: null });
               router.refresh();
             } catch {
               // Non-destructive miss — the button stays; the user retries.
@@ -99,7 +100,7 @@ export function ProfileAvatar({
         tileShape="round"
         title="Choose a profile picture"
         onApply={async (image) => {
-          await apiSend("POST", "/api/community/profile/avatar", { imageId: image.id });
+          await apiSend("POST", COMMUNITY_PROFILE_AVATAR_API, { imageRef: image.id });
           router.refresh();
         }}
       />

@@ -1,5 +1,5 @@
 // Regression tests for the MODERATION QUEUE (community slice 7b, Epic J2 —
-// `/admin/moderation` + `/api/admin/moderation` over the 7a engine):
+// `/admin/moderation` + `/api/admin/moderation/actions` over the 7a engine):
 //
 //   A. Access — the queue is admin-only and 2FA-gated in BOTH halves: page and
 //      API, across logged-out / plain user / admin-without-2FA / admin.
@@ -31,6 +31,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { userRefOf } from "./lib/test-ids.mjs";
 
 // 3183: below community-removal's 3184 (see its port note — a foreign server on
 // the port would "pass" waitForServer with the wrong env).
@@ -233,8 +234,8 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publishPersona(c, personaId) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json({}));
+async function publishPersona(c, personaRef) {
+  const res = await c.fetch("/api/community/personas", json({ personaRef }));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200) throw new Error(`persona publish failed: ${res.status}`);
   return body.publicId;
@@ -295,6 +296,9 @@ async function run(pool, queue) {
   const authorId = await userId(pool, AUTHOR_EMAIL);
   const adminId = await userId(pool, ADMIN_EMAIL);
   const bannedId = await userId(pool, BANNED_EMAIL);
+  // §10 A2: every admin surface names an account by `user.short_id`.
+  const authorRef = await userRefOf(pool, authorId);
+  const bannedRef = await userRefOf(pool, bannedId);
 
   // ── Content: four reportable things ───────────────────────────────────────
   const pA = await createPersona(author, `MQ Alpha ${RUN}`, "the heavily-reported one");
@@ -321,10 +325,10 @@ async function run(pool, queue) {
       const page = await c.fetch("/admin/moderation");
       check(`/admin/moderation · ${label} → ${pageStatus}`, page.status === pageStatus, `got ${page.status}`);
       const api = await c.fetch(
-        "/api/admin/moderation",
+        "/api/admin/moderation/actions",
         json({ action: "dismiss", targetKind: "persona", targetId: alphaId, reason: "spam" }),
       );
-      check(`POST /api/admin/moderation · ${label} → ${apiStatus}`, api.status === apiStatus, `got ${api.status}`);
+      check(`POST /api/admin/moderation/actions · ${label} → ${apiStatus}`, api.status === apiStatus, `got ${api.status}`);
     }
     const no2faPage = await adminNo2fa.fetch("/admin/moderation");
     check(
@@ -401,8 +405,10 @@ async function run(pool, queue) {
     check("alpha is flagged priority (§10.4 SLA)", alpha?.priority === true);
     check(
       "the preview names the persona and its author",
-      alpha?.display.label === `MQ Alpha ${RUN}` && alpha?.author?.userId === authorId,
-      `${alpha?.display.label} / ${alpha?.author?.userId}`,
+      // §10 A2: the queue hands out the ADMIN ref, never the Better Auth uuid —
+      // comparing against `authorId` would silently never match.
+      alpha?.display.label === `MQ Alpha ${RUN}` && alpha?.author?.userRef === authorRef,
+      `${alpha?.display.label} / ${alpha?.author?.userRef}`,
     );
     check("alpha reads as open", alpha?.status === "open");
   }
@@ -451,7 +457,7 @@ async function run(pool, queue) {
   {
     // dismiss → moderationDismiss
     const res = await admin.fetch(
-      "/api/admin/moderation",
+      "/api/admin/moderation/actions",
       json({ action: "dismiss", targetKind: "persona", targetId: gammaId, reason: "spam" }),
     );
     const body = await res.json().catch(() => ({}));
@@ -485,12 +491,12 @@ async function run(pool, queue) {
   {
     // remove (persona) → moderationRemove, with the two-depth picker
     const missingDepth = await admin.fetch(
-      "/api/admin/moderation",
+      "/api/admin/moderation/actions",
       json({ action: "remove", targetKind: "persona", targetId: alphaId, reason: "underage" }),
     );
     check("a persona remove WITHOUT a depth is refused", missingDepth.status === 400, `got ${missingDepth.status}`);
     const res = await admin.fetch(
-      "/api/admin/moderation",
+      "/api/admin/moderation/actions",
       json({ action: "remove", targetKind: "persona", targetId: alphaId, reason: "underage", depth: "scrub" }),
     );
     const body = await res.json().catch(() => ({}));
@@ -519,8 +525,8 @@ async function run(pool, queue) {
   {
     // ban → banUser
     const res = await admin.fetch(
-      "/api/admin/moderation",
-      json({ action: "ban", userId: bannedId, reason: "harassment" }),
+      "/api/admin/moderation/actions",
+      json({ action: "ban", userRef: bannedRef, reason: "harassment" }),
     );
     const body = await res.json().catch(() => ({}));
     check("ban → 200", res.status === 200, `got ${res.status}`);
@@ -535,8 +541,8 @@ async function run(pool, queue) {
       audit.rows.length === 1 && audit.rows[0].action === "ban" && audit.rows[0].target_kind === "account");
     check("the ban closed the open report on their content", body.resolvedReports >= 1, `got ${body.resolvedReports}`);
     const again = await admin.fetch(
-      "/api/admin/moderation",
-      json({ action: "ban", userId: bannedId, reason: "harassment" }),
+      "/api/admin/moderation/actions",
+      json({ action: "ban", userRef: bannedRef, reason: "harassment" }),
     );
     check("re-banning is refused (409), not a second audit row", again.status === 409, `got ${again.status}`);
     const audit2 = await pool.query(
@@ -555,7 +561,7 @@ async function run(pool, queue) {
     check("author deletes their persona (tombstones the publication)",
       del.status === 200 || del.status === 204, `got ${del.status}`);
     const res = await admin.fetch(
-      "/api/admin/moderation",
+      "/api/admin/moderation/actions",
       json({ action: "remove", targetKind: "persona", targetId: epsilonId, reason: "spam", depth: "scrub" }),
     );
     const body = await res.json().catch(() => ({}));
@@ -631,11 +637,11 @@ async function run(pool, queue) {
       ["ban without a user", { action: "ban", reason: "spam" }],
     ];
     for (const [label, body] of bad) {
-      const res = await admin.fetch("/api/admin/moderation", json(body));
+      const res = await admin.fetch("/api/admin/moderation/actions", json(body));
       check(`${label} → 400`, res.status === 400, `got ${res.status}`);
     }
     const missing = await admin.fetch(
-      "/api/admin/moderation",
+      "/api/admin/moderation/actions",
       json({ action: "remove", targetKind: "persona", targetId: "no_such_persona", reason: "spam", depth: "scrub" }),
     );
     check("removing a target that never existed → 404", missing.status === 404, `got ${missing.status}`);

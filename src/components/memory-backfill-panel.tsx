@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { BackfillEstimate } from "@/lib/memory/memory-backfill";
 import type { MemoryJobView } from "@/lib/memory/memory-jobs";
+import { chatMemoryBackfillApi } from "@/lib/api-urls";
 
 // "Build memory from this history" — shown only on a chat that HAS unprocessed
 // history (i.e. an imported one). An imported chat deliberately lands with its metered
@@ -29,12 +30,12 @@ function formatCost(usd: number): string {
   return `about $${usd.toFixed(2)}`;
 }
 
-export function MemoryBackfillPanel({ chatId, refreshKey }: { chatId: string; refreshKey: number }) {
+export function MemoryBackfillPanel({ chatRef, refreshKey }: { chatRef: string; refreshKey: number }) {
   const [data, setData] = useState<Payload | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const url = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory/backfill`;
+  const url = chatMemoryBackfillApi(chatRef);
 
   const load = useCallback(async () => {
     try {

@@ -228,7 +228,7 @@ async function createCharacter(f) {
   };
   const form = new FormData();
   form.append("file", new File([JSON.stringify(card)], "Akiko.json", { type: "application/json" }));
-  const res = await f("/api/import/upload", { method: "POST", body: form });
+  const res = await f("/api/chats/import/upload", { method: "POST", body: form });
   if (!res.ok) throw new Error(`card import failed: ${res.status} ${await res.text()}`);
   return (await res.json()).characterId;
 }
@@ -279,6 +279,10 @@ async function run() {
   const imported = await importChat(f, lineageId);
   check("real ST chat imported", imported?.ok === true, JSON.stringify(imported));
   const chatId = imported?.chatId;
+  // §10 A2/A3: every /api/chats/… call addresses the chat by its humane short
+  // ref, which the commit result already carries. `chatId` stays for the direct
+  // SQL assertions below, which are keyed on the internal id.
+  const chatRef = imported?.chatShortId;
 
   section("1 — The imported history actually composes into a prompt (real model reply)");
 
@@ -288,16 +292,14 @@ async function run() {
   });
 
   // Ask something ONLY answerable from the imported history.
-  const reply = await f("/api/chat", {
+  const reply = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      characterId: lineageId,
-      chatId,
       message: "Remind me — what's your aunt's name, and what does she sell?",
     }),
   });
-  check("POST /api/chat on the imported chat → 200", reply.status === 200, `status ${reply.status}`);
+  check("POST /api/chats/:ref/messages on the imported chat → 200", reply.status === 200, `status ${reply.status}`);
 
   let text = "";
   if (reply.status === 200) text = await readStream(reply);
@@ -338,7 +340,7 @@ async function run() {
 
   section("2 — The MANAGED priced quote for Build-memory");
 
-  const quoteRes = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}/memory/backfill`);
+  const quoteRes = await f(`/api/chats/${encodeURIComponent(chatRef)}/memory/backfill`);
   const quote = await quoteRes.json();
   const est = quote.estimate;
   check("quote → 200", quoteRes.status === 200);
@@ -357,7 +359,7 @@ async function run() {
 
   section("3 — The backfill WORKER runs real extraction and writes memory");
 
-  const start = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}/memory/backfill`, { method: "POST" });
+  const start = await f(`/api/chats/${encodeURIComponent(chatRef)}/memory/backfill`, { method: "POST" });
   check("POST backfill → queued", start.status === 200, `status ${start.status}`);
 
   // Wait for the worker to drain the queue.

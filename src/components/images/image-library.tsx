@@ -19,19 +19,18 @@ import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validato
 import { usdFromMicro } from "@/components/images/price";
 import { PublishImageButton } from "@/components/community/publish-image";
 import { cn } from "@/lib/utils";
+import { imageApi, imageAvatarApi, imagesApi } from "@/lib/api-urls";
 
-/** `GET /api/images` query for one subject — built here so the library, the
- *  pickers and the studio can't drift on the parameter names. */
+/** The images-list SWR key for one subject. Since §10 A4 the per-subject lists
+ *  are sub-collections under their parent, so this is a PATH, not a query — the
+ *  three competing scope params (S9) are gone. */
 export function imageListKey(
   scope:
-    | { kind: "character"; lineageId: string }
-    | { kind: "persona"; personaId: string }
+    | { kind: "character"; lineageRef: string }
+    | { kind: "persona"; personaRef: string }
     | { kind: "all" },
 ): string {
-  if (scope.kind === "character")
-    return `/api/images?characterLineageId=${encodeURIComponent(scope.lineageId)}`;
-  if (scope.kind === "persona") return `/api/images?personaId=${encodeURIComponent(scope.personaId)}`;
-  return "/api/images?scope=all";
+  return imagesApi(scope);
 }
 
 function ImageTile({
@@ -126,14 +125,16 @@ export function ImageLibraryEmpty({
  * one list with different wrapping, not two components.
  */
 export function CharacterImageLibrary({
-  lineageId,
+  lineageRef,
   characterName,
   studioHref,
   priceFloorMicro,
   publish,
   pending = 0,
 }: {
-  lineageId: string;
+  /** The character's humane SHORT ref — what its images sub-collection is
+   *  addressed by (§10 A2/A4). */
+  lineageRef: string;
   characterName: string;
   studioHref: string;
   /** Cheapest model in the roster — §03's "from $0.02 an image". */
@@ -144,7 +145,7 @@ export function CharacterImageLibrary({
    *  tile per arriving image, so the wait shows where each result will land. */
   pending?: number;
 }) {
-  const key = imageListKey({ kind: "character", lineageId });
+  const key = imageListKey({ kind: "character", lineageRef });
   const { data, error, isLoading, mutate } = useApiQuery(key, ImageListResponseSchema);
   const [viewing, setViewing] = useState<GeneratedImageView | null>(null);
 
@@ -153,7 +154,7 @@ export function CharacterImageLibrary({
   const remove = useCallback(
     async (image: GeneratedImageView) => {
       if (!window.confirm("Delete this image? This can't be undone.")) return;
-      await apiSend("DELETE", `/api/images/${encodeURIComponent(image.id)}`);
+      await apiSend("DELETE", imageApi(image.id));
       setViewing(null);
       await mutate();
     },
@@ -232,8 +233,8 @@ export function CharacterImageLibrary({
         publish={publish}
         characterName={characterName}
         onSetAsAvatar={async (img) => {
-          await apiSend("POST", `/api/images/${encodeURIComponent(img.id)}/avatar`, {
-            characterLineageId: lineageId,
+          await apiSend("POST", imageAvatarApi(img.id), {
+            characterLineageRef: lineageRef,
           });
           setViewing(null);
           // The avatar lives on a NEW card snapshot, so the surrounding editor is

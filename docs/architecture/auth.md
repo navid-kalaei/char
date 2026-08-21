@@ -510,7 +510,7 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | Route handler (self-gate) | `img/[hash]/route.ts` | per-image ownership + 18+ lockout; public branch per hash | `/img/*` is in `PUBLIC_PATHS` (it must serve logged-out visitors + OG scrapers), so authorization is PER IMAGE: owner of a non-refused `generated_image` row → private bytes; a hash that is some non-banned user's CURRENT profile avatar (slice 3a, provenance re-verified per request) → public bytes; **everything else is the same 404**. NOT `withUser` — a wrapper would 401 the logged-out reader the route exists for. Slice 5 extends the public branch to `published_image`. |
 | Route handler (self-gate) | `og/[kind]/[id]/route.tsx` | per-subject liveness; never explicit imagery | The OG link-preview card (community slice 8). `/og/*` is in `PUBLIC_PATHS` because an OG scraper carries **no cookie** and a 307-to-`/login` would unfurl every shared link as a broken image. It renders only LIVE public subjects — unknown, tombstoned and admin-archived all resolve to `null` → **404**, so a taken-down page previews the site default, never what it used to be. It leaks nothing a logged-out visitor cannot already read on the page, and an explicit-flagged subject renders the BLURRED variant (decision 16), decided from stored classification, never from the request. |
 | Static (crawler plumbing) | `sitemap.ts`, `robots.ts` | live public pages only | `/sitemap.xml` + `/robots.txt` are in `PUBLIC_PATHS` (slice 8). The sitemap lists only pages a logged-out visitor can read: tombstoned/archived rows are excluded at the query, banned users' profiles are excluded (a ban is the §5 account tombstone, so the profile 404s), the `/i` gallery index appears only while `CHAR_GALLERY` is on (its `/i/<id>` image pages are listed regardless), and no signed-in surface is listed. |
-| Route handler (self-gate) | `api/public-avatar/persona/[id]/[seq]/route.ts` | per-row publication state | Published-persona version avatars (slice 3a): a frozen byte copy on the version row, served logged-out. Unknown id/seq, avatar-less versions, and MODERATION-removed personas are the same 404; author tombstones keep serving (pinned snapshots in published chats must keep rendering). Rides the already-public `/api/public-avatar/` prefix. |
+| Route handler (self-gate) | `api/public-avatars/personas/[id]/[seq]/route.ts` | per-row publication state | Published-persona version avatars (slice 3a): a frozen byte copy on the version row, served logged-out. Unknown id/seq, avatar-less versions, and MODERATION-removed personas are the same 404; author tombstones keep serving (pinned snapshots in published chats must keep rendering). Rides the already-public `/api/public-avatars/` prefix. |
 | Admin layout | `(app)/admin/layout.tsx` | admin role | Plus `withAdmin` on every admin API. |
 | Per-route | `requireUserId` / `requireAdmin` (pages), `withUser` / `withAdmin` (APIs) | auth + 18+ lockout + (admin) + 2FA-for-admins | The real per-request enforcement; APIs re-validate the session. |
 | Client overlay | `ConsentGate` in `src/app/layout.tsx` | per-visit 18+ consent modal (session cookie `char_consent`) | Consent UX, NOT a security boundary — covers every route incl. logged-out; exempts `/terms` + `/eighteen-plus`. |
@@ -672,7 +672,7 @@ body is empty by design, so there is nothing a client could assert. Gate order:
 ownership (a foreign lineage is the same 404 as an unknown one) → tombstoned-
 forever 409 → already-public-elsewhere 422 → the §10.2 avatar-provenance gate
 422 → the §10.1 MULTIMODAL screen (card text + the avatar in one call,
-fail-closed 503). **The admin door (`POST /api/admin/publish/[id]`, `withAdmin`)
+fail-closed 503). **The admin door (`POST /api/admin/community/characters`, `withAdmin`)
 runs the same core**, waiving only the §10.2 provenance gate (grandfathered
 curation, §10.2) — never the screen. The same route's **`PATCH`** (also
 `withAdmin` + zod) is Discover curation: it features/un-features a live catalog
@@ -786,7 +786,7 @@ that character's page.
 Two page-adjacent gates worth re-probing when touching this area:
 `/start/[id]?v=N` clones a specific published VERSION (decision 18), and an
 out-of-range or tombstoned version is a 404, never a silent fall back to the
-latest; and `/api/public-avatar/[cardId]` now serves ANY published version's card
+latest; and `/api/public-avatars/[cardId]` now serves ANY published version's card
 (the timeline renders old avatars and old versions stay chattable), so its gate
 is the same widened predicate the chat-publish B1 gate uses —
 `publishedCharacterForCard()` in `characters/published-catalog.ts`, the single

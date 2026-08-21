@@ -47,6 +47,7 @@ import {
 } from "../campaign-config-fields";
 import { CodesPanel } from "./codes-panel";
 import { RedemptionsPanel } from "./redemptions-panel";
+import { adminPromoCampaignApi } from "@/lib/api-urls";
 
 interface EditorState {
   name: string;
@@ -69,7 +70,7 @@ export function CampaignDetail({
 }) {
   const [view, setView] = React.useState<CampaignDetailResponse>(initial);
   const campaign = view.campaign;
-  const detailUrl = `/api/admin/promo/campaigns/${campaign.id}`;
+  const detailUrl = adminPromoCampaignApi(campaign.id);
 
   const refresh = React.useCallback(async () => {
     setView(await apiGet<CampaignDetailResponse>(detailUrl));

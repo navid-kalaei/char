@@ -71,8 +71,33 @@ function walk(dir, out = []) {
 let pass = 0;
 const failures = [];
 
+/**
+ * `"use client"` must be the FIRST statement in the file — a directive after any
+ * other expression is not a directive, it is a string literal, and the module
+ * silently stops being a client component.
+ *
+ * Guarded here because nothing else in the stack sees it: `tsc` is happy (a bare
+ * string is a valid expression), eslint is happy, and vitest is happy because it
+ * never applies the client/server boundary. Only a real `next dev` build says
+ * anything — which is exactly how one shipped: the API-builder sweep inserted an
+ * import above the directive in `analytics-events-client.ts`, and every page's
+ * analytics bundle failed to compile until a live route 500'd.
+ */
+function directiveMisplaced(src) {
+  if (!/["']use client["']\s*;/.test(src)) return false;
+  // Strip the leading comment block / blank lines, then the directive must be first.
+  const body = src.replace(/^(\s*(\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)*/, "");
+  return !/^["']use client["']\s*;/.test(body);
+}
+
 for (const file of walk(SRC)) {
   const src = readFileSync(file, "utf8");
+  if (directiveMisplaced(src)) {
+    failures.push(
+      `${path.relative(ROOT, file)}:1 has "use client" AFTER another statement — ` +
+        "it is a plain string there, so the file is no longer a client component",
+    );
+  }
   // Only client components can leak a browser primitive across unmount.
   if (!/^\s*["']use client["']/m.test(src)) continue;
 

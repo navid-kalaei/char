@@ -1,6 +1,7 @@
 import {
   pgTable,
   index,
+  uniqueIndex,
   check,
   foreignKey,
   text,
@@ -28,6 +29,10 @@ export const generatedImage = pgTable(
   "generated_image",
   {
     id: text().primaryKey().notNull(),
+    // Humane URL alias (short-id.ts): the client-visible ref in /api/images/…
+    // paths. The UUID PK stays the internal key (FKs, image_ids arrays);
+    // resolution is userId-scoped, so a foreign ref 404s like an unknown one.
+    shortId: text("short_id").notNull(),
     userId: text("user_id").notNull(),
     // Exactly one subject is set (CHECK below): generation is always rooted in a
     // character lineage or — for persona avatars — a persona (§10.2). Both FKs
@@ -52,6 +57,7 @@ export const generatedImage = pgTable(
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    uniqueIndex("generated_image_short_id_uq").using("btree", table.shortId.asc().nullsLast()),
     // The provenance lookup (`hash` + `user_id`) and the /img/[hash] serving read.
     // Hash is high-cardinality, so one index on it covers both.
     index("generated_image_hash_idx").using("btree", table.hash.asc().nullsLast()),

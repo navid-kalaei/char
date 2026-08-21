@@ -34,6 +34,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // The in-process half decrypts the REAL image-catalog doc (the dev roster with
 // its tiered models is the suite's roster — no temp catalog to juggle), so the
@@ -105,6 +106,21 @@ const { handleStripeEvent } = await import("@/lib/billing/stripe");
 const { seedPromptsIfAbsent } = await import("@/lib/prompts/prompt-store");
 const { createStudioTurn, deriveStrikes, generateStudioTurnImage } = await import("@/lib/studio/turns");
 const { resolveStudioSession } = await import("@/lib/studio/sessions");
+
+// §10 A2: the API hands out short refs, but `studio_turn.session_id` /
+// `reference_image_id` are uuid FKs. Comparing a ref to a uuid column matches
+// ZERO rows — silently, so an "it cascaded" assertion would pass vacuously.
+const sessionUuid = async (userId: string, ref: string): Promise<string> => {
+  const row = await resolveStudioSession(userId, ref);
+  if (!row) throw new Error(`no studio session for ref ${ref}`);
+  return row.id;
+};
+const imageUuid = async (ref: string): Promise<string> =>
+  (await pgPool.query<{ id: string }>(`SELECT id FROM generated_image WHERE short_id = $1`, [ref]))
+    .rows[0]!.id;
+const turnUuid = async (ref: string): Promise<string> =>
+  (await pgPool.query<{ id: string }>(`SELECT id FROM studio_turn WHERE short_id = $1`, [ref]))
+    .rows[0]!.id;
 const { leaseDueStudioTurn, runQueuedStudioTurn, expireStaleStudioTurns } = await import(
   "@/lib/studio/queue"
 );
@@ -367,27 +383,29 @@ async function run(): Promise<void> {
   // ── Session CRUD ───────────────────────────────────────────────────────────
   console.log("Session CRUD + isolation\n");
   const created = await asJson(await owner.fetch("/api/studio/sessions", json({ characterId: charRef })));
-  const session = created.session as { id: string; shortId: string; title: string };
-  check("create session returns a wire session with a short id", !!session?.shortId);
+  // §10 A2: one id, and it IS the short ref — there is no `shortId` field left.
+  const session = created.session as { id: string; title: string };
+  check("create session returns a wire session whose id IS the short ref",
+    /^[a-z0-9]{12}$/.test(String(session?.id)), String(session?.id));
 
   const list1 = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
   check(
     "list shows the session as active",
     Array.isArray(list1.sessions) &&
       (list1.sessions as unknown[]).length === 1 &&
-      list1.activeSessionId === session.id,
+      list1.activeSessionRef === session.id,
   );
 
   const foreignCreate = await other.fetch("/api/studio/sessions", json({ characterId: charRef }));
   check("🔒 creating a session on a FOREIGN character is a 404", foreignCreate.status === 404);
-  const foreignGet = await other.fetch(`/api/studio/sessions/${session.shortId}`);
+  const foreignGet = await other.fetch(`/api/studio/sessions/${session.id}`);
   check("🔒 a foreign session GET is a 404 (indistinguishable from absent)", foreignGet.status === 404);
   const foreignPatch = await other.fetch(
-    `/api/studio/sessions/${session.shortId}`,
+    `/api/studio/sessions/${session.id}`,
     patchReq({ title: "stolen" }),
   );
   check("🔒 a foreign rename is a 404", foreignPatch.status === 404);
-  const foreignDelete = await other.fetch(`/api/studio/sessions/${session.shortId}`, {
+  const foreignDelete = await other.fetch(`/api/studio/sessions/${session.id}`, {
     method: "DELETE",
   });
   check("🔒 a foreign delete is a 404", foreignDelete.status === 404);
@@ -397,7 +415,7 @@ async function run(): Promise<void> {
   // ── The turn pipeline (HTTP, canned READY reply) ───────────────────────────
   console.log("\nTurn pipeline\n");
   const turnRes = await owner.fetch(
-    `/api/studio/sessions/${session.shortId}/turns`,
+    `/api/studio/sessions/${session.id}/turns`,
     json({ text: "Paint her on a cliff at dawn" }),
   );
   const turnBody = await asJson(turnRes);
@@ -417,7 +435,7 @@ async function run(): Promise<void> {
   console.log("\nStreaming turn wire\n");
   const { FINAL_MARKER, ERROR_MARKER } = await import("@/lib/inference/protocol");
   const streamRes = await owner.fetch(
-    `/api/studio/sessions/${session.shortId}/turns?stream=1`,
+    `/api/studio/sessions/${session.id}/turns?stream=1`,
     json({ text: "Same again, but at dusk" }),
   );
   const streamBody = await streamRes.text();
@@ -444,8 +462,8 @@ async function run(): Promise<void> {
   );
   // A pre-derivation refusal rides the error channel, not an HTTP status.
   const streamErrRes = await owner.fetch(
-    `/api/studio/sessions/${session.shortId}/turns?stream=1`,
-    json({ text: "Use my reference", referenceImageId: "00000000-0000-4000-8000-000000000000" }),
+    `/api/studio/sessions/${session.id}/turns?stream=1`,
+    json({ text: "Use my reference", referenceImageRef: "nosuchimg22a" }),
   );
   const streamErrBody = await streamErrRes.text();
   check(
@@ -469,7 +487,27 @@ async function run(): Promise<void> {
   const foreignImg = await other.fetch(`/api/studio/turns/${turn.id}/images`, json({}));
   check("🔒 a foreign turn-image POST is a 404", foreignImg.status === 404);
 
-  const detail = await asJson(await owner.fetch(`/api/studio/sessions/${session.shortId}`));
+  // §10 A2 / A10: the uuid PK is not an id anything accepts, and the OWNER
+  // asking for their own row by uuid gets the byte-identical 404 an unknown ref
+  // gets — no oracle for "this row exists, you just named it wrong".
+  const turnByUuid = await owner.fetch(`/api/studio/turns/${await turnUuid(turn.id)}/images`, json({}));
+  const turnUnknown = await owner.fetch(`/api/studio/turns/zzzzzzzzzzzz/images`, json({}));
+  check(
+    "🔒 the turn uuid is a 404, identical to an unknown ref",
+    turnByUuid.status === 404 &&
+      turnUnknown.status === 404 &&
+      (await turnByUuid.text()) === (await turnUnknown.text()),
+  );
+  const sessByUuid = await owner.fetch(`/api/studio/sessions/${await sessionUuid(ownerId, session.id)}`);
+  const sessUnknown = await owner.fetch(`/api/studio/sessions/zzzzzzzzzzzz`);
+  check(
+    "🔒 the session uuid is a 404 too (the OR-id tolerance is gone), identical to an unknown ref",
+    sessByUuid.status === 404 &&
+      sessUnknown.status === 404 &&
+      (await sessByUuid.text()) === (await sessUnknown.text()),
+  );
+
+  const detail = await asJson(await owner.fetch(`/api/studio/sessions/${session.id}`));
   const detailTurns = detail.turns as Turn[];
   check(
     "the thread read shows the turn with both images",
@@ -498,7 +536,7 @@ async function run(): Promise<void> {
     `thumbHash=${beforeRow?.thumbHash}`,
   );
   const selectRes = await owner.fetch(
-    `/api/studio/sessions/${session.shortId}`,
+    `/api/studio/sessions/${session.id}`,
     patchReq({ lastSelectedImageId: img1Obj.id }),
   );
   check("PATCH lastSelectedImageId succeeds", selectRes.status === 200);
@@ -510,7 +548,7 @@ async function run(): Promise<void> {
     `thumbHash=${afterRow?.thumbHash}`,
   );
   const deadSelect = await owner.fetch(
-    `/api/studio/sessions/${session.shortId}`,
+    `/api/studio/sessions/${session.id}`,
     patchReq({ lastSelectedImageId: randomUUID() }),
   );
   check("PATCH to an unknown image id still succeeds (validated at READ time)", deadSelect.status === 200);
@@ -522,7 +560,7 @@ async function run(): Promise<void> {
     `thumbHash=${afterDeadRow?.thumbHash}`,
   );
   const foreignSelect = await other.fetch(
-    `/api/studio/sessions/${session.shortId}`,
+    `/api/studio/sessions/${session.id}`,
     patchReq({ lastSelectedImageId: img1Obj.id }),
   );
   check("🔒 a foreign PATCH lastSelectedImageId is a 404", foreignSelect.status === 404);
@@ -533,8 +571,8 @@ async function run(): Promise<void> {
   check("auto-title = the first user message", row?.title === "Paint her on a cliff at dawn");
   // 2 turns: the plain-JSON one plus the ?stream=1 one above.
   check("the session list carries turnCount + a thumb hash", row?.turnCount === 2 && !!row?.thumbHash);
-  await owner.fetch(`/api/studio/sessions/${session.shortId}`, patchReq({ title: "Cliff series" }));
-  await owner.fetch(`/api/studio/sessions/${session.shortId}/turns`, json({ text: "Another one, closer up" }));
+  await owner.fetch(`/api/studio/sessions/${session.id}`, patchReq({ title: "Cliff series" }));
+  await owner.fetch(`/api/studio/sessions/${session.id}/turns`, json({ text: "Another one, closer up" }));
   const listAfterRename = await asJson(await owner.fetch(`/api/studio/sessions?character=${charRef}`));
   check(
     "a manual rename LOCKS the title against auto-titling",
@@ -543,7 +581,7 @@ async function run(): Promise<void> {
 
   // ── Decline + two-strike derivation (in-process, reply swapped) ────────────
   console.log("\nDecline + strikes (in-process)\n");
-  const sess = await resolveStudioSession(ownerId, session.shortId);
+  const sess = await resolveStudioSession(ownerId, session.id);
   if (!sess) throw new Error("session vanished");
   process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_DECLINE);
   const d1 = await createStudioTurn(ownerId, sess, "something over the line");
@@ -580,7 +618,7 @@ async function run(): Promise<void> {
     const { generateStudioTurnImage } = await import("@/lib/studio/turns");
     const failed = await generateStudioTurnImage(ownerId, f1.turn.id);
     check("the provider failure surfaces as generation_failed", !failed.ok && failed.code === "generation_failed");
-    const failedDetail = await asJson(await owner.fetch(`/api/studio/sessions/${session.shortId}`));
+    const failedDetail = await asJson(await owner.fetch(`/api/studio/sessions/${session.id}`));
     const failedTurn = (failedDetail.turns as Turn[]).find((t) => t.id === f1.turn.id);
     check("…and is persisted as a turn failure entry", !!failedTurn && failedTurn.failures.some((x) => x.code === "generation_failed"));
   }
@@ -599,11 +637,16 @@ async function run(): Promise<void> {
   const libNow = await asJson(await owner.fetch(`/api/images?characterLineageId=${lineageId}`));
   const refSource = (libNow.images as { id: string; url: string }[])[0];
   if (!refSource) throw new Error("no owner image to reference");
+  // Captured while the row still exists: this image is DELETED further down, and
+  // the queue pre-check below needs its internal id to plant a dangling
+  // `reference_image_id` (that column is deliberately FK-less — images outlive
+  // threads — so a dead id is exactly the state under test).
+  const refSourceUuid = await imageUuid(refSource.id);
 
   // Happy path over HTTP: reference accepted, echoed as {id,url} ONLY.
   const refTurnRes = await owner.fetch(
-    `/api/studio/sessions/${session.shortId}/turns`,
-    json({ text: "Same scene, but at night", referenceImageId: refSource.id }),
+    `/api/studio/sessions/${session.id}/turns`,
+    json({ text: "Same scene, but at night", referenceImageRef: refSource.id }),
   );
   const refTurnBody = await asJson(refTurnRes);
   const refTurn = refTurnBody.turn as Turn & { reference: { id: string; url: string } | null };
@@ -621,19 +664,24 @@ async function run(): Promise<void> {
   const refDelivered = refImgRes.image as { id: string } | undefined;
   check("a reference turn delivers an image", typeof refDelivered?.id === "string");
   if (refDelivered) {
+    // §10 A2: both ids came from the API, so they are humane short refs.
     const refRow = await pgPool.query<{ params: Record<string, unknown> }>(
-      `SELECT params FROM generated_image WHERE id = $1`,
+      `SELECT params FROM generated_image WHERE short_id = $1`,
       [refSource.id],
     );
     const genRow = await pgPool.query<{ params: Record<string, unknown> }>(
-      `SELECT params FROM generated_image WHERE id = $1`,
+      `SELECT params FROM generated_image WHERE short_id = $1`,
       [refDelivered.id],
     );
     const refParams = refRow.rows[0]?.params ?? {};
     const genParams = genRow.rows[0]?.params ?? {};
     check(
       "…whose params record referenceImageId + strength (provenance)",
-      genParams.referenceImageId === refSource.id && typeof genParams.strength === "number",
+      // `params.referenceImageId` is stored provenance — the INTERNAL id — so it
+      // is compared against the row `refSource`'s ref resolves to, not the ref.
+      genParams.referenceImageId ===
+        (await pgPool.query<{ id: string }>(`SELECT id FROM generated_image WHERE short_id = $1`, [refSource.id]))
+          .rows[0]?.id && typeof genParams.strength === "number",
       JSON.stringify(genParams).slice(0, 200),
     );
     check(
@@ -642,7 +690,7 @@ async function run(): Promise<void> {
       `ref ${String(refParams.width)}×${String(refParams.height)} vs gen ${String(genParams.width)}×${String(genParams.height)}`,
     );
   }
-  const refThread = await asJson(await owner.fetch(`/api/studio/sessions/${session.shortId}`));
+  const refThread = await asJson(await owner.fetch(`/api/studio/sessions/${session.id}`));
   const refThreadTurn = (refThread.turns as (Turn & { reference: { id: string } | null })[]).find(
     (t) => t.id === refTurn.id,
   );
@@ -652,29 +700,31 @@ async function run(): Promise<void> {
   const otherChar = await seedCharacter(otherId, "o", "Sable");
   const otherSess = (
     (await asJson(await other.fetch("/api/studio/sessions", json({ characterId: otherChar.shortId })))) as {
-      session?: { shortId: string };
+      session?: { id: string };
     }
   ).session;
   if (!otherSess) throw new Error("other session create failed");
   const foreignRef = await other.fetch(
-    `/api/studio/sessions/${otherSess.shortId}/turns`,
-    json({ text: "steal that image as a reference", referenceImageId: refSource.id }),
+    `/api/studio/sessions/${otherSess.id}/turns`,
+    json({ text: "steal that image as a reference", referenceImageRef: refSource.id }),
   );
   check("🔒 user B's image id as user A's reference is a 404", foreignRef.status === 404, `status ${foreignRef.status}`);
   const unknownRef = await owner.fetch(
-    `/api/studio/sessions/${session.shortId}/turns`,
-    json({ text: "reference nothing", referenceImageId: randomUUID() }),
+    `/api/studio/sessions/${session.id}/turns`,
+    json({ text: "reference nothing", referenceImageRef: "nosuchimg22a" }),
   );
   check("🔒 an unknown reference id is the same 404", unknownRef.status === 404);
   const refusedId = randomUUID();
   await pgPool.query(
-    `INSERT INTO generated_image (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative, params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'quick', 'refused thing', NULL, '{}'::jsonb, false, 'refuse', 'test', $5)`,
+    `INSERT INTO generated_image (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative, params, explicit, screen_verdict, screen_reason, created_at)
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'quick', 'refused thing', NULL, '{}'::jsonb, false, 'refuse', 'test', $5)`,
     [refusedId, ownerId, lineageId, "0".repeat(64), Date.now()],
   );
+  // §10 A2: a reference names an image by its humane short ref.
+  const refusedRefShort = await shortIdOf(pgPool, "generated_image", refusedId);
   const refusedRef = await owner.fetch(
-    `/api/studio/sessions/${session.shortId}/turns`,
-    json({ text: "reference the refused one", referenceImageId: refusedId }),
+    `/api/studio/sessions/${session.id}/turns`,
+    json({ text: "reference the refused one", referenceImageRef: refusedRefShort }),
   );
   check("🔒 a refuse-verdict image can NEVER be a reference (404)", refusedRef.status === 404);
 
@@ -697,7 +747,7 @@ async function run(): Promise<void> {
       "…and charges NOTHING (no reserve was ever taken)",
       (await getBalance(ownerId)).balanceMicro === balBeforeDead,
     );
-    const deadDetail = await asJson(await owner.fetch(`/api/studio/sessions/${session.shortId}`));
+    const deadDetail = await asJson(await owner.fetch(`/api/studio/sessions/${session.id}`));
     const deadTurn = (deadDetail.turns as (Turn & { reference: unknown })[]).find(
       (t) => t.id === delTurn.turn.id,
     );
@@ -717,15 +767,15 @@ async function run(): Promise<void> {
   const ownerChar2 = await seedCharacter(ownerId, "c", "Vex");
   const char2Sess = (
     (await asJson(await owner.fetch("/api/studio/sessions", json({ characterId: ownerChar2.shortId })))) as {
-      session?: { shortId: string };
+      session?: { id: string };
     }
   ).session;
   if (!char2Sess) throw new Error("second owner session create failed");
   const survivingRef = refDelivered?.id;
   if (!survivingRef) throw new Error("no surviving reference image");
   const crossCharRef = await owner.fetch(
-    `/api/studio/sessions/${char2Sess.shortId}/turns`,
-    json({ text: "use the other character's image", referenceImageId: survivingRef }),
+    `/api/studio/sessions/${char2Sess.id}/turns`,
+    json({ text: "use the other character's image", referenceImageRef: survivingRef }),
   );
   check(
     "🔒 an owned image of ANOTHER character as reference is the same 404",
@@ -733,8 +783,8 @@ async function run(): Promise<void> {
     `status ${crossCharRef.status}`,
   );
   const sameCharStill = await owner.fetch(
-    `/api/studio/sessions/${session.shortId}/turns`,
-    json({ text: "same character still works", referenceImageId: survivingRef }),
+    `/api/studio/sessions/${session.id}/turns`,
+    json({ text: "same character still works", referenceImageRef: survivingRef }),
   );
   check("…while the SAME character's session accepts it", sameCharStill.status === 200);
 
@@ -742,10 +792,11 @@ async function run(): Promise<void> {
   // (one failure entry, no per-slot retry burn, nothing charged).
   const qDeadId = randomUUID();
   await pgPool.query(
-    `INSERT INTO studio_turn (id, session_id, user_id, seq, user_text, status, images_requested,
+    `INSERT INTO studio_turn (id, short_id, session_id, user_id, seq, user_text, status, images_requested,
        image_ids, failures, attempts, next_attempt_at, created_at, reference_image_id)
-     VALUES ($1, $2, $3, 90, 'queued with a dead ref', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5, $6)`,
-    [qDeadId, session.id, ownerId, Date.now() - 1000, Date.now(), refSource.id],
+     VALUES ($1, ${shortIdSql()}, $2, $3, 90, 'queued with a dead ref', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5, $6)`,
+    [qDeadId, await sessionUuid(ownerId, session.id), ownerId, Date.now() - 1000, Date.now(),
+     refSourceUuid],
   );
   const balBeforeQDead = (await getBalance(ownerId)).balanceMicro;
   const qDeadLease = await leaseDueStudioTurn();
@@ -791,7 +842,7 @@ async function run(): Promise<void> {
   );
   const poorSession = poorCreate.session as { id: string; shortId: string };
   const qRes = await poor.fetch(
-    `/api/studio/sessions/${poorSession.shortId}/turns`,
+    `/api/studio/sessions/${poorSession.id}/turns`,
     json({ text: "A portrait when I can afford it" }),
   );
   const qBody = await asJson(qRes);
@@ -802,7 +853,7 @@ async function run(): Promise<void> {
   // No lease is due yet (first wake is ~60s out).
   await pgPool.query(`UPDATE studio_turn SET next_attempt_at = $1 WHERE id = $2`, [
     Date.now() + 60_000,
-    qTurn.id,
+    await turnUuid(qTurn.id),
   ]);
   check("the queued turn is not leaseable before its wake time", (await leaseDueStudioTurn()) === null);
 
@@ -829,7 +880,7 @@ async function run(): Promise<void> {
 
   const kicked = await pgPool.query<{ next_attempt_at: string }>(
     `SELECT next_attempt_at FROM studio_turn WHERE id = $1`,
-    [qTurn.id],
+    [await turnUuid(qTurn.id)],
   );
   check(
     "…and KICKS the queued turn's wake time to now",
@@ -837,10 +888,10 @@ async function run(): Promise<void> {
   );
 
   const leased = await leaseDueStudioTurn();
-  check("the runner leases the due turn", leased?.id === qTurn.id);
+  check("the runner leases the due turn", leased?.shortId === qTurn.id);
   if (leased) {
     await runQueuedStudioTurn(leased);
-    const fired = await asJson(await poor.fetch(`/api/studio/sessions/${poorSession.shortId}`));
+    const fired = await asJson(await poor.fetch(`/api/studio/sessions/${poorSession.id}`));
     const firedTurn = (fired.turns as Turn[]).find((t) => t.id === qTurn.id);
     check("the runner derives + generates the queued turn", firedTurn?.status === "ready");
     check(
@@ -864,14 +915,14 @@ async function run(): Promise<void> {
   );
   const p2Session = p2Create.session as { id: string; shortId: string };
   const p2Res = await poor2.fetch(
-    `/api/studio/sessions/${p2Session.shortId}/turns`,
+    `/api/studio/sessions/${p2Session.id}/turns`,
     json({ text: "Queue me until my card clears" }),
   );
   const p2Turn = (await asJson(p2Res)).turn as Turn;
   check("a broke send queues (PI variant)", p2Res.status === 200 && p2Turn?.status === "queued");
   await pgPool.query(`UPDATE studio_turn SET next_attempt_at = $1 WHERE id = $2`, [
     Date.now() + 60_000,
-    p2Turn.id,
+    await turnUuid(p2Turn.id),
   ]);
 
   // The intent route keys its payment_topup row by the PI id — that row is how
@@ -901,7 +952,7 @@ async function run(): Promise<void> {
   check("…balance = $5", (await getBalance(poor2Id)).balanceMicro === 5_000_000);
   const piKicked = await pgPool.query<{ next_attempt_at: string }>(
     `SELECT next_attempt_at FROM studio_turn WHERE id = $1`,
-    [p2Turn.id],
+    [await turnUuid(p2Turn.id)],
   );
   check(
     "…and KICKS the queued turn's wake time to now",
@@ -937,13 +988,15 @@ async function run(): Promise<void> {
     `SELECT count(*) AS n FROM generated_image WHERE user_id = $1`,
     [ownerId],
   );
-  const del = await owner.fetch(`/api/studio/sessions/${session.shortId}`, { method: "DELETE" });
+  // Captured before the delete — afterwards the ref no longer resolves.
+  const sessionUuidForDelete = await sessionUuid(ownerId, session.id);
+  const del = await owner.fetch(`/api/studio/sessions/${session.id}`, { method: "DELETE" });
   check("session delete succeeds", del.status === 200);
-  const gone = await owner.fetch(`/api/studio/sessions/${session.shortId}`);
+  const gone = await owner.fetch(`/api/studio/sessions/${session.id}`);
   check("…the thread is gone (404)", gone.status === 404);
   const turnsLeft = await pgPool.query<{ n: string }>(
     `SELECT count(*) AS n FROM studio_turn WHERE session_id = $1`,
-    [session.id],
+    [sessionUuidForDelete],
   );
   check("…its turns cascaded", Number(turnsLeft.rows[0]?.n) === 0);
   const imagesAfter = await pgPool.query<{ n: string }>(
@@ -959,10 +1012,11 @@ async function run(): Promise<void> {
   console.log("\nReaper\n");
   const staleId = randomUUID();
   await pgPool.query(
-    `INSERT INTO studio_turn (id, session_id, user_id, seq, user_text, status, images_requested,
+    `INSERT INTO studio_turn (id, short_id, session_id, user_id, seq, user_text, status, images_requested,
        image_ids, failures, attempts, next_attempt_at, created_at)
-     VALUES ($1, $2, $3, 99, 'stale', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5)`,
-    [staleId, poorSession.id, poorId, Date.now() + 60_000, Date.now() - 25 * 60 * 60_000],
+     VALUES ($1, ${shortIdSql()}, $2, $3, 99, 'stale', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5)`,
+    [staleId, await sessionUuid(poorId, poorSession.id), poorId, Date.now() + 60_000,
+     Date.now() - 25 * 60 * 60_000],
   );
   const reaped = await expireStaleStudioTurns();
   check("the reaper expires >24h-old queued turns", reaped >= 1);
@@ -1036,7 +1090,7 @@ async function run(): Promise<void> {
   check("🔒 a REMOVED character is excluded despite the flag", !names.has(`CommD ${RUN}`));
   const rowA = generable.find((g) => g.publicId === pubA.publicId);
   check("the row carries the clone target + public avatar path",
-    rowA?.publicId === pubA.publicId && rowA.avatarPath.includes("/api/public-avatar/"),
+    rowA?.publicId === pubA.publicId && rowA.avatarPath.includes("/api/public-avatars/"),
     JSON.stringify(rowA));
   check("isMine is computed for the VIEWER (other didn't publish A)", rowA?.isMine === false);
   const asPublisher = await listGenerableCharacters(ownerId);
@@ -1053,8 +1107,8 @@ async function run(): Promise<void> {
 
   // Pick → clone → land. The clone endpoint is the EXISTING Discover door;
   // the flag gates discovery, never cloneability.
-  const cloneOnce = await asJson(await other.fetch(`/api/characters/${pubA.publicId}/clone`, json({})));
-  const cloneTwice = await asJson(await other.fetch(`/api/characters/${pubA.publicId}/clone`, json({})));
+  const cloneOnce = await asJson(await other.fetch(`/api/community/characters/${pubA.publicId}/clone`, json({})));
+  const cloneTwice = await asJson(await other.fetch(`/api/community/characters/${pubA.publicId}/clone`, json({})));
   check("clone returns a lineage + short id", typeof cloneOnce.lineageId === "string" && typeof cloneOnce.shortId === "string");
   check("cloning twice is idempotent (same lineage)", cloneOnce.lineageId === cloneTwice.lineageId,
     `${String(cloneOnce.lineageId)} vs ${String(cloneTwice.lineageId)}`);
@@ -1064,16 +1118,16 @@ async function run(): Promise<void> {
   );
   check("🔒 the clone lineage belongs to the PICKER", cloneRow.rows[0]?.user_id === otherId);
 
-  const ownerClone = await asJson(await owner.fetch(`/api/characters/${pubA.publicId}/clone`, json({})));
+  const ownerClone = await asJson(await owner.fetch(`/api/community/characters/${pubA.publicId}/clone`, json({})));
   check("the publisher picking their own character resolves to the SOURCE lineage",
     ownerClone.lineageId === pubA.lineageId, String(ownerClone.lineageId));
   check("🔒 cross-user: picker's clone ≠ publisher's lineage", cloneOnce.lineageId !== ownerClone.lineageId);
 
-  const flagOff = await other.fetch(`/api/characters/${pubB.publicId}/clone`, json({}));
+  const flagOff = await other.fetch(`/api/community/characters/${pubB.publicId}/clone`, json({}));
   check("a flag-OFF live character still clones (flag gates discovery only)", flagOff.status === 200,
     `status ${flagOff.status}`);
-  const cloneArchived = await other.fetch(`/api/characters/${pubC.publicId}/clone`, json({}));
-  const cloneRemoved = await other.fetch(`/api/characters/${pubD.publicId}/clone`, json({}));
+  const cloneArchived = await other.fetch(`/api/community/characters/${pubC.publicId}/clone`, json({}));
+  const cloneRemoved = await other.fetch(`/api/community/characters/${pubD.publicId}/clone`, json({}));
   check("🔒 an archived character can't be cloned (404)", cloneArchived.status === 404, `status ${cloneArchived.status}`);
   check("🔒 a removed character can't be cloned (404)", cloneRemoved.status === 404, `status ${cloneRemoved.status}`);
 
@@ -1162,8 +1216,8 @@ async function run(): Promise<void> {
   const freeSessCreate = await asJson(
     await freeUser.fetch("/api/studio/sessions", json({ characterId: freeChar.shortId })),
   );
-  const freeSess = freeSessCreate.session as { shortId: string };
-  const freeRoomData = await loadStudioRoom(freeUserId, freeChar.lineageId, freeSess.shortId);
+  const freeSess = freeSessCreate.session as { id: string };
+  const freeRoomData = await loadStudioRoom(freeUserId, freeChar.lineageId, freeSess.id);
   check(
     "the room's freeFirstImage flag is true while the grant is unspent",
     freeRoomData?.freeFirstImage === true,
@@ -1184,8 +1238,8 @@ async function run(): Promise<void> {
     const pausedSessCreate = await asJson(
       await pausedUser.fetch("/api/studio/sessions", json({ characterId: pausedChar.shortId })),
     );
-    const pausedSess = pausedSessCreate.session as { shortId: string };
-    const pausedRoomData = await loadStudioRoom(pausedUserId, pausedChar.lineageId, pausedSess.shortId);
+    const pausedSess = pausedSessCreate.session as { id: string };
+    const pausedRoomData = await loadStudioRoom(pausedUserId, pausedChar.lineageId, pausedSess.id);
     check(
       "…and the room's freeFirstImage flag never promises 'free' when the grant is absent",
       pausedRoomData?.freeFirstImage === false,
@@ -1197,7 +1251,7 @@ async function run(): Promise<void> {
   // The grant funds a REAL turn — the assistant task's OWN reserve must clear
   // on the SAME balance (the whole reason for the headroom above), and the
   // spend must draw from the grant via the existing promo-first FIFO.
-  const freeSessRow = await resolveStudioSession(freeUserId, freeSess.shortId);
+  const freeSessRow = await resolveStudioSession(freeUserId, freeSess.id);
   if (!freeSessRow) throw new Error("free-grant session vanished");
   const freeTurnResult = await createStudioTurn(freeUserId, freeSessRow, "A portrait for free");
   check(
@@ -1231,8 +1285,17 @@ async function run(): Promise<void> {
     check("…and the FIRST image (the grant's promise) delivers off the grant", first.ok, first.ok ? "" : `code=${first.code}`);
     const second = await generateStudioTurnImage(freeUserId, freeTurnResult.turn.id);
     check(
-      "…and a further image either fits the leftovers or fails cleanly as insufficient_balance",
-      second.ok || second.code === "insufficient_balance",
+      "…and a further image either fits the leftovers or fails cleanly (never a charge)",
+      // THREE clean outcomes, all roster-dependent and none of them a charge:
+      //   ok                    — the leftovers covered another image;
+      //   insufficient_balance  — they did not;
+      //   turn_not_ready        — the turn only ever ASKED for one image, because
+      //                           `clampedImagesPerTurn` floors imagesPerTurn at
+      //                           what the balance affords, and a 1-image grant
+      //                           affords exactly one. That is the grant's
+      //                           contract working, not a failure.
+      // Anything else means an image was attempted past what was paid for.
+      second.ok || second.code === "insufficient_balance" || second.code === "turn_not_ready",
       second.ok ? "delivered off leftovers" : `code=${second.code}`,
     );
   }
@@ -1242,7 +1305,7 @@ async function run(): Promise<void> {
 
   // char2Sess (seeded earlier for the cross-character reference test) never
   // received a successful turn — still genuinely empty.
-  const emptySessRow = await resolveStudioSession(ownerId, char2Sess.shortId);
+  const emptySessRow = await resolveStudioSession(ownerId, char2Sess.id);
   if (!emptySessRow) throw new Error("empty session for opener test vanished");
   const opener1 = await ensureStudioOpener(ownerId, emptySessRow);
   check(
@@ -1250,14 +1313,14 @@ async function run(): Promise<void> {
     typeof opener1 === "string" && opener1.length > 0,
     String(opener1),
   );
-  const emptySessRow2 = await resolveStudioSession(ownerId, char2Sess.shortId);
+  const emptySessRow2 = await resolveStudioSession(ownerId, char2Sess.id);
   const opener1Again = emptySessRow2 ? await ensureStudioOpener(ownerId, emptySessRow2) : null;
   check(
     "a second call is idempotent (returns the SAME persisted text, no re-generation)",
     opener1Again === opener1,
   );
 
-  const poorSessRow = await resolveStudioSession(poorId, poorSession.shortId);
+  const poorSessRow = await resolveStudioSession(poorId, poorSession.id);
   if (poorSessRow) {
     const openerSkip = await ensureStudioOpener(poorId, poorSessRow);
     check("a session with existing turns never gets an opener (nothing to backfill)", openerSkip === null);
@@ -1267,12 +1330,12 @@ async function run(): Promise<void> {
   const failSessCreate = await asJson(
     await owner.fetch("/api/studio/sessions", json({ characterId: failChar.shortId })),
   );
-  const failSess = failSessCreate.session as { shortId: string };
-  const failSessRow = await resolveStudioSession(ownerId, failSess.shortId);
+  const failSess = failSessCreate.session as { id: string };
+  const failSessRow = await resolveStudioSession(ownerId, failSess.id);
   if (failSessRow) {
     const openerFail = await ensureStudioOpener(ownerId, failSessRow);
     check("a forced generation failure returns null (deterministic fallback holds)", openerFail === null);
-    const failSessRow2 = await resolveStudioSession(ownerId, failSess.shortId);
+    const failSessRow2 = await resolveStudioSession(ownerId, failSess.id);
     check(
       "…and does NOT persist a failure — a later retry can still succeed",
       failSessRow2?.openerText == null,
@@ -1283,19 +1346,19 @@ async function run(): Promise<void> {
   const httpSessCreate = await asJson(
     await owner.fetch("/api/studio/sessions", json({ characterId: httpChar.shortId })),
   );
-  const httpSess = httpSessCreate.session as { shortId: string };
-  const openerPost = await asJson(await owner.fetch(`/api/studio/sessions/${httpSess.shortId}/opener`, json({})));
+  const httpSess = httpSessCreate.session as { id: string };
+  const openerPost = await asJson(await owner.fetch(`/api/studio/sessions/${httpSess.id}/opener`, json({})));
   check(
     "POST the opener route generates over HTTP",
     typeof openerPost.opener === "string" && (openerPost.opener).length > 0,
   );
-  const httpDetail = await asJson(await owner.fetch(`/api/studio/sessions/${httpSess.shortId}`));
+  const httpDetail = await asJson(await owner.fetch(`/api/studio/sessions/${httpSess.id}`));
   const httpSession = httpDetail.session as { openerText?: string };
   check(
     "…and the session GET reflects the persisted opener",
     httpSession.openerText === openerPost.opener,
   );
-  const foreignOpener = await other.fetch(`/api/studio/sessions/${httpSess.shortId}/opener`, json({}));
+  const foreignOpener = await other.fetch(`/api/studio/sessions/${httpSess.id}/opener`, json({}));
   check("🔒 a foreign opener POST is a 404", foreignOpener.status === 404);
 }
 

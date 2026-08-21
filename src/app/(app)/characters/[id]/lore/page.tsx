@@ -52,7 +52,7 @@ export default async function CharacterLorePage(props: {
         </p>
       </header>
       <CharacterLoreSection
-        lineageId={character.id}
+        lineageRef={resolved.shortId}
         initial={loreView}
         importedWorld={cardInput.world ?? ""}
       />

@@ -12,6 +12,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TokenBadge, useTokenCounts } from "@/components/token-count";
 import { LorebookBindingPaths } from "@/components/lorebook-binding-paths";
+import { lorebookApi, lorebookEntriesApi, lorebookEntryApi } from "@/lib/api-urls";
 import {
   ENTRY_POSITION,
   SELECTIVE_LOGIC,
@@ -40,7 +41,7 @@ export function LorebookEditor({ book, characters }: Props) {
   const [bookSaved, setBookSaved] = useState(false);
 
   const saveBook = useAsyncAction(async () => {
-    await apiSend("PUT", `/api/lorebooks/${book.id}`, {
+    await apiSend("PUT", lorebookApi(book.id), {
       name,
       description,
       globallyEnabled,
@@ -174,7 +175,7 @@ function AddEntryButton({ bookId }: { bookId: string }) {
   async function add() {
     setBusy(true);
     try {
-      await apiSend("POST", `/api/lorebooks/${bookId}/entries`, { title: "New entry" });
+      await apiSend("POST", lorebookEntriesApi(bookId), { title: "New entry" });
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
@@ -239,7 +240,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
       useProbability: draft.useProbability,
       probability: Number(draft.probability),
     };
-    await apiSend("PUT", `/api/lorebooks/${bookId}/entries/${entry.id}`, payload);
+    await apiSend("PUT", lorebookEntryApi(bookId, entry.id), payload);
     setSaved(true);
     router.refresh();
   });
@@ -250,7 +251,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
     if (!confirm("Delete this entry?")) return;
     setRemoving(true);
     try {
-      await apiSend("DELETE", `/api/lorebooks/${bookId}/entries/${entry.id}`);
+      await apiSend("DELETE", lorebookEntryApi(bookId, entry.id));
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");

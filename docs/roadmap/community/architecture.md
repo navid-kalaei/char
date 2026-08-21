@@ -425,7 +425,7 @@ is 7b). The recorded readings, each a deliberate decision:*
   sits in the queue pointing at a stub.*
 - *Slice **7b** is the queue UI over this engine and adds no removal semantics:
   `src/lib/community/moderation-queue.ts` is a READ-ONLY projection of
-  `content_report` + `moderation_action`, and `POST /api/admin/moderation`
+  `content_report` + `moderation_action`, and `POST /api/admin/moderation/actions`
   dispatches straight into `moderationDismiss` / `moderationRemove` / `banUser`.
   The queue RENDERS `resolved_*`; only this engine writes it. See
   `docs/features/community-moderation.md`.*

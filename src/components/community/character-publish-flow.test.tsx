@@ -22,7 +22,7 @@ function flow(over: Partial<CharacterPublishFlowProps> = {}) {
     <CharacterPublishFlow
       active
       character={{
-        id: "lineage-1",
+        ref: "mrl3kx9qte2f",
         name: "Mirelle",
         description: "desc",
         personality: "p",

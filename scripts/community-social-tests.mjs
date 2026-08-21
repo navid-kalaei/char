@@ -236,8 +236,10 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publish(c, personaId, body = {}) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json(body));
+async function publish(c, personaRef, body = {}) {
+  // §10 A5/§14.3: publishing is a POST to the COLLECTION; the private persona
+  // rides the body by its humane short ref.
+  const res = await c.fetch("/api/community/personas", json({ personaRef, ...body }));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -255,12 +257,12 @@ async function report(c, targetKind, targetId, reason, note) {
 }
 
 async function copyPersonaVia(c, publicId) {
-  const res = await c.fetch("/api/community/personas/use", json({ publicId }));
+  const res = await c.fetch(`/api/community/personas/${encodeURIComponent(publicId)}/use`, json({}));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
-async function upstream(c, personaId, mode) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/upstream`, json({ mode }));
+async function upstream(c, personaRef, mode) {
+  const res = await c.fetch(`/api/personas/${personaRef}/upstream`, json({ mode }));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -344,7 +346,7 @@ async function run(pool) {
 
   await react(viewer, publicId, FIRE);
   const viewerState = await viewer.fetch(
-    `/api/community/reactions?targetKind=persona&targetId=${encodeURIComponent(publicId)}`,
+    `/api/community/reactions/persona/${encodeURIComponent(publicId)}`,
   );
   const viewerBody = await viewerState.json().catch(() => ({}));
   check("read returns all counts but only the viewer's own picks in `mine`",
@@ -353,7 +355,7 @@ async function run(pool) {
     JSON.stringify(viewerBody));
 
   const otherState = await viewer2.fetch(
-    `/api/community/reactions?targetKind=persona&targetId=${encodeURIComponent(publicId)}`,
+    `/api/community/reactions/persona/${encodeURIComponent(publicId)}`,
   );
   const otherBody = await otherState.json().catch(() => ({}));
   check("`mine` is VIEWER-scoped: viewer2 sees only their own ♥",
@@ -505,7 +507,7 @@ async function run(pool) {
   // ═══ "Use this persona" ════════════════════════════════════════════════════
   console.log("\n— Use this persona —");
 
-  const anonCopy = await client().fetch("/api/community/personas/use", json({ publicId }));
+  const anonCopy = await client().fetch(`/api/community/personas/${encodeURIComponent(publicId)}/use`, json({}));
   check("🔒 logged-out copy → 401", anonCopy.status === 401, `status ${anonCopy.status}`);
 
   const unverCopy = await copyPersonaVia(unverified, publicId);
@@ -518,9 +520,9 @@ async function run(pool) {
   check("first tap copies → alreadyHad false",
     copy1.status === 200 && copy1.body.alreadyHad === false, JSON.stringify(copy1.body));
 
-  const copyId = copy1.body.personaId;
+  const copyId = copy1.body.personaRef;
   const copyRow = await pool.query(
-    `SELECT name, description, based_on_public_id, based_on_seq FROM persona WHERE id=$1 AND user_id=$2`,
+    `SELECT name, description, based_on_public_id, based_on_seq FROM persona WHERE short_id=$1 AND user_id=$2`,
     [copyId, viewerId],
   );
   check("the copy carries the version's content + provenance",
@@ -529,13 +531,18 @@ async function run(pool) {
       copyRow.rows[0]?.based_on_seq === 1,
     JSON.stringify(copyRow.rows[0]));
 
-  const activeRow = await pool.query(`SELECT active_id FROM persona_pref WHERE user_id=$1`, [viewerId]);
-  check("a fresh copy becomes the active persona", activeRow.rows[0]?.active_id === copyId,
+  // persona_pref.active_id is the uuid FK, so this compares against the row the
+  // ref points at — not the ref itself.
+  const activeRow = await pool.query(
+    `SELECT p.short_id AS active_ref FROM persona_pref f JOIN persona p ON p.id = f.active_id WHERE f.user_id=$1`,
+    [viewerId],
+  );
+  check("a fresh copy becomes the active persona", activeRow.rows[0]?.active_ref === copyId,
     JSON.stringify(activeRow.rows[0]));
 
   const copy2 = await copyPersonaVia(viewer, publicId);
   check("second tap OPENS the same copy (alreadyHad, same id)",
-    copy2.body.alreadyHad === true && copy2.body.personaId === copyId, JSON.stringify(copy2.body));
+    copy2.body.alreadyHad === true && copy2.body.personaRef === copyId, JSON.stringify(copy2.body));
 
   const copyCount = await pool.query(
     `SELECT COUNT(*)::int AS n FROM persona WHERE user_id=$1 AND based_on_public_id=$2`,
@@ -584,11 +591,11 @@ async function run(pool) {
 
   // viewer2's copy is UNEDITED → one-tap update works.
   const cleanCopyId = (
-    await pool.query(`SELECT id FROM persona WHERE user_id=$1 AND based_on_public_id=$2`, [viewer2Id, publicId])
-  ).rows[0].id;
+    await pool.query(`SELECT short_id FROM persona WHERE user_id=$1 AND based_on_public_id=$2`, [viewer2Id, publicId])
+  ).rows[0].short_id;
   const cleanUpdate = await upstream(viewer2, cleanCopyId, "update");
   check("UNEDITED copy → one-tap update succeeds", cleanUpdate.status === 200, `status ${cleanUpdate.status}`);
-  const cleanRow = await pool.query(`SELECT description, based_on_seq FROM persona WHERE id=$1`, [cleanCopyId]);
+  const cleanRow = await pool.query(`SELECT description, based_on_seq FROM persona WHERE short_id=$1`, [cleanCopyId]);
   check("updated copy holds v2 content + seq", cleanRow.rows[0].based_on_seq === 2 &&
     cleanRow.rows[0].description.includes("softened v2"), JSON.stringify(cleanRow.rows[0]));
 
@@ -599,7 +606,7 @@ async function run(pool) {
   check("EDITED copy → 409 edited (the quiet path refuses)",
     editedUpdate.status === 409 && editedUpdate.body.code === "edited",
     `status ${editedUpdate.status} code ${editedUpdate.body.code}`);
-  const untouched = await pool.query(`SELECT description, based_on_seq FROM persona WHERE id=$1`, [copyId]);
+  const untouched = await pool.query(`SELECT description, based_on_seq FROM persona WHERE short_id=$1`, [copyId]);
   check("the refused update left the copy BYTE-IDENTICAL",
     untouched.rows[0].description === EDITED_DESC && untouched.rows[0].based_on_seq === 1,
     JSON.stringify(untouched.rows[0]));
@@ -627,7 +634,7 @@ async function run(pool) {
   const overwrite = await upstream(viewer, copyId, "overwrite");
   check("`overwrite` → 200 (explicit, the ONLY path that replaces edits)",
     overwrite.status === 200, `status ${overwrite.status}`);
-  const overwritten = await pool.query(`SELECT description, based_on_seq FROM persona WHERE id=$1`, [copyId]);
+  const overwritten = await pool.query(`SELECT description, based_on_seq FROM persona WHERE short_id=$1`, [copyId]);
   check("`overwrite` replaced the copy with v3",
     overwritten.rows[0].description.includes("v3") && overwritten.rows[0].based_on_seq === 3,
     JSON.stringify(overwritten.rows[0]));
@@ -638,10 +645,10 @@ async function run(pool) {
     { ...json({ description: `A quiet insomniac ${RUN} — v4.` }), method: "PUT" },
   );
   await publish(creator, sourcePersona.id);
-  const beforeDismiss = (await pool.query(`SELECT description FROM persona WHERE id=$1`, [copyId])).rows[0]
+  const beforeDismiss = (await pool.query(`SELECT description FROM persona WHERE short_id=$1`, [copyId])).rows[0]
     .description;
   const dismiss = await upstream(viewer, copyId, "dismiss");
-  const afterDismiss = await pool.query(`SELECT description, based_on_seq FROM persona WHERE id=$1`, [copyId]);
+  const afterDismiss = await pool.query(`SELECT description, based_on_seq FROM persona WHERE short_id=$1`, [copyId]);
   check("`dismiss` clears the badge WITHOUT touching content",
     dismiss.status === 200 && afterDismiss.rows[0].description === beforeDismiss &&
       afterDismiss.rows[0].based_on_seq === 4,

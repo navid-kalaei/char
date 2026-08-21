@@ -34,8 +34,8 @@ const APP_DIR = "src/app";
 const PUBLIC_ALLOWLIST = [
   "api/auth/[...all]/route.ts", // Better Auth endpoints — handle their own auth
   "api/health/route.ts", // liveness probe, no sensitive data
-  "api/public-avatar/[id]/route.ts", // public character avatars
-  "api/public-avatar/persona/[id]/[seq]/route.ts", // published-persona version avatars (self-authorizing per row)
+  "api/public-avatars/[cardId]/route.ts", // public character avatars
+  "api/public-avatars/personas/[id]/[seq]/route.ts", // published-persona version avatars (self-authorizing per row)
   "api/billing/webhook/stripe/route.ts", // server-to-server; Stripe signature-verified
   "api/billing/webhook/nowpayments/route.ts", // server-to-server; NOWPayments HMAC-verified + GET cross-check
 ];

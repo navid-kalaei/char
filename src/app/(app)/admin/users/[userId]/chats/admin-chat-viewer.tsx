@@ -152,7 +152,8 @@ export function AdminChatViewer({
   openChatId,
 }: {
   chats: ExportedChat[];
-  userId: string;
+  /** The account's ADMIN-surface ref (§10 A2), for the links out. */
+  userRef: string;
   modelTimelines?: ModelTimeline;
   /** The conversation the URL names (`/chats/<chatId>`), read on the SERVER.
    *  It used to be a client-read `?chat=`; a param that selects a resource is

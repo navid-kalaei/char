@@ -6,6 +6,7 @@ import { ConnectionTestResponseSchema } from "@/lib/validators";
 import type { ProviderDef } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
 import type { KeyState, ModelInfo, TestState } from "@/lib/connection/connection-types";
+import { CONNECTION_TEST_API } from "@/lib/api-urls";
 
 function maskKey(value: string): string {
   if (value.length <= 10) return "*".repeat(10);
@@ -60,7 +61,7 @@ export function useConnectionTest({
       try {
         const data = await apiSend(
           "POST",
-          "/api/connection/test",
+          CONNECTION_TEST_API,
           form,
           ConnectionTestResponseSchema,
         );
@@ -96,7 +97,7 @@ export function useConnectionTest({
     try {
       const data = await apiSend(
         "POST",
-        "/api/connection/test",
+        CONNECTION_TEST_API,
         { ...form, apiKey: apiKey.trim() || undefined },
         ConnectionTestResponseSchema,
       );

@@ -39,7 +39,8 @@ import {
   characterCard,
   characterLineage,
 } from "@/db/index";
-import { characterAvatarUrl, chatUrl } from "@/lib/app-urls";
+import { chatUrl } from "@/lib/app-urls";
+import { characterAvatarUrl } from "@/lib/api-urls";
 import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
 import { imagePath } from "@/lib/images/urls";
 import { attributionUsers } from "@/lib/community/profiles";
@@ -63,6 +64,7 @@ import {
 import { nowMs } from "@/lib/now";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
+import { publicAvatarApi } from "@/lib/api-urls";
 
 // ── Write ────────────────────────────────────────────────────────────────────
 
@@ -372,7 +374,7 @@ export async function resolveTargets(
       out.set(key("character", card.publicId), {
         label: card.name,
         href: card.url,
-        imageUrl: `/api/public-avatar/${encodeURIComponent(card.cardId)}`,
+        imageUrl: publicAvatarApi(card.cardId),
       });
     }
   }

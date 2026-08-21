@@ -16,7 +16,7 @@ import {
   tombstonePublishedCharacter,
   type CatalogEntry,
 } from "@/lib/characters/published-catalog";
-import { characterAvatarUrl } from "@/lib/app-urls";
+import { characterAvatarUrl } from "@/lib/api-urls";
 import { tagKey as normTagKey } from "@/lib/community/types";
 import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-archive";
 import { unbornLineageIds } from "@/lib/characters/creator-store";

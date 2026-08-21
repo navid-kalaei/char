@@ -91,7 +91,7 @@ export default async function PersonasPage() {
                         ) : null}
                         {offer ? (
                           <UpstreamOffer
-                            personaId={p.id}
+                            personaRef={p.id}
                             basedOnSeq={offer.basedOnSeq}
                             currentSeq={offer.currentSeq}
                             edited={offer.edited}
@@ -111,8 +111,7 @@ export default async function PersonasPage() {
                       )}
                     </p>
                     <PersonaListActions
-                      id={p.id}
-                      {...(p.shortId ? { editRef: p.shortId } : {})}
+                      personaRef={p.id}
                       isActive={isActive}
                       isDefault={isDefault}
                       isPublished={published !== null}

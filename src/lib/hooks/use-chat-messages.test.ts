@@ -31,7 +31,7 @@ function setup(
   const router = { refresh } as unknown as ReturnType<typeof useRouter>;
   const { result } = renderHook(() =>
     useChatMessages({
-      chatId: "ch1",
+      chatRef: "ch1",
       messages,
       setMessages,
       setError,
@@ -89,7 +89,7 @@ describe("useChatMessages", () => {
     expect(h.last()).toMatchObject({ content: "R1", swipeId: 0 });
     expect(apiSendMock).toHaveBeenCalledWith(
       "PATCH",
-      "/api/chat-sessions/ch1",
+      "/api/chats/ch1",
       { selectSwipe: { index: 1, swipeId: 0 } },
     );
   });
@@ -125,7 +125,7 @@ describe("useChatMessages", () => {
     });
 
     expect(h.box.messages).toHaveLength(1);
-    expect(apiSendMock).toHaveBeenCalledWith("PATCH", "/api/chat-sessions/ch1", { truncateFrom: 1 });
+    expect(apiSendMock).toHaveBeenCalledWith("PATCH", "/api/chats/ch1", { truncateFrom: 1 });
     expect(h.refresh).toHaveBeenCalledOnce();
   });
 });

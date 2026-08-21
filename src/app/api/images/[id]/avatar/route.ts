@@ -15,6 +15,7 @@ import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { applyImageAsAvatar, type AvatarTarget } from "@/lib/images/library";
 import { CharacterEditConflict } from "@/lib/characters/characters";
+import { resolveLineageRef } from "@/lib/characters/character-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,28 +24,35 @@ interface Ctx {
   params: Promise<{ id: string }>;
 }
 
+/** Exactly one target, named by its humane SHORT ref (§10 A2/A7 — the
+ *  `characterLineageId`/`personaId` spellings died with the uuid currency). */
 const BodySchema = z
   .object({
-    characterLineageId: z.string().min(1).max(200).optional(),
-    personaId: z.string().min(1).max(200).optional(),
+    characterRef: z.string().min(1).max(200).optional(),
+    personaRef: z.string().min(1).max(200).optional(),
   })
   .refine(
-    (b) => (b.characterLineageId ? 1 : 0) + (b.personaId ? 1 : 0) === 1,
-    "exactly one of characterLineageId or personaId is required",
+    (b) => (b.characterRef ? 1 : 0) + (b.personaRef ? 1 : 0) === 1,
+    "exactly one of characterRef or personaRef is required",
   );
 
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
-  const imageId = decodeURIComponent((await params).id);
+  const imageRef = decodeURIComponent((await params).id);
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
-  const target: AvatarTarget = parsed.data.characterLineageId
-    ? { kind: "character", characterLineageId: parsed.data.characterLineageId }
-    : { kind: "persona", personaId: parsed.data.personaId ?? "" };
+  // A foreign ref on either side is the same 404 as an unknown one: the lineage
+  // resolver is userId-scoped, and the persona arm's store read is too.
+  const target: AvatarTarget | null = parsed.data.personaRef
+    ? ({ kind: "persona", personaRef: parsed.data.personaRef } as const)
+    : await resolveLineageRef(userId, parsed.data.characterRef ?? "").then((r) =>
+        r ? ({ kind: "character", characterLineageId: r.id } as const) : null,
+      );
+  if (!target) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   let result;
   try {
-    result = await applyImageAsAvatar(userId, imageId, target);
+    result = await applyImageAsAvatar(userId, imageRef, target);
   } catch (err) {
     // Applying a character avatar writes a new card snapshot, so it races edits
     // in another tab exactly like a save does — surface the same 409 the editor

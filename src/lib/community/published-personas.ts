@@ -308,8 +308,11 @@ export async function readPublishedPersonaAvatar(
 /** The publisher's own editor state for one persona (null = never published). */
 export async function publishedStateForPersona(
   userId: string,
-  personaId: string,
+  personaRef: string,
 ): Promise<{ publicId: string; currentSeq: number; removed: boolean } | null> {
+  // `source_persona_id` is the uuid FK (§10 A2 keeps internal FKs on the PK), so
+  // a ref-keyed read joins through the private row. Every caller holds a LIVE
+  // persona, which is what the inner join requires.
   const rows = await db
     .select({
       publicId: publishedPersona.publicId,
@@ -317,28 +320,32 @@ export async function publishedStateForPersona(
       removedAt: publishedPersona.removedAt,
     })
     .from(publishedPersona)
+    .innerJoin(personaTable, eq(personaTable.id, publishedPersona.sourcePersonaId))
     .where(
-      and(eq(publishedPersona.sourceUserId, userId), eq(publishedPersona.sourcePersonaId, personaId)),
+      and(eq(publishedPersona.sourceUserId, userId), eq(personaTable.shortId, personaRef)),
     )
     .limit(1);
   const r = rows[0];
   return r ? { publicId: r.publicId, currentSeq: r.currentSeq, removed: r.removedAt !== null } : null;
 }
 
-/** The owner's LIVE publications keyed by private persona id — drives the
- *  roster's "published" badges and the stronger delete warning. */
+/** The owner's LIVE publications keyed by private persona REF (what `Persona.id`
+ *  carries) — drives the roster's "published" badges and the stronger delete
+ *  warning. A publication whose private row is gone is a tombstone by
+ *  definition, so the inner join drops exactly the rows `liveOnly` already does. */
 export async function livePublishedBySource(
   userId: string,
 ): Promise<Map<string, { publicId: string; currentSeq: number }>> {
   const rows = await db
     .select({
-      sourcePersonaId: publishedPersona.sourcePersonaId,
+      personaRef: personaTable.shortId,
       publicId: publishedPersona.publicId,
       currentSeq: publishedPersona.currentSeq,
     })
     .from(publishedPersona)
+    .innerJoin(personaTable, eq(personaTable.id, publishedPersona.sourcePersonaId))
     .where(and(eq(publishedPersona.sourceUserId, userId), liveOnly()));
-  return new Map(rows.map((r) => [r.sourcePersonaId, { publicId: r.publicId, currentSeq: r.currentSeq }]));
+  return new Map(rows.map((r) => [r.personaRef, { publicId: r.publicId, currentSeq: r.currentSeq }]));
 }
 
 export interface PublishedPersonaCard {

@@ -8,6 +8,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { CHARGEBACK_WINDOW_DAYS } from "@/lib/billing/timing";
 import type { RiskResponse } from "@/app/api/admin/billing/risk/route";
 import type { AdminUserOption } from "./page";
+import { ADMIN_BILLING_RISK_API, ADMIN_USERS_API } from "@/lib/api-urls";
 
 // The route's own response type — imported, not re-typed (the local copy had
 // already dropped `reviewedBy`). `import type` is erased, so no server code ships.
@@ -44,7 +45,7 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
   // SWR owns the read; `mutate()` backs the manual Refresh. Mutation errors keep
   // their own local string, surfaced together with any load error.
   const { data, error: loadError, isLoading, isValidating, mutate } = useApiQuery<RiskData>(
-    "/api/admin/billing/risk",
+    ADMIN_BILLING_RISK_API,
     undefined,
     { revalidateOnFocus: false },
   );
@@ -59,13 +60,13 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
   // Local reviewed overrides for clawbacks just marked.
   const [reviewedIds, setReviewedIds] = React.useState<Set<string>>(new Set());
 
-  async function toggleBan(userId: string) {
-    const banned = bannedById[userId];
-    setBusy(`ban:${userId}`);
+  async function toggleBan(userRef: string) {
+    const banned = bannedById[userRef];
+    setBusy(`ban:${userRef}`);
     setActionError(null);
     try {
-      await apiSend("POST", "/api/admin/users", { action: banned ? "enable" : "disable", userId });
-      setBannedById((m) => ({ ...m, [userId]: !banned }));
+      await apiSend("POST", ADMIN_USERS_API, { action: banned ? "enable" : "disable", userRef });
+      setBannedById((m) => ({ ...m, [userRef]: !banned }));
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Network error");
     } finally {
@@ -78,7 +79,7 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
     setBusy(`rev:${c.id}`);
     setActionError(null);
     try {
-      await apiSend("POST", "/api/admin/billing/risk", { source: c.source, refId: c.refId });
+      await apiSend("POST", ADMIN_BILLING_RISK_API, { source: c.source, refId: c.refId });
       setReviewedIds((s) => new Set(s).add(c.id));
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Network error");

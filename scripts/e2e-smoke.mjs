@@ -205,19 +205,23 @@ async function runSmoke() {
   console.log("\nCharacter + chat round-trip");
   const form = new FormData();
   form.append("payload", JSON.stringify({ name: "E2E Char", firstMessage: "Hello from E2E." }));
-  const createChar = await f("/api/characters/create", { method: "POST", body: form });
+  const createChar = await f("/api/characters", { method: "POST", body: form });
   const charBody = await createChar.json().catch(() => ({}));
   const characterId = charBody.characterId;
-  check("POST /api/characters/create → characterId", createChar.ok && typeof characterId === "string", `status ${createChar.status} ${JSON.stringify(charBody)}`);
+  // §10 A2: the per-character chats collection takes the humane SHORT ref.
+  const characterRef = charBody.shortId;
+  check("POST /api/characters → characterId", createChar.ok && typeof characterId === "string", `status ${createChar.status} ${JSON.stringify(charBody)}`);
 
   let chatId = null;
+  let chatRef = null;
   if (characterId) {
-    const newChat = await f(`/api/chats/${encodeURIComponent(characterId)}`, json({ action: "new" }));
+    const newChat = await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`, json({ action: "new" }));
     const cb = await newChat.json().catch(() => ({}));
     chatId = cb?.chat?.id ?? null;
-    check("POST /api/chats/:id {new} → chat created", newChat.status === 201 && typeof chatId === "string", `status ${newChat.status}`);
+    chatRef = cb?.chat?.shortId ?? null;
+    check("POST /api/characters/:ref/chats {new} → chat created", newChat.status === 201 && typeof chatId === "string", `status ${newChat.status}`);
 
-    const listed = await (await f(`/api/chats/${encodeURIComponent(characterId)}`)).json();
+    const listed = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json();
     check(
       "chat persisted + listed after reload (from PG)",
       Array.isArray(listed.chats) && listed.chats.some((c) => c.id === chatId) && listed.activeId === chatId
@@ -235,21 +239,21 @@ async function runSmoke() {
   const avForm = new FormData();
   avForm.append("payload", JSON.stringify({ name: "E2E Avatar Char", firstMessage: "hi" }));
   avForm.append("avatar", new Blob([avatarBytes], { type: "image/png" }), "a.png");
-  const avCreate = await f("/api/characters/create", { method: "POST", body: avForm });
+  const avCreate = await f("/api/characters", { method: "POST", body: avForm });
   const avBody = await avCreate.json().catch(() => ({}));
   check("POST create with a valid avatar → ok + avatarFile", avCreate.ok && typeof avBody.avatarFile === "string", `status ${avCreate.status} ${JSON.stringify(avBody)}`);
   if (typeof avBody.avatarFile === "string") {
     const cardId = avBody.avatarFile.replace(/\.png$/, "");
-    const getAv = await f(`/api/avatar/${encodeURIComponent(cardId)}`);
+    const getAv = await f(`/api/avatars/${encodeURIComponent(cardId)}`);
     const served = getAv.ok ? Buffer.from(await getAv.arrayBuffer()) : null;
-    check("GET /api/avatar/:id → 200 image/png (served from Postgres)", getAv.status === 200 && (getAv.headers.get("content-type") ?? "").includes("image/png"), `status ${getAv.status}`);
+    check("GET /api/avatars/:id → 200 image/png (served from Postgres)", getAv.status === 200 && (getAv.headers.get("content-type") ?? "").includes("image/png"), `status ${getAv.status}`);
     check("served character avatar bytes match the upload (round-trip via PG)", !!served && avatarBytes.equals(served));
   }
   // Non-image + oversized uploads are refused at the route (415 / 413).
   const txtForm = new FormData();
   txtForm.append("payload", JSON.stringify({ name: "E2E Bad Avatar", firstMessage: "hi" }));
   txtForm.append("avatar", new Blob([Buffer.from("this is definitely not an image")], { type: "text/plain" }), "a.txt");
-  check("POST create with a non-image avatar → 415", (await f("/api/characters/create", { method: "POST", body: txtForm })).status === 415);
+  check("POST create with a non-image avatar → 415", (await f("/api/characters", { method: "POST", body: txtForm })).status === 415);
   const bigForm = new FormData();
   bigForm.append("payload", JSON.stringify({ name: "E2E Big Avatar", firstMessage: "hi" }));
   bigForm.append("avatar", new Blob([new Uint8Array(11 * 1024 * 1024)], { type: "image/png" }), "big.png");
@@ -257,7 +261,7 @@ async function runSmoke() {
   // throws → 400) before our 10 MB cap (413). Either way the upload is REFUSED
   // and never stored — the security property. The exact 413 boundary is unit-
   // covered by readValidatedImage in test:avatar:replica.
-  const bigStatus = (await f("/api/characters/create", { method: "POST", body: bigForm })).status;
+  const bigStatus = (await f("/api/characters", { method: "POST", body: bigForm })).status;
   check("POST create with an oversized avatar → refused (413/400, never stored)", bigStatus === 413 || bigStatus === 400, `status ${bigStatus}`);
 
   // Persona avatar (per-user) — upload, serve, and reject a non-image.
@@ -269,7 +273,7 @@ async function runSmoke() {
     pForm.append("avatar", new Blob([avatarBytes], { type: "image/png" }), "p.png");
     const pUp = await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`, { method: "POST", body: pForm });
     check("POST persona avatar → 200", pUp.status === 200, `status ${pUp.status}`);
-    const pGet = await f(`/api/personas/avatar/${encodeURIComponent(avpId)}`);
+    const pGet = await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`);
     const pServed = pGet.ok ? Buffer.from(await pGet.arrayBuffer()) : null;
     check("GET persona avatar → bytes match (round-trip via PG)", pGet.status === 200 && !!pServed && avatarBytes.equals(pServed));
     const pBad = new FormData();
@@ -283,14 +287,14 @@ async function runSmoke() {
     // Archive is a flag, not exclusion: listChats still returns the chat but
     // sets archived=true (the UI sections it). Assert the flag flips — that
     // round-trips the migrated archive registry (idSetStore → readArchivedChatIds).
-    const arch = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: true }) });
+    const arch = await f(`/api/chats/${encodeURIComponent(chatRef)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: true }) });
     check("PATCH archived:true → 200", arch.ok, `status ${arch.status}`);
-    let listed = await (await f(`/api/chats/${encodeURIComponent(characterId)}`)).json();
+    let listed = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json();
     check("chat flagged archived=true after reload (from PG registry)", listed.chats.find((c) => c.id === chatId)?.archived === true);
 
-    const restore = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: false }) });
+    const restore = await f(`/api/chats/${encodeURIComponent(chatRef)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: false }) });
     check("PATCH archived:false → 200", restore.ok, `status ${restore.status}`);
-    listed = await (await f(`/api/chats/${encodeURIComponent(characterId)}`)).json();
+    listed = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json();
     check("chat flagged archived=false after restore", listed.chats.find((c) => c.id === chatId)?.archived === false);
 
     // ── On-demand "Update memory now" (3.4) ────────────────────────────────────
@@ -299,7 +303,7 @@ async function runSmoke() {
     // smoke → it holds the window silently), so this asserts the ROUTE contract —
     // auth-gated, 200, and the view shape the drawer renders.
     console.log("\nOn-demand memory extraction");
-    const extract = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
+    const extract = await f(`/api/chats/${encodeURIComponent(chatRef)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
     check("POST /memory/extract (authed) → 200", extract.status === 200, `status ${extract.status}`);
     const exView = extract.status === 200 ? await extract.json() : {};
     check(
@@ -308,7 +312,7 @@ async function runSmoke() {
       JSON.stringify(Object.keys(exView))
     );
     // withUser must block an unauthenticated hit (no cookie jar) — a bare POST 401s.
-    const noAuth = await fetch(`${BASE}/api/chat-sessions/${encodeURIComponent(chatId)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
+    const noAuth = await fetch(`${BASE}/api/chats/${encodeURIComponent(chatRef)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
     check("POST /memory/extract without a session → 401", noAuth.status === 401, `status ${noAuth.status}`);
   }
 }

@@ -609,7 +609,7 @@ implementation, because this fix had already been written three times in three f
 
 If even the clamped fixed block still won't fit (a pathological config — e.g. a catalog
 `contextWindow` smaller than the prompt scaffolding), `compose()` sets `budget.overflow`
-and `/api/chat` rejects the turn **before** the wallet reserve and the provider call,
+and `/api/chats/[id]/messages` rejects the turn **before** the wallet reserve and the provider call,
 with the standard `context_overflow` message from `upstream-error.ts`. Covered by
 `npm run test:composer-degradation` (pure), `npm run test:token-clamp` (pure — the two
 memory-pipeline reproductions above), and `npm run test:message-cap:e2e` (real HTTP: the
@@ -639,7 +639,7 @@ must-send core: `MustSendBlock` cannot even *name* the summary or the recalled m
 compile-time guard, `OverflowBlindToDroppables`, fails `tsc` if either field is added), and
 the core it measures excludes **every** part graceful degradation can shed —
 `isDroppableSystemPart`: example dialogue, non-depth lorebook, and the summary. This is what
-makes `/api/chat`'s **pre-flight** gate correct: it composes *before* memories are recalled
+makes `/api/chats/[id]/messages`'s **pre-flight** gate correct: it composes *before* memories are recalled
 (with `retrievedMemories: []`), so `overflow` must be identical with and without them.
 
 > **Why the droppable-exclusion matters (a re-audit fix, 2026-07-15).** Recalled memories

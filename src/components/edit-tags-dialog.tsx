@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { adminCharacterMetadataApi } from "@/lib/api-urls";
 
 // Local mirror of the server's reserved NSFW tag + matcher. Kept inline (rather
 // than imported from characters.ts) so this client component doesn't pull the
@@ -15,7 +16,8 @@ const isNsfw = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "") === NSFW
 
 interface EditTagsDialogProps {
   open: boolean;
-  characterId: string;
+  /** The character's humane SHORT ref (§10 A2). */
+  characterRef: string;
   name: string;
   /** Current tags as stored on the card. */
   tags: string[];
@@ -29,7 +31,7 @@ interface EditTagsDialogProps {
  * toggle rather than a tag chip, so the chip list stays free-form and the NSFW
  * marker can't be half-edited.
  */
-export function EditTagsDialog({ open, characterId, name, tags, onClose }: EditTagsDialogProps) {
+export function EditTagsDialog({ open, characterRef, name, tags, onClose }: EditTagsDialogProps) {
   const router = useRouter();
   const [working, setWorking] = React.useState<string[]>(tags);
   const [draft, setDraft] = React.useState("");
@@ -82,7 +84,7 @@ export function EditTagsDialog({ open, characterId, name, tags, onClose }: EditT
     setBusy(true);
     setError(null);
     try {
-      await apiSend("PATCH", `/api/admin/characters/${encodeURIComponent(characterId)}/metadata`, {
+      await apiSend("PATCH", adminCharacterMetadataApi(characterRef), {
         tags: working,
       });
       onClose();

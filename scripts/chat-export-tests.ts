@@ -13,6 +13,7 @@
 // USERS_ROOT under the temp dir, then clean it up at the end.
 
 import { ensureDatabaseUrl } from "./test-support.ts";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // Chats + registries are Postgres-backed — load DATABASE_URL from .env.local.
 ensureDatabaseUrl();
@@ -65,7 +66,7 @@ async function main() {
   const seed = async (userId: string, opts: SeedOpts) => {
     await pgPool.query(
       `INSERT INTO chat (id, short_id, user_id, character_id, title, created_at, updated_at)
-       VALUES ($1, substr(md5($1),1,12), $2, $3, $4, $5, $5)`,
+       VALUES ($1, ${shortIdSql()}, $2, $3, $4, $5, $5)`,
       [opts.id, userId, opts.characterId, opts.title ?? "", opts.at]
     );
     const messages = opts.messages ?? [{ role: "character", content: "hi", at: opts.at }];

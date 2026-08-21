@@ -30,6 +30,7 @@ import {
 } from "@/lib/community/types";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { cn } from "@/lib/utils";
+import { COMMUNITY_REPORTS_API } from "@/lib/api-urls";
 
 export interface ReportMenuProps {
   targetKind: CommunityTargetKind;
@@ -163,7 +164,7 @@ function ReportModalOpen({
     try {
       await apiSend(
         "POST",
-        "/api/community/reports",
+        COMMUNITY_REPORTS_API,
         // The note only ever travels with "Other" — the field is the only place
         // free text is offered, so it can't ride along with a preset reason.
         { targetKind, targetId, reason, ...(reason === "other" && note.trim() ? { note: note.trim() } : {}) },

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DISPLAY_NAME_MAX, DisplayNameSchema } from "@/lib/community/validators";
+import { COMMUNITY_PROFILE_API } from "@/lib/api-urls";
 
 /**
  * The own-profile "Edit name" affordance (wireframe §02) — display name only;
@@ -60,7 +61,7 @@ export function EditNameButton({ currentName }: { currentName: string }) {
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
     try {
-      const res = await fetch("/api/community/profile", {
+      const res = await fetch(COMMUNITY_PROFILE_API, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ displayName: parsed.data }),

@@ -12,6 +12,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BalanceResponseSchema } from "@/lib/validators";
+import { BILLING_BALANCE_API } from "@/lib/api-urls";
 
 describe("BalanceResponseSchema", () => {
   it("preserves every field the billing form renders (no stripping)", () => {
@@ -45,7 +46,7 @@ describe("shared SWR key discipline", () => {
         }
         if (!/\.(ts|tsx)$/.test(name) || /\.test\.tsx?$/.test(name)) continue;
         const src = readFileSync(p, "utf8");
-        if (!src.includes('"/api/billing/balance"')) continue;
+        if (!src.includes('BILLING_BALANCE_API')) continue;
         if (!src.includes("useApiQuery")) continue;
         // Each call site that keys on the balance URL must name the schema in
         // the same file — a bare fetcher would repoison the shared cache.

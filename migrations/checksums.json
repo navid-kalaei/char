@@ -57,5 +57,7 @@
   "0055_common_boom_boom.sql": "064b12d4a8d7bda6566966b8cfd63695bd981a7c643af493ecfdc2fa85b5bbcd",
   "0056_chemical_madame_hydra.sql": "577c5321bcdd6f4e3d554202d34bdfa92ffa18195e8f5be8946af4335ab93eb4",
   "0057_far_sasquatch.sql": "54ec03dbc2797209d3b006d7b4c4dfe0c8949974faab3e4fb6323c205a265f21",
-  "0058_known_queen_noir.sql": "95ea9e145fc7657fcc93c17b5f7097cd93f35c6710b2168f74b3051ba6f000bb"
+  "0058_known_queen_noir.sql": "95ea9e145fc7657fcc93c17b5f7097cd93f35c6710b2168f74b3051ba6f000bb",
+  "0059_tearful_sprite.sql": "13ddc0efae558d7a54df2418717c858aa335994d4477c81e587358b1c1dd931d",
+  "0060_user_short_id.sql": "020ae317558075aacb9c1560b5c435da44974b939f7fc98514310cf795b4ebed"
 }
