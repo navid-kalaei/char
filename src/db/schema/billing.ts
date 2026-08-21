@@ -282,6 +282,18 @@ export const promoRedemption = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
   },
   (table) => [
+    // Money-adjacent provenance: a redemption row proves a grant was issued, so
+    // its campaign and code must still exist to explain it.
+    foreignKey({
+      columns: [table.campaignId],
+      foreignColumns: [promoCampaign.id],
+      name: "promo_redemption_campaign_fkey",
+    }),
+    foreignKey({
+      columns: [table.codeId],
+      foreignColumns: [promoCode.id],
+      name: "promo_redemption_code_fkey",
+    }),
     unique("promo_redemption_campaign_dedupe_key").on(table.campaignId, table.dedupeKey),
     // FIFO decrement + expiry sweep both scan by user/expiry.
     index("promo_redemption_user_expiry_idx").using(

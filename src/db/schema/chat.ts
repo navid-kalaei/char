@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { characterLineage } from "./character";
+import { characterCard, characterLineage } from "./character";
 import {
   pgTable,
   index,
@@ -83,6 +83,15 @@ export const chat = pgTable(
       foreignColumns: [characterLineage.id],
       name: "chat_lineage_fkey",
     }).onDelete("cascade"),
+    // The PINNED snapshot. NO ACTION on purpose: a chat composes against this
+    // exact card forever, so deleting it would silently change what the
+    // conversation means. The card is immutable and shared, so nothing legitimate
+    // needs to.
+    foreignKey({
+      columns: [table.characterId],
+      foreignColumns: [characterCard.cardId],
+      name: "chat_card_fkey",
+    }),
     uniqueIndex("chat_short_id_uq").on(table.shortId),
     index("chat_user_char_idx").using(
       "btree",

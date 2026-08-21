@@ -64,5 +64,6 @@
   "0062_usage_character_is_lineage.sql": "830f4d840dfb6a509bf46a07ec55cfc69ec7d2687f4b4f2f9cfdbc31fa1d118b",
   "0063_illegal_rage.sql": "cef68c7756d42fc2618fc86d7de4aec9afeac8394cef511ceb00765e361ed08e",
   "0064_cooing_blockbuster.sql": "18f1b7c8945857ac361e03abfbe3a85bac64adb2ad3cd63a65fcd07fbeb6829c",
-  "0065_freezing_scourge.sql": "d96564f0f3627789e3f805a3ad20edb72a1916a1ad56c1dcba7fef5fb7715c54"
+  "0065_freezing_scourge.sql": "d96564f0f3627789e3f805a3ad20edb72a1916a1ad56c1dcba7fef5fb7715c54",
+  "0066_swift_felicia_hardy.sql": "4eeb1ddcb12dcd15168919ae780420b670210ec5ffe7a27cb25f13d58adc3fbc"
 }
