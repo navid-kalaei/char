@@ -43,6 +43,7 @@ import {
   type TaskOutcome,
 } from "@/lib/prompts/tasks";
 import { nowMs } from "@/lib/now";
+import { newPublicId } from "@/lib/short-id";
 import {
   MIN_ATTEMPT_MS,
   TASK_CHAIN_BUDGET_MS,
@@ -212,7 +213,7 @@ export type TaskErrorCode =
   | "generation_timeout";
 
 export type TaskRunResult =
-  | { ok: true; runId: string; groupId: string; attempt: number; model: string; output: string }
+  | { ok: true; runRef: string; groupId: string; attempt: number; model: string; output: string }
   | {
       ok: false;
       code: TaskErrorCode;
@@ -432,6 +433,9 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   // submit collides on the unique index → the loser releases its hold and returns
   // duplicate, so only ONE provider call and ONE metered debit ever happen.
   const runId = randomUUID();
+  // The humane ref is minted here, beside the PK, so nothing re-reads the row to
+  // find it — and it is the ONLY id of this run that reaches a client (§10 A2).
+  const runRef = newPublicId();
   // BYOK rows carry the declared prefix (`byok:<source>/<model>`) so admin
   // analytics can never mistake a user's own model string for a catalog id.
   const claimModel = exec.kind === "byok" ? byokRunModelLabel(exec.ref) : primaryModel.id;
@@ -439,6 +443,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     .insert(llmTaskRun)
     .values({
       id: runId,
+      shortId: runRef,
       userId,
       task,
       promptId: active.id,
@@ -715,21 +720,22 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     })
     .catch(() => {});
 
-  return { ok: true, runId, groupId, attempt, model: served.modelId, output };
+  return { ok: true, runRef, groupId, attempt, model: served.modelId, output };
 }
 
 /**
  * Record the user's outcome on an existing run row (R5 outcome instrumentation,
  * written by the wand UI's Accept/Regenerate/Edit controls). Scoped by `userId`
  * (isolation rule 6), so a caller can only ever touch their OWN run row — a
- * `runId` belonging to another user matches nothing and returns `ok: false`.
+ * `runRef` belonging to another user matches nothing and returns `ok: false`,
+ * byte-identical to a ref that never existed (§10 A10).
  * `finalText` (the kept text) is stored ONLY for `edited`; every other outcome
  * clears it, so the edited-vs-original diff (R5) stays well-defined. Postgres is
- * authoritative; this never throws for an unknown/foreign runId (that's a no-op).
+ * authoritative; this never throws for an unknown/foreign runRef (a no-op).
  */
 export async function recordTaskOutcome(args: {
   userId: string;
-  runId: string;
+  runRef: string;
   outcome: TaskOutcome;
   finalText?: string | null;
 }): Promise<{ ok: boolean }> {
@@ -740,7 +746,7 @@ export async function recordTaskOutcome(args: {
       finalText: args.outcome === "edited" ? args.finalText ?? null : null,
       outcomeAt: new Date(nowMs()).toISOString(),
     })
-    .where(and(eq(llmTaskRun.id, args.runId), eq(llmTaskRun.userId, args.userId)))
+    .where(and(eq(llmTaskRun.shortId, args.runRef), eq(llmTaskRun.userId, args.userId)))
     .returning({ id: llmTaskRun.id });
   return { ok: updated.length > 0 };
 }

@@ -70,6 +70,10 @@ export const llmTaskRun = pgTable(
   "llm_task_run",
   {
     id: uuid().primaryKey().defaultRandom().notNull(),
+    /** The humane short ref (§10 A2) — the ONLY form of this row's id that
+     *  reaches a client. The wand hands it back to `PATCH
+     *  /api/tasks/generations`; the uuid PK stays internal. */
+    shortId: text("short_id").notNull(),
     // Isolation rule 6: every read/write scoped by user_id (a task always runs on the
     // owner's own data, so the editor of a generated artifact is the row's user).
     userId: text("user_id").notNull(),
@@ -113,6 +117,7 @@ export const llmTaskRun = pgTable(
   (t) => [
     // One row per attempt in a request chain — a double-submit collides here (R20).
     uniqueIndex("llm_task_run_group_attempt_uq").on(t.groupId, t.attempt),
+    uniqueIndex("llm_task_run_short_id_uq").on(t.shortId),
     index("llm_task_run_user_idx").on(t.userId),
     // Per-version analytics (GROUP BY prompt_id per task) + cascade-delete scans.
     index("llm_task_run_task_prompt_idx").on(t.task, t.promptId),
