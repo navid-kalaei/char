@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { ImageTile } from "@/components/community/image-tile";
+import type { ReactionBarProps } from "@/components/community/reaction-bar";
 import type { GalleryTile } from "@/lib/community/gallery";
 
 /**
@@ -21,9 +22,10 @@ import type { GalleryTile } from "@/lib/community/gallery";
  * reachable. No cursor endpoint, no new public route, and with JS off the first
  * page still renders.
  *
- * Tiles carry the PUBLIC reaction count only. The private ☆ never appears on a
- * grid (wireframe §2a) — it lives in the lightbox, which is where a tap can't be
- * confused for the ♥ beside it.
+ * With `quickReact`, tiles mount the live ReactionBar (gallery, 2026-08-20).
+ * §2a's concern — a react tap confusable with the navigate tap — is answered
+ * structurally in the tile: the art is the link, the bar is a sibling footer.
+ * The private ☆ still never appears on a grid; it stays in the lightbox.
  */
 
 const INITIAL = 24;
@@ -36,10 +38,23 @@ export function ImageMasonry({
   /** Character name per publication id, for the alt text; missing = generic. */
   names,
   emptyState,
+  quickReact,
 }: {
   tiles: GalleryTile[];
   names?: Record<string, string>;
   emptyState?: React.ReactNode;
+  /** Opt-in per-tile ReactionBar (gallery only) — plain objects, serializable
+   *  across the server→client boundary (no Map). */
+  quickReact?: {
+    /** publicId → reaction state; a missing id means no reactions yet. */
+    reactions: Record<
+      string,
+      { counts: ReactionBarProps["counts"]; mine: ReactionBarProps["mine"] }
+    >;
+    signedIn: boolean;
+    /** The CURRENT gallery URL incl. sort — ReactionBar's sign-in return target. */
+    returnTo: string;
+  };
 }) {
   const sentinelRef = React.useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = React.useState(INITIAL);
@@ -77,7 +92,20 @@ export function ImageMasonry({
     <div className="space-y-6">
       <div className="columns-2 gap-3 sm:columns-3 lg:columns-4">
         {shown.map((tile) => (
-          <ImageTile key={tile.publicId} tile={tile} name={names?.[tile.characterPublicId]} />
+          <ImageTile
+            key={tile.publicId}
+            tile={tile}
+            name={names?.[tile.characterPublicId]}
+            quickReact={
+              quickReact && {
+                // Inline empty state rather than EMPTY_REACTIONS, which lives in
+                // the server-only reactions module.
+                ...(quickReact.reactions[tile.publicId] ?? { counts: {}, mine: [] }),
+                signedIn: quickReact.signedIn,
+                returnTo: quickReact.returnTo,
+              }
+            }
+          />
         ))}
       </div>
 

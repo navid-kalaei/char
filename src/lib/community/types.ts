@@ -323,17 +323,25 @@ export function tagKey(raw: string): string {
 }
 
 /**
- * How the global gallery is ordered (retention wireframe §1a — exactly two
- * chips, deliberately: tag scoping is `/t/[tag]`'s job, not a second filter row
- * competing with the art). One list; the chips render from it and the query
- * orders by it.
+ * How the global gallery is ordered (retention wireframe §1a, extended by the
+ * owner 2026-08-20 from the original two-chip set). One list; the chips render
+ * from it (in this order, default first) and the query orders by it. Tag
+ * scoping is still `/t/[tag]`'s job, not a filter row competing with the art.
+ *
+ * `"top"` is the WIRE VALUE for "Most loved" — kept so shared `?sort=top` URLs
+ * and the three hardcoded callers (`/t/[tag]`, Discover, the OG card) keep
+ * meaning the all-time ranking without churn.
  */
-export const GALLERY_SORTS = ["top", "new"] as const;
+export const GALLERY_SORTS = ["trending", "new", "top", "viewed", "chatted", "commented"] as const;
 export type GallerySort = (typeof GALLERY_SORTS)[number];
 
 export const GALLERY_SORT_LABELS: Record<GallerySort, string> = {
-  top: "Top",
+  trending: "Trending",
   new: "New",
+  top: "Most loved",
+  viewed: "Most viewed",
+  chatted: "Most chatted",
+  commented: "Most commented",
 };
 
 /**

@@ -30,8 +30,8 @@ export function FilterChip({
       aria-current={active ? "true" : undefined}
       className={
         active
-          ? "inline-flex items-center rounded-full border border-primary/45 bg-primary/15 px-[11px] py-[5px] text-xs font-medium text-primary pointer-coarse:min-h-11 pointer-coarse:px-4"
-          : `inline-flex items-center rounded-full border border-border bg-card px-[11px] py-[5px] text-xs text-foreground/85 transition-colors hover:bg-secondary hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-4 ${
+          ? "inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-primary/45 bg-primary/15 px-[11px] py-[5px] text-xs font-medium text-primary pointer-coarse:min-h-11 pointer-coarse:px-4"
+          : `inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-[11px] py-[5px] text-xs text-foreground/85 transition-colors hover:bg-secondary hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-4 ${
               dim ? "opacity-45" : ""
             }`
       }

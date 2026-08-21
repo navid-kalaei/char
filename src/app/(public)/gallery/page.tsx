@@ -2,9 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { studioUrl } from "@/lib/app-urls";
+import { prefetchSession } from "@/lib/auth/current-user";
 import { listPublicCharacters } from "@/lib/characters/public-library";
 import { GALLERY_FEED_CAP, galleryEnabled, listGallery } from "@/lib/community/gallery";
-import { GALLERY_SORTS, GALLERY_SORT_LABELS } from "@/lib/community/types";
+import { readReactionsForTargets } from "@/lib/community/reactions";
+import { GALLERY_SORTS, GALLERY_SORT_LABELS, type GallerySort } from "@/lib/community/types";
 import { parseGallerySort } from "@/lib/community/validators";
 import { GALLERY_PATH } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
@@ -23,10 +26,14 @@ import { TrackEntityView } from "@/components/community/track-entity-view";
  * TrackEntityView. No `loading.tsx` above it — streaming would flush a 200
  * before `notFound()` could set the status (the 1b lesson).
  *
- * Two chips, Top and New, as plain `?sort=` LINKS: server state, so a sort is
- * shareable and back-button-able and needs no client component. The launch flag
- * (`CHAR_GALLERY`) is checked HERE and answers with a plain 404 — a disabled
- * surface must be indistinguishable from one that does not exist, not a teaser.
+ * Six sort chips (Trending is the default) as plain `?sort=` LINKS: server
+ * state, so a sort is shareable and back-button-able and needs no client
+ * component. Tiles carry the live quick-react bar — reaction state is read here
+ * (feed query + one `readReactionsForTargets` batch, the `/c/[id]` pattern) and
+ * threaded through the client masonry; a signed-out tap gets ReactionBar's own
+ * sign-in prompt returning to THIS sort's URL. The launch flag (`CHAR_GALLERY`)
+ * is checked HERE and answers with a plain 404 — a disabled surface must be
+ * indistinguishable from one that does not exist, not a teaser.
  */
 
 export const dynamic = "force-dynamic";
@@ -57,7 +64,16 @@ const catalogNames = cache(async (): Promise<Map<string, string>> => {
   return new Map(characters.map((c) => [c.id, c.name]));
 });
 
+/** The chip/return URL for a sort — the default sort is the bare canonical path. */
+function hrefFor(sort: GallerySort): string {
+  return sort === "trending" ? GALLERY_PATH : `${GALLERY_PATH}?sort=${sort}`;
+}
+
 export default async function GalleryPage(props: PageProps) {
+  // Kicked off before any await so the session rides alongside the feed queries
+  // (the test:session-prefetch pattern).
+  const sessionPending = prefetchSession();
+
   // The launch gate (owner call 2026-07-28). Off → this route does not exist.
   if (!galleryEnabled()) notFound();
 
@@ -69,6 +85,14 @@ export default async function GalleryPage(props: PageProps) {
   // canonical slug on each lightbox link, where a few minutes of cache
   // staleness costs nothing.
   const [live, names] = await Promise.all([listGallery(sort), catalogNames()]);
+  const viewerId = (await sessionPending)?.user?.id ?? null;
+  // Per-tile quick-react state — dependent on the feed's ids, so sequential; one
+  // indexed query for ≤ GALLERY_FEED_CAP targets (the /c/[id] pattern).
+  const reactions = await readReactionsForTargets(
+    "image",
+    live.map((t) => t.publicId),
+    viewerId,
+  );
 
   return (
     <PublicShell>
@@ -84,27 +108,40 @@ export default async function GalleryPage(props: PageProps) {
         }}
       />
       <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8 lg:px-8">
-        {/* §1a: title · the two sort chips · the count, on one rule. */}
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border pb-3.5">
-          <h1 className="text-2xl font-bold tracking-tight">Gallery</h1>
-          <nav aria-label="Sort" className="flex gap-2">
+        {/* §1a, grown to two rows: title · count · the Create CTA, then the six
+            sort chips as a horizontal scroller (six coarse-pointer chips cannot
+            share one wrap row on mobile without shoving the grid down). */}
+        <header className="border-b border-border pb-3.5">
+          <div className="flex items-center gap-x-4">
+            <h1 className="text-2xl font-bold tracking-tight">Gallery</h1>
+            {live.length > 0 ? (
+              <p className="ml-auto font-mono text-[10px] text-muted-foreground/70">
+                {live.length === GALLERY_FEED_CAP
+                  ? `showing the first ${GALLERY_FEED_CAP}`
+                  : `${live.length} ${live.length === 1 ? "image" : "images"}`}
+              </p>
+            ) : null}
+            {/* The page's one primary action — see art, make art. Logged-out
+                visitors ride the proxy's /login?next=/studio bounce. */}
+            <Link
+              href={studioUrl()}
+              className={`rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90${
+                live.length > 0 ? "" : " ml-auto"
+              }`}
+            >
+              Create
+            </Link>
+          </div>
+          <nav
+            aria-label="Sort"
+            className="mt-3 flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             {GALLERY_SORTS.map((option) => (
-              <FilterChip
-                key={option}
-                href={option === "top" ? GALLERY_PATH : `${GALLERY_PATH}?sort=${option}`}
-                active={option === sort}
-              >
+              <FilterChip key={option} href={hrefFor(option)} active={option === sort}>
                 {GALLERY_SORT_LABELS[option]}
               </FilterChip>
             ))}
           </nav>
-          {live.length > 0 ? (
-            <p className="ml-auto font-mono text-[10px] text-muted-foreground/70">
-              {live.length === GALLERY_FEED_CAP
-                ? `showing the first ${GALLERY_FEED_CAP}`
-                : `${live.length} ${live.length === 1 ? "image" : "images"}`}
-            </p>
-          ) : null}
         </header>
 
         <p className="mt-3 text-xs text-muted-foreground">
@@ -115,6 +152,13 @@ export default async function GalleryPage(props: PageProps) {
           <ImageMasonry
             tiles={live}
             names={Object.fromEntries(names)}
+            quickReact={{
+              reactions: Object.fromEntries(
+                [...reactions].map(([id, st]) => [id, { counts: st.counts, mine: st.mine }]),
+              ),
+              signedIn: viewerId !== null,
+              returnTo: hrefFor(sort),
+            }}
             emptyState={
               <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-14 text-center">
                 <span

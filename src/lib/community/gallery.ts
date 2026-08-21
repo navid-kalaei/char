@@ -5,7 +5,8 @@
  * Two things live here, because they are the same decision seen from two sides:
  * what the surface SHOWS, and whether the surface is offered at all.
  *
- * **What it shows.** Every live publication, platform-wide, ranked Top or New.
+ * **What it shows.** Every live publication, platform-wide, under six rankings
+ * (Trending / New / Most loved / Most viewed / Most chatted / Most commented).
  * Note what is NOT filtered: `hidden_by_character_creator`. A hide is decision
  * 19's PAGE curation — the character's creator saying "not on my page" — and it
  * has never meant "gone" (the publisher's profile tab keeps showing it, 5c). The
@@ -24,13 +25,13 @@
  *      leading to four images teaches the visitor the surface is empty.
  */
 
-import { isNull, sql } from "drizzle-orm";
+import { isNull, sql, type SQL } from "drizzle-orm";
 import { db, publishedImage } from "@/db/index";
 import { numEnv, truthyEnv } from "@/lib/env-flags";
 import { liveOnly as imageLive } from "@/lib/community/published-images";
 import { imagePath } from "@/lib/images/urls";
+import { MS_PER_DAY, nowMs } from "@/lib/now";
 import type { GallerySort } from "@/lib/community/types";
-import { assertNever } from "@/lib/utils";
 
 /**
  * How many tiles the page renders. The whole set is server-rendered and the
@@ -42,6 +43,11 @@ import { assertNever } from "@/lib/utils";
  * `published_image_live_recent_idx`, which the New sort already orders by.
  */
 export const GALLERY_FEED_CAP = 240;
+
+/** The Trending window: an image trends on the reactions it earned in the last
+ *  7 days (ties broken by recency, so a quiet week degrades to New, not to
+ *  arbitrary order). `reaction.at` is epoch ms, so the cutoff binds as JS ms. */
+export const TRENDING_WINDOW_MS = 7 * MS_PER_DAY;
 
 /**
  * Live published images before the sidebar entry appears (owner call
@@ -70,10 +76,12 @@ export interface GalleryTile {
   explicit: boolean;
   publishedAt: number;
   /**
-   * Total reactions across every emoji — the ♥ overlay AND the Top ranking, from
-   * the same query. Computing it here rather than fanning out to
-   * `readReactionsForTargets` afterwards is what keeps the page at one gallery
-   * query: the tile shows a total, never a per-emoji breakdown.
+   * The RANKING reaction count for the sort that produced the tile — all-time
+   * under `top`, windowed under `trending`, 0 under the other sorts (their
+   * queries never join the aggregate). Only the tag page's passive tile still
+   * renders it as the ♥ overlay (it always sorts `top`, so it always gets the
+   * all-time total); `/gallery` tiles display `readReactionsForTargets` state
+   * through the quick-react bar instead.
    */
   reactionCount: number;
 }
@@ -91,25 +99,45 @@ type FeedRow = {
 };
 
 /**
- * The feed. ONE query per sort, differing only in ORDER BY:
+ * The feed. ONE query per sort — the joins and ORDER BY vary, and each sort
+ * joins ONLY the aggregate its ranking needs (so New never pays for a count it
+ * does not order by):
  *
  *  - **New** walks `published_image_live_recent_idx` backwards — an index scan
  *    that stops at the cap.
- *  - **Top** joins the reaction totals. The aggregate is a leading-column match
- *    on the `reaction` PK (`target_kind, target_id, …`), so it is an index-only
- *    scan of just the image slice — the same shape Discover's "Most loved" has
- *    used since 5a. Ties break by recency, so a wall of zero-reaction images is
- *    still ordered like New instead of arbitrarily.
+ *  - **Most loved** (wire value `top`) joins the all-time reaction totals. The
+ *    aggregate is a leading-column match on the `reaction` PK
+ *    (`target_kind, target_id, …`) — the same shape Discover's "Most loved" has
+ *    used since 5a.
+ *  - **Trending** is the same reaction aggregate windowed to the last
+ *    `TRENDING_WINDOW_MS` (`reaction.at` is epoch ms, so the cutoff is a JS
+ *    bind, not `now()`).
+ *  - **Most viewed** orders by `pi.view_count` — the §4 counter `views.ts`
+ *    increments on lightbox renders.
+ *  - **Most chatted** orders by `pc.chat_started_count` on the
+ *    already-joined catalog row — zero extra joins.
+ *    ponytail: that is the stampable /start counter, not the k-anon
+ *    distinct-user aggregate Discover ranks with — gameable by self-starts;
+ *    switch to the popularity rollup if that ever matters.
+ *  - **Most commented** joins a live-comment count (leading-column match on
+ *    `comment_target_idx`, `removed_at IS NULL` inlined — a removed comment
+ *    stops counting immediately).
  *
- * EXPLAINed at 200k rows / 100k live (rule 14): New is an index scan that stops
- * at the cap (0.06 ms); Top walks the same index and top-N heapsorts the live
- * set (~30 ms), because no index can order by a count that lives in another
- * table. That is the honest cost of a real ranking and it is fine for a browse
- * page — deliberately NOT cached, so a publisher sees their image the moment
- * they publish it.
- * ponytail: if Top ever gets slow, denormalize `reaction_count` onto
- * `published_image` (the reaction write path is one function) rather than
- * caching, which would cost New its immediacy for a problem New does not have.
+ * Every ranking ties-break by recency, so a wall of zero-count images is still
+ * ordered like New instead of arbitrarily.
+ *
+ * EXPLAINed at 200k rows (rule 14), all index-scan verdicts: New stops at the
+ * cap (0.06 ms); loved ~30 ms (100k live); trending walks the same reaction-PK
+ * slice with the `at` filter applied post-scan (0.04 ms aggregate); commented
+ * is a leading-column match on `comment_target_idx` (0.14 ms aggregate); viewed
+ * top-N heapsorts the live set (~35 ms) and chatted the live catalog (~23 ms),
+ * because no index can order by a count that lives in another table or an
+ * unindexed column. That is the honest cost of a real
+ * ranking and it is fine for a browse page — deliberately NOT cached, so a
+ * publisher sees their image the moment they publish it.
+ * ponytail: if a counted sort ever gets slow, denormalize the count onto
+ * `published_image` (each write path is one function) rather than caching,
+ * which would cost New its immediacy for a problem New does not have.
  */
 export function listGallery(sort: GallerySort): Promise<GalleryTile[]> {
   return queryGallery(sort, GALLERY_FEED_CAP, null);
@@ -136,12 +164,46 @@ async function queryGallery(
   limit: number,
   characterPublicIds: string[] | null,
 ): Promise<GalleryTile[]> {
-  const order =
-    sort === "top"
-      ? sql`COALESCE(r.n, 0) DESC, pi.published_at DESC`
-      : sort === "new"
-        ? sql`pi.published_at DESC`
-        : assertNever(sort);
+  // Exhaustive by construction: a new GallerySort member is a compile error
+  // here (rule 1's guarantee, in Record form).
+  const orders: Record<GallerySort, SQL> = {
+    trending: sql`COALESCE(r.n, 0) DESC, pi.published_at DESC`,
+    new: sql`pi.published_at DESC`,
+    top: sql`COALESCE(r.n, 0) DESC, pi.published_at DESC`,
+    viewed: sql`pi.view_count DESC, pi.published_at DESC`,
+    chatted: sql`pc.chat_started_count DESC, pi.published_at DESC`,
+    commented: sql`COALESCE(cm.n, 0) DESC, pi.published_at DESC`,
+  };
+  const order = orders[sort];
+
+  // Join only what the ORDER BY reads. `reactions` in the SELECT is the RANKING
+  // count (all-time under `top`, windowed under `trending`, 0 elsewhere) — the
+  // gallery page's per-tile reaction display reads `readReactionsForTargets`,
+  // not this column; only the tag page's passive tile still renders it (and it
+  // always sorts `top`, so it always gets the all-time total).
+  const needsReactions = sort === "top" || sort === "trending";
+  const reactionWindow =
+    sort === "trending" ? sql` AND at >= ${nowMs() - TRENDING_WINDOW_MS}` : sql``;
+  const reactionJoin = needsReactions
+    ? sql`
+      LEFT JOIN (
+        SELECT target_id, count(*) AS n
+          FROM reaction
+         WHERE target_kind = 'image'${reactionWindow}
+         GROUP BY target_id
+      ) r ON r.target_id = pi.public_id`
+    : sql``;
+  const commentJoin =
+    sort === "commented"
+      ? sql`
+      LEFT JOIN (
+        SELECT target_id, count(*) AS n
+          FROM comment
+         WHERE target_kind = 'image'
+           AND removed_at IS NULL
+         GROUP BY target_id
+      ) cm ON cm.target_id = pi.public_id`
+      : sql``;
 
   // Each id is its own bind parameter via sql.join — never a JS array
   // interpolated into the template, which drizzle expands into placeholders that
@@ -159,7 +221,7 @@ async function queryGallery(
            pi.hash,
            pi.explicit,
            pi.published_at,
-           COALESCE(r.n, 0) AS reactions
+           ${needsReactions ? sql`COALESCE(r.n, 0)` : sql`0`} AS reactions
       FROM published_image pi
       -- The tile's only destination is its character page (the lightbox IS that
       -- page, §3.3), so an image whose character has left the live catalog is a
@@ -171,13 +233,7 @@ async function queryGallery(
       INNER JOIN published_character pc
               ON pc.public_id = pi.character_public_id
              AND pc.archived_at IS NULL
-             AND pc.removed_at IS NULL
-      LEFT JOIN (
-        SELECT target_id, count(*) AS n
-          FROM reaction
-         WHERE target_kind = 'image'
-         GROUP BY target_id
-      ) r ON r.target_id = pi.public_id
+             AND pc.removed_at IS NULL${reactionJoin}${commentJoin}
      WHERE pi.removed_at IS NULL${scope}
      ORDER BY ${order}
      LIMIT ${limit}

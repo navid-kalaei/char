@@ -90,26 +90,36 @@ surface's five-minute staleness window, so an archived character's images would
 have kept tiling for minutes. Doing it in SQL takes effect on the next request,
 which is what the suite pins.
 
-### Two sorts, one query
+### Six sorts, one query (grown from two, 2026-08-20)
 
-`?sort=top|new` as plain LINKS (server state — shareable, back-button-able, no
-client component). One query, differing only in ORDER BY:
+`?sort=` as plain LINKS (server state — shareable, back-button-able, no client
+component). **Trending is the default** — all-time Top compounds early winners
+and goes stale; a windowed default keeps the landing view alive. `"top"` stays
+the WIRE VALUE for Most loved, so shared `?sort=top` URLs and the three
+hardcoded callers (`/t/[tag]`, Discover, the OG card) never churned. One query
+per sort; each joins ONLY the aggregate its ORDER BY reads, and every ranking
+tie-breaks by recency:
 
-| sort | plan at 200k rows / 100k live |
-| --- | --- |
-| New | index scan on `published_image_live_recent_idx`, stops at the cap — 0.06 ms |
-| Top | same index scan + top-N heapsort of the live set — ~30 ms |
+| sort | ranks by | plan at 200k rows (index-scan verdicts) |
+| --- | --- | --- |
+| Trending (default) | reactions in the last 7 days (`TRENDING_WINDOW_MS`; `reaction.at` is epoch ms, so the cutoff is a JS bind) | reaction-PK slice, `at` filtered post-scan — 0.04 ms aggregate |
+| New | recency | `published_image_live_recent_idx`, stops at the cap — 0.06 ms |
+| Most loved (`top`) | all-time reactions | reaction-PK slice + top-N heapsort of the live set — ~30 ms |
+| Most viewed | `published_image.view_count` (the §4 lightbox counter) | top-N heapsort of the live set — ~35 ms |
+| Most chatted | `published_character.chat_started_count` on the already-joined catalog row | top-N heapsort of the live catalog — ~23 ms |
+| Most commented | live comments (`removed_at IS NULL` inlined — a removed comment stops counting immediately) | leading-column match on `comment_target_idx` — 0.14 ms aggregate |
 
-Top joins the reaction totals; the aggregate is a leading-column match on the
-`reaction` PK, so it is an index-only scan of just the image slice (the shape
-Discover's "Most loved" has used since 5a). No index can order by a count living
-in another table, hence the sort. **Deliberately not cached** — a publisher sees
-their image the moment they publish it. The `ponytail:` note names the upgrade
-path if Top ever gets slow (denormalize `reaction_count`, don't cache, because
-caching would cost New its immediacy for a problem New doesn't have).
+Most chatted is deliberately the stampable `/start` counter, not Discover's
+k-anon distinct-user aggregate: that aggregate costs ~1 s and is only acceptable
+behind `unstable_cache`, and a cached rank cannot be composed with an uncached
+SQL `LIMIT` without producing wrong orderings. The `ponytail:` note in
+`gallery.ts` names both upgrade paths. **Deliberately not cached** — a publisher
+sees their image the moment they publish it.
 
-The tile's reaction total comes from that same query, so the page is ONE gallery
-query rather than a feed read plus a `readReactionsForTargets` fan-out.
+The feed's `reactionCount` is now the RANKING count only (all-time under `top`,
+windowed under `trending`, 0 elsewhere); the gallery page is a feed read plus
+ONE `readReactionsForTargets` batch (the `/c/[id]` pattern) that feeds the
+per-tile quick-react bars below.
 
 ### "Infinite scroll" without a fetch loop
 
@@ -123,8 +133,23 @@ Masonry via CSS `columns` — generated art is portrait, square and landscape at
 once, and the 5c square crop (right for a small shelf) throws away composition on
 a page where the art is the content.
 
-Tiles carry the **public ♥ count only**. The private ☆ never appears on a grid
-(wireframe §2a); it lives in the lightbox, where it is spaced away from the ♥.
+### Tiles: quick-react, attribution, and the Create CTA (2026-08-20)
+
+Gallery tiles mount the live `ReactionBar` as a FOOTER under the art. §2a's
+concern — a react tap confusable with the navigate tap — is answered
+structurally: the `<Link>` wraps only the art and the bar is a sibling element,
+so there are no pointer-events tricks and no button-inside-anchor. The bar is
+opt-in per mount (`ImageTile`'s `quickReact` prop): the tag page and the profile
+tab keep the passive ♥-total pill. A signed-out visitor sees SSR'd counts; a tap
+gets ReactionBar's own inline "Sign in to react" prompt, whose `returnTo` is the
+CURRENT sort's URL — after login the visitor lands back on the exact view they
+left. The private ☆ still never appears on any grid; it lives in the lightbox.
+
+Tiles also reveal the character's name on hover/keyboard-focus (bottom gradient
+scrim — touch has no hover; the lightbox names the character there), and the
+header carries the page's one primary action, **Create → `/studio`** (logged-out
+visitors ride the proxy's `/login?next=/studio` bounce). Six chips don't fit one
+mobile row, so the sort nav is a horizontal scroller under the title row.
 
 **Migration 0037** — `published_image_live_recent_idx` on `(published_at)`
 partial on `removed_at IS NULL`. Every other index on the table leads with a

@@ -6,7 +6,12 @@
 //     not removal — the one rule that is easy to get backwards), and an image
 //     whose character left the live catalog drops out rather than tiling a link
 //     to a 404;
-//   - the two sorts: Top ranks by reactions, New by recency;
+//   - the six sorts: New by recency, Most loved (wire value `top`) by all-time
+//     reactions, Trending by reactions inside the 7-day window, Most viewed /
+//     Most chatted / Most commented by their counters — each pinned with a seed
+//     where the counted ranking DISAGREES with the recency tie-break;
+//   - the Create CTA and the per-tile quick-react bar (SSR'd for a logged-out
+//     visitor: counts visible, reacting is the bar's own sign-in prompt);
 //   - `/t/[tag]`: which characters and images a tag matches, the All/Characters/
 //     Images segments, the sparse-tag state, the fully-empty tag, and the
 //     one-tag-one-URL 308 (`/t/Tsundere` → `/t/tsundere`);
@@ -409,6 +414,12 @@ async function run(pool) {
       "removed_at is the only exclusion, and it must actually exclude",
     );
     check("images of a second character are there too", body.includes(imgOther));
+    check("the Create CTA links to the Studio", body.includes('href="/studio"'));
+    check(
+      "tiles SSR the quick-react bar for a logged-out visitor",
+      body.includes('aria-label="Add a reaction"'),
+      "per-tile ReactionBar missing from the logged-out gallery",
+    );
   }
 
   // ── the two sorts ──────────────────────────────────────────────────────────
@@ -438,9 +449,24 @@ async function run(pool) {
       posTopVisible >= 0 && posTopOther >= 0 && posTopVisible < posTopOther,
       `visible@${posTopVisible} other@${posTopOther}`,
     );
-    check("the tile shows the reaction count", /♥\s*1/.test(top));
+    check(
+      "the tile shows the reaction count (the bar's ♥ pill)",
+      top.includes('aria-label="like — 1 reactions'),
+    );
     const bogus = await anon.fetch("/gallery?sort=sideways");
-    check("a junk sort falls back to Top, never a 400", bogus.status === 200, `got ${bogus.status}`);
+    check(
+      "a junk sort falls back to Trending, never a 400",
+      bogus.status === 200,
+      `got ${bogus.status}`,
+    );
+    // The bare canonical path IS the default sort — both render Trending active.
+    const bare = await html(await anon.fetch("/gallery"));
+    const trendingActive = /aria-current="true"[^>]*>Trending</;
+    check("bare /gallery lands on Trending", trendingActive.test(bare));
+    check(
+      "…and ?sort=trending is the same view",
+      trendingActive.test(await html(await anon.fetch("/gallery?sort=trending"))),
+    );
   }
 
   // ── an image whose character left the live catalog ──────────────────────────
@@ -461,6 +487,91 @@ async function run(pool) {
     );
     check("…while the other character's images stay", body.includes(imgVisible));
     await pool.query(`UPDATE published_character SET archived_at = NULL WHERE public_id = $1`, [charB]);
+  }
+
+  // ── the counted rankings (Trending / Most viewed / Most chatted / Most
+  //    commented) — each seeded so the counted order DISAGREES with the recency
+  //    tie-break (imgOther is the newest live tile, so a broken counter that
+  //    degrades to recency fails these). ────────────────────────────────────
+  console.log("\n— gallery counted rankings —");
+  {
+    // Trending vs Most loved, one seed: imgVisible ends with 2 ALL-TIME
+    // reactions (both pushed outside the 7-day window), imgOther with 1 recent.
+    const kira = await reader.fetch(
+      "/api/community/reactions",
+      json({ targetKind: "image", targetId: imgVisible, emoji: "✧", on: true }),
+    );
+    check("reader adds a second reaction (setup)", kira.status === 200, `got ${kira.status}`);
+    await pool.query(`UPDATE reaction SET at = $1 WHERE target_kind = 'image' AND target_id = $2`, [
+      Date.now() - 8 * 86_400_000,
+      imgVisible,
+    ]);
+    const recent = await reader.fetch(
+      "/api/community/reactions",
+      json({ targetKind: "image", targetId: imgOther, emoji: "♥", on: true }),
+    );
+    check("reader reacts to the newer image (setup)", recent.status === 200, `got ${recent.status}`);
+
+    const trending = await html(await anon.fetch("/gallery?sort=trending"));
+    check(
+      "Trending ranks this week's reaction above two stale ones",
+      trending.indexOf(imgOther) >= 0 && trending.indexOf(imgOther) < trending.indexOf(imgVisible),
+      `other@${trending.indexOf(imgOther)} visible@${trending.indexOf(imgVisible)}`,
+    );
+    const loved = await html(await anon.fetch("/gallery?sort=top"));
+    check(
+      "…while Most loved stays all-time (2 stale beat 1 recent)",
+      loved.indexOf(imgVisible) >= 0 && loved.indexOf(imgVisible) < loved.indexOf(imgOther),
+      `visible@${loved.indexOf(imgVisible)} other@${loved.indexOf(imgOther)}`,
+    );
+
+    // Most viewed: views on the OLDER image, so the counter must beat recency.
+    await pool.query(`UPDATE published_image SET view_count = 5 WHERE public_id = $1`, [imgVisible]);
+    const viewed = await html(await anon.fetch("/gallery?sort=viewed"));
+    check(
+      "Most viewed ranks the viewed image above the newer unviewed one",
+      viewed.indexOf(imgVisible) >= 0 && viewed.indexOf(imgVisible) < viewed.indexOf(imgOther),
+      `visible@${viewed.indexOf(imgVisible)} other@${viewed.indexOf(imgOther)}`,
+    );
+
+    // Most chatted: chats on the OLDER image's character (charA), same logic.
+    await pool.query(
+      `UPDATE published_character SET chat_started_count = 7 WHERE public_id = $1`,
+      [charA],
+    );
+    const chatted = await html(await anon.fetch("/gallery?sort=chatted"));
+    check(
+      "Most chatted ranks the chatted character's image above the newer one",
+      chatted.indexOf(imgVisible) >= 0 && chatted.indexOf(imgVisible) < chatted.indexOf(imgOther),
+      `visible@${chatted.indexOf(imgVisible)} other@${chatted.indexOf(imgOther)}`,
+    );
+
+    // Most commented: a comment on the OLDER image leads; deleting it reverts
+    // the ranking — that second half is what pins `removed_at IS NULL`.
+    const posted = await reader.fetch(
+      "/api/community/comments",
+      json({ targetKind: "image", targetId: imgVisible, body: "counted ranking seed" }),
+    );
+    const postedBody = await posted.json().catch(() => ({}));
+    check("reader comments on the older image (setup)", posted.status === 200, `got ${posted.status}`);
+    const commented = await html(await anon.fetch("/gallery?sort=commented"));
+    check(
+      "Most commented ranks the commented image above the newer one",
+      commented.indexOf(imgVisible) >= 0 &&
+        commented.indexOf(imgVisible) < commented.indexOf(imgOther),
+      `visible@${commented.indexOf(imgVisible)} other@${commented.indexOf(imgOther)}`,
+    );
+    const unposted = await reader.fetch(
+      `/api/community/comments/${encodeURIComponent(postedBody.id ?? "")}`,
+      { method: "DELETE", headers: { Origin: BASE } },
+    );
+    check("reader deletes the comment (setup)", unposted.status === 200, `got ${unposted.status}`);
+    const reverted = await html(await anon.fetch("/gallery?sort=commented"));
+    check(
+      "🔒 a removed comment stops counting immediately",
+      reverted.indexOf(imgOther) >= 0 && reverted.indexOf(imgOther) < reverted.indexOf(imgVisible),
+      "removed_at IS NULL is not being applied to the comment aggregate",
+    );
   }
 
   // ── /t/[tag] ───────────────────────────────────────────────────────────────

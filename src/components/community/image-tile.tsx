@@ -1,27 +1,56 @@
 import Link from "next/link";
+import { ReactionBar, type ReactionBarProps } from "@/components/community/reaction-bar";
 import { characterImageUrl } from "@/lib/community/urls";
 import type { GalleryTile } from "@/lib/community/gallery";
 
 /**
  * ONE published-image tile — the cell of `/gallery`'s masonry and of
- * `/t/[tag]`'s mixed grid. Both render the same thing (art, the public ♥ count,
- * the 18+ badge, a link into the lightbox), so both render THIS (rule 3).
+ * `/t/[tag]`'s mixed grid. Both render the same thing (art, the 18+ badge, a
+ * hover-revealed character name, a link into the lightbox), so both render THIS
+ * (rule 3).
+ *
+ * Two modes:
+ *
+ *  - **Passive** (no `quickReact` — the tag page, the profile tab): today's
+ *    original cell, the whole tile one `<Link>` with a read-only ♥-total pill.
+ *  - **Quick-react** (`/gallery`): the wireframe-§2a concern — a react tap must
+ *    never be confusable with the navigate tap — is answered STRUCTURALLY: the
+ *    `<Link>` wraps only the art, and the `ReactionBar` is a *sibling* footer
+ *    below it. No pointer-events tricks, no button-inside-anchor, and on touch
+ *    (no hover) the bar is simply always visible. The passive ♥ pill is dropped
+ *    here because the bar's per-glyph pills ARE the counts. The private ☆ still
+ *    never appears on any grid.
  *
  * Deliberately borderless: in the tag page's mixed grid the BORDER is what says
  * "this cell is a character, not an image" (wireframe §4a), and on the gallery
  * every cell is an image so a border adds nothing.
  *
- * No `"use client"` — it holds no state, so the client masonry and the server
- * tag page can each render it.
+ * No `"use client"` — the tile holds no state (ReactionBar is its own client
+ * island), so the client masonry and the server tag page can each render it.
  */
-export function ImageTile({ tile, name }: { tile: GalleryTile; name?: string }) {
-  return (
+export function ImageTile({
+  tile,
+  name,
+  quickReact,
+}: {
+  tile: GalleryTile;
+  name?: string;
+  /** Opt-in (gallery only): renders art-link + ReactionBar footer and drops the
+   *  passive ♥ pill. Absent = the original passive tile (tag page, profile). */
+  quickReact?: {
+    counts: ReactionBarProps["counts"];
+    mine: ReactionBarProps["mine"];
+    signedIn: boolean;
+    /** The CURRENT gallery URL incl. sort — the sign-in prompt's return target. */
+    returnTo: string;
+  };
+}) {
+  const art = (
     <Link
       href={characterImageUrl(tile.characterPublicId, tile.publicId, name)}
-      className="group relative mb-3 block break-inside-avoid overflow-hidden rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="group relative block overflow-hidden rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {/* Content-addressed bytes — immutable, so no cache-buster.
-          eslint-disable-next-line @next/next/no-img-element */}
+      {/* Content-addressed bytes — immutable, so no cache-buster. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={tile.url}
@@ -29,9 +58,18 @@ export function ImageTile({ tile, name }: { tile: GalleryTile; name?: string }) 
         loading="lazy"
         className="w-full transition-transform group-hover:scale-[1.02]"
       />
+      {/* Attribution: the character's name, revealed on hover AND keyboard focus
+          (touch has neither — the lightbox names the character there). Right-
+          padded so it never collides with the passive ♥ pill bottom-right. */}
+      {name ? (
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent pb-1.5 pl-2 pr-16 pt-6 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+          <span className="block truncate">{name}</span>
+        </span>
+      ) : null}
       {/* §1a: the ♥ count is a passive overlay pinned bottom-RIGHT; the 18+ flag
-          takes the opposite corner so neither ever covers the other. */}
-      {tile.reactionCount > 0 ? (
+          takes the opposite corner so neither ever covers the other. On quick-
+          react tiles the bar's own pills replace the ♥ total. */}
+      {!quickReact && tile.reactionCount > 0 ? (
         // One text node, not "♥ " + {count}: React splits an interpolation with
         // comment markers, which a screen reader reads as two fragments.
         <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-full border border-border/60 bg-background/80 px-2.5 py-[3px] text-[10.5px] tabular-nums text-foreground/90 backdrop-blur">
@@ -44,5 +82,24 @@ export function ImageTile({ tile, name }: { tile: GalleryTile; name?: string }) 
         </span>
       ) : null}
     </Link>
+  );
+
+  if (!quickReact) {
+    return <div className="mb-3 break-inside-avoid">{art}</div>;
+  }
+
+  return (
+    <div className="mb-3 break-inside-avoid">
+      {art}
+      <ReactionBar
+        targetKind="image"
+        targetId={tile.publicId}
+        counts={quickReact.counts}
+        mine={quickReact.mine}
+        signedIn={quickReact.signedIn}
+        returnTo={quickReact.returnTo}
+        className="mt-1.5"
+      />
+    </div>
   );
 }

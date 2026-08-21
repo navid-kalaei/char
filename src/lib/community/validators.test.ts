@@ -13,7 +13,9 @@ import {
   checkHandle,
   handleSuggestions,
   normalizeHandle,
+  parseGallerySort,
 } from "@/lib/community/validators";
+import { GALLERY_SORTS } from "@/lib/community/types";
 
 describe("HandleSchema", () => {
   it("accepts lowercase letters, digits and underscore in 3–20 chars", () => {
@@ -116,5 +118,26 @@ describe("bio + display name caps", () => {
     expect(DisplayNameSchema.safeParse("Yuki Nakamura 🌙").success).toBe(true);
     expect(DisplayNameSchema.safeParse("   ").success).toBe(false);
     expect(DisplayNameSchema.safeParse("a".repeat(200)).success).toBe(false);
+  });
+});
+
+describe("parseGallerySort", () => {
+  it("round-trips every member of the closed set", () => {
+    for (const sort of GALLERY_SORTS) {
+      expect(parseGallerySort(sort)).toBe(sort);
+    }
+  });
+
+  it("falls back to Trending (the landing sort) on junk, empty, and absent", () => {
+    for (const raw of [undefined, "", "sideways", "TOP", "most-loved"]) {
+      expect(parseGallerySort(raw), String(raw)).toBe("trending");
+    }
+  });
+
+  // Wire-compat pin: "top" is Most loved's WIRE VALUE. Shared ?sort=top URLs
+  // and three hardcoded callers (/t/[tag], Discover, the OG card) depend on it
+  // staying in the union — renaming it is a link-breaking change.
+  it('keeps "top" parsing as itself', () => {
+    expect(parseGallerySort("top")).toBe("top");
   });
 });

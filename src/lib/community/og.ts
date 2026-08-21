@@ -36,7 +36,7 @@ import { getPublishedChat, listPublishedChatsForUser } from "@/lib/community/pub
 import { getPublishedImage } from "@/lib/community/published-images";
 import { galleryEnabled, listGallery, listGalleryForCharacters } from "@/lib/community/gallery";
 import { hasTagKey, tagLabel } from "@/lib/community/tags";
-import { tagKey } from "@/lib/community/types";
+import { tagKey, type GallerySort } from "@/lib/community/types";
 import { parseGallerySort } from "@/lib/community/validators";
 import {
   getPublishedPersona,
@@ -285,6 +285,17 @@ async function leadCharacterArt(publicId: string) {
  * `CHAR_GALLERY` launch flag being off (the page 404s, so its card must too —
  * the same rule the sitemap follows) and an empty feed.
  */
+/** One subtitle per sort — exhaustive, so a new GallerySort member is a compile
+ *  error here instead of a card that silently claims "newest". */
+const GALLERY_SUBTITLES: Record<GallerySort, string> = {
+  trending: "Trending images this week",
+  new: "The newest images",
+  top: "The most-loved images",
+  viewed: "The most-viewed images",
+  chatted: "Images of the most-chatted characters",
+  commented: "The most-commented images",
+};
+
 async function galleryCard(sort: string): Promise<OgCard | null> {
   if (!galleryEnabled()) return null;
   const parsed = parseGallerySort(sort);
@@ -298,7 +309,7 @@ async function galleryCard(sort: string): Promise<OgCard | null> {
   return {
     eyebrow: "CHAR · GALLERY",
     title: "Gallery",
-    subtitle: parsed === "top" ? "The most-loved images" : "The newest images",
+    subtitle: GALLERY_SUBTITLES[parsed],
     stat: stat(tiles.length, "image"),
     art: bytes ? `data:image/png;base64,${Buffer.from(bytes).toString("base64")}` : null,
     round: false,
