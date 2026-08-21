@@ -20,6 +20,11 @@ every rule there is the reason a rule here reads the way it does.
 > retired URL 404s. The one deliberate exception is §15.10's `user.short_id`
 > mint, deferred with its reasoning recorded there — which is why
 > `/admin/users/<uuid>` is still the platform's last uuid page segment.
+>
+> **What the cutover did NOT do lives in
+> [`url-redesign-backlog.md`](url-redesign-backlog.md)** — the deferred mint,
+> the unbuilt API redesign, and the three places where shipped behavior is
+> narrower than §12. Read it before assuming a row below is fully built.
 
 ---
 
@@ -839,14 +844,17 @@ the new `/i/` prefix.
     state, so a param, not a fragment); `/inbox`'s mark-read-on-visit (page
     semantics, out of scope for URL shape); `#`-fragment set (all true
     anchors, R13).
-13. **Unverified:** what `ChatRoom` renders for a mismatched
-    character/chat pair (see 7); whether `/studio` home is reachable at all
-    for a user with a last-studio pointer (the doc implies not; the room's
-    back path is unverified); whether the moderation *queue*'s `type` filter
-    and the item page's kind set are byte-identical unions (item page
-    verified as `COMMUNITY_TARGET_KINDS`, 7 values, no `account`; the queue's
-    was not re-checked); whether any OG card exists for `/p?v=` historical
-    versions (assumed none).
+13. **~~Unverified~~ — all four ANSWERED during implementation (2026-08-21);
+    the table is in [`url-redesign-backlog.md`](url-redesign-backlog.md).**
+    A mismatched character/chat pair **404s** (`chat-room.tsx:62`) rather than
+    rendering a confused room — which exposed that judgement 7's
+    "wrong parent 308s to the canonical pair" is NOT implemented (backlog
+    item 3). `/studio` home was indeed unreachable for a returning user, and
+    now always renders (§15.9 shipped). The queue's kind filter and the item
+    page's kind set are byte-identical: both import the same
+    `COMMUNITY_TARGET_KINDS` (7 values incl. `bio`, no `account`), so they
+    cannot drift. No OG card exists for a historical persona version — `/og`'s
+    `p` card keys off the persona public id alone, as assumed.
 14. **`/i` as the gallery vs keeping `/gallery`** (supersedes the earlier
     "keep" verdict). Chose `/i`: the gallery is the browse surface of the
     image namespace, and rendering it at the namespace root removes rule 3's

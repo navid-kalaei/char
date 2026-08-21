@@ -143,6 +143,27 @@ new owner-actions here as they come up.
       absent, `seedCatalogIfAbsent` imports it at boot. The force-seed step
       becomes mandatory for prod only from its SECOND deploy onward.
 
+## URL cutover (2026-08-21) — one-time, before/with the branch deploy
+
+- [ ] **Point the OpenRouter PKCE return URL at `/settings/connection`.**
+      openrouter.ai → your app's OAuth/PKCE settings → change the allowed
+      `callback_url` from `https://char.chat/connection` to
+      `https://char.chat/settings/connection` (and the staging origin's, if it
+      is registered separately). The page moved in the URL cutover; the app
+      builds the outbound URL from `CONNECTION_PATH` so **nothing in the repo
+      or the env files needs changing** — but until the dashboard matches,
+      "Connect with OpenRouter" returns to a 404 and no key is exchanged.
+      Manual key paste is unaffected, so this is degraded, not broken. Detail:
+      [`deployment.md`](deployment.md) provider table.
+- [ ] **Re-check any bookmarked/pasted admin links you keep.** The cutover is a
+      HARD cutover with no legacy redirects: `/admin` now 308s to
+      `/admin/users`, but `/library`, `/import`, `/connection`, `/gallery`,
+      `/chat/<id>`, `/characters/<id>/edit`, `/characters/ideas/…`,
+      `/admin/char-models` and `/admin/moderation/item?kind=&id=` all **404**.
+      Old Discord payment-anomaly alerts still carry `?userId=` (now `?user=`)
+      — the param is simply ignored, so the page opens unscoped rather than
+      erroring. Nothing to fix in the repo; just don't chase the 404s.
+
 ## Recurring (not one-offs)
 
 - [ ] Periodic **logged-out self-crawl** of production, grepped like a
