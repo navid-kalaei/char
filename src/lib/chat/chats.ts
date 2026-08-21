@@ -71,9 +71,9 @@ export interface ChatSession {
    *  the character never disturbs a running chat — it stays on this snapshot. */
   characterId: string;
   /** Which character (identity), stable across edits. Groups the character's
-   *  chats and drives "use latest". Null for legacy chats whose owner no longer
-   *  has the character (best-effort backfill). */
-  lineageId: string | null;
+   *  chats and drives "use latest". NOT NULL since migration 0061 — every
+   *  creation path requires one, and the pre-lineage legacy rows are gone. */
+  lineageId: string;
   title: string;
   messages: ChatMessage[];
   summary: string;
@@ -311,7 +311,7 @@ async function clearActivePointer(userId: string, lineageId: string, exec: Execu
 
 /** A fresh chat shell pinned to `characterId` (the current snapshot cardId) and
  *  grouped under `lineageId` (the character identity). */
-function newChatShell(characterId: string, lineageId: string | null): ChatSession {
+function newChatShell(characterId: string, lineageId: string): ChatSession {
   const now = Date.now();
   return {
     id: randomUUID(),
@@ -1052,7 +1052,6 @@ export async function getResumeChatMap(userId: string): Promise<Record<string, s
   const anyPick: Record<string, string> = {};
   const realPick: Record<string, string> = {};
   for (const c of chats) {
-    if (!c.lineageId) continue;
     if (!(c.lineageId in anyPick)) anyPick[c.lineageId] = c.id;
     if (hasUserTurn(c) && !(c.lineageId in realPick)) realPick[c.lineageId] = c.id;
   }
@@ -1089,7 +1088,6 @@ export async function getResumeInfoMap(
   const chats = (await listChats(userId)).filter((c) => !c.archived); // recent activity first
   const out: Record<string, ResumeInfo> = {};
   for (const c of chats) {
-    if (!c.lineageId) continue;
     const at = lastActivityAt(c);
     const prev = out[c.lineageId];
     // `at` is the character's max across every chat, independent of which chat

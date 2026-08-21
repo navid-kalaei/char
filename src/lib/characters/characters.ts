@@ -553,28 +553,20 @@ export async function listCharacters(userId: string): Promise<Character[]> {
 }
 
 /**
- * Resolve a character by IDENTITY (lineageId) → its current snapshot. Tolerant
- * shim: if `id` isn't a lineage the user owns, fall back to treating it as a
- * cardId in one of the user's lineages (keeps old `/chat/<cardId>` links and
- * any not-yet-migrated callers working).
+ * Resolve a character by IDENTITY (lineageId) → its current snapshot.
+ *
+ * The tolerant "treat `id` as a cardId" fallback is gone: it existed for legacy
+ * `/chat/<cardId>` URLs and for chats with no lineage, and migration 0061 made
+ * `chat.lineage_id` NOT NULL, which removed the last caller that could reach it.
+ * One id space in, one out.
  */
 export async function getCharacter(userId: string, id: string): Promise<Character | null> {
-  const lineage = (await cstore.getLineage(userId, id)) ?? (await lineageForCard(userId, id));
+  const lineage = await cstore.getLineage(userId, id);
   if (!lineage) return null;
   const rec = await cstore.getCard(lineage.currentCardId);
   if (!rec) return null;
   const archived = (await readArchivedIds(userId)).has(lineage.id);
   return recordToCharacter(rec, lineage, archived);
-}
-
-/** Best-effort lineage for a bare cardId (compat shim): a lineage whose current
- *  snapshot is that card. cardId→lineage is NOT a function (the store dedups, so
- *  a user can own >1 lineage on the same snapshot); this is only reached for
- *  legacy `/chat/<cardId>` URLs, where we deterministically pick the most-recent
- *  (findLineagesByCurrentCard orders by addedAt desc) and accept the ambiguity. */
-async function lineageForCard(userId: string, cardId: string): Promise<cstore.Lineage | null> {
-  const lins = await cstore.findLineagesByCurrentCard(userId, cardId);
-  return lins[0] ?? null;
 }
 
 /**

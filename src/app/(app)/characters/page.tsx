@@ -203,7 +203,7 @@ export default async function CharactersPage(props: {
     // still A–Z (stable sort over the alphabetical base).
     const rank = new Map<string, number>();
     allChats.forEach((chat, i) => {
-      if (!chat.lineageId || rank.has(chat.lineageId)) return;
+      if (rank.has(chat.lineageId)) return;
       if (!chat.messages.some((m) => m.role === "user")) return;
       rank.set(chat.lineageId, i);
     });

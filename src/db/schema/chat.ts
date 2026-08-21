@@ -30,7 +30,7 @@ export const chat = pgTable(
     // and drives "use latest" (shown when characterId !== lineage.currentCardId).
     // Nullable: backfilled best-effort; null when the owner no longer has the
     // character.
-    lineageId: text("lineage_id"),
+    lineageId: text("lineage_id").notNull(),
     title: text().default("").notNull(),
     summary: text().default("").notNull(),
     summarisedThrough: integer("summarised_through").default(0).notNull(),

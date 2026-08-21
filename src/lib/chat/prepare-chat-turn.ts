@@ -199,12 +199,6 @@ export async function prepareChatTurn(
   if (!chat) {
     return { ok: false, response: NextResponse.json({ error: "Chat session not found" }, { status: 404 }) };
   }
-  // Nullable by schema: a chat outlives the character being deleted from the
-  // owner's library. There is nothing to compose against then, and that is a
-  // gone-resource answer, not a bad request.
-  if (!chat.lineageId) {
-    return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
-  }
   const lineageId = chat.lineageId;
 
   // `current` resolves the lineage's live snapshot; the chat may be PINNED to an
