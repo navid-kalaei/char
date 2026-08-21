@@ -147,7 +147,9 @@ async function main() {
   // "aren't shown again THIS SESSION" (§02) is a window, not a tombstone. There
   // is no clock seam in this layer, so the row IS the clock: age the skip past
   // SKIP_SESSION_MS and the card must return to the deck.
-  await pgPool.query("UPDATE creator_suggestion SET skipped_at = $1 WHERE id = $2", [
+  // `edda` is the humane SHORT ref now (§10 A2: the store speaks one currency),
+  // so the raw fixture UPDATE keys on short_id rather than the uuid PK.
+  await pgPool.query("UPDATE creator_suggestion SET skipped_at = $1 WHERE short_id = $2", [
     Date.now() - 31 * 60_000,
     edda,
   ]);
@@ -182,7 +184,7 @@ async function main() {
   const memberMaren = await store.createCastMember(USER_A, {
     lineageId: linMaren,
     ideaId: first.idea.id,
-    suggestionId: maren,
+    suggestionRef: maren,
   });
   check(
     "member: created with its own humane short ref",
@@ -191,7 +193,7 @@ async function main() {
   const memberIlya = await store.createCastMember(USER_A, {
     lineageId: linIlya,
     ideaId: first.idea.id,
-    suggestionId: ilya,
+    suggestionRef: ilya,
   });
   // The "build my idea as written" escape hatch — an idea, no suggestion.
   await store.createCastMember(USER_A, { lineageId: linAsWritten, ideaId: first.idea.id });
@@ -202,7 +204,7 @@ async function main() {
       await store.createCastMember(USER_A, {
         lineageId: linMaren,
         ideaId: first.idea.id,
-        suggestionId: maren,
+        suggestionRef: maren,
       })
     )?.id === memberMaren?.id
   );

@@ -949,13 +949,13 @@ class ClaimShort extends Error {}
 export async function enqueueBuilds(
   userId: string,
   ideaId: string,
-  picks: { suggestionIds: string[] } | { asWritten: true },
+  picks: { suggestionRefs: string[] } | { asWritten: true },
 ): Promise<EnqueueBuildsResult> {
   const idea = await getIdea(userId, ideaId);
   if (!idea) return { ok: false, code: "not_found", message: "Idea not found." };
 
-  const wanted = "suggestionIds" in picks ? [...new Set(picks.suggestionIds)] : [];
-  const n = "suggestionIds" in picks ? wanted.length : 1;
+  const wanted = "suggestionRefs" in picks ? [...new Set(picks.suggestionRefs)] : [];
+  const n = "suggestionRefs" in picks ? wanted.length : 1;
   if (n === 0) {
     return { ok: false, code: "invalid_selection", message: "Nothing selected to build." };
   }
@@ -989,7 +989,7 @@ export async function enqueueBuilds(
   // `status = 'dealt'` claim predicate ever again, i.e. unrecoverable without
   // manual SQL. `= ANY(…::text[])` (ONE array param, the remix.ts convention),
   // not `inArray`.
-  let claimed: { id: string; name: string; hook: string; blurb: string; tags: string[] }[];
+  let claimed: { id: string; ref: string; name: string; hook: string; blurb: string; tags: string[] }[];
   try {
     claimed = await db.transaction(async (tx) => {
       const rows = await tx
@@ -999,12 +999,16 @@ export async function enqueueBuilds(
           and(
             eq(creatorSuggestion.userId, userId),
             eq(creatorSuggestion.ideaId, ideaId),
-            sql`${creatorSuggestion.id} = ANY(${sql.param(wanted)}::text[])`,
+            // §10 A2: the client names suggestions by their humane SHORT ref, so
+            // the claim predicate matches on that column — the internal uuid is
+            // never sent and never accepted.
+            sql`${creatorSuggestion.shortId} = ANY(${sql.param(wanted)}::text[])`,
             eq(creatorSuggestion.status, "dealt"),
           ),
         )
         .returning({
           id: creatorSuggestion.id,
+          ref: creatorSuggestion.shortId,
           name: creatorSuggestion.name,
           hook: creatorSuggestion.hook,
           blurb: creatorSuggestion.blurb,
@@ -1014,8 +1018,8 @@ export async function enqueueBuilds(
       // this order is what the build tab strip, the cast grid, and the library's
       // newest-first sort all render by (each character is created in this loop's
       // order below). Re-keying by `wanted` also IS the all-or-nothing check.
-      const byId = new Map(rows.map((r) => [r.id, r] as const));
-      const ordered = wanted.map((id) => byId.get(id)).filter((r) => r !== undefined);
+      const byRef = new Map(rows.map((r) => [r.ref, r] as const));
+      const ordered = wanted.map((ref) => byRef.get(ref)).filter((r) => r !== undefined);
       if (ordered.length !== wanted.length) throw new ClaimShort();
       return ordered.map((r) => ({ ...r, tags: Array.isArray(r.tags) ? r.tags : [] }));
     });
@@ -1028,8 +1032,8 @@ export async function enqueueBuilds(
     };
   }
 
-  const sources: ({ id: string; name: string; hook: string; blurb: string; tags: string[] } | null)[] =
-    "suggestionIds" in picks ? claimed : [null];
+  const sources: ({ id: string; ref: string; name: string; hook: string; blurb: string; tags: string[] } | null)[] =
+    "suggestionRefs" in picks ? claimed : [null];
 
   const members: { memberRef: string }[] = [];
   const now = nowMs();
@@ -1057,7 +1061,7 @@ export async function enqueueBuilds(
     const member = await createCastMember(userId, {
       lineageId: created.lineageId,
       ideaId,
-      suggestionId: s?.id ?? null,
+      suggestionRef: s?.ref ?? null,
     });
     if (!member) continue; // idea/lineage vanished mid-loop — nothing to queue
     await db

@@ -58,7 +58,7 @@ const MEMBER = "mbr-maren";
 /** The BORN character's ref — only present once the member is ready. */
 const CHAR_REF = "chr-maren";
 const LINEAGE = "lin-1";
-const MEMBER_KEY = `/api/characters/ideas/${IDEA}/cast/${MEMBER}`;
+const MEMBER_KEY = `/api/ideas/${IDEA}/cast/${MEMBER}`;
 const IMAGES_KEY = `${MEMBER_KEY}/portraits`;
 const BATCH_MICRO = 20_000;
 

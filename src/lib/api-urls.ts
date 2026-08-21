@@ -112,7 +112,10 @@ export function personaAvatarApi(personaId: string, v?: number | string): string
 // The tree mirrors the domain tree: an idea owns its cast, a member owns its
 // sheet. Refs are `creator_idea.short_id` / `creator_cast_member.short_id`.
 
-export const IDEAS_API = "/api/characters/ideas";
+/** A root namespace, not a child of `/api/characters` — an idea is not a
+ *  character, and `ideas` was a pseudo-id polluting that collection. Mirrors the
+ *  page move (`/characters/ideas` → `/ideas`, ui §13). */
+export const IDEAS_API = "/api/ideas";
 
 export function ideaApi(ideaRef: string): string {
   return `${IDEAS_API}/${encodeURIComponent(ideaRef)}`;

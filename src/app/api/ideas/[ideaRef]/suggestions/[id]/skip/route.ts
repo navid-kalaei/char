@@ -1,4 +1,4 @@
-// POST /api/characters/ideas/[ideaRef]/suggestions/[id]/skip — pass on a suggestion.
+// POST /api/ideas/[ideaRef]/suggestions/[id]/skip — pass on a suggestion.
 //
 // A skip is a RELABEL, never a delete: the row survives as the pick-rate signal
 // (slice 1's contract), and "not shown again this session" is the read filter in

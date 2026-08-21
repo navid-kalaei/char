@@ -15,7 +15,7 @@ import { creatorDealAcceptedWireSchema } from "@/lib/characters/creator-schema";
 import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
 import { usdFromMicro } from "@/components/images/price";
 import { GenerationFailed, InsufficientBalance } from "@/components/images/image-states";
-import { BILLING_BALANCE_API, IDEAS_API, ideaApi } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, IDEAS_API, castMemberApi, ideaApi, ideaDealApi } from "@/lib/api-urls";
 
 /** The shelf read — a literal shared by the screen that renders it and every
  *  action that has to refresh it (shared-key discipline). */
@@ -30,7 +30,7 @@ export function creatorIdeaKey(ideaRef: string): string {
  *  all hang off it, so the member's whole wire surface derives from ONE spell
  *  of the path. */
 export function castMemberKey(ideaRef: string, memberRef: string): string {
-  return `${creatorIdeaKey(ideaRef)}/cast/${encodeURIComponent(memberRef)}`;
+  return castMemberApi(ideaRef, memberRef);
 }
 
 /**
@@ -47,7 +47,7 @@ export async function dealIdea(ref: string, signal?: AbortSignal): Promise<void>
   try {
     await apiSend(
       "POST",
-      `${creatorIdeaKey(ref)}/deal`,
+      ideaDealApi(ref),
       undefined,
       creatorDealAcceptedWireSchema,
       signal ? { signal } : undefined,

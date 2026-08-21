@@ -1,4 +1,4 @@
-// POST /api/characters/ideas/[ideaRef]/cast/[memberRef]/avatar — "make this
+// POST /api/ideas/[ideaRef]/cast/[memberRef]/avatar — "make this
 // the avatar" from the sheet's candidate rail. Body: { imageId }.
 //
 // The member-scoped door onto the §10.3 byte-copy (`applyImageAsAvatar`): the

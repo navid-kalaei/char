@@ -1,4 +1,4 @@
-// GET /api/characters/ideas/[ideaRef]/cast/[memberRef] — the member sheet's
+// GET /api/ideas/[ideaRef]/cast/[memberRef] — the member sheet's
 // poll target: sections + charge state + look line + card content + live
 // portrait batch, in one read. Both refs are humane short ids (the only form
 // private URLs take), resolved together: a member that doesn't belong to this

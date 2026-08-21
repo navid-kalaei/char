@@ -1,4 +1,4 @@
-// PATCH /api/characters/ideas/[ideaRef]/cast/[memberRef]/look — edit the
+// PATCH /api/ideas/[ideaRef]/cast/[memberRef]/look — edit the
 // portrait look line. Editable while the first render is queued and any time
 // after (wireframe §04: "picking an avatar and editing the look line stay
 // live"), deliberately NOT blocked by the build's exclusive write.

@@ -44,7 +44,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 const IDEA = "idea-1";
-const IDEA_KEY = `/api/characters/ideas/${IDEA}`;
+const IDEA_KEY = `/api/ideas/${IDEA}`;
 const VIEWER = { name: "You", handle: null, personaName: "Nav" };
 
 const sec = (state: "pending" | "running" | "done" | "failed") => ({ state, at: 1 });

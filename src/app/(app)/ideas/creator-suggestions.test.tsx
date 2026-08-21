@@ -37,7 +37,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 const IDEA_REF = "idea-abc";
-const KEY = `/api/characters/ideas/${IDEA_REF}`;
+const KEY = `/api/ideas/${IDEA_REF}`;
 /** The live constants, not copies — the point is that the screen prices from
  *  the server's estimate, whatever it currently is. */
 const PRICE = 1_400;
@@ -250,7 +250,7 @@ describe("committing to a build", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA_REF}/cast`));
     const calls = apiSend.mock.calls as [string, string, unknown][];
     const build = calls.find(([, url]) => url.endsWith("/cast"));
-    expect(build?.[2]).toEqual({ suggestionIds: ["s1"] });
+    expect(build?.[2]).toEqual({ suggestionRefs: ["s1"] });
     const skipped = calls.filter(([, url]) => url.includes("/skip")).map(([, url]) => url);
     expect(skipped).toEqual([`${KEY}/suggestions/s2/skip`, `${KEY}/suggestions/s3/skip`]);
   });

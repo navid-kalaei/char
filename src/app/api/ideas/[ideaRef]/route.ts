@@ -1,4 +1,4 @@
-// GET /api/characters/ideas/[ideaRef] — one idea's suggestions + cast, the read
+// GET /api/ideas/[ideaRef] — one idea's suggestions + cast, the read
 // behind the idea page (nominees) and the cast page.
 //
 // `ideaRef` is the humane short id, the only form this private surface accepts.

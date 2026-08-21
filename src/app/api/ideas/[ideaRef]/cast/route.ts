@@ -1,4 +1,4 @@
-// POST /api/characters/ideas/[ideaRef]/cast — commit the picked suggestions
+// POST /api/ideas/[ideaRef]/cast — commit the picked suggestions
 // (or the raw idea, `asWritten`) as CAST MEMBERS and start their builds.
 //
 // A thin mapper over `enqueueBuilds`: the all-or-nothing balance gate, the
@@ -31,11 +31,11 @@ interface Ctx {
   params: Promise<{ ideaRef: string }>;
 }
 
-/** Picked suggestion ids, or the escape hatch ("build my idea as written").
- *  The array bound is a sanity ceiling, not a product rule — the wallet gate is
- *  the real limit on N. */
+/** Picked suggestion REFS (their humane short ids — §10 A2; the internal uuid is
+ *  never sent), or the escape hatch ("build my idea as written"). The array bound
+ *  is a sanity ceiling, not a product rule — the wallet gate is the real limit. */
 const bodySchema = z.union([
-  z.object({ suggestionIds: z.array(z.string().min(1)).min(1).max(16) }),
+  z.object({ suggestionRefs: z.array(z.string().min(1)).min(1).max(16) }),
   z.object({ asWritten: z.literal(true) }),
 ]);
 

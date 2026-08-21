@@ -1,4 +1,4 @@
-// GET /api/characters/ideas/[ideaRef]/cast/[memberRef]/portraits — the sheet's
+// GET /api/ideas/[ideaRef]/cast/[memberRef]/portraits — the sheet's
 // candidate rail: every generated image rooted in this member's storage, in
 // the same GeneratedImageView shape the studio and library use. Member-scoped
 // so the creator wire never carries the internal lineage id (the render itself

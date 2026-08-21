@@ -1,4 +1,4 @@
-// POST /api/characters/ideas/[ideaRef]/deal — deal one hand of suggestions.
+// POST /api/ideas/[ideaRef]/deal — deal one hand of suggestions.
 //
 // A thin mapper over `enqueueDeal`: the cap, the balance gate and the
 // one-live-deal-per-idea rule all live in the dealer, so a direct API call is
@@ -7,7 +7,7 @@
 // exists.
 //
 // 202, not 200: the batch is accepted, not finished. The client watches it land
-// by polling GET /api/characters/ideas/[ideaRef] while `idea.dealing` is true — the
+// by polling GET /api/ideas/[ideaRef] while `idea.dealing` is true — the
 // app's one live-update pattern for background work (use-studio-thread.ts).
 
 import { NextResponse } from "next/server";

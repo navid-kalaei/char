@@ -1,4 +1,4 @@
-// POST /api/characters/ideas/[ideaRef]/cast/[memberRef]/portrait — the
+// POST /api/ideas/[ideaRef]/cast/[memberRef]/portrait — the
 // "↻ 2 more" tap: queue one batch of exactly PORTRAIT_BATCH_SIZE candidate
 // renders (wireframe §04).
 //

@@ -1,4 +1,4 @@
-// PUT /api/characters/ideas/[ideaRef]/cast/[memberRef]/card — the sheet's ✎
+// PUT /api/ideas/[ideaRef]/cast/[memberRef]/card — the sheet's ✎
 // commit: save the member's whole card as a NEW immutable snapshot (history
 // appended, CAS on `baseCardId`). The member-scoped twin of the editor's
 // `PUT /api/characters/[id]` — same multipart contract, same guards — so the

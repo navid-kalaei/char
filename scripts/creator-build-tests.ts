@@ -239,7 +239,7 @@ async function main() {
   check("setup: suggestion recorded", sugId !== null);
 
   const before1 = await wallet.getBalance(USER_A);
-  const kicked = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionIds: [sugId ?? ""] });
+  const kicked = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionRefs: [sugId ?? ""] });
   check("build: accepted", kicked.ok === true);
   const m1 = kicked.ok ? kicked.members[0] : undefined;
   check(
@@ -457,7 +457,7 @@ async function main() {
     tags: ["anxious", "soft"],
     status: "dealt",
   });
-  const kicked2 = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionIds: [sug2 ?? ""] });
+  const kicked2 = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionRefs: [sug2 ?? ""] });
   const b2 = await memberOf(USER_A, kicked2.ok ? kicked2.members[0]?.memberRef : undefined);
   if (!b2) throw new Error("second build failed to enqueue");
   await builder.getMemberDetail(USER_A, b2.id); // the sheet polls = watching
@@ -692,7 +692,7 @@ async function main() {
     tags: ["t2"],
     status: "dealt",
   });
-  const broke = await builder.enqueueBuilds(USER_B, ideaB.id, { suggestionIds: [sb1 ?? ""] });
+  const broke = await builder.enqueueBuilds(USER_B, ideaB.id, { suggestionRefs: [sb1 ?? ""] });
   check(
     "402: a zero wallet is refused with both figures",
     broke.ok === false &&
@@ -702,7 +702,7 @@ async function main() {
   );
   await fund(USER_B, PRICE); // covers ONE build, not two
   const half = await builder.enqueueBuilds(USER_B, ideaB.id, {
-    suggestionIds: [sb1 ?? "", sb2 ?? ""],
+    suggestionRefs: [sb1 ?? "", sb2 ?? ""],
   });
   check(
     "402: N picks with balance for N-1 refuses ALL (never silently fewer)",
@@ -727,7 +727,7 @@ async function main() {
   // statement in ONE transaction rather than a loop with a JS unwind.
   await fund(USER_B, PRICE); // 2 × PRICE total — covers the two picks below
   const mixed = await builder.enqueueBuilds(USER_B, ideaB.id, {
-    suggestionIds: [sb1 ?? "", "nope"],
+    suggestionRefs: [sb1 ?? "", "nope"],
   });
   check(
     "claim: one unclaimable id refuses the WHOLE selection",
@@ -748,7 +748,7 @@ async function main() {
   // newest-first sort all render by. Picked REVERSED here, so a DB-natural
   // (insertion) order fails this.
   const inOrder = await builder.enqueueBuilds(USER_B, ideaB.id, {
-    suggestionIds: [sb2 ?? "", sb1 ?? ""],
+    suggestionRefs: [sb2 ?? "", sb1 ?? ""],
   });
   check("claim: a fully claimable selection is accepted", inOrder.ok === true, JSON.stringify(inOrder));
   if (inOrder.ok) {
@@ -1008,7 +1008,7 @@ async function main() {
   // nothing about it touches the wallet. Burn USER_A's remaining budget with
   // refused taps (a refusal still costs a tap, by design), then retry.
   for (let i = 0; i < 25; i++) {
-    const r = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionIds: ["nope"] });
+    const r = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionRefs: ["nope"] });
     if (!r.ok && r.code === "rate_limited") break;
   }
   // A genuinely failed section to retry (§6's retry repaired the real one), so
@@ -1050,7 +1050,7 @@ async function main() {
         })) ?? "",
       );
     }
-    const kickedD = await builder.enqueueBuilds(USER_D, ideaD.id, { suggestionIds: ids });
+    const kickedD = await builder.enqueueBuilds(USER_D, ideaD.id, { suggestionRefs: ids });
     check("cap: a 5-pick is accepted whole", kickedD.ok === true);
 
     // Deterministic: lease WITHOUT running. The cap admits 3, then refuses.
