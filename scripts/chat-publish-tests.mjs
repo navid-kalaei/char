@@ -41,7 +41,7 @@ import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { seedLineage, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3192: the first port NOT claimed by another suite (3193 social, 3194 persona,
 // 3195 chat-import, 3196 onboarding, 3197 profile/billing, 3198 images/2FA,
@@ -338,13 +338,10 @@ async function seedChat(pool, userId, cardId, messages, { title = "" } = {}) {
   // humane character ref (§10 A2) and drops a chat it cannot address, so a
   // synthetic identity would make the owner's own list render empty. The id
   // prefix matches this suite's `lineageIdLike` cleanup filter.
-  const lineageId = `chatpub-${RUN}-${cardId}`;
-  await pool.query(
-    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
-     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', $4)
-     ON CONFLICT (id) DO NOTHING`,
-    [lineageId, userId, cardId, now],
-  );
+  // Through the shared helper: it also seeds the CARD, which
+  // `character_lineage.current_card_id` and `chat.character_id` both FK since
+  // 0066. The id prefix keeps matching this suite's `lineageIdLike` cleanup.
+  const lineageId = await seedLineage(pool, userId, `chatpub-${RUN}-${cardId}`, cardId);
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
      VALUES ($1, ${shortIdSql()}, $2, $3, $4, $5, $6, $6)`,

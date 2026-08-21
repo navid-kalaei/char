@@ -168,8 +168,12 @@ async function main() {
   // `chat.lineage_id` is FK-backed since 0065, so every synthetic identity this
   // suite hangs a chat off must be a real lineage row. No cards: the subject is
   // the memory/extraction pipeline, which never resolves a character.
-  for (const lin of ["mem-lin-1", "eval-lin", "canon-seed-lin"]) {
-    await seedLineage(pgPool, userA, lin);
+  for (const [lin, card] of [
+    ["mem-lin-1", "mem-card-1"],
+    ["eval-lin", "eval-card"],
+    ["canon-seed-lin", "canon-seed-card"],
+  ] as const) {
+    await seedLineage(pgPool, userA, lin, card);
   }
 
   // Test-only: rewind the extraction high-water mark so a pass re-processes the
@@ -251,7 +255,7 @@ async function main() {
   /** A fresh, isolated chat for one scenario (own lineage → zero cross-talk). */
   const freshEvalChat = async (seed = "Scene begins.") => {
     evalChatN += 1;
-    await seedLineage(pgPool, userA, `eval-h-lin-${evalChatN}`);
+    await seedLineage(pgPool, userA, `eval-h-lin-${evalChatN}`, `eval-h-card-${evalChatN}`);
     return chats.getOrCreateActiveChat(userA, `eval-h-lin-${evalChatN}`, `eval-h-card-${evalChatN}`, {
       seedFirstMessage: seed,
     });

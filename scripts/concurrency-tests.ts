@@ -127,10 +127,21 @@ async function main() {
   // character — the subject is the chat tree under concurrent writers.
   const cstore = await import("../src/lib/characters/character-store.ts");
   const lineages = new Map<string, string>();
+  const cards = new Map<string, string>();
   for (const tag of ["4", "5b", "6b", "7"]) {
-    const { id } = await cstore.createLineage(userId, `conc-card-${tag}`, "created", 1000);
+    // The card too, since 0066 FK'd `current_card_id`. `putCard` is
+    // content-addressed, so it returns the id it derived rather than the one
+    // we'd have guessed.
+    const cardId = await cstore.putCard({ name: `conc-${tag}` }, null, 1000);
+    const { id } = await cstore.createLineage(userId, cardId, "created", 1000);
     lineages.set(tag, id);
+    cards.set(tag, cardId);
   }
+  const card = (tag: string): string => {
+    const id = cards.get(tag);
+    if (!id) throw new Error(`fixture: no card seeded for ${tag}`);
+    return id;
+  };
   const lin = (tag: string): string => {
     const id = lineages.get(tag);
     if (!id) throw new Error(`fixture: no lineage seeded for ${tag}`);
@@ -142,7 +153,7 @@ async function main() {
   // on UNIQUE(chat_id, seq) (one insert throws / a write is lost).
   console.log("\nParallel appendMessage across two processes (seq collision / lost message)");
   {
-    const chat = await chats.getOrCreateActiveChat(userId, lin("4"), "conc-card-4");
+    const chat = await chats.getOrCreateActiveChat(userId, lin("4"), card("4"));
     const chatId = chat.id;
     const K = 15;
     const replica = spawnReplica({ mode: "append", userId, chatId, count: K, tag: "replica" });
@@ -181,7 +192,7 @@ async function main() {
   // On main both pass the in-process CAS and both return true (double bill).
   console.log("\nConcurrent commitExtraction across two processes (double-bill)");
   {
-    const chat = await chats.getOrCreateActiveChat(userId, lin("5b"), "conc-card-5b");
+    const chat = await chats.getOrCreateActiveChat(userId, lin("5b"), card("5b"));
     const chatId = chat.id;
     const total = 3;
     const replica = spawnReplica({ mode: "commitExtraction", userId, chatId, fromSeq: 0, total });
@@ -209,7 +220,7 @@ async function main() {
   // other column (whole-row upsert, no version guard).
   console.log("\nConcurrent setSummary + setAuthorsNote across two processes (blind clobber)");
   {
-    const chat = await chats.getOrCreateActiveChat(userId, lin("6b"), "conc-card-6b");
+    const chat = await chats.getOrCreateActiveChat(userId, lin("6b"), card("6b"));
     const chatId = chat.id;
     const replica = spawnReplica({ mode: "setAuthorsNote", userId, chatId, note: "NOTE-A" });
     await replica.ready;
@@ -238,7 +249,7 @@ async function main() {
   // (chat_id, name) unique index as backstop), so the loser MERGES.
   console.log("\nConcurrent entity applyExtraction across two processes (duplicate entity)");
   {
-    const chat = await chats.getOrCreateActiveChat(userId, lin("7"), "conc-card-7");
+    const chat = await chats.getOrCreateActiveChat(userId, lin("7"), card("7"));
     const chatId = chat.id;
     const mem = await import("../src/lib/memory/chat-memory-entities.ts");
     const replica = spawnReplica({ mode: "applyExtraction", userId, chatId, name: "Racer" });

@@ -31,7 +31,7 @@ import path from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
-import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
+import { seedLineage, shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -843,11 +843,7 @@ async function testGeneration(
   // ── Insufficient balance: typed 402, no debit, no hold (ownership gates
   // first, so the poor user needs their OWN subject to reach the wallet gate) ──
   const poorLineage = `imglin-p-${RUN}`;
-  await pgPool.query(
-    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
-     VALUES ($1,${shortIdSql()},$2,'imgcard','native',$3)`,
-    [poorLineage, poorId, Date.now()]
-  );
+  await seedLineage(pgPool, poorId, poorLineage, "imgcard");
   const poorLineageRef = await shortIdOf(pgPool, "character_lineage", poorLineage);
   const ins = await gen(poor, { subject: { characterRef: poorLineageRef } });
   const insBody = (await ins.json()) as GenErr;
@@ -1240,11 +1236,10 @@ async function main(): Promise<void> {
     const poorId = ids.rows.find((r) => r.email === POOR_EMAIL)?.id ?? "";
     if (!ownerId || !otherId || !poorId) throw new Error("seeded users not found");
 
-    await pgPool.query(
-      `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
-       VALUES ($1,${shortIdSql()},$2,'imgcard','native',$3), ($4,${shortIdSql('$4')},$5,'imgcard','native',$3)`,
-      [LINEAGE, ownerId, Date.now(), OTHER_LINEAGE, otherId]
-    );
+    // Through the shared helper since 0066 FK'd `current_card_id`: it seeds the
+    // shared `imgcard` row once and both lineages point at it.
+    await seedLineage(pgPool, ownerId, LINEAGE, "imgcard");
+    await seedLineage(pgPool, otherId, OTHER_LINEAGE, "imgcard");
     LINEAGE_REF = await shortIdOf(pgPool, "character_lineage", LINEAGE);
     OTHER_LINEAGE_REF = await shortIdOf(pgPool, "character_lineage", OTHER_LINEAGE);
 

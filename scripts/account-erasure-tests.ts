@@ -72,7 +72,7 @@ async function main() {
     // `lineage_id` is NOT NULL since 0061 and FK-backed since 0065, so the
     // synthetic identity has to be a real row (per-user: the erasure sweep is
     // the subject here, and a shared lineage would outlive the user under test).
-    const lineageId = await seedLineage(pgPool, userId, `${userId}-lin`);
+    const lineageId = await seedLineage(pgPool, userId, `${userId}-lin`, "charX");
     await pgPool.query(
       `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
        VALUES ($1,${shortIdSql()},$2,'charX',$4,'intimate title',$3,$3)`,

@@ -68,7 +68,7 @@ async function main() {
     // fixture's synthetic identity must be a real row. It still carries no
     // card — this suite is about export shape and isolation, not about
     // resolving character names.
-    const lineageId = await seedLineage(pgPool, userId, `lin-${userId}-${opts.characterId}`);
+    const lineageId = await seedLineage(pgPool, userId, `lin-${userId}-${opts.characterId}`, opts.characterId);
     await pgPool.query(
       `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
        VALUES ($1, ${shortIdSql()}, $2, $3, $4, $5, $6, $6)`,
