@@ -207,7 +207,7 @@ export function ChatPanel({
     try {
       await apiSend("POST", characterChatsApi(characterRef), {
         action: "use_latest",
-        chatId,
+        chatRef,
       });
       router.refresh();
     } catch {

@@ -69,8 +69,9 @@ async function main() {
     const msgId = `${chatId}-m0`;
     const now = Date.now();
     await pgPool.query(
-      `INSERT INTO chat (id, short_id, user_id, character_id, title, created_at, updated_at)
-       VALUES ($1,${shortIdSql()},$2,'charX','intimate title',$3,$3)`,
+      // `lineage_id` is NOT NULL since 0061; no FK, so a synthetic id suffices.
+      `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
+       VALUES ($1,${shortIdSql()},$2,'charX','lin-charX','intimate title',$3,$3)`,
       [chatId, userId, now],
     );
     await pgPool.query(

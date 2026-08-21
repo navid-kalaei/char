@@ -57,12 +57,13 @@ export function HistoryDropdown({
   async function newChat() {
     setBusy(true);
     try {
-      const data = await apiSend<{ chat?: { id?: string; shortId?: string } }>(
+      // §10 A2: the route projects through `chatToWire`, so `id` IS the ref.
+      const data = await apiSend<{ chat?: { id?: string } }>(
         "POST",
         characterChatsApi(characterRef),
         { action: "new" }
       );
-      const newRef = data.chat?.shortId ?? data.chat?.id;
+      const newRef = data.chat?.id;
       setOpen(false);
       if (newRef) {
         router.push(chatUrl(characterRef, newRef));

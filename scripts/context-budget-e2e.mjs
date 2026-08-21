@@ -79,7 +79,7 @@ async function run() {
   check("character created", !!id);
   const chatRef = (
     await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`, json({}))).json()
-  ).chat?.shortId;
+  ).chat?.id;
   check("chat opened", !!chatRef);
 
   // Plant the fact, then fill history with long turns so the verbatim window

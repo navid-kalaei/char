@@ -61,12 +61,23 @@ export interface ChatMessage {
   hidden?: boolean;
 }
 
+/**
+ * The assembled chat — the row plus its messages. **INTERNAL.** It carries the
+ * uuid `id`, which is the advisory-lock key (`mutateChat`), the billing dedup
+ * key, four CASCADE foreign keys and eight no-FK soft references. Nothing that
+ * crosses to a client may be this type: project it through `chatToWire` first,
+ * which is the boundary where the id becomes the humane ref (§10 A2).
+ *
+ * Three levels, deliberately distinct names: `ChatRow` (the drizzle row),
+ * `ChatSession` (this — row + messages, server-side), `ChatWire` (the client
+ * projection).
+ */
 export interface ChatSession {
   id: string;
-  /** Humane URL ref (short-id.ts) — the ONLY form /chat URLs accept. Optional
-   *  because pre-existing serialized copies (exports) may lack it; every store
-   *  read and every fresh shell sets it. */
-  shortId?: string;
+  /** Humane URL ref (short-id.ts) — the ONLY form /chat URLs accept. NOT NULL in
+   *  the column and set by every store read and every fresh shell; required here
+   *  so the wire projection can never be handed a chat it cannot address. */
+  shortId: string;
   /** The PINNED snapshot this chat composes against (immutable cardId). Editing
    *  the character never disturbs a running chat — it stays on this snapshot. */
   characterId: string;
@@ -121,6 +132,23 @@ export interface ChatSession {
    * unprocessed — see createImportedChat).
    */
   sourceHash: string | null;
+}
+
+/**
+ * The CLIENT projection of a chat (§10 A2): one `id`, and it is the humane
+ * short ref. The uuid never crosses — it is an internal key (advisory locks,
+ * four CASCADE FKs, the billing dedup key), and a client that held one could do
+ * nothing with it: every route, page and URL addresses a chat by its ref.
+ *
+ * Same split the studio already runs (`StudioSessionRow` vs the wire schema).
+ * Anything returning chats from a route projects through `chatToWire`.
+ */
+export type ChatWire = Omit<ChatSession, "id" | "shortId"> & { id: string };
+
+/** The one place a chat's internal id is dropped for the wire. */
+export function chatToWire(chat: ChatSession): ChatWire {
+  const { id: _uuid, shortId, ...rest } = chat;
+  return { ...rest, id: shortId };
 }
 
 // All chat storage is per-user in Postgres, fully relational:
@@ -419,7 +447,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
       // the one persisted); minted fresh otherwise. Either way it only lands on
       // a genuine INSERT — the DO UPDATE set list below deliberately omits it,
       // so a chat's short URL never moves.
-      shortId: chat.shortId ?? newPublicId(),
+      shortId: chat.shortId,
       userId,
       characterId: chat.characterId,
       lineageId: chat.lineageId,
@@ -808,7 +836,7 @@ async function insertChatWithMessages(
   // syncMessages:false semantics — the message rows are done in bulk below).
   await tx.insert(chatTable).values({
     id: shell.id,
-    shortId: shell.shortId ?? newPublicId(),
+    shortId: shell.shortId,
     userId,
     characterId: shell.characterId,
     lineageId: shell.lineageId,
@@ -1101,7 +1129,7 @@ export async function getResumeInfoMap(
     out[c.lineageId] = takeover
       ? {
           chatId: c.id,
-          chatShortId: c.shortId ?? c.id,
+          chatShortId: c.shortId,
           at: maxAt,
           snippet: messageSnippet(c.messages[c.messages.length - 1]?.content),
           started: hasUserTurn(c),

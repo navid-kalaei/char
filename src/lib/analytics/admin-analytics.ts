@@ -6,7 +6,7 @@
 // read-only.
 
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
-import { db, usageEvent } from "@/db/index";
+import { chat as chatTable, db, usageEvent } from "@/db/index";
 import { asNumOr0 as num, asStrArray, reqNum } from "@/db/coerce";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 import {
@@ -489,7 +489,8 @@ export async function userMidChatSwitches(
 // row carries chat_id + model + created_at, so the model timeline per chat is
 // exact. Answers "what model for which chat, and did he switch mid-chat".
 export interface ChatModelRow {
-  chatId: string;
+  /** The chat's humane SHORT ref — this row is rendered as a link (§10 A2). */
+  chatRef: string;
   character: string;
   /** Each model with the timestamp it was FIRST used in this chat, in order.
    * For a switched chat, the 2nd+ entries' `atMs` are the switch moments. */
@@ -501,21 +502,27 @@ export interface ChatModelRow {
 
 export async function userChatModels(userId: string, limit = 40): Promise<ChatModelRow[]> {
   const { rows } = await db.execute(
-    sql`SELECT chat_id AS "chatId",
-               max(${CHAR_KEY}) AS character,
+    // `c.short_id`, not `usage_event.chat_id`: every row here is rendered as a
+    // LINK to /admin/users/<ref>/chats/<ref> (§10 A2). The join also drops usage
+    // whose chat is gone — there is no chat page to link such a row to.
+    // CHAR_KEY's bare column names would be ambiguous against `chat`, which also
+    // has a `character_id` — qualify to the usage row.
+    sql`SELECT c.short_id AS "chatRef",
+               max(coalesce(nullif(u.character_name, ''), u.character_id)) AS character,
                model,
-               extract(epoch FROM min(created_at)) * 1000 AS first_at,
+               extract(epoch FROM min(u.created_at)) * 1000 AS first_at,
                count(*) AS requests
-          FROM usage_event
-         WHERE user_id = ${userId} AND chat_id IS NOT NULL AND model IS NOT NULL
-         GROUP BY chat_id, model`
+          FROM usage_event u
+          JOIN chat c ON c.id = u.chat_id
+         WHERE u.user_id = ${userId} AND u.model IS NOT NULL
+         GROUP BY c.short_id, model`
   );
   const byChat = new Map<
     string,
     { character: string; models: { model: string; atMs: number }[]; req: number; lastAt: number }
   >();
   for (const r of rows) {
-    const id = String(r.chatId);
+    const id = String(r.chatRef);
     const e = byChat.get(id) ?? { character: "—", models: [], req: 0, lastAt: 0 };
     const atMs = num(r.first_at);
     e.models.push({ model: String(r.model), atMs });
@@ -525,10 +532,10 @@ export async function userChatModels(userId: string, limit = 40): Promise<ChatMo
     byChat.set(id, e);
   }
   return [...byChat.entries()]
-    .map(([chatId, e]) => {
+    .map(([chatRef, e]) => {
       const timeline = e.models.sort((a, b) => a.atMs - b.atMs);
       return {
-        chatId,
+        chatRef,
         character: e.character,
         timeline,
         switched: timeline.length > 1,
@@ -777,18 +784,24 @@ export async function modelDetail(r: Range, model: string): Promise<ModelDetail 
 // viewer can mark, inline, where the model changed and for how long.
 export type ModelTimeline = Record<string, { model: string; atMs: number }[]>;
 
+/** Keyed by the chat's humane SHORT ref, not the uuid `usage_event` stores
+ *  (§10 A2): the only consumer is the admin viewer, which addresses chats by
+ *  ref. Re-keying HERE rather than at the page keeps one currency on the whole
+ *  path — the alternative is a uuid→ref translation the compiler cannot check,
+ *  because both are `string`. The inner join also drops usage rows whose chat
+ *  is gone, which had no timeline to show anyway. */
 export async function chatModelTimelines(userId: string): Promise<ModelTimeline> {
   const rows = await db
     .select({
-      chatId: usageEvent.chatId,
+      chatRef: chatTable.shortId,
       model: usageEvent.model,
       atMs: sql<number>`extract(epoch FROM ${usageEvent.createdAt}) * 1000`,
     })
     .from(usageEvent)
+    .innerJoin(chatTable, eq(chatTable.id, usageEvent.chatId))
     .where(
       and(
         eq(usageEvent.userId, userId),
-        isNotNull(usageEvent.chatId),
         isNotNull(usageEvent.model),
         eq(usageEvent.kind, USAGE_KIND_CHAT)
       )
@@ -796,7 +809,7 @@ export async function chatModelTimelines(userId: string): Promise<ModelTimeline>
     .orderBy(asc(usageEvent.chatId), asc(usageEvent.createdAt));
   const map: ModelTimeline = {};
   for (const r of rows) {
-    if (r.chatId) (map[r.chatId] ??= []).push({ model: r.model, atMs: num(r.atMs) });
+    (map[r.chatRef] ??= []).push({ model: r.model, atMs: num(r.atMs) });
   }
   return map;
 }

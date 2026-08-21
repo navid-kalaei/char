@@ -227,7 +227,7 @@ export default async function CharactersPage(props: {
   }
   // Humane URLs: /chat links use the short-id aliases — the only form the chat
   // pages resolve. Sessions carry their alias, so this is an in-memory map.
-  const chatShortById = new Map(allChats.map((c) => [c.id, c.shortId ?? c.id]));
+  const chatShortById = new Map(allChats.map((c) => [c.id, c.shortId]));
   const continueRows: ContinueRow[] = picked.map(({ chat, char }) => ({
     characterRef: char.shortId ?? char.id,
     chatRef: chatShortById.get(chat.id) ?? chat.id,

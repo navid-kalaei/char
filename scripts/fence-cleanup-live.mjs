@@ -112,7 +112,7 @@ async function createChar(f, name, description, firstMessage) {
   // §10 A3: turns post into ONE chat — open it here so callers hold its ref.
   const chatRef = (
     await (await f(`/api/characters/${encodeURIComponent(created.shortId)}/chats`, json({}))).json()
-  ).chat?.shortId;
+  ).chat?.id;
   return { id: created.characterId, ref: created.shortId, chatRef };
 }
 async function lastReply(f, characterRef) {

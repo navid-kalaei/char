@@ -331,9 +331,11 @@ async function seedChat(pool, uid, cardId, messages) {
   const chatId = crypto.randomUUID();
   const now = Date.now();
   await pool.query(
+    // `lineage_id` is NOT NULL since migration 0061; it carries no FK, so a
+    // synthetic identity is enough for this fixture.
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, '', $4, $4)`,
-    [chatId, uid, cardId, now],
+     VALUES ($1, ${shortIdSql()}, $2, $3, $4, '', $5, $5)`,
+    [chatId, uid, cardId, `lin-${cardId}`, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {
     await pool.query(

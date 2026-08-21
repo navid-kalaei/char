@@ -101,7 +101,7 @@ async function main() {
   // it is the character's humane SHORT ref — resolve its chat once.
   const chatRef = (
     await (await f(`/api/characters/${encodeURIComponent(CHARACTER_ID)}/chats`, jsonBody({}))).json().catch(() => ({}))
-  ).chat?.shortId;
+  ).chat?.id;
   if (!chatRef) { skip("entire audit", "could not open a chat for CHAR_TEST_CHARACTER_ID"); return done(); }
 
   const f = await signIn(EMAIL, PASSWORD);

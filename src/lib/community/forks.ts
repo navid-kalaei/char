@@ -212,7 +212,7 @@ export async function forkPublishedChat(
     ok: true,
     chatId: created.id,
     lineageId,
-    url: chatUrl(lineage?.shortId ?? lineageId, created.shortId ?? created.id),
+    url: chatUrl(lineage?.shortId ?? lineageId, created.shortId),
     carriedMessages: messages.length,
   };
 }

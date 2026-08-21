@@ -106,7 +106,7 @@ async function run() {
   // the character's chats collection get-or-creates its active chat.
   const chatRef = (
     await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`, json({}))).json()
-  ).chat?.shortId;
+  ).chat?.id;
 
   const sane = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: "Hello there.", dryRun: true }));
   const saneBudget = (await sane.json().catch(() => ({}))).budget ?? {};

@@ -61,6 +61,11 @@ export interface ExportedChatModelSegment {
 }
 
 export interface ExportedChat {
+  /** The chat's humane SHORT ref (§10 A2). This document is a user-downloadable
+   *  artifact and the admin viewer's selection key — a uuid here would resolve
+   *  nowhere, while a ref pastes straight into /chats/<char>/<ref>. The
+   *  `segmentsByChat` join below is keyed on the uuid, so it looks up by
+   *  `chat.id` and only the emitted field is the ref. */
   id: string;
   characterId: string;
   characterName: string | null;
@@ -233,7 +238,7 @@ export async function buildUserChatExport(
   for (const chat of chats) {
     const models = segmentsByChat.get(chat.id) ?? [];
     exported.push({
-      id: chat.id,
+      id: chat.shortId,
       characterId: chat.characterId,
       characterName: await characterName(chat.lineageId, chat.characterId),
       title: chat.title,

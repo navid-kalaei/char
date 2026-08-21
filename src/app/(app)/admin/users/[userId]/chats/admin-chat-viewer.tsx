@@ -155,7 +155,7 @@ export function AdminChatViewer({
   /** The account's ADMIN-surface ref (§10 A2), for the links out. */
   userRef: string;
   modelTimelines?: ModelTimeline;
-  /** The conversation the URL names (`/chats/<chatId>`), read on the SERVER.
+  /** The conversation the URL names (`/chats/<chatRef>`), read on the SERVER.
    *  It used to be a client-read `?chat=`; a param that selects a resource is
    *  identity, so it became a path segment (§11.1) and arrives as a prop. */
   openChatId?: string;
@@ -164,7 +164,7 @@ export function AdminChatViewer({
     () => [...chats].sort((a, b) => lastActivity(b) - lastActivity(a)),
     [chats]
   );
-  // Deep-link: /chats/<chatId> (e.g. from the per-user Activity "Models by chat
+  // Deep-link: /chats/<chatRef> (e.g. from the per-user Activity "Models by chat
   // session" table) preselects that conversation; otherwise the most recent.
   const wantedChat = openChatId ?? null;
   const initialId =

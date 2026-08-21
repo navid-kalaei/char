@@ -200,10 +200,10 @@ async function run() {
   // Open/seed the active chat for the created character.
   const chatOpen = await f(`/api/characters/${encodeURIComponent(createdRef)}/chats`, json({ action: "new" }));
   const openedChat = (await chatOpen.json().catch(() => ({})))?.chat;
-  const chatId = openedChat?.id;
-  // §10 A3: a turn is a message posted into THIS chat, addressed by its short ref.
-  const chatRef = openedChat?.shortId;
-  check("chat session created", typeof chatId === "string" && typeof chatRef === "string");
+  // §10 A2/A3: the chats route projects through `chatToWire`, so a chat has ONE
+  // wire id and it is the short ref — which is also how a turn addresses it.
+  const chatRef = openedChat?.id;
+  check("chat session created", typeof chatRef === "string");
   // Fund the wallet + enable managed inference so the turn meters the wallet.
   // This PUT (as admin) writes the instance-wide app_settings doc — snapshot it
   // first so the finally can restore the prior value.
@@ -226,7 +226,7 @@ async function run() {
     skip("chat persistence + debit assertions", "managed inference not active on this env");
   } else {
     const after = await (await f(`/api/characters/${encodeURIComponent(createdRef)}/chats`)).json().catch(() => ({}));
-    const chat = Array.isArray(after.chats) ? after.chats.find((c) => c.id === chatId) : null;
+    const chat = Array.isArray(after.chats) ? after.chats.find((c) => c.id === chatRef) : null;
     const contents = chat ? chat.messages.map((m) => `${m.role}:${m.content}`) : [];
     check("user message persisted", contents.some((c) => c.startsWith("user:") && c.includes("how are you")), contents.join(" | ").slice(0, 160));
     check("character reply persisted (a turn produced output)", contents.some((c) => c.startsWith("character:") && c.split(":").slice(1).join(":").trim().length > 0));

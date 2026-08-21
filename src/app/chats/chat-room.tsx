@@ -246,7 +246,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         pinnedVersion={pinnedVersion}
         currentVersion={currentVersion}
         chatId={chat.id}
-        chatRef={chat.shortId ?? chat.id}
+        chatRef={chat.shortId}
         characterName={character.name}
         avatarPath={character.avatarPath}
         shortDescription={tmpl(character.shortDescription)}
@@ -268,7 +268,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         summary={chat.summary}
         siblingChats={siblingChats.map((c) => ({
           id: c.id,
-          shortId: c.shortId ?? c.id,
+          shortId: c.shortId,
           // Raw title: the rename dialog prefers an empty input with its
           // placeholder over a pre-filled "New chat" to overwrite.
           title: c.title,

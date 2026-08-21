@@ -79,7 +79,7 @@ async function main() {
   // chat once and address every turn below by that chat's ref.
   const chatRef = (
     await (await f(`/api/characters/${encodeURIComponent(CHARACTER_ID)}/chats`, post({}))).json().catch(() => ({}))
-  ).chat?.shortId;
+  ).chat?.id;
   if (!chatRef) { skip("entire verify", "could not open a chat for CHAR_TEST_CHARACTER_ID"); return done(); }
   const url = dbUrl();
   if (!url) { skip("entire verify", "DATABASE_URL not resolvable"); return done(); }

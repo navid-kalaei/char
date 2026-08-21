@@ -289,7 +289,7 @@ export async function commitFiles(
       ok: true,
       chatId: result.chat.id,
       lineageId,
-      chatShortId: result.chat.shortId ?? result.chat.id,
+      chatShortId: result.chat.shortId,
       lineageShortId: character.shortId ?? lineageId,
       messageCount: parsed.chat.messages.length,
     });

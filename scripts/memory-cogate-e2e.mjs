@@ -150,7 +150,7 @@ async function run() {
   const id = createdChar.characterId;
   const chatRef = (
     await (await f(`/api/characters/${encodeURIComponent(createdChar.shortId)}/chats`, json({}))).json()
-  ).chat?.shortId;
+  ).chat?.id;
   check("character created", !!id);
 
   // ── Check 1 — cadence gate through the route, tested via the setting itself ──
