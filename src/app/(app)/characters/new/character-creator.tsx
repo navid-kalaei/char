@@ -31,6 +31,7 @@ import {
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import { CreatorReview } from "./creator-review";
 import type { AvatarCandidate } from "./avatar-rail";
+import { CHARACTER_CREATE_API, LOREBOOKS_API, characterApi, lorebookEntriesApi } from "@/lib/api-urls";
 
 /** The editor's per-field "still generating" set. Always empty now: the v1
  *  whole-character mock that staggered field reveals is gone from this machine —
@@ -153,7 +154,7 @@ export function BlankCharacterEditor() {
       fd.append("payload", JSON.stringify(buildPayload()));
       const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
         "POST",
-        "/api/characters/create",
+        CHARACTER_CREATE_API,
         fd,
       );
       if (!data.characterId || !data.cardId) throw new Error(data.error ?? "Request failed");
@@ -226,8 +227,8 @@ export function BlankCharacterEditor() {
       const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
         createdChar ? "PUT" : "POST",
         createdChar
-          ? `/api/characters/${encodeURIComponent(createdChar.lineageId)}`
-          : "/api/characters/create",
+          ? characterApi(createdChar.lineageId)
+          : CHARACTER_CREATE_API,
         fd,
       );
       if (!data.characterId) throw new Error(data.error ?? "Request failed");
@@ -349,14 +350,14 @@ async function persistLore(
   const usable = entries.filter((e) => e.content.trim() || e.keys.length);
   if (!usable.length) return "";
   try {
-    const { lorebook } = await apiSend<{ lorebook: { id: string } }>("POST", "/api/lorebooks", {
+    const { lorebook } = await apiSend<{ lorebook: { id: string } }>("POST", LOREBOOKS_API, {
       name: `${characterName} — lore`,
       characterIds: [characterId],
     });
     for (const entry of usable) {
       await apiSend(
         "POST",
-        `/api/lorebooks/${encodeURIComponent(lorebook.id)}/entries`,
+        lorebookEntriesApi(lorebook.id),
         { title: entry.title, keys: entry.keys, content: entry.content },
       );
     }

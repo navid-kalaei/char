@@ -23,6 +23,7 @@ import { ReviewFields } from "./character-review-fields";
 import { CharacterHistory } from "./character-history";
 import { CharacterImageLibrary } from "@/components/images/image-library";
 import { CHARACTERS_PATH } from "@/lib/app-urls";
+import { characterApi } from "@/lib/api-urls";
 
 export function EditCharacterForm({
   lineageId,
@@ -158,7 +159,7 @@ export function EditCharacterForm({
         cardId?: string;
         version?: number | null;
         changed?: boolean;
-      }>("PUT", `/api/characters/${encodeURIComponent(lineageId)}`, fd);
+      }>("PUT", characterApi(lineageId), fd);
       if (!data.characterId) throw new Error(data.error ?? "Save failed");
       if (data.cardId) setBase(data.cardId); // advance the base for the next save
       if (data.version != null) setShownVersion(data.version);

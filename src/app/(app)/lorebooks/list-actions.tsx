@@ -6,6 +6,7 @@ import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { lorebookEditorUrl } from "@/lib/app-urls";
+import { lorebookApi } from "@/lib/api-urls";
 
 export function LorebookListActions({
   id,
@@ -23,7 +24,7 @@ export function LorebookListActions({
     if (!confirm("Delete this lorebook and all its entries?")) return;
     setBusy(true);
     try {
-      await apiSend("DELETE", `/api/lorebooks/${id}`);
+      await apiSend("DELETE", lorebookApi(id));
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");

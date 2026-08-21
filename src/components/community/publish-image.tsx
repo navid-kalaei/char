@@ -22,6 +22,7 @@ import { IrreversibilityModal } from "@/components/community/irreversibility-mod
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ImagePublishedSchema } from "@/lib/community/validators";
 import { cn } from "@/lib/utils";
+import { COMMUNITY_IMAGES_API } from "@/lib/api-urls";
 
 export interface PublishImageProps {
   /** The PRIVATE generated image's id — the only thing the route takes. */
@@ -117,7 +118,7 @@ export function PublishImagesModal({
       for (const image of images) {
         await apiSend(
           "POST",
-          "/api/community/images",
+          COMMUNITY_IMAGES_API,
           { imageId: image.id },
           ImagePublishedSchema,
           { signal: ctrl.signal },
@@ -266,7 +267,7 @@ function PublishImageModal({
     try {
       const res = await apiSend(
         "POST",
-        "/api/community/images",
+        COMMUNITY_IMAGES_API,
         { imageId },
         ImagePublishedSchema,
         { signal: ctrl.signal },

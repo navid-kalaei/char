@@ -413,7 +413,7 @@ export const creatorCastMemberWireSchema = z.object({
    *  (a card is tappable the moment Voice lands — the portrait never blocks).
    *  A PRESENCE signal only — never build a URL from it: see `avatarPath`. */
   avatarHash: z.string().nullable(),
-  /** Where to actually FETCH the avatar: `/api/avatar/<cardId>` (app-urls'
+  /** Where to actually FETCH the avatar: `/api/avatar/<cardId>` (api-urls'
    *  `characterAvatarUrl`), the same route the library and §05's Ready card use.
    *  Null when there is no avatar yet.
    *

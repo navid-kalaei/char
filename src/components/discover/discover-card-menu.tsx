@@ -17,6 +17,7 @@ import Link from "next/link";
 import { apiSend } from "@/lib/api-client";
 import { FavoriteStateSchema } from "@/lib/community/validators";
 import { cn } from "@/lib/utils";
+import { COMMUNITY_FAVORITES_API } from "@/lib/api-urls";
 
 /** Long-press duration before the menu opens on touch. */
 const LONG_PRESS_MS = 500;
@@ -143,7 +144,7 @@ export function CardContextMenu({
     try {
       const r = await apiSend(
         "POST",
-        "/api/community/favorites",
+        COMMUNITY_FAVORITES_API,
         { targetKind: "character", targetId },
         FavoriteStateSchema,
       );

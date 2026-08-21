@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { LIGHTBOX_MENU_ITEM } from "@/components/community/lightbox-menu";
 import { apiSend } from "@/lib/api-client";
+import { communityImageApi } from "@/lib/api-urls";
 
 /** The creator's ◌/● toggle. `hidden` is the CURRENT state; the request sends
  *  the desired end state, so two tabs converge instead of ping-ponging.
@@ -50,7 +51,7 @@ export function ImageHideToggle({
     try {
       await apiSend(
         "PATCH",
-        `/api/community/images/${encodeURIComponent(publicId)}`,
+        communityImageApi(publicId),
         { hidden: !hidden },
         undefined,
         { signal: ctrl.signal },
@@ -156,7 +157,7 @@ export function DeleteImageConfirm({
     try {
       await apiSend(
         "DELETE",
-        `/api/community/images/${encodeURIComponent(publicId)}`,
+        communityImageApi(publicId),
         undefined,
         undefined,
         { signal: ctrl.signal },

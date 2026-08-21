@@ -18,6 +18,7 @@ import type { CampaignsResponse } from "@/app/api/admin/promo/campaigns/route";
 import { adminPromoErrorMessage } from "./admin-error-messages";
 import { CreateCampaignForm } from "./create-campaign-form";
 import { BudgetBar, CAMPAIGN_KIND_LABEL, STATUS_VARIANT, Stat, usdFromMicro } from "./promo-ui";
+import { ADMIN_PROMO_CAMPAIGNS_API, adminPromoCampaignApi } from "@/lib/api-urls";
 
 export function PromoCampaigns({ initial }: { initial: CampaignRow[] }) {
   const router = useRouter();
@@ -26,7 +27,7 @@ export function PromoCampaigns({ initial }: { initial: CampaignRow[] }) {
   const [confirmPauseAll, setConfirmPauseAll] = React.useState(false);
 
   const refresh = React.useCallback(async () => {
-    const data = await apiGet<CampaignsResponse>("/api/admin/promo/campaigns");
+    const data = await apiGet<CampaignsResponse>(ADMIN_PROMO_CAMPAIGNS_API);
     setCampaigns(data.campaigns);
   }, []);
 
@@ -41,7 +42,7 @@ export function PromoCampaigns({ initial }: { initial: CampaignRow[] }) {
     // attributable instead of racing one shared error line.
     for (const c of active) {
       try {
-        await apiSend("PATCH", `/api/admin/promo/campaigns/${c.id}`, { status: "paused" });
+        await apiSend("PATCH", adminPromoCampaignApi(c.id), { status: "paused" });
       } catch (err) {
         failures.push(`${c.name}: ${adminPromoErrorMessage(err)}`);
       }

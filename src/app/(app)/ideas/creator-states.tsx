@@ -15,13 +15,14 @@ import { creatorDealAcceptedWireSchema } from "@/lib/characters/creator-schema";
 import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
 import { usdFromMicro } from "@/components/images/price";
 import { GenerationFailed, InsufficientBalance } from "@/components/images/image-states";
+import { BILLING_BALANCE_API, IDEAS_API, ideaApi } from "@/lib/api-urls";
 
 /** The shelf read — a literal shared by the screen that renders it and every
  *  action that has to refresh it (shared-key discipline). */
-export const CREATOR_IDEAS_KEY = "/api/characters/ideas";
+export const CREATOR_IDEAS_KEY = IDEAS_API;
 
 export function creatorIdeaKey(ideaRef: string): string {
-  return `/api/characters/ideas/${encodeURIComponent(ideaRef)}`;
+  return ideaApi(ideaRef);
 }
 
 /** One cast member's API root — the sheet's poll target; its action endpoints
@@ -117,7 +118,7 @@ export function CreatorNoticeView({
 }) {
   // The shared balance key — same read, same schema as every other money
   // surface, so a top-up in another tab lands here too.
-  const { data: balance } = useApiQuery("/api/billing/balance", BalanceResponseSchema, {
+  const { data: balance } = useApiQuery(BILLING_BALANCE_API, BalanceResponseSchema, {
     revalidateOnFocus: false,
   });
 

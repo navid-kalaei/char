@@ -42,6 +42,7 @@ import { LightboxKeys } from "@/components/community/lightbox-keys";
 import { LightboxMenu } from "@/components/community/lightbox-menu";
 import { LightboxRail } from "@/components/community/lightbox-rail";
 import { LightboxTouch } from "@/components/community/lightbox-touch";
+import { publicAvatarApi } from "@/lib/api-urls";
 
 /**
  * The published-image page — `/i/[id]` (UI URL scheme §11.6, §14; community
@@ -398,7 +399,7 @@ export default async function PublishedImagePage(props: PageProps) {
           <div className="flex flex-none items-center gap-2.5 border-b border-border/60 p-3.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={`/api/public-avatar/${encodeURIComponent(character.cardId)}`}
+              src={publicAvatarApi(character.cardId)}
               alt=""
               width={36}
               height={44}

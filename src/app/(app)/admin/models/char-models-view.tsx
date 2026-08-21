@@ -11,6 +11,7 @@ import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { CharHealthResponseSchema } from "@/lib/validators";
 import { ModelCard, type BackendPanel, type ModelPanel } from "./char-models-card";
 import { AddModelForm, CredentialForm, type EditFn } from "./char-models-editor";
+import { ADMIN_CHAR_MODELS_EDIT_API, ADMIN_CHAR_MODELS_HEALTH_API, ADMIN_CHAR_MODELS_RELOAD_API } from "@/lib/api-urls";
 
 /**
  * The open credential-scoped panel — ONE slot, like ModelPanel: opening the
@@ -52,18 +53,18 @@ export function CharModelsView({
   // load — no probing, so it's instant. SWR reads it once and caches it; the
   // health-check button below refreshes the cache in place via mutateHealth.
   const { data: healthData, mutate: mutateHealth } = useApiQuery(
-    "/api/admin/char-models/health",
+    ADMIN_CHAR_MODELS_HEALTH_API,
     CharHealthResponseSchema,
     { revalidateOnFocus: false },
   );
   const health: HealthReport | null = healthData?.report ?? null;
 
   const reload = useAsyncAction(async () => {
-    setView(await apiSend<AdminCatalogView>("POST", "/api/admin/char-models/reload"));
+    setView(await apiSend<AdminCatalogView>("POST", ADMIN_CHAR_MODELS_RELOAD_API));
   });
 
   const runHealthCheck = useAsyncAction(async () => {
-    const d = await apiSend<{ report: HealthReport }>("POST", "/api/admin/char-models/health");
+    const d = await apiSend<{ report: HealthReport }>("POST", ADMIN_CHAR_MODELS_HEALTH_API);
     // Push the fresh report into the SWR cache (no refetch).
     await mutateHealth({ report: d.report }, { revalidate: false });
   });
@@ -76,7 +77,7 @@ export function CharModelsView({
   const submitEdit: EditFn = async (action) => {
     const d = await apiSend<{ view?: AdminCatalogView; error?: string }>(
       "POST",
-      "/api/admin/char-models/edit",
+      ADMIN_CHAR_MODELS_EDIT_API,
       action,
     );
     if (d.view) setView(d.view);

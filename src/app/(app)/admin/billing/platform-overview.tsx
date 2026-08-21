@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import type { AdminUserOption } from "./page";
 import type { StatsBreakdownRow, StatsResponse } from "@/app/api/admin/billing/stats/route";
+import { adminBillingStatsApi } from "@/lib/api-urls";
 
 // The route's own response type — imported, not re-typed (`import type` is
 // erased, so no server code ships to the client).
@@ -251,7 +252,7 @@ export function PlatformOverview({ users }: { users: AdminUserOption[] }) {
   // SWR keys on the range, so switching `days` swaps the data automatically (no
   // reset effect); keepPreviousData avoids flashing "Counting…" on a range switch.
   const { data: stats, error } = useApiQuery<Stats>(
-    `/api/admin/billing/stats?days=${days}`,
+    adminBillingStatsApi(days),
     undefined,
     { revalidateOnFocus: false, keepPreviousData: true },
   );

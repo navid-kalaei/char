@@ -39,11 +39,12 @@ import {
 } from "./creator-states";
 import { MANAGED_SOURCE } from "@/lib/connection/providers";
 import { TaskBindingResponseSchema } from "@/lib/validators";
+import { SETTINGS_API, TASK_BINDING_API, taskBindingApi } from "@/lib/api-urls";
 
 /** The nominee task's model-binding surface (task→model→route). The names are
  *  the REAL upstream model names (legal rule) with each model's own flat
  *  per-card price on the same pill — the pick IS the price. */
-const NOMINEE_BINDING_KEY = "/api/tasks/binding?task=creator_suggestion";
+const NOMINEE_BINDING_KEY = taskBindingApi("creator_suggestion");
 
 /** "stuck? try" — a STATIC curated pool. Deliberately not generated: this is a
  *  nudge, and no tap on this screen may cost money before the priced one. */
@@ -143,7 +144,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
     setCapOverride(next);
     // Optimistic, exactly like the studio's settings pill: the server re-reads
     // this doc on every deal, so a failed save self-heals on the next load.
-    void apiSend("PUT", "/api/settings", { creatorMaxSuggestions: next })
+    void apiSend("PUT", SETTINGS_API, { creatorMaxSuggestions: next })
       .then(() => mutate())
       .catch(() => {});
   }
@@ -350,7 +351,7 @@ function NomineeModelPicker({ onChanged }: { onChanged: () => void }) {
     if (saving || id === selected) return;
     setSaving(true);
     const clears = id === data?.defaultModelId;
-    void apiSend("PUT", "/api/tasks/binding", {
+    void apiSend("PUT", TASK_BINDING_API, {
       task: "creator_suggestion",
       ...(clears ? { model: null } : { source: MANAGED_SOURCE, model: id }),
     })

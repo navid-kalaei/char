@@ -23,6 +23,7 @@ import {
   type StudioTurnWire,
 } from "@/lib/studio/studio-schema";
 import { z } from "zod";
+import { BILLING_BALANCE_API, studioSessionApi, studioOpenerApi, studioTurnImagesApi, studioTurnsApi } from "@/lib/api-urls";
 
 /** Wait out a minute-window rate brake; longer windows surface as failure. */
 const RETRY_MAX_SEC = 120;
@@ -44,7 +45,7 @@ const DetailSchema = StudioSessionDetailResponseSchema;
 type Detail = z.infer<typeof DetailSchema>;
 
 export function detailKey(sessionRef: string): string {
-  return `/api/studio/sessions/${encodeURIComponent(sessionRef)}`;
+  return studioSessionApi(sessionRef);
 }
 
 export interface StudioThread {
@@ -107,7 +108,7 @@ export function useStudioThread(args: {
   // Same schema'd read as every balance consumer (shared-key discipline —
   // balance-schema.test.ts): the mutate is how each outcome refreshes money.
   const { mutate: refreshBalance } = useApiQuery(
-    "/api/billing/balance",
+    BILLING_BALANCE_API,
     BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
@@ -158,7 +159,7 @@ export function useStudioThread(args: {
     openerRequestedRef.current = true;
     const controller = new AbortController();
     abortsRef.current.add(controller);
-    apiSend("POST", `${detailKey(sessionRef)}/opener`, {}, StudioOpenerResponseSchema, {
+    apiSend("POST", studioOpenerApi(sessionRef), {}, StudioOpenerResponseSchema, {
       signal: controller.signal,
     })
       .then((res) => {
@@ -207,7 +208,7 @@ export function useStudioThread(args: {
           try {
             const res = await apiSend(
               "POST",
-              `/api/studio/turns/${encodeURIComponent(turnId)}/images`,
+              studioTurnImagesApi(turnId),
               {},
               StudioTurnImageResponseSchema,
               { signal: controller.signal },
@@ -280,7 +281,7 @@ export function useStudioThread(args: {
         // Raw fetch, not api-client: the reply streams live over the chat wire
         // protocol (deltas, then FINAL_MARKER + the {turn, queued} JSON;
         // failures ride ERROR_MARKER) — see the turns route.
-        const res = await fetch(`${detailKey(sessionRef)}/turns?stream=1`, {
+        const res = await fetch(studioTurnsApi(sessionRef, { stream: true }), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text, ...(reference ? { referenceImageId: reference.id } : {}) }),

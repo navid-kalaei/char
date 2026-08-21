@@ -6,6 +6,7 @@ import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { personaEditorUrl } from "@/lib/app-urls";
+import { PERSONA_ACTIVE_API, personaApi } from "@/lib/api-urls";
 
 export function PersonaListActions({
   id,
@@ -29,7 +30,7 @@ export function PersonaListActions({
   async function makeActive() {
     setBusy("activate");
     try {
-      await apiSend("POST", "/api/personas/active", { activeId: id });
+      await apiSend("POST", PERSONA_ACTIVE_API, { activeId: id });
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
@@ -41,7 +42,7 @@ export function PersonaListActions({
   async function makeDefault() {
     setBusy("default");
     try {
-      await apiSend("POST", "/api/personas/active", { defaultId: id });
+      await apiSend("POST", PERSONA_ACTIVE_API, { defaultId: id });
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");
@@ -57,7 +58,7 @@ export function PersonaListActions({
     if (!confirm(warning)) return;
     setBusy("delete");
     try {
-      await apiSend("DELETE", `/api/personas/${id}`);
+      await apiSend("DELETE", personaApi(id));
       router.refresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed");

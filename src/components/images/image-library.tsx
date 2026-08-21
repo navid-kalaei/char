@@ -19,6 +19,7 @@ import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validato
 import { usdFromMicro } from "@/components/images/price";
 import { PublishImageButton } from "@/components/community/publish-image";
 import { cn } from "@/lib/utils";
+import { imageApi, imageAvatarApi, imagesApi } from "@/lib/api-urls";
 
 /** `GET /api/images` query for one subject — built here so the library, the
  *  pickers and the studio can't drift on the parameter names. */
@@ -28,10 +29,7 @@ export function imageListKey(
     | { kind: "persona"; personaId: string }
     | { kind: "all" },
 ): string {
-  if (scope.kind === "character")
-    return `/api/images?characterLineageId=${encodeURIComponent(scope.lineageId)}`;
-  if (scope.kind === "persona") return `/api/images?personaId=${encodeURIComponent(scope.personaId)}`;
-  return "/api/images?scope=all";
+  return imagesApi(scope);
 }
 
 function ImageTile({
@@ -153,7 +151,7 @@ export function CharacterImageLibrary({
   const remove = useCallback(
     async (image: GeneratedImageView) => {
       if (!window.confirm("Delete this image? This can't be undone.")) return;
-      await apiSend("DELETE", `/api/images/${encodeURIComponent(image.id)}`);
+      await apiSend("DELETE", imageApi(image.id));
       setViewing(null);
       await mutate();
     },
@@ -232,7 +230,7 @@ export function CharacterImageLibrary({
         publish={publish}
         characterName={characterName}
         onSetAsAvatar={async (img) => {
-          await apiSend("POST", `/api/images/${encodeURIComponent(img.id)}/avatar`, {
+          await apiSend("POST", imageAvatarApi(img.id), {
             characterLineageId: lineageId,
           });
           setViewing(null);

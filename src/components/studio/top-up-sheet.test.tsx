@@ -14,6 +14,7 @@ vi.hoisted(() => {
 });
 
 import { TopUpSheet } from "./top-up-sheet";
+import { BILLING_TOPUP_CREATE_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn(async (..._args: unknown[]) => ({ url: "https://stripe.test/session" }));
 vi.mock("@/lib/api-client", async (importOriginal) => {
@@ -72,7 +73,7 @@ describe("TopUpSheet", () => {
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith(
         "POST",
-        "/api/billing/topup/create",
+        BILLING_TOPUP_CREATE_API,
         expect.objectContaining({ amountUsd: 12, returnPath: "/studio/char1/sess1" }),
       ),
     );

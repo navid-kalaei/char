@@ -4,10 +4,11 @@ import type { useRouter } from "next/navigation";
 import { apiSend } from "@/lib/api-client";
 import { type ChatError, type Message, greetingFallback } from "@/lib/chat/chat-message";
 import type { StreamReply } from "@/lib/hooks/use-message-streaming";
+import { chatSessionApi } from "@/lib/api-urls";
 
 /** PATCH /api/chat-sessions/{chatId} with a JSON body (the chat mutation API). */
 function patchSession(chatId: string, body: unknown): Promise<unknown> {
-  return apiSend("PATCH", `/api/chat-sessions/${encodeURIComponent(chatId)}`, body);
+  return apiSend("PATCH", chatSessionApi(chatId), body);
 }
 
 /**

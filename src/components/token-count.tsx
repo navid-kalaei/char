@@ -11,6 +11,7 @@ import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useLocalStorage } from "usehooks-ts";
+import { TOKENS_API, TOKENS_CONTEXT_API } from "@/lib/api-urls";
 
 interface TokenCountsState {
   /** Token counts aligned with the input texts; null until the first response. */
@@ -40,7 +41,7 @@ export function useTokenCounts(texts: string[]): TokenCountsState {
     if (parsed.length === 0) return;
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch("/api/tokens", {
+        const res = await fetch(TOKENS_API, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ texts: parsed }),
@@ -163,7 +164,7 @@ export function ContextInfoButton({
     const mySeq = ++seq.current;
     void (async () => {
       try {
-        const res = await fetch("/api/tokens/context", {
+        const res = await fetch(TOKENS_CONTEXT_API, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

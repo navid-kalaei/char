@@ -23,6 +23,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorBuildPanel } from "./creator-build-panel";
+import { BILLING_BALANCE_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
@@ -143,7 +144,7 @@ function renderSheet() {
 function wire(detail: Record<string, unknown>) {
   responses[MEMBER_KEY] = { data: detail };
   responses[IMAGES_KEY] = { data: { images: [] } };
-  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+  responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
 }
 
 function image(id: string, hash: string) {

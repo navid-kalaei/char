@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
+import { adminPublishApi, characterRenameApi, communityCharacterPublishApi, imageAvatarApi } from "@/lib/api-urls";
 
 /** What the flow needs to know about the character being published. */
 export interface CharacterPublishTarget {
@@ -128,7 +129,7 @@ function Flow({
     try {
       const res = await apiSend(
         "POST",
-        `/api/community/characters/${encodeURIComponent(character.id)}/publish`,
+        communityCharacterPublishApi(character.id),
         { allowImageGeneration: allowGen },
         CharacterPublishedSchema,
       );
@@ -163,7 +164,7 @@ function Flow({
     try {
       const res = await apiSend(
         "POST",
-        `/api/admin/publish/${encodeURIComponent(character.id)}`,
+        adminPublishApi(character.id),
         {},
         CharacterPublishedSchema,
       );
@@ -379,7 +380,7 @@ function Flow({
           // new card snapshot, which is what makes the provenance hash match on
           // the next attempt (and what keeps the avatar alive if the generated
           // image is later deleted).
-          await apiSend("POST", `/api/images/${encodeURIComponent(image.id)}/avatar`, {
+          await apiSend("POST", imageAvatarApi(image.id), {
             characterLineageId: character.id,
           });
           setAvatarPath(image.url);
@@ -452,7 +453,7 @@ function DistinctnessStep({
     try {
       const res = await apiSend(
         "POST",
-        `/api/characters/${encodeURIComponent(characterId)}/rename`,
+        characterRenameApi(characterId),
         { name: trimmed },
         CharacterRenamedSchema,
         { signal: ctrl.signal },

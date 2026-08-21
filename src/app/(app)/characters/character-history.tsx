@@ -9,6 +9,7 @@ import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CharacterHistoryEntry } from "@/lib/characters/characters";
+import { characterChatsApi, characterHistoryApi } from "@/lib/api-urls";
 
 // `/api/characters/[id]/history` returns the server type verbatim — alias it so
 // the wire shape can't drift from the producer (type-only: erased at build).
@@ -49,7 +50,7 @@ export function CharacterHistory({
 
   const load = useAsyncAction(async () => {
     const data = await apiGet<{ entries: HistoryEntry[] }>(
-      `/api/characters/${encodeURIComponent(lineageId)}/history`
+      characterHistoryApi(lineageId)
     );
     setEntries(data.entries);
   });
@@ -59,7 +60,7 @@ export function CharacterHistory({
   const makeCurrent = useAsyncAction(async (cardId: string) => {
     setBusyId(cardId);
     try {
-      await apiSend("POST", `/api/characters/${encodeURIComponent(lineageId)}/history`, { cardId });
+      await apiSend("POST", characterHistoryApi(lineageId), { cardId });
       await load.run();
       router.refresh();
     } finally {
@@ -73,7 +74,7 @@ export function CharacterHistory({
     try {
       const data = await apiSend<{ chat?: { id?: string; shortId?: string } }>(
         "POST",
-        `/api/chats/${encodeURIComponent(lineageId)}`,
+        characterChatsApi(lineageId),
         { action: "new", cardId }
       );
       const newRef = data.chat?.shortId ?? data.chat?.id;
@@ -88,7 +89,7 @@ export function CharacterHistory({
   });
 
   const rename = useAsyncAction(async (cardId: string, label: string) => {
-    await apiSend("PATCH", `/api/characters/${encodeURIComponent(lineageId)}/history`, { cardId, label });
+    await apiSend("PATCH", characterHistoryApi(lineageId), { cardId, label });
     setEditingId(null);
     await load.run();
   });

@@ -5,6 +5,7 @@ import { apiGet, apiSend } from "@/lib/api-client";
 import { ConnectionKeysSchema, OAuthExchangeSchema } from "@/lib/validators";
 import type { KeyState, OAuthState } from "@/lib/connection/connection-types";
 import { CONNECTION_PATH } from "@/lib/app-urls";
+import { CONNECTION_KEY_API, CONNECTION_OAUTH_OPENROUTER_API } from "@/lib/api-urls";
 
 const VERIFIER_STORAGE_KEY = "char_openrouter_code_verifier";
 
@@ -89,7 +90,7 @@ export function useOpenRouterOAuth({
       try {
         const data = await apiSend(
           "POST",
-          "/api/connection/oauth/openrouter",
+          CONNECTION_OAUTH_OPENROUTER_API,
           { code, codeVerifier: verifier },
           OAuthExchangeSchema,
         );
@@ -102,7 +103,7 @@ export function useOpenRouterOAuth({
         // Reflect the freshly-minted key (and let the caller flip to OpenRouter).
         let keys: KeyState | undefined;
         try {
-          const ks = await apiGet("/api/connection/key", ConnectionKeysSchema);
+          const ks = await apiGet(CONNECTION_KEY_API, ConnectionKeysSchema);
           keys = ks.keys;
         } catch {
           /* non-fatal: the badge just won't refresh until reload */

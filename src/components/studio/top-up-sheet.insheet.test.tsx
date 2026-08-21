@@ -13,9 +13,9 @@ vi.hoisted(() => {
 
 const apiSend = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({}));
 const apiGet = vi.fn(async (url: string) => {
-  if (url === "/api/billing/payment-methods") return { cards: savedCards };
-  if (url === "/api/billing/balance") return { availableMicro: 0 };
-  if (url === "/api/promo/offers") return { offers: [] };
+  if (url === BILLING_PAYMENT_METHODS_API) return { cards: savedCards };
+  if (url === BILLING_BALANCE_API) return { availableMicro: 0 };
+  if (url === PROMO_OFFERS_API) return { offers: [] };
   return {};
 });
 let savedCards: unknown[] = [];
@@ -41,6 +41,7 @@ vi.mock("@stripe/react-stripe-js", () => ({
 
 import { SWRConfig } from "swr";
 import { TopUpSheet } from "./top-up-sheet";
+import { BILLING_BALANCE_API, BILLING_PAYMENT_METHODS_API, BILLING_TOPUP_CREATE_API, BILLING_TOPUP_INTENT_API, PROMO_OFFERS_API } from "@/lib/api-urls";
 
 // Fresh SWR cache per render — without it, one test's saved-cards fetch is
 // served from cache in the next and the mock's new roster never loads.
@@ -64,7 +65,7 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
     sheet();
     fireEvent.click(screen.getByRole("button", { name: /^pay \$12$/i }));
     await waitFor(() =>
-      expect(apiSend).toHaveBeenCalledWith("POST", "/api/billing/topup/intent", {
+      expect(apiSend).toHaveBeenCalledWith("POST", BILLING_TOPUP_INTENT_API, {
         amountUsd: 12,
         idempotencyKey: expect.any(String),
       }),
@@ -73,7 +74,7 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
     // Never the hosted-Checkout redirect in this mode.
     expect(apiSend).not.toHaveBeenCalledWith(
       "POST",
-      "/api/billing/topup/create",
+      BILLING_TOPUP_CREATE_API,
       expect.anything(),
     );
   });
@@ -85,7 +86,7 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
     const tile = await screen.findByRole("button", { name: /visa ·· 4242/i });
     fireEvent.click(tile);
     await waitFor(() =>
-      expect(apiSend).toHaveBeenCalledWith("POST", "/api/billing/topup/intent", {
+      expect(apiSend).toHaveBeenCalledWith("POST", BILLING_TOPUP_INTENT_API, {
         amountUsd: 12,
         paymentMethodId: "pm_dom1",
         idempotencyKey: expect.any(String),
@@ -121,7 +122,7 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
 
   it("a fresh user (no saved cards) gets the plain new-card CTA, never an error", async () => {
     sheet();
-    await waitFor(() => expect(apiGet).toHaveBeenCalledWith("/api/billing/payment-methods"));
+    await waitFor(() => expect(apiGet).toHaveBeenCalledWith(BILLING_PAYMENT_METHODS_API));
     expect(screen.getByRole("button", { name: /^pay \$12$/i })).toBeEnabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

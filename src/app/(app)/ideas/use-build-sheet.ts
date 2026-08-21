@@ -34,6 +34,7 @@ import {
   type CreatorCastMemberWire,
 } from "@/lib/characters/creator-schema";
 import { castMemberKey, creatorIdeaKey, creatorNotice, type CreatorNotice } from "./creator-states";
+import { lorebookEntryApi } from "@/lib/api-urls";
 
 /** Poll cadence while the build moves — must stay well under the server's 20s
  *  watch window or the sheet stops counting as "watching". */
@@ -477,7 +478,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
       await withAbort((signal) =>
         apiSend(
           "PUT",
-          `/api/lorebooks/${encodeURIComponent(lore.bookId)}/entries/${encodeURIComponent(entryId)}`,
+          lorebookEntryApi(lore.bookId, entryId),
           patch,
           undefined,
           { signal },
@@ -500,7 +501,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
       await withAbort((signal) =>
         apiSend(
           "DELETE",
-          `/api/lorebooks/${encodeURIComponent(lore.bookId)}/entries/${encodeURIComponent(entryId)}`,
+          lorebookEntryApi(lore.bookId, entryId),
           undefined,
           undefined,
           { signal },

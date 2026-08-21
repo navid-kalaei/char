@@ -18,6 +18,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 // to avoid colliding with local `persona` variables below.
 import { db, persona as personaTable, personaPref } from "@/db/index";
 import { tombstoneOwnPersona } from "@/lib/community/published-personas";
+import { personaAvatarApi } from "@/lib/api-urls";
 
 export {
   type Persona,
@@ -276,7 +277,7 @@ export async function saveAvatar(
   // time so a freshly uploaded avatar isn't masked by the old cached image (the
   // route serves bytes as immutable for a year).
   const now = Date.now();
-  const avatarPath = `/api/personas/avatar/${id}?v=${now}`;
+  const avatarPath = personaAvatarApi(id, now);
   await db
     .update(personaTable)
     .set({ avatarBlob: Buffer.from(data), avatarPath, updatedAt: now })

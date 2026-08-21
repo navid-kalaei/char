@@ -15,6 +15,7 @@ import {
   type CharacterPublishTarget,
 } from "@/components/community/character-publish-flow";
 import { cn } from "@/lib/utils";
+import { adminPublishApi, characterApi } from "@/lib/api-urls";
 
 interface CharacterActionsProps {
   characterId: string;
@@ -132,7 +133,7 @@ export function CharacterActions({
     setBusy(true);
     setError(null);
     try {
-      await apiSend("PATCH", `/api/characters/${encodeURIComponent(characterId)}`, { archived: next });
+      await apiSend("PATCH", characterApi(characterId), { archived: next });
       setOpen(false);
       router.refresh();
     } catch (err) {
@@ -147,7 +148,7 @@ export function CharacterActions({
     setBusy(true);
     setError(null);
     try {
-      await apiSend(method, `/api/admin/publish/${encodeURIComponent(characterId)}`);
+      await apiSend(method, adminPublishApi(characterId));
       // Nudge only on the first publish — "Announce it" makes no sense for
       // updates or unpublish.
       setJustPublished(method === "POST" && publish ? !publish.published : false);
@@ -168,7 +169,7 @@ export function CharacterActions({
     setBusy(true);
     setError(null);
     try {
-      await apiSend("PATCH", `/api/admin/publish/${encodeURIComponent(publicId)}`, {
+      await apiSend("PATCH", adminPublishApi(publicId), {
         featured: next,
       });
       setOpen(false);
@@ -185,7 +186,7 @@ export function CharacterActions({
     setError(null);
     try {
       const qs = alsoDeleteChats ? "" : "?deleteChats=false";
-      await apiSend("DELETE", `/api/characters/${encodeURIComponent(characterId)}${qs}`);
+      await apiSend("DELETE", `${characterApi(characterId)}${qs}`);
       setConfirmDelete(false);
       setOpen(false);
       router.refresh();

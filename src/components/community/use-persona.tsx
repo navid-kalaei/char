@@ -25,6 +25,7 @@ import { useRouter } from "next/navigation";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { PersonaCopiedSchema } from "@/lib/community/validators";
 import { cn } from "@/lib/utils";
+import { COMMUNITY_PERSONA_USE_API } from "@/lib/api-urls";
 
 /** §03's one primary button: 14px, roomy, with the blue glow the frames draw. */
 const CTA_CLASS =
@@ -68,7 +69,7 @@ export function UsePersonaButton({
     try {
       const res = await apiSend(
         "POST",
-        "/api/community/personas/use",
+        COMMUNITY_PERSONA_USE_API,
         { publicId },
         PersonaCopiedSchema,
         { signal: ctrl.signal },

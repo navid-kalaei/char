@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { PersonaPublishFlow } from "@/components/community/persona-publish-flow";
+import { COMMUNITY_CHATS_API, communityChatApi } from "@/lib/api-urls";
 
 /** Server-derived publish state, computed in chat-room.tsx (RSC) and refreshed
  *  by router.refresh() — no client effects re-derive any of it. */
@@ -420,7 +421,7 @@ function Flows({
         if (!title.trim()) throw new Error("Give your story a title first.");
         const res = await apiSend(
           "POST",
-          "/api/community/chats",
+          COMMUNITY_CHATS_API,
           { chatId: info.chatId, title: title.trim(), description: description.trim(), anonymous },
           ChatPublishedSchema,
         );
@@ -504,7 +505,7 @@ function Flows({
               setManageBusy(true);
               setManageError(null);
               try {
-                await apiSend("PATCH", `/api/community/chats/${encodeURIComponent(published.publicId)}`, {
+                await apiSend("PATCH", communityChatApi(published.publicId), {
                   title: editTitle.trim(),
                   description: editDescription.trim(),
                 });
@@ -614,7 +615,7 @@ function Flows({
       cancelLabel="Keep it"
       busyLabel="Deleting…"
       onConfirm={async () => {
-        await apiSend("DELETE", `/api/community/chats/${encodeURIComponent(published.publicId)}`);
+        await apiSend("DELETE", communityChatApi(published.publicId));
         router.refresh();
         onClose();
       }}

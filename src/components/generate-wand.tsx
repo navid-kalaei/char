@@ -30,6 +30,7 @@ import { apiGet, apiSend, ApiError } from "@/lib/api-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import type { PromptFunnelEvent } from "@/lib/analytics/prompt-funnel-events";
 import type { LlmTask, TaskOutcome } from "@/lib/prompts/tasks";
+import { TASK_GENERATE_API } from "@/lib/api-urls";
 
 const UPGRADE_TOOLTIP = "Update your tier to use this feature.";
 
@@ -167,7 +168,7 @@ export function useGenerateWand({
 
   useEffect(() => {
     let alive = true;
-    apiGet<{ managed: boolean }>("/api/tasks/generate")
+    apiGet<{ managed: boolean }>(TASK_GENERATE_API)
       .then((r) => alive && setManaged(r.managed))
       .catch(() => alive && setManaged(true)); // fail open to enabled; the API still gates
     return () => {
@@ -221,7 +222,7 @@ export function useGenerateWand({
       try {
         const r = await apiSend<GenerateResult>(
           "POST",
-          "/api/tasks/generate",
+          TASK_GENERATE_API,
           { task, variables, groupId: groupRef.current, attempt: attemptRef.current },
           undefined,
           { signal: controller.signal },
@@ -278,7 +279,7 @@ export function useGenerateWand({
   const patchOutcome = useCallback((outcome: TaskOutcome, finalText?: string) => {
     const runId = runIdRef.current;
     if (!runId) return;
-    void apiSend("PATCH", "/api/tasks/generate", { runId, outcome, finalText }).catch(() => {});
+    void apiSend("PATCH", TASK_GENERATE_API, { runId, outcome, finalText }).catch(() => {});
   }, []);
 
   function reset() {

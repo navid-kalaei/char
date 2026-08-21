@@ -58,6 +58,7 @@ import { characterUrl, slugify } from "@/lib/community/urls";
 // module the publish modal imports (rule 11) — never re-typed here.
 import type { DistinctnessHit } from "@/lib/community/validators";
 import { nowMs } from "@/lib/now";
+import { publicAvatarApi } from "@/lib/api-urls";
 
 export type { DistinctnessHit };
 
@@ -442,7 +443,7 @@ export function remixDistinctness(
     original: {
       name: source.name,
       url: source.url,
-      avatarPath: `/api/public-avatar/${encodeURIComponent(source.cardId)}`,
+      avatarPath: publicAvatarApi(source.cardId),
     },
     suggestion: remixNameSuggestion(candidate.name, publisherName),
   };

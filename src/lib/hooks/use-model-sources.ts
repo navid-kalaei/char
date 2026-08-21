@@ -11,6 +11,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { PROVIDERS, MANAGED_SOURCE } from "@/lib/connection/providers";
 import { ConnectionKeysSchema, ModelsResponseSchema } from "@/lib/validators";
 import type { PickerProfile, SourceState } from "@/components/model-picker-sections";
+import { CONNECTION_KEY_API, connectionModelsApi } from "@/lib/api-urls";
 
 export function useModelSources(
   open: boolean,
@@ -27,7 +28,7 @@ export function useModelSources(
   // (keys for all providers coexist server-side, so listing a non-active source
   // reuses its saved key).
   const { data: keyData, error: keyError } = useApiQuery(
-    open ? "/api/connection/key" : null,
+    open ? CONNECTION_KEY_API : null,
     ConnectionKeysSchema,
     { revalidateOnFocus: false }
   );
@@ -58,7 +59,7 @@ export function useModelSources(
       sources.map(async (source) => {
         try {
           const data = await apiGet(
-            `/api/connection/models?source=${encodeURIComponent(source)}`,
+            connectionModelsApi(source),
             ModelsResponseSchema
           );
           const models = Array.isArray(data.models) ? data.models : [];

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
+import { BILLING_BALANCE_API, IMAGES_GENERATE_API } from "@/lib/api-urls";
 import {
   BalanceResponseSchema,
   GenerateImageResponseSchema,
@@ -70,7 +71,7 @@ export function useImageGeneration(
   const [message, setMessage] = useState("");
 
   const { data: balance, mutate: refreshBalance } = useApiQuery(
-    "/api/billing/balance",
+    BILLING_BALANCE_API,
     BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
@@ -114,7 +115,7 @@ export function useImageGeneration(
           try {
             const image = await apiSend(
               "POST",
-              "/api/images/generate",
+              IMAGES_GENERATE_API,
               { modelId: model.id, subject, prompt: promptText },
               GenerateImageResponseSchema,
               { signal: controller.signal },

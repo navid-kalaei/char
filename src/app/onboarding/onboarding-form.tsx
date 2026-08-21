@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { ButtonSpinner, ErrorBanner } from "@/components/auth/auth-ui";
 import { GENDER_OPTIONS } from "@/lib/auth/demographics";
+import { ONBOARDING_API } from "@/lib/api-urls";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -82,7 +83,7 @@ export function OnboardingForm({ next }: { next: string }) {
 
     setBusy(true);
     try {
-      await apiSend("POST", "/api/onboarding", { birthdate, gender });
+      await apiSend("POST", ONBOARDING_API, { birthdate, gender });
       // Full navigation so the server layout re-reads the updated session.
       router.refresh();
       router.replace(next);

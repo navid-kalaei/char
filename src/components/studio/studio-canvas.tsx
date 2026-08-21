@@ -24,6 +24,7 @@ import { apiSend } from "@/lib/api-client";
 import { imageDownloadName } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import type { GeneratedImageView } from "@/lib/validators";
+import { imageApi, imageAvatarApi } from "@/lib/api-urls";
 
 export function StudioCanvas({
   images,
@@ -97,7 +98,7 @@ export function StudioCanvas({
     setBusy(true);
     setActionError(null);
     try {
-      await apiSend("POST", `/api/images/${encodeURIComponent(shown.id)}/avatar`, {
+      await apiSend("POST", imageAvatarApi(shown.id), {
         characterLineageId: lineageId,
       });
       setAppliedAvatarHash(shown.hash);
@@ -113,7 +114,7 @@ export function StudioCanvas({
     setBusy(true);
     setActionError(null);
     try {
-      await apiSend("DELETE", `/api/images/${encodeURIComponent(shown.id)}`);
+      await apiSend("DELETE", imageApi(shown.id));
       setConfirmDelete(false);
       onDeleted(shown.id);
     } catch (err) {

@@ -42,6 +42,7 @@ import {
   type AuthoredLoreEntryDTO,
 } from "@/lib/validators";
 import { cn } from "@/lib/utils";
+import { chatMemoryApi } from "@/lib/api-urls";
 
 // In-chat "Memory" surface, revised per Nav Hi-Fi 4e/4f: live memory first
 // (Scene as a tinted card, then Pinned, then Cast open / Places / Facts
@@ -120,7 +121,7 @@ export function MemoryDrawer({
   const [editingId, setEditingId] = useState<string | null>(null);
   // Which entity the touch action sheet is open for (coarse pointers only).
   const [sheetFor, setSheetFor] = useState<MemoryEntityDTO | null>(null);
-  const base = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory`;
+  const base = chatMemoryApi(chatId);
 
   const load = useCallback(async () => {
     setLoading(true);

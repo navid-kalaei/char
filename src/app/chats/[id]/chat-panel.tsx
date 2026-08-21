@@ -61,6 +61,7 @@ import { ChatCreditNotice } from "./chat-credit-notice";
 import { ChatTruncationNotice } from "./chat-truncation-notice";
 import type { TruncationNotice } from "@/lib/inference/protocol";
 import { TypingIndicator } from "./typing-indicator";
+import { characterChatsApi, chatLoreApi, chatMemoryApi } from "@/lib/api-urls";
 
 /** "v3" or "v3 · Spicier rewrite" for the update banner. */
 function versionText(version: number, label: string | null): string {
@@ -194,7 +195,7 @@ export function ChatPanel({
   async function useLatestSnapshot() {
     setUpdating(true);
     try {
-      await apiSend("POST", `/api/chats/${encodeURIComponent(characterId)}`, {
+      await apiSend("POST", characterChatsApi(characterId), {
         action: "use_latest",
         chatId,
       });
@@ -307,7 +308,7 @@ export function ChatPanel({
   const togglePanel = (panel: "memory" | "gallery") =>
     setOpenPanel((p) => (p === panel ? null : panel));
   const [memoryRefresh, setMemoryRefresh] = useState(0);
-  const memoryBase = `/api/chat-sessions/${encodeURIComponent(chatId)}/memory`;
+  const memoryBase = chatMemoryApi(chatId);
 
   // The in-chat gallery (10a–10c/11a–11b): the card art plus the viewer's own
   // private generations for this character — fetched here because the ▤ count
@@ -376,7 +377,7 @@ export function ChatPanel({
   // character has no lore". SWR keys the fetch by chatId, so switching chats can't
   // land a stale response (the old hand-rolled `cancelled` flag is gone).
   const { data: lore, error: loreErrorObj, mutate: retryLore } = useApiQuery(
-    `/api/chat-sessions/${encodeURIComponent(chatId)}/lore`,
+    chatLoreApi(chatId),
     AuthoredLoreViewSchema
   );
   const loreError = !!loreErrorObj;

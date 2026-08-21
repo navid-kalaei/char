@@ -34,6 +34,7 @@ import {
 import type { StudioRoomData } from "@/app/studio/[characterRef]/load-studio";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
 import { StudioSessionListResponseSchema } from "@/lib/studio/studio-schema";
+import { BILLING_BALANCE_API, studioSessionApi, studioSessionsForApi } from "@/lib/api-urls";
 
 /** Amber threshold: about this many images left at the current tier price. */
 const LOW_IMAGES_LEFT = 2;
@@ -84,13 +85,13 @@ export function StudioRoom(props: StudioRoomData) {
   const images: GeneratedImageView[] = libraryData?.images ?? [];
 
   const { data: balance, mutate: mutateBalance } = useApiQuery(
-    "/api/billing/balance",
+    BILLING_BALANCE_API,
     BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
 
   const { data: sessionsData, mutate: mutateSessions } = useApiQuery(
-    `/api/studio/sessions?character=${encodeURIComponent(character.ref)}`,
+    studioSessionsForApi(character.ref),
     StudioSessionListResponseSchema,
     {
       fallbackData: { sessions: props.sessions, activeSessionId: props.session.id },
@@ -150,7 +151,7 @@ export function StudioRoom(props: StudioRoomData) {
   // Best-image session thumb (slice 5): fire-and-forget — a dropped write just
   // leaves the thumbnail on its "latest image" fallback, never user-visible.
   function persistLastSelected(id: string) {
-    void apiSend("PATCH", `/api/studio/sessions/${encodeURIComponent(props.session.shortId)}`, {
+    void apiSend("PATCH", studioSessionApi(props.session.shortId), {
       lastSelectedImageId: id,
     }).catch(() => {});
   }

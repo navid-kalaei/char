@@ -33,7 +33,7 @@ import {
   creatorSuggestion,
 } from "@/db/schema/creator";
 import { characterCard, characterLineage } from "@/db/schema/character";
-import { characterAvatarUrl } from "@/lib/app-urls";
+import { characterAvatarUrl } from "@/lib/api-urls";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import { nowMs } from "@/lib/now";
 import { readSettings } from "@/lib/settings/settings";

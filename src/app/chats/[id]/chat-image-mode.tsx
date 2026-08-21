@@ -48,6 +48,7 @@ import { useImageGeneration } from "@/components/images/use-image-generation";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import type { Message } from "@/lib/chat/chat-message";
 import { cn } from "@/lib/utils";
+import { IMAGES_GENERATE_API } from "@/lib/api-urls";
 
 /** Always the tooltip, at every rung of the discoverability ladder. */
 const TOOLTIP = "Generate an image";
@@ -244,7 +245,7 @@ export function useChatImageMode({
   // its "Another" fires a generation with no bar, and a null key would drop the
   // roster — leaving `model` null and that button silently dead.
   const { data: roster, error: rosterError } = useApiQuery(
-    active || batches.length > 0 ? "/api/images/generate" : null,
+    active || batches.length > 0 ? IMAGES_GENERATE_API : null,
     ImageRosterResponseSchema,
   );
   const models = useMemo(() => roster?.models ?? [], [roster]);

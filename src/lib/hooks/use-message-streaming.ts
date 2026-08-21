@@ -6,6 +6,7 @@ import { track } from "@/lib/analytics/analytics-client";
 import { parseApiErrorBody } from "@/lib/api-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import { decodeLiveText, decodeError, decodeNotice, type TruncationNotice } from "@/lib/inference/protocol";
+import { CHAT_API } from "@/lib/api-urls";
 import {
   type ChatError,
   type Message,
@@ -110,7 +111,7 @@ export function useMessageStreaming({
     // (e.g. after switching to a larger-window model) leaves no stale chip.
     setNotice(null);
     try {
-      const res = await fetch("/api/chat", {
+      const res = await fetch(CHAT_API, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

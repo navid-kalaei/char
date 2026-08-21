@@ -11,6 +11,7 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import type { ProvidersResponse } from "@/app/api/admin/billing/providers/route";
 import type { ProviderDrift } from "@/lib/billing/provider-reconcile";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { ADMIN_BILLING_PROVIDERS_API } from "@/lib/api-urls";
 
 function usd(micro: number): string {
   return `$${(micro / MICRO_PER_USD).toFixed(2)}`;
@@ -39,7 +40,7 @@ function driftLine(d: ProviderDrift): string {
 }
 
 export function PaymentRails() {
-  const { data, error } = useApiQuery<ProvidersResponse>("/api/admin/billing/providers", undefined, {
+  const { data, error } = useApiQuery<ProvidersResponse>(ADMIN_BILLING_PROVIDERS_API, undefined, {
     revalidateOnFocus: false,
   });
 

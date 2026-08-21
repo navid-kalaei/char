@@ -16,6 +16,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
 import { BlankCharacterEditor } from "./character-creator";
+import { BILLING_BALANCE_API, CHARACTER_CREATE_API, IMAGES_GENERATE_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 /** key → { data, error } for whatever `useApiQuery` is asked for. */
@@ -61,8 +62,8 @@ const LINEAGE = "lin-new";
 
 /** Wire the creator's dependencies for a character that early-creates as LINEAGE. */
 function wireHappyModal() {
-  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
-  responses["/api/images/generate"] = { data: { models: [MODEL] } };
+  responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+  responses[IMAGES_GENERATE_API] = { data: { models: [MODEL] } };
   responses[`/api/images?characterLineageId=${LINEAGE}`] = { data: { images: [] } };
 }
 
@@ -81,10 +82,10 @@ function routeApiSend(
     Promise.resolve({ characterId: LINEAGE, cardId: "card-2" }),
 ) {
   apiSend.mockImplementation((method: string, url: string, body?: unknown) => {
-    if (url === "/api/characters/create" && method === "POST") {
+    if (url === CHARACTER_CREATE_API && method === "POST") {
       return Promise.resolve({ characterId: LINEAGE, cardId: "card-1" });
     }
-    if (url === "/api/images/generate") return onGenerate();
+    if (url === IMAGES_GENERATE_API) return onGenerate();
     if (url === `/api/characters/${LINEAGE}`) return onSave(method, body as FormData);
     return Promise.reject(new Error(`unexpected call: ${method} ${url}`));
   });
@@ -122,7 +123,7 @@ describe("creator avatar generation — the early-create gate", () => {
     expect(apiSend).toHaveBeenCalledTimes(1);
     const [method, url, fd] = apiSend.mock.calls[0] as [string, string, FormData];
     expect(method).toBe("POST");
-    expect(url).toBe("/api/characters/create");
+    expect(url).toBe(CHARACTER_CREATE_API);
     expect(fd.get("avatar")).toBeNull(); // early-create carries NO avatar
     expect(fd.get("baseCardId")).toBeNull();
     // The prompt arrives pre-seeded for free (no metered wand run on open).
@@ -233,7 +234,7 @@ describe("creator avatar generation — apply and save", () => {
     await screen.findByText(/solo is alive/i);
     const [method, url, fd] = apiSend.mock.calls[0] as [string, string, FormData];
     expect(method).toBe("POST");
-    expect(url).toBe("/api/characters/create");
+    expect(url).toBe(CHARACTER_CREATE_API);
     expect(fd.get("baseCardId")).toBeNull();
   });
 });

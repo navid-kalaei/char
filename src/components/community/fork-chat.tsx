@@ -21,6 +21,7 @@ import { Modal } from "@/components/ui/modal";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ChatForkedSchema } from "@/lib/community/validators";
 import { cn } from "@/lib/utils";
+import { communityChatForkApi } from "@/lib/api-urls";
 
 export interface ForkButtonProps {
   /** The source publication's public id. */
@@ -172,7 +173,7 @@ function ForkModal({
     try {
       const res = await apiSend(
         "POST",
-        `/api/community/chats/${encodeURIComponent(publicId)}/fork`,
+        communityChatForkApi(publicId),
         seq === undefined ? {} : { seq },
         ChatForkedSchema,
         { signal: ctrl.signal },

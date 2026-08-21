@@ -29,6 +29,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { FavoriteStateSchema } from "@/lib/community/validators";
 import { type FavoriteTargetKind } from "@/lib/community/types";
 import { cn } from "@/lib/utils";
+import { COMMUNITY_FAVORITES_API } from "@/lib/api-urls";
 
 export interface FavoriteStarProps {
   targetKind: FavoriteTargetKind;
@@ -92,7 +93,7 @@ export function FavoriteStar({
     try {
       const state = await apiSend(
         "POST",
-        "/api/community/favorites",
+        COMMUNITY_FAVORITES_API,
         { targetKind, targetId },
         FavoriteStateSchema,
         { signal: ctrl.signal },

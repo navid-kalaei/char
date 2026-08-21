@@ -7,6 +7,7 @@
 import { Gift } from "lucide-react";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import type { PromoOffer, PromoOffersResponse } from "@/app/api/promo/offers/route";
+import { PROMO_OFFERS_API } from "@/lib/api-urls";
 
 function usd(n: number): string {
   return `$${n.toFixed(2)}`;
@@ -34,7 +35,7 @@ function offerLine(o: PromoOffer): string {
 }
 
 export function TopupOffers() {
-  const { data, error } = useApiQuery<PromoOffersResponse>("/api/promo/offers", undefined, {
+  const { data, error } = useApiQuery<PromoOffersResponse>(PROMO_OFFERS_API, undefined, {
     revalidateOnFocus: false,
   });
   if (error || !data || data.offers.length === 0) return null;

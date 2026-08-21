@@ -37,6 +37,7 @@ import {
   type ReportReason,
 } from "@/lib/community/types";
 import { cn } from "@/lib/utils";
+import { ADMIN_MODERATION_API } from "@/lib/api-urls";
 
 /** §4's four line weights: what dies (red ✕), what only gets flagged (amber ⚑),
  *  what merely changes (blue ↻), what survives (muted •). */
@@ -220,7 +221,7 @@ export function ModerationActions({
     try {
       const res = await apiSend(
         "POST",
-        "/api/admin/moderation",
+        ADMIN_MODERATION_API,
         command,
         ModerationResultSchema,
       );

@@ -29,6 +29,7 @@ import { setActivePersona } from "@/lib/personas/personas";
 import { isPublicId, newPublicId } from "@/lib/short-id";
 import type { UpstreamMode } from "@/lib/community/types";
 import { nowMs } from "@/lib/now";
+import { personaAvatarApi } from "@/lib/api-urls";
 
 /** One live published persona's current version — the bytes a copy takes. */
 interface SourceVersion {
@@ -65,7 +66,7 @@ async function loadCurrentVersion(publicId: string): Promise<SourceVersion | nul
 /** The avatar URL shape personas.ts uses — versioned so a changed blob isn't
  *  masked by the year-long immutable cache on the serving route. */
 function avatarPathFor(personaId: string, at: number): string {
-  return `/api/personas/avatar/${personaId}?v=${at}`;
+  return personaAvatarApi(personaId, at);
 }
 
 export type CopyPersonaResult =

@@ -7,6 +7,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
+import { chatSessionApi } from "@/lib/api-urls";
 
 interface ChatActionsProps {
   chatId: string;
@@ -53,7 +54,7 @@ export function ChatActions({
     setBusy(true);
     setError(null);
     try {
-      await apiSend("PATCH", `/api/chat-sessions/${encodeURIComponent(chatId)}`, { archived: next });
+      await apiSend("PATCH", chatSessionApi(chatId), { archived: next });
       router.refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Network error");
@@ -66,7 +67,7 @@ export function ChatActions({
     setBusy(true);
     setError(null);
     try {
-      await apiSend("DELETE", `/api/chat-sessions/${encodeURIComponent(chatId)}`);
+      await apiSend("DELETE", chatSessionApi(chatId));
       setConfirmDelete(false);
       router.refresh();
     } catch (err) {

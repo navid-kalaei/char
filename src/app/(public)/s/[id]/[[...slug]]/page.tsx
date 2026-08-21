@@ -36,6 +36,7 @@ import { ReportMenu } from "@/components/community/report-modal";
 import { BranchFromHere, ForkCta } from "@/components/community/fork-chat";
 import { Comments } from "@/components/community/comments";
 import { MessageContent } from "@/components/message-content";
+import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
 
 /**
  * The read-only published-chat ("story") page — `/s/[id]` (community §3.2/§7,
@@ -155,7 +156,7 @@ export default async function PublishedChatPage(props: PageProps) {
   // Both the art and the link ride the LIVE catalog entry: an archived/removed
   // character drops to a plain, unlinked chip rather than a dead blue link.
   const characterAvatarUrl = catalogRows[0]
-    ? `/api/public-avatar/${encodeURIComponent(catalogRows[0].cardId)}`
+    ? publicAvatarApi(catalogRows[0].cardId)
     : null;
   const characterHref = catalogRows[0]
     ? characterUrl(chat.characterPublicId, chat.characterName)
@@ -185,7 +186,7 @@ export default async function PublishedChatPage(props: PageProps) {
   const personaName = personaScrubbed ? "User" : (personaVersion?.name ?? "User");
   const personaAvatarUrl =
     !personaScrubbed && personaVersion?.hasAvatar
-      ? `/api/public-avatar/persona/${encodeURIComponent(chat.personaPublicId)}/${chat.personaVersionSeq}`
+      ? publicPersonaAvatarApi(chat.personaPublicId, chat.personaVersionSeq)
       : null;
   const personaLinked = !chat.anonymous && !personaScrubbed;
 

@@ -30,6 +30,7 @@ import { ImagePickerGrid, imageListKey } from "@/components/images/image-library
 import { FIELD_LABEL } from "@/components/images/image-model-picker";
 import { cn } from "@/lib/utils";
 import { CHARACTERS_PATH } from "@/lib/app-urls";
+import { IMAGES_GENERATE_API, imageAvatarApi } from "@/lib/api-urls";
 
 export interface AvatarGenerationModalProps {
   open: boolean;
@@ -105,7 +106,7 @@ export function AvatarGenerationModal({
   // The roster comes over the wire here (the modal opens inside client-side
   // flows, so there is no server component above it to pass it down).
   const { data: roster, error: rosterError } = useApiQuery(
-    open && !pickOnly ? "/api/images/generate" : null,
+    open && !pickOnly ? IMAGES_GENERATE_API : null,
     ImageRosterResponseSchema,
   );
 
@@ -304,7 +305,7 @@ export function PersonaAvatarModal({
       subject={{ kind: "persona", personaId, name, description }}
       reason={reason}
       onApply={async (image) => {
-        await apiSend("POST", `/api/images/${encodeURIComponent(image.id)}/avatar`, { personaId });
+        await apiSend("POST", imageAvatarApi(image.id), { personaId });
         onApplied?.();
       }}
     />

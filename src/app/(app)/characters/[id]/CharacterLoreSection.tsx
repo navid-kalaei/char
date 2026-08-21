@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { LorebookBindingPaths } from "@/components/lorebook-binding-paths";
 import type { CharacterLoreView } from "@/lib/lorebooks/lorebooks";
+import { characterLorebooksApi } from "@/lib/api-urls";
 
 // `/api/characters/[id]/lorebooks` returns the server type verbatim — alias it so
 // the wire shape can't drift from the producer (type-only: erased at build).
@@ -43,7 +44,7 @@ export function CharacterLoreSection({
   // point instead of a dropdown + a name field + a button all competing.
   const [adding, setAdding] = useState(false);
 
-  const base = `/api/characters/${encodeURIComponent(lineageId)}/lorebooks`;
+  const base = characterLorebooksApi(lineageId);
 
   async function run(fn: () => Promise<LoreView>) {
     setBusy(true);

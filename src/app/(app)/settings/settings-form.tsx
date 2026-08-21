@@ -18,6 +18,7 @@ import {
 } from "@/lib/personas/persona-types";
 import type { AppSettings } from "@/lib/settings/settings";
 import { MemoryModelField } from "./memory-model-field";
+import { SETTINGS_API } from "@/lib/api-urls";
 
 /**
  * isAdmin gates the instance-wide knobs (operator prompts, model/engine
@@ -46,7 +47,7 @@ export function SettingsForm({
   }
 
   const save = useAsyncAction(async () => {
-    const data = await apiSend<{ settings: AppSettings }>("PUT", "/api/settings", form);
+    const data = await apiSend<{ settings: AppSettings }>("PUT", SETTINGS_API, form);
     setForm(data.settings);
     setSaved(true);
     router.refresh();

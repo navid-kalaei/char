@@ -7,6 +7,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorSpark } from "./creator-spark";
+import { IDEAS_API } from "@/lib/api-urls";
 
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
 
@@ -28,7 +29,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 function shelfLoaded(cap: 4 | 6 | 8) {
-  responses["/api/characters/ideas"] = {
+  responses[IDEAS_API] = {
     data: {
       ideas: [],
       estimate: { cap, priceMicro: 2_100, maxMicro: 2_100 * cap, buildPriceMicro: 34_000 },

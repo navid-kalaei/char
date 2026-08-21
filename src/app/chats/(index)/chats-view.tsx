@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { ChatActions } from "@/components/chat-actions";
 import { cn } from "@/lib/utils";
 import { chatUrl } from "@/lib/app-urls";
+import { chatSessionApi } from "@/lib/api-urls";
 
 /**
  * One row of the chats list. Owned here (the renderer) and imported by
@@ -117,7 +118,7 @@ export function ChatsView({ rows }: Props) {
                       .map((r) =>
                         apiSend(
                           "DELETE",
-                          `/api/chat-sessions/${encodeURIComponent(r.chatId)}`
+                          chatSessionApi(r.chatId)
                         ).catch(() => {})
                       )
                   );

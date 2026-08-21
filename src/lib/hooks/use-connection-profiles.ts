@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { useRouter } from "next/navigation";
 import { apiSend } from "@/lib/api-client";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings/settings";
+import { CONNECTION_ACTIVE_API, SETTINGS_API } from "@/lib/api-urls";
 
 /**
  * The saved-connections feature: the profile list + its switch/rename/delete
@@ -42,7 +43,7 @@ export function useConnectionProfiles({
   async function switchToProfile(p: ConnectionProfile) {
     setSwitching(p.id);
     try {
-      await apiSend("POST", "/api/connection/active", { profileId: p.id });
+      await apiSend("POST", CONNECTION_ACTIVE_API, { profileId: p.id });
       onActivate(p.connection);
       setActiveId(p.id);
       onClearSaved();
@@ -60,7 +61,7 @@ export function useConnectionProfiles({
     nextActiveId: string,
     connection?: ConnectionSettings,
   ) {
-    await apiSend("PUT", "/api/settings", {
+    await apiSend("PUT", SETTINGS_API, {
       connectionProfiles: nextProfiles,
       activeProfileId: nextActiveId,
       ...(connection ? { connection } : {}),

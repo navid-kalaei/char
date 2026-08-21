@@ -1,3 +1,4 @@
+import { ANALYTICS_EVENT_API } from "@/lib/api-urls";
 "use client";
 
 /**
@@ -8,7 +9,7 @@
 export function recordEvent(name: string, props?: Record<string, unknown>, path?: string): void {
   if (typeof window === "undefined") return;
   try {
-    void fetch("/api/analytics/event", {
+    void fetch(ANALYTICS_EVENT_API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, props: props ?? null, path: path ?? null }),

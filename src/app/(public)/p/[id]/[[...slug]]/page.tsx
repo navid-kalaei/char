@@ -36,6 +36,7 @@ import { ReactionBar } from "@/components/community/reaction-bar";
 import { ReportMenu } from "@/components/community/report-modal";
 import { SortSwitch } from "@/components/community/sort-switch";
 import { OwnPersonaCta, UsePersonaButton } from "@/components/community/use-persona";
+import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
 
 /**
  * The public persona page — `/p/[id]` (community §3.4/§7, persona wireframe
@@ -107,7 +108,7 @@ const DATE_FORMAT_FULL = new Intl.DateTimeFormat("en-US", {
 });
 
 function versionAvatarPath(publicId: string, seq: number): string {
-  return `/api/public-avatar/persona/${encodeURIComponent(publicId)}/${seq}`;
+  return publicPersonaAvatarApi(publicId, seq);
 }
 
 export default async function PersonaPage(props: PageProps) {
@@ -477,7 +478,7 @@ export default async function PersonaPage(props: PageProps) {
                       {cardId ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={`/api/public-avatar/${encodeURIComponent(cardId)}`}
+                          src={publicAvatarApi(cardId)}
                           alt=""
                           width={240}
                           height={120}

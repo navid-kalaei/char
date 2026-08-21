@@ -34,6 +34,7 @@ import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
 import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
+import { publicAvatarApi } from "@/lib/api-urls";
 
 /**
  * The PUBLIC library = the Discover catalog.
@@ -66,7 +67,7 @@ async function buildPublicCharacters(): Promise<Character[]> {
       // The default /api/avatar route is the viewer's OWN library (auth-gated);
       // public cards must resolve against the shared, content-addressed bytes and
       // be reachable while logged out. Keyed by the snapshot cardId, not the id.
-      return { ...ch, avatarPath: `/api/public-avatar/${encodeURIComponent(e.cardId)}` };
+      return { ...ch, avatarPath: publicAvatarApi(e.cardId) };
     }),
   );
   return chars.filter((c): c is Character => c !== null);
@@ -126,7 +127,7 @@ export async function listGenerableCharacters(
       return {
         publicId: e.publicId,
         name: ch.name,
-        avatarPath: `/api/public-avatar/${encodeURIComponent(e.cardId)}`,
+        avatarPath: publicAvatarApi(e.cardId),
         tags: ch.tags,
         popularity: popularity[e.publicId] ?? 0,
         chatStarted: e.chatStartedCount,

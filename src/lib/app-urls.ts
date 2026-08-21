@@ -72,23 +72,10 @@ export function characterEditorUrl(ref: string, sub?: CharacterSubpage): string 
   return sub ? `${base}/${sub}` : base;
 }
 
-/**
- * A character's avatar bytes: `/api/avatar/[cardId]`.
- *
- * The ONE exception to this file's short-id rule, and deliberately so — the
- * route reads the CARD (avatars are part of the card hash, so each version has
- * its own), never the lineage. Callers pass `character_lineage.current_card_id`.
- *
- * This literal had been retyped at four call sites, each with a comment saying
- * it was "the shape characters.ts emits" — which is how the creator's cast cells
- * ended up serving avatars through `/img/<hash>` instead. That route is the
- * GENERATED-IMAGE gate: it only serves hashes with a live `generated_image` row,
- * so every uploaded, imported, or since-deleted avatar 404s into a broken
- * thumbnail. Anything rendering a character's avatar uses this.
- */
-export function characterAvatarUrl(cardId: string): string {
-  return `/api/avatar/${encodeURIComponent(cardId)}`;
-}
+// `characterAvatarUrl` used to live here as the file's one documented exception
+// to the short-id rule — it is an `/api/…` byte path, not a page path. It moved
+// to `lib/api-urls.ts`, which is now the home for all of those; import it from
+// there.
 
 // ── The character creator (idea → nominees → cast → member sheet) ────────────
 // The URL tree mirrors the domain tree: an idea owns its cast, a cast member

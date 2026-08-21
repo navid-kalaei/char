@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { adminCharacterMetadataApi } from "@/lib/api-urls";
 
 // Local mirror of the server's reserved NSFW tag + matcher. Kept inline (rather
 // than imported from characters.ts) so this client component doesn't pull the
@@ -82,7 +83,7 @@ export function EditTagsDialog({ open, characterId, name, tags, onClose }: EditT
     setBusy(true);
     setError(null);
     try {
-      await apiSend("PATCH", `/api/admin/characters/${encodeURIComponent(characterId)}/metadata`, {
+      await apiSend("PATCH", adminCharacterMetadataApi(characterId), {
         tags: working,
       });
       onClose();

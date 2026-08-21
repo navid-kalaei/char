@@ -16,6 +16,7 @@ import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { imagePath } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
+import { STUDIO_SESSIONS_API, studioSessionApi } from "@/lib/api-urls";
 
 export function SessionPill({
   characterRef,
@@ -45,7 +46,7 @@ export function SessionPill({
     setEditingId(null);
     if (!value || value === s.title) return;
     try {
-      await apiSend("PATCH", `/api/studio/sessions/${encodeURIComponent(s.shortId)}`, {
+      await apiSend("PATCH", studioSessionApi(s.shortId), {
         title: value,
       });
       onChanged();
@@ -59,7 +60,7 @@ export function SessionPill({
     if (!window.confirm("Delete this session? Its images stay in the library.")) return;
     setBusy(true);
     try {
-      await apiSend("DELETE", `/api/studio/sessions/${encodeURIComponent(s.shortId)}`);
+      await apiSend("DELETE", studioSessionApi(s.shortId));
       onChanged();
       if (s.id === currentId) {
         router.push(studioUrl(characterRef));
@@ -75,7 +76,7 @@ export function SessionPill({
     try {
       const data = await apiSend<{ session?: { shortId?: string } }>(
         "POST",
-        "/api/studio/sessions",
+        STUDIO_SESSIONS_API,
         { characterId: characterRef },
       );
       setOpen(false);

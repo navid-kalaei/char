@@ -16,6 +16,7 @@ import { Modal } from "@/components/ui/modal";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { PersonaAvatarModal } from "@/components/images/avatar-generation-modal";
+import { communityPersonaPublishApi } from "@/lib/api-urls";
 
 /** What the flow needs to know about the persona being published. */
 export interface PersonaPublishTarget {
@@ -58,7 +59,7 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
     async (avatarless: boolean) => {
       const res = await apiSend(
         "POST",
-        `/api/community/personas/${encodeURIComponent(persona.id)}/publish`,
+        communityPersonaPublishApi(persona.id),
         { avatarless },
         PersonaPublishedSchema,
       );

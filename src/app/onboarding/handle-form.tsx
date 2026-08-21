@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ButtonSpinner, ErrorBanner } from "@/components/auth/auth-ui";
 import { assertNever, cn } from "@/lib/utils";
+import { COMMUNITY_HANDLE_API, handleAvailabilityApi } from "@/lib/api-urls";
 import {
   DISPLAY_NAME_MAX,
   HANDLE_MAX,
@@ -180,7 +181,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
       const ctrl = new AbortController();
       inFlight.current = ctrl;
       apiGet(
-        `/api/community/handle?handle=${encodeURIComponent(local.handle)}`,
+        handleAvailabilityApi(local.handle),
         HandleAvailabilitySchema,
         { signal: ctrl.signal }
       )
@@ -228,7 +229,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
     try {
       await apiSend(
         "POST",
-        "/api/community/handle",
+        COMMUNITY_HANDLE_API,
         { handle, displayName: displayName.trim() === currentName.trim() ? undefined : displayName },
         HandleClaimedSchema
       );

@@ -1,0 +1,482 @@
+/**
+ * API path builders — the ONE place an `/api/…` path is spelled (fragility rule
+ * 3), and the third member of the URL-builder family beside `app-urls.ts`
+ * (private pages) and `community/urls.ts` (public pages).
+ *
+ * It exists because API paths were the last URLs still retyped at every call
+ * site: 225 hand-spelled literals across 100+ files, against 123 route files. A
+ * route rename was therefore a call-site hunt, and `test:community-urls` — which
+ * already fails a hand-built page path — could not see any of it. Now a rename
+ * is an edit HERE plus the route-file move, and the guard fails a stray literal.
+ *
+ * Two conventions, both inherited from the sibling modules:
+ *
+ *  • **Pure and client-safe.** No server imports: 96 of the 132 calling files are
+ *    `"use client"`, and a value exported from a `"use client"` module is a
+ *    client *reference* that throws when a server page calls it (the trap that
+ *    silently emptied `/u/[handle]`). Everything here is a plain module.
+ *  • **Paths, not queries.** `encodeURIComponent` on every interpolated segment;
+ *    filter/pagination params stay at the call site (built with
+ *    `lib/url-params.ts`), because they vary per caller while the path does not.
+ *    The exceptions are params that are part of the URL's *contract* rather than
+ *    a caller's choice — the byte routes' `?v=` cache-buster, `?stream=1`.
+ *
+ * Ids are whatever the route takes TODAY. The A2 cutover (uuid → short across
+ * every client-visible ref) lands per family in the commits after this one; that
+ * is a change to the resolvers behind these paths, not to the paths themselves.
+ */
+
+// ── billing / usage / promo / tokens ─────────────────────────────────────────
+
+export const BILLING_BALANCE_API = "/api/billing/balance";
+export const BILLING_PAYMENT_METHODS_API = "/api/billing/payment-methods";
+export const BILLING_LEDGER_API = "/api/billing/ledger";
+export const BILLING_TOPUP_CREATE_API = "/api/billing/topup/create";
+export const BILLING_TOPUP_INTENT_API = "/api/billing/topup/intent";
+export const USAGE_API = "/api/usage";
+export const PROMO_OFFERS_API = "/api/promo/offers";
+export const PROMO_MINE_API = "/api/promo/mine";
+export const PROMO_REDEEM_API = "/api/promo/redeem";
+export const TOKENS_API = "/api/tokens";
+export const TOKENS_CONTEXT_API = "/api/tokens/context";
+
+// ── characters (private library) ─────────────────────────────────────────────
+
+export const CHARACTERS_API = "/api/characters";
+export const CHARACTER_CREATE_API = "/api/characters/create";
+
+/** One character by lineage ref: PUT (edit) / PATCH (archive) / DELETE. */
+export function characterApi(ref: string): string {
+  return `${CHARACTERS_API}/${encodeURIComponent(ref)}`;
+}
+
+/** Its revision history: GET / POST (save) / PATCH (revert). */
+export function characterHistoryApi(ref: string): string {
+  return `${characterApi(ref)}/history`;
+}
+
+/** Its lorebook bindings. */
+export function characterLorebooksApi(ref: string): string {
+  return `${characterApi(ref)}/lorebooks`;
+}
+
+/** Narrow rename (title only), separate from the full-card PUT. */
+export function characterRenameApi(ref: string): string {
+  return `${characterApi(ref)}/rename`;
+}
+
+/** Clone a PUBLISHED character into your library — the odd one out of this
+ *  family: `ref` is the published catalog id, not a lineage ref (§9.3). */
+export function characterCloneApi(publicId: string): string {
+  return `${characterApi(publicId)}/clone`;
+}
+
+/** A character's chats — the per-character collection: GET (list) / POST (new). */
+export function characterChatsApi(lineageRef: string): string {
+  return `/api/chats/${encodeURIComponent(lineageRef)}`;
+}
+
+// ── avatar bytes ─────────────────────────────────────────────────────────────
+// Content-addressed byte routes (§10.9): the CARD hash, never a lineage ref —
+// an avatar is part of the card, so each version has its own.
+
+/**
+ * A character's avatar bytes, signed-in.
+ *
+ * Moved here from `app-urls.ts`, where it was documented as that file's one
+ * exception to the short-id rule. Callers pass `character_lineage.current_card_id`.
+ * This literal had been retyped at four call sites, each with a comment saying it
+ * was "the shape characters.ts emits" — which is how the creator's cast cells
+ * ended up serving avatars through `/img/<hash>` instead. That route is the
+ * GENERATED-IMAGE gate: it only serves hashes with a live `generated_image` row,
+ * so every uploaded, imported, or since-deleted avatar 404s into a broken
+ * thumbnail. Anything rendering a character's avatar uses this.
+ */
+export function characterAvatarUrl(cardId: string): string {
+  return `/api/avatar/${encodeURIComponent(cardId)}`;
+}
+
+/** The same bytes on the PUBLIC pages — its own proxy-public prefix, which is
+ *  what lets `proxy.ts` allowlist it without allowlisting the signed-in one. */
+export function publicAvatarApi(cardId: string): string {
+  return `/api/public-avatar/${encodeURIComponent(cardId)}`;
+}
+
+/** A published persona version's avatar (public): persona short id + version seq. */
+export function publicPersonaAvatarApi(publicId: string, seq: number | string): string {
+  return `/api/public-avatar/persona/${encodeURIComponent(publicId)}/${encodeURIComponent(String(seq))}`;
+}
+
+/** A private persona's avatar bytes. `v` is a cache-buster stamped by the
+ *  caller after a write — part of this URL's contract (§10.9), not a filter. */
+export function personaAvatarApi(personaId: string, v?: number | string): string {
+  const base = `/api/personas/avatar/${encodeURIComponent(personaId)}`;
+  return v === undefined ? base : `${base}?v=${encodeURIComponent(String(v))}`;
+}
+
+// ── creator ideas ────────────────────────────────────────────────────────────
+// The tree mirrors the domain tree: an idea owns its cast, a member owns its
+// sheet. Refs are `creator_idea.short_id` / `creator_cast_member.short_id`.
+
+export const IDEAS_API = "/api/characters/ideas";
+
+export function ideaApi(ideaRef: string): string {
+  return `${IDEAS_API}/${encodeURIComponent(ideaRef)}`;
+}
+
+export function ideaDealApi(ideaRef: string): string {
+  return `${ideaApi(ideaRef)}/deal`;
+}
+
+export function ideaCastApi(ideaRef: string): string {
+  return `${ideaApi(ideaRef)}/cast`;
+}
+
+export function castMemberApi(ideaRef: string, memberRef: string): string {
+  return `${ideaCastApi(ideaRef)}/${encodeURIComponent(memberRef)}`;
+}
+
+/** A cast member's sub-resources: the portrait pick, the card, the look, … */
+export type CastMemberPart = "avatar" | "card" | "look" | "portrait" | "portraits";
+
+export function castMemberPartApi(ideaRef: string, memberRef: string, part: CastMemberPart): string {
+  return `${castMemberApi(ideaRef, memberRef)}/${part}`;
+}
+
+/** One build section's recovery actions. `key` is a reroll-section enum value. */
+export type SectionAction = "reroll" | "restore" | "retry";
+
+export function castSectionApi(
+  ideaRef: string,
+  memberRef: string,
+  key: string,
+  action: SectionAction,
+): string {
+  return `${castMemberApi(ideaRef, memberRef)}/sections/${encodeURIComponent(key)}/${action}`;
+}
+
+/** Skip one dealt nominee (kept as pick-rate data, not deleted). */
+export function suggestionSkipApi(ideaRef: string, suggestionId: string): string {
+  return `${ideaApi(ideaRef)}/suggestions/${encodeURIComponent(suggestionId)}/skip`;
+}
+
+// ── chat (the completion) + chat sessions (the resource) ──────────────────────
+
+/** One chat turn. Everything rides the body; the response is an SSE stream. */
+export const CHAT_API = "/api/chat";
+
+export function chatSessionApi(chatId: string): string {
+  return `/api/chat-sessions/${encodeURIComponent(chatId)}`;
+}
+
+export function chatExportApi(chatId: string): string {
+  return `${chatSessionApi(chatId)}/export`;
+}
+
+/** The character's authored lorebooks, as this chat sees them. */
+export function chatLoreApi(chatId: string): string {
+  return `${chatSessionApi(chatId)}/lore`;
+}
+
+/** The dynamic memory tier: GET the grouped view, POST/PATCH one entity. */
+export function chatMemoryApi(chatId: string): string {
+  return `${chatSessionApi(chatId)}/memory`;
+}
+
+export function chatMemoryEntityApi(chatId: string, entityId: string): string {
+  return `${chatMemoryApi(chatId)}/${encodeURIComponent(entityId)}`;
+}
+
+/** Promote an extracted entity UP to a real character card. */
+export function chatMemoryPromoteApi(chatId: string, entityId: string): string {
+  return `${chatMemoryEntityApi(chatId, entityId)}/promote`;
+}
+
+export function chatMemoryExtractApi(chatId: string): string {
+  return `${chatMemoryApi(chatId)}/extract`;
+}
+
+export function chatMemorySceneApi(chatId: string): string {
+  return `${chatMemoryApi(chatId)}/scene`;
+}
+
+/** Backfill the entity store over an existing transcript. `resume` continues an
+ *  interrupted run rather than restarting it. */
+export function chatMemoryBackfillApi(chatId: string, opts?: { resume?: boolean }): string {
+  const base = `${chatMemoryApi(chatId)}/backfill`;
+  return opts?.resume ? `${base}?resume=1` : base;
+}
+
+// ── chat import ──────────────────────────────────────────────────────────────
+
+export const CHAT_IMPORT_ANALYZE_API = "/api/chats/import/analyze";
+export const CHAT_IMPORT_COMMIT_API = "/api/chats/import/commit";
+export const IMPORT_UPLOAD_API = "/api/import/upload";
+export const IMPORT_URL_API = "/api/import/url";
+
+// ── community ────────────────────────────────────────────────────────────────
+
+/** Handle availability + claim. The GET validates a VALUE, not a resource
+ *  (§14.7), so the handle rides a query param rather than a path segment. */
+export const COMMUNITY_HANDLE_API = "/api/community/handle";
+
+export function handleAvailabilityApi(handle: string): string {
+  return `${COMMUNITY_HANDLE_API}?handle=${encodeURIComponent(handle)}`;
+}
+
+export const COMMUNITY_PROFILE_API = "/api/community/profile";
+export const COMMUNITY_PROFILE_AVATAR_API = "/api/community/profile/avatar";
+
+/** Publish a character to Discover — the USER door (the admin twin is
+ *  `adminPublishApi`). `ref` is the private lineage ref. */
+export function communityCharacterPublishApi(lineageRef: string): string {
+  return `/api/community/characters/${encodeURIComponent(lineageRef)}/publish`;
+}
+
+/** Publish a chat as a story (POST to the collection). */
+export const COMMUNITY_CHATS_API = "/api/community/chats";
+
+/** One published story: PATCH (retitle) / DELETE (tombstone). */
+export function communityChatApi(publicId: string): string {
+  return `${COMMUNITY_CHATS_API}/${encodeURIComponent(publicId)}`;
+}
+
+/** Fork a published story into your own library. */
+export function communityChatForkApi(publicId: string): string {
+  return `${communityChatApi(publicId)}/fork`;
+}
+
+export const COMMUNITY_IMAGES_API = "/api/community/images";
+
+export function communityImageApi(publicId: string): string {
+  return `${COMMUNITY_IMAGES_API}/${encodeURIComponent(publicId)}`;
+}
+
+/** Publish a persona. `ref` is the PRIVATE persona id. */
+export function communityPersonaPublishApi(personaId: string): string {
+  return `/api/community/personas/${encodeURIComponent(personaId)}/publish`;
+}
+
+/** The §10.4 offer-answer: pull a published upstream into your private copy.
+ *  Acts on YOUR row despite the community path (moves in the personas commit). */
+export function communityPersonaUpstreamApi(personaId: string): string {
+  return `/api/community/personas/${encodeURIComponent(personaId)}/upstream`;
+}
+
+/** Adopt a published persona as your own. Target rides the body today. */
+export const COMMUNITY_PERSONA_USE_API = "/api/community/personas/use";
+
+export const COMMUNITY_COMMENTS_API = "/api/community/comments";
+
+export function communityCommentApi(commentId: string): string {
+  return `${COMMUNITY_COMMENTS_API}/${encodeURIComponent(commentId)}`;
+}
+
+/** Polymorphic toggles/mutations — the target is `{targetKind, targetId}` in the
+ *  body, resolved through `community/targets.ts` (§14.4: a per-kind route family
+ *  would be 7 kinds × n verbs for nothing). */
+export const COMMUNITY_FAVORITES_API = "/api/community/favorites";
+export const COMMUNITY_REPORTS_API = "/api/community/reports";
+export const COMMUNITY_REACTIONS_API = "/api/community/reactions";
+export const COMMUNITY_REMIX_API = "/api/community/remix";
+
+/** Read one target's reaction state (the client's post-sign-in refresh). */
+export function reactionsForApi(targetKind: string, targetId: string): string {
+  return `${COMMUNITY_REACTIONS_API}?targetKind=${encodeURIComponent(targetKind)}&targetId=${encodeURIComponent(targetId)}`;
+}
+
+// ── studio ───────────────────────────────────────────────────────────────────
+
+export const STUDIO_SESSIONS_API = "/api/studio/sessions";
+
+/** The sessions for one character (the pill's switcher). */
+export function studioSessionsForApi(characterRef: string): string {
+  return `${STUDIO_SESSIONS_API}?character=${encodeURIComponent(characterRef)}`;
+}
+
+export function studioSessionApi(ref: string): string {
+  return `${STUDIO_SESSIONS_API}/${encodeURIComponent(ref)}`;
+}
+
+/** Post a turn. `stream` selects the SSE representation rather than changing
+ *  behaviour, which is why it stays in the query (§14.6). */
+export function studioTurnsApi(ref: string, opts?: { stream?: boolean }): string {
+  const base = `${studioSessionApi(ref)}/turns`;
+  return opts?.stream ? `${base}?stream=1` : base;
+}
+
+/** The platform-paid LLM opener for a fresh session. */
+export function studioOpenerApi(ref: string): string {
+  return `${studioSessionApi(ref)}/opener`;
+}
+
+/** Generate the images for one turn. */
+export function studioTurnImagesApi(turnId: string): string {
+  return `/api/studio/turns/${encodeURIComponent(turnId)}/images`;
+}
+
+// ── images ───────────────────────────────────────────────────────────────────
+
+export const IMAGES_API = "/api/images";
+
+/** Generation: POST runs it, GET is the roster probe the modal opens with. */
+export const IMAGES_GENERATE_API = "/api/images/generate";
+
+export function imageApi(id: string): string {
+  return `${IMAGES_API}/${encodeURIComponent(id)}`;
+}
+
+/** The §10.3 crossover: COPY this image's bytes into the character's avatar
+ *  store. A copy, never a pointer — the avatar must survive the image's delete. */
+export function imageAvatarApi(id: string): string {
+  return `${imageApi(id)}/avatar`;
+}
+
+/** The viewer's own images. Exactly one scope, and `all` must be asked for
+ *  explicitly so a caller can't get the full set by omitting a filter. */
+export type ImageScopeQuery =
+  | { kind: "character"; lineageId: string }
+  | { kind: "persona"; personaId: string }
+  | { kind: "all" };
+
+export function imagesApi(scope: ImageScopeQuery): string {
+  switch (scope.kind) {
+    case "character":
+      return `${IMAGES_API}?characterLineageId=${encodeURIComponent(scope.lineageId)}`;
+    case "persona":
+      return `${IMAGES_API}?personaId=${encodeURIComponent(scope.personaId)}`;
+    case "all":
+      return `${IMAGES_API}?scope=all`;
+  }
+}
+
+// ── personas / lorebooks ─────────────────────────────────────────────────────
+
+export const PERSONAS_API = "/api/personas";
+
+/** The active-persona selector — a named singleton, not a member of the
+ *  collection (§14.11). */
+export const PERSONA_ACTIVE_API = "/api/personas/active";
+
+export function personaApi(id: string): string {
+  return `${PERSONAS_API}/${encodeURIComponent(id)}`;
+}
+
+/** Upload a persona's avatar. The READ is `personaAvatarApi` — a different path
+ *  today (`/api/personas/avatar/[id]`); the two merge in the personas commit. */
+export function personaAvatarUploadApi(id: string): string {
+  return `${personaApi(id)}/avatar`;
+}
+
+export const LOREBOOKS_API = "/api/lorebooks";
+
+export function lorebookApi(id: string): string {
+  return `${LOREBOOKS_API}/${encodeURIComponent(id)}`;
+}
+
+export function lorebookEntriesApi(bookId: string): string {
+  return `${lorebookApi(bookId)}/entries`;
+}
+
+export function lorebookEntryApi(bookId: string, entryId: string): string {
+  return `${lorebookEntriesApi(bookId)}/${encodeURIComponent(entryId)}`;
+}
+
+// ── connection / tasks / settings / misc ─────────────────────────────────────
+
+export const CONNECTION_KEY_API = "/api/connection/key";
+export const CONNECTION_ACTIVE_API = "/api/connection/active";
+export const CONNECTION_FAVORITES_API = "/api/connection/favorites";
+export const CONNECTION_TEST_API = "/api/connection/test";
+export const CONNECTION_OAUTH_OPENROUTER_API = "/api/connection/oauth/openrouter";
+
+/** One provider's model list. `source` filters a collection, so it stays a query. */
+export function connectionModelsApi(source: string): string {
+  return `/api/connection/models?source=${encodeURIComponent(source)}`;
+}
+
+/** The managed model catalog (read-only, user-facing). */
+export const CHAR_MODELS_API = "/api/char-models";
+
+/** Which model a task is pinned to. `task` is the identity, and rides a query
+ *  today (it graduates to a path segment in the misc commit). */
+export const TASK_BINDING_API = "/api/tasks/binding";
+
+export function taskBindingApi(task: string): string {
+  return `${TASK_BINDING_API}?task=${encodeURIComponent(task)}`;
+}
+
+/** The generate-wand: POST runs a task, PATCH records the outcome on a run,
+ *  GET is the managed-vs-BYOK entitlement probe. */
+export const TASK_GENERATE_API = "/api/tasks/generate";
+
+export const SETTINGS_API = "/api/settings";
+export const ONBOARDING_API = "/api/onboarding";
+export const ANALYTICS_EVENT_API = "/api/analytics/event";
+
+// ── admin ────────────────────────────────────────────────────────────────────
+
+/** Account ledgers. `userId` is REQUIRED — it is identity riding a query, which
+ *  is exactly what the admin commit graduates to `/api/admin/users/[id]/billing`. */
+export const ADMIN_BILLING_API = "/api/admin/billing";
+
+export function adminUserBillingApi(userId: string): string {
+  return `${ADMIN_BILLING_API}?userId=${encodeURIComponent(userId)}`;
+}
+
+export const ADMIN_BILLING_RISK_API = "/api/admin/billing/risk";
+export const ADMIN_BILLING_PROVIDERS_API = "/api/admin/billing/providers";
+export const ADMIN_BILLING_INTEGRITY_API = "/api/admin/billing/integrity";
+
+/** Platform totals over a window. `days` is a COUNT, not a preset range. */
+export function adminBillingStatsApi(days: number): string {
+  return `/api/admin/billing/stats?days=${encodeURIComponent(String(days))}`;
+}
+
+export const ADMIN_USAGE_API = "/api/admin/usage";
+export const ADMIN_USERS_API = "/api/admin/users";
+
+/** Export one account's chats. Same required-identity-in-a-query shape as
+ *  `adminUserBillingApi`, and it graduates the same way. */
+export function adminChatsExportApi(userId: string): string {
+  return `/api/admin/chats/export?user=${encodeURIComponent(userId)}`;
+}
+
+/** Record a moderation decision (dismiss / remove / ban). */
+export const ADMIN_MODERATION_API = "/api/admin/moderation";
+
+/**
+ * The admin publish door. ONE segment, TWO id types by method (§9.2): POST and
+ * DELETE read it as the admin's own lineage ref, PATCH as the catalog public id.
+ * Both spellings go through here so the split is visible in one place until the
+ * admin commit replaces it with `/api/admin/community/characters[/id]`.
+ */
+export function adminPublishApi(ref: string): string {
+  return `/api/admin/publish/${encodeURIComponent(ref)}`;
+}
+
+/** Edit a published character's tags/metadata. */
+export function adminCharacterMetadataApi(lineageRef: string): string {
+  return `/api/admin/characters/${encodeURIComponent(lineageRef)}/metadata`;
+}
+
+export const ADMIN_CHAR_MODELS_EDIT_API = "/api/admin/char-models/edit";
+export const ADMIN_CHAR_MODELS_HEALTH_API = "/api/admin/char-models/health";
+export const ADMIN_CHAR_MODELS_RELOAD_API = "/api/admin/char-models/reload";
+
+export const ADMIN_PROMPTS_EDIT_API = "/api/admin/prompts/edit";
+export const ADMIN_PROMPTS_RUNS_API = "/api/admin/prompts/runs";
+
+export const ADMIN_PROMO_CAMPAIGNS_API = "/api/admin/promo/campaigns";
+
+export function adminPromoCampaignApi(id: string): string {
+  return `${ADMIN_PROMO_CAMPAIGNS_API}/${encodeURIComponent(id)}`;
+}
+
+export function adminPromoCodesApi(id: string): string {
+  return `${adminPromoCampaignApi(id)}/codes`;
+}
+
+export function adminPromoRedemptionsApi(id: string): string {
+  return `${adminPromoCampaignApi(id)}/redemptions`;
+}

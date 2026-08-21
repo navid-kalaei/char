@@ -9,6 +9,7 @@ import { apiSend } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
+import { characterChatsApi } from "@/lib/api-urls";
 
 export interface SiblingChatRef {
   id: string;
@@ -59,7 +60,7 @@ export function HistoryDropdown({
     try {
       const data = await apiSend<{ chat?: { id?: string; shortId?: string } }>(
         "POST",
-        `/api/chats/${encodeURIComponent(characterId)}`,
+        characterChatsApi(characterId),
         { action: "new" }
       );
       const newRef = data.chat?.shortId ?? data.chat?.id;

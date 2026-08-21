@@ -27,6 +27,7 @@ import {
   type SavedCard,
 } from "@/lib/validators";
 import { cn } from "@/lib/utils";
+import { BILLING_BALANCE_API, BILLING_PAYMENT_METHODS_API, BILLING_TOPUP_CREATE_API, BILLING_TOPUP_INTENT_API } from "@/lib/api-urls";
 
 const PACKS = [5, 12, 30] as const;
 const PRESELECTED = 12;
@@ -89,7 +90,7 @@ export function TopUpSheet({
   // The SAME schema every consumer of this SWR key parses with (see
   // balance-schema.test.ts) — a narrower schema would poison the shared cache.
   const { data: balance, mutate: mutateBalance } = useApiQuery(
-    "/api/billing/balance",
+    BILLING_BALANCE_API,
     BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
@@ -98,7 +99,7 @@ export function TopUpSheet({
   // Saved cards load at sheet-open; [] (fresh user, outage) is the day-one
   // normal and renders the plain new-card path.
   const { data: cardsData } = useApiQuery(
-    open && PUBLISHABLE_KEY ? "/api/billing/payment-methods" : null,
+    open && PUBLISHABLE_KEY ? BILLING_PAYMENT_METHODS_API : null,
     SavedCardsResponseSchema,
     { revalidateOnFocus: false },
   );
@@ -182,7 +183,7 @@ export function TopUpSheet({
     try {
       const data = await apiSend<{ url?: string; error?: string }>(
         "POST",
-        "/api/billing/topup/create",
+        BILLING_TOPUP_CREATE_API,
         { amountUsd, provider, returnPath: pathname ?? "/studio" },
       );
       if (!data.url) {
@@ -207,7 +208,7 @@ export function TopUpSheet({
     try {
       const data = await apiSend<{ clientSecret?: string | null }>(
         "POST",
-        "/api/billing/topup/intent",
+        BILLING_TOPUP_INTENT_API,
         { amountUsd, idempotencyKey: attemptKey() },
       );
       if (!data.clientSecret) {
@@ -232,7 +233,7 @@ export function TopUpSheet({
     try {
       const data = await apiSend<{ clientSecret?: string | null; status?: string }>(
         "POST",
-        "/api/billing/topup/intent",
+        BILLING_TOPUP_INTENT_API,
         { amountUsd, paymentMethodId: cardId, idempotencyKey: attemptKey() },
       );
       if (data.status === "succeeded" || data.status === "processing") {

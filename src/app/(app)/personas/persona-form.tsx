@@ -19,6 +19,7 @@ import {
   type PersonaRole,
 } from "@/lib/personas/persona-types";
 import { PublishPersonaSection, type PublishedState } from "./publish-persona";
+import { PERSONAS_API, PERSONA_ACTIVE_API, personaApi, personaAvatarUploadApi } from "@/lib/api-urls";
 
 interface PersonaFormProps {
   persona?: Persona;
@@ -98,7 +99,7 @@ export function PersonaForm({ persona, isDefault, published, publisher }: Person
         role: Number(form.role) as PersonaRole,
         lorebook: form.lorebook.trim(),
       };
-      const url = persona ? `/api/personas/${persona.id}` : "/api/personas";
+      const url = persona ? personaApi(persona.id) : PERSONAS_API;
       const method = isEdit ? "PUT" : "POST";
       const data = await apiSend<{ persona?: Persona; error?: string }>(method, url, payload);
       if (!data.persona) {
@@ -110,18 +111,18 @@ export function PersonaForm({ persona, isDefault, published, publisher }: Person
       if (avatarFile) {
         const fd = new FormData();
         fd.append("avatar", avatarFile);
-        await apiSend("POST", `/api/personas/${saved.id}/avatar`, fd);
+        await apiSend("POST", personaAvatarUploadApi(saved.id), fd);
       }
 
       // Best-effort activation — never block navigation on it.
       if (makeDefault) {
-        await apiSend("POST", "/api/personas/active", {
+        await apiSend("POST", PERSONA_ACTIVE_API, {
           defaultId: saved.id,
           activeId: saved.id,
         }).catch(() => {});
       } else if (!isEdit) {
         // On first create, activate it so the user sees an effect immediately.
-        await apiSend("POST", "/api/personas/active", { activeId: saved.id }).catch(() => {});
+        await apiSend("POST", PERSONA_ACTIVE_API, { activeId: saved.id }).catch(() => {});
       }
 
       router.push("/personas");

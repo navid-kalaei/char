@@ -31,6 +31,7 @@ import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
+import { COMMUNITY_REACTIONS_API } from "@/lib/api-urls";
 
 /**
  * The closed set's presentation, in ONE place: the word a screen reader (and a
@@ -118,7 +119,7 @@ export function ReactionBar({
     try {
       const state = await apiSend(
         "POST",
-        "/api/community/reactions",
+        COMMUNITY_REACTIONS_API,
         { targetKind, targetId, emoji },
         ReactionStateSchema,
         { signal: ctrl.signal },

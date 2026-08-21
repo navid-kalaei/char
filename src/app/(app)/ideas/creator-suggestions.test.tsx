@@ -13,6 +13,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorSuggestions, buildBarLead } from "./creator-suggestions";
+import { BILLING_BALANCE_API, SETTINGS_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 const push = vi.fn();
@@ -76,7 +77,7 @@ function wire(
       estimate: { cap: 6, priceMicro: PRICE, maxMicro: PRICE * 6, buildPriceMicro: BUILD_PRICE },
     },
   };
-  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+  responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
 }
 
 // The Build BAR, as distinct from the as-written escape hatch (which now also
@@ -167,7 +168,7 @@ describe("cards stream in", () => {
     const calls = apiSend.mock.calls as [string, string, unknown][];
     const deal = calls.find(([, url]) => url.endsWith("/deal"));
     expect(deal?.[2]).toEqual({ count: 2 });
-    expect(calls.some(([, url]) => url === "/api/settings")).toBe(false);
+    expect(calls.some(([, url]) => url === SETTINGS_API)).toBe(false);
   });
 
   it("the default press still deals the full cap, body-less", async () => {

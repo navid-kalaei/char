@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
+import { chatExportApi, chatSessionApi } from "@/lib/api-urls";
 
 /** PATCH/DELETE /api/chat-sessions/{chatId} — the chat session mutation API. */
 function patchSession(chatId: string, body: unknown): Promise<unknown> {
-  return apiSend("PATCH", `/api/chat-sessions/${encodeURIComponent(chatId)}`, body);
+  return apiSend("PATCH", chatSessionApi(chatId), body);
 }
 
 /** The chat ⋯ menu — exactly: Connection & model…, Edit character, Rename chat,
@@ -105,7 +106,7 @@ export function ChatMenu({
     if (!confirm(prompt)) return;
     setBusy(true);
     try {
-      await apiSend("DELETE", `/api/chat-sessions/${encodeURIComponent(chatId)}`);
+      await apiSend("DELETE", chatSessionApi(chatId));
       setOpen(false);
       // Route back to character; getOrCreateActiveChat picks the next session
       // or seeds a fresh one with the opener.
@@ -122,7 +123,7 @@ export function ChatMenu({
     setError(null);
     try {
       const { blob, filename } = await apiBlob(
-        `/api/chat-sessions/${encodeURIComponent(chatId)}/export`
+        chatExportApi(chatId)
       );
       const href = URL.createObjectURL(blob);
       const a = document.createElement("a");

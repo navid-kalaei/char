@@ -14,7 +14,7 @@ import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
 import { characterLineage } from "@/db/schema/character";
-import { characterAvatarUrl } from "@/lib/app-urls";
+import { characterAvatarUrl } from "@/lib/api-urls";
 import { getBlob } from "@/lib/images/blobs";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import {

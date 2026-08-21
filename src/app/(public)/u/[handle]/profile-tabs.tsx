@@ -14,6 +14,7 @@ import type { GalleryImage } from "@/lib/community/published-images";
 import { personaUrl, publishedChatUrl } from "@/lib/community/urls";
 import { withParam } from "@/lib/url-params";
 import { DEFAULT_PROFILE_TAB, PROFILE_TABS as TABS, type ProfileTab } from "./tabs";
+import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
 
 /**
  * The profile's four content tabs (wireframe §03). Every panel is in the SSR
@@ -171,7 +172,7 @@ export function ProfileTabs({
                         eslint-disable-next-line @next/next/no-img-element */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={`/api/public-avatar/${encodeURIComponent(c.cardId)}`}
+                      src={publicAvatarApi(c.cardId)}
                       alt=""
                       width={200}
                       height={150}
@@ -248,7 +249,7 @@ export function ProfileTabs({
                       // Version-avatar bytes are immutable, so no cache-buster.
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={`/api/public-avatar/persona/${encodeURIComponent(p.publicId)}/${p.currentSeq}`}
+                        src={publicPersonaAvatarApi(p.publicId, p.currentSeq)}
                         alt=""
                         width={64}
                         height={64}

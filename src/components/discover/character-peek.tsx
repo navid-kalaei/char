@@ -15,6 +15,7 @@ import { TagChip } from "@/components/community/tag-chip";
 import { apiSend } from "@/lib/api-client";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
+import { characterCloneApi } from "@/lib/api-urls";
 
 // Everything the peek dialog shows, pre-templated on the server. Built by
 // buildCharacterPeek (peek-data.ts) and carried on card/hero data so any
@@ -64,7 +65,7 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
     try {
       const data = await apiSend<{ lineageId?: string; shortId?: string }>(
         "POST",
-        `/api/characters/${encodeURIComponent(peek.lineageId)}/clone`
+        characterCloneApi(peek.lineageId)
       );
       if (data.lineageId) {
         const ref = data.shortId ?? data.lineageId;

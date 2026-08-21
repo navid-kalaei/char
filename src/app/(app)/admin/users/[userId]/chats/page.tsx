@@ -9,6 +9,7 @@ import { buildUserChatExport, type ExportedUser } from "@/lib/chat/chat-export";
 import { chatModelTimelines } from "@/lib/analytics/admin-analytics";
 import { AdminChatViewer } from "./admin-chat-viewer";
 import { adminUserUrl } from "@/lib/app-urls";
+import { adminChatsExportApi } from "@/lib/api-urls";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +58,7 @@ export default async function AdminUserChatsPage(
           <Button variant="ghost" size="sm">← {label}</Button>
         </Link>
         {/* Same-origin GET to the attachment endpoint — the cookie rides along. */}
-        <a href={`/api/admin/chats/export?user=${encodeURIComponent(target.id)}`} download>
+        <a href={adminChatsExportApi(target.id)} download>
           <Button variant="outline" size="sm">Export JSON</Button>
         </a>
       </div>

@@ -22,6 +22,7 @@ import { tagKey } from "@/lib/community/types";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 import type { StudioCommunityCharacter } from "@/lib/studio/studio-schema";
+import { characterCloneApi } from "@/lib/api-urls";
 
 // Rule 4: the clone response is parsed, never `as`-trusted. `shortId` nullable
 // because a legacy lineage can lack one — and studioUrl MUST get a short id,
@@ -56,7 +57,7 @@ export function useCloneAndGo() {
       try {
         const res = await apiSend(
           "POST",
-          `/api/characters/${encodeURIComponent(publicId)}/clone`,
+          characterCloneApi(publicId),
           undefined,
           CloneResponseSchema,
           { signal: ctrl.signal },

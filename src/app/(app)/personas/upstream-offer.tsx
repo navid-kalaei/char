@@ -29,6 +29,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import type { UpstreamChange } from "@/lib/community/persona-copies";
 import type { UpstreamMode } from "@/lib/community/types";
 import { cn } from "@/lib/utils";
+import { communityPersonaUpstreamApi } from "@/lib/api-urls";
 
 export interface UpstreamOfferProps {
   personaId: string;
@@ -95,7 +96,7 @@ export function UpstreamOffer({
     try {
       await apiSend(
         "POST",
-        `/api/community/personas/${encodeURIComponent(personaId)}/upstream`,
+        communityPersonaUpstreamApi(personaId),
         { mode },
         undefined,
         { signal: ctrl.signal },

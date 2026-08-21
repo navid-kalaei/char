@@ -20,6 +20,7 @@ import { CreatorCast } from "./creator-cast";
 import { ApiError } from "@/lib/api-client";
 import { buildHasWorkPending, buildIsWriting } from "@/lib/characters/creator-schema";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
+import { BILLING_BALANCE_API } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 const push = vi.fn();
@@ -151,7 +152,7 @@ function wireIdea(cast: Record<string, unknown>[]) {
       estimate: { cap: 6, priceMicro: 1_400, maxMicro: 8_400, buildPriceMicro: 34_000 },
     },
   };
-  responses["/api/billing/balance"] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
+  responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
 }
 
 function wireMember(memberRef: string, d: Record<string, unknown>) {
