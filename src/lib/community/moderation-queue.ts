@@ -717,14 +717,17 @@ async function decorateActions(entries: ModerationHistoryEntry[]): Promise<Audit
 
 /** The admins who appear in the log — the §5 "All admins ▾" filter's options.
  *  Distinct over a table that only an admin action ever appends to. */
-export async function auditAdmins(): Promise<{ userId: string; label: string }[]> {
+export async function auditAdmins(): Promise<{ userRef: string; label: string }[]> {
   const rows = await db.selectDistinct({ id: moderationAction.adminUserId }).from(moderationAction);
-  const people = await attributionUsers(rows.map((r) => r.id));
-  return rows.map((r) => {
+  const ids = rows.map((r) => r.id);
+  // §10 A2: the filter value lands in `?admin=` — a URL — so it is the short
+  // ref, never the Better Auth uuid. An admin whose account is gone has no ref
+  // and so no filter chip; their entries still show under "All admins".
+  const [people, refById] = await Promise.all([attributionUsers(ids), userRefsById(ids)]);
+  return rows.flatMap((r) => {
+    const ref = refById.get(r.id);
+    if (!ref) return [];
     const p = people.get(r.id);
-    return {
-      userId: r.id,
-      label: p ? (p.handle ? `@${p.handle}` : p.name) : `${r.id.slice(0, 8)}…`,
-    };
+    return [{ userRef: ref, label: p ? (p.handle ? `@${p.handle}` : p.name) : `${ref.slice(0, 8)}…` }];
   });
 }
