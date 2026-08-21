@@ -11,6 +11,7 @@ import { MODERATION_ACTIONS, type ModerationActionKind } from "@/lib/community/t
 import { AuditEntryRow, Chip, ColHead } from "../ui";
 import { ModerationNav } from "../moderation-nav";
 import { cn } from "@/lib/utils";
+import { queryString, withParam } from "@/lib/url-params";
 
 export const dynamic = "force-dynamic";
 
@@ -41,27 +42,20 @@ const WINDOW_LABELS: Record<AuditWindow, string> = {
 interface SearchParams {
   action?: string;
   admin?: string;
-  window?: string;
-}
-
-function href(current: SearchParams, key: keyof SearchParams, value: string | null): string {
-  const next = new URLSearchParams();
-  for (const [k, v] of Object.entries({ ...current, [key]: value })) {
-    if (v) next.set(k, v);
-  }
-  const qs = next.toString();
-  return qs ? `/admin/moderation/audit?${qs}` : "/admin/moderation/audit";
+  /** §11.7: `range` is THE relative-time-preset param, platform-wide (was `window`). */
+  range?: string;
 }
 
 function FilterRow({
   label,
-  current,
+  base,
   paramKey,
   options,
   selected,
 }: {
   label: string;
-  current: SearchParams;
+  /** This page's current URL, query and all — each chip swaps ONE param on it. */
+  base: string;
   paramKey: keyof SearchParams;
   options: { value: string | null; label: string }[];
   selected: string | undefined;
@@ -74,7 +68,7 @@ function FilterRow({
         return (
           <Link
             key={o.label}
-            href={href(current, paramKey, o.value)}
+            href={withParam(base, paramKey, o.value)}
             aria-current={active ? "true" : undefined}
             className="rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -98,12 +92,14 @@ export default async function ModerationAuditPage({
   const action = (MODERATION_ACTIONS as readonly string[]).includes(sp.action ?? "")
     ? (sp.action as ModerationActionKind)
     : undefined;
-  const window = (AUDIT_WINDOWS as readonly string[]).includes(sp.window ?? "")
-    ? (sp.window as AuditWindow)
+  const window = (AUDIT_WINDOWS as readonly string[]).includes(sp.range ?? "")
+    ? (sp.range as AuditWindow)
     : "7d";
   const admins = await auditAdmins();
   const adminUserId = admins.some((a) => a.userId === sp.admin) ? sp.admin : undefined;
-  const current: SearchParams = { action, admin: adminUserId, window };
+  // The canonical form of what is on screen — every chip is one `withParam` off
+  // it (§8.10: this page owned another of the five query-string serializers).
+  const base = "/admin/moderation/audit" + queryString({ action, admin: adminUserId, range: window });
   const entries = await listAuditLog({ action, adminUserId, window });
 
   return (
@@ -116,9 +112,9 @@ export default async function ModerationAuditPage({
             <h1 className="text-base font-bold tracking-tight">Audit log</h1>
             <div className="ml-auto">
               <FilterRow
-                label="Window"
-                current={current}
-                paramKey="window"
+                label="Range"
+                base={base}
+                paramKey="range"
                 selected={window}
                 options={AUDIT_WINDOWS.map((w) => ({ value: w, label: WINDOW_LABELS[w] }))}
               />
@@ -127,7 +123,7 @@ export default async function ModerationAuditPage({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <FilterRow
               label="Action"
-              current={current}
+              base={base}
               paramKey="action"
               selected={action}
               options={[
@@ -140,7 +136,7 @@ export default async function ModerationAuditPage({
                 <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
                 <FilterRow
                   label="Admin"
-                  current={current}
+                  base={base}
                   paramKey="admin"
                   selected={adminUserId}
                   options={[

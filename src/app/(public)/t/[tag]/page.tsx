@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cache } from "react";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
+import { redirectToCanonical } from "@/lib/community/canonical";
+import { firstValue, withParam } from "@/lib/url-params";
 import { listPublicCharacters } from "@/lib/characters/public-library";
 import { listCatalog } from "@/lib/characters/published-catalog";
 import type { Character } from "@/lib/characters/characters";
@@ -132,10 +134,12 @@ export default async function TagPage(props: PageProps) {
   if (!view) notFound();
   // One tag, one URL: any other spelling (mixed case, punctuation, an encoded
   // space) redirects to the canonical key instead of rendering a duplicate.
-  if (tag !== view.key) permanentRedirect(tagUrl(view.key));
+  // §11.9: the normalization 308 carries the whole query — `/t/Sci-Fi?tab=images`
+  // used to land on `/t/sci-fi` silently reset to "all".
+  const searchParams = await props.searchParams;
+  if (tag !== view.key) redirectToCanonical(tagUrl(view.key), searchParams);
 
-  const rawSegment = (await props.searchParams).show;
-  const segment = parseTagSegment(typeof rawSegment === "string" ? rawSegment : undefined);
+  const segment = parseTagSegment(firstValue(searchParams.tab));
 
   const showCharacters = segment !== "images";
   const showImages = segment !== "characters";
@@ -178,7 +182,7 @@ export default async function TagPage(props: PageProps) {
             <FilterChip
               key={option}
               href={
-                option === "all" ? tagUrl(view.key) : `${tagUrl(view.key)}?show=${option}`
+                withParam(tagUrl(view.key), "tab", option === "all" ? null : option)
               }
               active={option === segment}
               // §4b: a segment with nothing behind it DIMS rather than lying —

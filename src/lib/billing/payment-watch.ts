@@ -44,7 +44,7 @@ import { nowMs, MS_PER_DAY } from "@/lib/now";
 /** Deep link into the admin billing page preselecting the user — every alert
  * that names a user carries one, so "investigate" is one click, not a lookup. */
 function adminBillingUrl(userId: string): string {
-  return `${resolveAppUrl()}/admin/billing?userId=${encodeURIComponent(userId)}`;
+  return `${resolveAppUrl()}/admin/billing?user=${encodeURIComponent(userId)}`;
 }
 
 // --- burst counters (detectors 1–2) -----------------------------------------

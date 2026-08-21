@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { buildSearchParams, useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { buildSearchParams } from "@/lib/url-params";
+import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { BannedStatus, OnlineDot, TokensCell } from "./admin-user-cells";
 
@@ -194,7 +195,7 @@ export function AdminUsersTable({
     const qs = buildSearchParams(
       [
         { key: "q" },
-        { key: "chats", default: false, serialize: () => "1" },
+        { key: "has", default: false, serialize: () => "chats" },
         { key: "online", default: false, serialize: () => "1" },
         { key: "sort", default: DEFAULT_SORT },
         { key: "dir", default: "desc" },
@@ -203,7 +204,7 @@ export function AdminUsersTable({
       ],
       {
         q: nq,
-        chats: nHasChats,
+        has: nHasChats,
         online: nOnline,
         sort: nSort,
         dir: nDir,

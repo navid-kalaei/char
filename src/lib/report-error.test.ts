@@ -21,13 +21,13 @@ describe("discordAnomalyMessage rendering", () => {
       count: 6,
       windowMinutes: 60,
       amountUsd: 50,
-      adminUrl: "https://app.example/admin/billing?userId=u-42",
+      adminUrl: "https://app.example/admin/billing?user=u-42",
     });
     const [title, facts, link] = msg.split("\n");
     // No CHAR_ENV in the test process → a local dev server.
     expect(title).toBe("🚨 **[dev] payment-anomaly: topup-velocity**");
     expect(facts).toBe("user `u-42` · $50");
-    expect(link).toBe("https://app.example/admin/billing?userId=u-42");
+    expect(link).toBe("https://app.example/admin/billing?user=u-42");
     // The lossless record stays.
     expect(msg).toContain('```json');
     expect(msg).toContain('"count":6');
@@ -47,7 +47,7 @@ describe("discordAnomalyMessage rendering", () => {
     });
     const [, facts, link] = msg.split("\n");
     expect(facts).toBe("user `u-9` · $-0.50 · stripe · ref `evt_cb1`");
-    expect(link).toMatch(/\/admin\/billing\?userId=u-9$/);
+    expect(link).toMatch(/\/admin\/billing\?user=u-9$/);
     expect(msg).toContain('"newBalanceMicro":-300000');
   });
 

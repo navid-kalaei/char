@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { listComments, COMMENT_ROOT_LIMIT, type CommentThread, type CommentView } from "@/lib/community/comments";
 import { profileUrl } from "@/lib/community/urls";
+import { withParam } from "@/lib/url-params";
 import { COMMENT_SORTS, type CommentSort, type CommentTargetKind, type RemovalKind } from "@/lib/community/types";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { assertNever, cn, initialsFrom } from "@/lib/utils";
@@ -110,10 +111,10 @@ export async function Comments({
               key={s}
               // `scroll={false}` + the #comments anchor: switching sort must not
               // throw the reader back to the top of a long transcript.
-              // `basePath` may already carry a query — the slice-5c image
-              // lightbox is a VIEW of the character page (`?img=…`), not a route
-              // of its own — so the separator is derived, never a hardcoded "?".
-              href={`${basePath}${s === "top" ? "" : `${basePath.includes("?") ? "&" : "?"}c=${s}`}#comments`}
+              // `withParam` (§8.10's one serializer) handles a `basePath` that
+              // already carries a query — this used to be a hand-rolled
+              // "?"-vs-"&" ternary.
+              href={`${withParam(basePath, "comments", s === "top" ? null : s)}#comments`}
               scroll={false}
               aria-current={s === sort ? "true" : undefined}
               className={cn(

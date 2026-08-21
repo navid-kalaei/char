@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import type { Range } from "@/lib/analytics/admin-analytics";
 import { MS_PER_DAY } from "@/lib/now";
+import { buildSearchParams } from "@/lib/url-params";
 
 export const RANGES = [
   { key: "7d", label: "7 days", days: 7 },
@@ -22,14 +23,13 @@ export function firstParam(v: string | string[] | undefined): string {
   return (Array.isArray(v) ? v[0] : v) ?? "";
 }
 
-/** Build `base?k=v&…`, dropping empty/undefined values. */
+/** Build `base?k=v&…`, dropping empty/undefined values. A thin wrapper over the
+ *  ONE serializer (§8.10) rather than a fifth copy of it. */
 export function qs(base: string, params: Record<string, string | number | undefined>): string {
-  const sp = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) {
-    if (v === undefined || v === "" || v === null) continue;
-    sp.set(k, String(v));
-  }
-  const s = sp.toString();
+  const s = buildSearchParams(
+    Object.keys(params).map((key) => ({ key })),
+    params,
+  );
   return s ? `${base}?${s}` : base;
 }
 

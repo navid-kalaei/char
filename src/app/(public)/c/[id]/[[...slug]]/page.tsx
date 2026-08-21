@@ -3,7 +3,9 @@ import { Pencil } from "lucide-react";
 import { characterEditorUrl, studioUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { cache } from "react";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
+import { redirectToCanonical } from "@/lib/community/canonical";
+import { firstValue, withParam } from "@/lib/url-params";
 import { prefetchSession } from "@/lib/auth/current-user";
 import {
   getPublishedCharacterRow,
@@ -218,11 +220,12 @@ export default async function CharacterPage(props: PageProps) {
   const givenSlug = (slug ?? []).join("/");
   const canonicalPath = characterUrl(row.publicId, character.name);
   const searchParams = await props.searchParams;
-  if (givenSlug !== expectedSlug) permanentRedirect(canonicalPath + queryString(searchParams));
+  // §11.9: ONE canonicalization policy — the 308 carries the whole query.
+  if (givenSlug !== expectedSlug) redirectToCanonical(canonicalPath, searchParams);
 
-  const chatSort = parsePublishedChatSort(firstValue(searchParams.t));
-  const commentSort = parseCommentSort(firstValue(searchParams.c));
-  const highlightSort = parseHighlightSort(firstValue(searchParams.h));
+  const chatSort = parsePublishedChatSort(firstValue(searchParams.stories));
+  const commentSort = parseCommentSort(firstValue(searchParams.comments));
+  const highlightSort = parseHighlightSort(firstValue(searchParams.highlights));
 
   const [versions, creators, session] = await Promise.all([
     listCharacterVersions(row.publicId),
@@ -875,7 +878,7 @@ export default async function CharacterPage(props: PageProps) {
               options={PUBLISHED_CHAT_SORTS}
               labels={PUBLISHED_CHAT_SORT_LABELS}
               current={chatSort}
-              hrefFor={(s) => `${canonicalPath}${s === "top" ? "" : `?t=${s}`}#stories`}
+              hrefFor={(s) => `${withParam(canonicalPath, "stories", s === "top" ? null : s)}#stories`}
             />
           </div>
           {chats.length === 0 ? (
@@ -968,7 +971,7 @@ export default async function CharacterPage(props: PageProps) {
                 options={HIGHLIGHT_SORTS}
                 labels={HIGHLIGHT_SORT_LABELS}
                 current={highlightSort}
-                hrefFor={(s) => `${canonicalPath}${s === "reacted" ? "" : `?h=${s}`}#highlights`}
+                hrefFor={(s) => `${withParam(canonicalPath, "highlights", s === "reacted" ? null : s)}#highlights`}
               />
             </div>
             <ul className="grid gap-3 sm:grid-cols-2">
@@ -1334,22 +1337,6 @@ function AboutBlock({ heading, body }: { heading: string; body: string }) {
       <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90">{body}</p>
     </div>
   );
-}
-
-function firstValue(v: string | string[] | undefined): string | undefined {
-  return Array.isArray(v) ? v[0] : v;
-}
-
-/** Carry the two sort params through the slug 308 — losing them would bounce a
- *  reader who switched sort back to the default view. */
-function queryString(sp: { [key: string]: string | string[] | undefined }): string {
-  const params = new URLSearchParams();
-  for (const key of ["t", "c", "h", "img"] as const) {
-    const value = firstValue(sp[key]);
-    if (value !== undefined) params.set(key, value);
-  }
-  const qs = params.toString();
-  return qs ? `?${qs}` : "";
 }
 
 /**

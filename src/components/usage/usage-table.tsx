@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,18 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { getProvider } from "@/lib/connection/providers";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { buildSearchParams, useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { buildSearchParams } from "@/lib/url-params";
+import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import {
+  EMPTY_USAGE_FILTERS,
+  EMPTY_USAGE_URL_STATE,
+  RANGE_PRESETS,
+  parseUsageUrlState,
+  presetFrom,
+  usageUrlQuery,
+  type UsageFilters,
+  type UsageUrlState,
+} from "@/components/usage/usage-filters";
 import { UsageResultSchema } from "@/lib/validators";
 import type { AdminUserOption } from "@/app/(app)/admin/billing/page";
 
@@ -27,6 +38,12 @@ export interface UsageTableProps {
   chatTitles?: Record<string, string>;
   /** The admin user picker's options (admin mode: row label + user filter). */
   users?: AdminUserOption[];
+  /** The filter state the SERVER read out of the page URL (§11.12). Absent =
+   *  everything default; passing it is what makes a filtered view shareable. */
+  initial?: UsageUrlState;
+  /** The page path the filters are mirrored onto — `/settings/usage` or
+   *  `/admin/usage`. Spelled by the caller so this component stays surface-agnostic. */
+  basePath: string;
 }
 
 function fmtDateTime(iso: string): string {
@@ -54,61 +71,25 @@ function providerLabel(id: string): string {
   return getProvider(id)?.label ?? id;
 }
 
-type RangePreset = "all" | "24h" | "7d" | "30d" | "custom";
-
-const RANGE_PRESETS: { value: RangePreset; label: string }[] = [
-  { value: "24h", label: "24h" },
-  { value: "7d", label: "7d" },
-  { value: "30d", label: "30d" },
-  { value: "all", label: "All" },
-  { value: "custom", label: "Custom" },
-];
-
-/** Start-of-range ISO timestamp for a relative preset, or null for "all"/"custom". */
-function presetFrom(range: RangePreset): string | null {
-  const hours =
-    range === "24h" ? 24 : range === "7d" ? 24 * 7 : range === "30d" ? 24 * 30 : null;
-  return hours === null ? null : new Date(Date.now() - hours * 3_600_000).toISOString();
-}
-
-interface UsageFilters {
-  q: string;
-  provider: string;
-  model: string;
-  user: string;
-  range: RangePreset;
-  from: string;
-  to: string;
-}
-
-const EMPTY_FILTERS: UsageFilters = {
-  q: "",
-  provider: "",
-  model: "",
-  user: "",
-  range: "all",
-  from: "",
-  to: "",
-};
-
 /** The usage-table filter bar's state as one object (was 7 separate useStates). */
-function useUsageFilters() {
-  const [filters, setFilters] = useState<UsageFilters>(EMPTY_FILTERS);
+function useUsageFilters(initial: UsageFilters) {
+  const [filters, setFilters] = useState<UsageFilters>(initial);
   const setFilter = useCallback(
     <K extends keyof UsageFilters>(key: K, value: UsageFilters[K]) =>
       setFilters((f) => ({ ...f, [key]: value })),
     [],
   );
-  const reset = useCallback(() => setFilters(EMPTY_FILTERS), []);
-  return { filters, setFilter, reset };
+  const reset = useCallback(() => setFilters(EMPTY_USAGE_FILTERS), []);
+  return { filters, setFilters, setFilter, reset };
 }
 
 export function UsageTable(props: UsageTableProps) {
-  const { mode, endpoint, providers, models, characterNames, chatTitles, users } = props;
+  const { mode, endpoint, providers, models, characterNames, chatTitles, users, basePath } = props;
+  const initial = props.initial ?? EMPTY_USAGE_URL_STATE;
 
-  const { filters, setFilter, reset } = useUsageFilters();
-  const { q, provider, model, user, range, from, to } = filters;
-  const [page, setPage] = useState(1);
+  const { filters, setFilters, setFilter, reset } = useUsageFilters(initial.filters);
+  const { q, provider, model, user, range, since, until } = filters;
+  const [page, setPage] = useState(initial.page);
 
   // Chrome only opens the calendar from the tiny indicator icon; make the whole
   // field open it. showPicker() needs a user gesture and isn't universal, so
@@ -133,7 +114,7 @@ export function UsageTable(props: UsageTableProps) {
 
   // Any filter change resets to page 1. Adjusted during render (the alternative to
   // a sync effect) so it never sets state synchronously inside one.
-  const filterKey = `${debouncedQ}|${provider}|${model}|${user}|${range}|${from}|${to}`;
+  const filterKey = `${debouncedQ}|${provider}|${model}|${user}|${range}|${since}|${until}`;
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (prevFilterKey !== filterKey) {
     setPrevFilterKey(filterKey);
@@ -144,9 +125,11 @@ export function UsageTable(props: UsageTableProps) {
   // concurrent requests and ignores out-of-order responses (replacing the manual
   // reqId guard). keepPreviousData keeps the prior page visible while the next loads.
   const queryUrl = useMemo(() => {
-    // `to` is exclusive; push a custom end date to end-of-day so it's included.
-    const fromValue = range === "custom" ? from : (presetFrom(range) ?? "");
-    const toValue = range === "custom" && to ? `${to}T23:59:59.999` : "";
+    // The API's `to` is exclusive; push a custom end date to end-of-day so it's
+    // included. (The API keeps its own `from`/`to` names — this redesign moves
+    // page URLs, not API ones.)
+    const fromValue = range === "custom" ? since : (presetFrom(range) ?? "");
+    const toValue = range === "custom" && until ? `${until}T23:59:59.999` : "";
     const qs = buildSearchParams(
       [
         { key: "q" },
@@ -168,7 +151,34 @@ export function UsageTable(props: UsageTableProps) {
       },
     );
     return `${endpoint}?${qs}`;
-  }, [endpoint, mode, debouncedQ, provider, model, user, range, from, to, page]);
+  }, [endpoint, mode, debouncedQ, provider, model, user, range, since, until, page]);
+
+  // §11.12: mirror the live filters into the page URL so the view is
+  // bookmarkable and shareable. `replaceState`, not the Next router: these are
+  // client-fetched filters over a server page that would otherwise re-render in
+  // full on every keystroke, and a history entry per keystroke would bury Back.
+  const urlQuery = usageUrlQuery({ ...filters, q: debouncedQ }, page);
+  useEffect(() => {
+    const next = `${basePath}${urlQuery ? `?${urlQuery}` : ""}`;
+    if (window.location.pathname + window.location.search !== next) {
+      window.history.replaceState(null, "", next);
+    }
+  }, [basePath, urlQuery]);
+
+  // Back/Forward (and any other URL change we did not write) re-derives the
+  // filters from the URL — the only path that changes state without writing
+  // history, which is what lets Back actually go back.
+  useEffect(() => {
+    function onPop() {
+      const state = parseUsageUrlState(
+        Object.fromEntries(new URLSearchParams(window.location.search)),
+      );
+      setFilters(state.filters);
+      setPage(state.page);
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [setFilters]);
 
   const { data, error, isLoading, isValidating } = useApiQuery(queryUrl, UsageResultSchema, {
     keepPreviousData: true,
@@ -297,8 +307,8 @@ export function UsageTable(props: UsageTableProps) {
           <div className="inline-flex items-center gap-1.5">
             <Input
               type="date"
-              value={from}
-              onChange={(e) => setFilter("from", e.target.value)}
+              value={since}
+              onChange={(e) => setFilter("since", e.target.value)}
               onClick={(e) => openPicker(e.currentTarget)}
               aria-label="From date"
               className="w-36 cursor-pointer scheme-dark"
@@ -306,8 +316,8 @@ export function UsageTable(props: UsageTableProps) {
             <span className="text-muted-foreground">–</span>
             <Input
               type="date"
-              value={to}
-              onChange={(e) => setFilter("to", e.target.value)}
+              value={until}
+              onChange={(e) => setFilter("until", e.target.value)}
               onClick={(e) => openPicker(e.currentTarget)}
               aria-label="To date"
               className="w-36 cursor-pointer scheme-dark"

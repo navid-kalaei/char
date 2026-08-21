@@ -465,13 +465,13 @@ async function run(pool) {
   console.log("\n— isolation —");
   {
     // `other` saved only the character; the reader saved character + chat + image.
-    const html = await text(await other.page("/favorites?tab=chat"));
+    const html = await text(await other.page("/favorites?tab=chats"));
     check(
       "B's favorites page does not list A's saved story",
       !html.includes(chatA),
       "leaked another user's favorite",
     );
-    const own = await text(await other.page("/favorites?tab=character"));
+    const own = await text(await other.page("/favorites?tab=characters"));
     check("B's own save IS listed", own.includes(charId));
   }
   {
@@ -496,13 +496,13 @@ async function run(pool) {
     );
   }
   {
-    const html = await text(await reader.page("/favorites?tab=character"));
+    const html = await text(await reader.page("/favorites?tab=characters"));
     check("the character tab lists the saved character", html.includes(charId));
     check("and its title", html.includes(`Vesper ${RUN}`));
-    const chats = await text(await reader.page("/favorites?tab=chat"));
+    const chats = await text(await reader.page("/favorites?tab=chats"));
     check("the chat tab lists the saved story", chats.includes(`Story A ${RUN}`));
     check("tabs are scoped — the character isn't in the chat tab", !chats.includes(`Vesper ${RUN}`));
-    const images = await text(await reader.page("/favorites?tab=image"));
+    const images = await text(await reader.page("/favorites?tab=images"));
     check("the image tab lists the saved image", images.includes(imageId));
   }
   {
@@ -510,7 +510,7 @@ async function run(pool) {
     check("a junk ?tab falls back to Characters rather than 404ing", html.includes(charId));
   }
   {
-    const html = await text(await unverified.page("/favorites?tab=chat"));
+    const html = await text(await unverified.page("/favorites?tab=chats"));
     check(
       "the teaching empty state names the star and the privacy promise",
       html.includes("Nothing saved yet") && /No one is notified/i.test(html),
@@ -522,7 +522,7 @@ async function run(pool) {
       `UPDATE published_chat SET removed_at = $1, removed_kind = 'author' WHERE public_id = $2`,
       [Date.now(), chatA],
     );
-    const html = await text(await reader.page("/favorites?tab=chat"));
+    const html = await text(await reader.page("/favorites?tab=chats"));
     check("a tombstoned story silently drops out of the list", !html.includes(`Story A ${RUN}`));
     const row = await pool.query(
       `SELECT count(*)::int AS n FROM favorite WHERE user_id=$1 AND target_id=$2`,
@@ -654,7 +654,7 @@ async function run(pool) {
   {
     // chatB has views, chatA has none — "Most viewed" must order by the counter.
     await pool.query(`UPDATE published_chat SET view_count = 0 WHERE public_id = $1`, [chatA]);
-    const html = await text(await reader.page(`/c/${charId}?t=viewed`));
+    const html = await text(await reader.page(`/c/${charId}?stories=viewed`));
     const posA = html.indexOf(`Story A ${RUN}`);
     const posB = html.indexOf(`Story B ${RUN}`);
     check(

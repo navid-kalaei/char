@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useSearchParams } from "next/navigation";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -324,10 +323,16 @@ function LedgerIntegrity({ users }: { users: AdminUserOption[] }) {
   );
 }
 
-export function AdminBilling({ users }: { users: AdminUserOption[] }) {
-  // Deep-linked from payment-anomaly alerts (`adminUrl`): /admin/billing?userId=<id>
-  // preselects that account so alert → investigation is one click.
-  const linkedUserId = useSearchParams().get("userId");
+export function AdminBilling({
+  users,
+  linkedUserId,
+}: {
+  users: AdminUserOption[];
+  /** Deep-linked from payment-anomaly alerts (`adminUrl`): /admin/billing?user=<id>
+   *  preselects that account so alert → investigation is one click. Read on the
+   *  SERVER and handed down (§11.10), so the selection survives SSR. */
+  linkedUserId: string | null;
+}) {
   const [userId, setUserId] = React.useState<string>(
     (linkedUserId && users.some((u) => u.id === linkedUserId) ? linkedUserId : null) ??
       users[0]?.id ??

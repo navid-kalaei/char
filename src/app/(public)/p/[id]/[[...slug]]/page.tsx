@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { personaEditorUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { cache } from "react";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
+import { redirectToCanonical } from "@/lib/community/canonical";
+import { firstValue, withParam } from "@/lib/url-params";
 import { prefetchSession } from "@/lib/auth/current-user";
 import {
   getPublishedPersona,
@@ -43,7 +45,7 @@ import { OwnPersonaCta, UsePersonaButton } from "@/components/community/use-pers
  * `published_*` rows — never the private persona table.
  *
  * The `[[...slug]]` segment is §7.1's decorative slug: resolution is by id
- * alone; a missing/stale/garbled slug 308s to the canonical URL. `?v=N` shows
+ * alone; a missing/stale/garbled slug 308s to the canonical URL. `?version=N` shows
  * an old frozen version read-only (canonical stays the slugged main URL).
  *
  * Deliberately lighter than a character page. 3b mounts reactions, the report
@@ -123,10 +125,10 @@ export default async function PersonaPage(props: PageProps) {
   }
 
   const search = await props.searchParams;
-  const versionParam = firstValue(search.v);
-  // Unknown/garbage `?t=` falls back to the default rather than 400ing a crawler
-  // out of a perfectly good page (the story page's rule).
-  const chatSort = parsePublishedChatSort(firstValue(search.t));
+  const versionParam = firstValue(search.version);
+  // Unknown/garbage `?chats=` falls back to the default rather than 400ing a
+  // crawler out of a perfectly good page (the story page's rule).
+  const chatSort = parsePublishedChatSort(firstValue(search.chats));
   const requestedSeq = versionParam === undefined ? persona.currentSeq : parseSeq(versionParam);
   if (requestedSeq === null || requestedSeq > persona.currentSeq) notFound();
 
@@ -137,11 +139,10 @@ export default async function PersonaPage(props: PageProps) {
   // canonical; old links 308 here).
   const expectedSlug = slugify(current.name);
   const givenSlug = (slug ?? []).join("/");
+  // §11.9: the canonical 308 carries the WHOLE query — it used to forward only
+  // `?version=` and silently reset the chat shelf's sort.
   if (givenSlug !== expectedSlug) {
-    const canonical = personaUrl(persona.publicId, current.name);
-    permanentRedirect(
-      requestedSeq !== persona.currentSeq ? `${canonical}?v=${requestedSeq}` : canonical,
-    );
+    redirectToCanonical(personaUrl(persona.publicId, current.name), search);
   }
 
   const viewing =
@@ -397,7 +398,7 @@ export default async function PersonaPage(props: PageProps) {
                         // §02 draws this as a quiet chip button, not a link —
                         // it sits inside a dense row of metadata.
                         <Link
-                          href={`${personaUrl(persona.publicId, current.name)}?v=${v.seq}`}
+                          href={withParam(personaUrl(persona.publicId, current.name), "version", String(v.seq))}
                           className="flex min-h-6 items-center rounded-md border border-border bg-secondary/60 px-2 py-0.5 text-[10px] font-medium text-foreground/90 transition-colors hover:bg-secondary pointer-coarse:min-h-11"
                         >
                           View this version
@@ -437,7 +438,7 @@ export default async function PersonaPage(props: PageProps) {
                 options={PUBLISHED_CHAT_SORTS}
                 labels={PUBLISHED_CHAT_SORT_LABELS}
                 current={chatSort}
-                hrefFor={(s) => `${canonicalPath}${s === "top" ? "" : `?t=${s}`}#chats`}
+                hrefFor={(s) => `${withParam(canonicalPath, "chats", s === "top" ? null : s)}#chats`}
               />
             ) : null}
           </div>
@@ -512,10 +513,6 @@ export default async function PersonaPage(props: PageProps) {
       </main>
     </PublicShell>
   );
-}
-
-function firstValue(v: string | string[] | undefined): string | undefined {
-  return Array.isArray(v) ? v[0] : v;
 }
 
 function parseSeq(raw: string): number | null {

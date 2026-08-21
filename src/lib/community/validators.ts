@@ -436,14 +436,15 @@ export const CommentCreateSchema = z.object({
 /** POST /api/community/comments response. */
 export const CommentCreatedSchema = z.object({ id: z.string().min(1) });
 
-/** `?c=` on a public page — the Top | New tab. Anything else falls back to the
- *  default rather than 400ing a crawler out of a perfectly good page. */
+/** `?comments=` on a public page — the Top | New switch. Anything else falls back
+ *  to the default rather than 400ing a crawler out of a perfectly good page. */
 export function parseCommentSort(raw: string | undefined): CommentSort {
   return (COMMENT_SORTS as readonly string[]).includes(raw ?? "") ? (raw as CommentSort) : "top";
 }
 
-/** `?t=` on the character page — the Top | Most viewed | New shelf chip. Same
- *  forgiving posture as the comment sort: garbage is the default, not a 400. */
+/** `?stories=` on the character page (`?chats=` on the persona page) — the Top |
+ *  Most viewed | New shelf chip. Same forgiving posture as the comment sort:
+ *  garbage is the default, not a 400. */
 export function parsePublishedChatSort(raw: string | undefined): PublishedChatSort {
   return (PUBLISHED_CHAT_SORTS as readonly string[]).includes(raw ?? "")
     ? (raw as PublishedChatSort)
@@ -509,11 +510,21 @@ export const FavoriteToggleSchema = z.object({
  */
 export const FavoriteStateSchema = z.object({ favorited: z.boolean() });
 
-/** `/favorites?tab=` — a closed union, so a junk tab falls back rather than 404s. */
+/**
+ * `/favorites?tab=` — a closed union, so a junk tab falls back rather than 404s.
+ *
+ * §11.8: a `tab` value is the PLURAL collection noun (`characters`, not
+ * `character`), while the code union stays singular. The plural is DERIVED from
+ * the kind rather than listed a second time (fragility rule 5) — see
+ * {@link favoriteTabValue} for the emitting half.
+ */
 export function parseFavoriteTab(raw: string | undefined): FavoriteTargetKind {
-  return (FAVORITE_TARGET_KINDS as readonly string[]).includes(raw ?? "")
-    ? (raw as FavoriteTargetKind)
-    : "character";
+  return FAVORITE_TARGET_KINDS.find((kind) => favoriteTabValue(kind) === raw) ?? "character";
+}
+
+/** The `?tab=` value for a favoritable kind — the twin of {@link parseFavoriteTab}. */
+export function favoriteTabValue(kind: FavoriteTargetKind): string {
+  return `${kind}s`;
 }
 
 // ── Browse surfaces (slice 6c) ──────────────────────────────────────────────
@@ -524,7 +535,8 @@ export function parseGallerySort(raw: string | undefined): GallerySort {
   return (GALLERY_SORTS as readonly string[]).includes(raw ?? "") ? (raw as GallerySort) : "trending";
 }
 
-/** `/t/[tag]?show=` — the All | Characters | Images segment. */
+/** `/t/[tag]?tab=` — the All | Characters | Images segment (§11.8: tab values
+ *  are plural collection nouns, which these already were). */
 export function parseTagSegment(raw: string | undefined): TagSegment {
   return (TAG_SEGMENTS as readonly string[]).includes(raw ?? "") ? (raw as TagSegment) : "all";
 }

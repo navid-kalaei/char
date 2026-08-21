@@ -99,7 +99,7 @@ describe("topup-cap-blocked alert", () => {
     const line = lastAlertLine();
     expect(line).toContain("[payment-anomaly] topup-cap-blocked");
     expect(line).toContain('"recentCount":12');
-    expect(line).toContain("/admin/billing?userId=u-cap");
+    expect(line).toContain("/admin/billing?user=u-cap");
     // A hammering bot: same user, same hour → no alert storm.
     expect(noteTopupCapBlocked("u-cap", 10, 13, t0 + 1000)).toBe(false);
     expect(errSpy).toHaveBeenCalledOnce();

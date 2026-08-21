@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { usageFacets } from "@/lib/billing/usage-log";
 import { UsageTable } from "@/components/usage/usage-table";
+import { parseUsageUrlState } from "@/components/usage/usage-filters";
 import type { AdminUserOption } from "../billing/page";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +11,13 @@ export const dynamic = "force-dynamic";
 // Cross-user usage & audit log. The table fetches /api/admin/usage (admin
 // guarded server-side); the /admin subtree is already guarded by requireAdmin
 // in admin/layout.tsx — re-checked here for defence in depth.
-export default async function AdminUsagePage() {
+export default async function AdminUsagePage(props: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   await requireAdmin();
+  // §11.12: the filters live in the URL (`?user=` included), so "this account's
+  // spend last week" is a link an admin can paste into an incident thread.
+  const initial = parseUsageUrlState(await props.searchParams);
   const [result, facets] = await Promise.all([
     auth.api.listUsers({
       query: { limit: 500, sortBy: "createdAt", sortDirection: "desc" },
@@ -37,6 +43,8 @@ export default async function AdminUsagePage() {
       <UsageTable
         mode="admin"
         endpoint="/api/admin/usage"
+        basePath="/admin/usage"
+        initial={initial}
         providers={facets.providers}
         models={facets.models}
         users={users}

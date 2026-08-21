@@ -3,14 +3,19 @@ import { listCharacters } from "@/lib/characters/characters";
 import { listChats } from "@/lib/chat/chats";
 import { usageFacets } from "@/lib/billing/usage-log";
 import { UsageTable } from "@/components/usage/usage-table";
+import { parseUsageUrlState } from "@/components/usage/usage-filters";
 
 export const dynamic = "force-dynamic";
 
 // A user's own usage & audit log. The table fetches /api/usage (session-scoped
 // server-side); here we just supply the label maps and filter facets so stored
 // ids render as character names / chat titles.
-export default async function UsagePage() {
+export default async function UsagePage(props: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   const userId = await requireUserId();
+  // §11.12: the filters live in the URL, so this view is shareable/bookmarkable.
+  const initial = parseUsageUrlState(await props.searchParams);
   const [characters, chats, facets] = await Promise.all([
     listCharacters(userId),
     listChats(userId),
@@ -34,6 +39,8 @@ export default async function UsagePage() {
       <UsageTable
         mode="user"
         endpoint="/api/usage"
+        basePath="/settings/usage"
+        initial={initial}
         providers={facets.providers}
         models={facets.models}
         characterNames={characterNames}

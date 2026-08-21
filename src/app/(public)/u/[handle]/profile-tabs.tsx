@@ -12,42 +12,19 @@ import type { PublishedChatCard } from "@/lib/community/published-chats";
 import type { PublishedCharacterCard } from "@/lib/characters/published-cards";
 import type { GalleryImage } from "@/lib/community/published-images";
 import { personaUrl, publishedChatUrl } from "@/lib/community/urls";
+import { withParam } from "@/lib/url-params";
+import { DEFAULT_PROFILE_TAB, PROFILE_TABS as TABS, type ProfileTab } from "./tabs";
 
 /**
- * The profile's four content tabs (wireframe §03). Local-state switching over
- * FOUR server-rendered panels — every panel is in the SSR HTML (hidden, not
- * conditionally rendered), so crawlers read all of it and switching costs no
- * fetch. Personas went live in slice 3a and chats in slice 4a; the rest are
- * intentional empty states until their content types ship (images/characters
- * activate with the character page in slice 5 — owner call 2026-07-26).
+ * The profile's four content tabs (wireframe §03). Every panel is in the SSR
+ * HTML (hidden, not conditionally rendered), so crawlers read all of it — and
+ * the ACTIVE one is now `?tab=` (§11.12), server state, so a tab is shareable
+ * and back-button-able exactly like `/favorites`'s. It used to be `useState`,
+ * which made a profile's most-linkable views unlinkable (§8.5/§8.6).
+ *
+ * The tab table itself lives in `./tabs` so the server page can parse `?tab=`
+ * with the same list.
  */
-
-const TABS = [
-  {
-    key: "characters",
-    label: "Characters",
-    noun: "characters",
-    ownHref: "/library",
-    ownCta: "Go to your characters",
-  },
-  { key: "chats", label: "Chats", noun: "chats", ownHref: "/chats", ownCta: "Go to your chats" },
-  {
-    key: "images",
-    label: "Images",
-    noun: "images",
-    ownHref: "/library",
-    ownCta: "Go to your characters",
-  },
-  {
-    key: "personas",
-    label: "Personas",
-    noun: "personas",
-    ownHref: "/personas",
-    ownCta: "Go to your personas",
-  },
-] as const;
-
-type TabKey = (typeof TABS)[number]["key"];
 
 /**
  * §03's Top / New switch — "the same sort vocabulary as the rest of the
@@ -67,6 +44,8 @@ function ranked<T>(items: T[], sort: Sort, score: (t: T) => number): T[] {
 }
 
 export function ProfileTabs({
+  active,
+  basePath,
   displayName,
   isOwn,
   counts,
@@ -76,6 +55,10 @@ export function ProfileTabs({
   images,
   imageReactions,
 }: {
+  /** The `?tab=` the server resolved — this component no longer owns tab state. */
+  active: ProfileTab;
+  /** The profile's canonical path; the tab links hang `?tab=` off it. */
+  basePath: string;
   displayName: string;
   isOwn: boolean;
   counts: ProfileCounts;
@@ -91,15 +74,17 @@ export function ProfileTabs({
    *  page — that hide is page-only curation and never reaches a profile. */
   images: GalleryImage[];
 }) {
-  const [active, setActive] = React.useState<TabKey>("characters");
   // ONE preference across the tabs: "show me the best of it" is a reading mode,
   // not a per-tab setting, and a switch that reset on every tab change would
-  // read as broken.
+  // read as broken. Still client state — a sort is a reorder of already-rendered
+  // rows, not an identity, so it earns no URL (§11.1's line).
   const [sort, setSort] = React.useState<Sort>("top");
-  const tabRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
+  const tabRefs = React.useRef<(HTMLAnchorElement | null)[]>([]);
 
-  // Roving tabindex + arrow keys — the ARIA tabs contract, so role="tab" isn't
-  // a semantic lie to screen readers.
+  // Roving tabindex + arrow keys move FOCUS; Enter/Space follows the link. This
+  // is the ARIA tabs contract's manual-activation variant, which is what a
+  // URL-backed tab has to be — arrow-to-activate would fire a navigation per
+  // keypress.
   function onKeyDown(e: React.KeyboardEvent, index: number) {
     let next: number | null = null;
     if (e.key === "ArrowRight") next = (index + 1) % TABS.length;
@@ -108,9 +93,6 @@ export function ProfileTabs({
     else if (e.key === "End") next = TABS.length - 1;
     if (next === null) return;
     e.preventDefault();
-    const tab = TABS[next];
-    if (!tab) return;
-    setActive(tab.key);
     tabRefs.current[next]?.focus();
   }
 
@@ -124,18 +106,18 @@ export function ProfileTabs({
         {TABS.map((tab, i) => {
           const selected = active === tab.key;
           return (
-            <button
+            <Link
               key={tab.key}
               ref={(el) => {
                 tabRefs.current[i] = el;
               }}
-              type="button"
+              href={withParam(basePath, "tab", tab.key === DEFAULT_PROFILE_TAB ? null : tab.key)}
+              scroll={false}
               role="tab"
               id={`profile-tab-${tab.key}`}
               aria-selected={selected}
               aria-controls={`profile-panel-${tab.key}`}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setActive(tab.key)}
               onKeyDown={(e) => onKeyDown(e, i)}
               className={cn(
                 "-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
@@ -146,9 +128,9 @@ export function ProfileTabs({
             >
               {tab.label}
               <span className="text-xs tabular-nums text-muted-foreground/70">
-                {counts[tab.key]}
+                {counts[tab.countKey]}
               </span>
-            </button>
+            </Link>
           );
         })}
       </div>
@@ -165,7 +147,7 @@ export function ProfileTabs({
               HAS a popularity signal. Personas have none (no reactions, no view
               count of their own), so they stay newest-first with no switch
               rather than wearing a "Top" that would order by nothing. */}
-          {tab.key !== "personas" && counts[tab.key] > 0 ? (
+          {tab.key !== "personas" && counts[tab.countKey] > 0 ? (
             <div className="flex w-fit pt-3">
               <SortSwitch
                 ariaLabel={`Sort ${tab.noun}`}
@@ -212,7 +194,7 @@ export function ProfileTabs({
                 </li>
               ))}
             </ul>
-          ) : tab.key === "chats" && chats.length > 0 ? (
+          ) : tab.key === "stories" && chats.length > 0 ? (
             <ul className="flex flex-col gap-2.5 py-4">
               {ranked(chats, sort, (c) => c.forkCount * 1000 + c.messageCount).map((c) => (
                 <li key={c.publicId}>

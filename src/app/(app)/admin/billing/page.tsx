@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
+import { firstValue } from "@/lib/url-params";
 import { AdminBilling } from "./admin-billing";
 import { PaymentRails } from "./payment-rails";
 import { PlatformOverview } from "./platform-overview";
@@ -23,8 +24,14 @@ export interface AdminUserOption {
 // Admin billing: look up any user's wallet balance + ledger and comp/correct
 // credit. The /admin subtree is guarded by requireAdmin in admin/layout.tsx;
 // re-checked here for defence in depth.
-export default async function AdminBillingPage() {
+export default async function AdminBillingPage(props: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   const adminId = await requireAdmin();
+  // §11.10: `?user=` is a bookmarkable deep link (the payment-anomaly Discord
+  // alerts point here), not a one-shot handoff — so it is SERVER-read and
+  // arrives as a prop, rather than being fished out of the URL after hydration.
+  const linkedUserId = firstValue((await props.searchParams).user) ?? null;
   const result = await auth.api.listUsers({
     query: { limit: 500, sortBy: "createdAt", sortDirection: "desc" },
     headers: await headers(),
@@ -48,7 +55,7 @@ export default async function AdminBillingPage() {
         <PlatformOverview users={users} />
         <RiskReview users={users} currentAdminId={adminId} />
         <PaymentRails />
-        <AdminBilling users={users} />
+        <AdminBilling users={users} linkedUserId={linkedUserId} />
       </div>
     </main>
   );

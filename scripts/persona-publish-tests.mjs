@@ -565,13 +565,13 @@ async function run(pool) {
     `status ${staleSlug.status} loc ${staleSlug.headers.get("location")}`,
   );
 
-  const oldVersion = await fetch(`${BASE}${canonical}?v=1`, { redirect: "manual" });
+  const oldVersion = await fetch(`${BASE}${canonical}?version=1`, { redirect: "manual" });
   const oldHtml = oldVersion.status === 200 ? await oldVersion.text() : "";
-  check("?v=1 renders the FROZEN v1 content", oldVersion.status === 200 && oldHtml.includes(DESC_V1), `status ${oldVersion.status}`);
+  check("?version=1 renders the FROZEN v1 content", oldVersion.status === 200 && oldHtml.includes(DESC_V1), `status ${oldVersion.status}`);
   check("old-version view is labeled frozen", oldHtml.includes("frozen version"));
-  const badVersion = await fetch(`${BASE}${canonical}?v=99`, { redirect: "manual" });
+  const badVersion = await fetch(`${BASE}${canonical}?version=99`, { redirect: "manual" });
   check("out-of-range ?v → 404", badVersion.status === 404, `status ${badVersion.status}`);
-  const nanVersion = await fetch(`${BASE}${canonical}?v=abc`, { redirect: "manual" });
+  const nanVersion = await fetch(`${BASE}${canonical}?version=abc`, { redirect: "manual" });
   check("non-numeric ?v → 404", nanVersion.status === 404, `status ${nanVersion.status}`);
 
   const unknown = await fetch(`${BASE}/p/zzzzzzzzzzzz`, { redirect: "manual" });

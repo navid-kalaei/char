@@ -3,7 +3,9 @@ import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listFavorites, FAVORITES_PER_TAB } from "@/lib/community/favorites";
 import { FAVORITE_TARGET_KINDS, FAVORITE_TAB_LABELS } from "@/lib/community/types";
-import { parseFavoriteTab } from "@/lib/community/validators";
+import { favoriteTabValue, parseFavoriteTab } from "@/lib/community/validators";
+import { FAVORITES_PATH } from "@/lib/community/urls";
+import { firstValue, withParam } from "@/lib/url-params";
 import { FavoriteCell } from "./favorite-cell";
 
 /**
@@ -18,7 +20,8 @@ import { FavoriteCell } from "./favorite-cell";
  *
  * Three tabs, one per favoritable kind, as a plain `?tab=` LINK — server state,
  * so a tab is shareable, back-button-able and needs no client component. Each
- * tab keeps its own recently-saved order.
+ * tab keeps its own recently-saved order. The URL value is the PLURAL noun
+ * (§11.8), derived from the kind rather than listed twice.
  */
 
 export const dynamic = "force-dynamic";
@@ -33,8 +36,7 @@ type PageProps = { searchParams: Promise<{ [key: string]: string | string[] | un
 
 export default async function FavoritesPage(props: PageProps) {
   const userId = await requireUserId();
-  const raw = (await props.searchParams).tab;
-  const active = parseFavoriteTab(typeof raw === "string" ? raw : undefined);
+  const active = parseFavoriteTab(firstValue((await props.searchParams).tab));
 
   // All three tabs, so the counts beside the tab labels are real. Each is one
   // capped index scan of this user's rows joined to its target table — a
@@ -59,7 +61,7 @@ export default async function FavoritesPage(props: PageProps) {
           return (
             <Link
               key={kind}
-              href={`/favorites?tab=${kind}`}
+              href={withParam(FAVORITES_PATH, "tab", favoriteTabValue(kind))}
               aria-current={selected ? "page" : undefined}
               className={`-mb-px flex items-center gap-1.5 border-b-2 pb-3 text-[13px] transition-colors pointer-coarse:min-h-11 ${
                 selected

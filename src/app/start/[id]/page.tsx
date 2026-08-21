@@ -8,6 +8,7 @@ import { clonePublicCharacter } from "@/lib/characters/public-library";
 import { bumpChatStarted } from "@/lib/characters/published-catalog";
 import { startUrl, type StartDestination } from "@/lib/community/urls";
 import { chatUrl, studioUrl } from "@/lib/app-urls";
+import { firstValue } from "@/lib/url-params";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export default async function StartPage(props: {
 }) {
   const params = await props.params;
   const id = decodeURIComponent(params.id);
-  // §3.1 decision 18: `?v=N` starts a chat with a specific PUBLISHED version —
+  // §3.1 decision 18: `?version=N` starts a chat with a specific PUBLISHED version —
   // the character page's timeline links here. Garbage parses to undefined (the
   // latest), which is the same thing the bare URL means; a version that doesn't
   // exist is a 404 further down, never a silent swap to a different snapshot.
@@ -56,7 +57,7 @@ export default async function StartPage(props: {
   }
   const userId = user.id;
 
-  // Already theirs — just open it. Only for the bare (latest) form: with `?v=`
+  // Already theirs — just open it. Only for the bare (latest) form: with `?version=`
   // the visitor asked for a SPECIFIC published snapshot, and their own lineage
   // may sit on a different one.
   if (version === undefined) {
@@ -91,12 +92,12 @@ function landing(lineageRef: string, to: StartDestination): string {
 function parseDestination(sp: {
   [key: string]: string | string[] | undefined;
 }): StartDestination {
-  const raw = Array.isArray(sp.to) ? sp.to[0] : sp.to;
+  const raw = firstValue(sp.to);
   return raw === "images" ? "images" : "chat";
 }
 
 function parseVersion(sp: { [key: string]: string | string[] | undefined }): number | undefined {
-  const raw = Array.isArray(sp.v) ? sp.v[0] : sp.v;
+  const raw = firstValue(sp.version);
   if (raw === undefined || !/^\d{1,6}$/.test(raw)) return undefined;
   const n = Number(raw);
   return n >= 1 ? n : undefined;

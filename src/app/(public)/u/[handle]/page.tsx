@@ -18,6 +18,8 @@ import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 import { ReportMenu } from "@/components/community/report-modal";
 import { ProfileTabs } from "./profile-tabs";
+import { parseProfileTab } from "./tabs";
+import { firstValue } from "@/lib/url-params";
 import { ProfileAvatar } from "./profile-avatar";
 import { EditNameButton } from "./edit-name";
 import { EditBioButton } from "./edit-bio";
@@ -37,7 +39,13 @@ import { EditBioButton } from "./edit-bio";
 
 export const dynamic = "force-dynamic";
 
-type PageProps = { params: Promise<{ handle: string }> };
+type PageProps = {
+  params: Promise<{ handle: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+};
+
+/** `generateMetadata` takes the same props but reads only `params`. */
+type MetadataProps = { params: Promise<{ handle: string }> };
 
 async function resolveProfile(rawParam: string): Promise<PublicProfile | null> {
   let raw: string;
@@ -55,7 +63,7 @@ async function resolveProfile(rawParam: string): Promise<PublicProfile | null> {
   return getPublicProfile(check.handle);
 }
 
-export async function generateMetadata(props: PageProps): Promise<Metadata> {
+export async function generateMetadata(props: MetadataProps): Promise<Metadata> {
   const { handle } = await props.params;
   // Shares the page's query via React cache() on getPublicProfile.
   const profile = await resolveProfile(handle);
@@ -117,6 +125,10 @@ export default async function ProfilePage(props: PageProps) {
   const { handle } = await props.params;
   const profile = await resolveProfile(handle);
   if (!profile) notFound();
+  // §11.12: which tab is open is URL state, so a profile's most-linkable views
+  // are linkable. Junk falls back to the first tab — never a 404 on a public
+  // browse surface (§11.11).
+  const activeTab = parseProfileTab(firstValue((await props.searchParams).tab));
 
   const session = await sessionPending;
   const isOwn = session?.user?.id === profile.id;
@@ -331,6 +343,8 @@ export default async function ProfilePage(props: PageProps) {
         {/* ── Tabs — all four live: personas (3a), chats (4a), characters (5b),
             images (5c) (wireframe §03) ── */}
         <ProfileTabs
+          active={activeTab}
+          basePath={profileUrl(profile.handle)}
           displayName={profile.name}
           isOwn={isOwn}
           counts={counts}

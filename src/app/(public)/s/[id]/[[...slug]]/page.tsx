@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cache } from "react";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
+import { redirectToCanonical } from "@/lib/community/canonical";
+import { firstValue } from "@/lib/url-params";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, publishedCharacter } from "@/db/index";
 import { prefetchSession } from "@/lib/auth/current-user";
@@ -102,10 +104,10 @@ export default async function PublishedChatPage(props: PageProps) {
   const { id, slug } = await props.params;
   const chat = await resolveChat(id);
   if (!chat) notFound();
-  // Unknown/garbage `?c=` falls back to the default rather than 400ing a crawler
-  // out of a perfectly good page.
-  const rawSort = (await props.searchParams).c;
-  const commentSort = parseCommentSort(typeof rawSort === "string" ? rawSort : undefined);
+  // Unknown/garbage `?comments=` falls back to the default rather than 400ing a
+  // crawler out of a perfectly good page.
+  const searchParams = await props.searchParams;
+  const commentSort = parseCommentSort(firstValue(searchParams.comments));
 
   // ── Tombstone stub (wireframe §04) — renders at any slug. ──
   if (chat.removedKind !== null) {
@@ -116,8 +118,9 @@ export default async function PublishedChatPage(props: PageProps) {
   // canonical; old links 308 here).
   const expectedSlug = slugify(chat.title);
   const givenSlug = (slug ?? []).join("/");
+  // §11.9: the canonical 308 carries the whole query (it used to drop `?c=`).
   if (givenSlug !== expectedSlug) {
-    permanentRedirect(publishedChatUrl(chat.publicId, chat.title));
+    redirectToCanonical(publishedChatUrl(chat.publicId, chat.title), searchParams);
   }
 
   const [messages, session, personaParent, personaVersion, catalogRows, continuations] = await Promise.all([

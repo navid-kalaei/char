@@ -68,7 +68,19 @@
     ".next-charbrowse/types/**/*.ts",
     ".next-charbrowse/dev/types/**/*.ts",
     ".next-qa-gallery/types/**/*.ts",
-    ".next-qa-gallery/dev/types/**/*.ts"
+    ".next-qa-gallery/dev/types/**/*.ts",
+    ".next-charpub/types/**/*.ts",
+    ".next-charpub/dev/types/**/*.ts",
+    ".next-persona/types/**/*.ts",
+    ".next-persona/dev/types/**/*.ts",
+    ".next-chatfork/types/**/*.ts",
+    ".next-chatfork/dev/types/**/*.ts",
+    ".next-charfav/types/**/*.ts",
+    ".next-charfav/dev/types/**/*.ts",
+    ".next-share-test/types/**/*.ts",
+    ".next-share-test/dev/types/**/*.ts",
+    ".next-charmq/types/**/*.ts",
+    ".next-charmq/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

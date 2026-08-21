@@ -166,7 +166,7 @@ export default async function AdminPage(
     searchParams: Promise<{
       page?: string | string[];
       q?: string | string[];
-      chats?: string | string[];
+      has?: string | string[];
       online?: string | string[];
       size?: string | string[];
       sort?: string | string[];
@@ -178,7 +178,9 @@ export default async function AdminPage(
   const adminId = await requireAdmin();
 
   const q = firstParam(searchParams.q).trim();
-  const hasChatsFilter = firstParam(searchParams.chats) === "1";
+  // §11.7: `has` is the boolean-predicate param; `?chats=1` said nothing about
+  // what the 1 meant.
+  const hasChatsFilter = firstParam(searchParams.has) === "chats";
   const onlineFilter = firstParam(searchParams.online) === "1";
   const page = Math.max(1, parseInt(firstParam(searchParams.page), 10) || 1);
   const sizeParam = parseInt(firstParam(searchParams.size), 10);

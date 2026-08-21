@@ -8,7 +8,7 @@
 //   - the MIGRATION BACKFILL: the 0032 statement is re-executed verbatim from
 //     the migration file and must be a no-op — including for a character that
 //     has since published a v2 (idempotency that a re-run can't undo);
-//   - VERSION CHATTABILITY (decision 18): `/start/[id]?v=N` clones the OLD
+//   - VERSION CHATTABILITY (decision 18): `/start/[id]?version=N` clones the OLD
 //     version's card, not the current one, and an out-of-range version 404s
 //     instead of silently handing over a different character;
 //   - the WIDENED B1 GATE (carried over from 4b): a chat pinned to a card that
@@ -703,9 +703,9 @@ async function run(pool) {
     );
     hero.v2Card = v2Card;
 
-    // /start?v=1 must clone the OLD bytes, not the current ones.
-    const start = await raw.fetch(`/start/${hero.publicId}?v=1`);
-    check("/start?v=1 redirects into a chat", start.status === 307 || start.status === 303, `got ${start.status}`);
+    // /start?version=1 must clone the OLD bytes, not the current ones.
+    const start = await raw.fetch(`/start/${hero.publicId}?version=1`);
+    check("/start?version=1 redirects into a chat", start.status === 307 || start.status === 303, `got ${start.status}`);
     const dest = start.headers.get("location") ?? "";
     // The redirect carries the lineage's humane short id (§7.1 inward); accept
     // the legacy UUID form too so this check doesn't pin the URL scheme.
@@ -722,9 +722,9 @@ async function run(pool) {
       `${clonedCard} vs v1 ${hero.cardId}`,
     );
 
-    const bad = await raw.fetch(`/start/${hero.publicId}?v=99`);
+    const bad = await raw.fetch(`/start/${hero.publicId}?version=99`);
     check(
-      "/start?v=99 404s rather than silently starting a different version",
+      "/start?version=99 404s rather than silently starting a different version",
       bad.status === 404,
       `got ${bad.status}`,
     );
@@ -859,7 +859,7 @@ async function run(pool) {
     check("the character's name is server-rendered (§8.1 crawlable)", html.includes(`Seraphine ${RUN}`));
     check("the About text is in the HTML", html.includes("Rewritten for v2"));
     check("Start chat points at /start", html.includes(`/start/${hero.publicId}`));
-    check("the version timeline offers the old version", html.includes(`/start/${hero.publicId}?v=1`));
+    check("the version timeline offers the old version", html.includes(`/start/${hero.publicId}?version=1`));
     check("the current version is marked", /Current/.test(html));
     check("the public-chats shelf lists the story", html.includes(`Old version story ${RUN}`));
     check("the three shelf chips render", /Most viewed/.test(html) && /&#x27;|Top/.test(html));
@@ -881,11 +881,11 @@ async function run(pool) {
       (bareUrl.headers.get("location") ?? "").endsWith(canonical),
       bareUrl.headers.get("location"),
     );
-    const staleSlug = await anon.fetch(`/c/${hero.publicId}/some-old-name?t=new`);
+    const staleSlug = await anon.fetch(`/c/${hero.publicId}/some-old-name?stories=new`);
     check("a stale slug 308s and KEEPS the sort param", staleSlug.status === 308, `got ${staleSlug.status}`);
     check(
-      "…carrying ?t=new through",
-      (staleSlug.headers.get("location") ?? "").includes("t=new"),
+      "…carrying ?stories=new through",
+      (staleSlug.headers.get("location") ?? "").includes("stories=new"),
       staleSlug.headers.get("location"),
     );
 
@@ -1052,7 +1052,7 @@ async function run(pool) {
 
     const tombStart = await raw.fetch(`/start/${hero.publicId}`);
     check("/start 404s for a tombstoned character", tombStart.status === 404, `got ${tombStart.status}`);
-    const tombVersion = await raw.fetch(`/start/${hero.publicId}?v=1`);
+    const tombVersion = await raw.fetch(`/start/${hero.publicId}?version=1`);
     check("…including its old versions", tombVersion.status === 404, `got ${tombVersion.status}`);
     const tombReact = await other.fetch(
       "/api/community/reactions",

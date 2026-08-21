@@ -22,6 +22,7 @@ import {
 import { Chip, ColHead, ItemPreview, ItemStatus, OldestOpen, ReasonChip, itemHref } from "./ui";
 import { ModerationNav } from "./moderation-nav";
 import { cn } from "@/lib/utils";
+import { queryString, withParam } from "@/lib/url-params";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +53,8 @@ const ROW_GRID =
 interface SearchParams {
   status?: string;
   sort?: string;
-  type?: string;
+  /** §11.7: ONE name for the target-kind union — the detail page's word too. */
+  kind?: string;
   reason?: string;
 }
 
@@ -60,26 +62,17 @@ function pick<T extends string>(raw: string | undefined, allowed: readonly T[]):
   return raw !== undefined && (allowed as readonly string[]).includes(raw) ? (raw as T) : undefined;
 }
 
-/** One filter link: keeps the other params, drops its own when re-selected. */
-function filterHref(current: SearchParams, key: keyof SearchParams, value: string | null): string {
-  const next = new URLSearchParams();
-  for (const [k, v] of Object.entries({ ...current, [key]: value })) {
-    if (v) next.set(k, v);
-  }
-  const qs = next.toString();
-  return qs ? `/admin/moderation?${qs}` : "/admin/moderation";
-}
-
 /** A labelled run of filter chips (§1a's "Sort / Type / Reason / Status"). */
 function FilterRow({
   label,
-  current,
+  base,
   paramKey,
   options,
   selected,
 }: {
   label: string;
-  current: SearchParams;
+  /** This page's current URL, query and all — each chip swaps ONE param on it. */
+  base: string;
   paramKey: keyof SearchParams;
   options: { value: string | null; label: string }[];
   selected: string | undefined;
@@ -92,7 +85,7 @@ function FilterRow({
         return (
           <Link
             key={o.label}
-            href={filterHref(current, paramKey, o.value)}
+            href={withParam(base, paramKey, o.value)}
             aria-current={active ? "true" : undefined}
             className="rounded-full transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -119,9 +112,11 @@ export default async function AdminModerationPage({
   const sp = await searchParams;
   const status = pick<QueueStatus>(sp.status, QUEUE_STATUSES) ?? "open";
   const sort = pick<QueueSort>(sp.sort, QUEUE_SORTS) ?? "priority";
-  const targetKind = pick<CommunityTargetKind>(sp.type, COMMUNITY_TARGET_KINDS);
+  const targetKind = pick<CommunityTargetKind>(sp.kind, COMMUNITY_TARGET_KINDS);
   const reason = pick<ReportReason>(sp.reason, REPORT_REASONS);
-  const current: SearchParams = { status, sort, type: targetKind, reason };
+  // The canonical form of what is on screen — every chip is one `withParam` off
+  // it (§8.10: this page used to own one of the five query-string serializers).
+  const base = "/admin/moderation" + queryString({ status, sort, kind: targetKind, reason });
 
   const items = await listQueue({ status, sort, targetKind, reason });
   const oldest = items.reduce<number | null>(
@@ -140,7 +135,7 @@ export default async function AdminModerationPage({
             <div className="ml-auto">
               <FilterRow
                 label="Sort"
-                current={current}
+                base={base}
                 paramKey="sort"
                 selected={sort}
                 options={QUEUE_SORTS.map((s) => ({ value: s, label: QUEUE_SORT_LABELS[s] }))}
@@ -150,8 +145,8 @@ export default async function AdminModerationPage({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <FilterRow
               label="Type"
-              current={current}
-              paramKey="type"
+              base={base}
+              paramKey="kind"
               selected={targetKind}
               options={[
                 { value: null, label: "All" },
@@ -164,7 +159,7 @@ export default async function AdminModerationPage({
             <Divider />
             <FilterRow
               label="Reason"
-              current={current}
+              base={base}
               paramKey="reason"
               selected={reason}
               options={[
@@ -175,7 +170,7 @@ export default async function AdminModerationPage({
             <Divider />
             <FilterRow
               label="Status"
-              current={current}
+              base={base}
               paramKey="status"
               selected={status}
               options={QUEUE_STATUSES.map((s) => ({

@@ -735,12 +735,12 @@ async function run(pool) {
       html.includes(ROOT_BODY) && html.includes(REPLY_BODY) && html.includes(`@${OTHER_HANDLE}`),
       "comment thread missing from the HTML",
     );
-    check("comment sort tabs are plain links (?c=new)", html.includes("?c=new#comments"), "sort links missing");
-    const newSort = await fetch(`${BASE}${canonicalMain}?c=new`, { redirect: "manual" });
+    check("comment sort tabs are plain links (?comments=new)", html.includes("?comments=new#comments"), "sort links missing");
+    const newSort = await fetch(`${BASE}${canonicalMain}?comments=new`, { redirect: "manual" });
     const newHtml = newSort.status === 200 ? await newSort.text() : "";
-    check("?c=new renders the thread too", newSort.status === 200 && newHtml.includes(ROOT_BODY), `status ${newSort.status}`);
-    const junkSort = await fetch(`${BASE}${canonicalMain}?c=wat`, { redirect: "manual" });
-    check("junk ?c= falls back to the default (never a 400)", junkSort.status === 200, `status ${junkSort.status}`);
+    check("?comments=new renders the thread too", newSort.status === 200 && newHtml.includes(ROOT_BODY), `status ${newSort.status}`);
+    const junkSort = await fetch(`${BASE}${canonicalMain}?comments=wat`, { redirect: "manual" });
+    check("junk ?comments= falls back to the default (never a 400)", junkSort.status === 200, `status ${junkSort.status}`);
   }
 
   // ── Report a comment (the `comment` target kind resolves via its parent) ──

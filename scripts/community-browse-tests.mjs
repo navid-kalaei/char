@@ -601,12 +601,12 @@ async function run(pool) {
   // ── segments ───────────────────────────────────────────────────────────────
   console.log("\n— tag segments —");
   {
-    const chars = await html(await anon.fetch(`/t/${TAG_MAIN_KEY}?show=characters`));
-    check("?show=characters keeps the characters", chars.includes(charA));
+    const chars = await html(await anon.fetch(`/t/${TAG_MAIN_KEY}?tab=characters`));
+    check("?tab=characters keeps the characters", chars.includes(charA));
     check("…and drops the images", !chars.includes(imgVisible));
 
-    const images = await html(await anon.fetch(`/t/${TAG_MAIN_KEY}?show=images`));
-    check("?show=images keeps the images", images.includes(imgVisible));
+    const images = await html(await anon.fetch(`/t/${TAG_MAIN_KEY}?tab=images`));
+    check("?tab=images keeps the images", images.includes(imgVisible));
     // An image tile links to `/c/<char>/<slug>?img=…`, so the absence test has
     // to be about the character CELL — the query-less link.
     const cellLink = new RegExp(`href="/c/${charA}[^?"]*"`);
@@ -616,7 +616,7 @@ async function run(pool) {
       "character cell link found in the images-only view",
     );
 
-    const bogus = await anon.fetch(`/t/${TAG_MAIN_KEY}?show=sideways`);
+    const bogus = await anon.fetch(`/t/${TAG_MAIN_KEY}?tab=sideways`);
     check("a junk segment falls back to All, never a 400", bogus.status === 200, `got ${bogus.status}`);
   }
 

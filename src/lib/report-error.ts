@@ -267,7 +267,7 @@ export function discordAnomalyMessage(
   else if (userId) {
     // Central fallback: any alert naming a user links to its admin page even
     // when the call site never built a URL.
-    lines.push(`${resolveAppUrl()}/admin/billing?userId=${encodeURIComponent(userId)}`);
+    lines.push(`${resolveAppUrl()}/admin/billing?user=${encodeURIComponent(userId)}`);
   }
   const head = lines.join("\n");
   // Discord caps content at 2000 chars — give the blob whatever room is left;

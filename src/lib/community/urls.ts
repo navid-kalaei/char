@@ -10,6 +10,7 @@
  */
 
 import { tagKey } from "@/lib/community/types";
+import { buildSearchParams } from "@/lib/url-params";
 
 /** Canonical profile path for a (normalized, lowercase) handle. */
 export function profileUrl(handle: string): string {
@@ -87,10 +88,10 @@ export function startUrl(
   opts?: { version?: number | undefined; to?: StartDestination },
 ): string {
   const base = `/start/${encodeURIComponent(publicId)}`;
-  const q = new URLSearchParams();
-  if (opts?.version !== undefined) q.set("v", String(opts.version));
-  if (opts?.to === "images") q.set("to", "images");
-  const query = q.toString();
+  const query = buildSearchParams([{ key: "version" }, { key: "to", default: "chat" }], {
+    version: opts?.version,
+    to: opts?.to,
+  });
   return query ? `${base}?${query}` : base;
 }
 
