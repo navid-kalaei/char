@@ -3,6 +3,7 @@ import {
   index,
   uniqueIndex,
   unique,
+  foreignKey,
   primaryKey,
   check,
   uuid,
@@ -134,6 +135,9 @@ export const paymentTopup = pgTable(
   },
   (table) => [
     unique("payment_topup_provider_provider_ref_key").on(table.provider, table.providerRef),
+    // "This account's top-ups" is a per-user read (billing page, admin ledger,
+    // the account-deletion sweep) and had no index behind it.
+    index("payment_topup_user_idx").on(table.userId),
   ],
 );
 
@@ -245,6 +249,11 @@ export const promoCode = pgTable(
   },
   (table) => [
     unique("promo_code_code_key").on(table.code),
+    foreignKey({
+      columns: [table.campaignId],
+      foreignColumns: [promoCampaign.id],
+      name: "promo_code_campaign_fkey",
+    }).onDelete("cascade"),
     index("promo_code_campaign_idx").using("btree", table.campaignId.asc().nullsLast()),
     check(
       "promo_code_redeemed_chk",

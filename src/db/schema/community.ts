@@ -310,6 +310,10 @@ export const comment = pgTable(
     index("comment_target_idx").on(table.targetKind, table.targetId, table.createdAt),
     // Reply lookup when a root is removed/deleted, and the one-level check.
     index("comment_parent_idx").on(table.parentId).where(sql`parent_id IS NOT NULL`),
+    // Isolation reads filter on user_id (the author's own comments, and the
+    // account-deletion sweep); it was the one user-keyed column here with no
+    // index behind it.
+    index("comment_user_idx").on(table.userId),
     check("comment_target_kind", sql.raw(`target_kind IN (${sqlList(COMMENT_TARGET_KINDS)})`)),
     check("comment_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
     check("comment_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),

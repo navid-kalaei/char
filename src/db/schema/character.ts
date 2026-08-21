@@ -64,6 +64,24 @@ export const characterLineage = pgTable(
     source: text().notNull(),
     tagsOverride: jsonb("tags_override").$type<string[]>(),
     addedAt: bigint("added_at", { mode: "number" }).notNull(),
+    /**
+     * Tombstone for `DELETE /api/characters/[id]?keep=chats` — the door that
+     * removes the character but PROMISES to keep its conversations.
+     *
+     * The row has to survive for that promise to mean anything: a chat is
+     * addressed `/chats/<characterRef>/<chatRef>` and the page resolves the
+     * character segment, so hard-deleting the lineage left the kept chats
+     * unopenable (and, once the list stopped rendering rows it couldn't
+     * address, invisible). It is also what lets `chat.lineage_id` carry a real
+     * foreign key: the only remaining hard delete is the one that takes the
+     * chats with it.
+     *
+     * A tombstoned lineage is NOT a character. `listLineages` (and therefore
+     * the library, the studio picker and every name map) excludes it, and
+     * `resolveLineageRef` refuses it unless a caller explicitly opts in — the
+     * chat pages are the only two that do.
+     */
+    deletedAt: bigint("deleted_at", { mode: "number" }),
   },
   (table) => [
     uniqueIndex("character_lineage_short_id_uq").on(table.shortId),
