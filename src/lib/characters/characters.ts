@@ -22,6 +22,7 @@ import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-a
 import { unbornLineageIds } from "@/lib/characters/creator-store";
 import { removeFromImported } from "@/lib/characters/character-trust";
 import { deleteChatsForCharacter } from "@/lib/chat/chats";
+import { nowMs } from "@/lib/now";
 import { reportError } from "@/lib/report-error";
 import { isUniqueViolation } from "@/lib/db/errors";
 import * as cstore from "@/lib/characters/character-store";
@@ -110,6 +111,16 @@ export interface Character {
   createdAt: number;
   /** Hidden from the main library grid (char-side only). See character-archive. */
   archived: boolean;
+  /**
+   * The character was DELETED with `?keep=chats` — the lineage survives only as
+   * the anchor its kept conversations resolve through (migration 0065).
+   *
+   * Only ever true on the chat surfaces: `listLineages` filters tombstones out,
+   * so every library/studio/name-map read gets `false` by construction. What it
+   * gates is the send path — a deleted character's history stays readable, but
+   * it can't be talked to.
+   */
+  deleted: boolean;
   /** Provenance of the lineage: created here, imported, or a public clone. */
   source: cstore.OwnedSource;
 }
@@ -374,6 +385,9 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
     favorite: Boolean(entry.fav ?? d.extensions?.fav),
     createdAt: typeof entry.date_added === "number" ? entry.date_added : 0,
     archived,
+    // Overwritten from the lineage row by recordToCharacter; a character built
+    // straight from a card (no lineage) is never a tombstone.
+    deleted: false,
     source: "created",
   };
 }
@@ -497,6 +511,9 @@ function recordToCharacter(
   ch.cardId = record.cardId; // the snapshot bytes this view resolves to
   ch.avatarHash = record.avatarHash;
   ch.source = lineage.source;
+  // Derived from the row rather than passed in: every caller already hands over
+  // the lineage, so a tombstone can never be forgotten at one of them.
+  ch.deleted = lineage.deletedAt != null;
   if (lineage.tagsOverride) ch.tags = lineage.tagsOverride;
   return ch;
 }
@@ -517,6 +534,9 @@ export function publicCardToCharacter(
     record,
     {
       id: entry.publicId,
+      // A catalog entry is never tombstoned through this path — removal goes
+      // through the §5 cascade, not a lineage delete.
+      deletedAt: null,
       // The catalog publicId already IS a humane short id (§7.1), so the
       // synthetic lineage's alias is itself.
       shortId: entry.publicId,
@@ -609,11 +629,22 @@ export async function getCharacterSnapshot(
 }
 
 /**
- * Permanently delete a character (by lineageId). Drops the lineage + its history
- * and, by default, also clears its char-side chat sessions, archive and trust
- * entries so nothing dangles. The shared, immutable card records / avatar blobs
- * and entitlement pointers stay (other lineages may share a deduped card; a
- * later GC sweep reclaims true orphans). Pass deleteChats=false to keep chats.
+ * Delete a character (by lineageId), in one of TWO shapes:
+ *
+ * - **`deleteChats: true` (default) — a real delete.** The lineage row goes, and
+ *   the `chat.lineage_id` FK cascade takes its conversations with it. That
+ *   cascade IS the contract now, so it cannot half-happen.
+ * - **`deleteChats: false` — the `?keep=chats` door.** The lineage is
+ *   TOMBSTONED instead of dropped. It has to survive: a chat is addressed
+ *   `/chats/<characterRef>/<chatRef>` and that page resolves the character
+ *   segment, so a hard delete left every kept chat unopenable — and once the
+ *   list stopped rendering rows it couldn't address, invisible. A tombstone is
+ *   not a character anywhere (listLineages and resolveLineageRef both refuse
+ *   it), it is just the anchor its kept conversations still resolve through.
+ *
+ * The shared, immutable card records / avatar blobs and entitlement pointers
+ * stay in both cases (other lineages may share a deduped card; a later GC sweep
+ * reclaims true orphans).
  *
  * If the character was PUBLISHED, this also tombstones its public page (§1.3 /
  * slice 5a) — the same posture as deletePersona and deleteChat. It lives here
@@ -627,7 +658,16 @@ export async function deleteCharacterCard(
   lineageId: string,
   { deleteChats = true }: { deleteChats?: boolean } = {}
 ): Promise<void> {
-  await cstore.deleteLineage(userId, lineageId);
+  if (deleteChats) {
+    // Chats first, then the lineage. The FK would cascade them anyway, but doing
+    // it explicitly keeps the memory/vector/registry cleanup inside
+    // deleteChatsForCharacter on the path — a cascade only reaches rows Postgres
+    // knows are children.
+    await deleteChatsForCharacter(userId, lineageId).catch(() => {});
+    await cstore.deleteLineage(userId, lineageId);
+  } else {
+    await cstore.tombstoneLineage(userId, lineageId, nowMs());
+  }
   // Best-effort local cleanup — a failure here shouldn't fail the delete.
   const [tombstoned] = await Promise.all([
     tombstonePublishedCharacter(userId, lineageId, "author").catch((err: unknown) => {
@@ -638,7 +678,6 @@ export async function deleteCharacterCard(
     }),
     removeFromArchive(userId, lineageId).catch(() => {}),
     removeFromImported(userId, lineageId).catch(() => {}),
-    deleteChats ? deleteChatsForCharacter(userId, lineageId).catch(() => {}) : Promise.resolve(),
   ]);
   if (tombstoned) {
     // §5 cascade (slice 7a, via the ONE matrix executor): the character's

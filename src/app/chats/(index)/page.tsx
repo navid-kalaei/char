@@ -40,15 +40,18 @@ export default async function ChatsPage() {
   const rows: ChatRow[] = chats.flatMap((chat) => {
     const characterRef = refOf.get(chat.lineageId);
     if (!characterRef) {
-      // Unreachable by construction — `lineage_id` is NOT NULL and deleting a
-      // character deletes/tombstones its chats — so if it DOES happen, say so
-      // rather than let a real conversation vanish from the user's list in
-      // silence (fragility rule 7: a broken load is never an empty state).
+      // Impossible since 0065 — `chat.lineage_id` is NOT NULL and FK-backed, so
+      // Postgres will not let this row exist. Kept as a loud tripwire rather
+      // than a silent drop: a real conversation must never vanish from the
+      // user's list without a signal (fragility rule 7).
       reportError("chats/list", new Error(`chat ${chat.shortId} has no resolvable lineage`));
       return [];
     }
+    // A DELETED character (`?keep=chats`) is absent from `charById` — the
+    // library read filters tombstones out — but its conversations were kept on
+    // purpose, so they stay listed and openable under an honest label.
     const char = charById.get(characterRef);
-    const characterName = char?.name ?? "Unknown character";
+    const characterName = char?.name ?? "Deleted character";
     const { preview, isEmpty } = previewFor(chat, characterName, userName);
     const activityAt = lastActivityAt(chat);
     const publication = publishedBySource.get(chat.id) ?? null;

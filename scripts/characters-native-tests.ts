@@ -74,7 +74,7 @@ async function main() {
   // call takes, `ref` is the humane short id that IS `Character.id` on every
   // surface. Asserting both here is what catches the day a producer flips one
   // space to the other — they are both plain strings, so tsc never will.
-  const { ref, lineageId } = await createCharacterCard(USER, input, avatar);
+  const { ref, lineageId, cardId } = await createCharacterCard(USER, input, avatar);
   check("create: returns a lineage uuid", typeof lineageId === "string" && lineageId.length > 0);
   check("create: returns a humane ref", isPublicId(ref));
   check("create: the ref is NOT the uuid", ref !== lineageId);
@@ -141,10 +141,53 @@ async function main() {
   await cstore.deleteLineage(USER, badLineageId);
   await cstore.removePointer(USER, badCardId);
 
-  // --- delete ---------------------------------------------------------------
+  // --- delete: TWO doors, and they are not the same shape -------------------
+  // `?keep=chats` (deleteChats:false) TOMBSTONES the lineage instead of dropping
+  // it. The row has to survive or the conversations it promised to keep become
+  // unopenable — a chat is addressed `/chats/<characterRef>/<chatRef>` and that
+  // page resolves the character segment. This is the regression this block
+  // exists to catch: it went unnoticed because nothing covered `keep=chats`.
+  const chats = await import("../src/lib/chat/chats.ts");
+  const keptChat = await chats.getOrCreateActiveChat(USER, lineageId, cardId, {
+    seedFirstMessage: "hi",
+  });
+  await chats.appendMessage(USER, keptChat.id, { role: "user", content: "keep me" });
+
   await deleteCharacterCard(USER, lineageId, { deleteChats: false });
-  check("delete: gone from list", !(await listCharacters(USER)).some((c) => c.id === ref));
-  check("delete: get returns null", (await getCharacterById(USER, lineageId)) === null);
+  check("keep=chats: gone from the library", !(await listCharacters(USER)).some((c) => c.id === ref));
+  check(
+    "keep=chats: the editor/publish door REFUSES the ref (fail closed)",
+    (await cstore.resolveLineageRef(USER, ref)) === null,
+  );
+  check(
+    "keep=chats: the chat page still resolves it (explicit opt-in)",
+    (await cstore.resolveLineageRef(USER, ref, { includeDeleted: true }))?.id === lineageId,
+  );
+  const tombstoned = await getCharacterById(USER, lineageId);
+  check("keep=chats: the character still resolves, flagged deleted", tombstoned?.deleted === true);
+  check(
+    "keep=chats: the conversation is intact and readable",
+    (await chats.readChatById(USER, keptChat.id))?.messages.length === 2,
+  );
+  check(
+    "keep=chats: and it is still addressable by ref (what /chats renders)",
+    (await cstore.lineageRefsById(USER)).get(lineageId) === ref,
+  );
+
+  // The other door: a real delete takes the conversations with it (the
+  // chat.lineage_id FK cascade IS that contract since 0065).
+  const doomed = await createCharacterCard(USER, input, null);
+  const doomedChat = await chats.getOrCreateActiveChat(USER, doomed.lineageId, doomed.cardId, {
+    seedFirstMessage: "hi",
+  });
+  await deleteCharacterCard(USER, doomed.lineageId);
+  check("delete: get returns null", (await getCharacterById(USER, doomed.lineageId)) === null);
+  check("delete: gone from list", !(await listCharacters(USER)).some((c) => c.id === doomed.ref));
+  check("delete: its chats went with it", (await chats.readChatById(USER, doomedChat.id)) === null);
+  check(
+    "delete: the tombstoned sibling is NOT collateral",
+    (await chats.readChatById(USER, keptChat.id)) !== null,
+  );
 
   await wipeUsers(pgPool, [USER, USER_B]);
   await pgPool.end().catch(() => {});

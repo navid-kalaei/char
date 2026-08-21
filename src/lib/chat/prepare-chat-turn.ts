@@ -225,6 +225,18 @@ export async function prepareChatTurn(
   if (!current) {
     return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
   }
+  // `?keep=chats` keeps the conversation READABLE, not continuable: the
+  // character was deleted, so there is nothing left to speak as. 409 rather
+  // than 404 — the chat genuinely exists and the user can still open it.
+  if (current.deleted) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "This character was deleted. The conversation is read-only.", code: "character_deleted" },
+        { status: 409 },
+      ),
+    };
+  }
   const characterBooks = await lorebooksForCharacter(userId, lineageId);
 
   // No per-character NSFW age gate here anymore: Char is an 18+-only platform,

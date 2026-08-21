@@ -20,7 +20,10 @@ export default async function ChatSessionPage(
   // Both segments are humane short ids — the ONLY form this page resolves
   // (legacy UUID URLs retired by owner decision, 2026-08-03).
   const [lineage, chat] = await Promise.all([
-    resolveLineageRef(userId, ref),
+    // The one surface that opens a TOMBSTONED character's chats:
+    // `?keep=chats` kept these conversations deliberately, and this page is
+    // the only way back to them (character editing/publishing all refuse).
+    resolveLineageRef(userId, ref, { includeDeleted: true }),
     resolveChatRef(userId, chatRef),
   ]);
   if (!lineage || !chat) notFound();
