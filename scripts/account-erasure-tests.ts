@@ -22,6 +22,7 @@
 
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { seedLineage, shortIdSql } from "./lib/test-ids.mjs";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 ensureDatabaseUrl();
 
@@ -99,7 +100,9 @@ async function main() {
        VALUES ($1,$2,0,12345,'intimate embedded text',$3)`,
       [userId, chatId, `[${new Array(384).fill(0).join(",")}]`],
     );
-    await pgPool.query(`INSERT INTO chat_active (user_id, character_id, chat_id) VALUES ($1,'charX',$2)`, [userId, chatId]);
+    // `chat_active.character_id` is FK'd to the lineage since 0065 — the same
+    // real row the chat above hangs off, not the pinned card id.
+    await pgPool.query(`INSERT INTO chat_active (user_id, character_id, chat_id) VALUES ($1,$3,$2)`, [userId, chatId, lineageId]);
     await pgPool.query(`INSERT INTO chat_archive (user_id, item_id, added_at) VALUES ($1,$2,$3)`, [userId, chatId, now]);
     await pgPool.query(`INSERT INTO chat_deleted (user_id, item_id, added_at) VALUES ($1,$2,$3)`, [userId, `${chatId}-old`, now]);
     // MUST SURVIVE: financial record + content-free behavioral metadata.
@@ -278,6 +281,12 @@ async function main() {
     check("live user STILL untouched after every sweep", (await count("chat", "user_id", LIVE)) === 1);
   } finally {
     await wipe();
+    // Teardown goes through the ONE shared sweep, not the targeted `wipe()`
+    // above — that one exists to reset state BETWEEN phases and only knows the
+    // tables this suite asserts on. Its blind spot is why a `character_lineage`
+    // fixture leaked into `test:db-residue`; the shared list is the thing a new
+    // user-keyed table gets added to.
+    await wipeTestFootprint(pgPool, { ids: ALL, keepUsers: true });
     console.log(`\n  ${pass} passed, ${fail} failed`);
     await pgPool.end();
     if (fail > 0) process.exit(1);
