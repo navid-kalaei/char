@@ -30,11 +30,19 @@ async function main() {
   const { wipeUsers } = await import("./test-support.ts");
   const c = await import("../src/lib/chat/chats.ts");
 
+  const cstore = await import("../src/lib/characters/character-store.ts");
+  const { isPublicId } = await import("../src/lib/short-id.ts");
+
   const userA = "chatUserA0";
   const userB = "chatUserB0";
-  const lineageId = "lin-1"; // character identity (groups chats)
-  const cardId = "card-1"; // the pinned snapshot the chat composes against
   await wipeUsers(pgPool, [userA, userB]);
+
+  // REAL lineage rows, not string literals. Since §10 A2 the resume/active map
+  // producers translate lineage uuid → humane ref with a join, so a chat
+  // pointing at a lineage that doesn't exist is invisible to them — which is
+  // the behaviour those maps must have, and which a fake id would hide.
+  const cardId = await cstore.putCard({ name: "Chat store fixture" }, null, 1000);
+  const { id: lineageId, shortId: lineageRef } = await cstore.createLineage(userA, cardId, "created", 1000);
 
   console.log("\nChat store — messages as rows");
 
@@ -117,7 +125,7 @@ async function main() {
   // resume, what it last said, and when the CHARACTER was last touched — so the
   // interesting cases are the disagreements between them.
   console.log("\nResume info (Discover)");
-  const lineB = "lin-resume";
+  const { id: lineB, shortId: refB } = await cstore.createLineage(userA, cardId, "created", 1001);
   // Oldest chat, but the only real conversation (it has a user turn).
   const real = await c.getOrCreateActiveChat(userA, lineB, cardId, { seedFirstMessage: "Hi" });
   await c.appendMessage(userA, real.id, { role: "user", content: "hello" });
@@ -129,8 +137,14 @@ async function main() {
   const draft = await c.startNewChat(userA, lineB, cardId, { seedFirstMessage: "Hi again" });
 
   let resume = await c.getResumeInfoMap(userA);
-  const info = resume[lineB];
-  check("resume picks the real conversation over a newer empty draft", info?.chatId === real.id);
+  // §10 A2: BOTH ends of this map are humane refs — keyed by the character's
+  // ref, valued with the chat's. Keying it by the lineage uuid used to compile
+  // fine and silently miss on every page that read it with `Character.id`.
+  const info = resume.get(refB);
+  check("resume map is keyed by the character REF", info !== undefined);
+  check("resume map does NOT answer to the lineage uuid", resume.get(lineB) === undefined);
+  check("resume value is the chat REF, not its uuid", isPublicId(info?.chatRef ?? ""));
+  check("resume picks the real conversation over a newer empty draft", info?.chatRef === real.shortId);
   check("resume reports the conversation as started", info?.started === true);
   check(
     "snippet is the last message, markdown stripped",
@@ -147,9 +161,20 @@ async function main() {
   const { archiveChat } = await import("../src/lib/chat/chat-archive.ts");
   await archiveChat(userA, real.id);
   resume = await c.getResumeInfoMap(userA);
-  check("archived chats drop out of the resume map", resume[lineB]?.chatId === draft.id);
-  check("a greeting-only chat is not `started`", resume[lineB]?.started === false);
-  check("resume map is user-scoped (B sees nothing of A's)", Object.keys(await c.getResumeInfoMap(userB)).length === 0);
+  check("archived chats drop out of the resume map", resume.get(refB)?.chatRef === draft.shortId);
+  check("a greeting-only chat is not `started`", resume.get(refB)?.started === false);
+  check("resume map is user-scoped (B sees nothing of A's)", (await c.getResumeInfoMap(userB)).size === 0);
+
+  // The two sibling producers ride the same translation, so assert their
+  // currency here too — these are the maps `/`, `/characters` and `/chats` read
+  // with `Character.id`.
+  const chatMap = await c.getResumeChatMap(userA);
+  check("getResumeChatMap: ref → ref, both humane", isPublicId(chatMap.get(refB) ?? ""));
+  check("getResumeChatMap: the lineage uuid is not a key", chatMap.get(lineB) === undefined);
+  await c.setActiveChat(userA, lineB, draft.id);
+  const activeMap = await c.getActiveChatMap(userA);
+  check("getActiveChatMap: keyed by character ref", activeMap.get(refB) === draft.shortId);
+  check("getActiveChatMap: the lineage uuid is not a key", activeMap.get(lineB) === undefined);
   await c.deleteChatsForCharacter(userA, lineB);
 
   // Delete the character's chats → chat_message cascades.

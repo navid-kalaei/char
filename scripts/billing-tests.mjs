@@ -933,7 +933,7 @@ async function runTests() {
     const costUsd = 0.05;
     // Self-provision the metered path so it doesn't depend on external fixtures:
     // managedInferenceEnabled is an ADMIN (instance-wide) setting; the connection
-    // (source/model) is per-user; and getCharacter is per-user, so this user must
+    // (source/model) is per-user; and getCharacterById is per-user, so this user must
     // OWN the character it chats. /api/settings is PUT-only.
     const admin =
       process.env.CHAR_ADMIN_EMAIL && process.env.CHAR_ADMIN_PASSWORD

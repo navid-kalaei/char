@@ -71,7 +71,7 @@ function book(entries: LorebookEntry[]): Lorebook {
     name: "book",
     description: "",
     globallyEnabled: false,
-    characterIds: [],
+    characterRefs: [],
     entries,
     createdAt: 0,
     updatedAt: 0,

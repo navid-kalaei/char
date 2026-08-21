@@ -50,7 +50,7 @@ async function main() {
     updateCharacterCard,
     revertCharacter,
     setVersionLabel,
-    getCharacter,
+    getCharacterById,
     getCharacterSnapshot,
     listCharacterHistory,
     CharacterEditConflict,
@@ -91,7 +91,7 @@ async function main() {
   check("edit: new immutable snapshot (cardId changes)", C2 !== C1);
   check("edit: lineage id is stable", r1.lineageId === L);
   check("edit: reports changed=true + the new version number (for the in-place save banner)", r1.changed === true && r1.version === 2);
-  check("edit: getCharacter resolves the NEW snapshot", (await getCharacter(USER, L))?.cardId === C2);
+  check("edit: getCharacterById resolves the NEW snapshot", (await getCharacterById(USER, L))?.cardId === C2);
   let hist = await listCharacterHistory(USER, L);
   check("edit: history has 2 snapshots, newest first + flagged current", hist.length === 2 && hist[0]?.cardId === C2 && hist[0].isCurrent);
 
@@ -152,7 +152,7 @@ async function main() {
   const afterEdit = await readChatById(USER, chat.id);
   check("chat: stays pinned to its snapshot after an edit", afterEdit?.characterId === C2);
   check("chat: pinned snapshot still resolves its OWN bytes", (await getCharacterSnapshot(USER, L, C2))?.cardId === C2);
-  check("chat: current lineage snapshot has moved on", (await getCharacter(USER, L))?.cardId === C3);
+  check("chat: current lineage snapshot has moved on", (await getCharacterById(USER, L))?.cardId === C3);
   await setChatToCurrentSnapshot(USER, L, chat.id, C3);
   check('chat: "use latest" re-pins to the current snapshot', (await readChatById(USER, chat.id))?.characterId === C3);
 
@@ -178,7 +178,7 @@ async function main() {
   // reverting reads as "make C1 current" — no duplicate row, version numbers
   // stay stable, and C3 is still present (nothing destroyed).
   const rev = await revertCharacter(USER, L, C1);
-  check("revert: lineage current back to the chosen snapshot", rev.cardId === C1 && (await getCharacter(USER, L))?.cardId === C1);
+  check("revert: lineage current back to the chosen snapshot", rev.cardId === C1 && (await getCharacterById(USER, L))?.cardId === C1);
   hist = await listCharacterHistory(USER, L);
   const cur = hist.find((h) => h.isCurrent);
   check(
@@ -231,7 +231,8 @@ async function main() {
     { id: ADMIN, email: null, name: null },
     "2026-06-26T00:00:00.000Z"
   );
-  const exportedChat = exportDoc.chats.find((c) => c.id === chat.id);
+  // The export document addresses a chat by its humane ref (§10 A2), never the uuid.
+  const exportedChat = exportDoc.chats.find((c) => c.id === chat.shortId);
   check(
     "export: chat name resolves to the pinned snapshot after edit+revert",
     exportedChat?.characterId === C3 && exportedChat?.characterName === "Aria",
@@ -249,11 +250,11 @@ async function main() {
   const published = await tolerant(publishCharacter(ADMIN, pub.lineageId));
   const publicId = published && published.ok ? published.publicId : null;
   check("clone-to-edit: publish returns a catalog public id", typeof publicId === "string");
-  const cloneId = await clonePublicCharacter(USER, publicId!);
-  check("clone-to-edit: a new lineage owned by the user", !!cloneId && cloneId !== pub.lineageId);
-  await updateCharacterCard(USER, cloneId!, { ...base, name: "My Aria", description: "mine now" }, null, pub.cardId);
-  check("clone-to-edit: editing the copy moves only the copy", (await getCharacter(USER, cloneId!))?.name === "My Aria");
-  check("clone-to-edit: the public original is untouched", (await getCharacter(ADMIN, pub.lineageId))?.cardId === pub.cardId);
+  const clone = await clonePublicCharacter(USER, publicId!);
+  check("clone-to-edit: a new lineage owned by the user", !!clone && clone.lineageId !== pub.lineageId);
+  await updateCharacterCard(USER, clone!.lineageId, { ...base, name: "My Aria", description: "mine now" }, null, pub.cardId);
+  check("clone-to-edit: editing the copy moves only the copy", (await getCharacterById(USER, clone!.lineageId))?.name === "My Aria");
+  check("clone-to-edit: the public original is untouched", (await getCharacterById(ADMIN, pub.lineageId))?.cardId === pub.cardId);
 
   await wipeUsers(pgPool, USERS);
   await pgPool.end().catch(() => {});

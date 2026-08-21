@@ -250,7 +250,7 @@ async function main() {
   if (!b1) throw new Error("no cast member row — cannot continue");
 
   // Early-create: the character row exists NOW, before any stage ran.
-  const draftChar = await chars.getCharacter(USER_A, b1.lineageId);
+  const draftChar = await chars.getCharacterById(USER_A, b1.lineageId);
   check("early-create: character exists at enqueue", draftChar !== null);
   check("early-create: named from the suggestion", draftChar?.name === "Maren Voss");
   check(
@@ -318,9 +318,12 @@ async function main() {
   );
   check("stages: build is ready", done1?.status === "ready");
   // Birth gate, READY half: the flip is the visibility event.
+  // `Character.id` is the humane ref (§10 A2), so match on the lineage's ref,
+  // not its uuid — the uuid never appears as an id on any surface.
+  const b1Ref = (await cstore.getLineage(USER_A, b1.lineageId))?.shortId;
   check(
     "birth(ready): listCharacters now includes the born character",
-    (await chars.listCharacters(USER_A)).some((c) => c.id === b1.lineageId),
+    b1Ref !== undefined && (await chars.listCharacters(USER_A)).some((c) => c.id === b1Ref),
   );
   check(
     "birth(ready): unbornSheetRefs is null once born",
@@ -338,7 +341,7 @@ async function main() {
     (await builder.buildHasExclusiveWrite(USER_A, b1.lineageId)) === false,
   );
 
-  const c1 = await chars.getCharacter(USER_A, b1.lineageId);
+  const c1 = await chars.getCharacterById(USER_A, b1.lineageId);
   check("card: description landed", Boolean(c1?.description?.includes("fake description")));
   check("card: personality landed", Boolean(c1?.personality?.includes("fake personality")));
   check("card: story landed in scenario", Boolean(c1?.scenario?.includes("fake story")));
@@ -755,7 +758,7 @@ async function main() {
     const names: (string | undefined)[] = [];
     for (const m of inOrder.members) {
       const member = await memberOf(USER_B, m.memberRef);
-      names.push(member ? (await chars.getCharacter(USER_B, member.lineageId))?.name : undefined);
+      names.push(member ? (await chars.getCharacterById(USER_B, member.lineageId))?.name : undefined);
     }
     check(
       "claim: builds come back in the user's pick order, not the database's",
@@ -768,11 +771,11 @@ async function main() {
 
   // --- 7. reroll: one section, wand-priced, restorable -------------------------
   const beforeR = await wallet.getBalance(USER_A);
-  const beforeCard = await chars.getCharacter(USER_A, b1.lineageId);
+  const beforeCard = await chars.getCharacterById(USER_A, b1.lineageId);
   process.env.CHAR_FAKE_INFERENCE = `reply={"personality":"rerolled personality (fake)"};${FAKE_BASE}`;
   const rerolled = await builder.rerollSection(USER_A, b1.id, "personality");
   check("reroll: accepted on a landed section", rerolled.ok === true, JSON.stringify(rerolled));
-  const afterCard = await chars.getCharacter(USER_A, b1.lineageId);
+  const afterCard = await chars.getCharacterById(USER_A, b1.lineageId);
   check(
     "reroll: the section changed",
     afterCard?.personality === "rerolled personality (fake)",
@@ -805,7 +808,7 @@ async function main() {
   check("reroll: the exact pre-reroll snapshot is addressable", Boolean(prevEntry));
   if (prevEntry) {
     await chars.revertCharacter(USER_A, b1.lineageId, prevEntry.cardId);
-    const reverted = await chars.getCharacter(USER_A, b1.lineageId);
+    const reverted = await chars.getCharacterById(USER_A, b1.lineageId);
     check(
       "reroll: restore-previous brings the old text back",
       reverted?.personality === beforeCard?.personality,
@@ -923,7 +926,7 @@ async function main() {
     characterLineageId: b1.lineageId,
   });
   check("batch: every render kept in the gallery (1 + 2)", gallery.length === 3, `${gallery.length}`);
-  const cAfterBatch = await chars.getCharacter(USER_A, b1.lineageId);
+  const cAfterBatch = await chars.getCharacterById(USER_A, b1.lineageId);
   check(
     "batch: never overwrites the avatar (tap = the only switch)",
     cAfterBatch?.avatarHash === images1[0]?.hash,

@@ -52,10 +52,12 @@ async function main() {
     avatarHash,
     1000,
   );
-  const lineageId = await store.createLineage(USER_A, cardId, "created", 1000);
+  // createLineage hands back BOTH ids, so nothing re-reads the row to find the ref.
+  const { id: lineageId, shortId: lineageRef } = await store.createLineage(USER_A, cardId, "created", 1000);
   await store.addPointer(USER_A, cardId, "created", 1000);
   const lineage = await store.getLineage(USER_A, lineageId);
   check("lineage: mints a humane short id", lineage != null && isPublicId(lineage.shortId));
+  check("lineage: createLineage returns that same ref", lineage?.shortId === lineageRef);
   if (lineage) {
     const byShort = await store.resolveLineageRef(USER_A, lineage.shortId);
     check("lineage: short id resolves", byShort?.id === lineageId);

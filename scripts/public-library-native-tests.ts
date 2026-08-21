@@ -7,6 +7,7 @@
 //   npm run test:public-library-native
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { isPublicId } from "../src/lib/short-id.ts";
 import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 ensureDatabaseUrl();
 
@@ -48,7 +49,7 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const { createCharacterCard, getCharacter } = await import("../src/lib/characters/characters.ts");
+  const { createCharacterCard, getCharacterById } = await import("../src/lib/characters/characters.ts");
   const { clonePublicCharacter, publishCharacter, listPublishedSourceIds } =
     await import("../src/lib/characters/public-library.ts");
   const { archivePublishedByPublicId, getCatalogEntry, isCardPublished, listCatalog } =
@@ -73,7 +74,7 @@ async function main() {
   input.name = "Public Seraphina";
   input.description = "A shared forest guardian for everyone to chat with.";
   input.firstMessage = "Welcome, traveler.";
-  const { characterId: adminLineage, cardId } = await createCharacterCard(ADMIN, input, null);
+  const { lineageId: adminLineage, ref: adminRef, cardId } = await createCharacterCard(ADMIN, input, null);
   check("setup: admin created a lineage over a snapshot", typeof adminLineage === "string" && typeof cardId === "string");
 
   // --- publish: a CATALOG entry over the shared snapshot (no pseudo-account) ----
@@ -85,7 +86,7 @@ async function main() {
   check("publish: card is live for the public-avatar gate", await isCardPublished(cardId));
   check(
     "publish: source lineage is 'Published' for the admin badge",
-    (await listPublishedSourceIds(ADMIN)).has(adminLineage),
+    (await listPublishedSourceIds(ADMIN)).has(adminRef),
   );
 
   // --- republish idempotency: same public_id, exactly one catalog row ----------
@@ -99,15 +100,18 @@ async function main() {
   // --- clone: a NEW per-user lineage over the shared snapshot (no card copy) ----
   const clonedA = await clonePublicCharacter(USER_A, publicId!);
   const clonedB = await clonePublicCharacter(USER_B, publicId!);
-  check("clone: a new, distinct lineage per cloner", !!clonedA && !!clonedB && clonedA !== clonedB);
-  check("clone: resolves to the shared snapshot for the cloner", (await getCharacter(USER_A, clonedA!))?.cardId === cardId);
-  check("clone: source recorded as public", (await getCharacter(USER_A, clonedA!))?.source === "public");
-  check("clone: idempotent — re-cloning reuses the user's lineage", (await clonePublicCharacter(USER_A, publicId!)) === clonedA);
+  check("clone: a new, distinct lineage per cloner", !!clonedA && !!clonedB && clonedA.lineageId !== clonedB.lineageId);
+  // Both id spaces come back, and they are not each other (§10 A2).
+  check("clone: hands back a humane ref alongside the uuid", isPublicId(clonedA!.ref) && clonedA!.ref !== clonedA!.lineageId);
+  check("clone: resolves to the shared snapshot for the cloner", (await getCharacterById(USER_A, clonedA!.lineageId))?.cardId === cardId);
+  check("clone: Character.id is the clone's REF", (await getCharacterById(USER_A, clonedA!.lineageId))?.id === clonedA!.ref);
+  check("clone: source recorded as public", (await getCharacterById(USER_A, clonedA!.lineageId))?.source === "public");
+  check("clone: idempotent — re-cloning reuses the user's lineage", (await clonePublicCharacter(USER_A, publicId!))?.lineageId === clonedA!.lineageId);
   // The author hitting /start on their own publication must land on their
   // source lineage, never a duplicate "public" clone (the real-world dup bug).
   check(
     "clone: the AUTHOR reuses their own source lineage (no duplicate)",
-    (await clonePublicCharacter(ADMIN, publicId!)) === adminLineage,
+    (await clonePublicCharacter(ADMIN, publicId!))?.lineageId === adminLineage,
   );
 
   // --- THE DEDUP WIN: one record, pointers for admin + 2 cloners (no lib acct) --
@@ -126,7 +130,7 @@ async function main() {
   check("unpublish: catalog entry no longer live", (await getCatalogEntry(publicId!)) === null);
   check("unpublish: card no longer public (avatar gate closes)", (await isCardPublished(cardId)) === false);
   check("unpublish: a fresh cloner is refused the unpublished id", (await clonePublicCharacter(USER_B, publicId!)) === null);
-  check("unpublish: prior cloner keeps their character", (await getCharacter(USER_A, clonedA!)) !== null);
+  check("unpublish: prior cloner keeps their character", (await getCharacterById(USER_A, clonedA!.lineageId)) !== null);
 
   // --- republish after unpublish: reuses the SAME public id (id stability) ------
   const pub3 = await tolerant(publishCharacter(ADMIN, adminLineage));
@@ -154,7 +158,10 @@ async function main() {
     const v1Card = (await entryOf(publicId!))!.cardId;
     for (const u of [USER_A, USER_B, "publib-test-user-c"]) {
       await pgPool.query(
-        `INSERT INTO usage_event (id, user_id, kind, provider, model, character_id,
+        // `card_id` is the fan-in key — the pinned snapshot every cloner
+        // shares. `character_id` (the chatter's own lineage) deliberately does
+        // NOT drive this join; see lib/discover/discover-usage.ts.
+        `INSERT INTO usage_event (id, user_id, kind, provider, model, card_id,
            prompt_tokens, completion_tokens, total_tokens, token_source, cost_usd)
          VALUES (gen_random_uuid(), $1, 'chat', 'p', 'm', $2, 1, 1, 2, 'provider', 0)`,
         [u, v1Card],
@@ -214,7 +221,7 @@ async function main() {
   // the admin's owned character data directly instead — the real threat model.)
   await pgPool.query(`DELETE FROM character_lineage WHERE user_id = $1`, [ADMIN]);
   await pgPool.query(`DELETE FROM character_pointer WHERE user_id = $1`, [ADMIN]);
-  check("resilience: publisher's own library is gone", (await getCharacter(ADMIN, adminLineage)) === null);
+  check("resilience: publisher's own library is gone", (await getCharacterById(ADMIN, adminLineage)) === null);
   // "Survives" = the entry is still LIVE, not that it is still on the original
   // snapshot (the version-bump block above deliberately moved it to v2).
   check("resilience: Discover entry SURVIVES the publisher's deletion", (await getCatalogEntry(publicId!)) !== null);
@@ -222,7 +229,7 @@ async function main() {
     "resilience: the ORIGINAL snapshot is still publicly reachable (old versions stay chattable)",
     await isCardPublished(cardId),
   );
-  check("resilience: a user can STILL clone it after the publisher is gone", typeof (await clonePublicCharacter(USER_B, publicId!)) === "string");
+  check("resilience: a user can STILL clone it after the publisher is gone", isPublicId((await clonePublicCharacter(USER_B, publicId!))?.ref ?? ""));
 
   await wipeUsers(pgPool, USERS);
   await clearCatalog();

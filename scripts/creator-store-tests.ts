@@ -180,7 +180,7 @@ async function main() {
   const avatar = await cstore.putAvatar(Buffer.from("PNG-creator-test-avatar"));
   const mkCharacter = async (name: string, withAvatar: boolean) => {
     const cardId = await cstore.putCard({ name }, withAvatar ? avatar : null, Date.now());
-    return cstore.createLineage(USER_A, cardId, "created", Date.now());
+    return (await cstore.createLineage(USER_A, cardId, "created", Date.now())).id;
   };
 
   const linMaren = await mkCharacter("Maren Voss", true);

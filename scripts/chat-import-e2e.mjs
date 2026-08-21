@@ -153,7 +153,7 @@ async function createCharacter(f, name) {
   const res = await f("/api/chats/import/upload", { method: "POST", body: form });
   if (!res.ok) throw new Error(`card import failed: ${res.status} ${await res.text()}`);
   const body = await res.json();
-  return body.characterId; // = lineageId
+  return body.ref; // the character's humane ref
 }
 
 async function analyze(f, files) {
@@ -196,7 +196,7 @@ async function run() {
 
   const a = await signIn(EMAIL_A);
   const b = await signIn(EMAIL_B);
-  const lineageA = await createCharacter(a, "Akiko");
+  const refA = await createCharacter(a, "Akiko");
   const lineageB = await createCharacter(b, "Bee");
 
   section("Analyze — the review model (writes nothing)");
@@ -204,10 +204,10 @@ async function run() {
   const { res: aRes, body: aBody } = await analyze(a, [["Akiko - chat.jsonl", good]]);
   check("analyze → 200", aRes.status === 200, `status ${aRes.status}`);
   const row = aBody.files?.[0];
-  check("auto-matches the character by name", row?.matchedLineageId === lineageA, JSON.stringify(row?.matchedLineageId));
+  check("auto-matches the character by name", row?.matchedRef === refA, JSON.stringify(row?.matchedRef));
   check("status is ready", row?.status === "ready");
   check("message count is reported", row?.messageCount === 2);
-  check("the user's own characters are offered", aBody.characters?.some((c) => c.lineageId === lineageA));
+  check("the user's own characters are offered", aBody.characters?.some((c) => c.ref === refA));
 
   section("Analyze — the failure paths a user will actually hit");
   const { body: badBody } = await analyze(a, [["broken.jsonl", "not json at all\nnope"]]);
@@ -248,25 +248,25 @@ async function run() {
 
   section("Commit — and its trust boundary");
   const sha = aBody.files[0].sha256;
-  const { res: cRes, body: cBody } = await commit(a, [["Akiko - chat.jsonl", good]], [{ sha256: sha, lineageId: lineageA }]);
+  const { res: cRes, body: cBody } = await commit(a, [["Akiko - chat.jsonl", good]], [{ sha256: sha, characterRef: refA }]);
   check("commit → 200", cRes.status === 200, `status ${cRes.status}`);
   check("the chat was imported", cBody.results?.[0]?.ok === true, JSON.stringify(cBody.results?.[0]));
   const chatId = cBody.results?.[0]?.chatId;
   // §10 A2: /api/chats/… is addressed by the humane short ref, which the commit
   // result already carries; `chatId` stays for the direct SQL assertions.
-  const chatRef = cBody.results?.[0]?.chatShortId;
+  const chatRef = cBody.results?.[0]?.chatRef;
 
-  const { body: dupBody } = await commit(a, [["Akiko - chat.jsonl", good]], [{ sha256: sha, lineageId: lineageA }]);
+  const { body: dupBody } = await commit(a, [["Akiko - chat.jsonl", good]], [{ sha256: sha, characterRef: refA }]);
   check("re-committing the same bytes is refused as a duplicate", dupBody.results?.[0]?.ok === false);
 
   section("🔒 Security — cross-user isolation (the IDOR tests)");
   const { body: idorBody } = await commit(
     b,
     [["Akiko - chat.jsonl", good]],
-    [{ sha256: sha, lineageId: lineageA }] // B pointing at A's character
+    [{ sha256: sha, characterRef: refA }] // B pointing at A's character
   );
   check(
-    "user B CANNOT import into user A's character (forged lineageId)",
+    "user B CANNOT import into user A's character (forged ref)",
     idorBody.results?.[0]?.ok === false,
     idorBody.results?.[0]?.ok ? "IMPORTED — IDOR!" : ""
   );
