@@ -1,6 +1,6 @@
 // LIVE end-to-end verification for CODE-FRAGILITY-AUDIT item #5 — the card-import
 // moderation POLICY is now file-backed config that FAILS CLOSED. This drives the
-// real HTTP import route (/api/import/upload → importCardFile → moderateCardText →
+// real HTTP import route (/api/chats/import/upload → importCardFile → moderateCardText →
 // prompts/moderation-policy loader → character-store) against Postgres, A/B'ing the
 // POLICY FILE across two isolated server boots:
 //
@@ -125,7 +125,7 @@ function cardFile(name, fields) {
 async function importCard(f, file) {
   const form = new FormData();
   form.append("file", file);
-  const res = await f("/api/import/upload", { method: "POST", body: form });
+  const res = await f("/api/chats/import/upload", { method: "POST", body: form });
   const body = await res.json().catch(() => ({}));
   return { status: res.status, body };
 }

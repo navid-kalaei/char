@@ -1,4 +1,4 @@
-// GET /api/promo/mine — the signed-in user's LIVE promo grants for the billing
+// GET /api/promo/grants — the signed-in user's LIVE promo grants for the billing
 // page's promo-credit display ("$1.20 of promo credit, expires Sep 9").
 // Session-scoped only: the read is keyed by the verified userId, nothing else.
 

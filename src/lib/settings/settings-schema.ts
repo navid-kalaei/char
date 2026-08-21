@@ -209,7 +209,7 @@ export const AppSettingsSchema = z.object({
   // "<catalog-id>"}; BYOK = {source: "<provider>", model: "<their model>"} — the
   // SAME ModelRef shape as chat, so isManagedSource stays the one billing
   // decider. Absent key = task runs its admin pin. Written only by
-  // /api/tasks/binding (which validates task name + eligibility); read by
+  // /api/tasks/[task]/binding (which validates task name + eligibility); read by
   // lib/prompts/task-binding.ts.
   taskBindings: z.preprocess(normalizeTaskBindings, z.record(z.string(), ModelRefSchema)).default({}),
   // Element-wise sanitise (drop junk, dedupe, cap/sort) BEFORE validating, so a

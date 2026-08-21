@@ -402,8 +402,8 @@ async function run() {
   check("🔒 minor POST /api/chats/:ref/messages → 403 age_restricted", minorChat.status === 403 && minorChatBody.code === "age_restricted", `status ${minorChat.status} code ${minorChatBody.code}`);
   const minorOnboard = await m.fetch("/api/onboarding", json({ birthdate: "1990-01-01", gender: "male" }));
   check("🔒 minor POST /api/onboarding → 403 (no aging-up)", minorOnboard.status === 403, `status ${minorOnboard.status}`);
-  const minorTopup = await m.fetch("/api/billing/topup/create", json({ amountUsd: 10 }));
-  check("🔒 minor POST /api/billing/topup/create → 403", minorTopup.status === 403, `status ${minorTopup.status}`);
+  const minorTopup = await m.fetch("/api/billing/topups", json({ amountUsd: 10 }));
+  check("🔒 minor POST /api/billing/topups → 403", minorTopup.status === 403, `status ${minorTopup.status}`);
   const minorSettings = await m.fetch("/api/settings");
   check("🔒 minor GET /api/settings → 403", minorSettings.status === 403, `status ${minorSettings.status}`);
   // The 18+ lockout covers the community surface too — a locked-out account must

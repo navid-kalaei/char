@@ -1,6 +1,6 @@
 "use client";
 
-import { ANALYTICS_EVENT_API } from "@/lib/api-urls";
+import { ANALYTICS_EVENTS_API } from "@/lib/api-urls";
 
 /**
  * Client → Postgres behavioral-event sink. Mirrors what we send to PostHog, but
@@ -10,7 +10,7 @@ import { ANALYTICS_EVENT_API } from "@/lib/api-urls";
 export function recordEvent(name: string, props?: Record<string, unknown>, path?: string): void {
   if (typeof window === "undefined") return;
   try {
-    void fetch(ANALYTICS_EVENT_API, {
+    void fetch(ANALYTICS_EVENTS_API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, props: props ?? null, path: path ?? null }),

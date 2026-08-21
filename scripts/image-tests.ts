@@ -600,7 +600,7 @@ async function testPromptTasks(owner: ReturnType<typeof client>): Promise<void> 
   // The derivation wands are ordinary metered tasks over the SAME route the UI
   // uses (2c mounts generate-wand.tsx on them — nothing route-side left to build).
   const char = await owner.fetch(
-    "/api/tasks/generate",
+    "/api/tasks/generations",
     json({
       task: "image_prompt_from_character",
       variables: {
@@ -618,7 +618,7 @@ async function testPromptTasks(owner: ReturnType<typeof client>): Promise<void> 
   check("…and returns a non-empty derived prompt", !!charBody.output && charBody.output.length > 0);
 
   const persona = await owner.fetch(
-    "/api/tasks/generate",
+    "/api/tasks/generations",
     json({
       task: "image_prompt_from_persona",
       variables: {
@@ -636,7 +636,7 @@ async function testPromptTasks(owner: ReturnType<typeof client>): Promise<void> 
   // image_screen is INTERNAL: platform-paid + multimodal — the public task route
   // must refuse to run it (it would bill the caller for a text-only screen).
   const screen = await owner.fetch(
-    "/api/tasks/generate",
+    "/api/tasks/generations",
     json({
       task: "image_screen",
       variables: { prompt: "anything", hint_tag: "" },
@@ -644,7 +644,7 @@ async function testPromptTasks(owner: ReturnType<typeof client>): Promise<void> 
       attempt: 1,
     })
   );
-  check("🔒 image_screen is NOT invocable via /api/tasks/generate", screen.status === 400, `status ${screen.status}`);
+  check("🔒 image_screen is NOT invocable via /api/tasks/generations", screen.status === 400, `status ${screen.status}`);
 }
 
 // ── E. Generation flow: money, screen, provenance (slice 2b) ─────────────────

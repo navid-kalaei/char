@@ -228,7 +228,7 @@ async function createCharacter(f) {
   };
   const form = new FormData();
   form.append("file", new File([JSON.stringify(card)], "Akiko.json", { type: "application/json" }));
-  const res = await f("/api/import/upload", { method: "POST", body: form });
+  const res = await f("/api/chats/import/upload", { method: "POST", body: form });
   if (!res.ok) throw new Error(`card import failed: ${res.status} ${await res.text()}`);
   return (await res.json()).characterId;
 }

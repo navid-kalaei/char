@@ -118,7 +118,7 @@ function ShareBody({
   canNativeShare: boolean;
 }) {
   // PostHog ONLY, for the same reason TrackEntityView is: this mounts on
-  // logged-out-reachable pages and `/api/analytics/event` is `withUser`, so a
+  // logged-out-reachable pages and `/api/analytics/events` is `withUser`, so a
   // dual-fire would 401 on exactly the visitors whose shares we most want to
   // count.
   const posthog = usePostHog();

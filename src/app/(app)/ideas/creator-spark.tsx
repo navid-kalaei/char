@@ -39,7 +39,7 @@ import {
 } from "./creator-states";
 import { MANAGED_SOURCE } from "@/lib/connection/providers";
 import { TaskBindingResponseSchema } from "@/lib/validators";
-import { SETTINGS_API, TASK_BINDING_API, taskBindingApi } from "@/lib/api-urls";
+import { SETTINGS_API, taskBindingApi } from "@/lib/api-urls";
 
 /** The nominee task's model-binding surface (task→model→route). The names are
  *  the REAL upstream model names (legal rule) with each model's own flat
@@ -322,7 +322,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
 
 /** "written by" — which model deals the hand. Same pill interaction as the cap
  *  picker above; each pill carries the model's REAL name and its own per-card
- *  price, and the selection is a server-side binding (PUT /api/tasks/binding),
+ *  price, and the selection is a server-side binding (PUT /api/tasks/[task]/binding),
  *  so the button's estimate re-reads from the server after a switch — the
  *  displayed price and the frozen enqueue price share one source. Picking the
  *  admin default CLEARS the binding (the default stays admin-managed). */
@@ -351,8 +351,7 @@ function NomineeModelPicker({ onChanged }: { onChanged: () => void }) {
     if (saving || id === selected) return;
     setSaving(true);
     const clears = id === data?.defaultModelId;
-    void apiSend("PUT", TASK_BINDING_API, {
-      task: "creator_suggestion",
+    void apiSend("PUT", taskBindingApi("creator_suggestion"), {
       ...(clears ? { model: null } : { source: MANAGED_SOURCE, model: id }),
     })
       .then(() => mutate())

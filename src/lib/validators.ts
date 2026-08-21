@@ -76,7 +76,7 @@ export const OAuthExchangeSchema = z.object({
   error: z.string().optional(),
 });
 
-/** A branded Char catalog model as served by GET /api/char-models (no backends/keys). */
+/** A branded Char catalog model as served by GET /api/models (no backends/keys). */
 export const PublicCharModelSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -87,7 +87,7 @@ export const PublicCharModelSchema = z.object({
 });
 export type PublicCharModel = z.infer<typeof PublicCharModelSchema>;
 
-/** GET /api/char-models — the keys-stripped branded catalog projection. */
+/** GET /api/models — the keys-stripped branded catalog projection. */
 export const CharModelsResponseSchema = z.object({
   models: z.array(PublicCharModelSchema).optional(),
   // The route returns 200 with `error: "catalog_unavailable"` when the catalog
@@ -97,7 +97,7 @@ export const CharModelsResponseSchema = z.object({
   error: z.string().optional(),
 });
 
-/** One choice in a task's model picker (GET /api/tasks/binding). Token-priced
+/** One choice in a task's model picker (GET /api/tasks/[task]/binding). Token-priced
  *  entries carry per-1M rates; the flat-priced nominee task carries a per-card
  *  µUSD price instead. Names are the real upstream model names (legal rule). */
 export const TaskModelChoiceSchema = z.object({
@@ -111,7 +111,7 @@ export const TaskModelChoiceSchema = z.object({
 });
 export type TaskModelChoice = z.infer<typeof TaskModelChoiceSchema>;
 
-/** GET/PUT /api/tasks/binding — a task's picker state: whether BYOK refs are
+/** GET/PUT /api/tasks/[task]/binding — a task's picker state: whether BYOK refs are
  *  accepted, the user's current binding (null = admin default), the offer list. */
 export const TaskBindingResponseSchema = z.object({
   task: z.string(),
@@ -193,7 +193,7 @@ export const PublicImageModelSchema = z.object({
 });
 export type PublicImageModel = z.infer<typeof PublicImageModelSchema>;
 
-/** GET /api/images/generate — the roster probe (mirrors GET /api/tasks/generate's
+/** GET /api/images/models — the roster probe (mirrors GET /api/tasks/entitlement's
  *  entitlement probe). Enabled models only; an empty array is a real answer
  *  ("no image models configured"), a failed request is NOT (rule 13). */
 export const ImageRosterResponseSchema = z.object({
@@ -290,12 +290,18 @@ export const UsageRowSchema = z.object({
 });
 export type UsageRow = z.infer<typeof UsageRowSchema>;
 
-/** GET /api/usage (+ admin variant) — paginated usage rows + totals. */
+/** Rows per usage-log page. Lives HERE, not in `billing/usage-log.ts`, because
+ *  the table that sends `?limit=` is a client component and that module is
+ *  server-only — one declaration, both halves (fragility rule 3). */
+export const USAGE_PAGE_SIZE = 50;
+
+/** GET /api/usage (+ admin variant) — a window of usage rows + totals. */
 export const UsageResultSchema = z.object({
   totals: z.object({ requests: z.number(), tokens: z.number(), costUsd: z.number() }),
   rows: z.array(UsageRowSchema),
-  page: z.number(),
-  pageSize: z.number(),
+  /** §10 A7: LIMIT/OFFSET, the shape the query actually has. Was page/pageSize. */
+  limit: z.number(),
+  offset: z.number(),
   total: z.number(),
 });
 export type UsageResult = z.infer<typeof UsageResultSchema>;

@@ -31,11 +31,15 @@
 export const BILLING_BALANCE_API = "/api/billing/balance";
 export const BILLING_PAYMENT_METHODS_API = "/api/billing/payment-methods";
 export const BILLING_LEDGER_API = "/api/billing/ledger";
-export const BILLING_TOPUP_CREATE_API = "/api/billing/topup/create";
-export const BILLING_TOPUP_INTENT_API = "/api/billing/topup/intent";
+/** Top-ups are a collection: POST one (§10 A5 — `create` was a verb in the
+ *  path), and the in-sheet Payment Element variant is its own sub-resource. */
+export const BILLING_TOPUPS_API = "/api/billing/topups";
+export const BILLING_TOPUP_INTENT_API = "/api/billing/topups/intent";
 export const USAGE_API = "/api/usage";
 export const PROMO_OFFERS_API = "/api/promo/offers";
-export const PROMO_MINE_API = "/api/promo/mine";
+/** The caller's own promo grants — a plural noun, not a possessive (§10 A3);
+ *  "whose" is the session, never a path segment. */
+export const PROMO_GRANTS_API = "/api/promo/grants";
 export const PROMO_REDEEM_API = "/api/promo/redeem";
 export const TOKENS_API = "/api/tokens";
 export const TOKENS_CONTEXT_API = "/api/tokens/context";
@@ -214,8 +218,10 @@ export function chatMemoryBackfillApi(chatId: string): string {
 
 export const CHAT_IMPORT_ANALYZE_API = "/api/chats/import/analyze";
 export const CHAT_IMPORT_COMMIT_API = "/api/chats/import/commit";
-export const IMPORT_UPLOAD_API = "/api/import/upload";
-export const IMPORT_URL_API = "/api/import/url";
+/** The importer's two intake doors, under the chats tree with the rest of the
+ *  import flow (§10 A3 — one route family per resource). */
+export const IMPORT_UPLOAD_API = "/api/chats/import/upload";
+export const IMPORT_URL_API = "/api/chats/import/url";
 
 // ── community ────────────────────────────────────────────────────────────────
 
@@ -436,24 +442,28 @@ export function connectionModelsApi(source: string): string {
   return `/api/connection/models?source=${encodeURIComponent(source)}`;
 }
 
-/** The managed model catalog (read-only, user-facing). */
-export const CHAR_MODELS_API = "/api/char-models";
+/** The managed model catalog (read-only, user-facing). The `char-` prefix was
+ *  a product name in a path (§10 A3); `/api/images/models` is its twin. */
+export const MODELS_API = "/api/models";
 
-/** Which model a task is pinned to. `task` is the identity, and rides a query
- *  today (it graduates to a path segment in the misc commit). */
-export const TASK_BINDING_API = "/api/tasks/binding";
-
+/** Which model a task is pinned to. The task is identity, so it is a PATH
+ *  segment (§10 A1) — it used to be `?task=` on GET and a body field on PUT. */
 export function taskBindingApi(task: string): string {
-  return `${TASK_BINDING_API}?task=${encodeURIComponent(task)}`;
+  return `/api/tasks/${encodeURIComponent(task)}/binding`;
 }
 
-/** The generate-wand: POST runs a task, PATCH records the outcome on a run,
- *  GET is the managed-vs-BYOK entitlement probe. */
-export const TASK_GENERATE_API = "/api/tasks/generate";
+/** The generate-wand's runs: POST runs a task, PATCH records the outcome. */
+export const TASK_GENERATIONS_API = "/api/tasks/generations";
+
+/** The wand's managed-vs-BYOK probe. Split off `/api/tasks/generate`'s GET,
+ *  which never read runs (finding F1). */
+export const TASK_ENTITLEMENT_API = "/api/tasks/entitlement";
 
 export const SETTINGS_API = "/api/settings";
 export const ONBOARDING_API = "/api/onboarding";
-export const ANALYTICS_EVENT_API = "/api/analytics/event";
+/** Activation-funnel events. Plural: the endpoint is the collection you POST
+ *  an event into (§10 A3). */
+export const ANALYTICS_EVENTS_API = "/api/analytics/events";
 
 // ── admin ────────────────────────────────────────────────────────────────────
 

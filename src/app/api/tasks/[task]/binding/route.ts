@@ -15,7 +15,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // The task→model binding surface (task→model→route program): what a task's
-// picker offers, and the ONE writer of `AppSettings.taskBindings`. Validation
+// picker offers, and the ONE writer of `AppSettings.taskBindings`. The task is
+// a PATH segment (§10 A1 — required identity never rides a query param, and it
+// used to be `?task=` on GET and a body field on PUT: two spellings of the same
+// thing). Validation
 // lives HERE (write time) plus in the resolver (run time) — the stored doc's
 // schema only checks shape (settings-schema.ts explains why).
 //
@@ -67,14 +70,15 @@ async function bindingState(userId: string, task: LlmTask): Promise<TaskBindingR
   };
 }
 
-export const GET = withUser(async (req, _ctx, userId) => {
-  const sel = selectableTask(new URL(req.url).searchParams.get("task"));
+type Ctx = { params: Promise<{ task: string }> };
+
+export const GET = withUser(async (_req, ctx: Ctx, userId) => {
+  const sel = selectableTask((await ctx.params).task);
   if ("error" in sel) return sel.error;
   return NextResponse.json(await bindingState(userId, sel.task));
 });
 
 const PutBodySchema = z.object({
-  task: z.string(),
   /** null = clear the binding (back to the admin default). */
   model: z.string().min(1).nullable(),
   /** Required with a non-null model — a model is meaningless detached from its
@@ -82,10 +86,10 @@ const PutBodySchema = z.object({
   source: z.string().optional(),
 });
 
-export const PUT = withUser(async (req, _ctx, userId) => {
+export const PUT = withUser(async (req, ctx: Ctx, userId) => {
   const parsed = await readJsonBody(req, PutBodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const sel = selectableTask(parsed.data.task);
+  const sel = selectableTask((await ctx.params).task);
   if ("error" in sel) return sel.error;
   const { task } = sel;
   const def = TASK_DEFS[task];

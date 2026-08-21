@@ -27,7 +27,7 @@ import {
   type SavedCard,
 } from "@/lib/validators";
 import { cn } from "@/lib/utils";
-import { BILLING_BALANCE_API, BILLING_PAYMENT_METHODS_API, BILLING_TOPUP_CREATE_API, BILLING_TOPUP_INTENT_API } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, BILLING_PAYMENT_METHODS_API, BILLING_TOPUPS_API, BILLING_TOPUP_INTENT_API } from "@/lib/api-urls";
 
 const PACKS = [5, 12, 30] as const;
 const PRESELECTED = 12;
@@ -183,7 +183,7 @@ export function TopUpSheet({
     try {
       const data = await apiSend<{ url?: string; error?: string }>(
         "POST",
-        BILLING_TOPUP_CREATE_API,
+        BILLING_TOPUPS_API,
         { amountUsd, provider, returnPath: pathname ?? "/studio" },
       );
       if (!data.url) {

@@ -3,7 +3,7 @@
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { BalanceResponseSchema, CharModelsResponseSchema } from "@/lib/validators";
 import { resolveCharPanel, type CharPanelView, type InitialCharPanel } from "@/lib/connection/connection-types";
-import { BILLING_BALANCE_API, CHAR_MODELS_API } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, MODELS_API } from "@/lib/api-urls";
 
 export interface CharPanelState extends CharPanelView {
   /** Revalidate a section after a load error (the Retry affordance). */
@@ -31,7 +31,7 @@ export function useConnectionSettings(
    *  with no client mount fetch; SWR still revalidates in the background. */
   initial?: InitialCharPanel,
 ): CharPanelState {
-  const catalog = useApiQuery(isChar ? CHAR_MODELS_API : null, CharModelsResponseSchema, {
+  const catalog = useApiQuery(isChar ? MODELS_API : null, CharModelsResponseSchema, {
     revalidateOnFocus: false,
     // Seed ONLY a successful load — a failed load must fall through to a live
     // fetch (and, failing that, an error state), never masquerade as empty.
@@ -45,7 +45,7 @@ export function useConnectionSettings(
         : undefined,
   });
 
-  // The /api/char-models route swallows a catalog LOAD failure into a 200 with
+  // The /api/models route swallows a catalog LOAD failure into a 200 with
   // `{ models: [], error: "catalog_unavailable" }` (so it can't leak a parse
   // error). Treat that as "no data loaded" — otherwise the empty array would read
   // as a valid empty catalog and hide the outage (audit #26). A genuinely empty

@@ -11,7 +11,7 @@ import type { EntityViewProps } from "@/lib/community/analytics";
  * scraped from the URL.
  *
  * PostHog ONLY — deliberately NOT the `recordEvent` dual-fire that
- * `TrackCharacterOpen` uses: `/api/analytics/event` is `withUser`, and this
+ * `TrackCharacterOpen` uses: `/api/analytics/events` is `withUser`, and this
  * mounts on logged-out-reachable pages, so the mirror would 401 on every
  * visitor view. The server-side sink for public-page traffic is the slice-6
  * view counter (the ranking currency), not the analytics event store.

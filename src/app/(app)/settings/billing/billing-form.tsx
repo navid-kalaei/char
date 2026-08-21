@@ -17,8 +17,8 @@ import {
 } from "@/lib/billing/payment-providers";
 import { RedeemCard } from "./redeem-card";
 import { TopupOffers } from "./topup-offers";
-import type { PromoMineResponse } from "@/app/api/promo/mine/route";
-import { BILLING_BALANCE_API, BILLING_LEDGER_API, BILLING_TOPUP_CREATE_API, PROMO_MINE_API } from "@/lib/api-urls";
+import type { PromoMineResponse } from "@/app/api/promo/grants/route";
+import { BILLING_BALANCE_API, BILLING_LEDGER_API, BILLING_TOPUPS_API, PROMO_GRANTS_API } from "@/lib/api-urls";
 
 /**
  * Funding surface. Balance + ledger are read from /api/billing/*; top-ups go
@@ -95,7 +95,7 @@ export function BillingForm({
     { revalidateOnFocus: false },
   );
   const { data: promo, mutate: mutatePromo } = useApiQuery<PromoMineResponse>(
-    PROMO_MINE_API,
+    PROMO_GRANTS_API,
     undefined,
     { revalidateOnFocus: false },
   );
@@ -169,7 +169,7 @@ export function BillingForm({
     try {
       const data = await apiSend<{ url?: string; error?: string }>(
         "POST",
-        BILLING_TOPUP_CREATE_API,
+        BILLING_TOPUPS_API,
         { amountUsd: value, provider },
       );
       if (!data.url) {

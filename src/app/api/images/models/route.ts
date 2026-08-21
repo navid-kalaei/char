@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
  *
  * It was `GET /api/images/generate`, sharing a path with the POST that actually
  * generates. §12 sent it to `/api/images/entitlement` on the assumption it was an
- * entitlement probe like `GET /api/tasks/generate` — it is NOT: it returns the
+ * entitlement probe like `GET /api/tasks/entitlement` — it is NOT: it returns the
  * model catalog, not a yes/no about the caller. So it takes the name of what it
  * answers, mirroring `/api/models` (the char-model catalog).
  *

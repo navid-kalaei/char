@@ -296,7 +296,7 @@ async function main() {
   // and the credit must land via the forwarded signed delivery ONLY.
   console.log("\nIn-sheet PaymentIntent rail (real confirm + delivery)\n");
   const balBefore = await (await f("/api/billing/balance")).json();
-  const intentRes = await f("/api/billing/topup/intent", json({ amountUsd: 5 }));
+  const intentRes = await f("/api/billing/topups/intent", json({ amountUsd: 5 }));
   const intentBody = await intentRes.json();
   const clientSecret = intentBody.clientSecret ?? "";
   check("intent route returns a client secret", intentRes.status === 200 && /^pi_/.test(clientSecret), JSON.stringify(intentBody));

@@ -1,4 +1,11 @@
-// POST /api/tasks/generate — run one managed LLM "task" generation (iteration 2).
+// /api/tasks/generations — the wand's runs. POST creates one (run a managed LLM
+// "task" generation, iteration 2); PATCH records its Accept/Regenerate/Edit
+// outcome. Both act on a run, which is what makes the plural noun honest.
+//
+// The GET that used to sit here was NOT a read of runs — it was a one-line
+// managed-vs-BYOK entitlement probe, so it moved to `/api/tasks/entitlement`
+// rather than becoming a "list my generations" that returns `{managed}`.
+//
 // A thin HTTP mapper over `runTask`: withUser supplies the verified identity, zod
 // validates the envelope, and the executor owns every gate (kill switch, tier,
 // wallet, rate limit, idempotency) so a direct API call is enforced identically to
@@ -10,8 +17,6 @@ import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { llmTaskSchema, taskOutcomeSchema, TASK_DEFS } from "@/lib/prompts/tasks";
 import { runTask, recordTaskOutcome, type TaskErrorCode } from "@/lib/prompts/task-executor";
-import { isManagedSource } from "@/lib/connection/providers";
-import { readEffectiveSettings } from "@/lib/settings/settings";
 import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 
 export const runtime = "nodejs";
@@ -83,11 +88,6 @@ export const POST = withUser(async (req, _ctx, userId) => {
 // BYOK users get the DISABLED wand + upgrade tooltip. Only the managed-vs-BYOK
 // split is exposed — balance is intentionally NOT read here (a $0 managed user
 // keeps an enabled wand). This is UX only; the executor is the security gate.
-export const GET = withUser(async (_req, _ctx, userId) => {
-  const settings = await readEffectiveSettings(userId);
-  return NextResponse.json({ managed: isManagedSource(settings.connection.source) });
-});
-
 // PATCH — record the Accept/Regenerate/Edit/dismiss outcome on a run row (R5).
 // `runId` is scoped to the caller in recordTaskOutcome, so this can only ever
 // touch the user's own row; a foreign/unknown id is a 404 (never a cross-user write).

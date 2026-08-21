@@ -159,7 +159,7 @@ async function phaseModerationOff() {
   // B2 — the harmful card is ALLOWED because =0 disabled moderation.
   const form = new FormData();
   form.append("file", harmfulCardFile());
-  const imp = await f("/api/import/upload", { method: "POST", body: form });
+  const imp = await f("/api/chats/import/upload", { method: "POST", body: form });
   const impBody = await imp.json().catch(() => ({}));
   check("B2 harmful card ALLOWED (200) — CHAR_IMPORT_MODERATION=0 disabled moderation",
     imp.status === 200,

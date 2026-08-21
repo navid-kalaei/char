@@ -167,10 +167,10 @@ async function run() {
   };
   const importForm = new FormData();
   importForm.append("file", new File([JSON.stringify(card)], "imported.json", { type: "application/json" }));
-  const importRes = await f("/api/import/upload", { method: "POST", body: importForm });
+  const importRes = await f("/api/chats/import/upload", { method: "POST", body: importForm });
   const imported = await importRes.json().catch(() => ({}));
   const importedId = imported.characterId;
-  check("POST /api/import/upload (json card) → characterId", importRes.ok && typeof importedId === "string", `status ${importRes.status} ${JSON.stringify(imported).slice(0, 120)}`);
+  check("POST /api/chats/import/upload (json card) → characterId", importRes.ok && typeof importedId === "string", `status ${importRes.status} ${JSON.stringify(imported).slice(0, 120)}`);
   // No GET /api/characters list endpoint (the library is server-rendered), so
   // confirm both are OWNED by the user directly via their character_pointer rows.
   const p = pool();

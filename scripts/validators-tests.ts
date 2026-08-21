@@ -109,24 +109,29 @@ accepts("UsageResult: with rows", UsageResultSchema, {
       generationDurationMs: 1800,
       costUsd: 0.01,
       priceKnown: true,
+      // Per-serve attribution (task→model→route): nullable, but REQUIRED keys —
+      // this fixture predated them and had been failing before this sweep.
+      task: null,
+      servedModel: null,
+      servedCredential: null,
     },
   ],
-  page: 1,
-  pageSize: 50,
+  limit: 50,
+  offset: 0,
   total: 1,
 });
 accepts("UsageResult: empty rows", UsageResultSchema, {
   totals: { requests: 0, tokens: 0, costUsd: 0 },
   rows: [],
-  page: 1,
-  pageSize: 50,
+  limit: 50,
+  offset: 0,
   total: 0,
 });
 rejects("UsageResult: totals wrong type rejected", UsageResultSchema, {
   totals: { requests: "two", tokens: 0, costUsd: 0 },
   rows: [],
-  page: 1,
-  pageSize: 50,
+  limit: 50,
+  offset: 0,
   total: 0,
 });
 
@@ -177,6 +182,9 @@ console.log("\nValidators — in-chat memory drawer");
 // rest — the intended tolerance, asserted below rather than assumed.
 const serverEntity = {
   id: "e1",
+  // The humane SHORT ref the drawer's routes address (§10 A2). Required by the
+  // schema since the chats cutover; this fixture had not been updated.
+  ref: "ent2345abcde",
   chatId: "c1",
   type: "character",
   name: "Mira",

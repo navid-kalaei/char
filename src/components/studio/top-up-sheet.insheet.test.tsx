@@ -41,7 +41,7 @@ vi.mock("@stripe/react-stripe-js", () => ({
 
 import { SWRConfig } from "swr";
 import { TopUpSheet } from "./top-up-sheet";
-import { BILLING_BALANCE_API, BILLING_PAYMENT_METHODS_API, BILLING_TOPUP_CREATE_API, BILLING_TOPUP_INTENT_API, PROMO_OFFERS_API } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, BILLING_PAYMENT_METHODS_API, BILLING_TOPUPS_API, BILLING_TOPUP_INTENT_API, PROMO_OFFERS_API } from "@/lib/api-urls";
 
 // Fresh SWR cache per render — without it, one test's saved-cards fetch is
 // served from cache in the next and the mock's new roster never loads.
@@ -74,7 +74,7 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
     // Never the hosted-Checkout redirect in this mode.
     expect(apiSend).not.toHaveBeenCalledWith(
       "POST",
-      BILLING_TOPUP_CREATE_API,
+      BILLING_TOPUPS_API,
       expect.anything(),
     );
   });

@@ -130,7 +130,7 @@ function cardFile(name, fields) {
 async function importCard(f, file) {
   const form = new FormData();
   form.append("file", file);
-  const res = await f("/api/import/upload", { method: "POST", body: form });
+  const res = await f("/api/chats/import/upload", { method: "POST", body: form });
   const body = await res.json().catch(() => ({}));
   return { status: res.status, body };
 }
