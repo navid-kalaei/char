@@ -60,5 +60,6 @@
   "0058_known_queen_noir.sql": "95ea9e145fc7657fcc93c17b5f7097cd93f35c6710b2168f74b3051ba6f000bb",
   "0059_tearful_sprite.sql": "13ddc0efae558d7a54df2418717c858aa335994d4477c81e587358b1c1dd931d",
   "0060_user_short_id.sql": "020ae317558075aacb9c1560b5c435da44974b939f7fc98514310cf795b4ebed",
-  "0061_windy_maelstrom.sql": "dfbe7cfb3a9d6522426b401373dd22144c230f76d5f438862d44f18112117d33"
+  "0061_windy_maelstrom.sql": "dfbe7cfb3a9d6522426b401373dd22144c230f76d5f438862d44f18112117d33",
+  "0062_usage_character_is_lineage.sql": "830f4d840dfb6a509bf46a07ec55cfc69ec7d2687f4b4f2f9cfdbc31fa1d118b"
 }

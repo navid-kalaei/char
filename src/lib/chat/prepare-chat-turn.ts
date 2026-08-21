@@ -92,10 +92,19 @@ type ChatRequestBody = z.infer<typeof ChatRequestSchema>;
 /** Everything the turn pipeline needs once the request is validated + loaded. */
 interface ChatTurnContext {
   body: ChatRequestBody;
-  /** The PINNED snapshot cardId the turn composes against (also what usage is
-   *  logged under, keeping analytics snapshot-grained). */
+  /** The character IDENTITY (lineageId) that usage is logged under.
+   *
+   *  It used to be the pinned snapshot cardId, "keeping analytics
+   *  snapshot-grained" — but nothing could consume that grain: every reader
+   *  joins `usage_event.character_id` against a lineage (the usage page's name
+   *  map, and `?character=<ref>`, which resolves a short ref to
+   *  `character_lineage.id`). A cardId never matched either, so character names
+   *  silently rendered as raw ids and the filter returned zero rows. The
+   *  snapshot a turn composed against is still recoverable — the chat's
+   *  `characterId` column holds it. */
   characterId: string;
-  /** The character identity. Used for trust (isImported is keyed by lineage). */
+  /** Same value as `characterId` above; kept because trust (isImported) reads
+   *  it under this name. */
   lineageId: string;
   dryRun: boolean;
   swipe: boolean;
@@ -367,9 +376,8 @@ export async function prepareChatTurn(
     ok: true,
     ctx: {
       body,
-      // Usage/analytics log under the pinned snapshot cardId (snapshot-grained);
-      // trust uses the lineageId.
-      characterId: chat.characterId,
+      // Usage/analytics log under the character IDENTITY — see the field doc.
+      characterId: lineageId,
       lineageId,
       dryRun,
       swipe,

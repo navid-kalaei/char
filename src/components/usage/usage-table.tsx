@@ -32,8 +32,6 @@ export interface UsageTableProps {
   providers: string[];
   /** Distinct models present in the log (filter dropdown). */
   models: string[];
-  /** characterId → display name (user mode). */
-  characterNames?: Record<string, string>;
   /** chatId → title (user mode). */
   chatTitles?: Record<string, string>;
   /** The admin user picker's options (admin mode: row label + user filter). */
@@ -84,7 +82,7 @@ function useUsageFilters(initial: UsageFilters) {
 }
 
 export function UsageTable(props: UsageTableProps) {
-  const { mode, endpoint, providers, models, characterNames, chatTitles, users, basePath } = props;
+  const { mode, endpoint, providers, models, chatTitles, users, basePath } = props;
   const initial = props.initial ?? EMPTY_USAGE_URL_STATE;
 
   const { filters, setFilters, setFilter, reset } = useUsageFilters(initial.filters);
@@ -192,8 +190,10 @@ export function UsageTable(props: UsageTableProps) {
   const rows = data?.rows ?? [];
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
 
-  const charLabel = (id: string | null) =>
-    id ? characterNames?.[id] ?? id : "—";
+  // The row carries its own name: `usage_event.character_name` is denormalized
+  // at write time (usage-log.ts), so there is no id→name map to keep in sync —
+  // and no `?? id` fallback that can render a raw id when a join drifts.
+  const charLabel = (r: { characterName: string | null }) => r.characterName ?? "—";
   const chatLabel = (id: string | null) => (id ? chatTitles?.[id] ?? null : null);
 
   return (
@@ -353,7 +353,7 @@ export function UsageTable(props: UsageTableProps) {
             <li key={r.id} className="rounded-xl border p-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="truncate font-medium">{charLabel(r.characterId)}</div>
+                  <div className="truncate font-medium">{charLabel(r)}</div>
                   {chat && <div className="truncate text-xs text-muted-foreground">{chat}</div>}
                 </div>
                 <span
@@ -426,7 +426,7 @@ export function UsageTable(props: UsageTableProps) {
                     </td>
                   )}
                   <td className="px-3 py-2.5">
-                    <div className="font-medium">{charLabel(r.characterId)}</div>
+                    <div className="font-medium">{charLabel(r)}</div>
                     {chat && (
                       <div className="text-xs text-muted-foreground">{chat}</div>
                     )}
