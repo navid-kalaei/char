@@ -261,8 +261,8 @@ async function copyPersonaVia(c, publicId) {
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
-async function upstream(c, personaId, mode) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/upstream`, json({ mode }));
+async function upstream(c, personaRef, mode) {
+  const res = await c.fetch(`/api/personas/${personaRef}/upstream`, json({ mode }));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -288,7 +288,7 @@ async function run(pool) {
 
   // A published persona to react to / report / copy.
   const sourcePersona = await createPersona(creator, `Night Owl ${RUN}`, `A quiet insomniac ${RUN}.`);
-  const published = await publish(creator, sourcePersona.shortId);
+  const published = await publish(creator, sourcePersona.id);
   if (published.status !== 200) throw new Error(`seed publish failed: ${published.status}`);
   const publicId = published.body.publicId;
 
@@ -520,9 +520,9 @@ async function run(pool) {
   check("first tap copies → alreadyHad false",
     copy1.status === 200 && copy1.body.alreadyHad === false, JSON.stringify(copy1.body));
 
-  const copyId = copy1.body.personaId;
+  const copyId = copy1.body.personaRef;
   const copyRow = await pool.query(
-    `SELECT name, description, based_on_public_id, based_on_seq FROM persona WHERE id=$1 AND user_id=$2`,
+    `SELECT name, description, based_on_public_id, based_on_seq FROM persona WHERE short_id=$1 AND user_id=$2`,
     [copyId, viewerId],
   );
   check("the copy carries the version's content + provenance",
@@ -531,13 +531,18 @@ async function run(pool) {
       copyRow.rows[0]?.based_on_seq === 1,
     JSON.stringify(copyRow.rows[0]));
 
-  const activeRow = await pool.query(`SELECT active_id FROM persona_pref WHERE user_id=$1`, [viewerId]);
-  check("a fresh copy becomes the active persona", activeRow.rows[0]?.active_id === copyId,
+  // persona_pref.active_id is the uuid FK, so this compares against the row the
+  // ref points at — not the ref itself.
+  const activeRow = await pool.query(
+    `SELECT p.short_id AS active_ref FROM persona_pref f JOIN persona p ON p.id = f.active_id WHERE f.user_id=$1`,
+    [viewerId],
+  );
+  check("a fresh copy becomes the active persona", activeRow.rows[0]?.active_ref === copyId,
     JSON.stringify(activeRow.rows[0]));
 
   const copy2 = await copyPersonaVia(viewer, publicId);
   check("second tap OPENS the same copy (alreadyHad, same id)",
-    copy2.body.alreadyHad === true && copy2.body.personaId === copyId, JSON.stringify(copy2.body));
+    copy2.body.alreadyHad === true && copy2.body.personaRef === copyId, JSON.stringify(copy2.body));
 
   const copyCount = await pool.query(
     `SELECT COUNT(*)::int AS n FROM persona WHERE user_id=$1 AND based_on_public_id=$2`,
@@ -581,16 +586,16 @@ async function run(pool) {
     `/api/personas/${sourcePersona.id}`,
     { ...json({ description: `A quiet insomniac ${RUN} — softened v2.` }), method: "PUT" },
   );
-  const v2 = await publish(creator, sourcePersona.shortId);
+  const v2 = await publish(creator, sourcePersona.id);
   check("source republished → v2", v2.status === 200 && v2.body.seq === 2, JSON.stringify(v2.body));
 
   // viewer2's copy is UNEDITED → one-tap update works.
   const cleanCopyId = (
-    await pool.query(`SELECT id FROM persona WHERE user_id=$1 AND based_on_public_id=$2`, [viewer2Id, publicId])
-  ).rows[0].id;
+    await pool.query(`SELECT short_id FROM persona WHERE user_id=$1 AND based_on_public_id=$2`, [viewer2Id, publicId])
+  ).rows[0].short_id;
   const cleanUpdate = await upstream(viewer2, cleanCopyId, "update");
   check("UNEDITED copy → one-tap update succeeds", cleanUpdate.status === 200, `status ${cleanUpdate.status}`);
-  const cleanRow = await pool.query(`SELECT description, based_on_seq FROM persona WHERE id=$1`, [cleanCopyId]);
+  const cleanRow = await pool.query(`SELECT description, based_on_seq FROM persona WHERE short_id=$1`, [cleanCopyId]);
   check("updated copy holds v2 content + seq", cleanRow.rows[0].based_on_seq === 2 &&
     cleanRow.rows[0].description.includes("softened v2"), JSON.stringify(cleanRow.rows[0]));
 
@@ -601,7 +606,7 @@ async function run(pool) {
   check("EDITED copy → 409 edited (the quiet path refuses)",
     editedUpdate.status === 409 && editedUpdate.body.code === "edited",
     `status ${editedUpdate.status} code ${editedUpdate.body.code}`);
-  const untouched = await pool.query(`SELECT description, based_on_seq FROM persona WHERE id=$1`, [copyId]);
+  const untouched = await pool.query(`SELECT description, based_on_seq FROM persona WHERE short_id=$1`, [copyId]);
   check("the refused update left the copy BYTE-IDENTICAL",
     untouched.rows[0].description === EDITED_DESC && untouched.rows[0].based_on_seq === 1,
     JSON.stringify(untouched.rows[0]));
@@ -625,11 +630,11 @@ async function run(pool) {
     `/api/personas/${sourcePersona.id}`,
     { ...json({ description: `A quiet insomniac ${RUN} — v3.` }), method: "PUT" },
   );
-  await publish(creator, sourcePersona.shortId);
+  await publish(creator, sourcePersona.id);
   const overwrite = await upstream(viewer, copyId, "overwrite");
   check("`overwrite` → 200 (explicit, the ONLY path that replaces edits)",
     overwrite.status === 200, `status ${overwrite.status}`);
-  const overwritten = await pool.query(`SELECT description, based_on_seq FROM persona WHERE id=$1`, [copyId]);
+  const overwritten = await pool.query(`SELECT description, based_on_seq FROM persona WHERE short_id=$1`, [copyId]);
   check("`overwrite` replaced the copy with v3",
     overwritten.rows[0].description.includes("v3") && overwritten.rows[0].based_on_seq === 3,
     JSON.stringify(overwritten.rows[0]));
@@ -639,11 +644,11 @@ async function run(pool) {
     `/api/personas/${sourcePersona.id}`,
     { ...json({ description: `A quiet insomniac ${RUN} — v4.` }), method: "PUT" },
   );
-  await publish(creator, sourcePersona.shortId);
-  const beforeDismiss = (await pool.query(`SELECT description FROM persona WHERE id=$1`, [copyId])).rows[0]
+  await publish(creator, sourcePersona.id);
+  const beforeDismiss = (await pool.query(`SELECT description FROM persona WHERE short_id=$1`, [copyId])).rows[0]
     .description;
   const dismiss = await upstream(viewer, copyId, "dismiss");
-  const afterDismiss = await pool.query(`SELECT description, based_on_seq FROM persona WHERE id=$1`, [copyId]);
+  const afterDismiss = await pool.query(`SELECT description, based_on_seq FROM persona WHERE short_id=$1`, [copyId]);
   check("`dismiss` clears the badge WITHOUT touching content",
     dismiss.status === 200 && afterDismiss.rows[0].description === beforeDismiss &&
       afterDismiss.rows[0].based_on_seq === 4,
@@ -653,7 +658,7 @@ async function run(pool) {
   console.log("\n— Account deletion tombstones published personas —");
 
   const doomedPersona = await createPersona(doomed, `Doomed P ${RUN}`, `Bound for deletion ${RUN}.`);
-  const doomedPub = await publish(doomed, doomedPersona.shortId);
+  const doomedPub = await publish(doomed, doomedPersona.id);
   check("doomed user published", doomedPub.status === 200, `status ${doomedPub.status}`);
   const doomedPublicId = doomedPub.body.publicId;
 

@@ -395,9 +395,9 @@ async function run(pool) {
 
   // Personas: publisher + other publish theirs; unpub keeps theirs private.
   const personaPub = await createPersona(publisher, PERSONA_NAME, `Persona of ${RUN}`);
-  const personaPublic = await publishPersona(publisher, personaPub.shortId);
+  const personaPublic = await publishPersona(publisher, personaPub.id);
   const personaOther = await createPersona(other, `Other Owl ${RUN}`, "other persona");
-  await publishPersona(other, personaOther.shortId);
+  await publishPersona(other, personaOther.id);
   const personaUnpub = await createPersona(unpub, `Private Owl ${RUN}`, "never published");
   const personaUnverified = await createPersona(unverified, `Unv Owl ${RUN}`, "unverified persona");
   void personaUnpub;
@@ -945,7 +945,7 @@ async function run(pool) {
   const doomed = await makeUser(pool, DOOMED_EMAIL, "Doomed D", { handle: DOOMED_HANDLE });
   const doomedId = await idOf(DOOMED_EMAIL);
   const personaDoomed = await createPersona(doomed, `Doomed Owl ${RUN}`, "doomed persona");
-  await publishPersona(doomed, personaDoomed.shortId);
+  await publishPersona(doomed, personaDoomed.id);
   const chatDoomed = await seedChat(pool, doomedId, pubChar.cardId, [
     { role: "character", content: "doomed opener" },
   ]);

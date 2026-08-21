@@ -101,46 +101,73 @@ async function main() {
   }
 
   // --- persona --------------------------------------------------------------
+  // §10 A2: `Persona.id` IS the short ref — there is no second id to check
+  // against, which is the point. The uuid is reachable only via the resolver.
   const persona = await personas.createPersona(USER_A, { name: "Ref Persona" });
+  check("persona: create returns a humane short id as its id", isPublicId(persona.id));
+  const personaRow = await personas.resolvePersonaRef(USER_A, persona.id);
+  check("persona: the ref resolves to a row", personaRow !== null);
   check(
-    "persona: create returns a humane short id",
-    persona.shortId !== undefined && isPublicId(persona.shortId),
+    "persona: the internal UUID does NOT resolve (legacy URLs retired)",
+    personaRow !== null && (await personas.resolvePersonaRef(USER_A, personaRow.id)) === null,
   );
-  if (persona.shortId) {
-    const byShort = await personas.resolvePersonaRef(USER_A, persona.shortId);
-    check("persona: short id resolves", byShort?.id === persona.id);
-    check(
-      "persona: the internal UUID does NOT resolve (legacy URLs retired)",
-      (await personas.resolvePersonaRef(USER_A, persona.id)) === null,
-    );
-    check(
-      "persona isolation: B cannot resolve A's short id",
-      (await personas.resolvePersonaRef(USER_B, persona.shortId)) === null,
-    );
-    const read = await personas.getPersona(USER_A, persona.id);
-    check("persona: read rows carry the alias", read?.shortId === persona.shortId);
-  }
+  check(
+    "persona: the internal UUID is not a store key either",
+    personaRow !== null && (await personas.getPersona(USER_A, personaRow.id)) === null,
+  );
+  check(
+    "persona isolation: B cannot resolve A's short id",
+    (await personas.resolvePersonaRef(USER_B, persona.id)) === null,
+  );
+  check(
+    "persona isolation: B's read of A's real ref is the same null as an unknown one (A10)",
+    (await personas.getPersona(USER_B, persona.id)) === null &&
+      (await personas.getPersona(USER_B, "zzzzzzzzzzzz")) === null,
+  );
+  check("persona: the ref reads back its own row", (await personas.getPersona(USER_A, persona.id))?.id === persona.id);
 
-  // --- lorebook -------------------------------------------------------------
+  // --- lorebook + entry -----------------------------------------------------
   const book = await lorebooks.createLorebook(USER_A, { name: "Ref Book" });
+  check("lorebook: create returns a humane short id as its id", isPublicId(book.id));
+  const bookRow = await lorebooks.resolveLorebookRef(USER_A, book.id);
+  check("lorebook: the ref resolves to a row", bookRow !== null);
   check(
-    "lorebook: create returns a humane short id",
-    book.shortId !== undefined && isPublicId(book.shortId),
+    "lorebook: the internal UUID does NOT resolve (legacy URLs retired)",
+    bookRow !== null && (await lorebooks.resolveLorebookRef(USER_A, bookRow.id)) === null,
   );
-  if (book.shortId) {
-    const byShort = await lorebooks.resolveLorebookRef(USER_A, book.shortId);
-    check("lorebook: short id resolves", byShort?.id === book.id);
-    check(
-      "lorebook: the internal UUID does NOT resolve (legacy URLs retired)",
-      (await lorebooks.resolveLorebookRef(USER_A, book.id)) === null,
-    );
-    check(
-      "lorebook isolation: B cannot resolve A's short id",
-      (await lorebooks.resolveLorebookRef(USER_B, book.shortId)) === null,
-    );
-    const read = await lorebooks.getLorebook(USER_A, book.id);
-    check("lorebook: read rows carry the alias", read?.shortId === book.shortId);
-  }
+  check(
+    "lorebook: the internal UUID is not a store key either",
+    bookRow !== null && (await lorebooks.getLorebook(USER_A, bookRow.id)) === null,
+  );
+  check(
+    "lorebook isolation: B cannot resolve A's short id",
+    (await lorebooks.resolveLorebookRef(USER_B, book.id)) === null,
+  );
+  check(
+    "lorebook isolation: B's read of A's real ref is the same null as an unknown one (A10)",
+    (await lorebooks.getLorebook(USER_B, book.id)) === null &&
+      (await lorebooks.getLorebook(USER_B, "zzzzzzzzzzzz")) === null,
+  );
+
+  // An entry is addressed by (book ref, entry ref) — the owned-parent shape, so
+  // B's write against A's real entry ref must fail on the BOOK, not the entry.
+  const entry = await lorebooks.addEntry(USER_A, book.id, { title: "Ref Entry", content: "x" });
+  check("lorebook entry: create returns a humane short id as its id", isPublicId(entry.id));
+  check(
+    "lorebook entry: the ref round-trips through the book",
+    (await lorebooks.getLorebook(USER_A, book.id))?.entries[0]?.id === entry.id,
+  );
+  check(
+    "lorebook entry isolation: B cannot delete A's entry through A's book ref",
+    await lorebooks
+      .deleteEntry(USER_B, book.id, entry.id)
+      .then(() => false)
+      .catch(() => true),
+  );
+  check(
+    "lorebook entry: A's entry survived that attempt",
+    (await lorebooks.getLorebook(USER_A, book.id))?.entries.length === 1,
+  );
 
   // Drift guard (fragility rule 3): `scripts/lib/test-ids.mjs` duplicates the
   // short-id alphabet because the `.mjs` suites cannot import src. This pins the

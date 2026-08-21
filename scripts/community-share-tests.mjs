@@ -497,7 +497,7 @@ async function run(pool) {
     json({ name: `Lio ${RUN}`, description: `A quiet archivist ${RUN}.` }),
   );
   const personaBody = await personaRes.json().catch(() => ({}));
-  const personaRef = personaBody.persona?.shortId;
+  const personaRef = personaBody.persona?.id;
   const personaPub = await creator.fetch(
     "/api/community/personas",
     json({ personaRef, avatarless: true }),

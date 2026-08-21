@@ -298,16 +298,16 @@ async function run(pool, queue) {
 
   // ── Content: four reportable things ───────────────────────────────────────
   const pA = await createPersona(author, `MQ Alpha ${RUN}`, "the heavily-reported one");
-  const alphaId = await publishPersona(author, pA.shortId);
+  const alphaId = await publishPersona(author, pA.id);
   const pB = await createPersona(author, `MQ Beta ${RUN}`, "the older ordinary one");
-  const betaId = await publishPersona(author, pB.shortId);
+  const betaId = await publishPersona(author, pB.id);
   const pC = await createPersona(author, `MQ Gamma ${RUN}`, "the dismissed one");
-  const gammaId = await publishPersona(author, pC.shortId);
+  const gammaId = await publishPersona(author, pC.id);
   const pD = await createPersona(bannedUser, `MQ Delta ${RUN}`, "the banned user's persona");
-  const deltaId = await publishPersona(bannedUser, pD.shortId);
+  const deltaId = await publishPersona(bannedUser, pD.id);
   // The auto-resolve fixture: published, reported, then deleted BY ITS AUTHOR.
   const pE = await createPersona(author, `MQ Epsilon ${RUN}`, "author deletes this");
-  const epsilonId = await publishPersona(author, pE.shortId);
+  const epsilonId = await publishPersona(author, pE.id);
 
   // ── A · Access ────────────────────────────────────────────────────────────
   console.log("A · admin-only access (page + API, 2FA enforced)");
@@ -646,7 +646,7 @@ async function run(pool, queue) {
   // suite. CHARMQ_KEEP=1 leaves the server + rows up and prints the credentials.
   if (KEEP) {
     const zeta = await createPersona(author, `MQ Zeta ${RUN}`, "left open for the browse pass");
-    const zetaId = await publishPersona(author, zeta.shortId);
+    const zetaId = await publishPersona(author, zeta.id);
     await report(reporter, "persona", zetaId, "nonconsensual", "for the manual pass");
     await report(reporter2, "persona", zetaId, "harassment");
     console.log(

@@ -75,7 +75,7 @@ export const POST = withUser(
   }
 
   return NextResponse.json({
-    personaId: result.personaId,
+    personaRef: result.personaRef,
     seq: result.seq,
     alreadyHad: result.alreadyHad,
   });

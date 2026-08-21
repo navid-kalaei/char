@@ -307,11 +307,11 @@ async function run(pool) {
   if (!authorId || !forkerId) throw new Error("seeded users not found");
 
   const personaAuthor = await createPersona(author, `Night Owl ${RUN}`, "author persona");
-  await publishPersona(author, personaAuthor.shortId);
+  await publishPersona(author, personaAuthor.id);
   const personaForker = await createPersona(forker, `Moonlark ${RUN}`, "forker persona");
-  await publishPersona(forker, personaForker.shortId);
+  await publishPersona(forker, personaForker.id);
   const personaAnon = await createPersona(anonUser, `Ghost ${RUN}`, "anon persona");
-  await publishPersona(anonUser, personaAnon.shortId);
+  await publishPersona(anonUser, personaAnon.id);
 
   // Two characters: `main` stays on its v1 card; `upd` gets moved to a v2 card
   // AFTER its story publishes, which is the version-pinning probe.

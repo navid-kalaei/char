@@ -20,10 +20,9 @@ import { communityPersonaPublishApi } from "@/lib/api-urls";
 
 /** What the flow needs to know about the persona being published. */
 export interface PersonaPublishTarget {
-  /** The internal persona id — still what the avatar-gate sub-flow addresses. */
-  id: string;
-  /** The persona's humane SHORT ref: what the publish door names it by (§10 A2,
-   *  and the body field since publishing is a POST to the collection). */
+  /** The persona's humane SHORT ref — §10 A2's one id: what the publish door
+   *  names it by (a body field, since publishing is a POST to the collection)
+   *  and what the avatar-gate sub-flow addresses. */
   ref: string;
   name: string;
   description: string;
@@ -216,7 +215,6 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
         // plain setStep("avatarGate") here would clobber it back to the gate.
         // Only a real cancel (no apply) returns to the gate.
         onClose={() => setStep((prev) => (prev === "confirm" ? prev : "avatarGate"))}
-        personaId={persona.id}
         personaRef={persona.ref}
         name={persona.name}
         description={persona.description}

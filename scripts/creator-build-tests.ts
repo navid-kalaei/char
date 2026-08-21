@@ -358,7 +358,7 @@ async function main() {
   );
 
   // Lore: real lorebook rows, bound to the character.
-  const boundBooks = await lorebooks.lorebookIdsForCharacter(USER_A, b1.lineageId);
+  const boundBooks = await lorebooks.lorebookRefsForCharacter(USER_A, b1.lineageId);
   check("lore: a lorebook is bound to the character", boundBooks.length === 1);
   const book1 = boundBooks[0] ? await lorebooks.getLorebook(USER_A, boundBooks[0]) : null;
   check("lore: the fake hand's 4 entries landed", book1?.entries.length === 4, `${book1?.entries.length}`);

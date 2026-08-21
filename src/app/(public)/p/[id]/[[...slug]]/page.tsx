@@ -15,7 +15,7 @@ import {
 import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { existingCopyOf } from "@/lib/community/persona-copies";
-import { getPersona } from "@/lib/personas/personas";
+import { getPersonaById } from "@/lib/personas/personas";
 import {
   countPublishedChatsForPersona,
   listPublishedChatsForPersona,
@@ -175,7 +175,7 @@ export default async function PersonaPage(props: PageProps) {
   // fallback ref then simply 404s, same as the deleted state always did.
   const ownPersonaRef =
     isOwn && session?.user?.id
-      ? ((await getPersona(session.user.id, persona.sourcePersonaId))?.shortId ?? null)
+      ? ((await getPersonaById(session.user.id, persona.sourcePersonaId))?.id ?? null)
       : null;
   const firstPublished = versions.at(-1)?.publishedAt ?? persona.publishedAt;
   const lastPublished = versions[0]?.publishedAt ?? persona.publishedAt;
@@ -337,7 +337,7 @@ export default async function PersonaPage(props: PageProps) {
           ) : (
             <UsePersonaButton
               publicId={persona.publicId}
-              existingPersonaId={existingCopy?.personaId ?? null}
+              existingPersonaRef={existingCopy?.personaRef ?? null}
               signedIn={!!viewerId}
               returnTo={canonicalPath}
             />

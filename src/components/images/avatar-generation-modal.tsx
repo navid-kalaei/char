@@ -284,7 +284,6 @@ export function AvatarGenerationModal({
 export function PersonaAvatarModal({
   open,
   onClose,
-  personaId,
   personaRef,
   name,
   description,
@@ -293,8 +292,8 @@ export function PersonaAvatarModal({
 }: {
   open: boolean;
   onClose: () => void;
-  personaId: string;
-  /** The persona's humane SHORT ref — its images sub-collection (§10 A4). */
+  /** The persona's humane SHORT ref — §10 A2's one id: the subject the studio
+   *  roots its prompt in, and its images sub-collection (§10 A4). */
   personaRef: string;
   name: string;
   description: string;
@@ -305,7 +304,7 @@ export function PersonaAvatarModal({
     <AvatarGenerationModal
       open={open}
       onClose={onClose}
-      subject={{ kind: "persona", personaId, ref: personaRef, name, description }}
+      subject={{ kind: "persona", ref: personaRef, name, description }}
       reason={reason}
       onApply={async (image) => {
         await apiSend("POST", imageAvatarApi(image.id), { personaRef });

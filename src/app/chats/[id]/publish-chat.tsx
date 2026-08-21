@@ -35,8 +35,8 @@ export interface ChatPublishInfo {
   characterPublic: boolean;
   /** The ACTIVE persona — what the publish pins. Null = none selected. */
   persona: {
-    id: string;
-    /** The persona's humane SHORT ref — what the publish door names it by. */
+    /** The persona's humane SHORT ref — §10 A2's one id, and what the publish
+     *  door names it by. */
     ref: string;
     name: string;
     description: string;
@@ -200,7 +200,6 @@ function Flows({
     info.persona !== null ? (
       <PersonaPublishFlow
         persona={{
-          id: info.persona.id,
           ref: info.persona.ref,
           name: info.persona.name,
           description: info.persona.description,

@@ -368,7 +368,6 @@ function Flow({
         onClose={() => setStep((prev) => (prev === "generate" ? avatarFrom : prev))}
         subject={{
           kind: "character",
-          lineageId: character.id,
           ref: character.ref,
           name,
           description: character.description,
@@ -386,7 +385,7 @@ function Flow({
           // the next attempt (and what keeps the avatar alive if the generated
           // image is later deleted).
           await apiSend("POST", imageAvatarApi(image.id), {
-            characterLineageId: character.id,
+            characterRef: character.ref,
           });
           setAvatarPath(image.url);
           router.refresh();

@@ -101,13 +101,6 @@ export function publicPersonaAvatarApi(publicId: string, seq: number | string): 
   return `/api/public-avatars/personas/${encodeURIComponent(publicId)}/${encodeURIComponent(String(seq))}`;
 }
 
-/** A private persona's avatar bytes. `v` is a cache-buster stamped by the
- *  caller after a write — part of this URL's contract (§10.9), not a filter. */
-export function personaAvatarApi(personaId: string, v?: number | string): string {
-  const base = `/api/personas/avatar/${encodeURIComponent(personaId)}`;
-  return v === undefined ? base : `${base}?v=${encodeURIComponent(String(v))}`;
-}
-
 // ── creator ideas ────────────────────────────────────────────────────────────
 // The tree mirrors the domain tree: an idea owns its cast, a member owns its
 // sheet. Refs are `creator_idea.short_id` / `creator_cast_member.short_id`.
@@ -294,12 +287,6 @@ export function communityCharacterRemixApi(publicId: string): string {
   return `${COMMUNITY_CHARACTERS_API}/${encodeURIComponent(publicId)}/remix`;
 }
 
-/** The §10.4 offer-answer: pull a published upstream into your private copy.
- *  Acts on YOUR row despite the community path (moves in the personas commit). */
-export function communityPersonaUpstreamApi(personaId: string): string {
-  return `${COMMUNITY_PERSONAS_API}/${encodeURIComponent(personaId)}/upstream`;
-}
-
 export const COMMUNITY_COMMENTS_API = "/api/community/comments";
 
 export function communityCommentApi(commentId: string): string {
@@ -402,28 +389,38 @@ export const PERSONAS_API = "/api/personas";
  *  collection (§14.11). */
 export const PERSONA_ACTIVE_API = "/api/personas/active";
 
-export function personaApi(id: string): string {
-  return `${PERSONAS_API}/${encodeURIComponent(id)}`;
+export function personaApi(ref: string): string {
+  return `${PERSONAS_API}/${encodeURIComponent(ref)}`;
 }
 
-/** Upload a persona's avatar. The READ is `personaAvatarApi` — a different path
- *  today (`/api/personas/avatar/[id]`); the two merge in the personas commit. */
-export function personaAvatarUploadApi(id: string): string {
-  return `${personaApi(id)}/avatar`;
+/** One persona's avatar bytes: GET reads, POST uploads (§10 A3 — the read used
+ *  to sit on the unrelated `/api/personas/avatar/[id]`). `v` is a cache-buster
+ *  stamped by the writer, part of this URL's contract (§10.9), not a filter. */
+export function personaAvatarApi(ref: string, v?: number | string): string {
+  const base = `${personaApi(ref)}/avatar`;
+  return v === undefined ? base : `${base}?v=${encodeURIComponent(String(v))}`;
+}
+
+/** The §10.4 offer-answer: pull a published upstream into your private copy.
+ *  Keyed by YOUR persona's ref, so it belongs here and not under /api/community. */
+export function personaUpstreamApi(ref: string): string {
+  return `${personaApi(ref)}/upstream`;
 }
 
 export const LOREBOOKS_API = "/api/lorebooks";
 
-export function lorebookApi(id: string): string {
-  return `${LOREBOOKS_API}/${encodeURIComponent(id)}`;
+/** `ref` is the book's short id — §10 A2's one currency for lorebooks and their
+ *  entries alike. */
+export function lorebookApi(ref: string): string {
+  return `${LOREBOOKS_API}/${encodeURIComponent(ref)}`;
 }
 
-export function lorebookEntriesApi(bookId: string): string {
-  return `${lorebookApi(bookId)}/entries`;
+export function lorebookEntriesApi(bookRef: string): string {
+  return `${lorebookApi(bookRef)}/entries`;
 }
 
-export function lorebookEntryApi(bookId: string, entryId: string): string {
-  return `${lorebookEntriesApi(bookId)}/${encodeURIComponent(entryId)}`;
+export function lorebookEntryApi(bookRef: string, entryRef: string): string {
+  return `${lorebookEntriesApi(bookRef)}/${encodeURIComponent(entryRef)}`;
 }
 
 // ── connection / tasks / settings / misc ─────────────────────────────────────

@@ -321,7 +321,7 @@ async function createPersona(c, name) {
   const res = await c.fetch("/api/personas", json({ name, description: `${name} description` }));
   const body = await res.json().catch(() => ({}));
   if (!body.persona?.id) throw new Error(`persona create failed: ${res.status}`);
-  const pub = await c.fetch("/api/community/personas", json({ personaRef: body.persona.shortId }));
+  const pub = await c.fetch("/api/community/personas", json({ personaRef: body.persona.id }));
   if (pub.status !== 200) throw new Error(`persona publish failed: ${pub.status}`);
   return body.persona;
 }

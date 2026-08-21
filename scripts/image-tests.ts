@@ -757,12 +757,15 @@ async function testGeneration(
   // ── Persona-rooted generation ──
   const persona = await createPersona(ownerId, { name: "Test Persona", description: "A tall wanderer." });
   b = await balanceOf(ownerId);
-  const pRes = await gen(owner, { subject: { personaRef: persona.shortId } });
+  const pRes = await gen(owner, { subject: { personaRef: persona.id } });
   const pBody = (await pRes.json()) as GenOk;
   check("persona-rooted generation succeeds", pRes.status === 200, `status ${pRes.status}`);
   const pRow = await rowById(pBody.id);
   deliveredHashes.push(pBody.hash);
-  check("…row roots in the persona (lineage NULL)", pRow?.persona_id === persona.id && pRow?.character_lineage_id === null);
+  const personaUuid = (
+    await pgPool.query<{ id: string }>(`SELECT id FROM persona WHERE short_id = $1`, [persona.id])
+  ).rows[0]?.id;
+  check("…row roots in the persona (lineage NULL)", pRow?.persona_id === personaUuid && pRow?.character_lineage_id === null);
   check("💰 …and debits the price", (await balanceOf(ownerId)) === b - PRICE);
 
   // ── Explicit flag: classifier-stamped, not user-supplied ──
@@ -855,12 +858,12 @@ async function testGeneration(
 
   // ── Isolation: foreign/unknown subjects are the SAME 404 ──
   check("🔒 another user's lineage → 404", (await gen(owner, { subject: { characterRef: OTHER_LINEAGE_REF } })).status === 404);
-  check("🔒 another user's persona → 404", (await gen(other, { subject: { personaRef: persona.shortId } })).status === 404);
+  check("🔒 another user's persona → 404", (await gen(other, { subject: { personaRef: persona.id } })).status === 404);
   check("unknown lineage → 404", (await gen(owner, { subject: { characterRef: "nosuchlin22" } })).status === 404);
   check("unknown persona → 404", (await gen(owner, { subject: { personaRef: "nosuchper22" } })).status === 404);
 
   // ── Validation + roster gates ──
-  check("both subjects set → 400", (await gen(owner, { subject: { characterRef: LINEAGE_REF, personaRef: persona.shortId } })).status === 400);
+  check("both subjects set → 400", (await gen(owner, { subject: { characterRef: LINEAGE_REF, personaRef: persona.id } })).status === 400);
   check("no subject → 400", (await gen(owner, { subject: {} })).status === 400);
   check("empty prompt → 400", (await gen(owner, { prompt: "" })).status === 400);
   check("unknown model → 503", (await gen(owner, { modelId: "nope" })).status === 503);
@@ -1081,16 +1084,16 @@ async function testStudioRoutes(
   // ── Persona-rooted apply (the slice-3 variant, built here) ──
   const persona = await createPersona(ownerId, { name: `Img Persona ${RUN}`, description: "test persona" });
   const personaImage = await seedImage(ownerId, png(73));
-  const personaApply = await owner.fetch(`/api/images/${personaImage.ref}/avatar`, json({ personaRef: persona.shortId }));
+  const personaApply = await owner.fetch(`/api/images/${personaImage.ref}/avatar`, json({ personaRef: persona.id }));
   check("persona-rooted apply → 200", personaApply.status === 200, `status ${personaApply.status}`);
   const personaBlob = (
     await pgPool.query<{ n: string }>(
-      `SELECT count(*) AS n FROM persona WHERE id = $1 AND user_id = $2 AND avatar_blob IS NOT NULL`,
+      `SELECT count(*) AS n FROM persona WHERE short_id = $1 AND user_id = $2 AND avatar_blob IS NOT NULL`,
       [persona.id, ownerId]
     )
   ).rows[0]?.n;
   check("…the bytes landed on the user-scoped persona row", Number(personaBlob ?? 0) === 1);
-  const foreignPersona = await other.fetch(`/api/images/${personaImage.ref}/avatar`, json({ personaRef: persona.shortId }));
+  const foreignPersona = await other.fetch(`/api/images/${personaImage.ref}/avatar`, json({ personaRef: persona.id }));
   check("🔒 another user can't set an avatar on that persona", foreignPersona.status === 404);
 
   // ── Refused + byte-less rows are not usable ──

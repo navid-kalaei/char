@@ -20,9 +20,11 @@ export const dynamic = "force-dynamic";
  * client's answer to that 409 is the three-way choice sheet, whose "apply as a
  * new version" sends `overwrite` — an explicit, informed decision.
  *
- * The copy is the caller's own private row, so this is `withUser` + a userId
- * scope in the data layer (a foreign persona id is the same 404 as an absent
- * one). No emailVerified gate: nothing here becomes public or feeds ranking.
+ * The copy is the caller's own private row — which is why this lives under
+ * `/api/personas` and not `/api/community` (§10 A1: the path names the thing
+ * being changed). `withUser` + a userId scope in the data layer, so a foreign
+ * persona ref is the same 404 as an absent one. No emailVerified gate: nothing
+ * here becomes public or feeds ranking.
  */
 const BodySchema = z.object({ mode: z.enum(UPSTREAM_MODES) });
 
@@ -61,5 +63,5 @@ export const POST = withUser(async (req, { params }: { params: Promise<{ id: str
     }
   }
 
-  return NextResponse.json({ personaId: result.personaId, seq: result.seq, mode: result.mode });
+  return NextResponse.json({ personaRef: result.personaRef, seq: result.seq, mode: result.mode });
 });

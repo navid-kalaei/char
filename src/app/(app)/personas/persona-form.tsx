@@ -19,7 +19,7 @@ import {
   type PersonaRole,
 } from "@/lib/personas/persona-types";
 import { PublishPersonaSection, type PublishedState } from "./publish-persona";
-import { PERSONAS_API, PERSONA_ACTIVE_API, personaApi, personaAvatarUploadApi } from "@/lib/api-urls";
+import { PERSONAS_API, PERSONA_ACTIVE_API, personaApi, personaAvatarApi } from "@/lib/api-urls";
 
 interface PersonaFormProps {
   persona?: Persona;
@@ -111,18 +111,18 @@ export function PersonaForm({ persona, isDefault, published, publisher }: Person
       if (avatarFile) {
         const fd = new FormData();
         fd.append("avatar", avatarFile);
-        await apiSend("POST", personaAvatarUploadApi(saved.id), fd);
+        await apiSend("POST", personaAvatarApi(saved.id), fd);
       }
 
       // Best-effort activation — never block navigation on it.
       if (makeDefault) {
-        await apiSend("POST", PERSONA_ACTIVE_API, {
+        await apiSend("PUT", PERSONA_ACTIVE_API, {
           defaultId: saved.id,
           activeId: saved.id,
         }).catch(() => {});
       } else if (!isEdit) {
         // On first create, activate it so the user sees an effect immediately.
-        await apiSend("POST", PERSONA_ACTIVE_API, { activeId: saved.id }).catch(() => {});
+        await apiSend("PUT", PERSONA_ACTIVE_API, { activeId: saved.id }).catch(() => {});
       }
 
       router.push("/personas");

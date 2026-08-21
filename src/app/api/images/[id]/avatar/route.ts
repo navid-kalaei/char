@@ -16,7 +16,6 @@ import { readJsonBody } from "@/lib/validation";
 import { applyImageAsAvatar, type AvatarTarget } from "@/lib/images/library";
 import { CharacterEditConflict } from "@/lib/characters/characters";
 import { resolveLineageRef } from "@/lib/characters/character-store";
-import { resolvePersonaRef } from "@/lib/personas/personas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,15 +41,12 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
-  // Both resolvers are userId-scoped, so a foreign ref on either side is the
-  // same 404 as an unknown one — the property this route already had, now
-  // enforced one layer earlier.
-  const target: AvatarTarget | null = parsed.data.characterRef
-    ? await resolveLineageRef(userId, parsed.data.characterRef).then((r) =>
+  // A foreign ref on either side is the same 404 as an unknown one: the lineage
+  // resolver is userId-scoped, and the persona arm's store read is too.
+  const target: AvatarTarget | null = parsed.data.personaRef
+    ? ({ kind: "persona", personaRef: parsed.data.personaRef } as const)
+    : await resolveLineageRef(userId, parsed.data.characterRef ?? "").then((r) =>
         r ? ({ kind: "character", characterLineageId: r.id } as const) : null,
-      )
-    : await resolvePersonaRef(userId, parsed.data.personaRef ?? "").then((r) =>
-        r ? ({ kind: "persona", personaId: r.id } as const) : null,
       );
   if (!target) return NextResponse.json({ error: "Not found." }, { status: 404 });
 

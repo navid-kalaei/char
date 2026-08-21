@@ -106,7 +106,7 @@ async function main() {
   const nextReply = () => new Promise<Reply>((resolve) => (onReply = resolve));
   await ready;
 
-  worker.send({ cmd: "read", charHash: crCharHash, personaUserId: USER_A, personaId: pCR.id });
+  worker.send({ cmd: "read", charHash: crCharHash, personaUserId: USER_A, personaRef: pCR.id });
   const r = await nextReply();
   worker.send({ cmd: "bye" });
   check(
@@ -168,25 +168,32 @@ async function main() {
   const fbFromPg = await store.getAvatar(fbCharHash);
   check("character: after backfill, served from PG with the disk file gone", !!fbFromPg && fbFromPg.equals(fbChar));
 
-  // Persona: a NULL-blob row + a disk-only file.
+  // Persona: a NULL-blob row + a disk-only file. The pre-cutover disk filename
+  // is the uuid PK, while `Persona.id` is the short ref since §10 A2 — writing
+  // `<ref>.png` would simply create a file nothing ever looks for, so the
+  // fallback assertions below would pass while proving nothing.
+  const personaUuid = async (ref: string) =>
+    (await pgPool.query<{ id: string }>(`SELECT id FROM persona WHERE short_id = $1`, [ref])).rows[0]!.id;
   const pFB = await personas.createPersona(USER_A, { name: "Echo" }); // no avatar → avatar_blob NULL
+  const pFBUuid = await personaUuid(pFB.id);
   const fbPersona = pngBytes("fallback-persona");
   await fs.mkdir(personaDir(USER_A), { recursive: true });
-  await fs.writeFile(path.join(personaDir(USER_A), `${pFB.id}.png`), fbPersona);
+  await fs.writeFile(path.join(personaDir(USER_A), `${pFBUuid}.png`), fbPersona);
   const pFbFromDisk = await personas.readAvatar(USER_A, pFB.id);
   check("persona: disk-only blob still served (NULL column) — no 404 mid-deploy", !!pFbFromDisk && pFbFromDisk.equals(fbPersona));
   await backfill.backfillPersonaAvatars();
-  await fs.rm(path.join(personaDir(USER_A), `${pFB.id}.png`), { force: true });
+  await fs.rm(path.join(personaDir(USER_A), `${pFBUuid}.png`), { force: true });
   const pFbFromPg = await personas.readAvatar(USER_A, pFB.id);
   check("persona: after backfill, served from PG with the disk file gone", !!pFbFromPg && pFbFromPg.equals(fbPersona));
   // Backfill must NOT overwrite a blob a user uploaded post-cutover (DB is
   // authoritative): a STALE disk file must not revert a newer PG avatar.
   const pUp = await personas.createPersona(USER_A, { name: "Vera" });
+  const pUpUuid = await personaUuid(pUp.id);
   const uploaded = pngBytes("uploaded-new");
   await personas.saveAvatar(USER_A, pUp.id, uploaded); // → PG (avatar_blob set)
-  await fs.writeFile(path.join(personaDir(USER_A), `${pUp.id}.png`), pngBytes("stale-disk"));
+  await fs.writeFile(path.join(personaDir(USER_A), `${pUpUuid}.png`), pngBytes("stale-disk"));
   await backfill.backfillPersonaAvatars();
-  await fs.rm(path.join(personaDir(USER_A), `${pUp.id}.png`), { force: true });
+  await fs.rm(path.join(personaDir(USER_A), `${pUpUuid}.png`), { force: true });
   const afterBackfill = await personas.readAvatar(USER_A, pUp.id);
   check(
     "persona backfill did NOT revert a post-cutover upload to the stale disk copy",

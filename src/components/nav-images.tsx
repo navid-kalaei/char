@@ -161,8 +161,8 @@ export function YourLatestCard({
   // studio of the newest image's own subject. A persona-rooted image has no
   // character studio, so it falls through to the library rather than a 404.
   const newest = images[0];
-  const generateHref = newest?.characterLineageShortId
-    ? studioUrl(newest.characterLineageShortId)
+  const generateHref = newest?.characterRef
+    ? studioUrl(newest.characterRef)
     : CHARACTERS_PATH;
 
   return (

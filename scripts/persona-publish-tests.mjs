@@ -200,9 +200,22 @@ function writeBlob(hash, bytes) {
   writtenBlobs.push(hash);
 }
 
-async function seedImage(pool, userId, personaId, bytes, { verdict = "allow", store = true } = {}) {
+// §10 A2: the API hands out short refs, but `persona.id` / `persona_id` /
+// `source_persona_id` are all the uuid PK. Every raw-SQL statement below that
+// keys a persona goes through this — comparing a ref to a uuid column silently
+// matches ZERO rows, which turns a "left no rows behind" assertion into a
+// vacuous pass rather than a failure.
+async function personaUuid(pool, ref) {
+  const { rows } = await pool.query(`SELECT id FROM persona WHERE short_id = $1`, [ref]);
+  const id = rows[0]?.id;
+  if (!id) throw new Error(`no persona row for ref ${ref}`);
+  return id;
+}
+
+async function seedImage(pool, userId, personaRef, bytes, { verdict = "allow", store = true } = {}) {
   const hash = sha256(bytes);
   const id = crypto.randomUUID();
+  const personaId = await personaUuid(pool, personaRef);
   if (store) writeBlob(hash, bytes);
   await pool.query(
     `INSERT INTO generated_image
@@ -334,25 +347,25 @@ async function run(pool) {
   const personaKeep = await createPersona(publisher, NAME_KEEP, `Keep description ${RUN}.`);
 
   // ── Route gates ────────────────────────────────────────────────────────────
-  const anonPub = await client().fetch("/api/community/personas", json({ personaRef: personaA.shortId }));
+  const anonPub = await client().fetch("/api/community/personas", json({ personaRef: personaA.id }));
   check("🔒 unauthenticated publish → 401", anonPub.status === 401, `status ${anonPub.status}`);
 
   const unverPersona = await createPersona(unverified, `Unverified P ${RUN}`, "desc");
-  const unver = await publish(unverified, unverPersona.shortId);
+  const unver = await publish(unverified, unverPersona.id);
   check(
     "🔒 unverified email → 403 email_unverified",
     unver.status === 403 && unver.body.code === "email_unverified",
     `status ${unver.status} code ${unver.body.code}`,
   );
 
-  const badBody = await publish(publisher, personaA.shortId, { avatarless: "yes" });
+  const badBody = await publish(publisher, personaA.id, { avatarless: "yes" });
   check("🔒 non-boolean avatarless → 400", badBody.status === 400, `status ${badBody.status}`);
 
-  const foreign = await publish(other, personaA.shortId);
+  const foreign = await publish(other, personaA.id);
   check("🔒 cross-user publish of another's persona → 404", foreign.status === 404, `status ${foreign.status}`);
 
   // ── First publish ──────────────────────────────────────────────────────────
-  const v1 = await publish(publisher, personaA.shortId);
+  const v1 = await publish(publisher, personaA.id);
   check("first publish → 200, seq 1", v1.status === 200 && v1.body.seq === 1, `status ${v1.status} body ${JSON.stringify(v1.body)}`);
   const publicIdA = v1.body.publicId;
   check(
@@ -368,7 +381,7 @@ async function run(pool) {
     check(
       "parent row: source pair + current_seq 1, not removed",
       parent?.source_user_id === publisherId &&
-        parent?.source_persona_id === personaA.id &&
+        parent?.source_persona_id === (await personaUuid(pool, personaA.id)) &&
         parent?.current_seq === 1 &&
         parent?.removed_at === null,
       JSON.stringify(parent),
@@ -383,7 +396,7 @@ async function run(pool) {
   // ── Version immutability on republish ──────────────────────────────────────
   const edit = await publisher.fetch(`/api/personas/${personaA.id}`, jsonPut({ description: DESC_V2 }));
   check("persona edit (private) succeeds", edit.status === 200, `status ${edit.status}`);
-  const v2 = await publish(publisher, personaA.shortId);
+  const v2 = await publish(publisher, personaA.id);
   check(
     "republish → SAME public id, seq 2",
     v2.status === 200 && v2.body.publicId === publicIdA && v2.body.seq === 2,
@@ -409,14 +422,14 @@ async function run(pool) {
 
   // ── Publish screen (fake markers ride the description) ─────────────────────
   const personaRefuse = await createPersona(publisher, `Refused ${RUN}`, `bad content FAKE_SCREEN_REFUSE ${RUN}`);
-  const refused = await publish(publisher, personaRefuse.shortId);
+  const refused = await publish(publisher, personaRefuse.id);
   check(
     "🔒 screen refuse → 422 screen_refused",
     refused.status === 422 && refused.body.code === "screen_refused",
     `status ${refused.status} code ${refused.body.code}`,
   );
   const personaError = await createPersona(publisher, `Errored ${RUN}`, `boom FAKE_SCREEN_ERROR ${RUN}`);
-  const errored = await publish(publisher, personaError.shortId);
+  const errored = await publish(publisher, personaError.id);
   check(
     "🔒 screen failure → 503 fail-closed (nothing published)",
     errored.status === 503 && errored.body.code === "screen_unavailable",
@@ -425,18 +438,18 @@ async function run(pool) {
   {
     const rows = await pool.query(
       `SELECT 1 FROM published_persona WHERE source_persona_id IN ($1, $2)`,
-      [personaRefuse.id, personaError.id],
+      [await personaUuid(pool, personaRefuse.id), await personaUuid(pool, personaError.id)],
     );
     check("🔒 refused/errored publishes left ZERO published rows", rows.rows.length === 0);
   }
   const personaFlag = await createPersona(publisher, `Flagged ${RUN}`, `edgy FAKE_SCREEN_FLAG ${RUN}`);
-  const flagged = await publish(publisher, personaFlag.shortId);
+  const flagged = await publish(publisher, personaFlag.id);
   const flagRow = (
     await pool.query(
       `SELECT v.screen_verdict FROM published_persona p
          JOIN published_persona_version v ON v.public_id = p.public_id AND v.seq = p.current_seq
        WHERE p.source_persona_id = $1`,
-      [personaFlag.id],
+      [await personaUuid(pool, personaFlag.id)],
     )
   ).rows[0];
   check(
@@ -464,15 +477,15 @@ async function run(pool) {
   // ── §10.2 avatar gate ──────────────────────────────────────────────────────
   const personaAv = await createPersona(publisher, `Avatar Owl ${RUN}`, `has an avatar ${RUN}`);
   const uploadedBytes = png("uploaded");
-  await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE id = $2`, [uploadedBytes, personaAv.id]);
+  await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE short_id = $2`, [uploadedBytes, personaAv.id]);
 
-  const gate = await publish(publisher, personaAv.shortId);
+  const gate = await publish(publisher, personaAv.id);
   check(
     "🔒 non-generated avatar bytes → 422 avatar_not_generated",
     gate.status === 422 && gate.body.code === "avatar_not_generated",
     `status ${gate.status} code ${gate.body.code}`,
   );
-  const avatarless = await publish(publisher, personaAv.shortId, { avatarless: true });
+  const avatarless = await publish(publisher, personaAv.id, { avatarless: true });
   check("explicit avatarless publish succeeds", avatarless.status === 200 && avatarless.body.seq === 1, JSON.stringify(avatarless.body));
   const publicIdAv = avatarless.body.publicId;
   {
@@ -484,7 +497,7 @@ async function run(pool) {
 
   // Provenance-passing: the SAME bytes now exist as the publisher's generated image.
   await seedImage(pool, publisherId, personaAv.id, uploadedBytes);
-  const withAvatar = await publish(publisher, personaAv.shortId);
+  const withAvatar = await publish(publisher, personaAv.id);
   check("generated (provenance-passing) avatar publishes", withAvatar.status === 200 && withAvatar.body.seq === 2, JSON.stringify(withAvatar.body));
   {
     const version = (
@@ -503,22 +516,22 @@ async function run(pool) {
   // A REFUSED generated image is not provenance (§10.2 excludes refuse).
   const personaMod = await createPersona(publisher, `Mod Owl ${RUN}`, `moderation case ${RUN}`);
   const modBytes = png("mod");
-  await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE id = $2`, [modBytes, personaMod.id]);
+  await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE short_id = $2`, [modBytes, personaMod.id]);
   await seedImage(pool, publisherId, personaMod.id, modBytes, { verdict: "refuse", store: false });
-  const refusedProvenance = await publish(publisher, personaMod.shortId);
+  const refusedProvenance = await publish(publisher, personaMod.id);
   check(
     "🔒 refused generated image does NOT pass the gate → 422",
     refusedProvenance.status === 422 && refusedProvenance.body.code === "avatar_not_generated",
     `status ${refusedProvenance.status} code ${refusedProvenance.body.code}`,
   );
   const modAllowed = await seedImage(pool, publisherId, personaMod.id, modBytes);
-  const modPub = await publish(publisher, personaMod.shortId);
+  const modPub = await publish(publisher, personaMod.id);
   check("same bytes with an allowed row pass", modPub.status === 200, `status ${modPub.status}`);
   const publicIdMod = modPub.body.publicId;
 
   // ── Isolation: other's publish touches only their rows ─────────────────────
   const personaO = await createPersona(other, `Other Owl ${RUN}`, `other's ${RUN}`);
-  const oPub = await publish(other, personaO.shortId);
+  const oPub = await publish(other, personaO.id);
   check("another user's own publish works", oPub.status === 200, `status ${oPub.status}`);
   {
     const mine = await pool.query(`SELECT COUNT(*)::int AS n FROM published_persona WHERE source_user_id = $1`, [publisherId]);
@@ -526,7 +539,7 @@ async function run(pool) {
   }
 
   // ── The keep persona (profile tab + picker source) ─────────────────────────
-  const keepPub = await publish(publisher, personaKeep.shortId);
+  const keepPub = await publish(publisher, personaKeep.id);
   check("keep persona publishes", keepPub.status === 200, `status ${keepPub.status}`);
   const publicIdKeep = keepPub.body.publicId;
 
@@ -733,9 +746,9 @@ async function run(pool) {
   // its private persona still exists — republish must 409.
   await pool.query(
     `UPDATE published_persona SET removed_at = $1, removed_kind = 'author' WHERE source_persona_id = $2`,
-    [Date.now(), personaFlag.id],
+    [Date.now(), await personaUuid(pool, personaFlag.id)],
   );
-  const resurrect = await publish(publisher, personaFlag.shortId);
+  const resurrect = await publish(publisher, personaFlag.id);
   check(
     "🔒 republish of a removed publication → 409 removed",
     resurrect.status === 409 && resurrect.body.code === "removed",

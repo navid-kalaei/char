@@ -33,7 +33,7 @@ export function NewLorebookForm() {
         description,
         globallyEnabled,
       });
-      router.push(lorebookEditorUrl(data.lorebook.shortId ?? data.lorebook.id));
+      router.push(lorebookEditorUrl(data.lorebook.id));
       router.refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Network error");

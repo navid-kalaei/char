@@ -217,10 +217,11 @@ export const GeneratedImageViewSchema = z.object({
   prompt: z.string(),
   negative: z.string().nullable(),
   explicit: z.boolean(),
-  characterLineageId: z.string().nullable(),
-  /** The subject lineage's humane URL ref — what studio links emit. */
-  characterLineageShortId: z.string().nullable(),
-  personaId: z.string().nullable(),
+  /** The subject character's humane ref — what studio links emit. Null when the
+   *  image is persona-rooted or subjectless. The two uuid FKs that used to ride
+   *  beside it are gone: no client read them, and §10 A2 keeps internal PKs off
+   *  the wire. */
+  characterRef: z.string().nullable(),
   createdAt: z.number(),
   /** The image's live GALLERY publication, or null (slice 5c). Non-null means
    *  the library shows "Published ✓" and a link instead of the Publish action —

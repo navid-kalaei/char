@@ -25,7 +25,7 @@
 import { createHash, randomUUID } from "crypto";
 import { disabledEnv, numEnv } from "@/lib/env-flags";
 import { getLineage } from "@/lib/characters/character-store";
-import { getPersona } from "@/lib/personas/personas";
+import { getPersonaById } from "@/lib/personas/personas";
 import {
   resolveImageModel,
   imageCredentialKey,
@@ -169,7 +169,7 @@ export async function generateImage(
   const subjectOk = input.characterLineageId
     ? (await getLineage(userId, input.characterLineageId)) !== null
     : input.personaId
-      ? (await getPersona(userId, input.personaId)) !== null
+      ? (await getPersonaById(userId, input.personaId)) !== null
       : false;
   if (!subjectOk) {
     return { ok: false, code: "subject_not_found", message: "Character or persona not found." };

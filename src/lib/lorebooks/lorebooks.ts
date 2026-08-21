@@ -47,7 +47,7 @@ export class LorebookError extends Error {
 function defaultEntry(input: LorebookEntryInput): LorebookEntry {
   const now = Date.now();
   return {
-    id: randomUUID(),
+    id: newPublicId(),
     title: input.title?.trim() ?? "",
     keys: (input.keys ?? []).map((k) => k.trim()).filter(Boolean),
     secondaryKeys: (input.secondaryKeys ?? []).map((k) => k.trim()).filter(Boolean),
@@ -73,9 +73,10 @@ function defaultEntry(input: LorebookEntryInput): LorebookEntry {
 type LorebookRow = typeof lorebook.$inferSelect;
 type EntryRow = typeof lorebookEntry.$inferSelect;
 
+// §10 A2: an entry's `id` is its humane short ref; the uuid PK stays in here.
 function rowToEntry(r: EntryRow): LorebookEntry {
   return {
-    id: r.id,
+    id: r.shortId,
     title: r.title,
     keys: r.keys,
     secondaryKeys: r.secondaryKeys,
@@ -127,8 +128,9 @@ async function assemble(books: LorebookRow[]): Promise<Lorebook[]> {
     charsByBook.set(l.lorebookId, list);
   }
   return books.map((b) => ({
-    id: b.id,
-    shortId: b.shortId,
+    // §10 A2: the wire id is the ref. `b.id` (the uuid) still keys the two maps
+    // above, which were built from the same rows.
+    id: b.shortId,
     name: b.name,
     description: b.description,
     globallyEnabled: b.globallyEnabled,
@@ -139,12 +141,13 @@ async function assemble(books: LorebookRow[]): Promise<Lorebook[]> {
   }));
 }
 
-/** Confirm a book belongs to the user; returns its row or throws 404. */
-async function ownedBook(userId: string, id: string): Promise<LorebookRow> {
+/** Confirm a book belongs to the user; returns its ROW (so callers get the uuid
+ *  PK the child writes need) or throws 404. Keyed by the wire ref. */
+async function ownedBook(userId: string, ref: string): Promise<LorebookRow> {
   const rows = await db
     .select()
     .from(lorebook)
-    .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)))
+    .where(and(eq(lorebook.shortId, ref), eq(lorebook.userId, userId)))
     .limit(1);
   if (!rows[0]) throw new LorebookError(404, "Lorebook not found");
   return rows[0];
@@ -195,10 +198,10 @@ async function insertEntries(lorebookId: string, entries: LorebookEntry[]): Prom
   if (entries.length === 0) return;
   await db.insert(lorebookEntry).values(
     entries.map((e) => ({
-      id: e.id,
-      // Minted here, the one entry-insert site: an entry's humane ref is a
-      // storage concern, and the wire type never carries one.
-      shortId: newPublicId(),
+      // The uuid PK is minted here, the one entry-insert site — nothing outside
+      // this module ever sees it. `e.id` is the ref `defaultEntry` minted.
+      id: randomUUID(),
+      shortId: e.id,
       lorebookId,
       title: e.title,
       keys: e.keys,
@@ -234,11 +237,13 @@ export async function listLorebooks(userId: string): Promise<Lorebook[]> {
   return assemble(rows);
 }
 
-export async function getLorebook(userId: string, id: string): Promise<Lorebook | null> {
+/** By the wire ref. userId-scoped, so a foreign ref is null exactly like an
+ *  unknown one — never an existence oracle (A10). */
+export async function getLorebook(userId: string, ref: string): Promise<Lorebook | null> {
   const rows = await db
     .select()
     .from(lorebook)
-    .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)))
+    .where(and(eq(lorebook.shortId, ref), eq(lorebook.userId, userId)))
     .limit(1);
   return rows[0] ? (await assemble(rows))[0] ?? null : null;
 }
@@ -278,8 +283,7 @@ export async function createLorebook(userId: string, input: LorebookInput): Prom
   });
   await setCharacterLinks(id, characterIds);
   return {
-    id,
-    shortId,
+    id: shortId,
     name: input.name.trim(),
     description: input.description?.trim() ?? "",
     globallyEnabled: Boolean(input.globallyEnabled),
@@ -292,10 +296,11 @@ export async function createLorebook(userId: string, input: LorebookInput): Prom
 
 export async function updateLorebook(
   userId: string,
-  id: string,
+  ref: string,
   input: LorebookInput
 ): Promise<Lorebook> {
-  const existing = await ownedBook(userId, id);
+  const existing = await ownedBook(userId, ref);
+  const id = existing.id;
   const name = input.name?.trim() ?? existing.name;
   if (!name) throw new LorebookError(400, "Lorebook name is required");
   // Before the update, for the same reason as in createLorebook.
@@ -310,15 +315,15 @@ export async function updateLorebook(
     })
     .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)));
   if (Array.isArray(input.characterIds)) await setCharacterLinks(id, input.characterIds);
-  const updated = await getLorebook(userId, id);
+  const updated = await getLorebook(userId, ref);
   if (!updated) throw new LorebookError(404, "Lorebook not found");
   return updated;
 }
 
-export async function deleteLorebook(userId: string, id: string): Promise<void> {
+export async function deleteLorebook(userId: string, ref: string): Promise<void> {
   const del = await db
     .delete(lorebook)
-    .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)))
+    .where(and(eq(lorebook.shortId, ref), eq(lorebook.userId, userId)))
     .returning({ id: lorebook.id });
   if (del.length === 0) throw new LorebookError(404, "Lorebook not found");
   // entries + character links cascade.
@@ -326,10 +331,10 @@ export async function deleteLorebook(userId: string, id: string): Promise<void> 
 
 export async function addEntry(
   userId: string,
-  bookId: string,
+  bookRef: string,
   input: LorebookEntryInput
 ): Promise<LorebookEntry> {
-  await ownedBook(userId, bookId);
+  const bookId = (await ownedBook(userId, bookRef)).id;
   const entry = defaultEntry(input);
   await insertEntry(bookId, entry);
   await touchBook(bookId);
@@ -338,15 +343,17 @@ export async function addEntry(
 
 export async function updateEntry(
   userId: string,
-  bookId: string,
-  entryId: string,
+  bookRef: string,
+  entryRef: string,
   input: LorebookEntryInput
 ): Promise<LorebookEntry> {
-  await ownedBook(userId, bookId);
+  // Ownership is the BOOK's; the entry is then scoped to it, so a foreign
+  // entry ref reads as absent — the owned-parent shape (fragility rule 6).
+  const bookId = (await ownedBook(userId, bookRef)).id;
   const rows = await db
     .select()
     .from(lorebookEntry)
-    .where(and(eq(lorebookEntry.id, entryId), eq(lorebookEntry.lorebookId, bookId)))
+    .where(and(eq(lorebookEntry.shortId, entryRef), eq(lorebookEntry.lorebookId, bookId)))
     .limit(1);
   if (!rows[0]) throw new LorebookError(404, "Entry not found");
   const existing = rowToEntry(rows[0]);
@@ -390,20 +397,20 @@ export async function updateEntry(
       matchWholeWord: merged.matchWholeWord,
       updatedAt: merged.updatedAt,
     })
-    .where(and(eq(lorebookEntry.id, entryId), eq(lorebookEntry.lorebookId, bookId)));
+    .where(and(eq(lorebookEntry.shortId, entryRef), eq(lorebookEntry.lorebookId, bookId)));
   await touchBook(bookId);
   return merged;
 }
 
 export async function deleteEntry(
   userId: string,
-  bookId: string,
-  entryId: string
+  bookRef: string,
+  entryRef: string
 ): Promise<void> {
-  await ownedBook(userId, bookId);
+  const bookId = (await ownedBook(userId, bookRef)).id;
   const del = await db
     .delete(lorebookEntry)
-    .where(and(eq(lorebookEntry.id, entryId), eq(lorebookEntry.lorebookId, bookId)))
+    .where(and(eq(lorebookEntry.shortId, entryRef), eq(lorebookEntry.lorebookId, bookId)))
     .returning({ id: lorebookEntry.id });
   if (del.length === 0) throw new LorebookError(404, "Entry not found");
   await touchBook(bookId);
@@ -437,12 +444,12 @@ export async function lorebooksForCharacter(
  * This is the set the character editor manages; `lorebooksForCharacter` (used by
  * the inference path) unions in the globals. User-scoped via `lorebook.userId`.
  */
-export async function lorebookIdsForCharacter(
+export async function lorebookRefsForCharacter(
   userId: string,
   characterId: string
 ): Promise<string[]> {
   const rows = await db
-    .select({ id: lorebook.id })
+    .select({ id: lorebook.shortId })
     .from(lorebook)
     .innerJoin(lorebookCharacter, eq(lorebookCharacter.lorebookId, lorebook.id))
     .where(and(eq(lorebook.userId, userId), eq(lorebookCharacter.characterId, characterId)))
@@ -461,20 +468,24 @@ export async function lorebookIdsForCharacter(
 export async function setLorebookLinksForCharacter(
   userId: string,
   characterId: string,
-  lorebookIds: string[]
+  lorebookRefs: string[]
 ): Promise<void> {
-  const wanted = [...new Set(lorebookIds)];
+  const wanted = [...new Set(lorebookRefs)];
   // Ownership for the WHOLE set in one query. A foreign or unknown id simply
   // doesn't come back, so a short count is the 404 — same error `ownedBook`
   // throws, which callers depend on. (Was a sequential `ownedBook` per id whose
   // rows were then thrown away.) `wanted` is the editor's selection: a handful,
   // so inArray is right here — the id list is bounded by the UI, not by data.
+  // Refs in, uuid PKs out — the junction keys on the PK (§10 A2 keeps internal
+  // FKs there), and this is the ONE place the two meet on this path.
+  let ownedIds: string[] = [];
   if (wanted.length > 0) {
     const owned = await db
       .select({ id: lorebook.id })
       .from(lorebook)
-      .where(and(eq(lorebook.userId, userId), inArray(lorebook.id, wanted)));
+      .where(and(eq(lorebook.userId, userId), inArray(lorebook.shortId, wanted)));
     if (owned.length !== wanted.length) throw new LorebookError(404, "Lorebook not found");
+    ownedIds = owned.map((r) => r.id);
   }
   // Still only this user's links (a shared id must never let one user disturb
   // another's), but scoped by an owned-parent SUBQUERY — the CLAUDE.md rule-6
@@ -491,21 +502,21 @@ export async function setLorebookLinksForCharacter(
       ),
     ),
   );
-  if (wanted.length > 0) {
+  if (ownedIds.length > 0) {
     await db
       .insert(lorebookCharacter)
-      .values(wanted.map((lorebookId) => ({ lorebookId, characterId })))
+      .values(ownedIds.map((lorebookId) => ({ lorebookId, characterId })))
       .onConflictDoNothing();
   }
 }
 
 export interface CharacterLoreView {
   /** Books explicitly attached to this character (with their entry count).
-   *  `shortId` is the ref links must use (`lorebookEditorUrl`) — the raw `id`
-   *  is a UUID and UUID URLs deliberately 404 on the humane-URL surfaces. */
-  attached: { id: string; shortId: string; name: string; entryCount: number }[];
+   *  `ref` is §10 A2's one id — the URL `lorebookEditorUrl` builds AND what the
+   *  PUT below sends back. */
+  attached: { ref: string; name: string; entryCount: number }[];
   /** The user's other books that could be attached (excludes globals + already-attached). */
-  available: { id: string; name: string }[];
+  available: { ref: string; name: string }[];
   /** How many of the user's books are global (inject into every chat regardless). */
   globalCount: number;
 }
@@ -520,25 +531,18 @@ export async function characterLoreView(
   userId: string,
   characterId: string
 ): Promise<CharacterLoreView> {
-  const [books, attachedIds] = await Promise.all([
+  const [books, attachedRefs] = await Promise.all([
     listLorebooks(userId),
-    lorebookIdsForCharacter(userId, characterId),
+    lorebookRefsForCharacter(userId, characterId),
   ]);
-  const attachedSet = new Set(attachedIds);
+  const attachedSet = new Set(attachedRefs);
   const view: CharacterLoreView = { attached: [], available: [], globalCount: 0 };
   for (const b of books) {
     if (b.globallyEnabled) view.globalCount++;
     if (attachedSet.has(b.id)) {
-      view.attached.push({
-        id: b.id,
-        // Store reads always carry shortId (it's only absent on unsaved
-        // drafts, which can't be attached) — the ?? only narrows the type.
-        shortId: b.shortId ?? b.id,
-        name: b.name,
-        entryCount: b.entries.length,
-      });
+      view.attached.push({ ref: b.id, name: b.name, entryCount: b.entries.length });
     } else if (!b.globallyEnabled) {
-      view.available.push({ id: b.id, name: b.name });
+      view.available.push({ ref: b.id, name: b.name });
     }
   }
   return view;
@@ -617,10 +621,11 @@ export async function importCharacterBook(
   const bookScanDepth = numberOr(book.scan_depth, 4) || 4;
 
   const id = randomUUID();
+  const shortId = newPublicId();
   const now = Date.now();
   await db.insert(lorebook).values({
     id,
-    shortId: newPublicId(),
+    shortId,
     userId,
     name,
     description: typeof book.description === "string" ? book.description : "",
@@ -677,7 +682,8 @@ export async function importCharacterBook(
     imported.push(entry);
   }
   await insertEntries(id, imported);
-  return getLorebook(userId, id);
+  // `getLorebook` is keyed by the REF, not the uuid PK just minted above.
+  return getLorebook(userId, shortId);
 }
 
 /**
@@ -699,11 +705,13 @@ export async function lorebookByRef(
     .where(
       and(
         eq(lorebook.userId, userId),
-        or(eq(lorebook.id, wanted), eq(sql`lower(${lorebook.name})`, name))
+        // "exact id" is the SHORT REF since §10 A2 — the uuid is not an id any
+        // caller can hold, so matching it here could only ever be dead code.
+        or(eq(lorebook.shortId, wanted), eq(sql`lower(${lorebook.name})`, name))
       )
     )
-    // Exact-id match wins over a name match; then oldest first.
-    .orderBy(sql`(${lorebook.id} = ${wanted}) desc`, asc(lorebook.createdAt))
+    // Exact-ref match wins over a name match; then oldest first.
+    .orderBy(sql`(${lorebook.shortId} = ${wanted}) desc`, asc(lorebook.createdAt))
     .limit(1);
   return rows[0] ? (await assemble(rows))[0] ?? null : null;
 }

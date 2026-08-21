@@ -463,7 +463,8 @@ export function parsePublishedChatSort(raw: string | undefined): PublishedChatSo
 /** POST /api/community/personas/use */
 /** The copy response: where the user's copy lives, and whether this tap made it. */
 export const PersonaCopiedSchema = z.object({
-  personaId: z.string().min(1),
+  /** The new (or already-held) copy, by its short ref — §10 A2. */
+  personaRef: z.string().min(1),
   seq: z.number().int().min(1),
   /** True when the user already had a copy — the CTA opens it, never duplicates. */
   alreadyHad: z.boolean(),

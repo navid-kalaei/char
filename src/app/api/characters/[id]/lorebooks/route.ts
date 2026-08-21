@@ -30,7 +30,8 @@ interface Ctx {
  * isolation holds end-to-end.
  */
 
-const SetLinksSchema = z.object({ lorebookIds: z.array(z.string()).max(200) });
+/** Book HUMANE REFS (§10 A2) — the same ids `characterLoreView` hands out. */
+const SetLinksSchema = z.object({ lorebookRefs: z.array(z.string()).max(200) });
 const CreateSchema = z.object({ name: z.string().trim().min(1).max(100) });
 
 /** Resolve + ownership-gate the lineage, returning its id or a 404 response.
@@ -58,7 +59,7 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
   const parsed = await readJsonBody(req, SetLinksSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    await setLorebookLinksForCharacter(userId, lineageId, parsed.data.lorebookIds);
+    await setLorebookLinksForCharacter(userId, lineageId, parsed.data.lorebookRefs);
     return NextResponse.json(await characterLoreView(userId, lineageId));
   } catch (err) {
     if (err instanceof LorebookError) {
@@ -80,7 +81,7 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
       globallyEnabled: false,
       characterIds: [lineageId],
     });
-    return NextResponse.json({ created: { id: book.id, name: book.name }, ...(await characterLoreView(userId, lineageId)) });
+    return NextResponse.json({ created: { ref: book.id, name: book.name }, ...(await characterLoreView(userId, lineageId)) });
   } catch (err) {
     if (err instanceof LorebookError) {
       return NextResponse.json({ error: err.message }, { status: err.status });

@@ -61,18 +61,18 @@ export function CharacterLoreSection({
     }
   }
 
-  function setLinks(ids: string[]) {
-    return run(() => apiSend<LoreView>("PUT", base, { lorebookIds: ids }));
+  function setLinks(refs: string[]) {
+    return run(() => apiSend<LoreView>("PUT", base, { lorebookRefs: refs }));
   }
 
-  function attach(id: string) {
-    if (!id) return;
+  function attach(ref: string) {
+    if (!ref) return;
     setPicker("");
-    return setLinks([...view.attached.map((b) => b.id), id]);
+    return setLinks([...view.attached.map((b) => b.ref), ref]);
   }
 
-  function detach(id: string) {
-    return setLinks(view.attached.map((b) => b.id).filter((x) => x !== id));
+  function detach(ref: string) {
+    return setLinks(view.attached.map((b) => b.ref).filter((x) => x !== ref));
   }
 
   function create(name: string) {
@@ -114,10 +114,10 @@ export function CharacterLoreSection({
       {view.attached.length > 0 ? (
         <ul className="divide-y rounded-lg border">
           {view.attached.map((b) => (
-            <li key={b.id} className="group flex items-center gap-2.5 px-3 py-2 text-sm">
+            <li key={b.ref} className="group flex items-center gap-2.5 px-3 py-2 text-sm">
               <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
               <Link
-                href={lorebookEditorUrl(b.shortId)}
+                href={lorebookEditorUrl(b.ref)}
                 className="truncate font-medium hover:underline"
               >
                 {b.name}
@@ -128,14 +128,14 @@ export function CharacterLoreSection({
                   : `${b.entryCount} ${b.entryCount === 1 ? "entry" : "entries"}`}
               </span>
               <Link
-                href={lorebookEditorUrl(b.shortId)}
+                href={lorebookEditorUrl(b.ref)}
                 className="ml-auto shrink-0 text-xs font-medium text-muted-foreground hover:text-primary hover:underline"
               >
                 {b.entryCount === 0 ? "add an entry →" : "edit →"}
               </Link>
               <button
                 type="button"
-                onClick={() => detach(b.id)}
+                onClick={() => detach(b.ref)}
                 disabled={busy}
                 aria-label={`Remove ${b.name}`}
                 title={`Remove ${b.name}`}
@@ -180,7 +180,7 @@ export function CharacterLoreSection({
             >
               <option value="">Attach an existing book…</option>
               {view.available.map((b) => (
-                <option key={b.id} value={b.id}>
+                <option key={b.ref} value={b.ref}>
                   {b.name}
                 </option>
               ))}

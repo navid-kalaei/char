@@ -50,14 +50,13 @@ import { cn } from "@/lib/utils";
 export type StudioSubject =
   | {
       kind: "character";
-      lineageId: string;
       ref: string;
       name: string;
       description: string;
       personality: string;
       tags: string;
     }
-  | { kind: "persona"; personaId: string; ref: string; name: string; description: string };
+  | { kind: "persona"; ref: string; name: string; description: string };
 
 /** "single-select model, last choice remembered" (§01). `useLocalStorage`
  *  already owns the SSR/hydration dance and the private-mode failure, so this is a

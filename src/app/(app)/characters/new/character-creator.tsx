@@ -297,7 +297,6 @@ export function BlankCharacterEditor() {
           onClose={() => setGenerateOpen(false)}
           subject={{
             kind: "character",
-            lineageId: createdChar.lineageId,
             ref: createdChar.shortId,
             name: form.name,
             description: form.description,

@@ -1,7 +1,7 @@
 // Integration tests for CHARACTER-SIDE lorebook binding — the inverse of the
 // lorebook-side character checkbox list (roadmap memory doc §7.0: "bind from the
 // character"). Covers the new lib seam the route is a thin wrapper over:
-//   • lorebookIdsForCharacter / setLorebookLinksForCharacter (link, unlink, replace)
+//   • lorebookRefsForCharacter / setLorebookLinksForCharacter (link, unlink, replace)
 //   • characterLoreView (attached / available / globalCount derivation)
 //   • create-and-attach (createLorebook pre-linked)
 //   • per-user ISOLATION — user B cannot attach user A's book, cannot see A's
@@ -42,7 +42,8 @@ async function main() {
     createLorebook,
     updateLorebook,
     addEntry,
-    lorebookIdsForCharacter,
+    lorebookRefsForCharacter,
+    resolveLorebookRef,
     setLorebookLinksForCharacter,
     characterLoreView,
     authoredLoreView,
@@ -69,24 +70,24 @@ async function main() {
   const bookB = await createLorebook(USER_B, { name: "Bram's World" });
 
   // ── 1. Initially unlinked ─────────────────────────────────────────────────
-  check("new character has no attached books", (await lorebookIdsForCharacter(USER_A, charA)).length === 0);
+  check("new character has no attached books", (await lorebookRefsForCharacter(USER_A, charA)).length === 0);
 
   // ── 2. Attach + view ──────────────────────────────────────────────────────
   await setLorebookLinksForCharacter(USER_A, charA, [bookA.id]);
-  const idsAfter = await lorebookIdsForCharacter(USER_A, charA);
+  const idsAfter = await lorebookRefsForCharacter(USER_A, charA);
   check("attach links the book", idsAfter.length === 1 && idsAfter[0] === bookA.id);
 
   const view1 = await characterLoreView(USER_A, charA);
-  check("view.attached shows the linked book", view1.attached.length === 1 && view1.attached[0]?.id === bookA.id);
-  check("view.available excludes the attached book", !view1.available.some((b) => b.id === bookA.id));
-  check("view.available includes the other owned book", view1.available.some((b) => b.id === bookA2.id));
+  check("view.attached shows the linked book", view1.attached.length === 1 && view1.attached[0]?.ref === bookA.id);
+  check("view.available excludes the attached book", !view1.available.some((b) => b.ref === bookA.id));
+  check("view.available includes the other owned book", view1.available.some((b) => b.ref === bookA2.id));
   check("view.globalCount is 0 (no globals)", view1.globalCount === 0);
 
   // ── 3. Replace set (idempotent PUT semantics) ─────────────────────────────
   await setLorebookLinksForCharacter(USER_A, charA, [bookA.id, bookA2.id]);
-  check("replacing the set attaches both", (await lorebookIdsForCharacter(USER_A, charA)).length === 2);
+  check("replacing the set attaches both", (await lorebookRefsForCharacter(USER_A, charA)).length === 2);
   await setLorebookLinksForCharacter(USER_A, charA, []);
-  check("empty set detaches all", (await lorebookIdsForCharacter(USER_A, charA)).length === 0);
+  check("empty set detaches all", (await lorebookRefsForCharacter(USER_A, charA)).length === 0);
 
   // ── 4. Create-and-attach ──────────────────────────────────────────────────
   const made = await createLorebook(USER_A, {
@@ -95,14 +96,14 @@ async function main() {
     globallyEnabled: false,
     characterIds: [charA],
   });
-  check("create-and-attach links the new book", (await lorebookIdsForCharacter(USER_A, charA))[0] === made.id);
+  check("create-and-attach links the new book", (await lorebookRefsForCharacter(USER_A, charA))[0] === made.id);
 
   // ── 5. Global books surface as globalCount, not available/attached ─────────
   const globalBook = await createLorebook(USER_A, { name: "House Rules", globallyEnabled: true });
   const view2 = await characterLoreView(USER_A, charA);
   check("global book counts in globalCount", view2.globalCount === 1);
-  check("global book is not in available", !view2.available.some((b) => b.id === globalBook.id));
-  check("global book is not in attached", !view2.attached.some((b) => b.id === globalBook.id));
+  check("global book is not in available", !view2.available.some((b) => b.ref === globalBook.id));
+  check("global book is not in attached", !view2.attached.some((b) => b.ref === globalBook.id));
 
   // ── 6. ISOLATION ──────────────────────────────────────────────────────────
   // B cannot attach A's book to B's character (foreign book → LorebookError 404).
@@ -113,7 +114,7 @@ async function main() {
     rejected = err instanceof LorebookError && err.status === 404;
   }
   check("B cannot attach A's book (404)", rejected);
-  check("B's character stays unlinked after the rejected attach", (await lorebookIdsForCharacter(USER_B, charB)).length === 0);
+  check("B's character stays unlinked after the rejected attach", (await lorebookRefsForCharacter(USER_B, charB)).length === 0);
 
   // B cannot read A's character (the gate the route's ownership check uses).
   check("B cannot resolve A's character (getCharacter null)", (await getCharacter(USER_B, charA)) === null);
@@ -125,7 +126,7 @@ async function main() {
   await setLorebookLinksForCharacter(USER_B, charB, [bookB.id]);
   await setLorebookLinksForCharacter(USER_A, charA, [bookA.id]);
   await setLorebookLinksForCharacter(USER_A, charA, []);
-  check("B's link survives A's churn", (await lorebookIdsForCharacter(USER_B, charB))[0] === bookB.id);
+  check("B's link survives A's churn", (await lorebookRefsForCharacter(USER_B, charB))[0] === bookB.id);
 
   // L1 (fixed): createLorebook/updateLorebook used to take `characterIds`
   // straight from the request, so B could land a junction row pointing at A's
@@ -166,17 +167,21 @@ async function main() {
   // plant it DIRECTLY — the scope is defence in depth, and it must not rot just
   // because the write that used to reach it is closed.
   const crossBook = await createLorebook(USER_B, { name: "B's book, A's character" });
+  // The junction keys on the uuid PK (§10 A2 leaves internal FKs there), while
+  // `crossBook.id` is the short ref — resolve before writing raw SQL.
+  const crossBookRow = await resolveLorebookRef(USER_B, crossBook.id);
+  if (!crossBookRow) throw new Error("fixture: B's book did not resolve");
   await pgPool.query("INSERT INTO lorebook_character (lorebook_id, character_id) VALUES ($1, $2)", [
-    crossBook.id,
+    crossBookRow.id,
     charA,
   ]);
   const crossLinked = async () =>
     (await pgPool.query("SELECT 1 FROM lorebook_character WHERE lorebook_id = $1 AND character_id = $2", [
-      crossBook.id,
+      crossBookRow.id,
       charA,
     ])).rowCount === 1;
   check("cross-user junction row exists to begin with (fixture sanity)", await crossLinked());
-  check("A never sees B's book on A's character", (await lorebookIdsForCharacter(USER_A, charA)).length === 0);
+  check("A never sees B's book on A's character", (await lorebookRefsForCharacter(USER_A, charA)).length === 0);
   await setLorebookLinksForCharacter(USER_A, charA, [bookA.id]);
   await setLorebookLinksForCharacter(USER_A, charA, []);
   check("A's lore edit does NOT delete B's junction row", await crossLinked());
@@ -196,7 +201,7 @@ async function main() {
   };
   const made2 = await importCharacterBook(USER_A, charC, embedded, "Cira");
   check("importCharacterBook returns the new book", !!made2 && made2.name === "Cira's World");
-  check("imported book is attached to the character", (await lorebookIdsForCharacter(USER_A, charC))[0] === made2!.id);
+  check("imported book is attached to the character", (await lorebookRefsForCharacter(USER_A, charC))[0] === made2!.id);
   check("all 3 entries ingested", made2!.entries.length === 3);
   const harbor = made2!.entries.find((e) => e.title === "The harbor");
   check("comment → title mapped", !!harbor && harbor.content === "A foggy trade port.");

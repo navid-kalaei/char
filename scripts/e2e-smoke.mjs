@@ -273,7 +273,7 @@ async function runSmoke() {
     pForm.append("avatar", new Blob([avatarBytes], { type: "image/png" }), "p.png");
     const pUp = await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`, { method: "POST", body: pForm });
     check("POST persona avatar → 200", pUp.status === 200, `status ${pUp.status}`);
-    const pGet = await f(`/api/personas/avatar/${encodeURIComponent(avpId)}`);
+    const pGet = await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`);
     const pServed = pGet.ok ? Buffer.from(await pGet.arrayBuffer()) : null;
     check("GET persona avatar → bytes match (round-trip via PG)", pGet.status === 200 && !!pServed && avatarBytes.equals(pServed));
     const pBad = new FormData();

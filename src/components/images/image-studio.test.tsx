@@ -79,7 +79,6 @@ const MODEL = {
 
 const SUBJECT: StudioSubject = {
   kind: "character",
-  lineageId: "lin-1",
   ref: "lin2345abcdq",
   name: "Mirelle",
   description: "a tall alchemist",

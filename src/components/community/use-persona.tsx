@@ -37,18 +37,18 @@ const IN_ROSTER_CLASS =
 
 export function UsePersonaButton({
   publicId,
-  existingPersonaId,
+  existingPersonaRef,
   signedIn,
   returnTo,
 }: {
   publicId: string;
   /** The caller's existing copy of THIS persona, if any (state B). */
-  existingPersonaId: string | null;
+  existingPersonaRef: string | null;
   signedIn: boolean;
   returnTo?: string;
 }) {
   const router = useRouter();
-  const [copiedId, setCopiedId] = React.useState<string | null>(existingPersonaId);
+  const [copiedId, setCopiedId] = React.useState<string | null>(existingPersonaRef);
   const [justCopied, setJustCopied] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -74,7 +74,7 @@ export function UsePersonaButton({
         PersonaCopiedSchema,
         { signal: ctrl.signal },
       );
-      setCopiedId(res.personaId);
+      setCopiedId(res.personaRef);
       setJustCopied(!res.alreadyHad);
       // The roster (and the active-persona chip in chat) render server-side.
       router.refresh();

@@ -754,7 +754,7 @@ async function run(pool) {
   console.log("\n4. Widened B1 chat-publish gate");
   {
     const persona = await createPersona(raw, `Reader ${RUN}`, "A quiet reader.");
-    const pp = await raw.fetch("/api/community/personas", json({ personaRef: persona.shortId }));
+    const pp = await raw.fetch("/api/community/personas", json({ personaRef: persona.id }));
     if (pp.status !== 200) throw new Error(`persona publish failed: ${pp.status}`);
     const rawId = await userId(pool, RAW_EMAIL);
 

@@ -119,11 +119,9 @@ export async function listUserImages(
       prompt: r.prompt,
       negative: r.negative,
       explicit: r.explicit,
-      characterLineageId: r.characterLineageId,
-      characterLineageShortId: r.characterLineageId
+      characterRef: r.characterLineageId
         ? (shortByLineage.get(r.characterLineageId) ?? null)
         : null,
-      personaId: r.personaId,
       createdAt: r.createdAt,
       published: publication
         ? {
@@ -241,7 +239,9 @@ export async function deleteUserImage(userId: string, ref: string): Promise<bool
  *  (slices 3a/3) pull from ALL of a user's images, any subject. */
 export type AvatarTarget =
   | { kind: "character"; characterLineageId: string }
-  | { kind: "persona"; personaId: string };
+  // A persona is addressed by its ref end to end now (§10 A2), so this arm needs
+  // no resolve step above it — the store read is already userId-scoped.
+  | { kind: "persona"; personaRef: string };
 
 export type ApplyAvatarResult =
   | { ok: true; kind: "character"; avatarUrl: string; version: number | null; changed: boolean }
@@ -281,9 +281,9 @@ export async function applyImageAsAvatar(
   }
 
   if (target.kind === "persona") {
-    const persona = await getPersona(userId, target.personaId);
+    const persona = await getPersona(userId, target.personaRef);
     if (!persona) return { ok: false, code: "not_found", message: "Persona not found." };
-    const updated = await saveAvatar(userId, target.personaId, bytes);
+    const updated = await saveAvatar(userId, target.personaRef, bytes);
     return { ok: true, kind: "persona", avatarUrl: updated.avatarPath ?? "" };
   }
 

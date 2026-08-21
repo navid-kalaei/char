@@ -8,11 +8,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const POST = withUser(async (req, { params }: { params: Promise<{ id: string }> }, userId) => {
-  const { id } = await params;
+  const { id: bookRef } = await params;
   const parsed = await readJsonBody(req, LorebookEntryInputSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {
-    const entry = await addEntry(userId, id, parsed.data);
+    const entry = await addEntry(userId, bookRef, parsed.data);
     return NextResponse.json({ entry }, { status: 201 });
   } catch (err) {
     if (err instanceof LorebookError) {

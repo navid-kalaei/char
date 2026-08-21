@@ -158,10 +158,8 @@ function image(id: string, hash: string) {
     prompt: "p",
     negative: null,
     explicit: false,
-    characterLineageId: LINEAGE,
-    characterLineageShortId: CHAR_REF,
-    personaId: null,
-    createdAt: 1,
+    characterRef: CHAR_REF,
+      createdAt: 1,
     published: null,
   };
 }

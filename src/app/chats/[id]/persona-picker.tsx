@@ -53,7 +53,7 @@ export function PersonaPicker({
     setPending(true);
     setError(null);
     try {
-      await apiSend("POST", PERSONA_ACTIVE_API, { activeId: id });
+      await apiSend("PUT", PERSONA_ACTIVE_API, { activeId: id });
       const name = personas.find((p) => p.id === id)?.name ?? "You";
       onSwitched?.(name);
       setOpen(false);

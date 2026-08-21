@@ -473,7 +473,7 @@ async function run(pool, removal) {
     ["forker", forker, `Fork Persona ${RUN}`],
   ]) {
     const p = await createPersona(c, name, `persona of ${name}`);
-    personas[key] = { id: p.id, name, publicId: (await publishPersona(c, p.shortId)).publicId };
+    personas[key] = { id: p.id, name, publicId: (await publishPersona(c, p.id)).publicId };
   }
 
   // Characters. C1 stays LIVE for the whole suite (the page other rows publish
