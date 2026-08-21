@@ -34,7 +34,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3185: below community-notifications' 3186 (3187 favorites, 3188 images, 3189
 // remix, 3190 character-publish, 3191 chat-fork, 3192 chat-publish, 3193 social,
@@ -362,8 +362,8 @@ async function run(pool) {
 
   const publish = async (lineageId) => {
     const res = await creator.fetch(
-      `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-      json({}),
+      "/api/community/characters",
+      json({ characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId }),
     );
     const body = await res.json().catch(() => ({}));
     if (res.status !== 200) throw new Error(`publish failed: ${res.status} ${JSON.stringify(body)}`);

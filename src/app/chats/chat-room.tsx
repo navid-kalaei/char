@@ -174,6 +174,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     persona: activePersona
       ? {
           id: activePersona.id,
+          ref: activePersona.shortId ?? activePersona.id,
           name: activePersona.name,
           description: activePersona.description ?? "",
           avatarPath: activePersona.avatarPath ?? null,

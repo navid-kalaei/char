@@ -20,7 +20,11 @@ import { communityPersonaPublishApi } from "@/lib/api-urls";
 
 /** What the flow needs to know about the persona being published. */
 export interface PersonaPublishTarget {
+  /** The internal persona id — still what the avatar-gate sub-flow addresses. */
   id: string;
+  /** The persona's humane SHORT ref: what the publish door names it by (§10 A2,
+   *  and the body field since publishing is a POST to the collection). */
+  ref: string;
   name: string;
   description: string;
   avatarPath: string | null;
@@ -59,14 +63,14 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
     async (avatarless: boolean) => {
       const res = await apiSend(
         "POST",
-        communityPersonaPublishApi(persona.id),
-        { avatarless },
+        communityPersonaPublishApi,
+        { personaRef: persona.ref, avatarless },
         PersonaPublishedSchema,
       );
       router.refresh();
       onPublished(res);
     },
-    [persona.id, router, onPublished],
+    [persona.ref, router, onPublished],
   );
 
   const preview = (

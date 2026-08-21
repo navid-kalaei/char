@@ -286,8 +286,8 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publishPersona(c, personaId) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json({}));
+async function publishPersona(c, personaRef) {
+  const res = await c.fetch("/api/community/personas", json({ personaRef }));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200) throw new Error(`persona publish failed: ${res.status}`);
   if (body?.publicId) createdPublicIds.push(body.publicId);
@@ -395,9 +395,9 @@ async function run(pool) {
 
   // Personas: publisher + other publish theirs; unpub keeps theirs private.
   const personaPub = await createPersona(publisher, PERSONA_NAME, `Persona of ${RUN}`);
-  const personaPublic = await publishPersona(publisher, personaPub.id);
+  const personaPublic = await publishPersona(publisher, personaPub.shortId);
   const personaOther = await createPersona(other, `Other Owl ${RUN}`, "other persona");
-  await publishPersona(other, personaOther.id);
+  await publishPersona(other, personaOther.shortId);
   const personaUnpub = await createPersona(unpub, `Private Owl ${RUN}`, "never published");
   const personaUnverified = await createPersona(unverified, `Unv Owl ${RUN}`, "unverified persona");
   void personaUnpub;
@@ -671,7 +671,7 @@ async function run(pool) {
   // /api/community route. A NON-reactor's read is the "never who" probe:
   // counts visible, `mine` empty.
   const reactRead = await publisher.fetch(
-    `/api/community/reactions?targetKind=chat_message&targetId=${encodeURIComponent(targetMsg1)}`,
+    `/api/community/reactions/chat_message/${encodeURIComponent(targetMsg1)}`,
   );
   const reactReadBody = await reactRead.json().catch(() => ({}));
   check(
@@ -945,7 +945,7 @@ async function run(pool) {
   const doomed = await makeUser(pool, DOOMED_EMAIL, "Doomed D", { handle: DOOMED_HANDLE });
   const doomedId = await idOf(DOOMED_EMAIL);
   const personaDoomed = await createPersona(doomed, `Doomed Owl ${RUN}`, "doomed persona");
-  await publishPersona(doomed, personaDoomed.id);
+  await publishPersona(doomed, personaDoomed.shortId);
   const chatDoomed = await seedChat(pool, doomedId, pubChar.cardId, [
     { role: "character", content: "doomed opener" },
   ]);

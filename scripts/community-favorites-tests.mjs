@@ -32,7 +32,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3187: below community-images' 3188 (3189 character-remix, 3190 character-publish,
 // 3191 chat-fork, 3192 chat-publish, 3193 social, 3194 persona, 3195 chat-import,
@@ -348,8 +348,8 @@ async function run(pool) {
   });
   await seedImage(pool, creatorId, hero.lineageId, "avatar");
   const pubRes = await creator.fetch(
-    `/api/community/characters/${encodeURIComponent(hero.lineageId)}/publish`,
-    json({}),
+    "/api/community/characters",
+    json({ characterRef: await shortIdOf(pool, "character_lineage", hero.lineageId) }),
   );
   const pubBody = await pubRes.json().catch(() => ({}));
   check("character publishes (setup)", pubRes.status === 200, JSON.stringify(pubBody));

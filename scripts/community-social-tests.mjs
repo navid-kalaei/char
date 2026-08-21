@@ -236,8 +236,10 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publish(c, personaId, body = {}) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json(body));
+async function publish(c, personaRef, body = {}) {
+  // §10 A5/§14.3: publishing is a POST to the COLLECTION; the private persona
+  // rides the body by its humane short ref.
+  const res = await c.fetch("/api/community/personas", json({ personaRef, ...body }));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -255,7 +257,7 @@ async function report(c, targetKind, targetId, reason, note) {
 }
 
 async function copyPersonaVia(c, publicId) {
-  const res = await c.fetch("/api/community/personas/use", json({ publicId }));
+  const res = await c.fetch(`/api/community/personas/${encodeURIComponent(publicId)}/use`, json({}));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -286,7 +288,7 @@ async function run(pool) {
 
   // A published persona to react to / report / copy.
   const sourcePersona = await createPersona(creator, `Night Owl ${RUN}`, `A quiet insomniac ${RUN}.`);
-  const published = await publish(creator, sourcePersona.id);
+  const published = await publish(creator, sourcePersona.shortId);
   if (published.status !== 200) throw new Error(`seed publish failed: ${published.status}`);
   const publicId = published.body.publicId;
 
@@ -344,7 +346,7 @@ async function run(pool) {
 
   await react(viewer, publicId, FIRE);
   const viewerState = await viewer.fetch(
-    `/api/community/reactions?targetKind=persona&targetId=${encodeURIComponent(publicId)}`,
+    `/api/community/reactions/persona/${encodeURIComponent(publicId)}`,
   );
   const viewerBody = await viewerState.json().catch(() => ({}));
   check("read returns all counts but only the viewer's own picks in `mine`",
@@ -353,7 +355,7 @@ async function run(pool) {
     JSON.stringify(viewerBody));
 
   const otherState = await viewer2.fetch(
-    `/api/community/reactions?targetKind=persona&targetId=${encodeURIComponent(publicId)}`,
+    `/api/community/reactions/persona/${encodeURIComponent(publicId)}`,
   );
   const otherBody = await otherState.json().catch(() => ({}));
   check("`mine` is VIEWER-scoped: viewer2 sees only their own ♥",
@@ -505,7 +507,7 @@ async function run(pool) {
   // ═══ "Use this persona" ════════════════════════════════════════════════════
   console.log("\n— Use this persona —");
 
-  const anonCopy = await client().fetch("/api/community/personas/use", json({ publicId }));
+  const anonCopy = await client().fetch(`/api/community/personas/${encodeURIComponent(publicId)}/use`, json({}));
   check("🔒 logged-out copy → 401", anonCopy.status === 401, `status ${anonCopy.status}`);
 
   const unverCopy = await copyPersonaVia(unverified, publicId);
@@ -579,7 +581,7 @@ async function run(pool) {
     `/api/personas/${sourcePersona.id}`,
     { ...json({ description: `A quiet insomniac ${RUN} — softened v2.` }), method: "PUT" },
   );
-  const v2 = await publish(creator, sourcePersona.id);
+  const v2 = await publish(creator, sourcePersona.shortId);
   check("source republished → v2", v2.status === 200 && v2.body.seq === 2, JSON.stringify(v2.body));
 
   // viewer2's copy is UNEDITED → one-tap update works.
@@ -623,7 +625,7 @@ async function run(pool) {
     `/api/personas/${sourcePersona.id}`,
     { ...json({ description: `A quiet insomniac ${RUN} — v3.` }), method: "PUT" },
   );
-  await publish(creator, sourcePersona.id);
+  await publish(creator, sourcePersona.shortId);
   const overwrite = await upstream(viewer, copyId, "overwrite");
   check("`overwrite` → 200 (explicit, the ONLY path that replaces edits)",
     overwrite.status === 200, `status ${overwrite.status}`);
@@ -637,7 +639,7 @@ async function run(pool) {
     `/api/personas/${sourcePersona.id}`,
     { ...json({ description: `A quiet insomniac ${RUN} — v4.` }), method: "PUT" },
   );
-  await publish(creator, sourcePersona.id);
+  await publish(creator, sourcePersona.shortId);
   const beforeDismiss = (await pool.query(`SELECT description FROM persona WHERE id=$1`, [copyId])).rows[0]
     .description;
   const dismiss = await upstream(viewer, copyId, "dismiss");
@@ -651,7 +653,7 @@ async function run(pool) {
   console.log("\n— Account deletion tombstones published personas —");
 
   const doomedPersona = await createPersona(doomed, `Doomed P ${RUN}`, `Bound for deletion ${RUN}.`);
-  const doomedPub = await publish(doomed, doomedPersona.id);
+  const doomedPub = await publish(doomed, doomedPersona.shortId);
   check("doomed user published", doomedPub.status === 200, `status ${doomedPub.status}`);
   const doomedPublicId = doomedPub.body.publicId;
 

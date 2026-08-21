@@ -50,3 +50,21 @@ export function testShortId() {
 export function shortIdSql(idPlaceholder = "$1") {
   return `substr(translate(md5(${idPlaceholder}), '0123456789abcdef', 'abcdefghijkmnpqr'), 1, 12)`;
 }
+
+/**
+ * Read a row's humane short ref back from the database.
+ *
+ * Test glue that seeds rows with raw SQL holds internal ids, but since §10 A2 the
+ * API only accepts refs — so the fixture has to look one up rather than guess it.
+ * Deliberately a QUERY and not a derivation: `shortIdSql()` ids are derived from
+ * the row id, but a row created through the real API gets a random `newPublicId()`
+ * instead, and a helper that recomputed the derived form would silently produce a
+ * wrong ref for exactly those rows.
+ *
+ * `table` is interpolated, so it must be a literal from the caller — never
+ * anything a test reads from the database or the environment.
+ */
+export async function shortIdOf(pool, table, id) {
+  const { rows } = await pool.query(`SELECT short_id FROM ${table} WHERE id = $1`, [id]);
+  return rows[0]?.short_id ?? null;
+}

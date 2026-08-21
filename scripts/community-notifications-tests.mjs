@@ -34,7 +34,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3186: below community-favorites' 3187 (3188 community-images, 3189 character-remix,
 // 3190 character-publish, 3191 chat-fork, 3192 chat-publish, 3193 social, 3194 persona,
@@ -319,7 +319,7 @@ async function createPersona(c, name) {
   const res = await c.fetch("/api/personas", json({ name, description: `${name} description` }));
   const body = await res.json().catch(() => ({}));
   if (!body.persona?.id) throw new Error(`persona create failed: ${res.status}`);
-  const pub = await c.fetch(`/api/community/personas/${body.persona.id}/publish`, json({}));
+  const pub = await c.fetch("/api/community/personas", json({ personaRef: body.persona.shortId }));
   if (pub.status !== 200) throw new Error(`persona publish failed: ${pub.status}`);
   return body.persona;
 }
@@ -364,8 +364,8 @@ async function run(pool) {
   });
   await seedImage(pool, authorId, hero.lineageId, "avatar");
   const pubChar = await author.fetch(
-    `/api/community/characters/${encodeURIComponent(hero.lineageId)}/publish`,
-    json({}),
+    "/api/community/characters",
+    json({ characterRef: (await shortIdOf(pool, "character_lineage", hero.lineageId)) ?? hero.lineageId }),
   );
   const pubCharBody = await pubChar.json().catch(() => ({}));
   if (pubChar.status !== 200) throw new Error(`character publish failed: ${JSON.stringify(pubCharBody)}`);
@@ -587,7 +587,7 @@ async function run(pool) {
   let remixLineage = null;
   let remixRef = null;
   {
-    const res = await actor.fetch("/api/community/remix", json({ publicId: charId }));
+    const res = await actor.fetch(`/api/community/characters/${encodeURIComponent(charId)}/remix`, json({}));
     const body = await res.json().catch(() => ({}));
     check("remix succeeds", res.status === 200, JSON.stringify(body));
     remixLineage = body.lineageId;
@@ -607,8 +607,8 @@ async function run(pool) {
     );
     check("the remix is renamed (H2)", renamed.status === 200, `got ${renamed.status}`);
     const res = await actor.fetch(
-      `/api/community/characters/${encodeURIComponent(remixLineage)}/publish`,
-      json({}),
+      "/api/community/characters",
+      json({ characterRef: await shortIdOf(pool, "character_lineage", remixLineage) }),
     );
     const body = await res.json().catch(() => ({}));
     check("the remix publishes", res.status === 200, JSON.stringify(body));
@@ -656,8 +656,8 @@ async function run(pool) {
     );
     const chatsBefore = await pool.query(`SELECT character_id FROM chat WHERE user_id = $1`, [holderId]);
     const res = await author.fetch(
-      `/api/community/characters/${encodeURIComponent(hero.lineageId)}/publish`,
-      json({}),
+      "/api/community/characters",
+      json({ characterRef: (await shortIdOf(pool, "character_lineage", hero.lineageId)) ?? hero.lineageId }),
     );
     const body = await res.json().catch(() => ({}));
     check("a second version publishes", res.status === 200 && body.seq === 2, JSON.stringify(body));

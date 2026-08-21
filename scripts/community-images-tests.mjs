@@ -37,7 +37,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3188: below character-remix's 3189 (3190 character-publish, 3191 chat-fork,
 // 3192 chat-publish, 3193 social, 3194 persona, 3195 chat-import, 3196
@@ -294,8 +294,11 @@ async function seedImage(pool, uid, lineageId, tag, { verdict = "allow", explici
 
 async function publishCharacter(c, lineageId, body = {}) {
   const res = await c.fetch(
-    `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-    json(body),
+    "/api/community/characters",
+    json({
+      characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId,
+      ...body,
+    }),
   );
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
@@ -888,7 +891,9 @@ async function run(pool) {
     const img = await seedImage(pool, creatorId, hero.lineageId, "cascade");
     const pub = await publishImage(creator, img.id);
     check("(an image is published on the character)", pub.status === 200);
-    const res = await creator.fetch(`/api/characters/${encodeURIComponent(hero.lineageId)}`, {
+    // §10 A2: the private character API is addressed by the humane short ref.
+    const heroRef = await shortIdOf(pool, "character_lineage", hero.lineageId);
+    const res = await creator.fetch(`/api/characters/${encodeURIComponent(heroRef)}`, {
       method: "DELETE",
       headers: { Origin: BASE },
     });

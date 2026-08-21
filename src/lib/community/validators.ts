@@ -335,6 +335,10 @@ export type ChatForked = z.infer<typeof ChatForkedSchema>;
  * means "keep the current value", so an update publish never silently flips it.
  */
 export const CharacterPublishSchema = z.object({
+  /** The private character to publish, by its humane SHORT ref. It rides the
+   *  BODY because publishing is a POST to the published collection — the row it
+   *  addresses does not exist yet, so there is no path to put it in (§14.3). */
+  characterRef: z.string().min(1),
   allowImageGeneration: z.boolean().optional(),
 });
 
@@ -356,7 +360,9 @@ export type CharacterPublished = z.infer<typeof CharacterPublishedSchema>;
  * own lineages). No version parameter: a remix always pins the version the
  * remixer is looking at, resolved server-side (H1).
  */
-export const RemixSchema = z.object({ publicId: z.string().min(1).max(64) });
+// `RemixSchema` is gone: the remixed character is identity and rides the path
+// now (§10 A1, `/api/community/characters/[id]/remix`), so there is no body to
+// validate. Same for `UsePersonaSchema` below.
 
 /** The remix response: where the remixer's new PRIVATE copy lives. */
 export const RemixedSchema = z.object({
@@ -455,8 +461,6 @@ export function parsePublishedChatSort(raw: string | undefined): PublishedChatSo
 // ── "Use this persona" + the upstream update offer (§3.4 / §10.4) ────────────
 
 /** POST /api/community/personas/use */
-export const UsePersonaSchema = z.object({ publicId: z.string().min(1).max(64) });
-
 /** The copy response: where the user's copy lives, and whether this tap made it. */
 export const PersonaCopiedSchema = z.object({
   personaId: z.string().min(1),

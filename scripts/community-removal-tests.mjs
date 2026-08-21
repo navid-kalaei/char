@@ -36,7 +36,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3184: below community-browse's 3185 (3186 notifications, 3187 favorites,
 // 3188 images, 3189 remix, 3190 character-publish, 3191 chat-fork, 3192
@@ -357,8 +357,8 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publishPersona(c, personaId) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json({}));
+async function publishPersona(c, personaRef) {
+  const res = await c.fetch("/api/community/personas", json({ personaRef }));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200) throw new Error(`persona publish failed: ${res.status}`);
   return body; // { publicId, ... }
@@ -366,10 +366,17 @@ async function publishPersona(c, personaId) {
 
 async function publishCharacter(c, lineageId) {
   const res = await c.fetch(
-    `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
+    "/api/community/characters",
     // Opt-in ON: this suite publishes images from HOLDER lineages as cascade
     // seed data, which the creator's studio opt-in now gates.
-    json({ allowImageGeneration: true }),
+    json({
+      // Resolve the fixture id to the ref the door takes; pass the raw value
+      // through when it resolves to nothing, so an UNKNOWN id still reaches the
+      // route as an unknown ref and gets the 404 the test is asserting —
+      // rather than a null that zod would reject as a 400.
+      characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId,
+      allowImageGeneration: true,
+    }),
   );
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200 || !body.publicId) {
@@ -464,7 +471,7 @@ async function run(pool, removal) {
     ["forker", forker, `Fork Persona ${RUN}`],
   ]) {
     const p = await createPersona(c, name, `persona of ${name}`);
-    personas[key] = { id: p.id, name, publicId: (await publishPersona(c, p.id)).publicId };
+    personas[key] = { id: p.id, name, publicId: (await publishPersona(c, p.shortId)).publicId };
   }
 
   // Characters. C1 stays LIVE for the whole suite (the page other rows publish
@@ -541,7 +548,7 @@ async function run(pool, removal) {
   const F2_CHAT = f2Body.chatId;
 
   // Remix of C3, renamed (H2) and published.
-  const rmx = await forker.fetch("/api/community/remix", json({ publicId: C3 }));
+  const rmx = await forker.fetch(`/api/community/characters/${encodeURIComponent(C3)}/remix`, json({}));
   const rmxBody = await rmx.json().catch(() => ({}));
   if (rmx.status !== 200 || !rmxBody.lineageId) throw new Error(`remix failed: ${rmx.status}`);
   const rn = await forker.fetch(
@@ -952,7 +959,9 @@ async function run(pool, removal) {
       "moderationRemove(comment): removed = {comment}, nothing else",
       res.ok && sameSet(res.cascade.removed, [{ kind: "comment", id: c.id }]) && res.cascade.purgedUrls.length === 0,
     );
-    const row = await pool.query(`SELECT removed_kind, body FROM comment WHERE id = $1`, [c.id]);
+    // §10 A2: a comment's client-visible id IS its short ref, so the raw check
+    // keys on short_id — the uuid PK never leaves the server.
+    const row = await pool.query(`SELECT removed_kind, body FROM comment WHERE short_id = $1`, [c.id]);
     check("comment tombstoned `moderation`, body retained in row", row.rows[0]?.removed_kind === "moderation" && row.rows[0]?.body.length > 0);
     const page = await client().page(`/c/${C1}`);
     const html = await page.text();

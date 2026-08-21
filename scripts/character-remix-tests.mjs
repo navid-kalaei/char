@@ -39,7 +39,7 @@ import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3189: below character-publish's 3190 (3191 chat-fork, 3192 chat-publish, 3193
 // social, 3194 persona, 3195 chat-import, 3196 onboarding, 3197 profile/billing,
@@ -285,14 +285,14 @@ async function seedGeneratedImage(pool, uid, lineageId, hash, { verdict = "allow
 
 async function publish(c, lineageId) {
   const res = await c.fetch(
-    `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-    json({}),
+    "/api/community/characters",
+    json({ characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId }),
   );
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
 async function remix(c, publicId) {
-  const res = await c.fetch("/api/community/remix", json({ publicId }));
+  const res = await c.fetch(`/api/community/characters/${encodeURIComponent(publicId)}/remix`, json({}));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -352,7 +352,7 @@ async function run(pool, remix_) {
   let remixLineage;
   let remixRef;
   {
-    const noCookie = await fetch(`${BASE}/api/community/remix`, {
+    const noCookie = await fetch(`${BASE}/api/community/characters/${ORIGINAL_ID}/remix`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: BASE },
       body: JSON.stringify({ publicId: ORIGINAL_ID }),
@@ -366,8 +366,10 @@ async function run(pool, remix_) {
     const unknown = await remix(remixer, "nosuchpublicid");
     check("404 for an unknown character", unknown.status === 404, `got ${unknown.status}`);
 
-    const bad = await remixer.fetch("/api/community/remix", json({}));
-    check("400 for a body with no publicId (zod)", bad.status === 400, `got ${bad.status}`);
+    // The remixed character is IDENTITY in the path now, so there is no body to
+    // malform — an unknown ref is the 404 below instead of a 400.
+    const bad = await remixer.fetch("/api/community/characters/nosuchpub22/remix", json({}));
+    check("404 for an unknown published character", bad.status === 404, `got ${bad.status}`);
 
     const ok = await remix(remixer, ORIGINAL_ID);
     check("200 — a live public character can be remixed", ok.status === 200, `got ${ok.status}`);

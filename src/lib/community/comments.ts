@@ -82,7 +82,16 @@ export interface CommentList {
 export const EMPTY_COMMENTS: CommentList = { threads: [], total: 0, truncated: false };
 
 const commentCols = {
-  id: comment.id,
+  // §10 A2: the client-visible comment id IS the humane short ref. It is the id
+  // the delete path takes, the id a reply names as its parent, the id the
+  // `#comment-<id>` anchor renders, and — because a comment is a polymorphic
+  // community TARGET — the id reactions/reports/moderation address it by. One
+  // currency across all of them; the uuid PK never leaves the server.
+  id: comment.shortId,
+  // The internal PK, selected alongside the wire ref purely to thread replies:
+  // `comment.parent_id` is an FK to THIS column, so grouping has to key on it.
+  // It never reaches `CommentView` — `toView` below projects it away.
+  rowId: comment.id,
   userId: comment.userId,
   body: comment.body,
   parentId: comment.parentId,
@@ -91,7 +100,10 @@ const commentCols = {
 };
 
 type CommentRow = {
+  /** The humane short ref — what the wire and every client call carry. */
   id: string;
+  /** The internal PK. Threading-only (see `commentCols`); never serialized. */
+  rowId: string;
   userId: string | null;
   body: string;
   parentId: string | null;
@@ -144,7 +156,7 @@ export async function listComments(
   const page = truncated ? roots.slice(0, COMMENT_ROOT_LIMIT) : roots;
   if (page.length === 0) return EMPTY_COMMENTS;
 
-  const rootIds = page.map((r) => r.id);
+  const rootIds = page.map((r) => r.rowId);
   const replies = (await db
     .select(commentCols)
     .from(comment)
@@ -192,9 +204,11 @@ export async function listComments(
     repliesByRoot.set(r.parentId, list);
   }
 
+  // Keyed on the INTERNAL id on both sides — `parent_id` is an FK, so grouping
+  // it against the wire ref would silently find no replies at all.
   const threads = page.map((r) => ({
     ...toView(r),
-    replies: repliesByRoot.get(r.id) ?? [],
+    replies: repliesByRoot.get(r.rowId) ?? [],
   }));
   const total =
     threads.filter((t) => t.removedKind === null).length +
@@ -274,16 +288,21 @@ export async function createComment(
     return { ok: false, code: "not_found", message: "That content isn't available." };
   }
 
+  // The internal id of the parent, resolved from the ref the client sent. The
+  // FK column stores the uuid, so the ref is resolved ONCE here rather than
+  // letting a short ref reach `parent_id` and silently break threading.
+  let parentInternalId: string | null = null;
   if (input.parentId !== undefined) {
     const parentRows = await db
       .select({
+        id: comment.id,
         parentId: comment.parentId,
         targetKind: comment.targetKind,
         targetId: comment.targetId,
         removedAt: comment.removedAt,
       })
       .from(comment)
-      .where(eq(comment.id, input.parentId))
+      .where(eq(comment.shortId, input.parentId))
       .limit(1);
     const parent = parentRows[0];
     // A parent on ANOTHER target is as absent as one that doesn't exist — the
@@ -304,17 +323,19 @@ export async function createComment(
         message: "Replies go one level deep — reply to the top comment instead.",
       };
     }
+    parentInternalId = parent.id;
   }
 
   const id = randomUUID();
+  const shortId = newPublicId();
   await db.insert(comment).values({
     id,
-    shortId: newPublicId(),
+    shortId,
     targetKind: input.targetKind,
     targetId: input.targetId,
     userId,
     body: input.body,
-    parentId: input.parentId ?? null,
+    parentId: parentInternalId,
     createdAt: nowMs(),
   });
   // Slice 6b: the CONTENT's owner hears about it, for a root comment and a
@@ -329,7 +350,8 @@ export async function createComment(
     targetId: input.targetId,
     actorUserId: userId,
   });
-  return { ok: true, id };
+  // The REF, not the uuid — it is what the client will address this comment by.
+  return { ok: true, id: shortId };
 }
 
 /**
@@ -337,11 +359,11 @@ export async function createComment(
  * `author` removal, so the placeholder reads "deleted by author"). Already-removed
  * rows are excluded, so a double tap is a clean 404 rather than a re-stamp.
  */
-export async function deleteOwnComment(userId: string, id: string): Promise<boolean> {
+export async function deleteOwnComment(userId: string, ref: string): Promise<boolean> {
   const rows = await db
     .update(comment)
     .set({ removedAt: nowMs(), removedKind: "author" satisfies RemovalKind })
-    .where(and(eq(comment.id, id), eq(comment.userId, userId), isNull(comment.removedAt)))
+    .where(and(eq(comment.shortId, ref), eq(comment.userId, userId), isNull(comment.removedAt)))
     .returning({ id: comment.id });
   return rows.length > 0;
 }

@@ -133,8 +133,8 @@ function Flow({
     try {
       const res = await apiSend(
         "POST",
-        communityCharacterPublishApi(character.id),
-        { allowImageGeneration: allowGen },
+        communityCharacterPublishApi,
+        { characterRef: character.ref, allowImageGeneration: allowGen },
         CharacterPublishedSchema,
       );
       router.refresh();
@@ -154,7 +154,7 @@ function Flow({
       }
       throw err;
     }
-  }, [character.id, allowGen, router, onPublished]);
+  }, [character.ref, allowGen, router, onPublished]);
 
   /**
    * The admin curation waiver: publish through the admin door, which runs the

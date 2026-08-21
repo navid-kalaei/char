@@ -34,7 +34,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3190: below chat-fork's 3191 (3192 chat-publish, 3193 social, 3194 persona,
 // 3195 chat-import, 3196 onboarding, 3197 profile/billing, 3198 images/2FA,
@@ -306,8 +306,15 @@ async function seedGeneratedImage(pool, uid, lineageId, hash, { verdict = "allow
 
 async function publish(c, lineageId, body = {}) {
   const res = await c.fetch(
-    `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-    json(body),
+    "/api/community/characters",
+    // Resolve the fixture id to the ref the door takes; pass the raw value
+    // through when it resolves to nothing, so an UNKNOWN id still reaches the
+    // route as an unknown ref and gets the 404 the test asserts — rather than a
+    // null that zod would reject as a 400.
+    json({
+      characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId,
+      ...body,
+    }),
   );
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
@@ -377,7 +384,7 @@ async function run(pool) {
       avatar: generated,
     });
 
-    const noCookie = await fetch(`${BASE}/api/community/characters/${lineageId}/publish`, {
+    const noCookie = await fetch(`${BASE}/api/community/characters`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: BASE },
       body: "{}",
@@ -747,7 +754,7 @@ async function run(pool) {
   console.log("\n4. Widened B1 chat-publish gate");
   {
     const persona = await createPersona(raw, `Reader ${RUN}`, "A quiet reader.");
-    const pp = await raw.fetch(`/api/community/personas/${persona.id}/publish`, json({}));
+    const pp = await raw.fetch("/api/community/personas", json({ personaRef: persona.shortId }));
     if (pp.status !== 200) throw new Error(`persona publish failed: ${pp.status}`);
     const rawId = await userId(pool, RAW_EMAIL);
 

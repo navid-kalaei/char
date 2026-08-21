@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser, getSession } from "@/lib/auth/current-user";
-import { readJsonBody } from "@/lib/validation";
 import { emailVerifiedGate } from "@/lib/community/guards";
-import { UsePersonaSchema } from "@/lib/community/validators";
 import { copyPublishedPersona } from "@/lib/community/persona-copies";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { recordEvent } from "@/lib/analytics/analytics-events";
@@ -24,12 +22,15 @@ export const dynamic = "force-dynamic";
 const PER_MIN = numEnv(process.env.CHAR_PERSONA_COPY_RATE_PER_MIN, 20);
 const PER_DAY = numEnv(process.env.CHAR_PERSONA_COPY_RATE_PER_DAY, 200);
 
-export const POST = withUser(async (req, _ctx, userId) => {
+export const POST = withUser(
+  async (_req, { params }: { params: Promise<{ id: string }> }, userId) => {
   const unverified = await emailVerifiedGate();
   if (unverified) return unverified;
 
-  const parsed = await readJsonBody(req, UsePersonaSchema);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  // The persona being adopted is IDENTITY, so it names itself in the path
+  // (§10 A1) — it used to ride a `{publicId}` body field on a flat
+  // `/api/community/personas/use`. `[id]` is the PUBLISHED persona's public id.
+  const publicId = decodeURIComponent((await params).id);
 
   const rate = await checkRateLimit({
     bucket: "persona_copy",
@@ -46,7 +47,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
 
   let result;
   try {
-    result = await copyPublishedPersona(userId, parsed.data.publicId);
+    result = await copyPublishedPersona(userId, publicId);
   } catch (err) {
     reportError("community.persona.copy", err, { userId });
     return NextResponse.json({ error: "Couldn't add that persona. Try again." }, { status: 500 });
@@ -65,7 +66,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
       name: "persona_copied",
       props: {
         entity_kind: "persona",
-        entity_id: parsed.data.publicId,
+        entity_id: publicId,
         entity_name: result.name,
         creator_handle: session?.user?.handle ?? null,
         seq: result.seq,
@@ -78,4 +79,5 @@ export const POST = withUser(async (req, _ctx, userId) => {
     seq: result.seq,
     alreadyHad: result.alreadyHad,
   });
-});
+},
+);

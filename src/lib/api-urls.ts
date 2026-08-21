@@ -240,10 +240,10 @@ export const COMMUNITY_PROFILE_AVATAR_API = "/api/community/profile/avatar";
 export const COMMUNITY_CHARACTERS_API = "/api/community/characters";
 
 /** Publish a character to Discover — the USER door (the admin twin is
- *  `adminPublishApi`). `ref` is the private lineage ref. */
-export function communityCharacterPublishApi(lineageRef: string): string {
-  return `${COMMUNITY_CHARACTERS_API}/${encodeURIComponent(lineageRef)}/publish`;
-}
+ *  `adminPublishApi`). A POST to the COLLECTION: the private character rides the
+ *  body as `characterRef`, because the published row it creates has no path yet
+ *  (§14.3). All four publishable kinds share this shape. */
+export const communityCharacterPublishApi = COMMUNITY_CHARACTERS_API;
 
 /**
  * Clone a PUBLISHED character into your own library.
@@ -277,19 +277,28 @@ export function communityImageApi(publicId: string): string {
   return `${COMMUNITY_IMAGES_API}/${encodeURIComponent(publicId)}`;
 }
 
-/** Publish a persona. `ref` is the PRIVATE persona id. */
-export function communityPersonaPublishApi(personaId: string): string {
-  return `/api/community/personas/${encodeURIComponent(personaId)}/publish`;
+export const COMMUNITY_PERSONAS_API = "/api/community/personas";
+
+/** Publish a persona — the same collection-POST shape, body `{personaRef}`. */
+export const communityPersonaPublishApi = COMMUNITY_PERSONAS_API;
+
+/** Adopt a published persona as your own. The persona is identity, so it names
+ *  itself in the path (§10 A1) — it used to ride a `{publicId}` body field. */
+export function communityPersonaUseApi(publicId: string): string {
+  return `${COMMUNITY_PERSONAS_API}/${encodeURIComponent(publicId)}/use`;
+}
+
+/** Remix a published character into your own library. Beside `clone` because
+ *  both act on the PUBLISHED character and both take the catalog public id. */
+export function communityCharacterRemixApi(publicId: string): string {
+  return `${COMMUNITY_CHARACTERS_API}/${encodeURIComponent(publicId)}/remix`;
 }
 
 /** The §10.4 offer-answer: pull a published upstream into your private copy.
  *  Acts on YOUR row despite the community path (moves in the personas commit). */
 export function communityPersonaUpstreamApi(personaId: string): string {
-  return `/api/community/personas/${encodeURIComponent(personaId)}/upstream`;
+  return `${COMMUNITY_PERSONAS_API}/${encodeURIComponent(personaId)}/upstream`;
 }
-
-/** Adopt a published persona as your own. Target rides the body today. */
-export const COMMUNITY_PERSONA_USE_API = "/api/community/personas/use";
 
 export const COMMUNITY_COMMENTS_API = "/api/community/comments";
 
@@ -303,11 +312,12 @@ export function communityCommentApi(commentId: string): string {
 export const COMMUNITY_FAVORITES_API = "/api/community/favorites";
 export const COMMUNITY_REPORTS_API = "/api/community/reports";
 export const COMMUNITY_REACTIONS_API = "/api/community/reactions";
-export const COMMUNITY_REMIX_API = "/api/community/remix";
 
-/** Read one target's reaction state (the client's post-sign-in refresh). */
+/** Read one target's reaction state (the client's post-sign-in refresh). A READ
+ *  addresses its target in the PATH (§10 A1); the POST above keeps its target in
+ *  the body, because writes go through the polymorphic resolver (§14.4). */
 export function reactionsForApi(targetKind: string, targetId: string): string {
-  return `${COMMUNITY_REACTIONS_API}?targetKind=${encodeURIComponent(targetKind)}&targetId=${encodeURIComponent(targetId)}`;
+  return `${COMMUNITY_REACTIONS_API}/${encodeURIComponent(targetKind)}/${encodeURIComponent(targetId)}`;
 }
 
 // ── studio ───────────────────────────────────────────────────────────────────

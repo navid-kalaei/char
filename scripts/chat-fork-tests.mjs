@@ -205,8 +205,8 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publishPersona(c, personaId) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json({}));
+async function publishPersona(c, personaRef) {
+  const res = await c.fetch("/api/community/personas", json({ personaRef }));
   if (res.status !== 200) throw new Error(`persona publish failed: ${res.status}`);
   return res.json();
 }
@@ -307,11 +307,11 @@ async function run(pool) {
   if (!authorId || !forkerId) throw new Error("seeded users not found");
 
   const personaAuthor = await createPersona(author, `Night Owl ${RUN}`, "author persona");
-  await publishPersona(author, personaAuthor.id);
+  await publishPersona(author, personaAuthor.shortId);
   const personaForker = await createPersona(forker, `Moonlark ${RUN}`, "forker persona");
-  await publishPersona(forker, personaForker.id);
+  await publishPersona(forker, personaForker.shortId);
   const personaAnon = await createPersona(anonUser, `Ghost ${RUN}`, "anon persona");
-  await publishPersona(anonUser, personaAnon.id);
+  await publishPersona(anonUser, personaAnon.shortId);
 
   // Two characters: `main` stays on its v1 card; `upd` gets moved to a v2 card
   // AFTER its story publishes, which is the version-pinning probe.
@@ -704,8 +704,16 @@ async function run(pool) {
     `status ${deep.status} code ${deep.body.code}`,
   );
   {
-    const n = (await pool.query(`SELECT COUNT(*)::int AS n FROM comment WHERE parent_id = $1`, [replyId]))
-      .rows[0]?.n;
+    // `parent_id` is an FK to the uuid PK while `replyId` is the short ref the
+    // API handed back (§10 A2) — comparing them directly would count 0 whatever
+    // the server did, so this assertion would pass vacuously. Resolve first.
+    const n = (
+      await pool.query(
+        `SELECT COUNT(*)::int AS n FROM comment
+          WHERE parent_id = (SELECT id FROM comment WHERE short_id = $1)`,
+        [replyId],
+      )
+    ).rows[0]?.n;
     check("🔒 the refused third level wrote NO row", n === 0, `rows ${n}`);
   }
   const ghostParent = await comment(forker, {
@@ -775,7 +783,7 @@ async function run(pool) {
     const again = await other.fetch(`/api/community/comments/${rootId}`, { method: "DELETE" });
     check("🔒 double delete → 404 (already tombstoned)", again.status === 404, `status ${again.status}`);
     const row = (
-      await pool.query(`SELECT removed_at, removed_kind, body FROM comment WHERE id = $1`, [rootId])
+      await pool.query(`SELECT removed_at, removed_kind, body FROM comment WHERE short_id = $1`, [rootId])
     ).rows[0];
     check(
       "delete is a TOMBSTONE — the row survives with removed_kind 'author'",
@@ -803,7 +811,9 @@ async function run(pool) {
   // Moderation removal renders the other placeholder.
   {
     await pool.query(
-      `UPDATE comment SET removed_at = $1, removed_kind = 'moderation' WHERE id = $2`,
+      // §10 A2: `replyId` is the comment's short ref (what the API handed back),
+      // so the raw fixture UPDATE keys on short_id rather than the uuid PK.
+      `UPDATE comment SET removed_at = $1, removed_kind = 'moderation' WHERE short_id = $2`,
       [Date.now(), replyId],
     );
     const res = await fetch(`${BASE}${canonicalMain}`, { redirect: "manual" });

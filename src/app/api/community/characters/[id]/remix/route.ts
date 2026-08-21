@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { withUser, getSession } from "@/lib/auth/current-user";
-import { readJsonBody } from "@/lib/validation";
 import { emailVerifiedGate } from "@/lib/community/guards";
 import { remixCharacter } from "@/lib/community/remix";
-import { RemixSchema } from "@/lib/community/validators";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { reportError } from "@/lib/report-error";
@@ -28,12 +26,16 @@ const PER_DAY = numEnv(process.env.CHAR_REMIX_RATE_PER_DAY, 100);
  * §9 gates it like every other derived-content mutation: `emailVerified` +
  * a rate bucket. Publishing the result is a separate, later act.
  */
-export const POST = withUser(async (req, _ctx, userId) => {
+// `[id]` is the PUBLISHED character being remixed — identity, so it names itself
+// in the path (§10 A1). It used to ride a `{publicId}` body field on a flat
+// `/api/community/remix`, which is also why it now sits beside `clone`: both act
+// on a published character, and both take the catalog public id.
+export const POST = withUser(
+  async (req, { params }: { params: Promise<{ id: string }> }, userId) => {
+  const publicId = decodeURIComponent((await params).id);
   const unverified = await emailVerifiedGate();
   if (unverified) return unverified;
 
-  const parsed = await readJsonBody(req, RemixSchema);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
   const rate = await checkRateLimit({
     bucket: "character_remix",
@@ -53,7 +55,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
 
   let result;
   try {
-    result = await remixCharacter(userId, parsed.data.publicId);
+    result = await remixCharacter(userId, publicId);
   } catch (err) {
     reportError("community.character.remix", err, { userId });
     return NextResponse.json({ error: "Couldn't create your copy. Try again." }, { status: 500 });
@@ -78,11 +80,12 @@ export const POST = withUser(async (req, _ctx, userId) => {
     name: "remix_created",
     props: {
       entity_kind: "character",
-      entity_id: parsed.data.publicId,
+      entity_id: publicId,
       entity_name: result.name,
       creator_handle: session?.user?.handle ?? null,
     },
   });
 
   return NextResponse.json(result);
-});
+},
+);

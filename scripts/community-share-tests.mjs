@@ -33,7 +33,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3182: below moderation-queue's 3183 (3184 removal, 3185 browse, 3186
 // notifications, 3187 favorites, 3188 images, 3189 remix, 3190
@@ -450,8 +450,8 @@ async function run(pool) {
 
   const publishCharacter = async (lineageId) => {
     const res = await creator.fetch(
-      `/api/community/characters/${encodeURIComponent(lineageId)}/publish`,
-      json({}),
+      "/api/community/characters",
+      json({ characterRef: (await shortIdOf(pool, "character_lineage", lineageId)) ?? lineageId }),
     );
     const body = await res.json().catch(() => ({}));
     if (res.status !== 200) throw new Error(`publish failed: ${res.status} ${JSON.stringify(body)}`);
@@ -495,10 +495,10 @@ async function run(pool) {
     json({ name: `Lio ${RUN}`, description: `A quiet archivist ${RUN}.` }),
   );
   const personaBody = await personaRes.json().catch(() => ({}));
-  const personaId = personaBody.persona?.id;
+  const personaRef = personaBody.persona?.shortId;
   const personaPub = await creator.fetch(
-    `/api/community/personas/${personaId}/publish`,
-    json({ avatarless: true }),
+    "/api/community/personas",
+    json({ personaRef, avatarless: true }),
   );
   const personaPubBody = await personaPub.json().catch(() => ({}));
   const personaPublicId = personaPubBody.publicId;

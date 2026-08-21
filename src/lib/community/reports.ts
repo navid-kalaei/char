@@ -179,7 +179,7 @@ export async function publicTargetPath(
       const rows = await db
         .select({ targetKind: comment.targetKind, targetId: comment.targetId })
         .from(comment)
-        .where(eq(comment.id, id))
+        .where(eq(comment.shortId, id))
         .limit(1);
       const row = rows[0];
       if (!row) return null;

@@ -233,8 +233,8 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publishPersona(c, personaId) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json({}));
+async function publishPersona(c, personaRef) {
+  const res = await c.fetch("/api/community/personas", json({ personaRef }));
   const body = await res.json().catch(() => ({}));
   if (res.status !== 200) throw new Error(`persona publish failed: ${res.status}`);
   return body.publicId;
@@ -298,16 +298,16 @@ async function run(pool, queue) {
 
   // ── Content: four reportable things ───────────────────────────────────────
   const pA = await createPersona(author, `MQ Alpha ${RUN}`, "the heavily-reported one");
-  const alphaId = await publishPersona(author, pA.id);
+  const alphaId = await publishPersona(author, pA.shortId);
   const pB = await createPersona(author, `MQ Beta ${RUN}`, "the older ordinary one");
-  const betaId = await publishPersona(author, pB.id);
+  const betaId = await publishPersona(author, pB.shortId);
   const pC = await createPersona(author, `MQ Gamma ${RUN}`, "the dismissed one");
-  const gammaId = await publishPersona(author, pC.id);
+  const gammaId = await publishPersona(author, pC.shortId);
   const pD = await createPersona(bannedUser, `MQ Delta ${RUN}`, "the banned user's persona");
-  const deltaId = await publishPersona(bannedUser, pD.id);
+  const deltaId = await publishPersona(bannedUser, pD.shortId);
   // The auto-resolve fixture: published, reported, then deleted BY ITS AUTHOR.
   const pE = await createPersona(author, `MQ Epsilon ${RUN}`, "author deletes this");
-  const epsilonId = await publishPersona(author, pE.id);
+  const epsilonId = await publishPersona(author, pE.shortId);
 
   // ── A · Access ────────────────────────────────────────────────────────────
   console.log("A · admin-only access (page + API, 2FA enforced)");
@@ -646,7 +646,7 @@ async function run(pool, queue) {
   // suite. CHARMQ_KEEP=1 leaves the server + rows up and prints the credentials.
   if (KEEP) {
     const zeta = await createPersona(author, `MQ Zeta ${RUN}`, "left open for the browse pass");
-    const zetaId = await publishPersona(author, zeta.id);
+    const zetaId = await publishPersona(author, zeta.shortId);
     await report(reporter, "persona", zetaId, "nonconsensual", "for the manual pass");
     await report(reporter2, "persona", zetaId, "harassment");
     console.log(

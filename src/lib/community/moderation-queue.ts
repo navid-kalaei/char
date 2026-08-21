@@ -469,7 +469,9 @@ async function listAuthorActions(authorUserId: string): Promise<ModerationHistor
       owned("chat", publishedChat.publicId, publishedChat.publisherUserId),
       owned("persona", publishedPersona.publicId, publishedPersona.sourceUserId),
       owned("image", publishedImage.publicId, publishedImage.publisherUserId),
-      owned("comment", comment.id, comment.userId),
+      // A comment is named by its short ref everywhere a report or action can
+      // reference one (§10 A2), so the ownership join keys on the same column.
+      owned("comment", comment.shortId, comment.userId),
       // A `chat_message` action's target is `<storyId>:<seq>` (§4).
       and(
         eq(moderationAction.targetKind, "chat_message"),

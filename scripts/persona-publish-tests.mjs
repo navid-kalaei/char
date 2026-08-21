@@ -300,8 +300,10 @@ async function createPersona(c, name, description) {
   return body.persona;
 }
 
-async function publish(c, personaId, body = {}) {
-  const res = await c.fetch(`/api/community/personas/${personaId}/publish`, json(body));
+async function publish(c, personaRef, body = {}) {
+  // §10 A5/§14.3: publishing is a POST to the COLLECTION; the private persona
+  // rides the body by its humane short ref.
+  const res = await c.fetch("/api/community/personas", json({ personaRef, ...body }));
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
@@ -329,25 +331,25 @@ async function run(pool) {
   const personaKeep = await createPersona(publisher, NAME_KEEP, `Keep description ${RUN}.`);
 
   // ── Route gates ────────────────────────────────────────────────────────────
-  const anonPub = await client().fetch(`/api/community/personas/${personaA.id}/publish`, json({}));
+  const anonPub = await client().fetch("/api/community/personas", json({ personaRef: personaA.shortId }));
   check("🔒 unauthenticated publish → 401", anonPub.status === 401, `status ${anonPub.status}`);
 
   const unverPersona = await createPersona(unverified, `Unverified P ${RUN}`, "desc");
-  const unver = await publish(unverified, unverPersona.id);
+  const unver = await publish(unverified, unverPersona.shortId);
   check(
     "🔒 unverified email → 403 email_unverified",
     unver.status === 403 && unver.body.code === "email_unverified",
     `status ${unver.status} code ${unver.body.code}`,
   );
 
-  const badBody = await publish(publisher, personaA.id, { avatarless: "yes" });
+  const badBody = await publish(publisher, personaA.shortId, { avatarless: "yes" });
   check("🔒 non-boolean avatarless → 400", badBody.status === 400, `status ${badBody.status}`);
 
-  const foreign = await publish(other, personaA.id);
+  const foreign = await publish(other, personaA.shortId);
   check("🔒 cross-user publish of another's persona → 404", foreign.status === 404, `status ${foreign.status}`);
 
   // ── First publish ──────────────────────────────────────────────────────────
-  const v1 = await publish(publisher, personaA.id);
+  const v1 = await publish(publisher, personaA.shortId);
   check("first publish → 200, seq 1", v1.status === 200 && v1.body.seq === 1, `status ${v1.status} body ${JSON.stringify(v1.body)}`);
   const publicIdA = v1.body.publicId;
   check(
@@ -378,7 +380,7 @@ async function run(pool) {
   // ── Version immutability on republish ──────────────────────────────────────
   const edit = await publisher.fetch(`/api/personas/${personaA.id}`, jsonPut({ description: DESC_V2 }));
   check("persona edit (private) succeeds", edit.status === 200, `status ${edit.status}`);
-  const v2 = await publish(publisher, personaA.id);
+  const v2 = await publish(publisher, personaA.shortId);
   check(
     "republish → SAME public id, seq 2",
     v2.status === 200 && v2.body.publicId === publicIdA && v2.body.seq === 2,
@@ -404,14 +406,14 @@ async function run(pool) {
 
   // ── Publish screen (fake markers ride the description) ─────────────────────
   const personaRefuse = await createPersona(publisher, `Refused ${RUN}`, `bad content FAKE_SCREEN_REFUSE ${RUN}`);
-  const refused = await publish(publisher, personaRefuse.id);
+  const refused = await publish(publisher, personaRefuse.shortId);
   check(
     "🔒 screen refuse → 422 screen_refused",
     refused.status === 422 && refused.body.code === "screen_refused",
     `status ${refused.status} code ${refused.body.code}`,
   );
   const personaError = await createPersona(publisher, `Errored ${RUN}`, `boom FAKE_SCREEN_ERROR ${RUN}`);
-  const errored = await publish(publisher, personaError.id);
+  const errored = await publish(publisher, personaError.shortId);
   check(
     "🔒 screen failure → 503 fail-closed (nothing published)",
     errored.status === 503 && errored.body.code === "screen_unavailable",
@@ -425,7 +427,7 @@ async function run(pool) {
     check("🔒 refused/errored publishes left ZERO published rows", rows.rows.length === 0);
   }
   const personaFlag = await createPersona(publisher, `Flagged ${RUN}`, `edgy FAKE_SCREEN_FLAG ${RUN}`);
-  const flagged = await publish(publisher, personaFlag.id);
+  const flagged = await publish(publisher, personaFlag.shortId);
   const flagRow = (
     await pool.query(
       `SELECT v.screen_verdict FROM published_persona p
@@ -461,13 +463,13 @@ async function run(pool) {
   const uploadedBytes = png("uploaded");
   await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE id = $2`, [uploadedBytes, personaAv.id]);
 
-  const gate = await publish(publisher, personaAv.id);
+  const gate = await publish(publisher, personaAv.shortId);
   check(
     "🔒 non-generated avatar bytes → 422 avatar_not_generated",
     gate.status === 422 && gate.body.code === "avatar_not_generated",
     `status ${gate.status} code ${gate.body.code}`,
   );
-  const avatarless = await publish(publisher, personaAv.id, { avatarless: true });
+  const avatarless = await publish(publisher, personaAv.shortId, { avatarless: true });
   check("explicit avatarless publish succeeds", avatarless.status === 200 && avatarless.body.seq === 1, JSON.stringify(avatarless.body));
   const publicIdAv = avatarless.body.publicId;
   {
@@ -479,7 +481,7 @@ async function run(pool) {
 
   // Provenance-passing: the SAME bytes now exist as the publisher's generated image.
   await seedImage(pool, publisherId, personaAv.id, uploadedBytes);
-  const withAvatar = await publish(publisher, personaAv.id);
+  const withAvatar = await publish(publisher, personaAv.shortId);
   check("generated (provenance-passing) avatar publishes", withAvatar.status === 200 && withAvatar.body.seq === 2, JSON.stringify(withAvatar.body));
   {
     const version = (
@@ -500,20 +502,20 @@ async function run(pool) {
   const modBytes = png("mod");
   await pool.query(`UPDATE persona SET avatar_blob = $1 WHERE id = $2`, [modBytes, personaMod.id]);
   await seedImage(pool, publisherId, personaMod.id, modBytes, { verdict: "refuse", store: false });
-  const refusedProvenance = await publish(publisher, personaMod.id);
+  const refusedProvenance = await publish(publisher, personaMod.shortId);
   check(
     "🔒 refused generated image does NOT pass the gate → 422",
     refusedProvenance.status === 422 && refusedProvenance.body.code === "avatar_not_generated",
     `status ${refusedProvenance.status} code ${refusedProvenance.body.code}`,
   );
   const modAllowed = await seedImage(pool, publisherId, personaMod.id, modBytes);
-  const modPub = await publish(publisher, personaMod.id);
+  const modPub = await publish(publisher, personaMod.shortId);
   check("same bytes with an allowed row pass", modPub.status === 200, `status ${modPub.status}`);
   const publicIdMod = modPub.body.publicId;
 
   // ── Isolation: other's publish touches only their rows ─────────────────────
   const personaO = await createPersona(other, `Other Owl ${RUN}`, `other's ${RUN}`);
-  const oPub = await publish(other, personaO.id);
+  const oPub = await publish(other, personaO.shortId);
   check("another user's own publish works", oPub.status === 200, `status ${oPub.status}`);
   {
     const mine = await pool.query(`SELECT COUNT(*)::int AS n FROM published_persona WHERE source_user_id = $1`, [publisherId]);
@@ -521,7 +523,7 @@ async function run(pool) {
   }
 
   // ── The keep persona (profile tab + picker source) ─────────────────────────
-  const keepPub = await publish(publisher, personaKeep.id);
+  const keepPub = await publish(publisher, personaKeep.shortId);
   check("keep persona publishes", keepPub.status === 200, `status ${keepPub.status}`);
   const publicIdKeep = keepPub.body.publicId;
 
@@ -730,7 +732,7 @@ async function run(pool) {
     `UPDATE published_persona SET removed_at = $1, removed_kind = 'author' WHERE source_persona_id = $2`,
     [Date.now(), personaFlag.id],
   );
-  const resurrect = await publish(publisher, personaFlag.id);
+  const resurrect = await publish(publisher, personaFlag.shortId);
   check(
     "🔒 republish of a removed publication → 409 removed",
     resurrect.status === 409 && resurrect.body.code === "removed",
