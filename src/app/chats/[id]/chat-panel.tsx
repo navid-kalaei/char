@@ -118,6 +118,10 @@ interface ChatPanelProps {
    * says null when there is nothing to offer — and null whenever the local
    * "use latest" banner is showing, so the two never stack.
    */
+  /** The character was deleted with `?keep=chats`: the conversation is kept and
+   *  readable, but it cannot be continued — there is nothing left to speak as.
+   *  Every affordance that would try is hidden rather than left to fail. */
+  characterDeleted: boolean;
   upstreamUpdate: UpstreamCharacterUpdate | null;
   pinnedVersion: VersionRef | null;
   /** The lineage's current version (only set when newer than the pinned one). */
@@ -168,6 +172,7 @@ interface ChatPanelProps {
 }
 
 export function ChatPanel({
+  characterDeleted,
   characterId,
   characterRef,
   cardId,
@@ -332,8 +337,14 @@ export function ChatPanel({
   // chip needs the number without opening the panel. A failed load is a third
   // state (rule 13): the chip drops its count and the panel offers a retry,
   // never a fake "1".
+  // Null key when the character is deleted: its `/api/characters/[ref]/…`
+  // surfaces refuse a tombstone by design (fail-closed resolver), so polling
+  // them is a request loop that can only ever 404.
   const { data: imagesData, error: imagesError, isLoading: imagesLoading, mutate: retryImages } =
-    useApiQuery(imageListKey({ kind: "character", lineageRef: characterRef }), ImageListResponseSchema);
+    useApiQuery(
+      characterDeleted ? null : imageListKey({ kind: "character", lineageRef: characterRef }),
+      ImageListResponseSchema,
+    );
   const galleryData: GalleryData = {
     images: imagesData?.images ?? [],
     error: !!imagesError,
@@ -581,7 +592,10 @@ export function ChatPanel({
   const currentTitle = siblingChats.find((s) => s.isActive)?.title ?? "";
   // The last user turn failing to draw a reply is the "Try again" case — the
   // banner and the in-thread recovery pill both route through retryReply.
-  const canRetry = !pending && messages[messages.length - 1]?.role === "user";
+  // A deleted character can never answer, so "Try again" would be a lie — the
+  // one error this screen shows that no retry can clear.
+  const canRetry =
+    !characterDeleted && !pending && messages[messages.length - 1]?.role === "user";
 
   const menu = (scrim: boolean) => (
     <ChatMenu
@@ -639,13 +653,16 @@ export function ChatPanel({
               />
               <ContextInfoButton
                 characterRef={characterRef}
-                // The token probe takes its ids in the BODY, not a path, and
-                // `/api/tokens/context` is a computation the scheme leaves alone
-                // (§11 misc) — so it keeps the internal ids until that family moves.
+                // The token probe takes its refs in the BODY, not a path —
+                // `/api/tokens/context` is a computation the URL scheme leaves
+                // alone (§11 misc), but the ids it carries are humane refs like
+                // everywhere else since the F7 collapse.
                 chatRef={chatRef}
                 draft={draft}
                 messageCount={messages.length}
-                paused={pending}
+                // A deleted character has no next turn to size, and its
+                // `/api/tokens/context` probe would refuse anyway.
+                paused={pending || characterDeleted}
                 className="text-foreground hover:bg-background/40 pointer-coarse:h-11 pointer-coarse:w-11"
               />
               <MemoryButton
@@ -694,13 +711,16 @@ export function ChatPanel({
               />
               <ContextInfoButton
                 characterRef={characterRef}
-                // The token probe takes its ids in the BODY, not a path, and
-                // `/api/tokens/context` is a computation the scheme leaves alone
-                // (§11 misc) — so it keeps the internal ids until that family moves.
+                // The token probe takes its refs in the BODY, not a path —
+                // `/api/tokens/context` is a computation the URL scheme leaves
+                // alone (§11 misc), but the ids it carries are humane refs like
+                // everywhere else since the F7 collapse.
                 chatRef={chatRef}
                 draft={draft}
                 messageCount={messages.length}
-                paused={pending}
+                // A deleted character has no next turn to size, and its
+                // `/api/tokens/context` probe would refuse anyway.
+                paused={pending || characterDeleted}
               />
               <GalleryDoor
                 count={galleryCount}
@@ -873,7 +893,7 @@ export function ChatPanel({
                 // alternatives (greeting set included via the fallback), and
                 // swiping right past the newest one generates a fresh reply.
                 const swipeCtl = (() => {
-                  if (!isLast || m.role !== "character") return undefined;
+                  if (!isLast || m.role !== "character" || characterDeleted) return undefined;
                   const mm = greetingFallback(m, i, messages.length, allGreetings);
                   const swipes = mm.swipes ?? [mm.content];
                   const rawId = mm.swipeId ?? 0;
@@ -909,16 +929,22 @@ export function ChatPanel({
                     onSaveEdit={edit.save}
                     onCancelEdit={edit.cancel}
                     onDeleteFrom={() => deleteFrom(i)}
+                    // Regenerate / continue / swipe all compose a NEW turn, so a
+                    // deleted character refuses them exactly like a send. Editing,
+                    // hiding, remembering and delete-from-here stay: those act on
+                    // the transcript, which is still the user's.
                     onRegenerate={
-                      isLast && m.role === "character" ? swipeNew : undefined
+                      isLast && m.role === "character" && !characterDeleted
+                        ? swipeNew
+                        : undefined
                     }
                     onContinue={
-                      isLast && m.role === "character" && !m.hidden && m.content
+                      isLast && m.role === "character" && !m.hidden && m.content && !characterDeleted
                         ? continueReply
                         : undefined
                     }
                     onVisualize={
-                      isLast && m.role === "character" && !image.active
+                      isLast && m.role === "character" && !image.active && !characterDeleted
                         ? image.visualize
                         : undefined
                     }
@@ -1024,27 +1050,34 @@ export function ChatPanel({
             {/* The permanent ✨, left of the field — labeled while the field is
                 empty, icon-only once typing starts (or past the 3rd generation).
                 It is the ONE generate button on this screen. */}
-            {image.button}
+            {/* Generating for a deleted character would refuse at the image
+                screen, so the door is closed rather than left to fail. */}
+            {characterDeleted ? null : image.button}
             <Textarea
               ref={inputRef}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={onKeyDown}
               onFocus={onComposerFocus}
-              placeholder={`Message ${characterName}…`}
+              placeholder={
+                characterDeleted
+                  ? "This character was deleted — the conversation is read-only."
+                  : `Message ${characterName}…`
+              }
               rows={1}
+              disabled={characterDeleted}
               // Auto-grow handles height (see effect above); start at one row,
               // cap at ~6 then scroll. min-h matches the send button height.
               // Mobile: pill-shaped per the art-led layout.
               className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto max-lg:rounded-22 max-lg:px-4"
-              autoFocus={!coarse}
+              autoFocus={!coarse && !characterDeleted}
             />
             {/* Mobile: 44px circular primary send (Enter inserts a newline on
                 touch, so this is the primary send action and shouldn't eat
                 width). Desktop (sm+): the original "Send" text pill. */}
             <Button
               onClick={send}
-              disabled={!draft.trim() || pending}
+              disabled={characterDeleted || !draft.trim() || pending}
               aria-label="Send message"
               title="Send"
               // h-11 on BOTH breakpoints: the textarea's min-h-[44px] is meant to

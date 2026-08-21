@@ -100,7 +100,13 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
   // when the lineage's current snapshot has moved past what this chat is pinned to.
   const character =
     (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current;
-  const newerSnapshotAvailable = chat.characterId !== current.cardId;
+  // `?keep=chats` tombstoned the character: the conversation stays readable but
+  // nothing new can be composed against it. Every "move this chat forward"
+  // affordance below is suppressed rather than left to fail — a version banner
+  // offering to adopt a newer snapshot of a character that no longer exists is
+  // an invitation to an action the server will refuse.
+  const characterDeleted = current.deleted;
+  const newerSnapshotAvailable = !characterDeleted && chat.characterId !== current.cardId;
 
   // Which version this chat is pinned to (and, when stale, what's now current) —
   // so the banner can name it rather than show an opaque "newer version" chip.
@@ -110,7 +116,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
     // §10.4 (slice 5c): "the CREATOR published a newer version". Only asked when
     // the local banner isn't already up — one of the two is the right sentence,
     // never both, and this one costs three reads so it stays behind that check.
-    newerSnapshotAvailable
+    newerSnapshotAvailable || characterDeleted
       ? Promise.resolve(null)
       : upstreamCharacterUpdate(userId, lineageId, chat.characterId),
   ]);
@@ -243,6 +249,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
         characterRef={characterRef}
         cardId={character.cardId}
         newerSnapshotAvailable={newerSnapshotAvailable}
+        characterDeleted={characterDeleted}
         upstreamUpdate={upstreamUpdate}
         pinnedVersion={pinnedVersion}
         currentVersion={currentVersion}
