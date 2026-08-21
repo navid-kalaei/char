@@ -1,8 +1,9 @@
-// POST /api/studio/turns/[turnId]/images — generate ONE image for a ready
-// studio turn. The client sends NOTHING but the turn id: prompt, model and
+// POST /api/studio/turns/[ref]/images — generate ONE image for a ready
+// studio turn. `[ref]` is the turn's humane short id (§10 A2). The client sends
+// NOTHING but that ref: prompt, model and
 // orientation are read from the persisted row (the product hides raw prompts),
 // and generateImage() enforces every money/moderation gate exactly as the
-// classic endpoint does. Error mapping mirrors /api/images/generate.
+// classic endpoint does. Error mapping mirrors POST /api/images.
 
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 // clock + settle overhead.
 export const maxDuration = 120;
 
-type Ctx = { params: Promise<{ turnId: string }> };
+type Ctx = { params: Promise<{ ref: string }> };
 
 type Code = Extract<TurnImageResult, { ok: false }>["code"];
 const STATUS: Record<Code, number> = {
@@ -31,8 +32,8 @@ const STATUS: Record<Code, number> = {
 };
 
 export const POST = withUser(async (_req, ctx: Ctx, userId) => {
-  const { turnId } = await ctx.params;
-  const result = await generateStudioTurnImage(userId, turnId);
+  const { ref } = await ctx.params;
+  const result = await generateStudioTurnImage(userId, ref);
   if (result.ok) {
     return NextResponse.json({ image: result.image, imageCount: result.imageCount });
   }

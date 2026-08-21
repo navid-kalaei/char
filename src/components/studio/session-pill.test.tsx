@@ -23,8 +23,8 @@ const onChanged = vi.fn();
 
 function session(over: Partial<StudioSessionListItem> = {}): StudioSessionListItem {
   return {
-    id: "s1",
-    shortId: "sess2345abcd",
+    // §10 A2: the wire id IS the short ref — there is no second field.
+    id: "sess2345abcd",
     title: "Cliff series",
     titleLocked: false,
     openerText: null,
@@ -41,7 +41,7 @@ function pill(sessions = [session()]) {
     <SessionPill
       characterRef="char2345abcd"
       sessions={sessions}
-      currentId="s1"
+      currentRef="sess2345abcd"
       currentTitle="Cliff series"
       onChanged={onChanged}
     />,
@@ -115,7 +115,7 @@ describe("SessionPill", () => {
   });
 
   it("+ New session POSTs and routes to the fresh session's URL", async () => {
-    apiSend.mockResolvedValueOnce({ session: { shortId: "fresh2345abc" } });
+    apiSend.mockResolvedValueOnce({ session: { id: "fresh2345abc" } });
     pill();
     open();
     fireEvent.click(screen.getByRole("button", { name: /\+ new session/i }));

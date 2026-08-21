@@ -333,8 +333,8 @@ export function studioOpenerApi(ref: string): string {
 }
 
 /** Generate the images for one turn. */
-export function studioTurnImagesApi(turnId: string): string {
-  return `/api/studio/turns/${encodeURIComponent(turnId)}/images`;
+export function studioTurnImagesApi(turnRef: string): string {
+  return `/api/studio/turns/${encodeURIComponent(turnRef)}/images`;
 }
 
 // ── images ───────────────────────────────────────────────────────────────────

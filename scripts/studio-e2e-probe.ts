@@ -143,7 +143,7 @@ async function main(): Promise<void> {
   if (!turn.ok || turn.turn.status !== "ready") return;
   console.log(`    reply: ${turn.turn.assistant?.reply?.slice(0, 140)}`);
   const row = await pgPool.query<{ image_prompt: string; model_id: string; orientation: string | null }>(
-    `SELECT image_prompt, model_id, orientation FROM studio_turn WHERE id = $1`,
+    `SELECT image_prompt, model_id, orientation FROM studio_turn WHERE short_id = $1`,
     [turn.turn.id],
   );
   const derived = row.rows[0];
@@ -197,7 +197,7 @@ async function main(): Promise<void> {
   check("…the wire echoes the reference {id,url}", refTurn.turn.reference?.id === image.id);
   const refDerived = (
     await pgPool.query<{ image_prompt: string; reference_image_id: string | null }>(
-      `SELECT image_prompt, reference_image_id FROM studio_turn WHERE id = $1`,
+      `SELECT image_prompt, reference_image_id FROM studio_turn WHERE short_id = $1`,
       [refTurn.turn.id],
     )
   ).rows[0];

@@ -484,15 +484,18 @@ export type TurnImageResult =
 /** Generate ONE image for a ready turn, using the PERSISTED prompt/model —
  *  the client sends nothing but the turn id. Called in parallel by the client
  *  (N requests per turn) and sequentially by the queue runner. */
+/** `turnRef` is the turn's humane SHORT ref (§10 A2) — the only id the client
+ *  has. userId-scoped, so a foreign ref is the same `turn_not_found` as an
+ *  unknown one (A10). */
 export async function generateStudioTurnImage(
   userId: string,
-  turnId: string,
+  turnRef: string,
 ): Promise<TurnImageResult> {
   const rows = await db
     .select({ turn: studioTurn, session: studioSession })
     .from(studioTurn)
     .innerJoin(studioSession, eq(studioSession.id, studioTurn.sessionId))
-    .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turnId)))
+    .where(and(eq(studioTurn.userId, userId), eq(studioTurn.shortId, turnRef)))
     .limit(1);
   const hit = rows[0];
   if (!hit) return { ok: false, code: "turn_not_found", message: "Turn not found." };

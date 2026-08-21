@@ -94,14 +94,14 @@ export function StudioRoom(props: StudioRoomData) {
     studioSessionsForApi(character.ref),
     StudioSessionListResponseSchema,
     {
-      fallbackData: { sessions: props.sessions, activeSessionId: props.session.id },
+      fallbackData: { sessions: props.sessions, activeSessionRef: props.session.id },
       revalidateOnFocus: false,
     },
   );
   const sessions: StudioSessionListItem[] = sessionsData?.sessions ?? props.sessions;
 
   const thread = useStudioThread({
-    sessionRef: props.session.shortId,
+    sessionRef: props.session.id,
     lineageId: character.lineageId,
     lineageRef: character.ref,
     fallback: { session: props.session, turns: props.turns },
@@ -152,7 +152,7 @@ export function StudioRoom(props: StudioRoomData) {
   // Best-image session thumb (slice 5): fire-and-forget — a dropped write just
   // leaves the thumbnail on its "latest image" fallback, never user-visible.
   function persistLastSelected(id: string) {
-    void apiSend("PATCH", studioSessionApi(props.session.shortId), {
+    void apiSend("PATCH", studioSessionApi(props.session.id), {
       lastSelectedImageId: id,
     }).catch(() => {});
   }
@@ -220,7 +220,7 @@ export function StudioRoom(props: StudioRoomData) {
           <SessionPill
             characterRef={character.ref}
             sessions={sessions}
-            currentId={props.session.id}
+            currentRef={props.session.id}
             currentTitle={thread.session.title}
             onChanged={() => {
               void mutateSessions();

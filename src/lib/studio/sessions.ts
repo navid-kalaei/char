@@ -59,6 +59,8 @@ export interface StudioSessionRow {
 
 export interface StudioTurnRow {
   id: string;
+  /** The turn's humane short ref — the ONLY id the client ever sees (§10 A2). */
+  shortId: string;
   sessionId: string;
   userId: string;
   seq: number;
@@ -90,6 +92,7 @@ function toSessionRow(r: RawSession): StudioSessionRow {
 export function toTurnRow(r: RawTurn): StudioTurnRow {
   return {
     id: r.id,
+    shortId: r.shortId,
     sessionId: r.sessionId,
     userId: r.userId,
     seq: r.seq,
@@ -117,8 +120,8 @@ export function toTurnRow(r: RawTurn): StudioTurnRow {
 
 export function sessionToWire(s: StudioSessionRow): StudioSessionWire {
   return {
-    id: s.id,
-    shortId: s.shortId,
+    // §10 A2: the wire id IS the ref — `s.id` (the uuid) never crosses.
+    id: s.shortId,
     title: s.title,
     titleLocked: s.titleLocked,
     openerText: s.openerText,
@@ -149,7 +152,7 @@ export function turnToWire(
   // included by the caller) → the wire simply carries no reference.
   const refRow = t.referenceImageId ? byId.get(t.referenceImageId) : undefined;
   return {
-    id: t.id,
+    id: t.shortId,
     seq: t.seq,
     userText: t.userText,
     status: t.status,
@@ -183,8 +186,11 @@ export async function imageHashMap(
 
 // ── resolution ───────────────────────────────────────────────────────────────
 
-/** Resolve a session URL ref (short id; internal UUID tolerated for API use)
- *  UNDER this user. Foreign or unknown → null, indistinguishable. */
+/** Resolve a session URL ref — the humane short id, the ONLY form anything
+ *  accepts since §10 A2 — UNDER this user. Foreign or unknown → null,
+ *  indistinguishable (A10). The `OR id = ref` uuid tolerance this carried had
+ *  zero callers: every one in `src/` and `scripts/` already passed a short id,
+ *  and the page route redirected a uuid away before reaching here. */
 export async function resolveStudioSession(
   userId: string,
   ref: string,
@@ -195,7 +201,7 @@ export async function resolveStudioSession(
     .where(
       and(
         eq(studioSession.userId, userId),
-        sql`(${studioSession.shortId} = ${ref} OR ${studioSession.id} = ${ref})`,
+        eq(studioSession.shortId, ref),
       ),
     )
     .limit(1);
@@ -321,7 +327,7 @@ export async function getLastStudioPointer(
 export async function listStudioSessions(
   userId: string,
   characterLineageId: string,
-): Promise<{ sessions: StudioSessionListItem[]; activeSessionId: string | null }> {
+): Promise<{ sessions: StudioSessionListItem[]; activeSessionRef: string | null }> {
   const rows = await db
     .select()
     .from(studioSession)
@@ -332,7 +338,7 @@ export async function listStudioSessions(
       ),
     )
     .orderBy(desc(studioSession.updatedAt));
-  if (rows.length === 0) return { sessions: [], activeSessionId: null };
+  if (rows.length === 0) return { sessions: [], activeSessionRef: null };
 
   const ids = rows.map((r) => r.id);
   const counts = await db
@@ -374,6 +380,10 @@ export async function listStudioSessions(
     )
     .limit(1);
 
+  // `studio_active.session_id` is the uuid FK; the wire wants the ref, and the
+  // session it points at is always one of `rows`.
+  const refById = new Map(rows.map((r) => [r.id, r.shortId]));
+  const activeId = active[0]?.sessionId;
   return {
     sessions: rows.map((r) => {
       const selectedHash = r.lastSelectedImageId ? hashes.get(r.lastSelectedImageId)?.hash : undefined;
@@ -384,7 +394,7 @@ export async function listStudioSessions(
         thumbHash: selectedHash ?? (imgId ? (hashes.get(imgId)?.hash ?? null) : null),
       };
     }),
-    activeSessionId: active[0]?.sessionId ?? null,
+    activeSessionRef: activeId ? (refById.get(activeId) ?? null) : null,
   };
 }
 

@@ -201,7 +201,8 @@ export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
     for (let i = 0; i < derived.imagesRequested; i++) {
       let done = false;
       for (let r = 0; r <= IMAGE_RETRIES && !done; r++) {
-        const res = await generateStudioTurnImage(turn.userId, turn.id);
+        // Ref-keyed since §10 A2 — `turn.id` is the uuid PK the queue works in.
+        const res = await generateStudioTurnImage(turn.userId, turn.shortId);
         if (res.ok) done = true;
         else if (
           (res.code === "rate_limited" || res.code === "busy") &&
