@@ -62,7 +62,13 @@
     ".next-browse/types/**/*.ts",
     ".next-browse/dev/types/**/*.ts",
     ".next-browse-pass/types/**/*.ts",
-    ".next-browse-pass/dev/types/**/*.ts"
+    ".next-browse-pass/dev/types/**/*.ts",
+    ".next-charbrowse-off/types/**/*.ts",
+    ".next-charbrowse-off/dev/types/**/*.ts",
+    ".next-charbrowse/types/**/*.ts",
+    ".next-charbrowse/dev/types/**/*.ts",
+    ".next-qa-gallery/types/**/*.ts",
+    ".next-qa-gallery/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
