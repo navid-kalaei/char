@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
 import { requireUserId } from "@/lib/auth/current-user";
+import { reportError } from "@/lib/report-error";
 import { lineageRefsById } from "@/lib/characters/character-store";
 import { listCharacters } from "@/lib/characters/characters";
 import { previewFor } from "@/lib/chat/chat-preview";
@@ -38,7 +39,14 @@ export default async function ChatsPage() {
 
   const rows: ChatRow[] = chats.flatMap((chat) => {
     const characterRef = refOf.get(chat.lineageId);
-    if (!characterRef) return [];
+    if (!characterRef) {
+      // Unreachable by construction — `lineage_id` is NOT NULL and deleting a
+      // character deletes/tombstones its chats — so if it DOES happen, say so
+      // rather than let a real conversation vanish from the user's list in
+      // silence (fragility rule 7: a broken load is never an empty state).
+      reportError("chats/list", new Error(`chat ${chat.shortId} has no resolvable lineage`));
+      return [];
+    }
     const char = charById.get(characterRef);
     const characterName = char?.name ?? "Unknown character";
     const { preview, isEmpty } = previewFor(chat, characterName, userName);
