@@ -266,9 +266,14 @@ export function discordAnomalyMessage(
   if (facts.length > 0) lines.push(facts.join(" · "));
   if (typeof detail.adminUrl === "string") lines.push(detail.adminUrl);
   else if (userId) {
-    // Central fallback: any alert naming a user links to its admin page even
-    // when the call site never built a URL.
-    lines.push(`${resolveAppUrl()}${adminBillingUrl(userId)}`);
+    // Central fallback: any alert naming a user still links to the billing page,
+    // but WITHOUT a preselect — since §10 A2 that page selects by
+    // `user.short_id`, and `detail.userId` is the uuid. Resolving it would mean
+    // a DB read inside `alertPaymentAnomaly`, which is deliberately synchronous
+    // and must never throw on the money path; producers that can resolve pass a
+    // ready `adminUrl` (see billing/payment-watch.ts). The uuid is in the JSON
+    // payload below either way, so the account is still identifiable.
+    lines.push(`${resolveAppUrl()}${adminBillingUrl()}`);
   }
   const head = lines.join("\n");
   // Discord caps content at 2000 chars — give the blob whatever room is left;

@@ -60,13 +60,13 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
   // Local reviewed overrides for clawbacks just marked.
   const [reviewedIds, setReviewedIds] = React.useState<Set<string>>(new Set());
 
-  async function toggleBan(userId: string) {
-    const banned = bannedById[userId];
-    setBusy(`ban:${userId}`);
+  async function toggleBan(userRef: string) {
+    const banned = bannedById[userRef];
+    setBusy(`ban:${userRef}`);
     setActionError(null);
     try {
-      await apiSend("POST", ADMIN_USERS_API, { action: banned ? "enable" : "disable", userId });
-      setBannedById((m) => ({ ...m, [userId]: !banned }));
+      await apiSend("POST", ADMIN_USERS_API, { action: banned ? "enable" : "disable", userRef });
+      setBannedById((m) => ({ ...m, [userRef]: !banned }));
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Network error");
     } finally {

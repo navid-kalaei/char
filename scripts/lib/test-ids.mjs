@@ -68,3 +68,15 @@ export async function shortIdOf(pool, table, id) {
   const { rows } = await pool.query(`SELECT short_id FROM ${table} WHERE id = $1`, [id]);
   return rows[0]?.short_id ?? null;
 }
+
+/**
+ * The ADMIN-surface ref for a user (§10 A2): every `/admin/users/<id>` page and
+ * `/api/admin/users/<id>/…` route names an account by `user.short_id`, never by
+ * the Better Auth uuid the suites hold. `"user"` needs the quotes — it is a
+ * reserved word in Postgres.
+ */
+export async function userRefOf(pool, userId) {
+  const ref = await shortIdOf(pool, '"user"', userId);
+  if (!ref) throw new Error(`no user row for id ${userId}`);
+  return ref;
+}

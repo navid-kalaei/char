@@ -138,23 +138,25 @@ export const CONNECTION_PATH = "/settings/connection";
  *  lived at `/admin/users/<id>` with no parent index). */
 export const ADMIN_USERS_PATH = "/admin/users";
 
-/** One account's detail page. */
-export function adminUserUrl(userId: string): string {
-  return `${ADMIN_USERS_PATH}/${encodeURIComponent(userId)}`;
+/** One account's detail page. `userRef` is `user.short_id` — §10 A2's one id
+ *  currency, shared with `/api/admin/users/[id]/…`, so the page URL an admin
+ *  copies works against the API and back. */
+export function adminUserUrl(userRef: string): string {
+  return `${ADMIN_USERS_PATH}/${encodeURIComponent(userRef)}`;
 }
 
 /** That account's chat viewer, optionally with ONE conversation open — the
  *  selected chat is a path segment now, not `?chat=` (§11.1: a param that
  *  selects a resource is identity). */
-export function adminUserChatsUrl(userId: string, chatId?: string): string {
-  const base = `${adminUserUrl(userId)}/chats`;
-  return chatId ? `${base}/${encodeURIComponent(chatId)}` : base;
+export function adminUserChatsUrl(userRef: string, chatRef?: string): string {
+  const base = `${adminUserUrl(userRef)}/chats`;
+  return chatRef ? `${base}/${encodeURIComponent(chatRef)}` : base;
 }
 
 /** Billing ops, optionally scoped to one account — the payment-anomaly Discord
  *  alerts' deep-link target (§11.10: server-read, so it survives SSR). */
-export function adminBillingUrl(userId?: string): string {
-  return userId ? `/admin/billing?user=${encodeURIComponent(userId)}` : "/admin/billing";
+export function adminBillingUrl(userRef?: string): string {
+  return userRef ? `/admin/billing?user=${encodeURIComponent(userRef)}` : "/admin/billing";
 }
 
 /** One reported target's moderation detail. `kind` is a `COMMUNITY_TARGET_KIND`

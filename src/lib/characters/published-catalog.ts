@@ -670,6 +670,24 @@ export async function archivePublished(
   return rows[0]?.publicId ?? null;
 }
 
+/**
+ * Unpublish BY CATALOG ID — the admin door's shape since §10 A2 (finding F6):
+ * `DELETE /api/admin/community/characters/[id]` names the public thing being
+ * taken down, not "the copy of it in my own library". That is not new authority
+ * (moderation-remove already reaches anyone's), just an honest address: an
+ * admin unpublishing something they did not publish used to be impossible to
+ * express here. Returns false when nothing live matched.
+ */
+export async function archivePublishedByPublicId(publicId: string): Promise<boolean> {
+  if (!isSafeId(publicId)) return false;
+  const rows = await db
+    .update(publishedCharacter)
+    .set({ archivedAt: nowMs() })
+    .where(and(eq(publishedCharacter.publicId, publicId), liveOnly()))
+    .returning({ publicId: publishedCharacter.publicId });
+  return rows.length > 0;
+}
+
 /** Sync an admin tag edit onto the live public entry (so Discover reflects it
  *  without forking the content-addressed card). No-op when not published. */
 export async function setCatalogTags(

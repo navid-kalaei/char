@@ -18,6 +18,7 @@
 
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { userRefOf } from "./lib/test-ids.mjs";
 
 const CHAR = process.env.CHAR_BASE ?? "http://localhost:3199";
 const EMAIL = process.env.CHAR_ADMIN_EMAIL ?? "billing-admin@local.dev";
@@ -88,6 +89,8 @@ async function main() {
   const session = await (await f("/api/auth/get-session")).json().catch(() => ({}));
   const userId = session?.user?.id;
   if (!userId || session.user.role !== "admin") { skip("entire verify", "need an admin session"); await pool.end(); return done(); }
+  // §10 A2: admin routes address an account by `user.short_id`, not the uuid.
+  const userRef = await userRefOf(pool, userId);
 
   const bal0 = await (await f("/api/billing/balance")).json();
   if (!bal0.managedEnabled) { skip("entire verify", "managed inference disabled (need OPENROUTER_MANAGED_KEY + admin toggle)"); await pool.end(); return done(); }
@@ -95,7 +98,8 @@ async function main() {
   const startBalanceUsd = bal0.balanceUsd;
 
   const balanceMicro = async () => (await (await f("/api/billing/balance")).json()).balanceMicro;
-  const adjust = (amountUsd, note) => f("/api/admin/billing", post({ userId, amountUsd, note: `REALVERIFY ${note}` }));
+  const adjust = (amountUsd, note) =>
+    f(`/api/admin/users/${userRef}/billing`, post({ amountUsd, note: `REALVERIFY ${note}` }));
   const setBalance = async (target) => { const b = await (await f("/api/billing/balance")).json(); const d = target - b.balanceUsd; if (Math.abs(d) > 1e-9) await adjust(d, `set→${target}`); await sleep(200); };
   // Newest reserve row for this user (the one this turn created).
   const newestReserve = async () => (await pool.query(

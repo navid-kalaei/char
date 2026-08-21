@@ -1,6 +1,8 @@
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
+import { db } from "@/db/index";
+import { user } from "@/db/schema/auth";
 import { usageFacets } from "@/lib/billing/usage-log";
 import { UsageTable } from "@/components/usage/usage-table";
 import { parseUsageUrlState } from "@/components/usage/usage-filters";
@@ -26,12 +28,23 @@ export default async function AdminUsagePage(props: {
     }),
     usageFacets(),
   ]);
-  const users: AdminUserOption[] = result.users.map((u) => ({
-    id: u.id,
-    email: u.email,
-    name: u.name ?? null,
-    banned: Boolean((u as { banned?: boolean | null }).banned),
-  }));
+  // `?user=` names an account by its ADMIN ref (§10 A2), so the option values
+  // are refs — Better Auth doesn't project `short_id`, hence the map. A row
+  // without one can't be filtered on, so it is dropped rather than offered.
+  const refById = new Map(
+    (await db.select({ id: user.id, ref: user.shortId }).from(user)).map((r) => [r.id, r.ref]),
+  );
+  const users: AdminUserOption[] = result.users.flatMap((u) => {
+    const ref = refById.get(u.id);
+    return ref
+      ? [{
+          id: ref,
+          email: u.email,
+          name: u.name ?? null,
+          banned: Boolean((u as { banned?: boolean | null }).banned),
+        }]
+      : [];
+  });
 
   return (
     <main className="container mx-auto max-w-list py-10">

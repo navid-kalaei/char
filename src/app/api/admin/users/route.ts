@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/lib/auth/auth";
 import { withAdmin } from "@/lib/auth/current-user";
+import { resolveUserRef } from "@/lib/auth/user-refs";
 import { readJsonBody } from "@/lib/validation";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 
@@ -12,7 +13,11 @@ export const dynamic = "force-dynamic";
 const PostSchema = z.object({
   // disable/enable are legacy aliases (still sent by risk-review) for ban/unban.
   action: z.enum(["ban", "unban", "revoke", "disable", "enable"]),
-  userId: z.string().min(1),
+  /** The target account by its ADMIN-surface ref (`user.short_id`, §10 A2) —
+   *  the same id `/admin/users/[id]` shows. Resolved to the Better Auth uuid
+   *  below, because Better Auth is the sole authority for identity and its API
+   *  knows nothing about our short ids. */
+  userRef: z.string().min(1),
   reason: z.string().max(500).optional(),
   expiresInDays: z.number().positive().finite().optional(), // omit = permanent
 });
@@ -35,7 +40,7 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
 
 const MAX_REASON_LEN = 500;
 
-// POST — { action, userId, reason?, expiresInDays? }
+// POST — { action, userRef, reason?, expiresInDays? }
 //   ban   (alias: disable) — ban + revoke live sessions so the ban bites now.
 //                            Optional `reason` and `expiresInDays` (omit = permanent).
 //   unban (alias: enable)  — lift the ban so the user can sign in again.
@@ -43,7 +48,9 @@ const MAX_REASON_LEN = 500;
 export const POST = withAdmin(async (req, _ctx, _userId) => {
   const parsed = await readJsonBody(req, PostSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const { userId, reason, expiresInDays } = parsed.data;
+  const { userRef, reason, expiresInDays } = parsed.data;
+  const userId = await resolveUserRef(userRef);
+  if (!userId) return NextResponse.json({ error: "User not found." }, { status: 404 });
   // Map the legacy disable/enable labels onto ban/unban.
   const action =
     parsed.data.action === "disable"

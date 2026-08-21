@@ -25,6 +25,7 @@ import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { userRefOf } from "./lib/test-ids.mjs";
 import { totp } from "./totp.mjs";
 
 // Pull .env.local into process.env (DATABASE_URL etc. for the child server, and
@@ -395,6 +396,16 @@ async function cleanupUser() {
   }
 }
 
+/** One short-lived pool for the handful of DB lookups the HTTP suite needs. */
+async function withPool(fn) {
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+  try {
+    return await fn(pool);
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
 async function runTests() {
   console.log(`\nBilling tests → ${CHAR}`);
 
@@ -411,13 +422,15 @@ async function runTests() {
     check("POST /api/billing/topups/intent without session → 401", i.status === 401);
     const pm = await fetch(`${CHAR}/api/billing/payment-methods`);
     check("GET /api/billing/payment-methods without session → 401", pm.status === 401);
-    const a = await fetch(`${CHAR}/api/admin/billing?userId=x`);
-    check("GET /api/admin/billing without session → 401", a.status === 401);
+    const a = await fetch(`${CHAR}/api/admin/users/zzzzzzzzzzzz/billing`);
+    check("GET /api/admin/users/[id]/billing without session → 401", a.status === 401);
   }
 
   const f = await signIn(EMAIL, PASSWORD, "billing-test");
   const userId = await getUserId(f);
   check("resolved a session userId", typeof userId === "string" && userId.length > 0);
+  // §10 A2: admin routes address an account by `user.short_id`, not the uuid.
+  const userRef = await withPool((pool) => userRefOf(pool, userId));
 
   // TEST 1 — balance shape.
   console.log("\nTEST 1 — balance endpoint shape");
@@ -899,7 +912,7 @@ async function runTests() {
     try {
       const admin = await signIn(process.env.CHAR_ADMIN_EMAIL, process.env.CHAR_ADMIN_PASSWORD, "admin");
       const before = (await getBalance(f)).balanceUsd;
-      const res = await admin("/api/admin/billing", json({ userId, amountUsd: 7, note: "test grant" }));
+      const res = await admin(`/api/admin/users/${userRef}/billing`, json({ amountUsd: 7, note: "test grant" }));
       const data = await res.json().catch(() => ({}));
       check("admin credit → ok", res.status === 200 && data.ok === true, JSON.stringify(data));
       await new Promise((r) => setTimeout(r, 200));
@@ -953,7 +966,7 @@ async function runTests() {
       skip("metered inference debit", "character create failed and CHAR_TEST_CHARACTER_ID unset");
     } else {
       // Ensure enough balance for a turn (top up via admin if we can).
-      if (admin) await admin("/api/admin/billing", json({ userId, amountUsd: 5, note: "fake-inference test float" }));
+      if (admin) await admin(`/api/admin/users/${userRef}/billing`, json({ amountUsd: 5, note: "fake-inference test float" }));
       await new Promise((r) => setTimeout(r, 200));
 
       const before = (await getBalance(f)).balanceUsd;
@@ -989,7 +1002,7 @@ async function runTests() {
       if (!admin) {
         skip("/api/chat concurrency cap", "CHAR_ADMIN_EMAIL / CHAR_ADMIN_PASSWORD not set (can't fund the wave)");
       } else {
-        await admin("/api/admin/billing", json({ userId, amountUsd: 5, note: "concurrency test float" }));
+        await admin(`/api/admin/users/${userRef}/billing`, json({ amountUsd: 5, note: "concurrency test float" }));
         const slow = { costUsd, promptTokens: 1500, completionTokens: 400, delayMs: 2000 };
         const fire = async (n) => {
           const t0 = Date.now();
@@ -1029,7 +1042,7 @@ async function runTests() {
       // BEFORE any provider call — so it bills nothing (no debit, no ledger row).
       if (admin) {
         const cur = (await getBalance(f)).balanceUsd;
-        if (cur > 0) await admin("/api/admin/billing", json({ userId, amountUsd: -cur, note: "fake-inference test drain" }));
+        if (cur > 0) await admin(`/api/admin/users/${userRef}/billing`, json({ amountUsd: -cur, note: "fake-inference test drain" }));
         await new Promise((r) => setTimeout(r, 200));
         const ledgerBefore = await ledgerSum(f);
         const blocked = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({

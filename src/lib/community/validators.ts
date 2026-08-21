@@ -582,7 +582,7 @@ export type CascadeAudit = z.infer<typeof CascadeAuditSchema>;
 // ── The moderation queue's one mutation door (slice 7b — §4/§5, Epic J2) ─────
 
 /**
- * `POST /api/admin/moderation` — the queue's ONE body, a discriminated union
+ * `POST /api/admin/moderation/actions` — the queue's ONE body, a discriminated union
  * over the three §4 actions. It is spelled here (the client-safe seam) because
  * the confirm dialogs are a client island and the route is a server module:
  * two hand-maintained copies of one payload always drift (rule 11).
@@ -608,8 +608,9 @@ export const ModerationCommandSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("ban"),
-    /** A ban's target is a USER, not content (§4's `account` target kind). */
-    userId: z.string().min(1).max(128),
+    /** A ban's target is a USER, not content (§4's `account` target kind), by
+     *  its ADMIN-surface ref (`user.short_id`, §10 A2). */
+    userRef: z.string().min(1).max(128),
     reason: z.enum(REPORT_REASONS),
   }),
 ]);

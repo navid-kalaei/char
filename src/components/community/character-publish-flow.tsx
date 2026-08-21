@@ -36,15 +36,17 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
-import { adminPublishApi, characterApi, communityCharacterPublishApi, imageAvatarApi } from "@/lib/api-urls";
+import {
+  ADMIN_COMMUNITY_CHARACTERS_API,
+  characterApi,
+  communityCharacterPublishApi,
+  imageAvatarApi,
+} from "@/lib/api-urls";
 
 /** What the flow needs to know about the character being published. */
 export interface CharacterPublishTarget {
-  /** The LINEAGE id. Still what the community publish door and the admin door
-   *  take; both families get their §10 A2 cutover after this one. */
-  id: string;
-  /** The character's humane SHORT ref — what the character API takes since
-   *  §10 A2 (the in-modal rename below). */
+  /** The character's humane SHORT ref — §10 A2's one id: what the character API,
+   *  the user publish door and the admin publish door all take. */
   ref: string;
   name: string;
   description: string;
@@ -71,7 +73,7 @@ export interface CharacterPublishFlowProps {
   active: boolean;
   /**
    * Offer the §10.2 provenance waiver at the avatar gate (admin curation).
-   * Server-gated by `isActiveAdmin` at the mount site; `POST /api/admin/publish`
+   * Server-gated by `isActiveAdmin` at the mount site; `POST /api/admin/community/characters`
    * is `withAdmin`, so a forged `true` buys nothing. This is what replaced the
    * separate "Publish to Discover" menu item: the same waiver, offered at the
    * moment it is needed rather than as a second look-alike door.
@@ -168,8 +170,10 @@ function Flow({
     try {
       const res = await apiSend(
         "POST",
-        adminPublishApi(character.id),
-        {},
+        // The admin door is a COLLECTION POST now, same body shape as the
+        // user-facing one above — a different GATE, not a different call.
+        ADMIN_COMMUNITY_CHARACTERS_API,
+        { characterRef: character.ref },
         CharacterPublishedSchema,
       );
       router.refresh();
@@ -180,7 +184,7 @@ function Flow({
         err instanceof ApiError ? err.message : "Couldn't publish. Try again."
       );
     }
-  }, [character.id, router, onPublished]);
+  }, [character.ref, router, onPublished]);
 
   const preview = (
     <>

@@ -14,10 +14,13 @@ export const dynamic = "force-dynamic";
 // active flag (rollback = activating an older version) and writes the audit trail.
 // The identity that lands in the R16 trail comes ONLY from the verified session
 // (the `userId` withAdmin supplies), never the request body.
+//
+// The TASK is the path segment (§10 A1) — it used to be a body field on a route
+// whose path spelled the verb (`/api/admin/prompts/edit`, which §10 A5 rules
+// out). PATCH, because both actions modify an existing task's prompt state.
 const EditSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("saveVersion"),
-    task: llmTaskSchema,
     template: z.string().min(1).max(100_000),
     model: z.string().min(1),
     fallbackModels: z.array(z.string().min(1)).max(MAX_FALLBACK_CHAIN).default([]),
@@ -25,12 +28,15 @@ const EditSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("activate"),
-    task: llmTaskSchema,
     promptId: z.string().uuid(),
   }),
 ]);
 
-export const POST = withAdmin(async (req, _ctx, userId) => {
+type Ctx = { params: Promise<{ task: string }> };
+
+export const PATCH = withAdmin(async (req, ctx: Ctx, userId) => {
+  const task = llmTaskSchema.safeParse(decodeURIComponent((await ctx.params).task));
+  if (!task.success) return NextResponse.json({ error: "Unknown task" }, { status: 400 });
   const parsed = await readJsonBody(req, EditSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
@@ -40,7 +46,7 @@ export const POST = withAdmin(async (req, _ctx, userId) => {
       case "saveVersion":
         return NextResponse.json({
           view: await saveDraftVersion({
-            task: body.task,
+            task: task.data,
             template: body.template,
             model: body.model,
             fallbackModels: body.fallbackModels,
@@ -50,7 +56,7 @@ export const POST = withAdmin(async (req, _ctx, userId) => {
         });
       case "activate":
         return NextResponse.json({
-          view: await activateVersion({ task: body.task, promptId: body.promptId, actorUserId: userId }),
+          view: await activateVersion({ task: task.data, promptId: body.promptId, actorUserId: userId }),
         });
       default:
         return assertNever(body);

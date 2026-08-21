@@ -16,7 +16,8 @@ const isNsfw = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "") === NSFW
 
 interface EditTagsDialogProps {
   open: boolean;
-  characterId: string;
+  /** The character's humane SHORT ref (§10 A2). */
+  characterRef: string;
   name: string;
   /** Current tags as stored on the card. */
   tags: string[];
@@ -30,7 +31,7 @@ interface EditTagsDialogProps {
  * toggle rather than a tag chip, so the chip list stays free-form and the NSFW
  * marker can't be half-edited.
  */
-export function EditTagsDialog({ open, characterId, name, tags, onClose }: EditTagsDialogProps) {
+export function EditTagsDialog({ open, characterRef, name, tags, onClose }: EditTagsDialogProps) {
   const router = useRouter();
   const [working, setWorking] = React.useState<string[]>(tags);
   const [draft, setDraft] = React.useState("");
@@ -83,7 +84,7 @@ export function EditTagsDialog({ open, characterId, name, tags, onClose }: EditT
     setBusy(true);
     setError(null);
     try {
-      await apiSend("PATCH", adminCharacterMetadataApi(characterId), {
+      await apiSend("PATCH", adminCharacterMetadataApi(characterRef), {
         tags: working,
       });
       onClose();

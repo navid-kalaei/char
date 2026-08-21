@@ -33,10 +33,16 @@ describe("discordAnomalyMessage rendering", () => {
     expect(msg).toContain('"count":6');
   });
 
-  it("self-serves legacy wallet payloads: µUSD → dollars, source, ref, derived admin link", () => {
+  it("self-serves legacy wallet payloads: µUSD → dollars, source, ref, billing link", () => {
     // wallet-went-negative / negative-margin etc. predate payment-watch: they
     // carry userId/amountMicro/source/refId but never built an adminUrl. The
     // renderer must promote all of it centrally.
+    //
+    // The link is UN-preselected since §10 A2: the billing page selects by
+    // `user.short_id` and `detail.userId` is the uuid, which this renderer
+    // cannot resolve (it is synchronous, on the money path, and must never
+    // throw). Producers that CAN resolve pass a ready `adminUrl` — asserted in
+    // the test above. The uuid stays on the facts line either way.
     const msg = discordAnomalyMessage("wallet-went-negative", {
       userId: "u-9",
       kind: "chargeback",
@@ -47,7 +53,7 @@ describe("discordAnomalyMessage rendering", () => {
     });
     const [, facts, link] = msg.split("\n");
     expect(facts).toBe("user `u-9` · $-0.50 · stripe · ref `evt_cb1`");
-    expect(link).toMatch(/\/admin\/billing\?user=u-9$/);
+    expect(link).toMatch(/\/admin\/billing$/);
     expect(msg).toContain('"newBalanceMicro":-300000');
   });
 

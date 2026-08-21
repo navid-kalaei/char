@@ -93,7 +93,7 @@ export default async function ModerationItemPage({
   const counts = await cascadePreview(
     item.targetKind,
     item.targetId,
-    item.author?.userId ?? null,
+    item.author?.userRef ?? null,
   );
 
   return (
@@ -251,7 +251,7 @@ export default async function ModerationItemPage({
                         </Button>
                       </Link>
                     ) : null}
-                    <Link href={adminUserUrl(item.author.userId)}>
+                    <Link href={adminUserUrl(item.author.userRef)}>
                       <Button variant="ghost" size="sm">
                         Record →
                       </Button>
@@ -292,7 +292,7 @@ export default async function ModerationItemPage({
             author={
               item.author && authorLabel
                 ? {
-                    userId: item.author.userId,
+                    userRef: item.author.userRef,
                     label: authorLabel,
                     avatarUrl: item.author.avatarUrl,
                   }

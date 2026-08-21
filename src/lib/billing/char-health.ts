@@ -41,7 +41,7 @@ const HEALTH_PROBE_TIMEOUT_MS = 15_000;
 
 // The schemas are the source of truth (types are z.infer) and live in
 // lib/validators.ts, because the client parses the same shape off
-// GET /api/admin/char-models/health and this module can't be bundled there.
+// GET /api/admin/models/health and this module can't be bundled there.
 // Re-exported so server callers keep importing the health types from here.
 export type { BackendHealth, ModelHealth, HealthReport };
 

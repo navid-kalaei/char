@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAdmin } from "@/lib/auth/current-user";
+import { resolveUserRef } from "@/lib/auth/user-refs";
 import { readJsonBody } from "@/lib/validation";
 import {
   banUser,
@@ -107,7 +108,14 @@ export const POST = withAdmin(async (req, _ctx, adminUserId) => {
     }
 
     case "ban": {
-      const res = await banUser({ adminUserId, userId: cmd.userId, reason: cmd.reason });
+      // Better Auth owns identity, so the engine keys on the uuid; the wire
+      // carries the ref (§10 A2). An unknown ref is a plain 404, never an
+      // oracle for "that account exists but you spelled it wrong".
+      const targetUserId = await resolveUserRef(cmd.userRef);
+      if (!targetUserId) {
+        return NextResponse.json({ error: "That account no longer exists." }, { status: 404 });
+      }
+      const res = await banUser({ adminUserId, userId: targetUserId, reason: cmd.reason });
       if (!res.ok) {
         return NextResponse.json(
           {

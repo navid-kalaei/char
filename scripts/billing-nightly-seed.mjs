@@ -78,7 +78,7 @@ async function main() {
   // require a 2FA-SATISFIED admin session; a bare admin has NO admin powers
   // (the real platform rule, so the CI admin must be shaped like a real one:
   // the billing audit's first true CI run failed exactly here, its
-  // /api/admin/billing credits silently 403ing). Enroll TOTP, then sign in
+  // the admin credit route silently 403ing). Enroll TOTP, then sign in
   // fresh and complete the challenge; the secret is exported so the audit and
   // billing suites can pass their OWN sign-in challenge.
   let totpSecret = process.env.CHAR_ADMIN_TOTP_SECRET || "";

@@ -474,10 +474,13 @@ async function run(pool) {
     // a no-op on the never-featured row, but its side effect is exactly that
     // revalidateTag. This was the cause of 10+ nights of red nightlies.
     if (adminBust) {
-      const bust = await adminBust.fetch(`/api/admin/publish/${encodeURIComponent(`profpub-${RUN}`)}`, {
-        ...json({ featured: false }),
-        method: "PATCH",
-      });
+      const bust = await adminBust.fetch(
+        `/api/admin/community/characters/${encodeURIComponent(`profpub-${RUN}`)}`,
+        {
+          ...json({ featured: false }),
+          method: "PATCH",
+        },
+      );
       check("public-library cache bust (admin curation PATCH)", bust.status === 200, `status ${bust.status}`);
     }
     // revalidateTag's effect can land just AFTER the PATCH response resolves,

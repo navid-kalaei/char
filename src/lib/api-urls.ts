@@ -239,7 +239,7 @@ export const COMMUNITY_PROFILE_AVATAR_API = "/api/community/profile/avatar";
 export const COMMUNITY_CHARACTERS_API = "/api/community/characters";
 
 /** Publish a character to Discover — the USER door (the admin twin is
- *  `adminPublishApi`). A POST to the COLLECTION: the private character rides the
+ *  `ADMIN_COMMUNITY_CHARACTERS_API`). A POST to the COLLECTION: the private character rides the
  *  body as `characterRef`, because the published row it creates has no path yet
  *  (§14.3). All four publishable kinds share this shape. */
 export const communityCharacterPublishApi = COMMUNITY_CHARACTERS_API;
@@ -467,12 +467,23 @@ export const ANALYTICS_EVENTS_API = "/api/analytics/events";
 
 // ── admin ────────────────────────────────────────────────────────────────────
 
-/** Account ledgers. `userId` is REQUIRED — it is identity riding a query, which
- *  is exactly what the admin commit graduates to `/api/admin/users/[id]/billing`. */
-export const ADMIN_BILLING_API = "/api/admin/billing";
+export const ADMIN_USERS_API = "/api/admin/users";
 
-export function adminUserBillingApi(userId: string): string {
-  return `${ADMIN_BILLING_API}?userId=${encodeURIComponent(userId)}`;
+/** One account, by its `user.short_id` ref (§10 A2) — the same id
+ *  `/admin/users/[id]` shows. */
+export function adminUserApi(userRef: string): string {
+  return `${ADMIN_USERS_API}/${encodeURIComponent(userRef)}`;
+}
+
+/** That account's ledger + balance. Identity is a PATH segment (§10 A1); it was
+ *  a required `?userId=` query. */
+export function adminUserBillingApi(userRef: string): string {
+  return `${adminUserApi(userRef)}/billing`;
+}
+
+/** Export that account's chats — same graduation as the ledger above. */
+export function adminChatsExportApi(userRef: string): string {
+  return `${adminUserApi(userRef)}/chats/export`;
 }
 
 export const ADMIN_BILLING_RISK_API = "/api/admin/billing/risk";
@@ -485,25 +496,26 @@ export function adminBillingStatsApi(days: number): string {
 }
 
 export const ADMIN_USAGE_API = "/api/admin/usage";
-export const ADMIN_USERS_API = "/api/admin/users";
 
-/** Export one account's chats. Same required-identity-in-a-query shape as
- *  `adminUserBillingApi`, and it graduates the same way. */
-export function adminChatsExportApi(userId: string): string {
-  return `/api/admin/chats/export?user=${encodeURIComponent(userId)}`;
-}
-
-/** Record a moderation decision (dismiss / remove / ban). */
-export const ADMIN_MODERATION_API = "/api/admin/moderation";
+/** Record a moderation decision (dismiss / remove / ban) — a plural noun for
+ *  the actions collection, not a bare `/moderation` verb-in-disguise (§10 A3). */
+export const ADMIN_MODERATION_ACTIONS_API = "/api/admin/moderation/actions";
 
 /**
- * The admin publish door. ONE segment, TWO id types by method (§9.2): POST and
- * DELETE read it as the admin's own lineage ref, PATCH as the catalog public id.
- * Both spellings go through here so the split is visible in one place until the
- * admin commit replaces it with `/api/admin/community/characters[/id]`.
+ * The admin publish door — a COLLECTION POST with `{characterRef}` in the body,
+ * mirroring the user-facing one. It was `/api/admin/publish/[id]`, one segment
+ * carrying two different id types by method (S2).
  */
-export function adminPublishApi(ref: string): string {
-  return `/api/admin/publish/${encodeURIComponent(ref)}`;
+export const ADMIN_COMMUNITY_CHARACTERS_API = "/api/admin/community/characters";
+
+/**
+ * One live CATALOG entry, admin side: PATCH features it, DELETE unpublishes it.
+ * `publicId` is the catalog id for BOTH verbs now — DELETE used to take the
+ * admin's own lineage ref, which is why the old single segment meant two things
+ * (finding F6).
+ */
+export function adminCommunityCharacterApi(publicId: string): string {
+  return `${ADMIN_COMMUNITY_CHARACTERS_API}/${encodeURIComponent(publicId)}`;
 }
 
 /** Edit a published character's tags/metadata. */
@@ -511,12 +523,23 @@ export function adminCharacterMetadataApi(lineageRef: string): string {
   return `/api/admin/characters/${encodeURIComponent(lineageRef)}/metadata`;
 }
 
-export const ADMIN_CHAR_MODELS_EDIT_API = "/api/admin/char-models/edit";
-export const ADMIN_CHAR_MODELS_HEALTH_API = "/api/admin/char-models/health";
-export const ADMIN_CHAR_MODELS_RELOAD_API = "/api/admin/char-models/reload";
+/** The managed catalog, admin side. PATCH edits it — the verb left the path
+ *  (`char-models/edit`), and `char-` was a product name in a URL (§10 A3/A5). */
+export const ADMIN_MODELS_API = "/api/admin/models";
+export const ADMIN_MODELS_HEALTH_API = "/api/admin/models/health";
+export const ADMIN_MODELS_RELOAD_API = "/api/admin/models/reload";
 
-export const ADMIN_PROMPTS_EDIT_API = "/api/admin/prompts/edit";
-export const ADMIN_PROMPTS_RUNS_API = "/api/admin/prompts/runs";
+/** One task's prompt: PATCH saves a version or activates one. The task is the
+ *  path segment (§10 A1); it used to ride the body of `/prompts/edit`. */
+export function adminPromptApi(task: string): string {
+  return `/api/admin/prompts/${encodeURIComponent(task)}`;
+}
+
+/** That task's recent runs — a READ, so GET with the window as a query (§10 A7). */
+export function adminPromptRunsApi(task: string, limit?: number): string {
+  const base = `${adminPromptApi(task)}/runs`;
+  return limit === undefined ? base : `${base}?limit=${encodeURIComponent(String(limit))}`;
+}
 
 export const ADMIN_PROMO_CAMPAIGNS_API = "/api/admin/promo/campaigns";
 

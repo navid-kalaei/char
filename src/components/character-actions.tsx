@@ -15,16 +15,13 @@ import {
   type CharacterPublishTarget,
 } from "@/components/community/character-publish-flow";
 import { cn } from "@/lib/utils";
-import { adminPublishApi, characterApi } from "@/lib/api-urls";
+import {
+  ADMIN_COMMUNITY_CHARACTERS_API,
+  adminCommunityCharacterApi,
+  characterApi,
+} from "@/lib/api-urls";
 
 interface CharacterActionsProps {
-  /**
-   * The internal lineage uuid. Still needed by the two ADMIN doors below
-   * (`/api/admin/publish/[id]`, the edit-tags dialog's metadata PATCH), which
-   * have not had their §10 A2 cutover yet — the admin family moves last. Every
-   * user-facing call takes `characterRef` instead, and this prop goes with them.
-   */
-  characterId: string;
   /** The character's humane SHORT ref — what the editor/lore pushes emit AND
    *  what the character API now takes (§10 A2). Always present on an owned
    *  character (`character_lineage.short_id` is NOT NULL). */
@@ -36,7 +33,7 @@ interface CharacterActionsProps {
   /**
    * Admin-only publish-to-Discover state. Server-gated: the library page only
    * passes this for admin sessions, so non-admins never receive it (and the
-   * /api/admin/publish endpoints reject them anyway).
+   * the admin publish endpoints reject them anyway).
    *
    * Since slice 5a both doors publish the SAME way — same version rows, same
    * §10.1 screen — differing only in the §10.2 avatar-provenance waiver. Two
@@ -78,7 +75,6 @@ interface CharacterActionsProps {
 }
 
 export function CharacterActions({
-  characterId,
   characterRef,
   name,
   archived,
@@ -150,12 +146,23 @@ export function CharacterActions({
     }
   }
 
-  // Publish / republish (POST) or unpublish (DELETE) to the Discover library.
+  // Publish / republish (POST to the collection, character in the body) or
+  // unpublish (DELETE the CATALOG entry — §10 A2/F6: it is addressed by what is
+  // public, not by the copy in the admin's own library).
   async function doPublish(method: "POST" | "DELETE") {
+    const publicId = publish?.featured?.publicId;
+    if (method === "DELETE" && !publicId) {
+      setError("This character isn't live on Discover.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await apiSend(method, adminPublishApi(characterId));
+      if (method === "POST") {
+        await apiSend("POST", ADMIN_COMMUNITY_CHARACTERS_API, { characterRef });
+      } else {
+        await apiSend("DELETE", adminCommunityCharacterApi(publicId as string));
+      }
       // Nudge only on the first publish — "Announce it" makes no sense for
       // updates or unpublish.
       setJustPublished(method === "POST" && publish ? !publish.published : false);
@@ -176,7 +183,7 @@ export function CharacterActions({
     setBusy(true);
     setError(null);
     try {
-      await apiSend("PATCH", adminPublishApi(publicId), {
+      await apiSend("PATCH", adminCommunityCharacterApi(publicId), {
         featured: next,
       });
       setOpen(false);
@@ -455,7 +462,7 @@ export function CharacterActions({
       {communityPublish ? (
         <CharacterPublishFlow
           active={publishFlow}
-          character={{ ...communityPublish.target, id: characterId, ref: characterRef }}
+          character={{ ...communityPublish.target, ref: characterRef }}
           publisher={communityPublish.publisher}
           nextSeq={communityPublish.nextSeq}
           allowImageGeneration={communityPublish.allowImageGeneration}
@@ -474,7 +481,7 @@ export function CharacterActions({
       {editTags ? (
         <EditTagsDialog
           open={editOpen}
-          characterId={characterId}
+          characterRef={characterRef}
           name={name}
           tags={editTags.tags}
           onClose={() => setEditOpen(false)}

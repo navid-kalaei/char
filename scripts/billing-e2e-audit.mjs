@@ -21,6 +21,7 @@
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { totp } from "./totp.mjs";
+import { userRefOf } from "./lib/test-ids.mjs";
 
 const CHAR = process.env.CHAR_BASE ?? "http://localhost:3000";
 const EMAIL = process.env.CHAR_ADMIN_EMAIL ?? "admin@char.dev";
@@ -89,7 +90,7 @@ async function signIn(email, password) {
 }
 const jsonBody = (b) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 // /api/settings is PUT-only (POST → 405). Use this for settings writes; jsonBody
-// (POST) stays correct for /api/chat and /api/admin/billing.
+// (POST) stays correct for the chat send and the admin credit.
 const putBody = (b) => ({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 
 async function main() {
@@ -107,6 +108,9 @@ async function main() {
   const session = await (await f("/api/auth/get-session")).json().catch(() => ({}));
   const userId = session?.user?.id;
   if (!userId) { skip("entire audit", "could not resolve admin session userId"); return done(); }
+  // §10 A2: admin routes address an account by `user.short_id`, not the uuid.
+  if (!pool) { skip("entire audit", "DATABASE_URL needed to resolve the admin user ref"); return done(); }
+  const userRef = await userRefOf(pool, userId);
   if (session.user.role !== "admin") { skip("entire audit", "account is not an admin (needed to credit/adjust)"); return done(); }
 
   // Settings + enable managed for the run.
@@ -124,11 +128,12 @@ async function main() {
 
   // ── helpers bound to this session ──────────────────────────────────────────
   const balance = async () => await (await f("/api/billing/balance")).json();
-  const adjust = (amountUsd, note) => f("/api/admin/billing", jsonBody({ userId, amountUsd, note: `AUDIT ${note}` }));
+  const adjust = (amountUsd, note) =>
+    f(`/api/admin/users/${userRef}/billing`, jsonBody({ amountUsd, note: `AUDIT ${note}` }));
   const setBalanceTo = async (target) => { const b = await balance(); const d = target - b.balanceUsd; if (Math.abs(d) > 1e-9) await adjust(d, `set→${target.toFixed(4)}`); await sleep(150); };
-  const ledger = async () => (await (await f(`/api/admin/billing?userId=${userId}&limit=200`)).json());
+  const ledger = async () => (await (await f(`/api/admin/users/${userRef}/billing?limit=200`)).json());
   const latestInference = async () => { const l = await ledger(); return l.entries.find((e) => e.source === "inference"); };
-  const usageRows = async () => (await (await f(`/api/admin/usage?user=${userId}&pageSize=20`)).json());
+  const usageRows = async () => (await (await f(`/api/admin/usage?user=${userRef}&limit=20`)).json());
   // Run one turn. Returns {status, body}. Drains the stream on 200 so settle runs.
   // Retries once on a transient failure (e.g. ST getCharacter flaking under load
   // returns 404/5xx) — those aren't billing outcomes and shouldn't fail the audit.

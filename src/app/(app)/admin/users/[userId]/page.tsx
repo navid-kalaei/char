@@ -95,10 +95,14 @@ function describeAgent(ua?: string | null): string {
   return ua.slice(0, 40);
 }
 
-async function fetchUser(id: string): Promise<UserRow | null> {
+/** `[userId]` is `user.short_id` (§10 A2). Returns the page's view model with
+ *  `id` set to that ref, plus the uuid for the server-side reads below — the
+ *  export builder, the session lookup and the analytics all key on the PK. */
+async function fetchUser(ref: string): Promise<{ row: UserRow; uuid: string } | null> {
   const rows = await db
     .select({
-      id: user.id,
+      id: user.shortId,
+      uuid: user.id,
       name: user.name,
       email: user.email,
       emailVerified: user.emailVerified,
@@ -114,20 +118,24 @@ async function fetchUser(id: string): Promise<UserRow | null> {
       tokensReceived: user.tokensReceived,
     })
     .from(user)
-    .where(eq(user.id, id))
+    .where(eq(user.shortId, ref))
     .limit(1);
   const r = rows[0];
   if (!r) return null;
   // Normalize to the page's view model: timestamp columns are string-mode in the
   // schema, the bigint stat columns number-mode — map back to the Date/string
   // shape the render expects so nothing downstream changes.
+  const { uuid, ...rest } = r;
   return {
-    ...r,
-    createdAt: new Date(r.createdAt),
-    lastActiveAt: r.lastActiveAt ? new Date(r.lastActiveAt) : null,
-    banExpires: r.banExpires ? new Date(r.banExpires) : null,
-    tokensSent: String(r.tokensSent),
-    tokensReceived: String(r.tokensReceived),
+    uuid,
+    row: {
+      ...rest,
+      createdAt: new Date(r.createdAt),
+      lastActiveAt: r.lastActiveAt ? new Date(r.lastActiveAt) : null,
+      banExpires: r.banExpires ? new Date(r.banExpires) : null,
+      tokensSent: String(r.tokensSent),
+      tokensReceived: String(r.tokensReceived),
+    },
   };
 }
 
@@ -175,16 +183,20 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   const params = await props.params;
   const adminId = await requireAdmin();
 
-  const [user, session] = await Promise.all([fetchUser(params.userId), fetchSession(params.userId)]);
-  if (!user) notFound();
+  // One resolve at the top: everything below is either a SERVER read keyed on
+  // the uuid, or a client-facing id, which is the ref (§10 A2).
+  const found = await fetchUser(params.userId);
+  if (!found) notFound();
+  const { row: user, uuid } = found;
+  const session = await fetchSession(uuid);
 
-  const target: ExportedUser = { id: user.id, email: user.email, name: user.name };
+  const target: ExportedUser = { id: uuid, email: user.email, name: user.name };
   const [doc, modelTimelines] = await Promise.all([
     buildUserChatExport(target, { id: adminId, email: null, name: null }, new Date().toISOString()),
-    chatModelTimelines(user.id),
+    chatModelTimelines(uuid),
   ]);
 
-  const isSelf = user.id === adminId;
+  const isSelf = uuid === adminId;
   const age = ageFromBirthdate(user.birthdate);
   const gender = genderLabel(user.gender);
   const online = user.lastActiveAt != null && nowMs() - new Date(user.lastActiveAt).getTime() < ONLINE_WINDOW_MS;
@@ -253,7 +265,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
         This user has no chats.
       </p>
     ) : (
-      <AdminChatViewer chats={doc.chats} userId={user.id} modelTimelines={modelTimelines} />
+      <AdminChatViewer chats={doc.chats} userRef={user.id} modelTimelines={modelTimelines} />
     );
 
   const tabs: DetailTab[] = [
@@ -261,7 +273,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
     {
       key: "activity",
       label: "Activity",
-      content: <UserActivitySection userId={user.id} createdAt={user.createdAt} />,
+      content: <UserActivitySection userId={uuid} userRef={user.id} createdAt={user.createdAt} />,
     },
     { key: "account", label: "Account", content: accountTab },
   ];

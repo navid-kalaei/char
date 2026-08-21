@@ -33,7 +33,7 @@ export function AdminUserActions({ user, isSelf }: { user: ActionUser; isSelf: b
     setError(null);
     setBusy(true);
     try {
-      await apiSend("POST", ADMIN_USERS_API, { userId: user.id, ...payload });
+      await apiSend("POST", ADMIN_USERS_API, { userRef: user.id, ...payload });
       router.refresh();
       return true;
     } catch (err) {

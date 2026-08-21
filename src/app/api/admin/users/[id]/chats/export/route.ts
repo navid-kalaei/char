@@ -14,22 +14,21 @@ export const dynamic = "force-dynamic";
  * download. Security is the whole point of this route:
  *
  *   1. withAdmin gates it — a non-admin gets 403 and never reaches the
- *      read. This is the ONLY route where the chat-read target userId comes off
- *      the request (the `?user=` param) rather than the session, mirroring the
- *      already-blessed /api/admin/usage pattern. Normal users have no export
- *      path at all: their own chats are reachable only through their session,
- *      and another user's chats are reachable through nothing.
- *   2. The target id is validated against the user table (404 on unknown) so it
- *      can't be used to probe the filesystem; user-paths also rejects any id
- *      that isn't [A-Za-z0-9_-]+ as defence-in-depth against traversal.
+ *      read. This is the ONLY route where the chat-read target comes off the
+ *      request rather than the session. It is the `[id]` path segment — the
+ *      account's `user.short_id` ref (§10 A1/A2; it used to be `?user=`).
+ *      Normal users have no export path at all: their own chats are reachable
+ *      only through their session, and another user's through nothing.
+ *   2. The ref is resolved against the user table (404 on unknown) so it can't
+ *      be used to probe the filesystem, and what reaches the path builder is
+ *      the uuid that lookup RETURNED, never client text; user-paths also
+ *      rejects any id that isn't [A-Za-z0-9_-]+ as defence in depth.
  *   3. Every privileged export is audit-logged with the acting admin's id.
  */
-export const GET = withAdmin(async (req, _ctx, _userId) => {
-  const url = new URL(req.url);
-  const targetId = url.searchParams.get("user")?.trim();
-  if (!targetId) {
-    return NextResponse.json({ error: "Missing required `user` parameter." }, { status: 400 });
-  }
+type Ctx = { params: Promise<{ id: string }> };
+
+export const GET = withAdmin(async (_req, ctx: Ctx, _userId) => {
+  const targetRef = decodeURIComponent((await ctx.params).id).trim();
 
   // The acting admin (for the audit trail embedded in the export + server log).
   // withAdmin guarantees a live session; this guard just narrows the type.
@@ -50,7 +49,7 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
     const rows = await db
       .select({ id: user.id, email: user.email, name: user.name })
       .from(user)
-      .where(eq(user.id, targetId))
+      .where(eq(user.shortId, targetRef))
       .limit(1);
     const row = rows[0];
     if (!row) {

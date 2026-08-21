@@ -39,14 +39,20 @@ import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { alertPaymentAnomaly } from "@/lib/report-error";
 import { adminBillingUrl } from "@/lib/app-urls";
+import { userRefFor } from "@/lib/auth/user-refs";
 import { assertNever, sweepMap } from "@/lib/utils";
 import { nowMs, MS_PER_DAY } from "@/lib/now";
 
 /** Deep link into the admin billing page preselecting the user — every alert
  * that names a user carries one, so "investigate" is one click, not a lookup.
- * ABSOLUTE (the alert leaves the app), so it wraps the builder's path. */
-function adminBillingLink(userId: string): string {
-  return `${resolveAppUrl()}${adminBillingUrl(userId)}`;
+ * ABSOLUTE (the alert leaves the app), so it wraps the builder's path.
+ *
+ * The page selects by `user.short_id` since §10 A2, and callers here hold the
+ * uuid — so this resolves. A miss degrades to the un-preselected page rather
+ * than emitting a link that 404s: an alert must always be clickable. */
+async function adminBillingLink(userId: string): Promise<string> {
+  const ref = await userRefFor(userId);
+  return `${resolveAppUrl()}${adminBillingUrl(ref ?? undefined)}`;
 }
 
 // --- burst counters (detectors 1–2) -----------------------------------------
@@ -322,7 +328,7 @@ export async function topupCreateGate(
   if (capPerHour > 0) {
     const recent = await recentTopupCreations(userId);
     if (recent >= capPerHour) {
-      noteTopupCapBlocked(userId, capPerHour, recent, at);
+      await noteTopupCapBlocked(userId, capPerHour, recent, at);
       return "hourly_cap";
     }
   }
@@ -334,21 +340,24 @@ const capBlockedAlerted = new Map<string, number>(); // userId → hour bucket
 /** Call when the topup route 429s a user at the hourly cap. Alerts
  * `topup-cap-blocked` once per user per hour (a hammering bot would otherwise
  * generate an alert per request). Returns whether this call alerted. */
-export function noteTopupCapBlocked(
+export async function noteTopupCapBlocked(
   userId: string,
   capPerHour: number,
   recentCount?: number,
   at = nowMs()
-): boolean {
+): Promise<boolean> {
+  // The dedupe bookkeeping stays SYNCHRONOUS and happens before the first
+  // await, so two concurrent calls in the same bucket can't both alert.
   const bucket = Math.floor(at / 3_600_000);
   if (capBlockedAlerted.get(userId) === bucket) return false;
   capBlockedAlerted.set(userId, bucket);
   sweepMap(capBlockedAlerted, 1000, (b) => b !== bucket);
+  const adminUrl = await adminBillingLink(userId);
   alertPaymentAnomaly("topup-cap-blocked", {
     userId,
     capPerHour,
     recentCount,
-    adminUrl: adminBillingLink(userId),
+    adminUrl,
   });
   return true;
 }
@@ -374,7 +383,7 @@ export async function runPaymentWatchSweep(
         // Bound the set; a clear only risks a re-alert, never a missed one.
         if (alertedStuck.size > 1000) alertedStuck.clear();
         alertedStuck.add(f.topupId);
-        alertPaymentAnomaly("topup-stuck", { ...f, adminUrl: adminBillingLink(f.userId) });
+        alertPaymentAnomaly("topup-stuck", { ...f, adminUrl: await adminBillingLink(f.userId) });
         alerted.push(f);
         break;
       }
@@ -383,7 +392,7 @@ export async function runPaymentWatchSweep(
         if (alertedVelocity.get(f.userId) === bucket) break;
         alertedVelocity.set(f.userId, bucket);
         sweepMap(alertedVelocity, 1000, (b) => b !== bucket);
-        alertPaymentAnomaly("topup-velocity", { ...f, adminUrl: adminBillingLink(f.userId) });
+        alertPaymentAnomaly("topup-velocity", { ...f, adminUrl: await adminBillingLink(f.userId) });
         alerted.push(f);
         break;
       }

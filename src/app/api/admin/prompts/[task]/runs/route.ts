@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withAdmin } from "@/lib/auth/current-user";
-import { readJsonBody } from "@/lib/validation";
 import { llmTaskSchema } from "@/lib/prompts/tasks";
 import { getPromptRuns, recordRunsAccess } from "@/lib/prompts/admin-prompts";
 
@@ -13,12 +12,21 @@ export const dynamic = "force-dynamic";
 // an admin reveals them here explicitly, and the access is LOGGED (who + when + how
 // many rows) BEFORE the raw content is returned, even if the response never arrives.
 // admin + 2FA via withAdmin; identity is the verified session, never the body.
-const RunsSchema = z.object({ task: llmTaskSchema, limit: z.number().int().min(1).max(100).default(25) });
+//
+// GET, with the task as a path segment and `?limit=` shaping the window (§10
+// A1/A7) — it was a POST carrying both in a body. The access-log write is NOT a
+// state change the caller asked for: it is our bookkeeping ABOUT the read, which
+// is why a safe verb is still the honest one here. It stays ordered BEFORE the
+// content is returned, so a response that never arrives is still logged.
+const LIMIT_SCHEMA = z.coerce.number().int().min(1).max(100).catch(25);
 
-export const POST = withAdmin(async (req, _ctx, userId) => {
-  const parsed = await readJsonBody(req, RunsSchema);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const { task, limit } = parsed.data;
+type Ctx = { params: Promise<{ task: string }> };
+
+export const GET = withAdmin(async (req, ctx: Ctx, userId) => {
+  const parsed = llmTaskSchema.safeParse(decodeURIComponent((await ctx.params).task));
+  if (!parsed.success) return NextResponse.json({ error: "Unknown task" }, { status: 400 });
+  const task = parsed.data;
+  const limit = LIMIT_SCHEMA.parse(new URL(req.url).searchParams.get("limit") ?? undefined);
 
   const runs = await getPromptRuns(task, limit);
   await recordRunsAccess({ task, actorUserId: userId, runCount: runs.length });

@@ -14,6 +14,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { userRefOf } from "./lib/test-ids.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 3199);
 const BASE = process.env.CHAR_BASE ?? `http://localhost:${PORT}`;
@@ -147,6 +148,15 @@ async function run() {
   const session = await (await f("/api/auth/get-session")).json().catch(() => ({}));
   const userId = session?.user?.id;
   check("signed in (admin) throwaway user", typeof userId === "string");
+  // §10 A2: admin routes address an account by `user.short_id`, not the uuid.
+  const withRefPool = async (id) => {
+    const p = pool();
+    try {
+      return await userRefOf(p, id);
+    } finally {
+      await p.end().catch(() => {});
+    }
+  };
 
   // ── 1. CREATE a character ────────────────────────────────────────────────
   console.log("\n1. Create character");
@@ -199,7 +209,7 @@ async function run() {
   // first so the finally can restore the prior value.
   await snapshotAdmin();
   await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ managedInferenceEnabled: true }) });
-  await f("/api/admin/billing", json({ userId, amountUsd: 5, note: "e2e float" }));
+  await f(`/api/admin/users/${await withRefPool(userId)}/billing`, json({ amountUsd: 5, note: "e2e float" }));
   await new Promise((r) => setTimeout(r, 300));
   const bal0 = await (await f("/api/billing/balance")).json().catch(() => ({}));
   check("wallet funded ($5) + managed enabled", Math.round((bal0.balanceUsd ?? 0) * 100) === 500 && bal0.managedEnabled === true, JSON.stringify(bal0));
@@ -231,7 +241,7 @@ async function run() {
 
     // Drain the wallet, then a turn must be refused at the reserve gate.
     const cur = (await (await f("/api/billing/balance")).json().catch(() => ({}))).balanceUsd ?? 0;
-    if (cur > 0) await f("/api/admin/billing", json({ userId, amountUsd: -cur, note: "e2e drain" }));
+    if (cur > 0) await f(`/api/admin/users/${await withRefPool(userId)}/billing`, json({ amountUsd: -cur, note: "e2e drain" }));
     await new Promise((r) => setTimeout(r, 300));
     const blocked = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: "again?", fakeInference: { costUsd: 0.02 } }));
     const body = await blocked.json().catch(() => ({}));

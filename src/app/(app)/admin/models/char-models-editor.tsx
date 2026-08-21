@@ -2,7 +2,7 @@
 
 // Phase 2 admin editor for the managed catalog (item #17). Controlled-input forms
 // that patch a model's fields, add/remove models, and add/replace/remove failover
-// backends. Every save posts to /api/admin/char-models/edit, which re-validates
+// backends. Every save PATCHes /api/admin/models, which re-validates
 // server-side (fail-loud) and writes the Postgres doc — the "live check". `edit`
 // is the parent's throwing submit: it resolves on success, rejects with the
 // server's validation message on 400, which each form shows inline.

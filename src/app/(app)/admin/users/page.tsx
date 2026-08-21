@@ -3,6 +3,7 @@ import { nowMs } from "@/lib/now";
 import { db } from "@/db/index";
 import { user, session } from "@/db/schema/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
+import { userRefFor } from "@/lib/auth/user-refs";
 import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
 import { AdminUsersTable, type AdminUser, type AdminSortKey } from "./admin-users-table";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -31,6 +32,10 @@ const isSortKey = (s: string): s is AdminSortKey => s in SORT_SQL;
 // implicit index signature. Exported: the user-detail page Picks from it.
 export type UserRow = {
   id: string;
+  /** `user.short_id` — the ADMIN-surface ref (§10 A2): every admin page URL and
+   *  API path names an account by this, never by the Better Auth uuid. Snake
+   *  case because this row comes straight off raw SQL. */
+  short_id: string;
   name: string | null;
   email: string;
   emailVerified: boolean | null;
@@ -80,12 +85,13 @@ async function fetchUsersPage(opts: {
   // `user` is Better-Auth-owned (not in the Drizzle schema barrel) → raw SQL,
   // routed through the Drizzle client.
   const { rows } = await db.execute<UserRow>(
-    sql`SELECT "id","name","email","emailVerified","role","banned","banReason",
+    sql`SELECT "id","short_id","name","email","emailVerified","role","banned","banReason",
                "banExpires","birthdate","gender","createdAt","lastActiveAt",
                "chatCount","messageCount","tokensSent","tokensReceived",
                count(*) OVER() AS "total"
         FROM "user"
-        WHERE (${search}::text IS NULL OR "email" ILIKE ${search} OR "name" ILIKE ${search} OR "id" ILIKE ${search})
+        WHERE (${search}::text IS NULL OR "email" ILIKE ${search} OR "name" ILIKE ${search}
+               OR "id" ILIKE ${search} OR "short_id" ILIKE ${search})
           AND (${opts.hasChats}::boolean IS NOT TRUE OR "chatCount" > 0)
           AND (${opts.onlineSince}::timestamptz IS NULL OR "lastActiveAt" > ${opts.onlineSince})
         ORDER BY ${orderBy}
@@ -175,7 +181,10 @@ export default async function AdminPage(
   }
 ) {
   const searchParams = await props.searchParams;
-  const adminId = await requireAdmin();
+  // The self-check below compares against ids the CLIENT holds, which are
+  // `user.short_id` since §10 A2 — `requireAdmin` returns the uuid, so a raw
+  // comparison would silently never match and quietly drop the "you" guard.
+  const adminId = (await userRefFor(await requireAdmin())) ?? "";
 
   const q = firstParam(searchParams.q).trim();
   // §11.7: `has` is the boolean-predicate param; `?chats=1` said nothing about
@@ -211,7 +220,9 @@ export default async function AdminPage(
   const users: AdminUser[] = rows.map((u) => {
     const s = sessionInfo.get(u.id);
     return {
-      id: u.id,
+      // §10 A2: the wire id IS the ref. The uuid stays server-side — the ban
+      // API resolves the ref back to it, since Better Auth owns identity.
+      id: u.short_id,
       name: u.name,
       email: u.email,
       emailVerified: u.emailVerified ?? false,

@@ -358,7 +358,7 @@ export type BackendHealth = z.infer<typeof BackendHealthSchema>;
 export type ModelHealth = z.infer<typeof ModelHealthSchema>;
 export type HealthReport = z.infer<typeof HealthReportSchema>;
 
-/** GET /api/admin/char-models/health — the last persisted health snapshot. */
+/** GET /api/admin/models/health — the last persisted health snapshot. */
 export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.optional() });
 
 // ── in-chat memory drawer ───────────────────────────────────────────────────

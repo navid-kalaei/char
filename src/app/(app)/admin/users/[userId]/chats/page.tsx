@@ -30,18 +30,19 @@ export default async function AdminUserChatsPage(
 ) {
   const params = await props.params;
   const adminId = await requireAdmin();
-  const targetId = params.userId;
 
-  // Resolve the target against the identity store (404 on unknown id so the
-  // path can't be used to probe the filesystem).
+  // `[userId]` is `user.short_id` (§10 A2). Resolve it against the identity
+  // store (404 on unknown so the path can't be used to probe the filesystem);
+  // the export path below keys on the uuid, the links back key on the ref.
   const rows = await db
-    .select({ id: user.id, email: user.email, name: user.name })
+    .select({ id: user.id, ref: user.shortId, email: user.email, name: user.name })
     .from(user)
-    .where(eq(user.id, targetId))
+    .where(eq(user.shortId, params.userId))
     .limit(1);
   const row = rows[0];
   if (!row) notFound();
   const target: ExportedUser = { id: row.id, email: row.email, name: row.name };
+  const targetRef = row.ref;
 
   const admin: ExportedUser = { id: adminId, email: null, name: null };
   const [doc, modelTimelines] = await Promise.all([
@@ -54,11 +55,11 @@ export default async function AdminUserChatsPage(
   return (
     <main className="container mx-auto max-w-list py-10">
       <div className="mb-6 flex items-center justify-between gap-3">
-        <Link href={adminUserUrl(target.id)}>
+        <Link href={adminUserUrl(targetRef)}>
           <Button variant="ghost" size="sm">← {label}</Button>
         </Link>
         {/* Same-origin GET to the attachment endpoint — the cookie rides along. */}
-        <a href={adminChatsExportApi(target.id)} download>
+        <a href={adminChatsExportApi(targetRef)} download>
           <Button variant="outline" size="sm">Export JSON</Button>
         </a>
       </div>
@@ -79,7 +80,7 @@ export default async function AdminUserChatsPage(
       ) : (
         <AdminChatViewer
           chats={doc.chats}
-          userId={target.id}
+          userRef={targetRef}
           modelTimelines={modelTimelines}
           {...(params.chatId ? { openChatId: decodeURIComponent(params.chatId) } : {})}
         />

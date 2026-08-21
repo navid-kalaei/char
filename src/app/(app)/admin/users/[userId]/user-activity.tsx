@@ -55,9 +55,13 @@ function fmtWhen(ms: number): string {
  */
 export async function UserActivitySection({
   userId,
+  userRef,
   createdAt,
 }: {
+  /** The uuid — every analytics read below keys on the PK. */
   userId: string;
+  /** The ADMIN-surface ref (§10 A2) — what the links out are built from. */
+  userRef: string;
   createdAt: Date;
 }) {
   const [behavior, sessions, models, switches, runs, chars, chatModels] = await Promise.all([
@@ -176,7 +180,7 @@ export async function UserActivitySection({
                     <tr key={c.chatId} className="align-top">
                       <td className="py-2 pr-3">
                         <Link
-                          href={adminUserChatsUrl(userId, c.chatId)}
+                          href={adminUserChatsUrl(userRef, c.chatId)}
                           className="block truncate text-primary hover:underline"
                           title="Open this chat"
                         >

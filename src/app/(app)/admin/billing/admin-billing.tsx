@@ -9,7 +9,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { ledgerEntryLabel } from "@/lib/billing/ledger-labels";
 import type { AdminUserOption } from "./page";
 import type { DriftRow, IntegrityResponse } from "@/app/api/admin/billing/integrity/route";
-import { ADMIN_BILLING_API, ADMIN_BILLING_INTEGRITY_API, adminUserBillingApi } from "@/lib/api-urls";
+import { ADMIN_BILLING_INTEGRITY_API, adminUserBillingApi } from "@/lib/api-urls";
 
 interface Entry {
   id: string;
@@ -374,8 +374,9 @@ export function AdminBilling({
     try {
       const data = await apiSend<{ ok?: boolean; balanceUsd?: number; error?: string }>(
         "POST",
-        ADMIN_BILLING_API,
-        { userId, amountUsd: value, note: note || undefined },
+        // The account is the path now (§10 A1) — `userId` is no longer a body field.
+        adminUserBillingApi(userId),
+        { amountUsd: value, note: note || undefined },
       );
       if (!data.ok) {
         setMsg({ kind: "err", text: data.error ?? "Adjustment failed." });

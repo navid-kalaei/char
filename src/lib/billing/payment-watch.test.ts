@@ -7,6 +7,14 @@ import {
 } from "@/lib/billing/payment-watch";
 import { providerSourcesSql } from "@/lib/billing/margin-sql";
 
+// The admin deep link names an account by `user.short_id` (§10 A2), so the
+// alert path resolves uuid → ref. Mocked rather than DB-backed: these are pure
+// burst-counter tests, and a null ref would silently drop the preselect this
+// suite exists to assert.
+vi.mock("@/lib/auth/user-refs", () => ({
+  userRefFor: (userId: string) => Promise.resolve(`ref-${userId}`),
+}));
+
 // Burst-counter logic only — the SQL sweeps are executed against real Postgres
 // in scripts/billing-wallet-tests.ts (fragility rule 15: run a query, don't
 // just typecheck it). Time is injected via each note-fn's `at` param, so no
@@ -92,20 +100,20 @@ describe("webhook burst counters", () => {
 });
 
 describe("topup-cap-blocked alert", () => {
-  it("alerts once per user per hour bucket with count + admin deep link", () => {
+  it("alerts once per user per hour bucket with count + admin deep link", async () => {
     const t0 = 5_000_000_000;
-    expect(noteTopupCapBlocked("u-cap", 10, 12, t0)).toBe(true);
+    expect(await noteTopupCapBlocked("u-cap", 10, 12, t0)).toBe(true);
     expect(errSpy).toHaveBeenCalledOnce();
     const line = lastAlertLine();
     expect(line).toContain("[payment-anomaly] topup-cap-blocked");
     expect(line).toContain('"recentCount":12');
-    expect(line).toContain("/admin/billing?user=u-cap");
+    expect(line).toContain("/admin/billing?user=ref-u-cap");
     // A hammering bot: same user, same hour → no alert storm.
-    expect(noteTopupCapBlocked("u-cap", 10, 13, t0 + 1000)).toBe(false);
+    expect(await noteTopupCapBlocked("u-cap", 10, 13, t0 + 1000)).toBe(false);
     expect(errSpy).toHaveBeenCalledOnce();
     // Next hour bucket re-alerts; other users are independent.
-    expect(noteTopupCapBlocked("u-cap", 10, 14, t0 + 3_600_000)).toBe(true);
-    expect(noteTopupCapBlocked("u-cap-2", 10, 11, t0 + 1000)).toBe(true);
+    expect(await noteTopupCapBlocked("u-cap", 10, 14, t0 + 3_600_000)).toBe(true);
+    expect(await noteTopupCapBlocked("u-cap-2", 10, 11, t0 + 1000)).toBe(true);
   });
 });
 

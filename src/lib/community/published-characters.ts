@@ -1,7 +1,7 @@
 // Character publishing (community slice 5a — architecture §3.1). The one write
 // path that puts a character on the public catalog, shared by BOTH publish
 // entry points: the user-facing flow (`POST /api/community/characters/[id]/publish`)
-// and the admin's curation action (`POST /api/admin/publish/[id]`). They differ
+// and the admin's curation action (`POST /api/admin/community/characters`). They differ
 // in exactly one gate — see `avatarGate` below — and in nothing else, so a
 // screen or a version row can never be skipped by taking the other door.
 //

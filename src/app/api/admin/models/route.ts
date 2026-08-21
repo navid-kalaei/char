@@ -109,7 +109,10 @@ const EditSchema = z.discriminatedUnion("action", [
  * and atomically writes the DB doc (cross-process advisory lock) then hot-reloads,
  * returning the fresh admin view. No restart. A bad edit returns 400 and never lands.
  */
-export const POST = withAdmin(async (req, _ctx, _userId) => {
+// PATCH, not POST: every action here MODIFIES the existing catalog — the verb
+// used to live in the path (`/api/admin/char-models/edit`), which §10 A5 rules
+// out, and a collection POST would read as "create a catalog".
+export const PATCH = withAdmin(async (req, _ctx, _userId) => {
   const parsed = await readJsonBody(req, EditSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
