@@ -156,8 +156,8 @@ same answer as an absent one.
 
 | route | does |
 | --- | --- |
-| `GET /api/images/generate` | the roster probe — the public projection only (name, hint, price, `promptFormat`); checkpoint/provider/params never serialize |
-| `POST /api/images/generate` | one metered generation (slice 2b — unchanged) |
+| `GET POST /api/images` | the roster probe — the public projection only (name, hint, price, `promptFormat`); checkpoint/provider/params never serialize |
+| `POST POST /api/images` | one metered generation (slice 2b — unchanged) |
 | `GET /api/images?characterLineageId=… \| personaId=… \| scope=all` | the viewer's own images; exactly one scope, `scope=all` must be asked for |
 | `DELETE /api/images/[id]` | hard-delete + purge the blob if no other row shares the hash |
 | `POST /api/images/[id]/avatar` | the crossover above; body names the target |

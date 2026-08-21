@@ -130,7 +130,7 @@ memory-backfill affordance keys off (§4).
 
 ## 3. Export — a different document from the admin export
 
-`GET /api/chat-sessions/[chatId]/export` (`withUser`), serializer
+`GET /api/chats/[chatId]/export` (`withUser`), serializer
 `src/lib/chat-import/st-export.ts`.
 
 `readChatById(userId, chatId)` filters on `chat.user_id = userId` **in the query**. A

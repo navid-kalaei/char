@@ -7,8 +7,14 @@ each page named by what it's FOR (with example URLs and any conditional
 rendering/redirect behavior per param value), tied to its source file/route
 group, and each API route mapped to the page(s) that call it —
 plus the inconsistencies found while sweeping (§9). §1–§9 are not a proposal —
-they record what exists today. The proposed API target scheme is **§10–§15**,
-the REST twin of `ui-url-inventory.md` §11–§16 (one design, two docs).*
+they record what exists today. The API target scheme is **§10–§15**, the REST
+twin of `ui-url-inventory.md` §11–§16 (one design, two docs).*
+
+***Shipped 2026-08-21.** §10–§15 landed as a hard pre-launch cutover — old route
+files deleted, no aliases, no dual-accept window. §1–§9 have been updated to
+describe the result rather than the starting point; §11–§13 keep the target map
+and the per-route migration table as the record of what moved where, and §14.12
+now carries what verification found (F1–F8).*
 
 ---
 
@@ -17,7 +23,7 @@ the REST twin of `ui-url-inventory.md` §11–§16 (one design, two docs).*
 | token | format | source |
 |---|---|---|
 | **short** | 12 chars, lowercase a–z minus `l`/`o` + digits 2–9 (`isPublicId`) | `src/lib/short-id.ts` — PK of `published_*` tables AND the `short_id` URL alias on private tables |
-| **uuid** | raw internal `randomUUID()` PK | never in page URLs (retired 2026-08-03); still the norm in API URLs |
+| **uuid** | raw internal `randomUUID()` PK | never in ANY URL (pages 2026-08-03, APIs 2026-08-21); a foreign key inside the data layer only |
 | **sha256** | 64-hex content hash (`isImageHash`) | `src/lib/images/urls.ts` — generated-image bytes |
 | **card** | 32-char sha256 *prefix* | `character-store.ts` — content-addressed card id |
 | **handle** | `[a-z0-9_]`, set-once | community identity |
@@ -248,15 +254,20 @@ All at `src/app/(app)/admin<rest-of-URL>/page.tsx` — same `(app)` group, plus
 
 ## 7. API routes
 
-Only **16 of 123** route files read any query string. The platform's two-tier id
-scheme: **page URLs carry short ids; API URLs mostly carry the internal uuid**
-(the page resolves short → uuid and hands it to the client component). That is
-deliberate, but see §9.2–9.3 for where it's inconsistent.
+**Post-cutover (2026-08-21).** The two-tier id scheme is gone: §10 A2 landed, so
+**every client-visible row ref is the short id, in page URLs and API paths
+alike** — an id copied from a page URL works in the API and back. The internal
+uuid PK survives only as a foreign key inside the data layer and never crosses
+the wire. Content-addressed ids stay what they are (card 32-hex, `/img` sha256),
+as do handle, tagKey and the task enum.
+
+Only a handful of route files read a query string, and none reads identity from
+one (§10 A1): every required id is a path segment.
 
 The **used from** column is the page/surface whose components call the route
-(traced fetch/`apiSend`/SWR/`<img src>` sites, 2026-08-19; every route has a
-caller — no dead routes). "global shell" = mounted via `AppNav`/root layout on
-all signed-in pages; "external" = never fetched by app JS.
+(traced fetch/`apiSend`/SWR/`<img src>` sites; every route has a caller — no dead
+routes). "global shell" = mounted via `AppNav`/root layout on all signed-in
+pages; "external" = never fetched by app JS.
 
 ### billing / usage / promo / tokens
 | route | methods | path / query | used from |
@@ -264,121 +275,139 @@ all signed-in pages; "external" = never fetched by app JS.
 | `/api/billing/balance` | GET | none | `/settings/billing`, studio session, chat rooms, `/images`, creator pages, global shell (nav) |
 | `/api/billing/payment-methods` | GET | none | studio top-up sheet |
 | `/api/billing/ledger` | GET | `limit` (def 50) · `offset` (def 0) | `/settings/billing` |
-| `/api/billing/topup/create`, `/topup/intent` | POST | none (body carries sanitized `returnPath`) | `/settings/billing` (create), studio top-up sheet (both) |
+| `/api/billing/topups`, `/topups/intent` | POST | none (body carries sanitized `returnPath`) | `/settings/billing` (collection POST), studio top-up sheet (both) |
 | `/api/billing/webhook/stripe`, `/webhook/nowpayments` | POST | none (signature-verified, proxy-public) | external — payment providers |
-| `/api/usage` | GET | `from` `to` dates · `provider` `model` · `character` `chat` ids · `q` · `page` `pageSize` | `/settings/usage` |
+| `/api/usage` | GET | `since` `until` dates · `provider` `model` · `character` `chat` **short refs** · `q` · `limit` `offset` | `/settings/usage` |
 | `/api/promo/offers` | GET | none | `/settings/billing`, studio top-up sheet |
-| `/api/promo/mine` | GET | none | `/settings/billing` |
+| `/api/promo/grants` | GET | none | `/settings/billing` |
 | `/api/promo/redeem` | POST | none | `/settings/billing` |
 | `/api/tokens`, `/tokens/context` | POST | none | token counters: chat rooms, `/lorebooks/[id]`, `/characters/[id]/edit`, creator fields |
 
 ### characters (private library)
 | route | methods | path / query | used from |
 |---|---|---|---|
-| `/api/characters/create` | POST | none | `/characters/new/blank` |
-| `/api/characters/[id]` | PUT PATCH DELETE | **lineage uuid**; DELETE: `deleteChats=false` opts out of deleting chats | `/characters/[id]/edit`, `/library` (actions/peek), `/characters/archived`, studio character browse |
-| `/api/characters/[id]/history` | GET POST PATCH | lineage uuid | `/characters/[id]/edit` |
-| `/api/characters/[id]/lorebooks` | GET PUT POST | lineage uuid | `/characters/[id]/lore` |
-| `/api/characters/[id]/rename` | POST | lineage uuid | `/library`, `/characters/archived`, creator cast build-ready |
-| `/api/characters/[id]/clone` | POST | **published catalog SHORT id** (odd one out — §9.3) | `/library` peek, studio character picker |
-| `/api/chats/[characterId]` | GET POST | lineage uuid (legacy card-id tolerated) | chat rooms (history dropdown), `/characters/[id]/edit` |
-| `/api/avatar/[id]` | GET | card (32-hex prefix) | card avatars everywhere private: chat rooms, `/library`, Discover, `/characters/ideas` |
-| `/api/public-avatar/[id]` | GET, no auth | card | public pages `/c` `/p` `/s` `/u`, `/favorites`, `/inbox` |
-| `/api/public-avatar/persona/[id]/[seq]` | GET, no auth | persona short + 1–6 digit seq | `/p/[id]`, `/s/[id]`, `/u/[handle]` |
+| `/api/characters` | POST | none — create is a collection POST | `/characters/new/blank` |
+| `/api/characters/[id]` | PUT PATCH DELETE | lineage **short**; rename is PATCH; DELETE: `keep=chats` opts out of deleting chats | `/characters/[id]/edit`, `/characters` (actions/peek), `/characters/archived`, studio character browse |
+| `/api/characters/[id]/history` | GET POST PATCH | lineage short | `/characters/[id]/edit` |
+| `/api/characters/[id]/lorebooks` | GET PUT POST | lineage short; PUT body `lorebookRefs` | `/characters/[id]/lore` |
+| `/api/characters/[id]/chats` | GET POST | lineage short — the character's chat collection | chat rooms (history dropdown), `/characters/[id]/edit` |
+| `/api/characters/[id]/images` | GET | lineage short — the character's image sub-collection | image library on character surfaces |
+| `/api/avatars/[cardId]` | GET | card (32-hex prefix) — content-addressed, so not a short ref | card avatars everywhere private: chat rooms, `/characters`, Discover, `/ideas` |
+| `/api/public-avatars/[cardId]` | GET, no auth | card | public pages `/c` `/p` `/s` `/u`, `/favorites`, `/inbox` |
+| `/api/public-avatars/personas/[id]/[seq]` | GET, no auth | persona short + 1–6 digit seq | `/p/[id]`, `/s/[id]`, `/u/[handle]` |
 
-### characters/ideas (creator) — all refs short, userId-scoped, no query params
-`/api/characters/ideas` (POST GET) · `…/[ideaRef]` (GET) · `…/deal` (POST) ·
+### ideas (creator) — a root namespace; all refs short, userId-scoped, no query params
+`/api/ideas` (POST GET) · `…/[ideaRef]` (GET) · `…/deal` (POST) ·
 `…/cast` (POST) · `…/cast/[memberRef]` (GET) + `/avatar` `/card` `/look`
 `/portrait` `/portraits` · `…/sections/[key]/reroll|restore|retry` (POST,
-`[key]` = reroll-section enum) · `…/suggestions/[id]/skip` (POST, **suggestion
-uuid**).
+`[key]` = reroll-section enum) · `…/suggestions/[id]/skip` (POST, suggestion
+**short**).
 
-**Used from:** exclusively the creator surfaces — `/characters/new`,
-`/characters/ideas`, `…/[ideaRef]`, `…/cast`, `…/cast/[memberRef]` (via
-`creator-states.tsx`, `creator-suggestions.tsx`, `use-build-sheet.ts`).
+**Used from:** exclusively the creator surfaces — `/characters/new`, `/ideas`,
+`…/[ideaRef]`, `…/cast`, `…/cast/[memberRef]` (via `creator-states.tsx`,
+`creator-suggestions.tsx`, `use-build-sheet.ts`).
 
-### chat + chat-sessions
+### chats
+One route family for the resource (§10 A3): the chat is `/api/chats/[id]`, its
+completion is `/api/chats/[id]/messages`, and its collection hangs off the
+character.
+
 | route | methods | path / query | used from |
 |---|---|---|---|
-| `/api/chat` | POST | none — everything in the body (no `?stream=` here) | chat rooms `/chat/[id][/[chatId]]` (streaming hooks) |
-| `/api/chat-sessions/[chatId]` | GET PATCH DELETE | chat uuid | `/chats`, chat rooms |
-| `…/export`, `/lore`, `/memory`, `/memory/extract`, `/memory/scene` | various | chat uuid; no query | chat rooms (menu, panel, memory drawer) |
-| `…/memory/[entityId]` (+`/promote`) | PATCH DELETE / POST | chat uuid + entity uuid | chat rooms (memory drawer) |
-| `…/memory/backfill` | GET POST | POST: `resume=1` (continue interrupted backfill) | chat rooms (memory drawer) |
-| `/api/chats/import/analyze`, `/commit` | POST | none | `/import` |
+| `/api/chats/[id]/messages` | POST | chat short; `stream=1` for the live turn stream | chat rooms `/chats/[id]` (streaming hooks) |
+| `/api/chats/[id]` | GET PATCH DELETE | chat short | `/chats`, chat rooms |
+| `…/export`, `/lore`, `/memory`, `/memory/extract`, `/memory/scene` | various | chat short; no query | chat rooms (menu, panel, memory drawer) |
+| `…/memory/[entityId]` (+`/promote`) | PATCH DELETE / POST | chat short + entity **short** | chat rooms (memory drawer) |
+| `…/memory/backfill` | GET POST | POST: `resume` in the BODY (a behaviour flag, not a filter — §10 A6) | chat rooms (memory drawer) |
+| `/api/chats/import/analyze`, `/commit`, `/upload`, `/url` | POST | none | `/chats/import` |
 
 ### community
+Publishing is a POST to the COLLECTION with the private thing named in the body
+(§14.3) — the published row has no path until it exists.
+
 | route | methods | path / query | used from |
 |---|---|---|---|
-| `/api/community/handle` | GET POST | GET: `handle` (availability check) | `/onboarding` |
+| `/api/community/handle` | GET POST | GET: `handle` (availability check — a VALUE, not a resource) | `/onboarding` |
 | `/api/community/profile` (+`/avatar`) | POST | none | `/u/[handle]` (own profile editing) |
-| `/api/community/characters/[id]/publish` | POST | **lineage uuid** | `/library`, `/characters/archived`, creator cast build-ready |
-| `/api/community/chats` | POST | none | chat rooms (publish flow) |
+| `/api/community/characters` | POST | none; body `{characterRef}` | `/characters`, `/characters/archived`, creator cast build-ready |
+| `/api/community/characters/[id]/clone`, `/remix` | POST | published catalog short | `/characters` peek, studio character picker; remix: `/c/[id]` |
+| `/api/community/chats` | POST | none; body names the chat | chat rooms (publish flow) |
 | `/api/community/chats/[id]` (+`/fork`) | PATCH DELETE / POST | published short | chat rooms (publish flow); fork: `/s/[id]`, `/c/[id]` |
 | `/api/community/images` | POST | none | image library (global shell), studio canvas/library modal |
 | `/api/community/images/[id]` | PATCH DELETE | published short | `/c/[id]` (image controls + lightbox menu) |
-| `/api/community/personas/[id]/publish`, `/upstream` | POST | **private persona uuid** | `/personas`, `/personas/[id]`, chat publish flow; upstream: `/personas` |
-| `/api/community/personas/use` | POST | none | `/p/[id]` |
-| `/api/community/comments` (+`/[id]` DELETE, comment uuid) | POST / DELETE | none | `/c/[id]`, `/s/[id]` |
+| `/api/community/personas` | POST | none; body `{personaRef}` | `/personas`, `/personas/[id]`, chat publish flow |
+| `/api/community/personas/[id]/use` | POST | published persona short — identity in the path (§10 A1) | `/p/[id]` |
+| `/api/community/comments` (+`/[id]` DELETE, comment **short**) | POST / DELETE | none | `/c/[id]`, `/s/[id]` |
 | `/api/community/favorites` | POST | none | `/favorites`, `/c/[id]`, `/s/[id]`, Discover |
-| `/api/community/remix` | POST | none | `/c/[id]` |
 | `/api/community/reports` | POST | none | `/c/[id]`, `/s/[id]`, `/p/[id]`, `/u/[handle]`, lightbox + comments |
-| `/api/community/reactions` | POST GET | GET: `targetKind` union + `targetId` short | `/c/[id]`, `/s/[id]`, `/p/[id]` |
+| `/api/community/reactions` | POST | none — the WRITE stays polymorphic in the body (§14.4) | `/c/[id]`, `/s/[id]`, `/p/[id]` |
+| `/api/community/reactions/[kind]/[id]` | GET | `kind` = target union, `id` = target short | same three pages |
 
 ### studio — all used from `/studio/[characterRef]/[sessionRef]`
 | route | methods | path / query |
 |---|---|---|
 | `/api/studio/sessions` | POST GET | GET: `character` = lineage short (required) |
-| `/api/studio/sessions/[ref]` | GET PATCH DELETE | `[ref]` accepts short **or** uuid (odd one out — §9.3) |
-| `/api/studio/sessions/[ref]/turns` | POST | `stream=1` — progressive turn stream |
+| `/api/studio/sessions/[ref]` | GET PATCH DELETE | session short — **only**; the uuid tolerance is gone (F4) |
+| `/api/studio/sessions/[ref]/turns` | POST | `stream=1` — progressive turn stream; body `referenceImageRef` |
 | `/api/studio/sessions/[ref]/opener` | POST | none |
-| `/api/studio/turns/[turnId]/images` | POST | turn uuid |
+| `/api/studio/turns/[ref]/images` | POST | turn **short** |
 
 ### images
+The `?scope=` discriminator is gone: the bare collection is "all yours", and a
+subject's images are its own sub-collection (§10 A4).
+
 | route | methods | path / query | used from |
 |---|---|---|---|
-| `/api/images` | GET | exactly one of `characterLineageId` \| `personaId` \| `scope=all` (zod refine) | image library: global shell, `/images`, `/characters/[id]/edit`, chat rooms, studio |
-| `/api/images/generate` | GET POST | none (GET = entitlement probe) | chat image mode, studio canvas, avatar-generation modal |
-| `/api/images/[id]` (+`/avatar`) | DELETE / POST | generated_image uuid | image library (global), chat gallery panel, studio, `/characters/new/blank`, publish flows |
-| `/img/[hash]` | GET, proxy-public, per-image self-auth | sha256; no query | every `<img>` of a generated image: global shell, `/images`, chat, studio, creator, Discover, `/gallery`, `/c/[id]` |
+| `/api/images` | GET POST | GET: none (every image you own). POST: generate one — the verb left the path (§10 A5) | image library: global shell, `/i`, `/characters/[id]/edit`, chat rooms, studio |
+| `/api/characters/[id]/images`, `/api/personas/[id]/images` | GET | subject short | the same library, scoped to a subject |
+| `/api/images/models` | GET | none — the image-model roster (F2: this was never an entitlement probe) | chat image mode, studio canvas, avatar-generation modal |
+| `/api/images/[id]` (+`/avatar`) | DELETE / POST | generated_image **short**; avatar body `{characterRef}` \| `{personaRef}` | image library (global), chat gallery panel, studio, `/characters/new/blank`, publish flows |
+| `/img/[hash]` | GET, proxy-public, per-image self-auth | sha256; no query | every `<img>` of a generated image: global shell, `/i`, chat, studio, creator, Discover, `/gallery`, `/c/[id]` |
 
 ### personas / lorebooks
 | route | methods | path / query | used from |
 |---|---|---|---|
 | `/api/personas` | GET POST | none | `/personas/new`, `/personas/[id]` |
-| `/api/personas/active` | POST | none | `/personas`, `/personas/[id]`, chat persona picker |
-| `/api/personas/[id]` (+`/avatar`) | GET PUT DELETE / POST | persona uuid | `/personas`, `/personas/[id]`, `/personas/new` |
-| `/api/personas/avatar/[id]` | GET | persona uuid (`SAFE_ID` guard); callers append `?v=<ts>` cache-buster | `/personas`, chat persona picker, `/p/[id]` |
-| `/api/lorebooks` (+`/[id]`, `/[id]/entries`, `/[id]/entries/[entryId]`) | CRUD | lorebook uuid (+ entry uuid); no query | `/lorebooks`, `/lorebooks/new`, `/lorebooks/[id]`, `/characters/new/blank`, creator build sheet |
+| `/api/personas/active` | PUT | none — it REPLACES a named singleton (§14.11); body carries persona **short** refs | `/personas`, `/personas/[id]`, chat persona picker |
+| `/api/personas/[id]` | GET PUT DELETE | persona **short** | `/personas`, `/personas/[id]`, `/personas/new` |
+| `/api/personas/[id]/avatar` | GET POST | persona short; GET callers append `?v=<ts>` cache-buster (part of the URL's contract, §10.9). One resource, two verbs — the read used to sit on a sibling path | `/personas`, chat persona picker, `/p/[id]` |
+| `/api/personas/[id]/upstream` | POST | persona short — it acts on YOUR copy, so it is not under `/api/community` | `/personas` |
+| `/api/personas/[id]/images` | GET | persona short | avatar-generation modal, image library |
+| `/api/lorebooks` (+`/[id]`, `/[id]/entries`, `/[id]/entries/[entryId]`) | CRUD | lorebook **short** + entry **short**; no query | `/lorebooks`, `/lorebooks/new`, `/lorebooks/[id]`, `/characters/new/blank`, creator build sheet |
 
 ### connection / tasks / settings / misc
 | route | methods | path / query | used from |
 |---|---|---|---|
 | `/api/connection/key`, `/active`, `/favorites`, `/test`, `/oauth/openrouter` | various | none | `/connection`; model picker on chat rooms (`active`, `favorites`) |
 | `/api/connection/models` | GET | `source` = provider id | model picker (chat rooms), `/settings` (memory model field) |
-| `/api/char-models` | GET | none | `/connection` |
-| `/api/tasks/binding` | GET PUT | GET: `task` = task-key enum | `/characters/new` |
-| `/api/tasks/generate` | POST GET PATCH | none | generate-wand: `/characters/[id]/edit`, creator fields, chat image mode, studio |
+| `/api/models` | GET | none — the managed char-model catalog | `/connection` |
+| `/api/tasks/[task]/binding` | GET PUT | `task` = task-key enum, a PATH segment on both verbs | `/characters/new` |
+| `/api/tasks/generations` | POST PATCH | none — POST runs a task, PATCH records the outcome on a run | generate-wand: `/characters/[id]/edit`, creator fields, chat image mode, studio |
+| `/api/tasks/entitlement` | GET | none — the managed-vs-BYOK probe (F1: split off `/generate`'s GET, which never read runs) | the same wand |
 | `/api/settings` | GET PUT | none | `/settings`, `/connection`, `/characters/new`, studio settings pill |
 | `/api/onboarding` | POST | none | `/onboarding` |
-| `/api/analytics/event` | POST | none | global shell (root-layout tracker) + all public pages |
-| `/api/import/upload`, `/import/url` | POST | none | `/import` |
+| `/api/analytics/events` | POST | none | global shell (root-layout tracker) + all public pages |
 | `/api/health` | GET | none | external — infra/uptime probe |
 | `/api/auth/[...all]` | GET POST | Better Auth catch-all; reads its own params (`callbackURL`, `token`, …) internally | auth pages (`/login` `/signup` `/forgot-password` `/reset-password` `/two-factor`), `/settings/account`, `/settings/billing`, `/eighteen-plus`, global shell (session reads) |
 | `/og/[kind]/[id]` | GET, proxy-public | `kind` ∈ `c s p u i g t`; `id` varies BY KIND: short (`c s p i`), handle (`u`), gallery sort (`g`), tagKey (`t`) | external — OG scrapers (emitted in `<meta og:image>` by the public pages, sitemap, share sheet; never fetched by app JS) |
 
 ### admin
+Accounts are addressed by `user.short_id` here, the same id `/admin/users/[id]`
+shows — the Better Auth uuid never reaches the client.
+
 | route | methods | path / query | used from |
 |---|---|---|---|
-| `/api/admin/billing` (+`/stats`, `/risk`, `/providers`, `/integrity`) | various | billing: `userId` uuid (required) · `limit` 1–200 (def 100) · `offset`; stats: `days`; rest none | `/admin/billing` |
-| `/api/admin/usage` | GET | all of `/api/usage`'s params + `user` uuid | `/admin/usage` |
-| `/api/admin/users` | GET POST | none | `/admin/billing` (risk review), `/admin/users/[userId]` |
-| `/api/admin/chats/export` | GET | `user` uuid (required) | `/admin/users/[userId]`, `…/chats` |
-| `/api/admin/moderation` | POST | none | `/admin/moderation/item` |
-| `/api/admin/publish/[id]` | POST PATCH DELETE | **same segment, two id types by method**: POST/DELETE = lineage uuid, PATCH = catalog short (§9.2) | **user-facing surfaces** — `/library`, `/characters/archived`, creator cast (admin-only controls) |
-| `/api/admin/characters/[id]/metadata` | PATCH | lineage uuid | **user-facing surfaces** — `/library`, `/characters/archived` (edit-tags dialog) |
-| `/api/admin/char-models/edit`, `/health`, `/reload` | various | none | `/admin/char-models` |
-| `/api/admin/prompts/edit`, `/runs` | POST | none | `/admin/prompts/[task]` |
+| `/api/admin/users` | GET POST | none; POST body `{action, userRef, …}` | `/admin/billing` (risk review), `/admin/users/[userId]` |
+| `/api/admin/users/[id]/billing` | GET POST | user short (identity in the PATH now) · `limit` 1–200 (def 100) · `offset` | `/admin/billing` |
+| `/api/admin/users/[id]/chats/export` | GET | user short | `/admin/users/[userId]`, `…/chats` |
+| `/api/admin/billing/stats`, `/risk`, `/providers`, `/integrity` | various | stats: `days`; rest none | `/admin/billing` |
+| `/api/admin/usage` | GET | all of `/api/usage`'s params + `user` **short** | `/admin/usage` |
+| `/api/admin/moderation/actions` | POST | none; ban body `{userRef}` | `/admin/moderation/[kind]/[id]` |
+| `/api/admin/community/characters` | POST | none; body `{characterRef}` — the admin publish door, same shape as the user one | **user-facing surfaces** — `/characters`, `/characters/archived`, creator cast (admin-only controls) |
+| `/api/admin/community/characters/[id]` | PATCH DELETE | catalog short on BOTH verbs (S2 fixed; F6: DELETE now names what is public) | the same surfaces |
+| `/api/admin/characters/[id]/metadata` | PATCH | lineage short | **user-facing surfaces** — `/characters`, `/characters/archived` (edit-tags dialog) |
+| `/api/admin/models` (+`/health`, `/reload`) | PATCH / GET POST / POST | none — the edit is a PATCH, not a `/edit` path | `/admin/models` |
+| `/api/admin/prompts/[task]` (+`/runs`) | PATCH / GET | `task` in the path; runs: `limit` 1–100 (def 25) | `/admin/prompts/[task]` |
 | `/api/admin/promo/campaigns` (+`/[id]`, `/[id]/codes`) | CRUD | campaign short; no query | `/admin/promo`, `/admin/promo/[id]` |
 | `/api/admin/promo/campaigns/[id]/redemptions` | GET | `limit` 1–200 (def 50) · `offset` (invalid → silent defaults) | `/admin/promo/[id]` |
 
@@ -392,14 +421,18 @@ uuid**).
   `characterUrl` `/c/`, `characterImageUrl` `/c/…?img=`, `startUrl` `/start/`
   (+`?v=` `?to=images`), `publishedChatUrl` `/s/`, `tagUrl` `/t/`,
   `ogImageUrl` `/og/`, `GALLERY_PATH` `FAVORITES_PATH` `INBOX_PATH`.
-- `src/lib/app-urls.ts` — `chatUrl`, `studioUrl`, `characterEditorUrl`
-  (`/edit`|`/lore`), `characterAvatarUrl` `/api/avatar/`, `creatorIdea*Url`,
-  `castMemberUrl`, `personaEditorUrl`, `lorebookEditorUrl`.
+- `src/lib/app-urls.ts` — the PRIVATE page builders: `chatUrl`, `studioUrl`,
+  `characterEditorUrl` (`/edit`|`/lore`), `creatorIdea*Url`, `castMemberUrl`,
+  `personaEditorUrl`, `lorebookEditorUrl`, `adminUserUrl`/`adminUserChatsUrl`/
+  `adminBillingUrl` (all keyed by `user.short_id`).
+- `src/lib/api-urls.ts` — the API builders (§10 A12), the twin of the two above.
+  Every `/api/…` path in `src/` is spelled here exactly once; a hand-built one
+  fails `test:community-urls`. `characterAvatarUrl` moved in from `app-urls.ts`.
 - `src/lib/images/urls.ts` — `imagePath`/`imageUrl` `/img/<hash>`.
 - `src/lib/auth/auth-paths.ts` — `AGE_RESTRICTED_PATH` `/eighteen-plus`,
   `ENROLL_2FA_PATH` `/settings/account?enroll=2fa`.
 - Deliberate literal duplicates: `src/proxy.ts` carries `/img/` and
-  `/api/public-avatar/` inline (commented, dependency-free-leaf rule).
+  `/api/public-avatars/` inline (commented, dependency-free-leaf rule).
 
 **`?next=`** — emitted by `proxy.ts` (login bounce), `/start/[id]`,
 `/onboarding` (chained), the auth-form toggle, the 2FA hop, and eight
@@ -414,7 +447,8 @@ public entries), `robots.ts`, `manifest.ts`; emails — password reset
 `success/cancel/return_url` via `withTopupOutcome()` → `…?topup=success|cancelled`
 (`returnPath` sanitized by `safeNextPath`); NOWPayments IPN callback
 (canonical origin, never request origin); Discord billing webhook
-(`/admin/billing?userId=`); share intents (X/Reddit with the canonical URL);
+(`/admin/billing?user=<short>`, resolved by the producer — see F5 in §14.12);
+share intents (X/Reddit with the canonical URL);
 OpenRouter PKCE (`callback_url=<origin>/connection`); Discord OAuth callback
 (`/api/auth/callback/discord`).
 
@@ -426,21 +460,32 @@ OpenRouter PKCE (`callback_url=<origin>/connection`); Discord OAuth callback
 
 ## 9. Inconsistencies & smells found during the sweep
 
-Numbered so future instructions can reference them.
+Numbered so future instructions can reference them. **Status after the two
+cutovers** (UI 2026-08-21, API 2026-08-21) is marked per item — kept rather than
+deleted, because §11–§12 reference these numbers and because a fixed smell is
+the clearest statement of what the rule is FOR.
 
 1. **The `?img=` lightbox** — `/c/<id>/<slug>?img=<id>`: a second page living
    in the character page's query string; two ids that must agree; the OG
    system already reserved kind `i` for it with no page namespace. (The
-   original trigger for this audit.)
+   original trigger for this audit.) **FIXED** by the UI cutover — `/i/[id]`.
 2. **`/api/admin/publish/[id]` overloads one segment with two id types across
    methods** — POST/DELETE read it as a lineage uuid, PATCH as a catalog short
-   id. Documented in a route comment, but a real footgun.
+   id. Documented in a route comment, but a real footgun. **FIXED** (phase 3.9):
+   `POST /api/admin/community/characters` (body `{characterRef}`) +
+   `PATCH`/`DELETE /api/admin/community/characters/[id]`, catalog-addressed on
+   both verbs. See F6 — DELETE changed meaning as a consequence.
 3. **Id-tier leaks within one namespace** — `/api/characters/[id]/clone` takes
    a published-catalog SHORT id while every sibling under
    `/api/characters/[id]/` takes a lineage uuid; `/api/studio/sessions/[ref]`
    alone accepts short OR uuid where every sibling resolver is short-only.
+   **FIXED**: `clone` moved to `/api/community/characters/[id]/clone` beside the
+   other catalog-addressed actions (phase 3.4), and the studio's uuid tolerance
+   is gone (phase 3.7 / F4). With one id currency there is no tier left to leak.
 4. **`/admin/moderation/item?kind=&id=`** — the only surface where the
    resource identity lives entirely in query params instead of the path.
+   **FIXED** by the UI cutover — `/admin/moderation/[kind]/[id]`. Its API twin
+   (`?targetKind=&targetId=` on the reactions READ) moved the same way.
 5. **`/t/[tag]`'s canonical 308 drops `?show=`** while `/c/[id]`'s slug 308
    deliberately carries `t,c,h,img` through — `/t/Sci-Fi?show=images` lands on
    `/t/sci-fi` reset to `all`.
@@ -454,14 +499,22 @@ Numbered so future instructions can reference them.
    inline sixth in `comments.tsx`.
 8. **Behavior flags riding the URL of a mutation** — `DELETE
    /api/characters/[id]?deleteChats=false` (a body/semantics concern in a
-   query param) and `POST …/memory/backfill?resume=1`.
+   query param) and `POST …/memory/backfill?resume=1`. **FIXED** (A6): the
+   backfill flag moved into the body; the DELETE option stayed a query param —
+   a DELETE has no body — but became the affirmative `?keep=chats` (§14.5).
 9. **`/api/images`' scope discriminator** — exactly-one-of
    `characterLineageId` | `personaId` | `scope=all` as three competing query
-   params rather than one param.
+   params rather than one param. **FIXED** (phase 3.5): the bare collection is
+   "all yours"; a subject's images are `/api/characters/[id]/images` and
+   `/api/personas/[id]/images` (A4).
 10. **Internal uuids as the client-visible API currency** — deliberate
     (pages short, APIs uuid), but it means the browser network tab and any
     copied fetch URL expose internal PKs, and it forces every page to resolve
-    short → uuid before its client component can talk to the API.
+    short → uuid before its client component can talk to the API. **FIXED** —
+    this was A2, the load-bearing change of the whole program. Seven tables
+    gained a `short_id`, every resolver is `userId`-scoped in the store layer,
+    and A10's no-oracle property is asserted per table (phase 5). Two carve-outs
+    remain and are deliberate: see F7 and F8.
 
 ---
 
@@ -632,7 +685,7 @@ Same grouping as §7. Only changes and load-bearing params are annotated;
 | route | methods | notes |
 |---|---|---|
 | `/api/images` | GET POST | GET = all yours (scope discriminator dies — per-parent lists moved under character/persona, A4/S9); POST = generate (was `images/generate` POST) |
-| `/api/images/entitlement` | GET | was `images/generate` GET — the probe, named for what it answers |
+| `/api/images/models` | GET | was `images/generate` GET — **not** a probe: it returns the image-model roster, so it mirrors `/api/models` (F2 corrected this row) |
 | `/api/images/[id]` (+`/avatar`) | DELETE / POST | generated_image uuid → **short**; `/avatar` = the §10.3 byte-copy action, kept |
 | `/img/[hash]` | GET | verbatim (A9) |
 
@@ -794,7 +847,7 @@ tree).
 | current route | target | change | why |
 |---|---|---|---|
 | `/api/images` | `/api/images` + `/api/characters/[id]/images` + `/api/personas/[id]/images` | split | A4/S9 — the exactly-one-of scope discriminator becomes sub-collections; bare GET = all |
-| `/api/images/generate` | `POST /api/images` + `GET /api/images/entitlement` | split | A5 — generation creates an image (POST collection); the GET probe gets an honest name |
+| `/api/images/generate` | `POST /api/images` + `GET /api/images/models` | split | A5 — generation creates an image (POST collection); the GET is the model roster, not a probe (F2) |
 | `/api/images/[id]` | — | param rename | A2 — generated_image uuid→short |
 | `/api/images/[id]/avatar` | — | keep | the §10.3 byte-copy crossover; A5 action |
 | `/img/[hash]` | — | keep | A9 — content-addressed byte tier, verbatim |
@@ -871,7 +924,9 @@ merely relocates): `/api/characters` (POST) · `/api/characters/[id]/chats` ·
 `/api/community/characters` (POST) · `/api/community/characters/[id]/clone`
 `/remix` · `/api/community/personas` (POST) ·
 `/api/community/personas/[id]/use` · `/api/community/reactions/[kind]/[id]` ·
-`/api/personas/[id]/upstream` · `/api/images/entitlement` ·
+`/api/personas/[id]/upstream` · `/api/images/models` (F2 — this row said
+`/api/images/entitlement`; that route does not exist) · `/api/tasks/entitlement`
+(F1) ·
 `/api/billing/topups` (+`/intent`) · `/api/promo/grants` · `/api/models` ·
 `/api/tasks/[task]/binding` · `/api/tasks/generations` ·
 `/api/analytics/events` · `/api/avatars/[cardId]` · `/api/public-avatars/*` ·
@@ -929,11 +984,67 @@ public surface.
 11. **`/api/personas/active` and `/api/connection/active` keep their URLs**;
     only the method gets honest (PUT). A `?active=` toggle or a body-ref
     POST to the collection were both worse than a named singleton selector.
-12. **Unverified:** the precise GET/PATCH semantics of `/api/tasks/generate`
-    (run/read/accept assumed from the wand flow; POST verified as the
-    runTask mapper); what `/api/admin/users` POST mutates; whether any
-    caller depends on `/api/studio/sessions/[ref]`'s uuid tolerance (S3 says
-    it exists; who sends uuids was not traced).
+12. **~~Unverified~~ — VERIFIED during implementation (2026-08-21).** What the
+    three open questions turned out to be, plus what checking them turned up.
+    The plan was adjusted to match reality in each case.
+
+    - **F1 — `/api/tasks/generate` GET is NOT a read of runs.** It is a
+      one-line entitlement probe: `readEffectiveSettings` → `{managed:
+      isManagedSource(...)}`. No params, no runId, no listing. POST runs a task,
+      PATCH records an outcome on a run. So the "run/read/accept trio on a noun"
+      premise was half wrong: renaming the file wholesale would have made
+      `GET /api/tasks/generations` read as "list my generations" while answering
+      `{managed:true}`. **Shipped:** POST+PATCH → `/api/tasks/generations`; the
+      GET split off to `GET /api/tasks/entitlement`.
+    - **F2 — `GET /api/images/generate` was not an entitlement probe either.**
+      §11/§12/§13 sent it to `/api/images/entitlement`; it actually returns the
+      image-model roster (`getPublicImageCatalog()`). **Shipped:** `GET
+      /api/images/models`, mirroring `/api/models`. `/api/images/entitlement`
+      does not exist; the §13 row for it is void (corrected there).
+    - **F3 — `/api/admin/users` POST mutates Better Auth only.** Body
+      `{action: ban|unban|revoke|disable|enable, userId, reason?,
+      expiresInDays?}`; `ban` → `banUser` then `revokeUserSessions`; `revoke` →
+      sessions only; `disable`/`enable` are legacy aliases with one caller.
+      Self-ban and self-revoke are 400'd. No app tables, no deletion.
+      **Consequence:** only the body id needed to change (`userId` → `userRef`);
+      the path stayed, as §12 said.
+    - **F4 — the studio uuid tolerance had ZERO callers.** Every caller in
+      `src/` and `scripts/` already passed `.shortId`, and the room page gates
+      on `isPublicId` and redirects a uuid away before the resolver sees it.
+      **Shipped:** the `OR id = ref` half is gone (phase 3.7), with the A10
+      no-oracle property asserted in `test:studio`.
+
+    Two more findings changed the work rather than the spec:
+
+    - **F5 — `/api/chat`'s `chatId` was optional.** The client always sent one,
+      but five script suites relied on the fallback-to-active-chat. Moving to
+      `POST /api/chats/[id]/messages` makes the chat ref mandatory, so those
+      suites now create or fetch a chat first. `characterId` left the body
+      entirely — it is derived from the chat row, which also deleted the "does
+      not belong to this character" branch that existed only because the client
+      could name both.
+    - **F6 — `DELETE /api/admin/publish/[id]` took a LINEAGE ref scoped to the
+      admin's own library**, while PATCH took a catalog short. §12 requires both
+      on the catalog id, so DELETE changed meaning: unpublish now names what is
+      public, not "the copy in my library". That is not new authority —
+      moderation-remove already reached anyone's content — but it needed a new
+      `archivePublishedByPublicId` in `published-catalog.ts`.
+
+    And two carve-outs the cutover deliberately did NOT close, recorded so the
+    next reader doesn't mistake them for oversights:
+
+    - **F7 — `Character.id` is still the lineage uuid on server-rendered
+      props**, with `shortId` beside it, and `characterIds` in the lorebook
+      body still carries uuids. A2's text scopes to "every client-visible row
+      ref **in an API URL**", and every character *path* and *named body ref*
+      (`characterRef`) is short. Collapsing the character view type is a
+      coherent follow-up, not a half-flip to smuggle into the persona commit.
+    - **F8 — `llm_task_run.id` (`runId`) crosses in the `PATCH
+      /api/tasks/generations` body as a uuid.** `llm_task_run` is not in A2's
+      list of tables needing a short id, and the id rides a body rather than a
+      URL. Closing it means a seventh short-id migration; deferred deliberately.
+      The same reasoning covers `UsageRow.chatId`/`characterId`, which are
+      display join keys the client never puts in a URL.
 13. **Share URLs are a publish-API contract, not a client guess.** The
     public URL a share/copy control hands out is the one the publish
     response returns (`done.url` in `publish-chat.tsx` /

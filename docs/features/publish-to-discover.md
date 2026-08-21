@@ -67,7 +67,7 @@ Publishing operates over the **lineage** identity (see
 
 Avatars are content-addressed and deduped in `character_avatar` (`bytea`), keyed by
 `cardId` — publishing copies nothing. `buildPublicCharacters` rewrites each entry's
-`avatarPath` to the auth-free `/api/public-avatar/<cardId>` route so logged-out
+`avatarPath` to the auth-free `/api/public-avatars/<cardId>` route so logged-out
 visitors can load it; `fetchPublicAvatar(cardId)` streams the bytes via
 `fetchAvatar(cardId)` **only when the card is live in the catalog**
 (`isCardPublished`) — unpublish closes the avatar gate too.
@@ -96,11 +96,16 @@ cardId, tagsOverride})`. Idempotent per source lineage: first publish mints a
 admin's source lineageIds currently live (`listPublishedSourceLineageIds`) for the
 "Published ✓" badge.
 
-### Admin API routes — `src/app/api/admin/publish/[id]/route.ts`
+### Admin API routes — `src/app/api/admin/community/characters/{route.ts,[id]/route.ts}`
 
-`POST`/`DELETE /api/admin/publish/[id]` (publish/unpublish lineage `[id]`), both
-`withAdmin` (admin + 2FA). The source account is always the session admin's own —
-never request input. Tag edits: `PATCH /api/admin/characters/[id]/metadata`.
+`POST /api/admin/community/characters` publishes the admin's OWN character, named
+in the body as `{characterRef}` — the same collection-POST shape the user-facing
+door uses. `PATCH`/`DELETE /api/admin/community/characters/[id]` feature and
+unpublish a live CATALOG entry, both keyed by the catalog public id. All
+`withAdmin` (admin + 2FA). The publish source is always the session admin's own
+account — never request input; unpublish is catalog-addressed, so an admin can
+take down something they did not publish (the same reach moderation-remove
+already had). Tag edits: `PATCH /api/admin/characters/[id]/metadata`.
 
 ### Admin UI
 

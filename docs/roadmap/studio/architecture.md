@@ -26,7 +26,7 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
    one-time aside, the zero-balance queue + in-studio top-up sheet (hosted
    Checkout redirect), studio home + first-run states, mobile one-column.
 2. **In-page payments (SHIPPED 2026-08-11)** — `@stripe/stripe-js` +
-   `@stripe/react-stripe-js`, the `POST /api/billing/topup/intent` route
+   `@stripe/react-stripe-js`, the `POST /api/billing/topups/intent` route
    (PaymentIntent create + one-tap saved-card confirm), the card Payment
    Element in the sheet, `GET /api/billing/payment-methods` (brand/last4/exp
    only), `payment_intent.succeeded`/`.payment_failed` webhook cases. Rails
@@ -272,7 +272,7 @@ fresh session): [`feature-prompts.md`](feature-prompts.md).
   unchanged.
 - **All assistant-task inputs are server-assembled** (history, character
   sheet, strike count, style roster) — the task is `internal: true`, so the
-  public `/api/tasks/generate` rejects it and nothing is client-forgeable.
+  public `/api/tasks/generations` rejects it and nothing is client-forgeable.
   The two-strike rule derives from persisted declined turns.
 - **No balance figure anywhere in the studio.** Money speaks through the ⚙
   pill's amber tint, ONE dashed aside per session (server-stamped, fixed

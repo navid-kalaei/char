@@ -298,10 +298,12 @@ unions + zod schemas every later community slice extends; see
 both published_* PKs and the private short_id URL aliases), `url-params` (the ONE
 query-string serializer — `buildSearchParams`/`queryString`/`withParam`; every
 canonical 308 and filter chip is built from it, see
-`docs/architecture/ui-url-inventory.md` §11), `app-urls` (the private
+`docs/architecture/ui-url-inventory.md` §11), `app-urls` (the private PAGE
 URL builders — `chatUrl`/`characterEditorUrl`/… — the twin of `community/urls.ts`;
 hand-built `/chats/…`-style paths fail `test:community-urls`; see
-`docs/features/humane-urls.md`). If a new file belongs to a domain, put it in that
+`docs/features/humane-urls.md`), `api-urls` (the same rule for `/api/…`: every
+API path in `src/` is spelled there exactly once, and a hand-built one fails the
+same guard — see `docs/architecture/url-inventory.md` §10 A12). If a new file belongs to a domain, put it in that
 folder; only add to the root when it is truly used across domains with no domain home.
 Intra-`lib` imports use the `@/lib/...` alias (never `../sibling`), so a file moves
 without touching its own import lines.

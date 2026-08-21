@@ -22,7 +22,7 @@ publish (5c).
   an idempotent seq-1 backfill of the whole existing catalog.
 - **One publish core**, `src/lib/community/published-characters.ts`, behind two
   doors: the user-facing `POST /api/community/characters/[id]/publish` and the
-  admin's existing `POST /api/admin/publish/[id]`.
+  admin's existing `POST /api/admin/community/characters`.
 - **`/c/[id]/[[...slug]]`** on the slice-1b public-page template: hero (portrait,
   name, tagline, attribution, tags, stats, Start chat, ReactionBar, report ⋯),
   curated About with a native `<details>` expander, the public-chats shelf with
@@ -70,7 +70,7 @@ alone made "publish again" a silent no-op that never un-archived.
 
 ```
 POST /api/community/characters/[id]/publish   →  publishCharacter(…, { avatarGate: true  })
-POST /api/admin/publish/[id]                  →  publishCharacter(…, { avatarGate: false })
+POST /api/admin/community/characters                  →  publishCharacter(…, { avatarGate: false })
 ```
 
 Everything else is shared: the same version rows, the same §10.1 screen, the
@@ -186,7 +186,7 @@ spelled their own WHERE before (fragility rule 3):
 1. `publishChat`'s B1 gate (it needs the catalog public id to pin),
 2. `isCharacterCardPublic` (the client's gate display — widening one and not the
    other would have shown a green gate that then 422'd),
-3. `isCardPublished`, the `/api/public-avatar/[cardId]` gate — old versions stay
+3. `isCardPublished`, the `/api/public-avatars/[cardId]` gate — old versions stay
    chattable and the timeline renders their avatars, so gating on the current
    card would have broken both.
 
@@ -271,7 +271,7 @@ the character shelf is an index scan on `published_chat_character_idx`
   the query.
 - **`view_count` lands dormant** — counting is slice 6. (`featured_at` did too,
   for one day: it now drives Discover's "Staff picks" chip and daily spotlight,
-  toggled by `PATCH /api/admin/publish/[id]` — see
+  toggled by `PATCH /api/admin/community/characters/[id]` — see
   [`discover-page.md`](discover-page.md).)
 - **`chat_started_count` has no per-visitor dedupe** — a counter, not a ledger.
   Slice 6 owns the counting contract for views and can apply the same rule.

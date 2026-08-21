@@ -6,53 +6,19 @@ the honest remainder: what the scheme specifies but the cutover did not build,
 what it deliberately deferred, and what turned up along the way. Every item says
 what is broken TODAY, not what it would be nice to have.*
 
-**Nothing here blocks launch.** Items 1–2 are recorded decisions; 3–5 are
-places where the shipped behavior is narrower than §12; 6 is unrelated and
-pre-existing. Ticked items should be deleted, not left ticked.
+**Nothing here blocks launch.** Items 3–5 are places where the shipped behavior
+is narrower than §12; 6 is unrelated and pre-existing. Ticked items should be
+deleted, not left ticked.
+
+*Updated 2026-08-21 (second pass): items 1 and 2 are DONE and therefore deleted.
+The API redesign (`url-inventory.md` §10–§15) shipped as a hard cutover on branch
+`api-url-redesign`, and `user.short_id` shipped inside it — every admin page URL
+and admin API path now names an account by that ref, so uuid is no longer any
+URL's id format. Item 4's "needs a resolve step" note is also resolved: the
+`?character=`/`?chat=` usage filters take short refs and resolve at the API
+boundary; only the UI controls are still missing.*
 
 ---
-
-## 1. `user.short_id` — the only unshipped part of the scheme
-
-**Status:** deferred by decision (§15.10 carries the full reasoning).
-
-`/admin/users/<uuid>`, `/admin/users/<uuid>/chats[/<chatId>]`,
-`/admin/billing?user=<uuid>` and `/admin/moderation/audit?admin=<uuid>` still
-carry raw better-auth uuids. That makes uuid the platform's last page-segment id
-format (§1) and keeps internal PKs inside the Discord payment-anomaly deep
-links.
-
-Why it did not ship with the rest: `user` is a **Better Auth-owned table** — its
-columns come from `@better-auth/cli migrate`, not a Drizzle migration
-(CLAUDE.md § Database & migrations). Adding a column there is a deliberate
-decision about a table the app does not own, and it needs three things the
-cutover did not: a backfill for every existing row, a unique index, and
-resolvers that keep accepting uuids until every stored deep link has aged out.
-
-**When it is done**, the change is contained: every one of those URLs is emitted
-by a builder in `src/lib/app-urls.ts` (`adminUserUrl`, `adminUserChatsUrl`,
-`adminBillingUrl`) plus the `?admin=` option list in
-`admin/moderation/audit/page.tsx`. No call-site sweep.
-
-- [ ] Mint `short_id` on `user` (migration + backfill + unique index)
-- [ ] Point the four builders at it; keep uuid resolution as a fallback
-- [ ] Drop the uuid row from `ui-url-inventory.md` §1 and the §15.10 deferral note
-
-## 2. The API redesign is not built
-
-**Status:** deliberately out of scope for this cutover.
-
-`url-inventory.md` §10–§15 proposes the REST twin of this scheme (uuid
-retirement on API routes, the same noun/id vocabulary). **None of it shipped.**
-Page URLs moved; API routes keep their paths exactly. The visible consequence is
-that a page and its API can disagree — `/ideas/<ref>` is served by
-`/api/characters/ideas/<ref>`, and `/i/<id>` by `/api/community/images/<id>`.
-
-That is survivable (an API path is not a shared link) but it means
-`url-inventory.md`'s page-side rows are now stale; `ui-url-inventory.md` is the
-current map. The README pointer says so.
-
-- [ ] Decide whether the API redesign is worth doing pre-launch at all
 
 ## 3. A wrong parent segment in a chat URL 404s instead of 308ing
 
@@ -90,12 +56,13 @@ control for either, so there was nothing to put in the URL and §12's
 Worth doing because "what did this one character cost me" is exactly the
 question the log exists to answer, and the query support is already there.
 
-Note the id currency: the API filters on the **internal** `characterId` /
-`chatId`, while §11.4 wants short ids in a URL. The graduation needs a resolve
-step, not just a new input.
+The id currency is no longer a blocker: since the API cutover `?character=` and
+`?chat=` take **short refs** and resolve to the internal columns inside
+`queryUsage` (a scalar subquery per ref, EXPLAINed at 200k rows). What is left is
+purely the UI.
 
 - [ ] Add character + chat filter controls to `components/usage/usage-table.tsx`
-- [ ] Carry them as short ids in the page URL, resolving to internal ids at the API boundary
+- [ ] Carry them through the page URL (the API half already speaks short refs)
 - [ ] Extend `usage-filters.ts` (parse + serialize) and the node test
 
 ## 5. `/u/[handle]` shipped four tabs; §12 lists three

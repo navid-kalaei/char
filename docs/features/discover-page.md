@@ -80,7 +80,7 @@ Jump back in                          See all →     ← signed-in + has chats 
    "♥ 0" on every new character.
 11. **"Staff picks" reads `featured_at`, not the card's `favorite` flag.**
    Decision 10's editorial layer, toggled by an admin through
-   `PATCH /api/admin/publish/[id]`. The old `favorite` flag arrived inside
+   `PATCH /api/admin/community/characters/[id]`. The old `favorite` flag arrived inside
    imported cards' `extensions.fav` and had no UI anywhere, so curation meant
    "whatever the import happened to carry" — untenable now that Discover is
    user-generated. A fresh instance shows Staff picks empty until an admin

@@ -38,7 +38,7 @@ logged-out-reachable content page beyond Discover, and — more importantly —
 8. **Analytics**: mount `TrackEntityView`
    (`src/components/community/track-entity-view.tsx`) with the §9
    `EntityViewProps` contract (`src/lib/community/analytics.ts`). PostHog
-   capture only — `/api/analytics/event` is `withUser` and would 401 for
+   capture only — `/api/analytics/events` is `withUser` and would 401 for
    logged-out visitors; the server-side sink is the slice-6 view counter.
 9. **Isolation by construction**: public page data loads select only public
    fields / `published_*` tables; the booted-server suite asserts seeded
