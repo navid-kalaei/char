@@ -74,7 +74,7 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
       const result = await apiSend<AnalysisResult>("POST", CHAT_IMPORT_ANALYZE_API, form);
       const seeded: Record<string, string> = {};
       for (const f of result.files) {
-        if (f.matchedLineageId) seeded[f.sha256] = f.matchedLineageId;
+        if (f.matchedRef) seeded[f.sha256] = f.matchedRef;
       }
       setChoices(seeded);
       setPhase({ kind: "review", result });
@@ -89,8 +89,8 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
   async function commit(result: AnalysisResult) {
     const selections = result.files
       .filter((f) => f.status !== "skipped")
-      .map((f) => ({ sha256: f.sha256, lineageId: choices[f.sha256] ?? "" }))
-      .filter((s) => s.lineageId);
+      .map((f) => ({ sha256: f.sha256, characterRef: choices[f.sha256] ?? "" }))
+      .filter((s) => s.characterRef);
     if (selections.length === 0) return;
 
     const chosen = new Set(selections.map((s) => s.sha256));
@@ -110,7 +110,7 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
       // One chat imported → drop the user straight into it. That's the whole point.
       if (ok.length === 1 && ok[0]?.ok) {
         const only = ok[0];
-        router.push(chatUrl(only.lineageShortId, only.chatShortId));
+        router.push(chatUrl(only.characterRef, only.chatRef));
         return;
       }
       setPhase({ kind: "done", results: res.results });
@@ -143,7 +143,7 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
       <ReviewTable
         result={result}
         choices={choices}
-        onChoose={(sha, lineageId) => setChoices((c) => ({ ...c, [sha]: lineageId }))}
+        onChoose={(sha, characterRef) => setChoices((c) => ({ ...c, [sha]: characterRef }))}
         onCancel={reset}
         onConfirm={() => void commit(result)}
         onGoToCharacters={onGoToCharacters}
@@ -249,12 +249,12 @@ function ReviewTable({
 }: {
   result: AnalysisResult;
   choices: Record<string, string>;
-  onChoose: (sha: string, lineageId: string) => void;
+  onChoose: (sha: string, characterRef: string) => void;
   onCancel: () => void;
   onConfirm: () => void;
   onGoToCharacters: () => void;
 }) {
-  const options = result.characters.map((c) => ({ id: c.lineageId, name: c.name }));
+  const options = result.characters.map((c) => ({ id: c.ref, name: c.name }));
   const importable = result.files.filter((f) => f.status !== "skipped");
   const skipped = result.files.filter((f) => f.status === "skipped");
   // Derived during render — never mirrored into state.
@@ -383,7 +383,7 @@ function CharacterPicker({
   file: AnalyzedFile;
   options: Array<{ id: string; name: string }>;
   choices: Record<string, string>;
-  onChoose: (sha: string, lineageId: string) => void;
+  onChoose: (sha: string, characterRef: string) => void;
 }) {
   const value = choices[file.sha256] ?? "";
   // A native <select>, NOT the ModelSelect combobox: ModelSelect renders the raw
@@ -452,10 +452,10 @@ function DoneSummary({ results, onReset }: { results: CommitOutcome[]; onReset: 
       {ok.length > 0 ? (
         <ul className="space-y-1.5">
           {ok.map((r) => (
-            <li key={r.chatId} className="text-sm">
+            <li key={r.chatRef} className="text-sm">
               <a
                 className="font-medium underline underline-offset-4"
-                href={chatUrl(r.lineageShortId, r.chatShortId)}
+                href={chatUrl(r.characterRef, r.chatRef)}
               >
                 {r.filename}
               </a>{" "}

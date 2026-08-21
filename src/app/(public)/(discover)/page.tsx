@@ -134,7 +134,7 @@ export default async function Home(
     userId ? listPersonas(userId) : Promise.resolve(null),
     userId
       ? getResumeInfoMap(userId)
-      : Promise.resolve<Awaited<ReturnType<typeof getResumeInfoMap>>>({}),
+      : Promise.resolve<Awaited<ReturnType<typeof getResumeInfoMap>>>(new Map()),
     getDiscordOnlineCount(),
     getAllSegmentRankings(),
     getTrendingRanking(),
@@ -230,9 +230,8 @@ export default async function Home(
     const saved = ownedClone != null;
     let href: string;
     if (ownedClone) {
-      const resumeChatId = resumeInfo[ownedClone.id]?.chatId ?? null;
-      const ownedRef = ownedClone.shortId ?? ownedClone.id;
-      const resumeRef = resumeInfo[ownedClone.id]?.chatShortId ?? resumeChatId;
+      const ownedRef = ownedClone.id;
+      const resumeRef = resumeInfo.get(ownedRef)?.chatRef ?? null;
       href = resumeRef ? chatUrl(ownedRef, resumeRef) : chatUrl(ownedRef);
     } else {
       // /start clones the public character (by its lineage id) into the viewer's
@@ -260,7 +259,7 @@ export default async function Home(
         // owns a clone, otherwise the clone-then-studio entry, which re-runs
         // every gate /start owns (auth, 18+, onboarding).
         generateHref: ownedClone
-          ? studioUrl(ownedClone.shortId ?? ownedClone.id)
+          ? studioUrl(ownedClone.id)
           : startUrl(c.id, { to: "images" }),
         favorited: favoritedIds.has(c.id),
         attribution: attributionFor(c.id),
@@ -409,7 +408,7 @@ export default async function Home(
       createdAt: item.character.createdAt,
       // The viewer's recent-use is the one PER-USER signal, so it stays keyed by
       // their OWN lineage (the clone), resolved through the shared snapshot.
-      lastUsedAt: resumeInfo[ownByCard.get(item.character.cardId)?.id ?? ""]?.at ?? 0,
+      lastUsedAt: resumeInfo.get(ownByCard.get(item.character.cardId)?.id ?? "")?.at ?? 0,
       popularity: popularityMap[publicId] ?? 0,
       reactions: reactionMap[publicId] ?? 0,
       chatStarted: chatStartedById.get(publicId) ?? 0,
@@ -447,16 +446,16 @@ export default async function Home(
   // leads the page for a returning user. Only real conversations (a user turn)
   // qualify; a character they merely opened isn't something to resume.
   const resumeCards: ResumeCardData[] = own
-    .filter((c) => !c.archived && resumeInfo[c.id]?.started)
-    .sort((a, b) => (resumeInfo[b.id]?.at ?? 0) - (resumeInfo[a.id]?.at ?? 0))
+    .filter((c) => !c.archived && resumeInfo.get(c.id)?.started)
+    .sort((a, b) => (resumeInfo.get(b.id)?.at ?? 0) - (resumeInfo.get(a.id)?.at ?? 0))
     .slice(0, RESUME_CAP)
     .map((c) => {
-      const info = resumeInfo[c.id];
+      const info = resumeInfo.get(c.id);
       return {
         id: c.id,
         name: c.name,
         avatarPath: c.avatarPath,
-        href: chatUrl(c.shortId ?? c.id, info?.chatShortId ?? ""),
+        href: chatUrl(c.id, info?.chatRef ?? ""),
         snippet: applyTemplating(info?.snippet ?? "", c.name, userName),
       };
     });

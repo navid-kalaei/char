@@ -54,7 +54,7 @@ export function BlankCharacterEditor() {
   // Image generation must root in an owned lineage (§10.2), so the first
   // generation creates the character from the current draft; from then on the
   // final Create is an UPDATE against this pair (cardId = the PUT's baseCardId).
-  const [createdChar, setCreatedChar] = useState<{ lineageId: string; cardId: string; shortId: string } | null>(
+  const [createdChar, setCreatedChar] = useState<{ ref: string; cardId: string } | null>(
     null,
   );
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -64,7 +64,7 @@ export function BlankCharacterEditor() {
   // ── submit / result ──
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ id: string; shortId: string; name: string; loreNote: string } | null>(
+  const [created, setCreated] = useState<{ ref: string; name: string; loreNote: string } | null>(
     null,
   );
   const [confirmRestart, setConfirmRestart] = useState(false);
@@ -152,21 +152,16 @@ export function BlankCharacterEditor() {
     try {
       const fd = new FormData();
       fd.append("payload", JSON.stringify(buildPayload()));
-      const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
+      const data = await apiSend<{ ref?: string; cardId?: string; error?: string }>(
         "POST",
         CHARACTERS_API,
         fd,
       );
-      if (!data.characterId || !data.cardId) throw new Error(data.error ?? "Request failed");
-      // shortId is what the follow-up PUT addresses (§10 A2), so a create that
+      // The ref is what the follow-up PUT addresses (§10 A2), so a create that
       // somehow answered without one cannot be saved against — treat it as the
       // failed request it is instead of storing an unusable pair.
-      if (!data.shortId) throw new Error(data.error ?? "Request failed");
-      setCreatedChar({
-        lineageId: data.characterId,
-        cardId: data.cardId,
-        shortId: data.shortId,
-      });
+      if (!data.ref || !data.cardId) throw new Error(data.error ?? "Request failed");
+      setCreatedChar({ ref: data.ref, cardId: data.cardId });
       setDirty(true); // the draft now outlives the tab, but edits since are unsaved
       setGenerateOpen(true);
       router.refresh();
@@ -228,14 +223,13 @@ export function BlankCharacterEditor() {
       // After an early-create (avatar generation needed a lineage) the character
       // already exists: Create is an UPDATE of it, not a second character.
       if (createdChar) fd.append("baseCardId", createdChar.cardId);
-      const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
+      const data = await apiSend<{ ref?: string; cardId?: string; error?: string }>(
         createdChar ? "PUT" : "POST",
-        createdChar
-          ? characterApi(createdChar.shortId)
-          : CHARACTERS_API,
+        createdChar ? characterApi(createdChar.ref) : CHARACTERS_API,
         fd,
       );
-      if (!data.characterId) throw new Error(data.error ?? "Request failed");
+      const ref = data.ref;
+      if (!ref) throw new Error(data.error ?? "Request failed");
       if (createdChar && data.cardId) {
         setCreatedChar({ ...createdChar, cardId: data.cardId });
       }
@@ -243,18 +237,10 @@ export function BlankCharacterEditor() {
       // The lorebook is a SEPARATE, post-create step — the create contract accepts
       // none. Its failure must not read as "nothing was saved" (the character WAS
       // created), nor be silently swallowed: it's reported on the success screen.
-      const loreNote = await persistLore(data.characterId, payload.name, lore);
+      const loreNote = await persistLore(ref, payload.name, lore);
 
       setDirty(false);
-      setCreated({
-        id: data.characterId,
-        // The POST path returns it directly; the early-create PUT path carries
-        // it forward in `createdChar`. Bare id as last resort (link would 404 —
-        // never happens on either real path).
-        shortId: data.shortId ?? createdChar?.shortId ?? data.characterId,
-        name: payload.name,
-        loreNote,
-      });
+      setCreated({ ref, name: payload.name, loreNote });
       router.refresh();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Couldn't create the character.");
@@ -297,7 +283,7 @@ export function BlankCharacterEditor() {
           onClose={() => setGenerateOpen(false)}
           subject={{
             kind: "character",
-            ref: createdChar.shortId,
+            ref: createdChar.ref,
             name: form.name,
             description: form.description,
             personality: form.personality,
@@ -347,7 +333,7 @@ export function BlankCharacterEditor() {
  * character already exists, so this must not roll the whole submit back.
  */
 async function persistLore(
-  characterId: string,
+  characterRef: string,
   characterName: string,
   entries: LoreDraft[],
 ): Promise<string> {
@@ -356,7 +342,7 @@ async function persistLore(
   try {
     const { lorebook } = await apiSend<{ lorebook: { id: string } }>("POST", LOREBOOKS_API, {
       name: `${characterName} — lore`,
-      characterIds: [characterId],
+      characterRefs: [characterRef],
     });
     for (const entry of usable) {
       await apiSend(
@@ -377,7 +363,7 @@ function CreatedScreen({
   created,
   onAnother,
 }: {
-  created: { id: string; shortId: string; name: string; loreNote: string } | null;
+  created: { ref: string; name: string; loreNote: string } | null;
   onAnother: () => void;
 }) {
   if (!created) return null;
@@ -395,7 +381,7 @@ function CreatedScreen({
         </p>
       ) : null}
       <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-        <Link href={chatUrl(created.shortId)}>
+        <Link href={chatUrl(created.ref)}>
           <Button type="button" size="lg">
             Start chatting
           </Button>

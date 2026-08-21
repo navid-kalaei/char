@@ -97,7 +97,7 @@ function rowToEntry(r: EntryRow): LorebookEntry {
   };
 }
 
-/** Assemble full Lorebook objects (entries + characterIds) for the given rows. */
+/** Assemble full Lorebook objects (entries + characterRefs) for the given rows. */
 async function assemble(books: LorebookRow[]): Promise<Lorebook[]> {
   if (books.length === 0) return [];
   const ids = books.map((b) => b.id);
@@ -107,12 +107,17 @@ async function assemble(books: LorebookRow[]): Promise<Lorebook[]> {
       .from(lorebookEntry)
       .where(inArray(lorebookEntry.lorebookId, ids))
       .orderBy(asc(lorebookEntry.createdAt)),
+    // The junction keys on the lineage uuid (§10 A2 leaves internal FKs there),
+    // but `Lorebook.characterRefs` is a WIRE field — the character editor posts
+    // it straight back — so the ref is joined in here rather than translated by
+    // every consumer.
     db
       .select({
         lorebookId: lorebookCharacter.lorebookId,
-        characterId: lorebookCharacter.characterId,
+        characterRef: characterLineage.shortId,
       })
       .from(lorebookCharacter)
+      .innerJoin(characterLineage, eq(characterLineage.id, lorebookCharacter.characterId))
       .where(inArray(lorebookCharacter.lorebookId, ids)),
   ]);
   const entriesByBook = new Map<string, LorebookEntry[]>();
@@ -124,7 +129,7 @@ async function assemble(books: LorebookRow[]): Promise<Lorebook[]> {
   const charsByBook = new Map<string, string[]>();
   for (const l of links) {
     const list = charsByBook.get(l.lorebookId) ?? [];
-    list.push(l.characterId);
+    list.push(l.characterRef);
     charsByBook.set(l.lorebookId, list);
   }
   return books.map((b) => ({
@@ -134,7 +139,7 @@ async function assemble(books: LorebookRow[]): Promise<Lorebook[]> {
     name: b.name,
     description: b.description,
     globallyEnabled: b.globallyEnabled,
-    characterIds: charsByBook.get(b.id) ?? [],
+    characterRefs: charsByBook.get(b.id) ?? [],
     entries: entriesByBook.get(b.id) ?? [],
     createdAt: b.createdAt,
     updatedAt: b.updatedAt,
@@ -167,14 +172,18 @@ async function ownedBook(userId: string, ref: string): Promise<LorebookRow> {
  * reason the delete in `setLorebookLinksForCharacter` must stay ownership-scoped.
  * A foreign or unknown id simply doesn't come back, so a short count is the 404.
  */
-async function assertOwnedCharacters(userId: string, characterIds: string[]): Promise<void> {
-  const wanted = [...new Set(characterIds)];
-  if (wanted.length === 0) return;
+/** Refs in, uuid PKs out — the ONE place the two currencies meet on this path,
+ *  mirroring `setLorebookLinksForCharacter`'s book side. A foreign or unknown
+ *  ref simply doesn't come back, so a short count is the 404. */
+async function ownedCharacterIds(userId: string, characterRefs: string[]): Promise<string[]> {
+  const wanted = [...new Set(characterRefs)];
+  if (wanted.length === 0) return [];
   const owned = await db
     .select({ id: characterLineage.id })
     .from(characterLineage)
-    .where(and(eq(characterLineage.userId, userId), inArray(characterLineage.id, wanted)));
+    .where(and(eq(characterLineage.userId, userId), inArray(characterLineage.shortId, wanted)));
   if (owned.length !== wanted.length) throw new LorebookError(404, "Character not found");
+  return owned.map((r) => r.id);
 }
 
 async function setCharacterLinks(lorebookId: string, characterIds: string[]): Promise<void> {
@@ -268,9 +277,9 @@ export async function createLorebook(userId: string, input: LorebookInput): Prom
   const now = Date.now();
   const id = randomUUID();
   const shortId = newPublicId();
-  const characterIds = Array.isArray(input.characterIds) ? [...input.characterIds] : [];
+  const characterRefs = Array.isArray(input.characterRefs) ? [...input.characterRefs] : [];
   // Before the insert: a rejected link must not leave a half-created book behind.
-  await assertOwnedCharacters(userId, characterIds);
+  const characterIds = await ownedCharacterIds(userId, characterRefs);
   await db.insert(lorebook).values({
     id,
     shortId,
@@ -287,7 +296,7 @@ export async function createLorebook(userId: string, input: LorebookInput): Prom
     name: input.name.trim(),
     description: input.description?.trim() ?? "",
     globallyEnabled: Boolean(input.globallyEnabled),
-    characterIds,
+    characterRefs,
     entries: [],
     createdAt: now,
     updatedAt: now,
@@ -304,7 +313,9 @@ export async function updateLorebook(
   const name = input.name?.trim() ?? existing.name;
   if (!name) throw new LorebookError(400, "Lorebook name is required");
   // Before the update, for the same reason as in createLorebook.
-  if (Array.isArray(input.characterIds)) await assertOwnedCharacters(userId, input.characterIds);
+  const nextLinks = Array.isArray(input.characterRefs)
+    ? await ownedCharacterIds(userId, input.characterRefs)
+    : null;
   await db
     .update(lorebook)
     .set({
@@ -314,7 +325,7 @@ export async function updateLorebook(
       updatedAt: Date.now(),
     })
     .where(and(eq(lorebook.id, id), eq(lorebook.userId, userId)));
-  if (Array.isArray(input.characterIds)) await setCharacterLinks(id, input.characterIds);
+  if (nextLinks) await setCharacterLinks(id, nextLinks);
   const updated = await getLorebook(userId, ref);
   if (!updated) throw new LorebookError(404, "Lorebook not found");
   return updated;

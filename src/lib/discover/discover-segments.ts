@@ -53,8 +53,8 @@ async function querySegment(gender: string): Promise<string[]> {
           ${USAGE_BY_CHARACTER}
             JOIN "user" u ON u.id = ue.user_id
            WHERE u.gender = ${gender}
-             AND ue.character_id IS NOT NULL
-             AND ue.character_id <> ''
+             AND ue.card_id IS NOT NULL
+             AND ue.card_id <> ''
           ${GROUP_BY_CHARACTER}
           HAVING count(DISTINCT ue.user_id) >= ${DISCOVER_PRIVACY_MIN_USERS}
            ORDER BY users DESC, c.public_id ASC

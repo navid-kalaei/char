@@ -20,9 +20,9 @@ export const maxDuration = 60;
  *
  *   1. the bytes — re-hashed here and matched against the reviewed digest, so the file
  *      that lands is the file that was reviewed (a swap is rejected, not imported);
- *   2. a lineageId per file — re-verified against the SESSION USER via getCharacter,
- *      which returns null for a character they don't own. A forged id is a 404, never
- *      a write into someone else's account.
+ *   2. a character REF per file — re-resolved against the SESSION USER via
+ *      resolveLineageRef, which finds nothing for a character they don't own. A
+ *      forged ref is a 404, never a write into someone else's account.
  *
  * The pinned cardId is resolved server-side from the lineage; the client never names a
  * snapshot. Each chat is written in ONE advisory-locked transaction (createImportedChat),

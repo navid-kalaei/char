@@ -168,9 +168,12 @@ export async function forkPublishedChat(
     (l) => l.source === "public",
   );
   let lineageId = existing?.id;
+  let lineageRef = existing?.shortId;
   if (!lineageId) {
     await addPointer(userId, source.characterCardId, "public", now);
-    lineageId = await createLineage(userId, source.characterCardId, "public", now);
+    const made = await createLineage(userId, source.characterCardId, "public", now);
+    lineageId = made.id;
+    lineageRef = made.shortId;
   }
 
   const created = await createForkedChat(userId, {
@@ -208,11 +211,14 @@ export async function forkPublishedChat(
   // lineage's needs one read (an existing lineage was found by card, a fresh
   // one is returned as a bare id).
   const lineage = existing ?? (await getLineage(userId, lineageId));
+  // No `?? lineageId` fallback: a uuid in a chat URL resolves nowhere (§7.1),
+  // so a missing lineage is a failure, not a link the user would land a 404 on.
+  if (!lineage) return { ok: false, code: "character_unavailable", message: "That character is no longer available." };
   return {
     ok: true,
     chatId: created.id,
     lineageId,
-    url: chatUrl(lineage?.shortId ?? lineageId, created.shortId),
+    url: chatUrl(lineage.shortId, created.shortId),
     carriedMessages: messages.length,
   };
 }

@@ -101,8 +101,9 @@ export const CommitSelectionsSchema = z.object({
     .array(
       z.object({
         sha256: z.string().regex(/^[a-f0-9]{64}$/, "bad digest"),
-        // Shape only — ownership is proven server-side in commitFiles (getCharacter).
-        lineageId: z.string().min(1).max(200),
+        // Shape only — ownership is proven server-side in commitFiles
+        // (resolveLineageRef, which matches short_id AND userId).
+        characterRef: z.string().min(1).max(200),
       })
     )
     .min(1)

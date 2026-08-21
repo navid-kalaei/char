@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 // Relative-safe alias: this module is also loaded by the strip-only script loader
 // (scripts/ts-register.mjs), which honours the "@/" alias but not a bare dir import.
-import { db, publishedCharacter, publishedCharacterVersion } from "@/db/index";
+import { characterLineage, db, publishedCharacter, publishedCharacterVersion } from "@/db/index";
 import type { ImageScreenVerdict, RemovalKind } from "@/lib/community/types";
 import { characterUrl } from "@/lib/community/urls";
 import { nowMs } from "@/lib/now";
@@ -708,15 +708,19 @@ export async function setCatalogFeatured(publicId: string, featured: boolean): P
   return rows.length > 0;
 }
 
-/** The source lineage ids this user currently has LIVE on Discover — drives the
- *  "Published ✓" badge on the admin's own library grid. */
-export async function listPublishedSourceLineageIds(sourceUserId: string): Promise<Set<string>> {
+/** The source character REFS this user currently has LIVE on Discover — drives
+ *  the "Published ✓" badge on the admin's own library grid. Refs, not lineage
+ *  uuids, because the grid holds `Character.id` (§10 A2); the join is what keeps
+ *  the badge from silently never matching. A published row whose lineage is gone
+ *  simply drops out — there is no card left to badge. */
+export async function listPublishedSourceRefs(sourceUserId: string): Promise<Set<string>> {
   if (!isSafeId(sourceUserId)) return new Set();
   const rows = await db
-    .select({ sourceLineageId: publishedCharacter.sourceLineageId })
+    .select({ ref: characterLineage.shortId })
     .from(publishedCharacter)
+    .innerJoin(characterLineage, eq(characterLineage.id, publishedCharacter.sourceLineageId))
     .where(
       and(eq(publishedCharacter.sourceUserId, sourceUserId), liveOnly()),
     );
-  return new Set(rows.map((r) => r.sourceLineageId));
+  return new Set(rows.map((r) => r.ref));
 }

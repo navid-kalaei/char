@@ -25,7 +25,7 @@ import {
 } from "@/lib/billing/char-catalog";
 import { type FakeInferenceOverride } from "@/lib/billing/fake-inference";
 import {
-  getCharacter,
+  getCharacterById,
   getCharacterSnapshot,
   type Character,
 } from "@/lib/characters/characters";
@@ -217,7 +217,7 @@ export async function prepareChatTurn(
   // `current` resolves the lineage's live snapshot; the chat may be PINNED to an
   // older one (see getCharacterSnapshot below).
   const [current, persona, settings] = await Promise.all([
-    getCharacter(userId, lineageId),
+    getCharacterById(userId, lineageId),
     getActivePersona(userId),
     readEffectiveSettings(userId),
   ]);

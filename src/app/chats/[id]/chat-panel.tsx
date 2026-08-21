@@ -97,7 +97,13 @@ interface PersonaSwitchMark {
 }
 
 interface ChatPanelProps {
-  /** lineageId — the character identity, used for routing + the inference call. */
+  /**
+   * The lineage uuid. Kept ONLY for analytics and the browser-local
+   * images-seen key — every route, push and API call in this tree addresses the
+   * character by `characterRef`. Like `chatId` below, it stays a uuid so one
+   * funnel isn't split across two id spaces (§10 A2 retires the uuid as the API
+   * currency, not as the analytics key).
+   */
   characterId: string;
   /** Humane URL ref (short id) — the ONLY form links/pushes emit. */
   characterRef: string;
@@ -371,7 +377,6 @@ export function ChatPanel({
   // place, and the result cards that land in the thread. A delivered image
   // joins the gallery, so it refreshes the same SWR list the ▤ chip counts.
   const image = useChatImageMode({
-    lineageId: characterId,
     characterRef,
     // Ladder rung 2: typing collapses the label to the icon.
     typing: draft.trim().length > 0,
@@ -580,7 +585,6 @@ export function ChatPanel({
 
   const menu = (scrim: boolean) => (
     <ChatMenu
-      characterId={characterId}
       characterRef={characterRef}
       chatRef={chatRef}
       currentTitle={currentTitle}
@@ -634,11 +638,11 @@ export function ChatPanel({
                 scrim
               />
               <ContextInfoButton
-                characterId={characterId}
+                characterRef={characterRef}
                 // The token probe takes its ids in the BODY, not a path, and
                 // `/api/tokens/context` is a computation the scheme leaves alone
                 // (§11 misc) — so it keeps the internal ids until that family moves.
-                chatId={chatId}
+                chatRef={chatRef}
                 draft={draft}
                 messageCount={messages.length}
                 paused={pending}
@@ -689,11 +693,11 @@ export function ChatPanel({
                 onSwitched={onPersonaSwitched}
               />
               <ContextInfoButton
-                characterId={characterId}
+                characterRef={characterRef}
                 // The token probe takes its ids in the BODY, not a path, and
                 // `/api/tokens/context` is a computation the scheme leaves alone
                 // (§11 misc) — so it keeps the internal ids until that family moves.
-                chatId={chatId}
+                chatRef={chatRef}
                 draft={draft}
                 messageCount={messages.length}
                 paused={pending}
@@ -1089,7 +1093,6 @@ export function ChatPanel({
             start below the header; on mobile each takes the whole screen. */}
         <MemoryDrawer
           chatRef={chatRef}
-          characterId={characterId}
           characterRef={characterRef}
           open={memoryOpen}
           onClose={() => setOpenPanel(null)}
@@ -1102,7 +1105,7 @@ export function ChatPanel({
           open={openPanel === "gallery"}
           onClose={() => setOpenPanel(null)}
           characterName={characterName}
-          lineageId={characterId}
+          characterRef={characterRef}
           cardArt={avatarPath}
           currentPortrait={portraitSrc}
           onUsePortrait={(src) => setPortraitOverride(src === avatarPath ? null : src)}

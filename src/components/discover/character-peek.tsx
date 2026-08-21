@@ -23,18 +23,14 @@ import { characterCloneApi } from "@/lib/api-urls";
 export interface CharacterPeekData {
   name: string;
   /**
-   * The character identity — and it is NOT one id tier. On a Discover card this
-   * is the catalog PUBLIC id (`publicCardToCharacter` makes the catalog row's
-   * publicId the synthetic lineage's id); on a saved library card it is the
-   * private lineage uuid. Only the public case ever reaches "make a copy to
-   * edit" (the button is hidden when `saved`), which is the only reason passing
-   * it straight to the clone API is correct.
-   *
-   * Kept named `lineageId` for now — the honest name is a separate rename that
-   * ripples through peek-data and every card surface. The route it feeds says
-   * the same thing: `/api/community/characters/[id]/clone` takes a public id.
+   * The ref that addresses this character on the surface it came from (§10 A2):
+   * the catalog PUBLIC id on a Discover card, the private lineage short ref on a
+   * saved library card — `Character.id` in both cases. Only the public case ever
+   * reaches "make a copy to edit" (the button is hidden when `saved`), which is
+   * why handing it straight to `/api/community/characters/[id]/clone` — a route
+   * that takes a public id — is correct.
    */
-  lineageId: string;
+  characterRef: string;
   avatarPath: string;
   /** Summariser-derived personality keywords — plain chips, never links. */
   traits: string[];
@@ -74,12 +70,12 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
   async function copyToEdit() {
     setCopying(true);
     try {
-      const data = await apiSend<{ lineageId?: string; shortId?: string }>(
+      const data = await apiSend<{ ref?: string }>(
         "POST",
-        characterCloneApi(peek.lineageId)
+        characterCloneApi(peek.characterRef)
       );
-      if (data.lineageId) {
-        const ref = data.shortId ?? data.lineageId;
+      const ref = data.ref;
+      if (ref) {
         // The "this is your private copy" banner used to ride `?copied=1`. It is
         // an arrival note reachable ONLY by this internal navigation — never
         // bookmarked, never shared — so §11.10 keeps it out of the URL. A

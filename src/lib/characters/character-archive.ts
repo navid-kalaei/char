@@ -4,7 +4,7 @@ import { idSetStore } from "@/lib/db/id-set-store";
  * Archiving is a char-side concept: a small per-user registry of archived
  * character ids used to hide them from the main library grid. The character
  * record itself is untouched — archiving is instant, lossless, and reversible.
- * The character still works if opened directly (see getCharacter); archive only
+ * The character still works if opened directly (see getCharacterById); archive only
  * declutters the library. Permanent removal is a separate, explicit Delete.
  */
 

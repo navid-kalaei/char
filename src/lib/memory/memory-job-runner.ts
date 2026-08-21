@@ -7,7 +7,7 @@
 
 import { readChatById, setVectorIndexed } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
-import { getCharacter } from "@/lib/characters/characters";
+import { getCharacterById } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { insertMessages, type MemoryItem } from "@/lib/memory/vector-memory";
 import { runManualExtraction } from "@/lib/memory/memory-extract-on-demand";
@@ -125,7 +125,7 @@ async function runVectorSlice(job: MemoryJob): Promise<SliceOutcome> {
 
   const to = Math.min(from + VECTOR_BATCH, indexTarget);
 
-  const character = chat.lineageId ? await getCharacter(userId, chat.lineageId) : null;
+  const character = chat.lineageId ? await getCharacterById(userId, chat.lineageId) : null;
   const characterName = character?.name ?? "Character";
   const persona = await getActivePersona(userId).catch(() => null);
   const userLabel = (persona?.name ?? "User").trim() || "User";

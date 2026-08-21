@@ -26,7 +26,7 @@ import { countCommentsForTargets } from "@/lib/community/comments";
 import { publishedImageUrl } from "@/lib/community/urls";
 import { imagePath } from "@/lib/images/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
-import { getCharacter, characterToCardInput, updateCharacterCard } from "@/lib/characters/characters";
+import { getCharacterById, characterToCardInput, updateCharacterCard } from "@/lib/characters/characters";
 import { getPersona, saveAvatar } from "@/lib/personas/personas";
 import type { GeneratedImageView } from "@/lib/validators";
 
@@ -287,7 +287,7 @@ export async function applyImageAsAvatar(
     return { ok: true, kind: "persona", avatarUrl: updated.avatarPath ?? "" };
   }
 
-  const character = await getCharacter(userId, target.characterLineageId);
+  const character = await getCharacterById(userId, target.characterLineageId);
   if (!character) return { ok: false, code: "not_found", message: "Character not found." };
   // Already the current avatar (the §10.3 copy makes the card's avatarHash the
   // generation's hash) → idempotent no-op: no re-save, no CAS window to lose.

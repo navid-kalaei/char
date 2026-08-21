@@ -13,7 +13,8 @@
 // be shown "12 messages from Akiko" and have something else land.
 
 import { createHash } from "crypto";
-import { listCharacters, getCharacter } from "@/lib/characters/characters";
+import { listCharacters, getCharacterById } from "@/lib/characters/characters";
+import { resolveLineageRef } from "@/lib/characters/character-store";
 import { createImportedChat } from "@/lib/chat/chats";
 import { enqueueMemoryJob } from "@/lib/memory/memory-jobs";
 import { assertNever } from "@/lib/utils";
@@ -29,9 +30,10 @@ export interface UploadedFile {
 /** Why a file cannot be imported. A closed set — the UI switches over it. */
 export type SkipReason = "group_chat" | "no_messages" | "not_jsonl" | "too_large" | "duplicate";
 
-/** A character the user owns, offered for manual resolution. */
+/** A character the user owns, offered for manual resolution. Addressed by its
+ *  humane ref — the one id currency the client ever sees (§10 A2). */
 export interface CharacterOption {
-  lineageId: string;
+  ref: string;
   name: string;
 }
 
@@ -51,8 +53,9 @@ export interface AnalyzedFile {
   droppedExtras?: boolean;
   /** The name we read out of the file, for the "no match" explanation. */
   characterName?: string | null;
-  /** Auto-matched lineage, preselected in the review table. Null when unresolved. */
-  matchedLineageId?: string | null;
+  /** Auto-matched character ref, preselected in the review table. Null when
+   *  unresolved. */
+  matchedRef?: string | null;
   /** Set on status:"skipped". */
   reason?: SkipReason;
   /** Human-readable detail for a skip (which cap, which speakers). */
@@ -129,7 +132,7 @@ export async function analyzeFiles(
   existingHashes: Set<string>
 ): Promise<AnalysisResult> {
   const owned = await listCharacters(userId);
-  const characters: CharacterOption[] = owned.map((c) => ({ lineageId: c.id, name: c.name }));
+  const characters: CharacterOption[] = owned.map((c) => ({ ref: c.id, name: c.name }));
 
   const analyzed: AnalyzedFile[] = files.map((file) => {
     const hash = sha256(file.bytes);
@@ -180,7 +183,7 @@ export async function analyzeFiles(
           skippedLines: chat.skippedLines,
           droppedExtras: chat.droppedExtras,
           characterName: chat.characterName,
-          matchedLineageId: matched?.lineageId ?? null,
+          matchedRef: matched?.ref ?? null,
         };
       }
       default:
@@ -191,21 +194,20 @@ export async function analyzeFiles(
   return { files: analyzed, characters };
 }
 
-/** The client's per-file commit instruction. Ids here are UNTRUSTED. */
+/** The client's per-file commit instruction. Refs here are UNTRUSTED. */
 export interface CommitSelection {
   sha256: string;
-  lineageId: string;
+  characterRef: string;
 }
 
 export type CommitOutcome =
   | {
       filename: string;
       ok: true;
-      chatId: string;
-      lineageId: string;
-      /** Humane URL refs (short ids) — what the success links emit. */
-      chatShortId: string;
-      lineageShortId: string;
+      /** Humane URL refs (short ids) — what the success links emit, and the only
+       *  ids that leave this module. */
+      chatRef: string;
+      characterRef: string;
       messageCount: number;
     }
   | { filename: string; ok: false; error: string };
@@ -219,13 +221,13 @@ export async function commitFiles(
   files: UploadedFile[],
   selections: CommitSelection[]
 ): Promise<CommitOutcome[]> {
-  const byHash = new Map(selections.map((s) => [s.sha256, s.lineageId]));
+  const byHash = new Map(selections.map((s) => [s.sha256, s.characterRef]));
   const outcomes: CommitOutcome[] = [];
 
   for (const file of files) {
     const hash = sha256(file.bytes);
-    const lineageId = byHash.get(hash);
-    if (!lineageId) {
+    const characterRef = byHash.get(hash);
+    if (!characterRef) {
       // The bytes don't match any reviewed file → the upload was swapped between
       // analyze and commit. Refuse it rather than import something unreviewed.
       outcomes.push({
@@ -236,11 +238,13 @@ export async function commitFiles(
       continue;
     }
 
-    // OWNERSHIP. getCharacter resolves the lineage under THIS user and returns null
-    // when they don't own it — so a forged lineageId belonging to someone else lands
-    // here as "character not found", not as a chat written into their account.
-    const character = await getCharacter(userId, lineageId);
-    if (!character) {
+    // OWNERSHIP. resolveLineageRef matches short_id AND userId, so a forged ref
+    // belonging to someone else finds nothing and lands here as "character not
+    // found" — byte-identical to a ref that never existed (§10 A10), not as a
+    // chat written into their account.
+    const resolved = await resolveLineageRef(userId, characterRef);
+    const character = resolved ? await getCharacterById(userId, resolved.id) : null;
+    if (!character || !resolved) {
       outcomes.push({ filename: file.filename, ok: false, error: "Character not found." });
       continue;
     }
@@ -259,7 +263,7 @@ export async function commitFiles(
     }
 
     const result = await createImportedChat(userId, {
-      lineageId,
+      lineageId: resolved.id,
       // Pin to the lineage's CURRENT snapshot, resolved server-side. The client never
       // supplies a cardId.
       cardId: character.cardId,
@@ -287,10 +291,8 @@ export async function commitFiles(
     outcomes.push({
       filename: file.filename,
       ok: true,
-      chatId: result.chat.id,
-      lineageId,
-      chatShortId: result.chat.shortId,
-      lineageShortId: character.shortId ?? lineageId,
+      chatRef: result.chat.shortId,
+      characterRef,
       messageCount: parsed.chat.messages.length,
     });
   }

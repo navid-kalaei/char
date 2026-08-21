@@ -74,7 +74,7 @@ import {
   CharacterEditConflict,
   characterToCardInput,
   createCharacterCard,
-  getCharacter,
+  getCharacterById,
   updateCharacterCard,
   type Character,
 } from "@/lib/characters/characters";
@@ -725,7 +725,7 @@ async function applyCardStage(
   mutate: (input: CharacterCardInput) => CharacterCardInput,
 ): Promise<boolean> {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const c = await getCharacter(userId, lineageId);
+    const c = await getCharacterById(userId, lineageId);
     if (!c) return false; // character deleted mid-build → canceled
     try {
       await updateCharacterCard(userId, lineageId, mutate(characterToCardInput(c)), null, c.cardId);
@@ -769,9 +769,12 @@ async function writeLoreEntries(
       }
     }
     if (!bookId) {
+      // The junction takes the humane ref now (§10 A2) and resolves it back to
+      // the uuid internally; the build row only carries the uuid.
+      const lineage = await getLineage(userId, build.lineageId);
       const book = await createLorebook(userId, {
         name: characterName.trim() || "Lorebook",
-        characterIds: [build.lineageId],
+        characterRefs: lineage ? [lineage.shortId] : [],
       });
       bookId = book.id;
     }
@@ -847,7 +850,7 @@ async function applySectionResult(
       return applyCardStage(userId, build.lineageId, (i) => ({ ...i, scenario: r.story }));
     }
     case "lore": {
-      const c = await getCharacter(userId, build.lineageId);
+      const c = await getCharacterById(userId, build.lineageId);
       if (!c) return false;
       return writeLoreEntries(userId, build, c.name, parsed as CreatorLoreResult);
     }
@@ -1212,7 +1215,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
 
   try {
     const idea = await getIdea(userId, build.ideaId);
-    const character = await getCharacter(userId, lineageId);
+    const character = await getCharacterById(userId, lineageId);
     if (!idea || !character) {
       // Idea or character deleted under us — the row is cascading away.
       if (money.charge === "held" && money.reserveId) {
@@ -1507,7 +1510,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
       }
       takeCost(gen);
       const name =
-        blueprint?.identity.name ?? (await getCharacter(userId, lineageId))?.name ?? "";
+        blueprint?.identity.name ?? (await getCharacterById(userId, lineageId))?.name ?? "";
       const ok = await writeLoreEntries(userId, build, name, gen.object);
       if (!ok) {
         await mark("lore", "failed", "apply_failed");
@@ -1521,7 +1524,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
       await Promise.all([runProfile(), runOpening(), runVoice(), runLore()]);
       // Drift check (§12 guard (a)) — warn-only; countable in the ops feed.
       if (blueprint) {
-        const c = await getCharacter(userId, lineageId);
+        const c = await getCharacterById(userId, lineageId);
         if (c) {
           const cardText = [
             c.description,
@@ -1703,7 +1706,7 @@ async function runFirstPortrait(
       })
       .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, build.id)));
   }
-  const character = await getCharacter(userId, build.lineageId);
+  const character = await getCharacterById(userId, build.lineageId);
   const result = await generateImage(userId, {
     modelId: build.portraitModelId,
     characterLineageId: build.lineageId,
@@ -1892,7 +1895,7 @@ export async function rerollSection(
     return { ok: false, code: "section_not_ready", message: "This section hasn't landed yet." };
   }
   const idea = await getIdea(userId, build.ideaId);
-  const character = await getCharacter(userId, build.lineageId);
+  const character = await getCharacterById(userId, build.lineageId);
   if (!idea || !character) return { ok: false, code: "not_found", message: "Build not found." };
   const suggestion = build.suggestionId
     ? ((await db
@@ -1994,7 +1997,7 @@ export async function restoreLore(userId: string, memberId: string): Promise<Res
   if (build.nextAttemptAt !== null || hasFreshRunning(sections)) {
     return { ok: false, code: "build_busy", message: "The build is still writing — try in a moment." };
   }
-  const character = await getCharacter(userId, build.lineageId);
+  const character = await getCharacterById(userId, build.lineageId);
   if (!character) return { ok: false, code: "not_found", message: "Build not found." };
   const ok = await writeLoreEntries(userId, build, character.name, { entries: prev.data });
   if (!ok) return { ok: false, code: "not_found", message: "Couldn't restore the previous lore." };
@@ -2192,7 +2195,7 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
       await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "model_unavailable");
       return;
     }
-    const character = await getCharacter(batch.userId, build.lineageId);
+    const character = await getCharacterById(batch.userId, build.lineageId);
     const prompt = portraitPrompt(character?.name ?? "", build.look ?? "");
 
     const remaining = Math.max(0, batch.requested - batch.imageIds.length);
@@ -2291,7 +2294,7 @@ export async function getMemberDetail(
   if (!build) return null;
   const [idea, character, lineage, live, batchRows] = await Promise.all([
     getIdea(userId, build.ideaId),
-    getCharacter(userId, build.lineageId),
+    getCharacterById(userId, build.lineageId),
     getLineage(userId, build.lineageId),
     // §05's "Publish…" door: whether this lineage is ALREADY live decides
     // whether the flow opens as a first publish or as version N. Owner-scoped

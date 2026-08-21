@@ -8,7 +8,7 @@ import {
 import { publishedStateForPersona } from "@/lib/community/published-personas";
 import { forkProvenanceForChat } from "@/lib/community/forks";
 import { publishedChatUrl } from "@/lib/community/urls";
-import { getCharacter, getCharacterSnapshot, getVersionInfo } from "@/lib/characters/characters";
+import { getCharacterById, getCharacterSnapshot, getVersionInfo } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
 import {
   getOrCreateActiveChat,
@@ -34,21 +34,22 @@ import { ChatPanel } from "./[id]/chat-panel";
 import { TrackCharacterOpen } from "@/components/track-character-open";
 
 interface ChatRoomProps {
-  /** A lineageId (the character identity). Tolerant of legacy cardId values. */
-  characterId: string;
+  /** The lineage uuid — the character identity. Both callers hand it over
+   *  already resolved from the URL ref, so the room never re-resolves it. */
+  lineageId: string;
   /** When given, that exact chat session is loaded and marked active. */
   requestedChatId?: string;
 }
 
-export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) {
+export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
   const userId = await requireUserId();
-  // `current` resolves the lineage's live snapshot; `lineageId` is its identity.
-  const current = await getCharacter(userId, characterId);
+  // `current` is the lineage's live snapshot. Its `id` is the humane REF (§10
+  // A2) — what every link and push in this tree emits, since UUID URLs no
+  // longer resolve — while `lineageId` stays the identity every store call and
+  // lorebook attachment is keyed by.
+  const current = await getCharacterById(userId, lineageId);
   if (!current) notFound();
-  const lineageId = current.id;
-  // The humane URL ref every link/push in this tree emits (§7.1 inward —
-  // UUID URLs no longer resolve, so this must be the short id).
-  const characterRef = current.shortId ?? lineageId;
+  const characterRef = current.id;
 
   // No NSFW age gate here anymore: Char is 18+-only, every account that gets
   // past requireUserId (which locks out stored minors) is an adult by invariant.

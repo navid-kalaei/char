@@ -37,7 +37,7 @@ export function LorebookEditor({ book, characters }: Props) {
   const [name, setName] = useState(book.name);
   const [description, setDescription] = useState(book.description);
   const [globallyEnabled, setGloballyEnabled] = useState(book.globallyEnabled);
-  const [characterIds, setCharacterIds] = useState<string[]>(book.characterIds);
+  const [characterRefs, setCharacterRefs] = useState<string[]>(book.characterRefs);
   const [bookSaved, setBookSaved] = useState(false);
 
   const saveBook = useAsyncAction(async () => {
@@ -45,7 +45,7 @@ export function LorebookEditor({ book, characters }: Props) {
       name,
       description,
       globallyEnabled,
-      characterIds,
+      characterRefs,
     });
     setBookSaved(true);
     router.refresh();
@@ -53,7 +53,7 @@ export function LorebookEditor({ book, characters }: Props) {
 
   function toggleCharacter(id: string) {
     setBookSaved(false);
-    setCharacterIds((cur) =>
+    setCharacterRefs((cur) =>
       cur.includes(id) ? cur.filter((c) => c !== id) : [...cur, id]
     );
   }
@@ -108,7 +108,7 @@ export function LorebookEditor({ book, characters }: Props) {
                     <label className="flex items-center gap-2 text-sm">
                       <input
                         type="checkbox"
-                        checked={characterIds.includes(c.id)}
+                        checked={characterRefs.includes(c.id)}
                         onChange={() => toggleCharacter(c.id)}
                         className="h-4 w-4 rounded border-input bg-background accent-primary"
                       />

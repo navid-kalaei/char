@@ -28,5 +28,5 @@ export default async function ChatSessionPage(
   // resumes its build instead of opening a half-written room.
   const unborn = await unbornSheetRefs(userId, lineage.id);
   if (unborn) redirect(castMemberUrl(unborn.ideaRef, unborn.memberRef));
-  return <ChatRoom characterId={lineage.id} requestedChatId={chat.id} />;
+  return <ChatRoom lineageId={lineage.id} requestedChatId={chat.id} />;
 }

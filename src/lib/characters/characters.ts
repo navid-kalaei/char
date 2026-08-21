@@ -25,6 +25,7 @@ import { deleteChatsForCharacter } from "@/lib/chat/chats";
 import { reportError } from "@/lib/report-error";
 import { isUniqueViolation } from "@/lib/db/errors";
 import * as cstore from "@/lib/characters/character-store";
+import { isPublicId } from "@/lib/short-id";
 
 /**
  * Characters live in the char-owned, content-addressed store (character-store.ts):
@@ -46,13 +47,19 @@ interface CardSummary {
 type CharacterNote = DepthPrompt;
 
 export interface Character {
-  /** Identity = lineageId. Stable across edits; what routes/library/chat use. */
+  /**
+   * The ref that addresses this character ON THE SURFACE IT CAME FROM (§10 A2):
+   * the lineage's humane short id for an owned character, the catalog public id
+   * for a published one. Both are `newPublicId()` values, so this is one id
+   * currency with two namespaces — not the uuid-or-ref polymorphism it used to
+   * be, where `recordToCharacter` set a lineage uuid and `publicCardToCharacter`
+   * set a public id under the same name.
+   *
+   * `source` (from the store) discriminates when a caller needs to know which
+   * namespace it holds. The lineage UUID never appears here — server code that
+   * needs it holds it directly or reads through `getCharacterById`.
+   */
   id: string;
-  /** Humane URL alias (short-id.ts) — the ref links pass to `chatUrl()` /
-   *  `characterEditorUrl()`. Present on owned characters (set from the
-   *  lineage); absent on lineage-less projections (e.g. a public card view),
-   *  where callers fall back to `id` and the page 308s to the short form. */
-  shortId?: string;
   /** The snapshot bytes this view resolves to (current snapshot, or the pinned
    *  one for a chat). Used for avatar serving + prompt compose. */
   cardId: string;
@@ -485,8 +492,8 @@ function recordToCharacter(
     date_added: lineage.addedAt,
   };
   const ch = toCharacter(entry, archived);
-  ch.id = lineage.id; // identity = lineageId (toCharacter set it to the cardId)
-  ch.shortId = lineage.shortId;
+  // §10 A2: identity on the wire is the lineage's humane ref, not its uuid.
+  ch.id = lineage.shortId;
   ch.cardId = record.cardId; // the snapshot bytes this view resolves to
   ch.avatarHash = record.avatarHash;
   ch.source = lineage.source;
@@ -560,8 +567,17 @@ export async function listCharacters(userId: string): Promise<Character[]> {
  * `chat.lineage_id` NOT NULL, which removed the last caller that could reach it.
  * One id space in, one out.
  */
-export async function getCharacter(userId: string, id: string): Promise<Character | null> {
-  const lineage = await cstore.getLineage(userId, id);
+export async function getCharacterById(userId: string, lineageId: string): Promise<Character | null> {
+  // One guard, all callers (fragility: fix it where they route through). Both a
+  // lineage uuid and a humane ref are `string`, so tsc cannot tell them apart —
+  // but `isPublicId` can: a uuid has dashes and a cardId is 32-hex containing
+  // `0`/`1`, neither of which is in the short-id alphabet. A ref arriving here
+  // means a caller mixed the currencies, and silently returning null would hide
+  // it as "character not found".
+  if (isPublicId(lineageId)) {
+    throw new Error("getCharacterById received a humane ref, not a lineage uuid");
+  }
+  const lineage = await cstore.getLineage(userId, lineageId);
   if (!lineage) return null;
   const rec = await cstore.getCard(lineage.currentCardId);
   if (!rec) return null;
@@ -698,9 +714,9 @@ export async function writeCharacterTags(
 /** The result every create/edit/clone path returns. `characterId` is the
  *  navigation id (the lineageId); `cardId` is the new snapshot bytes. */
 export interface CharacterMutationResult {
-  /** lineageId — what the client navigates with (/chat/<characterId>). */
-  characterId: string;
-  /** The lineageId (alias of characterId, for clarity at call sites). */
+  /** The humane SHORT ref — what the client navigates with (§10 A2). */
+  ref: string;
+  /** The internal lineage uuid, for the server-side reads that key on it. */
   lineageId: string;
   /** The resolved snapshot bytes (current snapshot). */
   cardId: string;
@@ -723,9 +739,9 @@ export async function createCharacterCard(
   }
   const now = Date.now();
   const cardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
-  const lineageId = await cstore.createLineage(userId, cardId, "created", now);
+  const made = await cstore.createLineage(userId, cardId, "created", now);
   await cstore.addPointer(userId, cardId, "created", now);
-  return { characterId: lineageId, lineageId, cardId, avatarFile: `${cardId}.png` };
+  return { ref: made.shortId, lineageId: made.id, cardId, avatarFile: `${cardId}.png` };
 }
 
 /** Raised when an edit's base snapshot is no longer the lineage's current one
@@ -792,7 +808,7 @@ export async function updateCharacterCard(
   // in place ("version N is now current") without a second round-trip.
   const versions = await listCharacterHistory(userId, lineageId);
   const version = versions.find((v) => v.cardId === newCardId)?.version ?? null;
-  return { characterId: lineageId, lineageId, cardId: newCardId, avatarFile: `${newCardId}.png`, changed, version };
+  return { ref: lineage.shortId, lineageId, cardId: newCardId, avatarFile: `${newCardId}.png`, changed, version };
 }
 
 /** Move a lineage to a new current snapshot (+ entitlement pointer), translating
@@ -840,7 +856,7 @@ export async function revertCharacter(
     await moveLineageCurrent(userId, lineage, targetCardId, Date.now());
   }
   return {
-    characterId: lineageId,
+    ref: lineage.shortId,
     lineageId,
     cardId: targetCardId,
     avatarFile: `${targetCardId}.png`,

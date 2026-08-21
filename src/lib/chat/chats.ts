@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { and, asc, eq, gte, inArray, max, sql } from "drizzle-orm";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
+import { lineageRefsById } from "@/lib/characters/character-store";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import. Tables are aliased with a `Table`
@@ -11,6 +12,7 @@ import {
   chatMessage as chatMessageTable,
   messageSwipe as messageSwipeTable,
   chatActive as chatActiveTable,
+  characterLineage,
 } from "@/db/index";
 import { readArchivedChatIds, removeFromArchive } from "@/lib/chat/chat-archive";
 import { messageSnippet } from "@/lib/chat/chat-snippet";
@@ -1075,23 +1077,31 @@ export async function getResumeChatId(
  * 0005 backfill couldn't map (their character was already gone) — there's no
  * character to resume into, and the map is keyed by lineageId regardless.
  */
-export async function getResumeChatMap(userId: string): Promise<Record<string, string>> {
-  const chats = (await listChats(userId)).filter((c) => !c.archived); // recent activity first
-  const anyPick: Record<string, string> = {};
-  const realPick: Record<string, string> = {};
+export async function getResumeChatMap(userId: string): Promise<Map<string, string>> {
+  const [chats, refs] = await Promise.all([
+    listChats(userId).then((all) => all.filter((c) => !c.archived)), // recent first
+    lineageRefsById(userId),
+  ]);
+  const anyPick = new Map<string, string>();
+  const realPick = new Map<string, string>();
   for (const c of chats) {
-    if (!(c.lineageId in anyPick)) anyPick[c.lineageId] = c.id;
-    if (hasUserTurn(c) && !(c.lineageId in realPick)) realPick[c.lineageId] = c.id;
+    // Keyed by the character's REF and valued with the chat's — the two ids the
+    // consumer (`Character.id`, `ChatWire.id`) actually holds since §10 A2. A
+    // lineage with no ref is one the user no longer owns; skipping it is right,
+    // and `?? c.lineageId` would silently reintroduce the wrong key.
+    const ref = refs.get(c.lineageId);
+    if (!ref) continue;
+    if (!anyPick.has(ref)) anyPick.set(ref, c.shortId);
+    if (hasUserTurn(c) && !realPick.has(ref)) realPick.set(ref, c.shortId);
   }
-  return { ...anyPick, ...realPick }; // real conversations take precedence
+  return new Map([...anyPick, ...realPick]); // real conversations take precedence
 }
 
 /** Everything Discover needs about a character's resumable chat. */
 export interface ResumeInfo {
-  /** The chat to resume into (same pick rule as getResumeChatMap). */
-  chatId: string;
-  /** The resume chat's humane URL ref — what `chatUrl()` takes. */
-  chatShortId: string;
+  /** The chat to resume into (same pick rule as getResumeChatMap), by its
+   *  humane ref — what `chatUrl()` takes and the only chat id on the wire. */
+  chatRef: string;
   /** Most-recent activity across ALL of the character's chats (ms epoch). */
   at: number;
   /** One-line preview of the resume chat's last message; "" when it has none. */
@@ -1110,14 +1120,18 @@ export interface ResumeInfo {
  * used" sort each need, so the page reads the chat list once instead of twice.
  * Characters with no chats simply don't appear.
  */
-export async function getResumeInfoMap(
-  userId: string
-): Promise<Record<string, ResumeInfo>> {
-  const chats = (await listChats(userId)).filter((c) => !c.archived); // recent activity first
-  const out: Record<string, ResumeInfo> = {};
+export async function getResumeInfoMap(userId: string): Promise<Map<string, ResumeInfo>> {
+  const [chats, refs] = await Promise.all([
+    listChats(userId).then((all) => all.filter((c) => !c.archived)), // recent first
+    lineageRefsById(userId),
+  ]);
+  const out = new Map<string, ResumeInfo>();
   for (const c of chats) {
+    // Ref-keyed — see getResumeChatMap.
+    const ref = refs.get(c.lineageId);
+    if (!ref) continue;
     const at = lastActivityAt(c);
-    const prev = out[c.lineageId];
+    const prev = out.get(ref);
     // `at` is the character's max across every chat, independent of which chat
     // won the resume pick — a real-but-older conversation still resumes, but
     // "recently used" must reflect the newest touch.
@@ -1126,15 +1140,14 @@ export async function getResumeInfoMap(
     // later one only takes over the resume slot by being a real conversation
     // where the incumbent isn't.
     const takeover = !prev || (hasUserTurn(c) && !prev.started);
-    out[c.lineageId] = takeover
+    out.set(ref, takeover
       ? {
-          chatId: c.id,
-          chatShortId: c.shortId,
+          chatRef: c.shortId,
           at: maxAt,
           snippet: messageSnippet(c.messages[c.messages.length - 1]?.content),
           started: hasUserTurn(c),
         }
-      : { ...prev, at: maxAt };
+      : { ...prev, at: maxAt });
   }
   return out;
 }
@@ -1603,16 +1616,17 @@ export async function listChatsForCharacter(
   return all.filter((c) => c.lineageId === lineageId);
 }
 
-/** Active-chat id per character, keyed by lineageId (chat_active.character_id
- *  holds the lineageId). */
-export async function getActiveChatMap(userId: string): Promise<Record<string, string>> {
+/** The active chat per character, in the ONE currency the surface holds:
+ *  character ref → chat ref (§10 A2). The joins are the translation — a chat or
+ *  lineage that no longer exists simply has no entry. */
+export async function getActiveChatMap(userId: string): Promise<Map<string, string>> {
   const rows = await db
-    .select({ lineageId: chatActiveTable.characterId, chatId: chatActiveTable.chatId })
+    .select({ characterRef: characterLineage.shortId, chatRef: chatTable.shortId })
     .from(chatActiveTable)
+    .innerJoin(characterLineage, eq(characterLineage.id, chatActiveTable.characterId))
+    .innerJoin(chatTable, eq(chatTable.id, chatActiveTable.chatId))
     .where(eq(chatActiveTable.userId, userId));
-  const out: Record<string, string> = {};
-  for (const r of rows) out[r.lineageId] = r.chatId;
-  return out;
+  return new Map(rows.map((r) => [r.characterRef, r.chatRef]));
 }
 
 /** A chat session plus its registry-derived lifecycle flags, for export. */

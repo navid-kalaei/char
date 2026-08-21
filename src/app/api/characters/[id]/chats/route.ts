@@ -13,7 +13,7 @@ import {
   setChatToCurrentSnapshot,
   startNewChat,
 } from "@/lib/chat/chats";
-import { getCharacter, getCharacterSnapshot } from "@/lib/characters/characters";
+import { getCharacterById, getCharacterSnapshot } from "@/lib/characters/characters";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { resolveLineageRef } from "@/lib/characters/character-store";
 
@@ -71,7 +71,7 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const parsed = await readJsonBody(req, PostBodySchema);
   const body = parsed.ok ? parsed.data : {};
   try {
-    const character = await getCharacter(userId, lineageId);
+    const character = await getCharacterById(userId, lineageId);
     if (!character) return notFound();
     if (body.action === "new") {
       // Optionally pin to a specific historical version. getCharacterSnapshot

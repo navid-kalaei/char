@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
-import { getCharacter } from "@/lib/characters/characters";
+import { getCharacterById } from "@/lib/characters/characters";
 import { getLineage } from "@/lib/characters/character-store";
 import { clonePublicCharacter } from "@/lib/characters/public-library";
 import { bumpChatStarted } from "@/lib/characters/published-catalog";
@@ -57,29 +57,23 @@ export default async function StartPage(props: {
   }
   const userId = user.id;
 
-  // Already theirs — just open it. Only for the bare (latest) form: with `?version=`
-  // the visitor asked for a SPECIFIC published snapshot, and their own lineage
-  // may sit on a different one.
-  if (version === undefined) {
-    const owned = await getCharacter(userId, id);
-    if (owned) {
-      if (to === "chat") await bumpChatStarted(id);
-      redirect(landing(owned.shortId ?? id, to));
-    }
-  }
+  // NOTE: there used to be an "already theirs, just open it" fast path here that
+  // called getCharacterById with the CATALOG public id. That can never match a
+  // lineage uuid, so it was dead — and its job is done one call later anyway:
+  // clonePublicCharacter reuses the author's own source lineage, and reuses an
+  // existing public-sourced clone of the same card.
 
   // Copy the public card into their library, then chat with the copy. No NSFW
   // gate here anymore: every account is 18+ by platform invariant.
-  const clonedId = await clonePublicCharacter(userId, id, version);
-  if (!clonedId) notFound();
+  const cloned = await clonePublicCharacter(userId, id, version);
+  if (!cloned) notFound();
   // The character page's "N chats" stat (§3.1). Bumped after the clone succeeds,
   // so it counts real starts; `redirect()` throws, so it must precede it. Only
   // for the chat destination — opening the studio is not starting a chat, and
   // counting it there would quietly inflate the one stat creators read.
   if (to === "chat") await bumpChatStarted(id);
   // Land on the canonical humane URL — the only form the chat page resolves.
-  const cloned = await getLineage(userId, clonedId);
-  redirect(landing(cloned?.shortId ?? clonedId, to));
+  redirect(landing(cloned.ref, to));
 }
 
 /** The two landing paths, both built from the viewer's OWN lineage ref (the

@@ -119,8 +119,9 @@ export function useMessageStreaming({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          characterId,
-          chatId,
+          // No ids in the body: the chat rides the path and the character is
+          // derived from it (§10 A3). `characterId`/`chatId` here are analytics
+          // keys only — the schema stripped them, so sending them was a lie.
           message,
           swipe: isSwipe || undefined,
           continue: isContinue || undefined,

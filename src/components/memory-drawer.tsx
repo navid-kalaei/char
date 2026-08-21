@@ -63,7 +63,6 @@ import { chatMemoryApi, chatMemoryEntityApi, chatMemoryPromoteApi } from "@/lib/
 interface Props {
   chatRef: string;
   /** lineageId — used to link to the character's editor for managing lore. */
-  characterId: string;
   /** Humane URL ref (short id) — what the editor link emits. */
   characterRef: string;
   open: boolean;
@@ -95,7 +94,6 @@ const SECTION_LABEL =
 
 export function MemoryDrawer({
   chatRef,
-  characterId,
   characterRef,
   open,
   onClose,

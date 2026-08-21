@@ -44,7 +44,7 @@ import {
   tombstonePublishedCharacter,
   upsertPublished,
 } from "@/lib/characters/published-catalog";
-import { getCharacter, type Character } from "@/lib/characters/characters";
+import { getCharacterById, type Character } from "@/lib/characters/characters";
 import { getAvatar, getCard, getLineage } from "@/lib/characters/character-store";
 import { unbornSheetRefs } from "@/lib/characters/creator-store";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
@@ -158,9 +158,9 @@ export async function publishCharacter(
   lineageId: string,
   opts: PublishCharacterOptions,
 ): Promise<PublishCharacterResult> {
-  // 1. Ownership. getCharacter is userId-scoped, so a foreign or unknown lineage
+  // 1. Ownership. getCharacterById is userId-scoped, so a foreign or unknown lineage
   // is the SAME miss — no probing another account's library for existence.
-  const character = await getCharacter(userId, lineageId);
+  const character = await getCharacterById(userId, lineageId);
   if (!character) return { ok: false, code: "not_found", message: "Character not found." };
   const cardId = character.cardId;
 

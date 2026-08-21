@@ -19,5 +19,5 @@ export default async function ChatPage(props: { params: Promise<{ id: string }> 
   // has no chat room — resume its build instead of opening a half-written one.
   const unborn = await unbornSheetRefs(userId, lineage.id);
   if (unborn) redirect(castMemberUrl(unborn.ideaRef, unborn.memberRef));
-  return <ChatRoom characterId={lineage.id} />;
+  return <ChatRoom lineageId={lineage.id} />;
 }

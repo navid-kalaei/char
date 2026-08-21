@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
 import { requireUserId } from "@/lib/auth/current-user";
+import { lineageRefsById } from "@/lib/characters/character-store";
 import { listCharacters } from "@/lib/characters/characters";
 import { previewFor } from "@/lib/chat/chat-preview";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -29,18 +30,22 @@ export default async function ChatsPage() {
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
   const userName = activePersona?.name ?? "User";
 
-  const rows: ChatRow[] = chats.map((chat) => {
-    // Chats group + navigate by character identity (lineageId).
-    const lineageId = chat.lineageId;
-    const char = charById.get(lineageId);
+  // Chats group + navigate by character identity, which the chat row holds as a
+  // lineage uuid while every surface id here is a ref (§10 A2). This is the one
+  // translation; a chat whose lineage vanished is dropped rather than linked
+  // with a uuid that resolves nowhere.
+  const refOf = await lineageRefsById(userId);
+
+  const rows: ChatRow[] = chats.flatMap((chat) => {
+    const characterRef = refOf.get(chat.lineageId);
+    if (!characterRef) return [];
+    const char = charById.get(characterRef);
     const characterName = char?.name ?? "Unknown character";
     const { preview, isEmpty } = previewFor(chat, characterName, userName);
     const activityAt = lastActivityAt(chat);
     const publication = publishedBySource.get(chat.id) ?? null;
-    return {
-      chatId: chat.id,
-      characterId: lineageId,
-      characterRef: char?.shortId ?? lineageId,
+    return [{
+      characterRef,
       chatRef: chat.shortId,
       characterName,
       characterAvatar: char?.avatarPath ?? "",
@@ -50,7 +55,7 @@ export default async function ChatsPage() {
       updatedAt: chat.updatedAt,
       activityAt,
       activityLabel: formatRelativeTime(activityAt),
-      isActive: activeMap[lineageId] === chat.id,
+      isActive: activeMap.get(characterRef) === chat.shortId,
       isEmpty,
       archived: chat.archived,
       published: publication
@@ -61,7 +66,7 @@ export default async function ChatsPage() {
             forkCount: publication.forkCount,
           }
         : null,
-    };
+    }];
   });
 
   // Most-recent activity first.

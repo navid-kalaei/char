@@ -12,9 +12,8 @@ import { cn } from "@/lib/utils";
 import { IMPORT_UPLOAD_API, IMPORT_URL_API } from "@/lib/api-urls";
 
 interface ImportResult {
-  characterId?: string;
-  /** Humane URL ref (short id) — what the chat link emits. */
-  shortId?: string;
+  /** The imported character's humane ref — the only id the route returns. */
+  ref?: string;
   fileName?: string;
   error?: string;
 }
@@ -43,13 +42,13 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     form.append("file", file);
     try {
       const data = await apiSend<ImportResult>("POST", IMPORT_UPLOAD_API, form);
-      if (!data.characterId) {
+      if (!data.ref) {
         setStatus({ kind: "error", message: data.error ?? "Upload failed" });
         return;
       }
       setStatus({
         kind: "success",
-        characterRef: data.shortId ?? data.characterId,
+        characterRef: data.ref,
         fileName: data.fileName ?? file.name,
       });
       router.refresh();
@@ -67,13 +66,13 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     setStatus({ kind: "uploading", label: `Fetching ${target}…` });
     try {
       const data = await apiSend<ImportResult>("POST", IMPORT_URL_API, { url: target });
-      if (!data.characterId) {
+      if (!data.ref) {
         setStatus({ kind: "error", message: data.error ?? "Import failed" });
         return;
       }
       setStatus({
         kind: "success",
-        characterRef: data.shortId ?? data.characterId,
+        characterRef: data.ref,
         fileName: data.fileName ?? target,
       });
       setUrl("");

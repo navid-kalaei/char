@@ -318,11 +318,12 @@ export async function createLineage(
   source: OwnedSource,
   addedAt: number,
   tagsOverride?: string[]
-): Promise<string> {
+): Promise<{ id: string; shortId: string }> {
   const id = randomUUID();
+  const shortId = newPublicId();
   await db.insert(characterLineage).values({
     id,
-    shortId: newPublicId(),
+    shortId,
     userId,
     currentCardId,
     source,
@@ -330,7 +331,20 @@ export async function createLineage(
     addedAt,
   });
   await appendLineageHistory(id, currentCardId, addedAt);
-  return id;
+  // BOTH halves: the uuid the FKs key on, and the humane ref every URL uses.
+  // Returning one forced four call sites to re-read the row they just wrote.
+  return { id, shortId };
+}
+
+/** uuid → humane ref for a user's lineages. The counterpart-map producers use
+ *  this to key by the id their consumers actually hold (§10 A2); mirrors
+ *  `lib/auth/user-refs.ts` and `images/library.ts`. */
+export async function lineageRefsById(userId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ id: characterLineage.id, shortId: characterLineage.shortId })
+    .from(characterLineage)
+    .where(eq(characterLineage.userId, userId));
+  return new Map(rows.map((r) => [r.id, r.shortId]));
 }
 
 /** A user's owned lineages (most-recent first). */

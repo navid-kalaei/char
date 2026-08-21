@@ -116,7 +116,7 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
 
   const now = nowMs();
   await addPointer(userId, cardId, "public", now);
-  const lineageId = await createLineage(userId, cardId, "public", now);
+  const { id: lineageId, shortId: lineageRef } = await createLineage(userId, cardId, "public", now);
   await db.insert(characterRemix).values({
     lineageId,
     sourcePublicId: publicId,
@@ -135,21 +135,20 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
     actorUserId: userId,
   });
 
-  const lineage = await getLineage(userId, lineageId);
   return {
     ok: true,
     lineageId,
     // The remix's humane ref, handed out explicitly rather than left for a
     // caller to scrape back out of `editUrl` — since §10 A2 this is the id its
     // own API calls (rename, publish) address, so it is data, not decoration.
-    lineageRef: lineage?.shortId ?? lineageId,
+    lineageRef,
     name,
     sourceSeq: seq,
     // Straight into the editor (H1: "copies the character into the user's own
     // editable characters and opens the editor") — the remix is only worth
     // anything once it diverges, and the H2 gate will insist on it anyway.
     // Canonical humane ref (§7.1), so the hop never bounces through the 308.
-    editUrl: characterEditorUrl(lineage?.shortId ?? lineageId),
+    editUrl: characterEditorUrl(lineageRef),
   };
 }
 
