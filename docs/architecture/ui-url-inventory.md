@@ -753,6 +753,23 @@ the new `/i/` prefix.
     `user` table.** The alternative (keep uuid, admin-only surface) preserves
     §8.9 forever and keeps internal PKs in Discord webhook deep links. Chose
     the mint; it is the only schema change the whole scheme needs.
+
+    **DEFERRED at implementation (2026-08-21), and this is the one part of the
+    scheme that did NOT ship.** `user` is a Better Auth-owned table: its columns
+    are created by `@better-auth/cli migrate`, not by a Drizzle migration
+    (CLAUDE.md § Database), so adding `short_id` is a deliberate decision about
+    a table the app does not own — a backfill for every existing row, a
+    uniqueness index, and a resolution path that has to keep accepting uuids
+    until every stored deep link (Discord billing alerts, the moderation audit's
+    `?admin=`) has aged out. Nothing else in the redesign depends on it.
+
+    So `/admin/users/<uuid>`, `/admin/users/<uuid>/chats[/<chatId>]`,
+    `?user=<uuid>` and `?admin=<uuid>` still carry uuids, and §8.9 survives —
+    scoped now to the three admin surfaces instead of the whole platform. Every
+    one of those URLs is emitted by a builder (`adminUserUrl`,
+    `adminUserChatsUrl`, `adminBillingUrl` in `app-urls.ts`), so the mint, when
+    it happens, is a change to those functions plus the resolvers behind them,
+    not a sweep of call sites.
 11. **`chat_message` stays underscored in `/admin/moderation/<kind>/<id>`.**
     A hyphenated URL alias would be a second parallel list of the union
     (fragility rule 5). Verbatim union values win over URL aesthetics.

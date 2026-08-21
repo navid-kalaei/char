@@ -334,32 +334,37 @@ async function run(pool, queue) {
     );
     const ok = await admin.fetch("/admin/moderation");
     check("/admin/moderation · admin with 2FA → 200", ok.status === 200, `got ${ok.status}`);
-    const detail = await admin.fetch(
-      `/admin/moderation/item?kind=persona&id=${encodeURIComponent(alphaId)}`,
-    );
+    // Identity is a PATH now (`/admin/moderation/<kind>/<id>`), not `?kind=&id=`.
+    const itemPath = `/admin/moderation/persona/${encodeURIComponent(alphaId)}`;
+    const detail = await admin.fetch(itemPath);
     check("detail view · admin with 2FA → 200", detail.status === 200, `got ${detail.status}`);
-    const detailUser = await plain.fetch(
-      `/admin/moderation/item?kind=persona&id=${encodeURIComponent(alphaId)}`,
-    );
+    const detailUser = await plain.fetch(itemPath);
     check("detail view · plain user → 307", detailUser.status === 307, `got ${detailUser.status}`);
-    // A never-reported id renders its own "Not in the queue" state — never an
-    // empty shell an admin could act from. Asserted on the BODY, not the
-    // status: `/admin` has a `loading.tsx`, so every page under it renders
-    // inside a Suspense boundary whose shell flushes before a thrown
-    // `notFound()` could set 404 (auth.md §13 — the same trap slice 1b hit on
-    // /u/[handle], except here the skeleton is shared by the whole subtree, so
-    // the page states the truth itself instead of throwing).
-    for (const [label, path] of [
-      ["never-reported id", "/admin/moderation/item?kind=persona&id=nope_not_a_thing"],
-      ["unknown target kind", "/admin/moderation/item?kind=planet&id=x"],
-      ["no params at all", "/admin/moderation/item"],
-    ]) {
-      const res = await admin.fetch(path);
+    // §11.11 splits the two failures. A well-formed kind whose id has no reports
+    // renders its own "Not in the queue" state at 200 — never an empty shell an
+    // admin could act from, and never a generic 404, because the real case is a
+    // stale link to an item whose reports were already resolved.
+    {
+      const res = await admin.fetch("/admin/moderation/persona/nope_not_a_thing");
       const html = await res.text();
       check(
-        `detail view · ${label} → "Not in the queue", nothing actionable`,
-        html.includes("Not in the queue") && !html.includes("Resolving actions"),
+        'detail view · never-reported id → 200 "Not in the queue", nothing actionable',
+        res.status === 200 && html.includes("Not in the queue") && !html.includes("Resolving actions"),
+        `got ${res.status}`,
       );
+    }
+    // An unresolvable PATH IDENTITY (a kind outside the union) is a real 404.
+    // It has to be decided in generateMetadata: `/admin` has a `loading.tsx`, so
+    // a notFound() thrown from the page body would flush after the Suspense
+    // shell and arrive as an HTTP 200 (auth.md §13 — the slice-1b trap).
+    {
+      const res = await admin.fetch("/admin/moderation/planet/x");
+      check("🔒 detail view · unknown target kind → a REAL 404", res.status === 404, `got ${res.status}`);
+    }
+    // …and the bare kind namespace has no page at all.
+    {
+      const res = await admin.fetch("/admin/moderation/persona");
+      check("detail view · a kind with no id → 404", res.status === 404, `got ${res.status}`);
     }
   }
 

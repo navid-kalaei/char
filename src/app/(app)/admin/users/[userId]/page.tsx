@@ -16,7 +16,8 @@ import { AdminUserActions } from "./admin-user-actions";
 import { AdminUserDetail, type DetailTab } from "./admin-user-detail";
 import { AdminChatViewer } from "./chats/admin-chat-viewer";
 import { UserActivitySection } from "./user-activity";
-import type { UserRow as AdminUserRow } from "../../page";
+import type { UserRow as AdminUserRow } from "../page";
+import { ADMIN_USERS_PATH, adminUserChatsUrl } from "@/lib/app-urls";
 
 export const dynamic = "force-dynamic";
 
@@ -229,7 +230,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
         <Link href={`/admin/usage?user=${encodeURIComponent(user.id)}`}>
           <Button variant="outline" size="sm">View usage →</Button>
         </Link>
-        <Link href={`/admin/users/${encodeURIComponent(user.id)}/chats`}>
+        <Link href={adminUserChatsUrl(user.id)}>
           <Button variant="outline" size="sm">Open chats full-screen →</Button>
         </Link>
       </div>
@@ -268,7 +269,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   return (
     <main className="container mx-auto max-w-list py-10">
       <div className="mb-6">
-        <Link href="/admin">
+        <Link href={ADMIN_USERS_PATH}>
           <Button variant="ghost" size="sm">← Users</Button>
         </Link>
       </div>

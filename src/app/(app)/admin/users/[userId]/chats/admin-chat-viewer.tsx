@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { ExportedChat } from "@/lib/chat/chat-export";
@@ -150,23 +149,27 @@ function StateBadge({ chat }: { chat: ExportedChat }) {
 export function AdminChatViewer({
   chats,
   modelTimelines = {},
+  openChatId,
 }: {
   chats: ExportedChat[];
   userId: string;
   modelTimelines?: ModelTimeline;
+  /** The conversation the URL names (`/chats/<chatId>`), read on the SERVER.
+   *  It used to be a client-read `?chat=`; a param that selects a resource is
+   *  identity, so it became a path segment (§11.1) and arrives as a prop. */
+  openChatId?: string;
 }) {
   const sorted = useMemo(
     () => [...chats].sort((a, b) => lastActivity(b) - lastActivity(a)),
     [chats]
   );
-  // Deep-link: ?chat=<id> (e.g. from the per-user Activity "Models by chat
+  // Deep-link: /chats/<chatId> (e.g. from the per-user Activity "Models by chat
   // session" table) preselects that conversation; otherwise the most recent.
-  const searchParams = useSearchParams();
-  const wantedChat = searchParams.get("chat");
+  const wantedChat = openChatId ?? null;
   const initialId =
     wantedChat && sorted.some((c) => c.id === wantedChat) ? wantedChat : sorted[0]?.id ?? "";
   const [selectedId, setSelectedId] = useState<string>(initialId);
-  // Follow the ?chat= deep-link if it changes after mount (client nav from the
+  // Follow the deep-link if it changes after mount (client nav from the
   // Activity table). Adjusted during render — the prop→state alternative to a
   // sync effect — so there's no synchronous setState in an effect.
   const [prevWanted, setPrevWanted] = useState(wantedChat);

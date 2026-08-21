@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { buildUserChatExport, type ExportedUser } from "@/lib/chat/chat-export";
 import { chatModelTimelines } from "@/lib/analytics/admin-analytics";
 import { AdminChatViewer } from "./admin-chat-viewer";
+import { adminUserUrl } from "@/lib/app-urls";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,10 @@ export const dynamic = "force-dynamic";
  */
 export default async function AdminUserChatsPage(
   props: {
-    params: Promise<{ userId: string }>;
+    /** `chatId` is present only on the `/chats/[chatId]` child route, which
+     *  renders this same page (§14) — the selected conversation is a path
+     *  segment now, not `?chat=` (§11.1). */
+    params: Promise<{ userId: string; chatId?: string }>;
   }
 ) {
   const params = await props.params;
@@ -49,7 +53,7 @@ export default async function AdminUserChatsPage(
   return (
     <main className="container mx-auto max-w-list py-10">
       <div className="mb-6 flex items-center justify-between gap-3">
-        <Link href={`/admin/users/${encodeURIComponent(target.id)}`}>
+        <Link href={adminUserUrl(target.id)}>
           <Button variant="ghost" size="sm">← {label}</Button>
         </Link>
         {/* Same-origin GET to the attachment endpoint — the cookie rides along. */}
@@ -72,7 +76,12 @@ export default async function AdminUserChatsPage(
           This user has no chats.
         </p>
       ) : (
-        <AdminChatViewer chats={doc.chats} userId={target.id} modelTimelines={modelTimelines} />
+        <AdminChatViewer
+          chats={doc.chats}
+          userId={target.id}
+          modelTimelines={modelTimelines}
+          {...(params.chatId ? { openChatId: decodeURIComponent(params.chatId) } : {})}
+        />
       )}
     </main>
   );

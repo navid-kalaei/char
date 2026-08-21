@@ -141,3 +141,39 @@ export function lorebookEditorUrl(ref: string): string {
  *  OpenRouter PKCE `callback_url`: changing it means changing the OpenRouter
  *  dashboard too (docs/operations/deployment.md). */
 export const CONNECTION_PATH = "/settings/connection";
+
+// ── Admin ───────────────────────────────────────────────────────────────────
+// The admin surfaces are private twice over (the (app) gates + requireAdmin),
+// but their paths are still spelled once here — the alerts and the audit links
+// that point INTO them are emitted from lib code, not from the pages.
+
+/** The user table (§13: it was rendered at `/admin`, whose members already
+ *  lived at `/admin/users/<id>` with no parent index). */
+export const ADMIN_USERS_PATH = "/admin/users";
+
+/** One account's detail page. */
+export function adminUserUrl(userId: string): string {
+  return `${ADMIN_USERS_PATH}/${encodeURIComponent(userId)}`;
+}
+
+/** That account's chat viewer, optionally with ONE conversation open — the
+ *  selected chat is a path segment now, not `?chat=` (§11.1: a param that
+ *  selects a resource is identity). */
+export function adminUserChatsUrl(userId: string, chatId?: string): string {
+  const base = `${adminUserUrl(userId)}/chats`;
+  return chatId ? `${base}/${encodeURIComponent(chatId)}` : base;
+}
+
+/** Billing ops, optionally scoped to one account — the payment-anomaly Discord
+ *  alerts' deep-link target (§11.10: server-read, so it survives SSR). */
+export function adminBillingUrl(userId?: string): string {
+  return userId ? `/admin/billing?user=${encodeURIComponent(userId)}` : "/admin/billing";
+}
+
+/** One reported target's moderation detail. `kind` is a `COMMUNITY_TARGET_KIND`
+ *  verbatim, underscore and all (§15.11: a hyphenated URL alias would be a
+ *  second parallel list of the union). A `chat_message` id is the composite
+ *  `<storyId>:<seq>`, which encodeURIComponent handles. */
+export function adminModerationItemUrl(kind: string, targetId: string): string {
+  return `/admin/moderation/${encodeURIComponent(kind)}/${encodeURIComponent(targetId)}`;
+}

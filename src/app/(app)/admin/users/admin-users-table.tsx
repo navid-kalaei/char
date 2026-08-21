@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { buildSearchParams } from "@/lib/url-params";
+import { ADMIN_USERS_PATH, adminUserUrl } from "@/lib/app-urls";
 import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { BannedStatus, OnlineDot, TokensCell } from "./admin-user-cells";
@@ -212,7 +213,7 @@ export function AdminUsersTable({
         size: nSize,
       },
     );
-    router.push(qs ? `/admin?${qs}` : "/admin");
+    router.push(qs ? `${ADMIN_USERS_PATH}?${qs}` : ADMIN_USERS_PATH);
   }
 
   // Click a column: toggle direction if already sorted by it, else switch to it
@@ -278,7 +279,7 @@ export function AdminUsersTable({
           scroll on a phone. Desktop keeps the exact table below. */}
       <ul className="space-y-2 lg:hidden">
         {users.map((u) => {
-          const href = `/admin/users/${encodeURIComponent(u.id)}`;
+          const href = adminUserUrl(u.id);
           return (
             <li key={u.id}>
               <Link
@@ -364,7 +365,7 @@ export function AdminUsersTable({
           <tbody className="divide-y">
             {users.map((u) => {
               const device = describeAgent(u.userAgent);
-              const href = `/admin/users/${encodeURIComponent(u.id)}`;
+              const href = adminUserUrl(u.id);
               return (
                 <tr
                   key={u.id}

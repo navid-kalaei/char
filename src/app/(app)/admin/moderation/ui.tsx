@@ -18,11 +18,12 @@ import {
   type ReportReason,
 } from "@/lib/community/types";
 import { cn } from "@/lib/utils";
+import { adminModerationItemUrl } from "@/lib/app-urls";
 
 /** Where a grouped item's detail lives. The id can carry a `:` (`chat_message`
  *  is `<storyId>:<seq>`), so it rides the query string rather than the path. */
 export function itemHref(targetKind: string, targetId: string): string {
-  return `/admin/moderation/item?kind=${encodeURIComponent(targetKind)}&id=${encodeURIComponent(targetId)}`;
+  return adminModerationItemUrl(targetKind, targetId);
 }
 
 /** The doc's 10px uppercase column/section head. */

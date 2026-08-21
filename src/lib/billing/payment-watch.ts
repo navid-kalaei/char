@@ -38,13 +38,15 @@ import { providerSourcesSql } from "@/lib/billing/margin-sql";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { alertPaymentAnomaly } from "@/lib/report-error";
+import { adminBillingUrl } from "@/lib/app-urls";
 import { assertNever, sweepMap } from "@/lib/utils";
 import { nowMs, MS_PER_DAY } from "@/lib/now";
 
 /** Deep link into the admin billing page preselecting the user — every alert
- * that names a user carries one, so "investigate" is one click, not a lookup. */
-function adminBillingUrl(userId: string): string {
-  return `${resolveAppUrl()}/admin/billing?user=${encodeURIComponent(userId)}`;
+ * that names a user carries one, so "investigate" is one click, not a lookup.
+ * ABSOLUTE (the alert leaves the app), so it wraps the builder's path. */
+function adminBillingLink(userId: string): string {
+  return `${resolveAppUrl()}${adminBillingUrl(userId)}`;
 }
 
 // --- burst counters (detectors 1–2) -----------------------------------------
@@ -346,7 +348,7 @@ export function noteTopupCapBlocked(
     userId,
     capPerHour,
     recentCount,
-    adminUrl: adminBillingUrl(userId),
+    adminUrl: adminBillingLink(userId),
   });
   return true;
 }
@@ -372,7 +374,7 @@ export async function runPaymentWatchSweep(
         // Bound the set; a clear only risks a re-alert, never a missed one.
         if (alertedStuck.size > 1000) alertedStuck.clear();
         alertedStuck.add(f.topupId);
-        alertPaymentAnomaly("topup-stuck", { ...f, adminUrl: adminBillingUrl(f.userId) });
+        alertPaymentAnomaly("topup-stuck", { ...f, adminUrl: adminBillingLink(f.userId) });
         alerted.push(f);
         break;
       }
@@ -381,7 +383,7 @@ export async function runPaymentWatchSweep(
         if (alertedVelocity.get(f.userId) === bucket) break;
         alertedVelocity.set(f.userId, bucket);
         sweepMap(alertedVelocity, 1000, (b) => b !== bucket);
-        alertPaymentAnomaly("topup-velocity", { ...f, adminUrl: adminBillingUrl(f.userId) });
+        alertPaymentAnomaly("topup-velocity", { ...f, adminUrl: adminBillingLink(f.userId) });
         alerted.push(f);
         break;
       }

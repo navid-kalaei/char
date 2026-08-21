@@ -10,6 +10,7 @@ import {
 import { userBehavior, sessionize } from "@/lib/analytics/analytics-events";
 import { MS_PER_DAY, nowMs } from "@/lib/now";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { adminUserChatsUrl } from "@/lib/app-urls";
 import {
   Card,
   StatCard,
@@ -175,7 +176,7 @@ export async function UserActivitySection({
                     <tr key={c.chatId} className="align-top">
                       <td className="py-2 pr-3">
                         <Link
-                          href={`/admin/users/${userId}/chats?chat=${encodeURIComponent(c.chatId)}`}
+                          href={adminUserChatsUrl(userId, c.chatId)}
                           className="block truncate text-primary hover:underline"
                           title="Open this chat"
                         >

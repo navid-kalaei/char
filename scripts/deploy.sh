@@ -207,7 +207,7 @@ $DC logs migrate 2>&1 | sed 's/^/    /' | tail -25
 # running app.)
 #
 # There is deliberately no auto-reimport here, because a force-seed CLOBBERS
-# admin edits made at /admin/char-models, which live only in the DB. Pushing a
+# admin edits made at /admin/models, which live only in the DB. Pushing a
 # YAML change to a live environment is therefore an explicit operator step:
 #
 #   1. diff the DB doc against the YAML first (admin edits would be lost)

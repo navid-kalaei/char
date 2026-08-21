@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { Button } from "@/components/ui/button";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -7,15 +8,19 @@ import {
   getQueueItem,
   type ModerationHistoryEntry,
 } from "@/lib/community/moderation-queue";
-import {
-  COMMUNITY_TARGET_KINDS,
-  TARGET_KIND_LABELS,
-  type CommunityTargetKind,
-} from "@/lib/community/types";
+import { COMMUNITY_TARGET_KINDS, TARGET_KIND_LABELS } from "@/lib/community/types";
+import type { CommunityTargetKind } from "@/lib/community/types";
+
+/** `<kind>` is a `COMMUNITY_TARGET_KIND` verbatim (§15.11) — anything else is an
+ *  unresolvable path identity. */
+function isTargetKind(raw: string): raw is CommunityTargetKind {
+  return (COMMUNITY_TARGET_KINDS as readonly string[]).includes(raw);
+}
 import { profileUrl } from "@/lib/community/urls";
-import { ModerationActions } from "../moderation-actions";
-import { AuditEntryRow, Chip, ColHead, ItemStatus, ItemThumb, ReasonChip } from "../ui";
+import { ModerationActions } from "../../moderation-actions";
+import { AuditEntryRow, Chip, ColHead, ItemStatus, ItemThumb, ReasonChip } from "../../ui";
 import { cn } from "@/lib/utils";
+import { adminUserUrl } from "@/lib/app-urls";
 
 export const dynamic = "force-dynamic";
 
@@ -25,37 +30,58 @@ export const dynamic = "force-dynamic";
  * history, a link to the live page, and the three actions in a persistent
  * action bar that states what any of them resolves.
  *
- * The item rides the QUERY STRING rather than a path segment because a
- * `chat_message` target id is `<storyId>:<seq>` — a composite that would have
- * to be double-encoded through a dynamic segment on every link.
+ * Identity is `/admin/moderation/<kind>/<id>` — a PATH, since the URL redesign
+ * (§11.1/§8.3). It used to ride the query string (`?kind=&id=`), the only page
+ * on the platform whose resource identity did; the objection was that a
+ * `chat_message` target id is the composite `<storyId>:<seq>`, which
+ * `encodeURIComponent` handles in a segment exactly as it did in a param.
+ * `<kind>` is a `COMMUNITY_TARGET_KIND` verbatim, underscore and all (§15.11).
  *
  * "Content as users see it" is served by the preview + the **View live page**
  * escape hatch rather than by re-rendering seven public surfaces inside admin:
  * the public page IS the rendering, and a second copy of it here would be the
  * thing that drifts from what the reporter actually saw.
  *
- * An unresolvable (kind, id) renders its OWN empty state rather than calling
- * `notFound()`. Two reasons, one practical and one honest: `/admin` has a
- * `loading.tsx`, so the Suspense shell flushes before `notFound()` could set a
- * status and the 404 would arrive as an HTTP 200 anyway (auth.md §13); and the
- * real case here is a stale link to an item whose reports were already
- * resolved — "no reports against this" plus a way back to the queue is the
- * true statement, where a generic 404 page is not.
+ * The two failure modes are DIFFERENT, and §11.11 makes them answer
+ * differently:
+ *
+ *  - an unresolvable PATH IDENTITY — a `<kind>` outside the union — is a 404,
+ *    decided in `generateMetadata` (below) so the status line is set before the
+ *    first flush. `/admin` has a `loading.tsx`, so a `notFound()` thrown from
+ *    the page BODY would arrive after the Suspense shell as an HTTP 200
+ *    (auth.md §13 — the trap slice 1b hit on /u/[handle]); metadata resolves
+ *    first, which is the same escape hatch the public pages use.
+ *  - a well-formed target with no reports renders its OWN empty state at 200.
+ *    That is the common case — a stale link to an item whose reports were
+ *    already resolved — and "no reports against this" plus a way back to the
+ *    queue is the true statement where a generic 404 is not.
  *
  * Desktop-only, like the queue: the two panes do not stack.
  */
-export default async function ModerationItemPage({
-  searchParams,
+/** The 404 half of §11.11, decided BEFORE the first flush (see the note above).
+ *  A `<kind>` outside the union is unresolvable with no query at all. */
+export async function generateMetadata({
+  params,
 }: {
-  searchParams: Promise<{ kind?: string; id?: string }>;
+  params: Promise<{ kind: string; id: string }>;
+}) {
+  const { kind } = await params;
+  if (!isTargetKind(decodeURIComponent(kind))) notFound();
+  return { title: "Reported item · Char", robots: { index: false } };
+}
+
+export default async function ModerationItemPage({
+  params,
+}: {
+  params: Promise<{ kind: string; id: string }>;
 }) {
   await requireAdmin();
-  const { kind, id } = await searchParams;
-  const knownKind =
-    kind && (COMMUNITY_TARGET_KINDS as readonly string[]).includes(kind)
-      ? (kind as CommunityTargetKind)
-      : null;
-  const detail = knownKind && id ? await getQueueItem(knownKind, id) : null;
+  const raw = await params;
+  const kind = decodeURIComponent(raw.kind);
+  const id = decodeURIComponent(raw.id);
+  // generateMetadata already 404'd an unknown kind; this narrows the type.
+  if (!isTargetKind(kind)) notFound();
+  const detail = await getQueueItem(kind, id);
   if (!detail) return <NotInQueue kind={kind} id={id} />;
   const { item, reports, itemHistory, authorHistory, liveHref } = detail;
   const authorLabel = item.author
@@ -225,7 +251,7 @@ export default async function ModerationItemPage({
                         </Button>
                       </Link>
                     ) : null}
-                    <Link href={`/admin/users/${item.author.userId}`}>
+                    <Link href={adminUserUrl(item.author.userId)}>
                       <Button variant="ghost" size="sm">
                         Record →
                       </Button>

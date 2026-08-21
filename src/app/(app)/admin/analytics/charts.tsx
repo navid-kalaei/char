@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { compactCount } from "@/lib/utils";
 import Link from "next/link";
 import type { UserSlice } from "@/lib/analytics/admin-analytics";
+import { adminUserUrl } from "@/lib/app-urls";
 
 // Dependency-free, server-rendered charts for the admin analytics dashboard.
 // No chart library — just CSS bars and inline SVG. Themed via Tailwind tokens.
@@ -128,7 +129,7 @@ export function TopUsersTable({
                 <td className="py-2.5 pr-2 text-xs tabular-nums text-muted-foreground/60">{i + 1}</td>
                 <td className="py-2.5 pr-2">
                   <Link
-                    href={`/admin/users/${encodeURIComponent(u.userId)}`}
+                    href={adminUserUrl(u.userId)}
                     className="block max-w-[260px] truncate font-medium text-primary hover:underline"
                   >
                     {u.email ?? u.userId}

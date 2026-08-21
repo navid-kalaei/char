@@ -11,6 +11,7 @@ import { resolveAppUrl } from "@/lib/billing/app-url";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { nowMs } from "@/lib/now";
 import { sweepMap } from "@/lib/utils";
+import { adminBillingUrl } from "@/lib/app-urls";
 
 // An error reporter is called from catch blocks and best-effort paths, so it must
 // itself NEVER throw — otherwise it converts a handled failure into an unhandled
@@ -267,7 +268,7 @@ export function discordAnomalyMessage(
   else if (userId) {
     // Central fallback: any alert naming a user links to its admin page even
     // when the call site never built a URL.
-    lines.push(`${resolveAppUrl()}/admin/billing?user=${encodeURIComponent(userId)}`);
+    lines.push(`${resolveAppUrl()}${adminBillingUrl(userId)}`);
   }
   const head = lines.join("\n");
   // Discord caps content at 2000 chars — give the blob whatever room is left;

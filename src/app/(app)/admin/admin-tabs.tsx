@@ -3,15 +3,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { ADMIN_USERS_PATH } from "@/lib/app-urls";
 
 // Grouped so the people-management tab reads as distinct from the
 // platform/inference config tabs (a divider is drawn where the group changes) —
 // otherwise "Char models" looks like it lives under "Users".
 const TABS = [
-  { href: "/admin", label: "Users", group: "people" },
+  { href: ADMIN_USERS_PATH, label: "Users", group: "people" },
   { href: "/admin/moderation", label: "Moderation", group: "people" },
   { href: "/admin/analytics", label: "Analytics", group: "platform" },
-  { href: "/admin/char-models", label: "Char models", group: "platform" },
+  // "Models", not "char-models": internal jargon out of the path (§13). The
+  // LABEL keeps "Char models" — it is what the managed roster is called.
+  { href: "/admin/models", label: "Char models", group: "platform" },
   { href: "/admin/prompts", label: "Prompts", group: "platform" },
   { href: "/admin/billing", label: "Billing", group: "platform" },
   { href: "/admin/promo", label: "Promo", group: "platform" },
@@ -23,13 +26,10 @@ export function AdminTabs() {
   return (
     <nav aria-label="Admin sections" className="flex items-stretch gap-1 border-b">
       {TABS.map((tab, i) => {
-        // Prefix match so drill-downs (/admin/analytics/models/…) keep their tab
-        // lit; "/admin" itself is the Users tab, whose subtree is /admin/users.
-        const active =
-          pathname === tab.href ||
-          (tab.href === "/admin"
-            ? pathname.startsWith("/admin/users")
-            : pathname.startsWith(`${tab.href}/`));
+        // Prefix match so drill-downs (/admin/analytics/models/…) keep their
+        // tab lit. Since the URL redesign the Users tab IS `/admin/users`, so
+        // this needs no special case for a bare `/admin` (which 308s there).
+        const active = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
         const prev = i > 0 ? TABS[i - 1] : undefined;
         const newGroup = prev !== undefined && tab.group !== prev.group;
         return (

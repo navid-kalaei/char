@@ -101,7 +101,7 @@ describe("CharModelsView — modelPanel is one slot", () => {
 
 describe("CharModelsView — the reasoning tag is not violet", () => {
   // The design pack reserves violet for remix + the AI wand, so this capability
-  // tag is neutral. /admin/char-models is behind admin + 2FA and could not be
+  // tag is neutral. /admin/models is behind admin + 2FA and could not be
   // reached in the browser pass, so the class swap is asserted here instead.
   it("renders the capability tag in muted-foreground", () => {
     const catalogEntry = VIEW.catalog[0];
