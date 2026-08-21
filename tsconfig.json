@@ -89,8 +89,14 @@
     ".next-charmix/dev/types/**/*.ts",
     ".next-chatimport/types/**/*.ts",
     ".next-chatimport/dev/types/**/*.ts",
-    ".next-urlbrowse/types/**/*.ts",
-    ".next-urlbrowse/dev/types/**/*.ts"
+    ".next-2fa/types/**/*.ts",
+    ".next-2fa/dev/types/**/*.ts",
+    ".next-chatpub/types/**/*.ts",
+    ".next-chatpub/dev/types/**/*.ts",
+    ".next-social/types/**/*.ts",
+    ".next-social/dev/types/**/*.ts",
+    ".next-profile/types/**/*.ts",
+    ".next-profile/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

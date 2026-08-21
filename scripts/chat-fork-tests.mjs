@@ -383,7 +383,7 @@ async function run(pool) {
     "fork from end → 200 with a private chat url + carried count",
     forkEnd.status === 200 &&
       forkEnd.body.carriedMessages === 5 &&
-      /^\/chat\/[^/]+\/[^/]+$/.test(forkEnd.body.url ?? ""),
+      /^\/chats\/[^/]+\/[^/]+$/.test(forkEnd.body.url ?? ""),
     JSON.stringify(forkEnd.body),
   );
   const forkEndChatId = forkEnd.body.chatId;
