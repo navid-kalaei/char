@@ -1026,15 +1026,18 @@ async function testStudioRoutes(
   const form = new FormData();
   form.set("payload", JSON.stringify({ name: `Avatar Target ${RUN}`, description: "for the crossover test" }));
   const created = await owner.fetch("/api/characters", { method: "POST", body: form });
-  const createdBody = (await created.json()) as {
-    characterId?: string;
-    lineageId?: string;
-    shortId?: string;
-  };
-  const avatarLineage = createdBody.lineageId ?? createdBody.characterId ?? "";
-  const avatarLineageRef = createdBody.shortId ?? "";
+  // §10 A2: the create response carries ONE id, the humane ref. The lineage uuid
+  // the SQL assertions below need is resolved here rather than read off the wire.
+  const createdBody = (await created.json()) as { ref?: string };
+  const avatarLineageRef = createdBody.ref ?? "";
+  const avatarLineage = (
+    await pgPool.query<{ id: string }>(
+      `SELECT id FROM character_lineage WHERE short_id = $1`,
+      [avatarLineageRef],
+    )
+  ).rows[0]?.id ?? "";
   check("seeded a real character for the avatar test", created.status === 200 && !!avatarLineage,
-    `status ${created.status}`);
+    `status ${created.status} ${JSON.stringify(createdBody)}`);
 
   const cardIdOf = async (lineageId: string) =>
     (

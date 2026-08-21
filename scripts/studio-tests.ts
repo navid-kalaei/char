@@ -35,6 +35,7 @@ import pg from "pg";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
+import { isPublicId } from "../src/lib/short-id.ts";
 
 // The in-process half decrypts the REAL image-catalog doc (the dev roster with
 // its tiered models is the suite's roster — no temp catalog to juggle), so the
@@ -1109,19 +1110,26 @@ async function run(): Promise<void> {
   // the flag gates discovery, never cloneability.
   const cloneOnce = await asJson(await other.fetch(`/api/community/characters/${pubA.publicId}/clone`, json({})));
   const cloneTwice = await asJson(await other.fetch(`/api/community/characters/${pubA.publicId}/clone`, json({})));
-  check("clone returns a lineage + short id", typeof cloneOnce.lineageId === "string" && typeof cloneOnce.shortId === "string");
-  check("cloning twice is idempotent (same lineage)", cloneOnce.lineageId === cloneTwice.lineageId,
-    `${String(cloneOnce.lineageId)} vs ${String(cloneTwice.lineageId)}`);
-  const cloneRow = await pgPool.query<{ user_id: string }>(
-    `SELECT user_id FROM character_lineage WHERE id = $1`,
-    [String(cloneOnce.lineageId)],
-  );
-  check("🔒 the clone lineage belongs to the PICKER", cloneRow.rows[0]?.user_id === otherId);
+  // §10 A2: the clone route hands back ONE id, the clone's humane ref. The
+  // lineage uuid stays server-side, so the ownership assertions below resolve
+  // it here rather than reading it off the wire.
+  const lineageOfRef = async (ref: unknown) => {
+    const { rows } = await pgPool.query<{ id: string; user_id: string }>(
+      `SELECT id, user_id FROM character_lineage WHERE short_id = $1`,
+      [String(ref)],
+    );
+    return rows[0] ?? null;
+  };
+  check("clone returns a humane ref (and no uuid)", isPublicId(String(cloneOnce.ref)) && cloneOnce.lineageId === undefined);
+  check("cloning twice is idempotent (same lineage)", cloneOnce.ref === cloneTwice.ref,
+    `${String(cloneOnce.ref)} vs ${String(cloneTwice.ref)}`);
+  const cloneRow = await lineageOfRef(cloneOnce.ref);
+  check("🔒 the clone lineage belongs to the PICKER", cloneRow?.user_id === otherId);
 
   const ownerClone = await asJson(await owner.fetch(`/api/community/characters/${pubA.publicId}/clone`, json({})));
   check("the publisher picking their own character resolves to the SOURCE lineage",
-    ownerClone.lineageId === pubA.lineageId, String(ownerClone.lineageId));
-  check("🔒 cross-user: picker's clone ≠ publisher's lineage", cloneOnce.lineageId !== ownerClone.lineageId);
+    (await lineageOfRef(ownerClone.ref))?.id === pubA.lineageId, String(ownerClone.ref));
+  check("🔒 cross-user: picker's clone ≠ publisher's lineage", cloneOnce.ref !== ownerClone.ref);
 
   const flagOff = await other.fetch(`/api/community/characters/${pubB.publicId}/clone`, json({}));
   check("a flag-OFF live character still clones (flag gates discovery only)", flagOff.status === 200,

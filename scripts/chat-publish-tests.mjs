@@ -333,13 +333,22 @@ async function seedCharacter(pool, { name, inCatalog = true, tag }) {
 async function seedChat(pool, userId, cardId, messages, { title = "" } = {}) {
   const chatId = crypto.randomUUID();
   const now = Date.now();
+  // `lineage_id` is NOT NULL since migration 0061 and carries no FK, but a
+  // REAL lineage row is still required: `/chats` translates lineage uuid →
+  // humane character ref (§10 A2) and drops a chat it cannot address, so a
+  // synthetic identity would make the owner's own list render empty. The id
+  // prefix matches this suite's `lineageIdLike` cleanup filter.
+  const lineageId = `chatpub-${RUN}-${cardId}`;
   await pool.query(
-    // `lineage_id` is NOT NULL since migration 0061. It carries no FK, so a
-    // synthetic identity is fine — this suite is about publication state, not
-    // about resolving the source character.
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', $4)
+     ON CONFLICT (id) DO NOTHING`,
+    [lineageId, userId, cardId, now],
+  );
+  await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
      VALUES ($1, ${shortIdSql()}, $2, $3, $4, $5, $6, $6)`,
-    [chatId, userId, cardId, `lin-${cardId}`, title, now],
+    [chatId, userId, cardId, lineageId, title, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {
     const m = messages[seq];
