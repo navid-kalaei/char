@@ -4,11 +4,10 @@ import { isOgKind } from "@/lib/community/urls";
 
 /**
  * The OG link-preview card for one public surface (architecture §8, retention
- * wireframe §5). ONE route for all five kinds rather than five
- * `opengraph-image.tsx` files: the image lightbox is a VIEW of `/c/[id]`
- * (`?img=`), and the file convention cannot vary a card by search param — so a
- * hand-built route was needed anyway, and five copies of the template would be
- * five places for the blur rule to rot.
+ * wireframe §5). ONE route for all seven kinds rather than seven
+ * `opengraph-image.tsx` files: two kinds (`g` the gallery index, `t` a tag) key
+ * off something the file convention cannot express as a page-local image, and
+ * seven copies of the template would be seven places for the blur rule to rot.
  *
  * PUBLIC alongside its page (§8): an OG scraper carries no cookie. It leaks
  * nothing a logged-out visitor cannot already read on the page itself, and

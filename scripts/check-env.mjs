@@ -532,14 +532,14 @@ if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
     );
   else OK(`CHAR_IMAGE_SCREEN is on — apparent-minor block armed on every generation`);
 }
-// The slice-6c LAUNCH gate, and the mirror image of the two above: `/gallery`
+// The slice-6c LAUNCH gate, and the mirror image of the two above: `/i`
 // ships OFF, so its notable state is being ON. Informational either way — it is
 // a product decision, not a safety one — but a deploy log that never mentions
 // it is how a surface stays dark for a month after launch day.
 {
   const gallery = (env.CHAR_GALLERY ?? "").trim().toLowerCase();
   if (gallery === "" || OFF_TOKENS.has(gallery))
-    W(`CHAR_GALLERY is off/unset — the /gallery browse surface is OFF (its launch default; set "on" to open it)`);
+    W(`CHAR_GALLERY is off/unset — the /i browse surface is OFF (its launch default; set "on" to open it)`);
 }
 // `file` skips the Postgres catalog, so admin "Char models" edits go invisible.
 if ((env.CHAR_CATALOG_SOURCE ?? "").trim() === "file")

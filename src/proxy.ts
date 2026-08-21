@@ -74,20 +74,26 @@ function isPublic(pathname: string): boolean {
   // tombstoned characters still render their stub. The PRIVATE creator surface
   // stays at /characters/* and is not public.
   if (pathname === "/c" || pathname.startsWith("/c/")) return true;
-  // Browse surfaces (community §7, slice 6c). Both are public for the same
-  // reason the content pages are: they are how a logged-out visitor and a
-  // crawler find the content in the first place (§8.1), and the signed-in gates
-  // (18+ lockout, onboarding) live in the (public) route-group layout.
-  //   • /gallery — additionally behind the CHAR_GALLERY launch flag, which the
-  //     PAGE enforces as a 404. Deliberately not enforced here: this file is the
-  //     public/private allowlist, not a feature-flag registry, and a flag that
-  //     bounced to /login would tell a visitor the surface exists.
+  // Published-image pages /i/[id] AND the browse surfaces (community §7, slice
+  // 6c). All public for the same reason the content pages are: they are how a
+  // logged-out visitor and a crawler find the content in the first place
+  // (§8.1), and the signed-in gates (18+ lockout, onboarding) live in the
+  // (public) route-group layout.
+  //   • /i — the `i` namespace: bare "/i" is the global gallery (was /gallery
+  //     before the URL redesign), "/i/<id>" one published image (was the `?img=`
+  //     view of /c). The gallery half is additionally behind the CHAR_GALLERY
+  //     launch flag, which the PAGE enforces as a 404. Deliberately not enforced
+  //     here: this file is the public/private allowlist, not a feature-flag
+  //     registry, and a flag that bounced to /login would tell a visitor the
+  //     surface exists.
   //   • /t/[tag] — every tag chip on the platform links here, so it must be
-  //     reachable from every public page. Bare "/t" is included so it 404s
-  //     cleanly instead of 307ing to /login and dead-ending at a post-login 404.
+  //     reachable from every public page. Bare "/t" is included so it 308s to
+  //     Discover (§11.2) instead of 307ing to /login and dead-ending there.
   // Prefixes kept inline to keep this file a dependency-free leaf, as /img does;
-  // the shared definitions are GALLERY_PATH / tagUrl in lib/community/urls.ts.
-  if (pathname === "/gallery" || pathname.startsWith("/gallery/")) return true;
+  // the shared definitions are GALLERY_PATH / publishedImageUrl / tagUrl in
+  // lib/community/urls.ts. NOTE /i is NOT /img: the latter is the bytes route
+  // allowlisted below, and the one-letter/word split is what keeps them apart.
+  if (pathname === "/i" || pathname.startsWith("/i/")) return true;
   if (pathname === "/t" || pathname.startsWith("/t/")) return true;
   // Generated-image bytes (community §3.3). The route is the authorization choke
   // point and self-authorizes PER IMAGE against the `generated_image` row, so it

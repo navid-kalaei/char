@@ -2,7 +2,7 @@ import Link from "next/link";
 
 /**
  * The pill filter chip the retention pack draws above every browse grid —
- * `/gallery`'s Top / New (§1a, §1c) and `/t/[tag]`'s All / Characters / Images
+ * `/i`'s Top / New (§1a, §1c) and `/t/[tag]`'s All / Characters / Images
  * (§4a, §4c). Both are plain `<Link>`s carrying server state, so a filter
  * survives a reload and a shared URL and nothing hydrates.
  *

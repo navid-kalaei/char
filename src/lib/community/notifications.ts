@@ -55,7 +55,7 @@ import {
   type ReportReason,
 } from "@/lib/community/types";
 import {
-  characterImageUrl,
+  publishedImageUrl,
   characterUrl,
   personaUrl,
   publishedChatUrl,
@@ -410,7 +410,7 @@ export async function resolveTargets(
       out.set(key("image", i.publicId), {
         label: null,
         // The lightbox is a VIEW of the character page (§3.3), not a route.
-        href: characterImageUrl(i.characterPublicId, i.publicId),
+        href: publishedImageUrl(i.publicId),
         // RELATIVE path (like every other <img> surface) — the absolute
         // `imageUrl()` builds on the configured app origin, which breaks the
         // thumbnail on any host/port that differs from it (found by the 7a

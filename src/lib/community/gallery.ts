@@ -1,5 +1,5 @@
 /**
- * The GLOBAL image gallery — `/gallery` (community §7, Epic F, retention
+ * The GLOBAL image gallery — `/i` (community §7, Epic F, retention
  * wireframe §1).
  *
  * Two things live here, because they are the same decision seen from two sides:
@@ -69,7 +69,7 @@ export function galleryEnabled(): boolean {
 
 export interface GalleryTile {
   publicId: string;
-  /** The character page the lightbox lives on (`/c/[id]?img=…`). */
+  /** The character whose page this image also appears on. */
   characterPublicId: string;
   /** `/img/<hash>` — the route's published branch (public, cacheable). */
   url: string;
@@ -80,7 +80,7 @@ export interface GalleryTile {
    * under `top`, windowed under `trending`, 0 under the other sorts (their
    * queries never join the aggregate). Only the tag page's passive tile still
    * renders it as the ♥ overlay (it always sorts `top`, so it always gets the
-   * all-time total); `/gallery` tiles display `readReactionsForTargets` state
+   * all-time total); `/i` tiles display `readReactionsForTargets` state
    * through the quick-react bar instead.
    */
   reactionCount: number;

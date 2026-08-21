@@ -10,6 +10,7 @@ import { readReactionsForTargets } from "@/lib/community/reactions";
 import { GALLERY_SORTS, GALLERY_SORT_LABELS, type GallerySort } from "@/lib/community/types";
 import { parseGallerySort } from "@/lib/community/validators";
 import { GALLERY_PATH } from "@/lib/community/urls";
+import { withParam } from "@/lib/url-params";
 import { ogMetadata } from "@/lib/community/og";
 import { PublicShell } from "@/components/public-shell";
 import { ImageMasonry } from "@/components/community/image-masonry";
@@ -17,7 +18,7 @@ import { FilterChip } from "@/components/community/filter-chip";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 
 /**
- * `/gallery` — the global image gallery (community §7, Epic F, retention
+ * `/i` — the global image gallery (community §7, Epic F, retention
  * wireframe §1a).
  *
  * On the slice-1b public-page template: the `(public)` route group (18+ lockout
@@ -66,7 +67,7 @@ const catalogNames = cache(async (): Promise<Map<string, string>> => {
 
 /** The chip/return URL for a sort — the default sort is the bare canonical path. */
 function hrefFor(sort: GallerySort): string {
-  return sort === "trending" ? GALLERY_PATH : `${GALLERY_PATH}?sort=${sort}`;
+  return withParam(GALLERY_PATH, "sort", sort === "trending" ? null : sort);
 }
 
 export default async function GalleryPage(props: PageProps) {

@@ -7,7 +7,7 @@ import type { ReactionBarProps } from "@/components/community/reaction-bar";
 import type { GalleryTile } from "@/lib/community/gallery";
 
 /**
- * The masonry image grid — `/gallery` (retention wireframe §1a/§1c) and the
+ * The masonry image grid — `/i` (retention wireframe §1a/§1c) and the
  * image half of `/t/[tag]` (§4a).
  *
  * Masonry via CSS `columns`, which is the whole reason this is a grid and not a

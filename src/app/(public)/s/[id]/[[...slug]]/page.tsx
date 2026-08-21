@@ -551,7 +551,7 @@ export default async function PublishedChatPage(props: PageProps) {
         ) : null}
 
         {/* ── Comments: first mount of the shared component (slice 5 re-mounts it
-            on the character page + lightbox) ── */}
+            on the character page + the image page) ── */}
         <Comments
           targetKind="chat"
           targetId={chat.publicId}

@@ -9,12 +9,14 @@ import { GALLERY_PATH } from "@/lib/community/urls";
  * public page; the growth loop's organic half depends on it).
  *
  * What is deliberately NOT here: tombstones and admin-archived rows (excluded at
- * the query — see `lib/community/sitemap.ts`), `/gallery` while its launch flag
- * is off (a 404 in a sitemap is a crawl budget bug), `/t/[tag]` pages (a tag has
- * no table and sparse ones are `noindex` anyway — 6c), and every signed-in
- * surface (`/favorites`, `/inbox`, the whole app), which 307s to `/login`.
+ * the query — see `lib/community/sitemap.ts`), `/i` (the gallery) while its
+ * launch flag is off (a 404 in a sitemap is a crawl budget bug — note the flag
+ * gates only the INDEX; `/i/<id>` image pages are listed regardless, exactly as
+ * they render), `/t/[tag]` pages (a tag has no table and sparse ones are
+ * `noindex` anyway — 6c), and every signed-in surface (`/favorites`, `/inbox`,
+ * the whole app), which 307s to `/login`.
  *
- * Recomputed hourly rather than per request: it is four table scans and no
+ * Recomputed hourly rather than per request: it is five table scans and no
  * crawler needs a fresher one. That hourly cache lives at the EDGE
  * (`Cache-Control: s-maxage=3600` on this path in `next.config.mjs`), NOT in
  * `export const revalidate` — because ISR makes Next prerender the route at

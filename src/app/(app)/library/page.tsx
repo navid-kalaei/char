@@ -24,7 +24,7 @@ import { DiscordNudge } from "@/components/discord-nudge";
 
 export const dynamic = "force-dynamic";
 
-// Grid sorts, as plain `?sort=` LINKS (the FilterChip pattern from /gallery):
+// Grid sorts, as plain `?sort=` LINKS (the FilterChip pattern from /i):
 // server state, so a sort survives reloads and shared URLs, nothing hydrates.
 // The default (A–Z) stays sort-less so /library remains the canonical URL.
 const LIBRARY_SORTS = [

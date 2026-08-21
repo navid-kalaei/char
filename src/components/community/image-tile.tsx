@@ -1,19 +1,20 @@
 import Link from "next/link";
 import { ReactionBar, type ReactionBarProps } from "@/components/community/reaction-bar";
-import { characterImageUrl } from "@/lib/community/urls";
+import { publishedImageUrl } from "@/lib/community/urls";
 import type { GalleryTile } from "@/lib/community/gallery";
 
 /**
- * ONE published-image tile — the cell of `/gallery`'s masonry and of
+ * ONE published-image tile — the cell of `/i`'s masonry and of
  * `/t/[tag]`'s mixed grid. Both render the same thing (art, the 18+ badge, a
- * hover-revealed character name, a link into the lightbox), so both render THIS
+ * hover-revealed character name, a link to the image page `/i/<id>`), so both
+ * render THIS
  * (rule 3).
  *
  * Two modes:
  *
  *  - **Passive** (no `quickReact` — the tag page, the profile tab): today's
  *    original cell, the whole tile one `<Link>` with a read-only ♥-total pill.
- *  - **Quick-react** (`/gallery`): the wireframe-§2a concern — a react tap must
+ *  - **Quick-react** (`/i`): the wireframe-§2a concern — a react tap must
  *    never be confusable with the navigate tap — is answered STRUCTURALLY: the
  *    `<Link>` wraps only the art, and the `ReactionBar` is a *sibling* footer
  *    below it. No pointer-events tricks, no button-inside-anchor, and on touch
@@ -47,7 +48,7 @@ export function ImageTile({
 }) {
   const art = (
     <Link
-      href={characterImageUrl(tile.characterPublicId, tile.publicId, name)}
+      href={publishedImageUrl(tile.publicId)}
       className="group relative block overflow-hidden rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       {/* Content-addressed bytes — immutable, so no cache-buster. */}
@@ -59,7 +60,7 @@ export function ImageTile({
         className="w-full transition-transform group-hover:scale-[1.02]"
       />
       {/* Attribution: the character's name, revealed on hover AND keyboard focus
-          (touch has neither — the lightbox names the character there). Right-
+          (touch has neither — the image page names the character there). Right-
           padded so it never collides with the passive ♥ pill bottom-right. */}
       {name ? (
         <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent pb-1.5 pl-2 pr-16 pt-6 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">

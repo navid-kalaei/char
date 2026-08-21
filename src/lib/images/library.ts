@@ -23,7 +23,7 @@ import {
 } from "@/lib/community/published-images";
 import { readReactionsForTargets } from "@/lib/community/reactions";
 import { countCommentsForTargets } from "@/lib/community/comments";
-import { characterImageUrl } from "@/lib/community/urls";
+import { publishedImageUrl } from "@/lib/community/urls";
 import { imagePath } from "@/lib/images/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { getCharacter, characterToCardInput, updateCharacterCard } from "@/lib/characters/characters";
@@ -125,7 +125,7 @@ export async function listUserImages(
       published: publication
         ? {
             id: publication.publicId,
-            url: characterImageUrl(publication.characterPublicId, publication.publicId),
+            url: publishedImageUrl(publication.publicId),
             reactions: Object.values(reactionState?.counts ?? {}).reduce((a, b) => a + b, 0),
             comments: commentsByTarget.get(publication.publicId) ?? 0,
           }

@@ -636,9 +636,9 @@ async function run(pool) {
     );
   }
   {
-    await reader.page(`/c/${charId}?img=${imageId}`);
-    check("the image lightbox counts views", (await viewCount(pool, "published_image", imageId)) === 1);
-    await creator.page(`/c/${charId}?img=${imageId}`);
+    await reader.page(`/i/${imageId}`);
+    check("the image page counts views", (await viewCount(pool, "published_image", imageId)) === 1);
+    await creator.page(`/i/${imageId}`);
     check(
       "…and the image publisher's own view is excluded",
       (await viewCount(pool, "published_image", imageId)) === 1,

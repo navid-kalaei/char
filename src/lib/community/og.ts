@@ -280,7 +280,7 @@ async function leadCharacterArt(publicId: string) {
 }
 
 /**
- * The global gallery (`/gallery`). `id` is the SORT, so the card can name the
+ * The global gallery (`/i`). `id` is the SORT, so the card can name the
  * shelf it links to. Two things make it return null instead of a card: the
  * `CHAR_GALLERY` launch flag being off (the page 404s, so its card must too —
  * the same rule the sitemap follows) and an empty feed.

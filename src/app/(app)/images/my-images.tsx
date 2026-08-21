@@ -2,7 +2,7 @@
 
 // "My images" — the viewer's cross-character library (entry point 1a).
 //
-// Distinct from the community `/gallery` by design and by name: Gallery is
+// Distinct from the community `/i` gallery by design and by name: Gallery is
 // everyone's PUBLISHED images, My images is yours, published or not. It is the
 // studio's own grid at page scale, so it reuses `ImageGridView` and the shared
 // lightbox rather than growing a third way to render a thumb — the only thing

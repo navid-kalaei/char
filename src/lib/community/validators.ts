@@ -529,7 +529,7 @@ export function favoriteTabValue(kind: FavoriteTargetKind): string {
 
 // ── Browse surfaces (slice 6c) ──────────────────────────────────────────────
 
-/** `/gallery?sort=` — same forgiving posture as every other chip: junk is the
+/** `/i?sort=` — same forgiving posture as every other chip: junk is the
  *  default (Trending, the landing sort), never a 404 on a public browse page. */
 export function parseGallerySort(raw: string | undefined): GallerySort {
   return (GALLERY_SORTS as readonly string[]).includes(raw ?? "") ? (raw as GallerySort) : "trending";

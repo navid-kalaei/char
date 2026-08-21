@@ -113,7 +113,7 @@ const SUITES = [
   ],
   [
     "test:community-browse",
-    "the /gallery + /t/[tag] gate matrices (the first public routes since 5c), the CHAR_GALLERY launch flag's OFF side, and that a creator HIDE does not leak into a removal",
+    "the /i + /t/[tag] gate matrices (the first public routes since 5c), the CHAR_GALLERY launch flag's OFF side, and that a creator HIDE does not leak into a removal",
     [
       "CHAR_GALLERY",
       "CHAR_CHARACTER_PUBLISH_RATE_PER_MIN",

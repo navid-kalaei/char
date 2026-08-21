@@ -219,7 +219,7 @@ export function ProfileTabs({
             </ul>
           ) : tab.key === "images" && images.length > 0 ? (
             // §03 draws the masonry the gallery already renders — so it renders
-            // the gallery's own tile (♥ count, 18+ badge, lightbox link), never
+            // the gallery's own tile (♥ count, 18+ badge, /i link), never
             // a second copy of it.
             <div className="columns-2 gap-3 py-4 sm:columns-3 lg:columns-4">
               {ranked(images, sort, (i) => imageReactions[i.publicId] ?? 0).map((img) => (

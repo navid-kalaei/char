@@ -23,7 +23,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, favorite, publishedChat, publishedImage, publishedCharacter } from "@/db/index";
 import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
 import { imageUrl } from "@/lib/images/urls";
-import { characterImageUrl, publishedChatUrl } from "@/lib/community/urls";
+import { publishedChatUrl, publishedImageUrl } from "@/lib/community/urls";
 import { type FavoriteTargetKind } from "@/lib/community/types";
 import { assertNever } from "@/lib/utils";
 import { nowMs } from "@/lib/now";
@@ -224,7 +224,7 @@ export async function listFavorites(
         title: "Image",
         subtitle: "",
         // The lightbox is a VIEW of the character page (§3.3), not its own route.
-        href: characterImageUrl(r.characterPublicId, r.targetId),
+        href: publishedImageUrl(r.targetId),
         imageUrl: imageUrl(r.hash),
         savedAt: r.savedAt,
       }));

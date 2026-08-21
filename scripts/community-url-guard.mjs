@@ -14,8 +14,9 @@
 //   1. a DYNAMIC path built by hand — `` `/c/${id}` `` and friends. This is the
 //      slug-emission bug class: the interpolation is exactly where a name would
 //      have gone.
-//   2. a bare literal for one of the fixed community routes (`/gallery`,
-//      `/favorites`, `/inbox`), which have named constants for the same reason.
+//   2. a bare literal for one of the fixed community routes (`/i` — the image
+//      gallery, ex-`/gallery` — plus `/favorites` and `/inbox`), which have
+//      named constants for the same reason.
 //
 // ESCAPE HATCH: a scoped `// url-guard-ok: <reason>` comment on the line or the
 // line above, same posture as a scoped eslint-disable.
@@ -51,9 +52,11 @@ const ALLOW = new Set([
  *  `characters(\/ideas)?` also catches the creator tree (`/characters/ideas/${…}`),
  *  whose static middle segment would otherwise slip past the `${`-after-prefix
  *  shape. */
-const DYNAMIC = /["'`]\/(c|s|p|u|t|img|start|chat|characters(\/ideas)?|personas|lorebooks|studio)\/\$\{/;
-/** A fixed community route with a named constant in urls.ts. */
-const LITERAL = /["'`]\/(gallery|favorites|inbox)["'`]/;
+const DYNAMIC = /["'`]\/(c|s|p|u|t|i|img|start|chat|characters(\/ideas)?|personas|lorebooks|studio)\/\$\{/;
+/** A fixed community route with a named constant in urls.ts. `/i` is the image
+ *  namespace root (GALLERY_PATH); `/gallery` is its retired spelling, kept here
+ *  so a stale link fails loudly with the same "import the builder" advice. */
+const LITERAL = /["'`]\/(i|gallery|favorites|inbox)["'`]/;
 
 const OK_COMMENT = /url-guard-ok/;
 

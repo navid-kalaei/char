@@ -749,15 +749,15 @@ async function run(pool) {
     meta(profileHtml, "og:image"));
   check("profile mounts the share affordance", profileHtml.includes("Share this profile"));
 
-  const lightboxPath = urls.characterImageUrl(charSafe, imgSafe, SAFE_NAME);
-  const lightboxPage = await anon.page(lightboxPath);
-  const lightboxHtml = lightboxPage.status === 200 ? await lightboxPage.text() : "";
-  check("image lightbox canonical is the ?img= view of the character page",
-    canonical(lightboxHtml) === og.absoluteUrl(lightboxPath), canonical(lightboxHtml));
-  check("image lightbox og:image is the IMAGE card, not the character's",
-    (meta(lightboxHtml, "og:image") ?? "").endsWith(urls.ogImageUrl("i", imgSafe)),
-    meta(lightboxHtml, "og:image"));
-  check("image lightbox mounts the share affordance", lightboxHtml.includes("Share this image"));
+  const imagePagePath = urls.publishedImageUrl(imgSafe);
+  const imagePage = await anon.page(imagePagePath);
+  const imagePageHtml = imagePage.status === 200 ? await imagePage.text() : "";
+  check("the image page is its own canonical (/i/<id>, not a view of /c)",
+    canonical(imagePageHtml) === og.absoluteUrl(imagePagePath), canonical(imagePageHtml));
+  check("the image page's og:image is the IMAGE card, not the character's",
+    (meta(imagePageHtml, "og:image") ?? "").endsWith(urls.ogImageUrl("i", imgSafe)),
+    meta(imagePageHtml, "og:image"));
+  check("the image page mounts the share affordance", imagePageHtml.includes("Share this image"));
 
   const tagPage = await anon.page(urls.tagUrl(TAG_KEY));
   const tagHtml = tagPage.status === 200 ? await tagPage.text() : "";
@@ -822,11 +822,15 @@ async function run(pool) {
     smXml.includes(abs(urls.publishedChatUrl(storyId, CHAT_TITLE))));
   check("live persona listed", smXml.includes(abs(urls.personaUrl(personaPublicId, `Lio ${RUN}`))));
   check("profile listed", smXml.includes(abs(urls.profileUrl(CREATOR_HANDLE))));
+  check("live image listed at its own /i/<id>",
+    smXml.includes(`${abs(urls.publishedImageUrl(imgSafe))}</loc>`));
   check("a TOMBSTONED character is NOT listed", !smXml.includes(charDoomed));
   // Environment-owned, like the OG assertion above — only meaningful on our boot.
+  // The `</loc>` anchor matters: `/i` is a PREFIX of every `/i/<id>` entry now,
+  // so a bare substring test would find the gallery in any image's URL.
   if (!EXTERNAL)
-    check("the flag-gated /gallery is NOT listed while CHAR_GALLERY is off",
-      !smXml.includes(abs(urls.GALLERY_PATH)));
+    check("the flag-gated /i gallery INDEX is NOT listed while CHAR_GALLERY is off",
+      !smXml.includes(`${abs(urls.GALLERY_PATH)}</loc>`));
   check("signed-in surfaces are NOT listed",
     !smXml.includes(abs(urls.FAVORITES_PATH)) && !smXml.includes(abs(urls.INBOX_PATH)));
 
@@ -836,8 +840,8 @@ async function run(pool) {
     console.log(`  story      ${urls.publishedChatUrl(storyId, CHAT_TITLE)}`);
     console.log(`  persona    ${urls.personaUrl(personaPublicId, `Lio ${RUN}`)}`);
     console.log(`  profile    ${urls.profileUrl(CREATOR_HANDLE)}`);
-    console.log(`  lightbox   ${lightboxPath}`);
-    console.log(`  explicit   ${urls.characterImageUrl(charSafe, imgExplicit, SAFE_NAME)}`);
+    console.log(`  image      ${imagePagePath}`);
+    console.log(`  explicit   ${urls.publishedImageUrl(imgExplicit)}`);
     console.log(`  og card    ${urls.ogImageUrl("i", imgExplicit)}`);
   }
 

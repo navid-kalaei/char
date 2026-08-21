@@ -1,7 +1,7 @@
 // Regression tests for the BROWSE SURFACES — the global gallery and tag browse
 // (community slice 6c, Epics F + tags) over the real HTTP stack:
 //
-//   - `/gallery` CONTENT rules (§4/§5): a tombstoned image is gone, an image
+//   - `/i` CONTENT rules (§4/§5): a tombstoned image is gone, an image
 //     HIDDEN by the character's creator is still there (a hide is page curation,
 //     not removal — the one rule that is easy to get backwards), and an image
 //     whose character left the live catalog drops out rather than tiling a link
@@ -396,11 +396,11 @@ async function run(pool) {
   });
   check("publisher deletes an image (setup)", delRes.status === 200, `got ${delRes.status}`);
 
-  // ── /gallery content rules (§4/§5) ─────────────────────────────────────────
+  // ── /i content rules (§4/§5) ─────────────────────────────────────────
   console.log("\n— gallery content —");
   {
-    const res = await anon.fetch("/gallery");
-    check("logged-out /gallery renders (flag on)", res.status === 200, `got ${res.status}`);
+    const res = await anon.fetch("/i");
+    check("logged-out /i renders (flag on)", res.status === 200, `got ${res.status}`);
     const body = await html(res);
     check("a live published image is in the gallery", body.includes(imgVisible));
     check(
@@ -426,7 +426,7 @@ async function run(pool) {
   console.log("\n— gallery sorts —");
   {
     // imgOther was published LAST of the live three, so New leads with it.
-    const fresh = await html(await anon.fetch("/gallery?sort=new"));
+    const fresh = await html(await anon.fetch("/i?sort=new"));
     const posNewOther = fresh.indexOf(imgOther);
     const posNewVisible = fresh.indexOf(imgVisible);
     check(
@@ -441,7 +441,7 @@ async function run(pool) {
       json({ targetKind: "image", targetId: imgVisible, emoji: "♥", on: true }),
     );
     check("reader reacts to the oldest image (setup)", react.status === 200, `got ${react.status}`);
-    const top = await html(await anon.fetch("/gallery?sort=top"));
+    const top = await html(await anon.fetch("/i?sort=top"));
     const posTopVisible = top.indexOf(imgVisible);
     const posTopOther = top.indexOf(imgOther);
     check(
@@ -453,19 +453,19 @@ async function run(pool) {
       "the tile shows the reaction count (the bar's ♥ pill)",
       top.includes('aria-label="like — 1 reactions'),
     );
-    const bogus = await anon.fetch("/gallery?sort=sideways");
+    const bogus = await anon.fetch("/i?sort=sideways");
     check(
       "a junk sort falls back to Trending, never a 400",
       bogus.status === 200,
       `got ${bogus.status}`,
     );
     // The bare canonical path IS the default sort — both render Trending active.
-    const bare = await html(await anon.fetch("/gallery"));
+    const bare = await html(await anon.fetch("/i"));
     const trendingActive = /aria-current="true"[^>]*>Trending</;
-    check("bare /gallery lands on Trending", trendingActive.test(bare));
+    check("bare /i lands on Trending", trendingActive.test(bare));
     check(
       "…and ?sort=trending is the same view",
-      trendingActive.test(await html(await anon.fetch("/gallery?sort=trending"))),
+      trendingActive.test(await html(await anon.fetch("/i?sort=trending"))),
     );
   }
 
@@ -479,9 +479,9 @@ async function run(pool) {
     // No cache wait: liveness is a JOIN in the feed query, so it takes effect
     // on the very next request. That immediacy is the point of the design and
     // is what this assertion pins.
-    const body = await html(await anon.fetch("/gallery"));
+    const body = await html(await anon.fetch("/i"));
     check(
-      "an image whose character left the live catalog drops out (its lightbox would 404)",
+      "an image whose character left the live catalog drops out (its page would 404)",
       !body.includes(imgOther),
       "archived character's image still tiled",
     );
@@ -512,13 +512,13 @@ async function run(pool) {
     );
     check("reader reacts to the newer image (setup)", recent.status === 200, `got ${recent.status}`);
 
-    const trending = await html(await anon.fetch("/gallery?sort=trending"));
+    const trending = await html(await anon.fetch("/i?sort=trending"));
     check(
       "Trending ranks this week's reaction above two stale ones",
       trending.indexOf(imgOther) >= 0 && trending.indexOf(imgOther) < trending.indexOf(imgVisible),
       `other@${trending.indexOf(imgOther)} visible@${trending.indexOf(imgVisible)}`,
     );
-    const loved = await html(await anon.fetch("/gallery?sort=top"));
+    const loved = await html(await anon.fetch("/i?sort=top"));
     check(
       "…while Most loved stays all-time (2 stale beat 1 recent)",
       loved.indexOf(imgVisible) >= 0 && loved.indexOf(imgVisible) < loved.indexOf(imgOther),
@@ -527,7 +527,7 @@ async function run(pool) {
 
     // Most viewed: views on the OLDER image, so the counter must beat recency.
     await pool.query(`UPDATE published_image SET view_count = 5 WHERE public_id = $1`, [imgVisible]);
-    const viewed = await html(await anon.fetch("/gallery?sort=viewed"));
+    const viewed = await html(await anon.fetch("/i?sort=viewed"));
     check(
       "Most viewed ranks the viewed image above the newer unviewed one",
       viewed.indexOf(imgVisible) >= 0 && viewed.indexOf(imgVisible) < viewed.indexOf(imgOther),
@@ -539,7 +539,7 @@ async function run(pool) {
       `UPDATE published_character SET chat_started_count = 7 WHERE public_id = $1`,
       [charA],
     );
-    const chatted = await html(await anon.fetch("/gallery?sort=chatted"));
+    const chatted = await html(await anon.fetch("/i?sort=chatted"));
     check(
       "Most chatted ranks the chatted character's image above the newer one",
       chatted.indexOf(imgVisible) >= 0 && chatted.indexOf(imgVisible) < chatted.indexOf(imgOther),
@@ -554,7 +554,7 @@ async function run(pool) {
     );
     const postedBody = await posted.json().catch(() => ({}));
     check("reader comments on the older image (setup)", posted.status === 200, `got ${posted.status}`);
-    const commented = await html(await anon.fetch("/gallery?sort=commented"));
+    const commented = await html(await anon.fetch("/i?sort=commented"));
     check(
       "Most commented ranks the commented image above the newer one",
       commented.indexOf(imgVisible) >= 0 &&
@@ -566,7 +566,7 @@ async function run(pool) {
       { method: "DELETE", headers: { Origin: BASE } },
     );
     check("reader deletes the comment (setup)", unposted.status === 200, `got ${unposted.status}`);
-    const reverted = await html(await anon.fetch("/gallery?sort=commented"));
+    const reverted = await html(await anon.fetch("/i?sort=commented"));
     check(
       "🔒 a removed comment stops counting immediately",
       reverted.indexOf(imgOther) >= 0 && reverted.indexOf(imgOther) < reverted.indexOf(imgVisible),
@@ -607,8 +607,8 @@ async function run(pool) {
 
     const images = await html(await anon.fetch(`/t/${TAG_MAIN_KEY}?tab=images`));
     check("?tab=images keeps the images", images.includes(imgVisible));
-    // An image tile links to `/c/<char>/<slug>?img=…`, so the absence test has
-    // to be about the character CELL — the query-less link.
+    // An image tile links to `/i/<id>` (its own page since the URL redesign),
+    // so the absence test is about the character CELL's `/c/` link.
     const cellLink = new RegExp(`href="/c/${charA}[^?"]*"`);
     check(
       "…and drops the character cards",
@@ -741,7 +741,7 @@ async function run(pool) {
     }
 
     for (const [path, label] of [
-      ["/gallery", "/gallery"],
+      ["/i", "/i"],
       [`/t/${TAG_MAIN_KEY}`, "/t/[tag]"],
     ]) {
       const states = [
@@ -784,7 +784,7 @@ async function run(pool) {
     const below = await html(await reader.fetch("/library"));
     check(
       `below the threshold (${liveNow} live images) the sidebar offers no Gallery entry`,
-      !/href="\/gallery"/.test(below),
+      !/href="\/i"/.test(below),
       "nav entry shown under the threshold",
     );
 
@@ -794,19 +794,19 @@ async function run(pool) {
     const above = await html(await reader.fetch("/library"));
     check(
       "at/above the threshold the sidebar offers Gallery",
-      /href="\/gallery"/.test(above),
+      /href="\/i"/.test(above),
       "nav entry missing above the threshold",
     );
     const publicPage = await html(await reader.fetch(`/t/${TAG_MAIN_KEY}`));
     check(
       "…and so does the PublicShell mount (the shell has three)",
-      /href="\/gallery"/.test(publicPage),
+      /href="\/i"/.test(publicPage),
       "nav entry missing on the public shell",
     );
     const loggedOut = await html(await anon.fetch(`/t/${TAG_MAIN_KEY}`));
     check(
       "a logged-out visitor gets the public header, not the sidebar entry",
-      !/href="\/gallery"/.test(loggedOut),
+      !/href="\/i"/.test(loggedOut),
     );
   }
 }
@@ -838,9 +838,9 @@ async function runFlagOff() {
   console.log("\n— CHAR_GALLERY off —");
   const base = `http://localhost:${OFF_PORT}`;
   const off = client(base);
-  const res = await off.fetch("/gallery");
+  const res = await off.fetch("/i");
   check(
-    "🔒 with the flag off, /gallery is a plain 404 (not a teaser, not a redirect)",
+    "🔒 with the flag off, /i is a plain 404 (not a teaser, not a redirect)",
     res.status === 404,
     `got ${res.status}`,
   );
@@ -853,7 +853,7 @@ async function runFlagOff() {
   const body = await html(tagRes);
   check(
     "…and the sidebar offers no Gallery entry regardless of volume",
-    !/href="\/gallery"/.test(body),
+    !/href="\/i"/.test(body),
     "nav entry shown with the flag off",
   );
 }

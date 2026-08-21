@@ -21,7 +21,7 @@
 //   - MESSAGE HIGHLIGHTS ranking (most-reacted first, tombstoned stories out);
 //   - the §10.4 UPDATE OFFER: a new published version never mutates a pinned
 //     chat, and the offer only appears for an unedited holder copy;
-//   - the lightbox's social paths: react + comment against the `image` target
+//   - the image page's social paths: react + comment against the `image` target
 //     kind, and both refused for an unpublished/tombstoned id;
 //   - cross-user isolation on every mutation.
 //
@@ -396,10 +396,8 @@ async function run(pool) {
   check("creator publishes their image", firstPublish.status === 200, JSON.stringify(firstPublish.body));
   const imageAPublicId = firstPublish.body.publicId;
   check(
-    "the response URL is the lightbox view of the character page",
-    typeof firstPublish.body.url === "string" &&
-      firstPublish.body.url.includes(`/c/${heroPublicId}`) &&
-      firstPublish.body.url.includes(`img=${imageAPublicId}`),
+    "the response URL is the image's own /i/<id> page",
+    firstPublish.body.url === `/i/${encodeURIComponent(imageAPublicId)}`,
     firstPublish.body.url,
   );
   {
@@ -486,7 +484,7 @@ async function run(pool) {
     check("…on the original's public id, not a second page", row?.character_public_id === heroPublicId);
   }
 
-  console.log("\n— the gallery + the lightbox —");
+  console.log("\n— the gallery + the image page —");
   {
     const html = await text(await anon.page(`/c/${heroPublicId}`));
     check("the gallery renders logged out", html.includes("Gallery"));
@@ -495,35 +493,45 @@ async function run(pool) {
   }
   {
     const html = await text(
-      await anon.page(`/c/${heroPublicId}?img=${encodeURIComponent(holderImagePublicId)}`),
+      await anon.page(`/i/${encodeURIComponent(holderImagePublicId)}`),
     );
-    check("the lightbox renders logged out", html.includes("published by"));
+    check("the image page renders logged out", html.includes("published by"));
     check("…crediting the PUBLISHER, not the character's creator", html.includes(HOLDER_HANDLE));
     check("…with the comments component mounted", html.includes("Comments"));
     check("…and a Start chat funnel back to the character", html.includes(`/start/${heroPublicId}`));
   }
   {
-    const res = await anon.page(`/c/${heroPublicId}?img=charimg-${RUN}-unknown`);
+    const res = await anon.page(`/i/charimg-${RUN}-unknown`);
     check("an unknown image id 404s (a bad share link says so)", res.status === 404, `got ${res.status}`);
   }
   {
-    // An image of a DIFFERENT character must not render under this one.
+    // Since the URL redesign an image page carries ONE id and resolves its own
+    // character server-side, so the old "two ids that disagree → 404" case is
+    // gone by construction. What must still hold is that the funnel points at
+    // the image's OWN character, never at whichever page you arrived from.
+    // Its own generated avatar — the §10.2 provenance gate is scoped to the
+    // PUBLISHER, so borrowing the hero's hash would 422 the publish.
+    const otherAvatarHash = hashFor("otheravatar");
     const other = await seedCharacter(pool, thirdId, {
       tag: "other",
       name: `Other ${RUN}`,
-      avatar: avatarHash,
+      avatar: otherAvatarHash,
     });
-    await seedImage(pool, thirdId, other.lineageId, "d");
+    await seedImage(pool, thirdId, other.lineageId, "otheravatar");
     const pub = await publishCharacter(third, other.lineageId);
+    check("second character publishes (setup)", pub.status === 200, JSON.stringify(pub.body));
     const otherImg = await seedImage(pool, thirdId, other.lineageId, "shared");
     const otherPublished = await publishImage(third, otherImg.id);
+    check("its image publishes (setup)", otherPublished.status === 200, JSON.stringify(otherPublished.body));
     const res = await anon.page(
-      `/c/${heroPublicId}?img=${encodeURIComponent(otherPublished.body.publicId)}`,
+      `/i/${encodeURIComponent(otherPublished.body.publicId)}`,
     );
+    check("another character's image renders at its own /i/<id>", res.status === 200, `got ${res.status}`);
+    const html = await text(res);
     check(
-      "🔒 an image belonging to a different character 404s here",
-      res.status === 404,
-      `got ${res.status} (other char ${pub.body.publicId})`,
+      "🔒 …funnelling to ITS character, not the one we were browsing",
+      html.includes(`/start/${pub.body.publicId}`) && !html.includes(`/start/${heroPublicId}`),
+      `other char ${pub.body.publicId}`,
     );
   }
 
@@ -574,7 +582,7 @@ async function run(pool) {
     check("…and the image comes back", html.includes(`/img/${holderImg.hash}`));
   }
 
-  console.log("\n— lightbox social paths —");
+  console.log("\n— image-page social paths —");
   const imageTarget = { targetKind: "image", targetId: imageAPublicId };
   {
     const res = await third.fetch("/api/community/reactions", json({ ...imageTarget, emoji: "♥" }));
@@ -594,9 +602,9 @@ async function run(pool) {
     );
     check("a reader can comment on a published image", res.status === 200, `got ${res.status}`);
     const html = await text(
-      await anon.page(`/c/${heroPublicId}?img=${encodeURIComponent(imageAPublicId)}`),
+      await anon.page(`/i/${encodeURIComponent(imageAPublicId)}`),
     );
-    check("…and it renders in the lightbox", html.includes(`lightbox comment ${RUN}`));
+    check("…and it renders on the image page", html.includes(`lightbox comment ${RUN}`));
   }
   {
     const res = await third.fetch(
@@ -621,8 +629,8 @@ async function run(pool) {
       JSON.stringify(rowA?.published ?? null),
     );
     check(
-      "…with the public lightbox URL",
-      rowA?.published?.url === `/c/${heroPublicId}?img=${encodeURIComponent(imageAPublicId)}`,
+      "…with the public image-page URL",
+      rowA?.published?.url === `/i/${encodeURIComponent(imageAPublicId)}`,
       rowA?.published?.url,
     );
     check(
@@ -640,15 +648,15 @@ async function run(pool) {
     );
   }
   {
-    // The HOLDER's copy published to the creator's page: the URL must point at
-    // the ORIGINAL character's public page, same as the publish response did.
+    // The HOLDER's copy published to the creator's page: the URL is the image's
+    // own `/i/<id>`, same as the publish response returned.
     const res = await holder.fetch("/api/images?scope=all");
     const list = await res.json().catch(() => ({ images: [] }));
     const row = list.images.find((i) => i.id === holderImg.id);
     check(
-      "a holder's listing links their publication to the original's page",
+      "a holder's listing links their publication to its image page",
       row?.published?.id === holderImagePublicId &&
-        row?.published?.url === `/c/${heroPublicId}?img=${encodeURIComponent(holderImagePublicId)}`,
+        row?.published?.url === `/i/${encodeURIComponent(holderImagePublicId)}`,
       JSON.stringify(row?.published ?? null),
     );
   }
@@ -816,7 +824,7 @@ async function run(pool) {
     check("…as a TOMBSTONE, not a row delete", row?.removed_at !== null && row?.removed_kind === "author");
     check("…the bytes stay while the private image still references them", blobExists(imgA.hash));
     const html = await text(
-      await anon.page(`/c/${heroPublicId}?img=${encodeURIComponent(imageAPublicId)}`),
+      await anon.page(`/i/${encodeURIComponent(imageAPublicId)}`),
     );
     check("…the direct URL renders the stub, not a 404", html.includes("removed"));
     const gallery = await text(await anon.page(`/c/${heroPublicId}`));

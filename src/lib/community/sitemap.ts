@@ -16,10 +16,16 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { publishedCharacter } from "@/db/schema/character";
-import { publishedChat, publishedPersona } from "@/db/schema/community";
+import { publishedChat, publishedImage, publishedPersona } from "@/db/schema/community";
 import { getCard } from "@/lib/characters/character-store";
 import { publicCardToCharacter } from "@/lib/characters/characters";
-import { characterUrl, personaUrl, profileUrl, publishedChatUrl } from "@/lib/community/urls";
+import {
+  characterUrl,
+  personaUrl,
+  profileUrl,
+  publishedChatUrl,
+  publishedImageUrl,
+} from "@/lib/community/urls";
 import { getVersionContent } from "@/lib/community/published-personas";
 
 /**
@@ -130,6 +136,26 @@ async function personaEntries(): Promise<SitemapEntry[]> {
 }
 
 /**
+ * Live published images — `/i/<id>`, a real page since the URL redesign (it was
+ * a `?img=` view of `/c` and therefore unlistable). Images the character's
+ * creator HID are included: a hide is decision 19's page curation, not a
+ * removal, and the image's own page keeps working (the same rule the gallery
+ * always followed). `removed_at` is the only exclusion.
+ */
+async function imageEntries(): Promise<SitemapEntry[]> {
+  const rows = await db
+    .select({ publicId: publishedImage.publicId, publishedAt: publishedImage.publishedAt })
+    .from(publishedImage)
+    .where(isNull(publishedImage.removedAt))
+    .orderBy(desc(publishedImage.publishedAt))
+    .limit(SITEMAP_LIMIT);
+  return rows.map((r) => ({
+    path: publishedImageUrl(r.publicId),
+    lastModified: new Date(r.publishedAt),
+  }));
+}
+
+/**
  * Profiles that have claimed a handle and are not banned. A ban is the §5
  * account tombstone: the profile 404s, so it must not be listed. Deleted users
  * are gone from `user` entirely.
@@ -155,6 +181,7 @@ export async function sitemapEntries(): Promise<SitemapEntry[]> {
     characterEntries(),
     chatEntries(),
     personaEntries(),
+    imageEntries(),
     profileEntries(),
   ]);
   return groups.flat();

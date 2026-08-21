@@ -10,7 +10,7 @@ import { PublicHeader } from "@/components/public-header";
 /**
  * THE public-page shell — the dual-state wrap every logged-out-reachable page
  * gets (set by community slice 1b; Discover and `/u/[handle]` mount it today,
- * `/c/` `/s/` `/p/` `/gallery` `/t/` reuse it as they ship).
+ * `/c/` `/s/` `/p/` `/i` `/t/` reuse it as they ship).
  *
  * Signed in → the same AppThemeShell + AppNav chrome as every (app) page (the
  * sidebar stays persistent as the user moves between public and private

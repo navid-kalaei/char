@@ -571,9 +571,9 @@ async function run(pool, removal) {
     const c2Page = await client().page(`/c/${C2}`);
     const html = await c2Page.text();
     check("pre: C2's page shows the S1 highlight", html.includes(HIGHLIGHT_MSG));
-    const gallery = await client().page("/gallery");
+    const gallery = await client().page("/i");
     const ghtml = await gallery.text();
-    check("pre: /gallery shows I1", ghtml.includes(I1));
+    check("pre: /i shows I1", ghtml.includes(I1));
     const avatar = await client().fetch(
       `/api/public-avatar/persona/${personas.scrub.publicId}/1`,
     );
@@ -675,8 +675,8 @@ async function run(pool, removal) {
       "…and a new report on I1 is refused",
       (await reader.fetch("/api/community/reports", json({ targetKind: "image", targetId: I1, reason: "spam" }))).status === 404,
     );
-    const gallery = await client().page("/gallery");
-    check("/gallery no longer lists I1", !(await gallery.text()).includes(I1));
+    const gallery = await client().page("/i");
+    check("/i no longer lists I1", !(await gallery.text()).includes(I1));
     const c1Page = await client().page(`/c/${C1}`);
     check("C1's gallery grid no longer lists I1", !(await c1Page.text()).includes(I1));
   }
@@ -1153,9 +1153,9 @@ async function run(pool, removal) {
   // ═══ Browse queries stay clean across the board ══════════════════════════
   console.log("\nbrowse hygiene:");
   {
-    const gallery = await client().page("/gallery");
+    const gallery = await client().page("/i");
     const ghtml = await gallery.text();
-    check("/gallery lists none of the removed images", ![I1, I2, I3, I4].some((id) => ghtml.includes(id)));
+    check("/i lists none of the removed images", ![I1, I2, I3, I4].some((id) => ghtml.includes(id)));
     const profile = await client().page(`/u/${H("cre")}`);
     const phtml = await profile.text();
     check(

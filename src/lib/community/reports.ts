@@ -28,7 +28,7 @@ import { priorityReportEmail } from "@/lib/email/templates";
 import { getPublishedImage } from "@/lib/community/published-images";
 import { publicTargetExists } from "@/lib/community/targets";
 import {
-  characterImageUrl,
+  publishedImageUrl,
   characterUrl,
   personaUrl,
   profileUrl,
@@ -195,7 +195,7 @@ export async function publicTargetPath(
       // own — so the link needs the publication's character. (This returned null
       // while images had no public surface; 5c shipped one.)
       const row = await getPublishedImage(id);
-      return row ? characterImageUrl(row.characterPublicId, row.publicId) : null;
+      return row ? publishedImageUrl(row.publicId) : null;
     }
     default:
       return assertNever(kind);

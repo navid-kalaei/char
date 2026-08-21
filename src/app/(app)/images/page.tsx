@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  * page is meaningless without an identity, and the list route scopes every row
  * by the session's own user anyway.
  *
- * Named to sit beside the community `/gallery` without collision: Gallery is
+ * Named to sit beside the community `/i` gallery without collision: Gallery is
  * everyone's published images, My images is yours.
  */
 export default async function MyImagesPage() {

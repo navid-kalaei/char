@@ -226,7 +226,7 @@ export const GeneratedImageViewSchema = z.object({
    *  the library shows "Published ✓" and a link instead of the Publish action —
    *  publishing is once and forever, so the state has to be visible per image.
    *  `url` is the public lightbox page (built server-side via
-   *  `characterImageUrl`); the counts are the page's live social tallies, so
+   *  `publishedImageUrl`); the counts are the page's live social tallies, so
    *  the private library can say how a publication is doing without mounting
    *  the social components a second time. */
   published: z

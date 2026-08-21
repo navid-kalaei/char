@@ -26,7 +26,7 @@ import { FilterChip } from "@/components/community/filter-chip";
  * Every tag chip on the platform routes here, so this page is the one that must
  * never be behind a launch flag: a flag that turned those chips into dead links
  * would be worse than not having the page (owner call 2026-07-28 — only
- * `/gallery` is env-gated).
+ * `/i` is env-gated).
  *
  * A tag has NO TABLE. It is a string on a published character's card (or its
  * catalog `tags_override`), so "what is under #tsundere" is answered by

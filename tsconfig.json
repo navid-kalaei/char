@@ -80,7 +80,9 @@
     ".next-share-test/types/**/*.ts",
     ".next-share-test/dev/types/**/*.ts",
     ".next-charmq/types/**/*.ts",
-    ".next-charmq/dev/types/**/*.ts"
+    ".next-charmq/dev/types/**/*.ts",
+    ".next-charrm/types/**/*.ts",
+    ".next-charrm/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

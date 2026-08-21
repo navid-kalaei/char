@@ -52,18 +52,16 @@ export function characterUrl(publicId: string, name?: string): string {
 }
 
 /**
- * The image lightbox (slice 5c) — a VIEW of the character page, not a route of
- * its own: `?img=<publishedImageId>`. One share target per image without a new
- * public path, and the page's own gates, tombstone stub and 308 all apply
- * unchanged. `name` keeps the link canonical so it never bounces through the
- * slug redirect.
+ * A published image's page — `/i/<id>` (§11.6). It was `?img=` on the character
+ * page until the URL redesign: a conditional render with its own canonical, its
+ * own OG card and its own prev/next identity is a ROUTE, and the two-ids-that-
+ * must-agree shape was §8.1's original defect. The character it belongs to is
+ * resolved server-side from the image row, so it never rides the URL.
+ *
+ * No slug: an image has no name to decorate one with.
  */
-export function characterImageUrl(
-  characterPublicId: string,
-  imagePublicId: string,
-  name?: string,
-): string {
-  return `${characterUrl(characterPublicId, name)}?img=${encodeURIComponent(imagePublicId)}`;
+export function publishedImageUrl(imagePublicId: string): string {
+  return `/i/${encodeURIComponent(imagePublicId)}`;
 }
 
 /**
@@ -101,9 +99,12 @@ export function publishedChatUrl(publicId: string, title?: string): string {
   return slug ? `/s/${publicId}/${slug}` : `/s/${publicId}`;
 }
 
-/** The global image gallery (§7, slice 6c). A constant, but spelled once here
- *  so the nav entry, the page's own links and the tests share one string. */
-export const GALLERY_PATH = "/gallery";
+/**
+ * The global image gallery (§7, slice 6c) — the `i` namespace's INDEX (§11.2),
+ * so `/i/<id>` deletes back to the browse surface it came from. "Gallery"
+ * survives as the nav label, never as a path (§15.14).
+ */
+export const GALLERY_PATH = "/i";
 
 /** The private saved-content page (§7, slice 6a; nav entry slice 8). */
 export const FAVORITES_PATH = "/favorites";
@@ -130,10 +131,13 @@ export function tagUrl(rawTag: string): string {
  * (§7) so `/c/<id>` ↔ `/og/c/<id>` is obvious at a glance. Two do not map to a
  * page prefix and are called out here rather than guessed at a call site:
  *
- *  - `i` — the image lightbox, a VIEW of `/c/[id]` (`?img=`), so it has no page
- *    namespace of its own but still needs its own card;
- *  - `g` — the global gallery. Its id is the SORT (`top`/`new`), matching the
- *    `entity_id` convention `analytics.ts` already set for the same surface.
+ *  - `i` — a published image. Since the URL redesign this IS a page namespace
+ *    (`/i/<id>`, {@link publishedImageUrl}); it used to be a `?img=` view of
+ *    `/c/[id]`, which is why the kind list predates the prefix list;
+ *  - `g` — the global gallery, i.e. `/i` itself. Its id is the SORT
+ *    (`top`/`new`), matching the `entity_id` convention `analytics.ts` already
+ *    set for the same surface. It stays distinct from `i` because the index and
+ *    a member need different cards.
  *
  * (`t` is a real page prefix; its id is the normalized `tagKey()`, exactly as
  * `/t/[tag]` resolves.)

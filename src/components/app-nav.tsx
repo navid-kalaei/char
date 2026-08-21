@@ -60,7 +60,10 @@ const PRIMARY: NavItem[] = [
  * passes it, the same way the bell's unread count arrives.
  */
 // "Gallery" — owner ruling on open question 26 (2026-07-30): Nav Hi-Fi's name
-// wins over the retention doc's "Stills". The URL was /gallery all along.
+// wins over the retention doc's "Stills". Since the URL redesign the LABEL is
+// the only place the word survives; the path is `/i`, the image namespace's
+// index (§15.14). `underPath` is segment-safe, so `/i` never lights on
+// `/images`.
 const GALLERY_ITEM: NavItem = { href: GALLERY_PATH, label: "Gallery", icon: Images };
 
 /**
@@ -438,7 +441,7 @@ export function AppNav({
   // while you're on one of those routes, so the bar never shows a state where
   // no tab is current (which reads as "you are nowhere"). `browseItems` is in
   // here for that reason: 6c put Gallery in the sheet but not in this list, so
-  // standing on /gallery lit no tab at all.
+  // standing on the gallery lit no tab at all.
   const moreActive =
     moreOpen ||
     [...browseItems, MY_IMAGES_ITEM, ...WORKSHOP, ...tailItems].some((item) => isActive(item));

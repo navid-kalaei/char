@@ -31,12 +31,12 @@ import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import { purgeImageCache } from "@/lib/images/purge";
 import { imagePath } from "@/lib/images/urls";
 import { newPublicId } from "@/lib/short-id";
-import { characterImageUrl } from "@/lib/community/urls";
+import { publishedImageUrl } from "@/lib/community/urls";
 import type { RemovalKind, ImageScreenVerdict } from "@/lib/community/types";
 import { nowMs } from "@/lib/now";
 
 /** How many gallery images one character page renders. The grid is a shelf, not
- *  a browse surface — /gallery (slice 6) is where everything lives.
+ *  a browse surface — /i (slice 6) is where everything lives.
  *  ponytail: a flat cap with the count disclosed, no paging; add paging when a
  *  real character passes it. */
 export const GALLERY_LIMIT = 24;
@@ -172,7 +172,7 @@ export async function publishImage(userId: string, imageId: string): Promise<Pub
         ok: true,
         publicId,
         characterPublicId,
-        url: characterImageUrl(characterPublicId, publicId),
+        url: publishedImageUrl(publicId),
       };
     } catch (err) {
       // Two different unique indexes can fire: a §7.1 public-id collision (retry
@@ -318,7 +318,7 @@ export async function isPublishedImageHash(hash: string): Promise<boolean> {
 }
 
 /** One live publication of the caller's own image — enough to name it and to
- *  build its public lightbox URL (`characterImageUrl`). */
+ *  build its public page URL (`publishedImageUrl`). */
 export interface OwnPublication {
   publicId: string;
   characterPublicId: string;
