@@ -34,6 +34,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
 
 // The in-process half decrypts the REAL image-catalog doc (the dev roster with
 // its tiered models is the suite's roster — no temp catalog to juggle), so the
@@ -668,8 +669,8 @@ async function run(): Promise<void> {
   check("🔒 an unknown reference id is the same 404", unknownRef.status === 404);
   const refusedId = randomUUID();
   await pgPool.query(
-    `INSERT INTO generated_image (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative, params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'quick', 'refused thing', NULL, '{}'::jsonb, false, 'refuse', 'test', $5)`,
+    `INSERT INTO generated_image (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative, params, explicit, screen_verdict, screen_reason, created_at)
+     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'quick', 'refused thing', NULL, '{}'::jsonb, false, 'refuse', 'test', $5)`,
     [refusedId, ownerId, lineageId, "0".repeat(64), Date.now()],
   );
   const refusedRef = await owner.fetch(
@@ -742,9 +743,9 @@ async function run(): Promise<void> {
   // (one failure entry, no per-slot retry burn, nothing charged).
   const qDeadId = randomUUID();
   await pgPool.query(
-    `INSERT INTO studio_turn (id, session_id, user_id, seq, user_text, status, images_requested,
+    `INSERT INTO studio_turn (id, short_id, session_id, user_id, seq, user_text, status, images_requested,
        image_ids, failures, attempts, next_attempt_at, created_at, reference_image_id)
-     VALUES ($1, $2, $3, 90, 'queued with a dead ref', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5, $6)`,
+     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, 90, 'queued with a dead ref', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5, $6)`,
     [qDeadId, session.id, ownerId, Date.now() - 1000, Date.now(), refSource.id],
   );
   const balBeforeQDead = (await getBalance(ownerId)).balanceMicro;
@@ -959,9 +960,9 @@ async function run(): Promise<void> {
   console.log("\nReaper\n");
   const staleId = randomUUID();
   await pgPool.query(
-    `INSERT INTO studio_turn (id, session_id, user_id, seq, user_text, status, images_requested,
+    `INSERT INTO studio_turn (id, short_id, session_id, user_id, seq, user_text, status, images_requested,
        image_ids, failures, attempts, next_attempt_at, created_at)
-     VALUES ($1, $2, $3, 99, 'stale', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5)`,
+     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, 99, 'stale', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5)`,
     [staleId, poorSession.id, poorId, Date.now() + 60_000, Date.now() - 25 * 60 * 60_000],
   );
   const reaped = await expireStaleStudioTurns();
@@ -1036,7 +1037,7 @@ async function run(): Promise<void> {
   check("🔒 a REMOVED character is excluded despite the flag", !names.has(`CommD ${RUN}`));
   const rowA = generable.find((g) => g.publicId === pubA.publicId);
   check("the row carries the clone target + public avatar path",
-    rowA?.publicId === pubA.publicId && rowA.avatarPath.includes("/api/public-avatar/"),
+    rowA?.publicId === pubA.publicId && rowA.avatarPath.includes("/api/public-avatars/"),
     JSON.stringify(rowA));
   check("isMine is computed for the VIEWER (other didn't publish A)", rowA?.isMine === false);
   const asPublisher = await listGenerableCharacters(ownerId);
@@ -1053,8 +1054,8 @@ async function run(): Promise<void> {
 
   // Pick → clone → land. The clone endpoint is the EXISTING Discover door;
   // the flag gates discovery, never cloneability.
-  const cloneOnce = await asJson(await other.fetch(`/api/characters/${pubA.publicId}/clone`, json({})));
-  const cloneTwice = await asJson(await other.fetch(`/api/characters/${pubA.publicId}/clone`, json({})));
+  const cloneOnce = await asJson(await other.fetch(`/api/community/characters/${pubA.publicId}/clone`, json({})));
+  const cloneTwice = await asJson(await other.fetch(`/api/community/characters/${pubA.publicId}/clone`, json({})));
   check("clone returns a lineage + short id", typeof cloneOnce.lineageId === "string" && typeof cloneOnce.shortId === "string");
   check("cloning twice is idempotent (same lineage)", cloneOnce.lineageId === cloneTwice.lineageId,
     `${String(cloneOnce.lineageId)} vs ${String(cloneTwice.lineageId)}`);
@@ -1064,16 +1065,16 @@ async function run(): Promise<void> {
   );
   check("🔒 the clone lineage belongs to the PICKER", cloneRow.rows[0]?.user_id === otherId);
 
-  const ownerClone = await asJson(await owner.fetch(`/api/characters/${pubA.publicId}/clone`, json({})));
+  const ownerClone = await asJson(await owner.fetch(`/api/community/characters/${pubA.publicId}/clone`, json({})));
   check("the publisher picking their own character resolves to the SOURCE lineage",
     ownerClone.lineageId === pubA.lineageId, String(ownerClone.lineageId));
   check("🔒 cross-user: picker's clone ≠ publisher's lineage", cloneOnce.lineageId !== ownerClone.lineageId);
 
-  const flagOff = await other.fetch(`/api/characters/${pubB.publicId}/clone`, json({}));
+  const flagOff = await other.fetch(`/api/community/characters/${pubB.publicId}/clone`, json({}));
   check("a flag-OFF live character still clones (flag gates discovery only)", flagOff.status === 200,
     `status ${flagOff.status}`);
-  const cloneArchived = await other.fetch(`/api/characters/${pubC.publicId}/clone`, json({}));
-  const cloneRemoved = await other.fetch(`/api/characters/${pubD.publicId}/clone`, json({}));
+  const cloneArchived = await other.fetch(`/api/community/characters/${pubC.publicId}/clone`, json({}));
+  const cloneRemoved = await other.fetch(`/api/community/characters/${pubD.publicId}/clone`, json({}));
   check("🔒 an archived character can't be cloned (404)", cloneArchived.status === 404, `status ${cloneArchived.status}`);
   check("🔒 a removed character can't be cloned (404)", cloneRemoved.status === 404, `status ${cloneRemoved.status}`);
 

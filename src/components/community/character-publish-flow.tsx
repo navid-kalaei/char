@@ -36,12 +36,16 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
-import { adminPublishApi, characterRenameApi, communityCharacterPublishApi, imageAvatarApi } from "@/lib/api-urls";
+import { adminPublishApi, characterApi, communityCharacterPublishApi, imageAvatarApi } from "@/lib/api-urls";
 
 /** What the flow needs to know about the character being published. */
 export interface CharacterPublishTarget {
-  /** The LINEAGE id — a character's identity across edits (what the API takes). */
+  /** The LINEAGE id. Still what the community publish door and the admin door
+   *  take; both families get their §10 A2 cutover after this one. */
   id: string;
+  /** The character's humane SHORT ref — what the character API takes since
+   *  §10 A2 (the in-modal rename below). */
+  ref: string;
   name: string;
   description: string;
   personality: string;
@@ -350,7 +354,7 @@ function Flow({
             setAvatarFrom("distinctness");
             setStep("generate");
           }}
-          characterId={character.id}
+          characterRef={character.ref}
           onPublish={publish}
           confirmLabel={isRepublish ? `Publish v${nextSeq}` : "Publish character"}
         />
@@ -408,7 +412,7 @@ function DistinctnessStep({
   hit,
   name,
   avatarPath,
-  characterId,
+  characterRef,
   onRenamed,
   onPickAvatar,
   onPublish,
@@ -419,7 +423,7 @@ function DistinctnessStep({
   hit: DistinctnessHit;
   name: string;
   avatarPath: string;
-  characterId: string;
+  characterRef: string;
   onRenamed: (name: string) => void;
   onPickAvatar: () => void;
   onPublish: () => Promise<boolean>;
@@ -452,8 +456,8 @@ function DistinctnessStep({
     ctrlRef.current = ctrl;
     try {
       const res = await apiSend(
-        "POST",
-        characterRenameApi(characterId),
+        "PATCH",
+        characterApi(characterRef),
         { name: trimmed },
         CharacterRenamedSchema,
         { signal: ctrl.signal },

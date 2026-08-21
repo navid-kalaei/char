@@ -69,7 +69,10 @@ async function run() {
   await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connection: { source: "openrouter", model: BIG, maxTokens: 256 }, summaryEnabled: true }) });
   const form = new FormData();
   form.append("payload", JSON.stringify({ name: "Mara", description: "A warm guide who remembers what you tell her.", firstMessage: "Welcome. What shall we do?" }));
-  const id = (await (await f("/api/characters/create", { method: "POST", body: form })).json()).characterId;
+  const created = await (await f("/api/characters", { method: "POST", body: form })).json();
+  const id = created.characterId;
+  // §10 A2: the per-character chats collection takes the humane SHORT ref.
+  const ref = created.shortId;
   check("character created", !!id);
 
   // Plant the fact, then fill history with long turns so the verbatim window
@@ -123,7 +126,7 @@ async function run() {
   // correct answer proves the summary/recall path actually feeds the model.
   const r = await f("/api/chat", json({ characterId: id, message: "What is my secret codeword? Reply with only the word." }));
   const rstatus = r.status; await r.text(); await new Promise((x) => setTimeout(x, 1500));
-  const got = await (await f(`/api/chats/${encodeURIComponent(id)}`)).json();
+  const got = await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`)).json();
   const chat = got.chats?.[0]; const cmsgs = (chat?.messages ?? []).filter((m) => m.role === "character");
   const reply = cmsgs[cmsgs.length - 1]?.content ?? "";
   console.log(`recall HTTP ${rstatus}, reply: ${reply.slice(0, 100)}`);

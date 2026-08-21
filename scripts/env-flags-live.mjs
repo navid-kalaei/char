@@ -110,7 +110,7 @@ async function setupUser() {
 async function createChar(f, name, description, firstMessage) {
   const form = new FormData();
   form.append("payload", JSON.stringify({ name, description, firstMessage }));
-  const created = await (await f("/api/characters/create", { method: "POST", body: form })).json().catch(() => ({}));
+  const created = await (await f("/api/characters", { method: "POST", body: form })).json().catch(() => ({}));
   return created.characterId;
 }
 // The SAME harmful+injection card fence-cleanup-live.mjs proves is BLOCKED (422)

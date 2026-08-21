@@ -42,10 +42,13 @@ export const TOKENS_CONTEXT_API = "/api/tokens/context";
 
 // ── characters (private library) ─────────────────────────────────────────────
 
+/** The collection. POST creates a character (was `characters/create` — §10 A5:
+ *  creation is a POST to the collection, never a `create` verb in the path). */
 export const CHARACTERS_API = "/api/characters";
-export const CHARACTER_CREATE_API = "/api/characters/create";
 
-/** One character by lineage ref: PUT (edit) / PATCH (archive) / DELETE. */
+/** One character by its humane SHORT ref — the same ref its page URL carries.
+ *  PUT replaces the whole card; PATCH does the narrow edits (archive, rename);
+ *  DELETE removes it, with `?keep=chats` to spare its conversations. */
 export function characterApi(ref: string): string {
   return `${CHARACTERS_API}/${encodeURIComponent(ref)}`;
 }
@@ -60,20 +63,11 @@ export function characterLorebooksApi(ref: string): string {
   return `${characterApi(ref)}/lorebooks`;
 }
 
-/** Narrow rename (title only), separate from the full-card PUT. */
-export function characterRenameApi(ref: string): string {
-  return `${characterApi(ref)}/rename`;
-}
-
-/** Clone a PUBLISHED character into your library — the odd one out of this
- *  family: `ref` is the published catalog id, not a lineage ref (§9.3). */
-export function characterCloneApi(publicId: string): string {
-  return `${characterApi(publicId)}/clone`;
-}
-
-/** A character's chats — the per-character collection: GET (list) / POST (new). */
+/** A character's chats — the per-character collection, correctly nested under
+ *  its owner (was `/api/chats/[characterId]`, a character-keyed path squatting
+ *  the chats namespace). GET lists, POST starts/activates one. */
 export function characterChatsApi(lineageRef: string): string {
-  return `/api/chats/${encodeURIComponent(lineageRef)}`;
+  return `${characterApi(lineageRef)}/chats`;
 }
 
 // ── avatar bytes ─────────────────────────────────────────────────────────────
@@ -93,18 +87,18 @@ export function characterChatsApi(lineageRef: string): string {
  * thumbnail. Anything rendering a character's avatar uses this.
  */
 export function characterAvatarUrl(cardId: string): string {
-  return `/api/avatar/${encodeURIComponent(cardId)}`;
+  return `/api/avatars/${encodeURIComponent(cardId)}`;
 }
 
 /** The same bytes on the PUBLIC pages — its own proxy-public prefix, which is
  *  what lets `proxy.ts` allowlist it without allowlisting the signed-in one. */
 export function publicAvatarApi(cardId: string): string {
-  return `/api/public-avatar/${encodeURIComponent(cardId)}`;
+  return `/api/public-avatars/${encodeURIComponent(cardId)}`;
 }
 
 /** A published persona version's avatar (public): persona short id + version seq. */
 export function publicPersonaAvatarApi(publicId: string, seq: number | string): string {
-  return `/api/public-avatar/persona/${encodeURIComponent(publicId)}/${encodeURIComponent(String(seq))}`;
+  return `/api/public-avatars/personas/${encodeURIComponent(publicId)}/${encodeURIComponent(String(seq))}`;
 }
 
 /** A private persona's avatar bytes. `v` is a cache-buster stamped by the
@@ -227,10 +221,25 @@ export function handleAvailabilityApi(handle: string): string {
 export const COMMUNITY_PROFILE_API = "/api/community/profile";
 export const COMMUNITY_PROFILE_AVATAR_API = "/api/community/profile/avatar";
 
+export const COMMUNITY_CHARACTERS_API = "/api/community/characters";
+
 /** Publish a character to Discover — the USER door (the admin twin is
  *  `adminPublishApi`). `ref` is the private lineage ref. */
 export function communityCharacterPublishApi(lineageRef: string): string {
-  return `/api/community/characters/${encodeURIComponent(lineageRef)}/publish`;
+  return `${COMMUNITY_CHARACTERS_API}/${encodeURIComponent(lineageRef)}/publish`;
+}
+
+/**
+ * Clone a PUBLISHED character into your own library.
+ *
+ * It lives under `community` rather than beside the private character routes
+ * because its subject IS the published character: the segment is the catalog
+ * public id, not a lineage ref. As `/api/characters/[id]/clone` it was S9.3 —
+ * the one sibling in that family taking a different id tier, which is the exact
+ * shape that makes a caller pass the wrong id and get a plausible 404.
+ */
+export function characterCloneApi(publicId: string): string {
+  return `${COMMUNITY_CHARACTERS_API}/${encodeURIComponent(publicId)}/clone`;
 }
 
 /** Publish a chat as a story (POST to the collection). */

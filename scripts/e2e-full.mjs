@@ -152,10 +152,12 @@ async function run() {
   console.log("\n1. Create character");
   const form = new FormData();
   form.append("payload", JSON.stringify({ name: "Aria", firstMessage: "Hello, I'm Aria." }));
-  const createRes = await f("/api/characters/create", { method: "POST", body: form });
+  const createRes = await f("/api/characters", { method: "POST", body: form });
   const created = await createRes.json().catch(() => ({}));
   const createdId = created.characterId;
-  check("POST /api/characters/create → characterId", createRes.ok && typeof createdId === "string", `status ${createRes.status}`);
+  // §10 A2: the per-character chats collection takes the humane SHORT ref.
+  const createdRef = created.shortId;
+  check("POST /api/characters → characterId", createRes.ok && typeof createdId === "string", `status ${createRes.status}`);
 
   // ── 2. IMPORT a character (JSON card via the upload route) ────────────────
   console.log("\n2. Import character");
@@ -186,7 +188,7 @@ async function run() {
   // ── 3. CHAT — a real turn (provider response faked, message persisted) ───
   console.log("\n3. Chat with a character (real turn, faked provider)");
   // Open/seed the active chat for the created character.
-  const chatOpen = await f(`/api/chats/${encodeURIComponent(createdId)}`, json({ action: "new" }));
+  const chatOpen = await f(`/api/characters/${encodeURIComponent(createdRef)}/chats`, json({ action: "new" }));
   const chatId = (await chatOpen.json().catch(() => ({})))?.chat?.id;
   check("chat session created", typeof chatId === "string");
   // Fund the wallet + enable managed inference so the turn meters the wallet.
@@ -211,7 +213,7 @@ async function run() {
   if (!bal0.managedEnabled) {
     skip("chat persistence + debit assertions", "managed inference not active on this env");
   } else {
-    const after = await (await f(`/api/chats/${encodeURIComponent(createdId)}`)).json().catch(() => ({}));
+    const after = await (await f(`/api/characters/${encodeURIComponent(createdRef)}/chats`)).json().catch(() => ({}));
     const chat = Array.isArray(after.chats) ? after.chats.find((c) => c.id === chatId) : null;
     const contents = chat ? chat.messages.map((m) => `${m.role}:${m.content}`) : [];
     check("user message persisted", contents.some((c) => c.startsWith("user:") && c.includes("how are you")), contents.join(" | ").slice(0, 160));

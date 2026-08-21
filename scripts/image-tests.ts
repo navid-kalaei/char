@@ -31,6 +31,7 @@ import path from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
+import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -272,9 +273,9 @@ async function seedImage(
   if (opts.store !== false) await putBlob(hash, bytes);
   await pgPool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1,$2,$3,NULL,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
+     VALUES ($1, ${SHORT_ID_SQL},$2,$3,NULL,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
     [id, userId, LINEAGE, hash, JSON.stringify({ seed: 1 }), opts.verdict ?? "allow", Date.now()]
   );
   return { id, hash, bytes };
@@ -375,9 +376,9 @@ async function testSchemaInvariants(userId: string): Promise<void> {
   const insert = (lineage: string | null, persona: string | null, verdict: string) =>
     pgPool.query(
       `INSERT INTO generated_image
-         (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, params,
+         (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, params,
           explicit, screen_verdict, created_at)
-       VALUES ($1,$2,$3,$4,$5,'realistic','p','{}'::jsonb,false,$6,$7)`,
+       VALUES ($1, ${SHORT_ID_SQL},$2,$3,$4,$5,'realistic','p','{}'::jsonb,false,$6,$7)`,
       [randomUUID(), userId, lineage, persona, sha256(png(99)), verdict, Date.now()]
     );
 
@@ -988,7 +989,7 @@ async function testStudioRoutes(
   // avatar re-saves the CURRENT card, so the lineage must resolve to a real card.
   const form = new FormData();
   form.set("payload", JSON.stringify({ name: `Avatar Target ${RUN}`, description: "for the crossover test" }));
-  const created = await owner.fetch("/api/characters/create", { method: "POST", body: form });
+  const created = await owner.fetch("/api/characters", { method: "POST", body: form });
   const createdBody = (await created.json()) as { characterId?: string; lineageId?: string };
   const avatarLineage = createdBody.lineageId ?? createdBody.characterId ?? "";
   check("seeded a real character for the avatar test", created.status === 200 && !!avatarLineage,
@@ -1026,7 +1027,7 @@ async function testStudioRoutes(
   check("owner applies their image as the character avatar → 200", applied.status === 200, `status ${applied.status}`);
   const afterCard = await cardIdOf(avatarLineage);
   check("…a NEW card snapshot is current (avatars are part of the card hash)", afterCard !== beforeCard);
-  check("…the response points at the new snapshot", appliedBody.avatarUrl === `/api/avatar/${afterCard}`);
+  check("…the response points at the new snapshot", appliedBody.avatarUrl === `/api/avatars/${afterCard}`);
   check(
     "§10.3 CROSSOVER: the bytes were COPIED into the avatar bytea store",
     await avatarBlobExists(source.hash)
@@ -1046,7 +1047,7 @@ async function testStudioRoutes(
   check("…deleting the generated image purges its R2/blob object", !(await blobExists(source.hash)));
   check("…but the AVATAR copy survives (a card version can never lose its image)",
     await avatarBlobExists(source.hash));
-  const avatarServed = await owner.fetch(`/api/avatar/${afterCard}`);
+  const avatarServed = await owner.fetch(`/api/avatars/${afterCard}`);
   check("…and the avatar still SERVES over HTTP", avatarServed.status === 200, `status ${avatarServed.status}`);
 
   // ── Persona-rooted apply (the slice-3 variant, built here) ──

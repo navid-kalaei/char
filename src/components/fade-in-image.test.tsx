@@ -32,7 +32,7 @@ const skeleton = (c: HTMLElement) => c.querySelector(".animate-pulse");
 describe("FadeInImage — an image that loaded before hydration still shows", () => {
   it("clears the skeleton on mount when the image is ALREADY complete", () => {
     setComplete(true);
-    const { container } = render(<FadeInImage src="/api/avatar/x" alt="Ada" />);
+    const { container } = render(<FadeInImage src="/api/avatars/x" alt="Ada" />);
 
     // No onLoad will ever fire for this image; the mount check must do it.
     expect(skeleton(container)).toBeNull();
@@ -41,7 +41,7 @@ describe("FadeInImage — an image that loaded before hydration still shows", ()
 
   it("still shows the skeleton while the image is genuinely pending", () => {
     setComplete(false);
-    const { container } = render(<FadeInImage src="/api/avatar/x" alt="Ada" />);
+    const { container } = render(<FadeInImage src="/api/avatars/x" alt="Ada" />);
 
     expect(skeleton(container)).not.toBeNull();
     expect(screen.getByAltText("Ada").className).toContain("opacity-0");
@@ -49,7 +49,7 @@ describe("FadeInImage — an image that loaded before hydration still shows", ()
 
   it("reveals the image when onLoad fires normally", () => {
     setComplete(false);
-    const { container } = render(<FadeInImage src="/api/avatar/x" alt="Ada" />);
+    const { container } = render(<FadeInImage src="/api/avatars/x" alt="Ada" />);
 
     fireEvent.load(screen.getByAltText("Ada"));
 
@@ -59,7 +59,7 @@ describe("FadeInImage — an image that loaded before hydration still shows", ()
 
   it("clears the skeleton on error too, so a broken image never pulses forever", () => {
     setComplete(false);
-    const { container } = render(<FadeInImage src="/api/avatar/gone" alt="Ada" />);
+    const { container } = render(<FadeInImage src="/api/avatars/gone" alt="Ada" />);
 
     fireEvent.error(screen.getByAltText("Ada"));
 

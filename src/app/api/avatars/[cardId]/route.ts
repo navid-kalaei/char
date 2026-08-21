@@ -2,12 +2,15 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { fetchAvatar } from "@/lib/characters/characters";
 
+// The segment is the CARD hash, not a lineage ref — an avatar is part of the
+// card, so each version has its own (§10.9: content-addressed byte tier, exempt
+// from the short-id currency because the hash IS the identity).
 export const GET = withUser(async (
   _req,
-  { params }: { params: Promise<{ id: string }> },
+  { params }: { params: Promise<{ cardId: string }> },
   _userId
 ) => {
-  const upstream = await fetchAvatar(decodeURIComponent((await params).id));
+  const upstream = await fetchAvatar(decodeURIComponent((await params).cardId));
   if (!upstream) return new NextResponse("not found", { status: 404 });
   return new NextResponse(upstream.body, {
     headers: {

@@ -323,7 +323,7 @@ export default async function CharactersPage(props: {
               <li key={c.id} className="relative">
                 <CharacterActions
                   characterId={c.id}
-                  {...(c.shortId ? { editRef: c.shortId } : {})}
+                  characterRef={c.shortId ?? c.id}
                   name={c.name}
                   archived={false}
                   publish={
@@ -496,7 +496,7 @@ async function ArchivedGrid({ userId }: { userId: string }) {
                     <div className="mt-auto pt-2">
                       <CharacterActions
                         characterId={c.id}
-                        {...(c.shortId ? { editRef: c.shortId } : {})}
+                        characterRef={c.shortId ?? c.id}
                         name={c.name}
                         archived
                         layout="inline"

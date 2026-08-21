@@ -33,6 +33,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
 
 // 3182: below moderation-queue's 3183 (3184 removal, 3185 browse, 3186
 // notifications, 3187 favorites, 3188 images, 3189 remix, 3190
@@ -351,9 +352,9 @@ async function seedImage(pool, uid, lineageId, tag, { explicit = false, art: a, 
   writeBlob(piece);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, $5, 'allow', NULL, $6)
+     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, $5, 'allow', NULL, $6)
      ON CONFLICT (id) DO NOTHING`,
     [id, uid, lineageId, h, explicit, Date.now()],
   );

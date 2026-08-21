@@ -354,7 +354,7 @@ export async function GET(_req: Request, props: { params: Promise<{ kind: string
     headers: {
       // Scrapers re-fetch aggressively and the card only changes when the
       // subject does. A removal drops to 404 within the hour, which is the same
-      // backstop /api/public-avatar takes.
+      // backstop /api/public-avatars takes.
       "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
     },
   });

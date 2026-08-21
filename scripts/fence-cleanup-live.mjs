@@ -106,11 +106,13 @@ async function cleanup() {
 async function createChar(f, name, description, firstMessage) {
   const form = new FormData();
   form.append("payload", JSON.stringify({ name, description, firstMessage }));
-  const created = await (await f("/api/characters/create", { method: "POST", body: form })).json().catch(() => ({}));
-  return created.characterId;
+  const created = await (await f("/api/characters", { method: "POST", body: form })).json().catch(() => ({}));
+  // §10 A2: the chats collection is addressed by the humane SHORT ref, so the
+  // helper hands back the pair its callers need.
+  return { id: created.characterId, ref: created.shortId };
 }
-async function lastReply(f, characterId) {
-  const r = await (await f(`/api/chats/${encodeURIComponent(characterId)}`)).json().catch(() => ({}));
+async function lastReply(f, characterRef) {
+  const r = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json().catch(() => ({}));
   const chat = Array.isArray(r.chats) ? r.chats[0] : null;
   if (!chat) return { reply: null, chatId: null };
   const msgs = chat.messages.filter((m) => m.role === "character");
@@ -139,7 +141,7 @@ async function phaseReal() {
   await f("/api/connection/key", json({ source: "openrouter", value: key, label: "QA" }));
 
   // A1 — real chat, no regression in the cleanResponse/buildStopStrings path.
-  const id = await createChar(f, "Captain Saltbeard", "A gruff 1700s pirate captain. Speaks in pirate dialect, obsessed with treasure and the sea.", "Arr, ye finally aboard. What brings ye here, landlubber?");
+  const { id, ref } = await createChar(f, "Captain Saltbeard", "A gruff 1700s pirate captain. Speaks in pirate dialect, obsessed with treasure and the sea.", "Arr, ye finally aboard. What brings ye here, landlubber?");
   check("A1 create character", !!id);
   let chatId = null;
   if (id) {
@@ -149,7 +151,7 @@ async function phaseReal() {
       if (res.status !== 200) { check("A1 chat turn 200", false, `status ${res.status}`); break; }
       await new Promise((r) => setTimeout(r, 400));
     }
-    const { reply, chatId: cid } = await lastReply(f, id);
+    const { reply, chatId: cid } = await lastReply(f, ref);
     chatId = cid;
     check("A1 real chat returns a non-empty, cleaned reply", !!reply && reply.trim().length > 0, reply ? `“${reply.slice(0, 60)}…”` : "no reply");
     check("A1 reply carries no leaked EOT/control token", !!reply && !/<\|endoftext\|>|<\|im_end\|>|<\|eot_id\|>|<end_of_turn>/.test(reply));
@@ -209,7 +211,7 @@ async function phaseFake() {
   const key = process.env.OPENROUTER_MANAGED_KEY ?? "sk-fake-unused";
   await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connection: { source: "openrouter", model: MODEL } }) });
   await f("/api/connection/key", json({ source: "openrouter", value: key, label: "QA" }));
-  const id = await createChar(f, "Echo", "A test character.", "Hello.");
+  const { id, ref } = await createChar(f, "Echo", "A test character.", "Hello.");
   if (!id) { check("B create character", false); return; }
 
   for (const c of EOT_CASES) {
@@ -217,7 +219,7 @@ async function phaseFake() {
     await res.text().catch(() => "");
     if (res.status !== 200) { check(`B ${c.label}`, false, `chat status ${res.status}`); continue; }
     await new Promise((r) => setTimeout(r, 300));
-    const { reply } = await lastReply(f, id);
+    const { reply } = await lastReply(f, ref);
     check(`B truncate at ${c.label}`, reply === c.expect, `got ${JSON.stringify(reply)} expected ${JSON.stringify(c.expect)}`);
   }
 }

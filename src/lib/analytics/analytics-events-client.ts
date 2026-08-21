@@ -1,5 +1,6 @@
-import { ANALYTICS_EVENT_API } from "@/lib/api-urls";
 "use client";
+
+import { ANALYTICS_EVENT_API } from "@/lib/api-urls";
 
 /**
  * Client → Postgres behavioral-event sink. Mirrors what we send to PostHog, but

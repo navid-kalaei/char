@@ -413,7 +413,7 @@ export const creatorCastMemberWireSchema = z.object({
    *  (a card is tappable the moment Voice lands — the portrait never blocks).
    *  A PRESENCE signal only — never build a URL from it: see `avatarPath`. */
   avatarHash: z.string().nullable(),
-  /** Where to actually FETCH the avatar: `/api/avatar/<cardId>` (api-urls'
+  /** Where to actually FETCH the avatar: `/api/avatars/<cardId>` (api-urls'
    *  `characterAvatarUrl`), the same route the library and §05's Ready card use.
    *  Null when there is no avatar yet.
    *
@@ -450,7 +450,7 @@ export const creatorIdeaWireSchema = z.object({
   /** The cast size the row shows ("cast · 3") — every build, draft included. */
   castCount: z.number(),
   /** First three cast avatars for the row's stacked thumbnails, as ready-to-use
-   *  `/api/avatar/<cardId>` PATHS (not hashes — same reason as the cast cell's
+   *  `/api/avatars/<cardId>` PATHS (not hashes — same reason as the cast cell's
    *  `avatarPath`: `/img/<hash>` is the generated-image gate and 404s for any
    *  avatar without a live `generated_image` row). A member with no portrait yet
    *  contributes a null, so the count and the strip agree. */

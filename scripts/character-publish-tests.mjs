@@ -34,6 +34,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
 
 // 3190: below chat-fork's 3191 (3192 chat-publish, 3193 social, 3194 persona,
 // 3195 chat-import, 3196 onboarding, 3197 profile/billing, 3198 images/2FA,
@@ -151,8 +152,8 @@ function bootServer() {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  child.stdout.on("data", () => {});
-  child.stderr.on("data", () => {});
+  child.stdout.on("data", (d) => { if (process.env.CHAR_TEST_SERVER_LOG) process.stdout.write(d); });
+  child.stderr.on("data", (d) => { if (process.env.CHAR_TEST_SERVER_LOG) process.stderr.write(d); });
   return child;
 }
 
@@ -296,9 +297,9 @@ async function editCharacter(pool, lineageId, { tag, name, card = {}, avatar = n
 async function seedGeneratedImage(pool, uid, lineageId, hash, { verdict = "allow" } = {}) {
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, $5, NULL, $6)`,
+     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, $5, NULL, $6)`,
     [crypto.randomUUID(), uid, lineageId, hash, verdict, Date.now()],
   );
 }
@@ -593,7 +594,12 @@ async function run(pool) {
     // survives a real version bump (the sticky path through upsertPublished).
     await publish(owner, lineageId, { allowImageGeneration: true });
 
-    globalThis.__hero = { lineageId, publicId: row.public_id, cardId: row.card_id, generated };
+    // `lineageRef` is the humane short id — since §10 A2 that is what the
+    // private character API (the DELETE below) addresses.
+    const lineageRef = (
+      await pool.query(`SELECT short_id FROM character_lineage WHERE id = $1`, [lineageId])
+    ).rows[0]?.short_id;
+    globalThis.__hero = { lineageId, lineageRef, publicId: row.public_id, cardId: row.card_id, generated };
   }
 
   // ── 2. The §10.1 screen ────────────────────────────────────────────────────
@@ -1023,11 +1029,11 @@ async function run(pool) {
     check("an ARCHIVED character 404s (no stub — it was never announced)", archPage.status === 404, `got ${archPage.status}`);
     const archStart = await raw.fetch(`/start/${archPublic}`);
     check("…and /start 404s for it", archStart.status === 404, `got ${archStart.status}`);
-    const archAvatar = await anon.fetch(`/api/public-avatar/${archCard}`);
+    const archAvatar = await anon.fetch(`/api/public-avatars/${archCard}`);
     check("…and its avatar bytes are no longer public", archAvatar.status === 404, `got ${archAvatar.status}`);
 
     // Removed (tombstone): a stub, forever.
-    const delRes = await owner.fetch(`/api/characters/${encodeURIComponent(hero.lineageId)}`, {
+    const delRes = await owner.fetch(`/api/characters/${encodeURIComponent(hero.lineageRef)}`, {
       method: "DELETE",
       headers: { Origin: BASE },
     });

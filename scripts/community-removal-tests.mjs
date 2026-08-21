@@ -36,6 +36,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
 
 // 3184: below community-browse's 3185 (3186 notifications, 3187 favorites,
 // 3188 images, 3189 remix, 3190 character-publish, 3191 chat-fork, 3192
@@ -124,6 +125,14 @@ function client(initial = "") {
 
 const json = (body) => ({
   method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** PATCH twin of json() — the character API's narrow edits (rename, archive)
+ *  are a PATCH on the resource since §10 A5 retired the `/rename` verb route. */
+const patchJson = (body) => ({
+  method: "PATCH",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
@@ -296,9 +305,9 @@ async function seedCharacter(pool, uid, { tag, name, avatarTag = null, cardId = 
   if (avatarTag) {
     await pool.query(
       `INSERT INTO generated_image
-         (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+         (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
           params, explicit, screen_verdict, screen_reason, created_at)
-       VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded avatar', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+       VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded avatar', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
       [`charrm-${RUN}-gen-${tag}`, uid, lineageId, avatar, now],
     );
   }
@@ -312,9 +321,9 @@ async function seedImage(pool, uid, lineageId, tag) {
   writeBlob(hash);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
   return { id, hash };
@@ -536,8 +545,8 @@ async function run(pool, removal) {
   const rmxBody = await rmx.json().catch(() => ({}));
   if (rmx.status !== 200 || !rmxBody.lineageId) throw new Error(`remix failed: ${rmx.status}`);
   const rn = await forker.fetch(
-    `/api/characters/${encodeURIComponent(rmxBody.lineageId)}/rename`,
-    json({ name: `Rm Origin Redux ${RUN}` }),
+    `/api/characters/${encodeURIComponent(rmxBody.lineageRef)}`,
+    patchJson({ name: `Rm Origin Redux ${RUN}` }),
   );
   if (rn.status !== 200) throw new Error(`rename failed: ${rn.status}`);
   const R1 = (await publishCharacter(forker, rmxBody.lineageId)).publicId;
@@ -575,7 +584,7 @@ async function run(pool, removal) {
     const ghtml = await gallery.text();
     check("pre: /i shows I1", ghtml.includes(I1));
     const avatar = await client().fetch(
-      `/api/public-avatar/persona/${personas.scrub.publicId}/1`,
+      `/api/public-avatars/personas/${personas.scrub.publicId}/1`,
     );
     check("pre: scrub persona version avatar serves", avatar.status === 200, `status ${avatar.status}`);
   }
@@ -830,7 +839,7 @@ async function run(pool, removal) {
       "S4's persona chip flattened to neutral \"User\" (name gone, story live)",
       story.status === 200 && !html.includes(personas.scrub.name) && /chip stays neutral/.test(html),
     );
-    const avatar = await client().fetch(`/api/public-avatar/persona/${personas.scrub.publicId}/1`);
+    const avatar = await client().fetch(`/api/public-avatars/personas/${personas.scrub.publicId}/1`);
     check("the scrubbed persona's version avatar 404s", avatar.status === 404, `status ${avatar.status}`);
     const stub = await client().page(`/p/${personas.scrub.publicId}`);
     check("/p renders the moderation stub", stub.status === 200 && /Removed by moderation/i.test(await stub.text()));

@@ -34,6 +34,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
 
 // 3185: below community-notifications' 3186 (3187 favorites, 3188 images, 3189
 // remix, 3190 character-publish, 3191 chat-fork, 3192 chat-publish, 3193 social,
@@ -300,9 +301,9 @@ async function seedImage(pool, uid, lineageId, tag) {
   writeBlob(hash);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
   return { id, hash };

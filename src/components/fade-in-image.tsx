@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
  * An <img> that shows a shimmer skeleton until it loads, then fades in — kills
  * the "avatar pops in from nothing" flash on Discover and the chat portrait.
  *
- * Why not next/image? Avatar routes (`/api/avatar/*`) are `withUser`-gated, so
+ * Why not next/image? Avatar routes (`/api/avatars/*`) are `withUser`-gated, so
  * they can't go through the Next image optimizer: `/_next/image` fetches the
  * source server-side WITHOUT the session cookie and would 401 every avatar.
  * This is the loading polish that actually applies to cookie-gated images.

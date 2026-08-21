@@ -363,6 +363,7 @@ export const RemixedSchema = z.object({
   lineageId: z.string().min(1),
   name: z.string().min(1),
   /** Canonical editor path; clients navigate, never rebuild it. */
+  lineageRef: z.string().min(1),
   editUrl: z.string().min(1),
   /** The source version this copy pins, forever. */
   sourceSeq: z.number().int().min(1),

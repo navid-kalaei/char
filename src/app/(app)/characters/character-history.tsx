@@ -23,13 +23,14 @@ type HistoryEntry = CharacterHistoryEntry;
  * pinned to that version. Loaded lazily on first open (the Google-Docs model).
  */
 export function CharacterHistory({
-  lineageId,
   lineageRef,
   reloadSignal = 0,
   openSignal = 0,
 }: {
-  lineageId: string;
-  /** Humane URL ref (short id) — what the chat push emits; APIs keep lineageId. */
+  /** The character's humane SHORT ref — the ONE id this component needs. It used
+   *  to take the internal lineage uuid alongside it "because the APIs keep
+   *  lineageId"; since §10 A2 the API takes the same ref the URL does, so the
+   *  uuid has no reason to reach the client at all. */
   lineageRef: string;
   /** Bumped by the edit form on each successful save: reload the list (kept closed)
    *  so the just-created version shows up with its "Current" badge on next open. */
@@ -50,7 +51,7 @@ export function CharacterHistory({
 
   const load = useAsyncAction(async () => {
     const data = await apiGet<{ entries: HistoryEntry[] }>(
-      characterHistoryApi(lineageId)
+      characterHistoryApi(lineageRef)
     );
     setEntries(data.entries);
   });
@@ -60,7 +61,7 @@ export function CharacterHistory({
   const makeCurrent = useAsyncAction(async (cardId: string) => {
     setBusyId(cardId);
     try {
-      await apiSend("POST", characterHistoryApi(lineageId), { cardId });
+      await apiSend("POST", characterHistoryApi(lineageRef), { cardId });
       await load.run();
       router.refresh();
     } finally {
@@ -74,7 +75,7 @@ export function CharacterHistory({
     try {
       const data = await apiSend<{ chat?: { id?: string; shortId?: string } }>(
         "POST",
-        characterChatsApi(lineageId),
+        characterChatsApi(lineageRef),
         { action: "new", cardId }
       );
       const newRef = data.chat?.shortId ?? data.chat?.id;
@@ -89,7 +90,7 @@ export function CharacterHistory({
   });
 
   const rename = useAsyncAction(async (cardId: string, label: string) => {
-    await apiSend("PATCH", characterHistoryApi(lineageId), { cardId, label });
+    await apiSend("PATCH", characterHistoryApi(lineageRef), { cardId, label });
     setEditingId(null);
     await load.run();
   });

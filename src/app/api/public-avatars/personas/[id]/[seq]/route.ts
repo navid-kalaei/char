@@ -18,7 +18,7 @@ export async function GET(
   if (!bytes) return new NextResponse("not found", { status: 404 });
   return new NextResponse(new Uint8Array(bytes), {
     headers: {
-      // Always a PNG — force the type and forbid sniffing (see /api/avatar).
+      // Always a PNG — force the type and forbid sniffing (see /api/avatars).
       "Content-Type": "image/png",
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": "inline",

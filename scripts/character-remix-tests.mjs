@@ -39,6 +39,7 @@ import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
 
 // 3189: below character-publish's 3190 (3191 chat-fork, 3192 chat-publish, 3193
 // social, 3194 persona, 3195 chat-import, 3196 onboarding, 3197 profile/billing,
@@ -110,6 +111,14 @@ function client(initial = "") {
 
 const json = (body) => ({
   method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** PATCH twin of json() — the character API's narrow edits (rename, archive)
+ *  are a PATCH on the resource since §10 A5 retired the `/rename` verb route. */
+const patchJson = (body) => ({
+  method: "PATCH",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
@@ -267,9 +276,9 @@ async function editCharacter(pool, lineageId, { tag, name, card = {}, avatar = n
 async function seedGeneratedImage(pool, uid, lineageId, hash, { verdict = "allow" } = {}) {
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, $5, NULL, $6)`,
+     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, $5, NULL, $6)`,
     [crypto.randomUUID(), uid, lineageId, hash, verdict, Date.now()],
   );
 }
@@ -287,10 +296,10 @@ async function remix(c, publicId) {
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
-async function rename(c, lineageId, name) {
+async function rename(c, lineageRef, name) {
   const res = await c.fetch(
-    `/api/characters/${encodeURIComponent(lineageId)}/rename`,
-    json({ name }),
+    `/api/characters/${encodeURIComponent(lineageRef)}`,
+    patchJson({ name }),
   );
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
@@ -341,6 +350,7 @@ async function run(pool, remix_) {
   // ── 1. The remix action + its gates ────────────────────────────────────────
   console.log("1. Remix gates");
   let remixLineage;
+  let remixRef;
   {
     const noCookie = await fetch(`${BASE}/api/community/remix`, {
       method: "POST",
@@ -362,6 +372,7 @@ async function run(pool, remix_) {
     const ok = await remix(remixer, ORIGINAL_ID);
     check("200 — a live public character can be remixed", ok.status === 200, `got ${ok.status}`);
     remixLineage = ok.body.lineageId;
+    remixRef = ok.body.lineageRef;
     // editUrl carries the lineage's humane short id (§7.1 inward), not the UUID.
     const remixShort = (
       await pool.query(`SELECT short_id FROM character_lineage WHERE id = $1`, [remixLineage])
@@ -370,6 +381,11 @@ async function run(pool, remix_) {
       "the response points at the EDITOR for the new copy (H1)",
       ok.body.editUrl === `/characters/${encodeURIComponent(remixShort ?? "")}`,
       ok.body.editUrl,
+    );
+    check(
+      "…and hands back the remix's humane ref as DATA, not only inside editUrl",
+      ok.body.lineageRef === remixShort,
+      `${ok.body.lineageRef} vs ${remixShort}`,
     );
     check("…and reports the source version it pinned", ok.body.sourceSeq === 1, JSON.stringify(ok.body));
 
@@ -473,7 +489,7 @@ async function run(pool, remix_) {
 
     // Case-and-punctuation games don't get past it: "the original's name" is
     // what a reader recognises, not a byte string.
-    const sneaky = await rename(remixer, remixLineage, ORIGINAL_NAME.toUpperCase().replace(" ", "  "));
+    const sneaky = await rename(remixer, remixRef, ORIGINAL_NAME.toUpperCase().replace(" ", "  "));
     check("rename accepted (200)", sneaky.status === 200, `got ${sneaky.status}`);
     const still = await publish(remixer, remixLineage);
     check(
@@ -483,7 +499,7 @@ async function run(pool, remix_) {
     );
 
     // The CLEAN path: a real rename publishes.
-    const named = await rename(remixer, remixLineage, `Seraphine ${RUN}`);
+    const named = await rename(remixer, remixRef, `Seraphine ${RUN}`);
     check("the one-tap rename saves a new snapshot", named.status === 200, `got ${named.status}`);
     const ok = await publish(remixer, remixLineage);
     check(
@@ -680,7 +696,7 @@ async function run(pool, remix_) {
   // ── 8. Isolation ──────────────────────────────────────────────────────────
   console.log("\n8. Isolation");
   {
-    const foreignRename = await rename(third, remixLineage, "Hijacked");
+    const foreignRename = await rename(third, remixRef, "Hijacked");
     check(
       "🔒 404 renaming another user's character",
       foreignRename.status === 404,

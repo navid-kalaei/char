@@ -924,7 +924,7 @@ async function runTests() {
     try {
       const form = new FormData();
       form.append("payload", JSON.stringify({ name: "Billing Test Char", firstMessage: "Hello from billing tests." }));
-      const cc = await f("/api/characters/create", { method: "POST", body: form });
+      const cc = await f("/api/characters", { method: "POST", body: form });
       const cb = await cc.json().catch(() => ({}));
       if (cc.ok && typeof cb.characterId === "string") characterId = cb.characterId;
     } catch { /* fall back to CHAR_TEST_CHARACTER_ID */ }

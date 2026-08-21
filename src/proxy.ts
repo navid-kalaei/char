@@ -50,7 +50,7 @@ function isPublic(pathname: string): boolean {
   // Public-library surfaces a logged-out visitor needs while browsing Discover:
   // card avatars, and the start-a-chat entry (which bounces to /login itself
   // when the visitor isn't signed in).
-  if (pathname.startsWith("/api/public-avatar/")) return true;
+  if (pathname.startsWith("/api/public-avatars/")) return true;
   if (pathname.startsWith("/start/")) return true;
   // Public profiles /u/[handle] (community §7): readable logged-out and by
   // crawlers; signed-in gates (18+ lockout, onboarding) are enforced by the
@@ -60,7 +60,7 @@ function isPublic(pathname: string): boolean {
   // Persona pages /p/[id] (community §7, slice 3a): same posture as /u/ — public
   // share surface, gates live in the (public) route-group layout, tombstoned
   // pages still render their stub. Version-avatar bytes ride the already-public
-  // /api/public-avatar/ prefix above.
+  // /api/public-avatars/ prefix above.
   if (pathname === "/p" || pathname.startsWith("/p/")) return true;
   // Published-chat ("story") pages /s/[id] (community §7, slice 4a): same
   // posture as /p/ — public share surface, gates live in the (public) route

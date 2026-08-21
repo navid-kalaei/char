@@ -76,7 +76,7 @@ function member(over: Record<string, unknown> = {}) {
     name: "Maren Voss",
     hook: "the storm that answered back",
     avatarHash: "hash-1" as string | null,
-    avatarPath: "/api/avatar/card-maren" as string | null,
+    avatarPath: "/api/avatars/card-maren" as string | null,
     status: "ready",
     sections: allDone(),
     charge: "settled",

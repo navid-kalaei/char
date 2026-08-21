@@ -331,8 +331,8 @@ async function main() {
   // hash, and not `/img/<hash>` (the generated-image gate, which 404s for any
   // avatar with no live `generated_image` row).
   check(
-    "shelf: avatars are /api/avatar/<cardId> paths, never bare hashes",
-    row?.castAvatars.every((a) => a === null || (a.startsWith("/api/avatar/") && !a.includes(avatar))) === true,
+    "shelf: avatars are /api/avatars/<cardId> paths, never bare hashes",
+    row?.castAvatars.every((a) => a === null || (a.startsWith("/api/avatars/") && !a.includes(avatar))) === true,
     JSON.stringify(row?.castAvatars)
   );
   check("shelf: an untouched idea rolls up to zero", shelf.find((i) => i.ref === other.idea.shortId)?.castCount === 0);

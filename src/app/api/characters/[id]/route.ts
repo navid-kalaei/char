@@ -5,10 +5,14 @@ import { buildHasExclusiveWrite } from "@/lib/characters/creator-build";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import {
+  characterToCardInput,
   deleteCharacterCard,
+  getCharacter,
   updateCharacterCard,
   CharacterEditConflict,
 } from "@/lib/characters/characters";
+import { resolveLineageRef } from "@/lib/characters/character-store";
+import { CharacterRenameSchema } from "@/lib/community/validators";
 import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from "@/lib/characters/character-card";
 import { archiveCharacter, restoreCharacter } from "@/lib/characters/character-archive";
 import { LineageNotFoundError } from "@/lib/characters/character-store";
@@ -25,6 +29,25 @@ interface Ctx {
 }
 
 /**
+ * `[id]` is the character's humane SHORT ref — the same one its page URL carries
+ * (§10 A2: the uuid API currency is retired, so a ref copied out of a page URL
+ * works here). Resolution is `userId`-scoped in the store, so another account's
+ * real ref yields the identical 404 as a ref that never existed — A10's no-oracle
+ * rule, and the reason this cannot be a bare `getCharacter` on the raw segment.
+ *
+ * Returns the internal lineage id, which is what every store call below takes.
+ */
+async function lineageIdFrom(params: Ctx["params"], userId: string): Promise<string | null> {
+  const ref = decodeURIComponent((await params).id);
+  return (await resolveLineageRef(userId, ref))?.id ?? null;
+}
+
+/** A FUNCTION, not a shared constant: a NextResponse carries a body stream that
+ *  can only be consumed once, so one instance returned from two handlers is a
+ *  bug waiting for concurrent requests. */
+const notFound = () => NextResponse.json({ error: "Character not found." }, { status: 404 });
+
+/**
  * Edit a character the user owns ([id] = lineageId). Saves a NEW immutable
  * snapshot and moves the lineage's current pointer (history appended). Existing
  * chats stay pinned to their own snapshot. Mirrors the create endpoint's
@@ -35,7 +58,8 @@ interface Ctx {
  * A base that no longer matches the lineage's current snapshot → 409.
  */
 export const PUT = withUser(async (req, { params }: Ctx, userId) => {
-  const lineageId = decodeURIComponent((await params).id);
+  const lineageId = await lineageIdFrom(params, userId);
+  if (!lineageId) return notFound();
 
   // Creator v2 §03: the pipeline has exclusive write until every section lands.
   // The CAS below stays the hard guard; this is the honest 409 instead of a
@@ -105,14 +129,60 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
 });
 
 /**
- * Archive or restore a character (reversible, char-side only).
- * Body: { archived: boolean }.
+ * Narrow partial edits to a character. Exactly one field per call:
+ *
+ *   { archived: boolean }  archive / restore (reversible, char-side only)
+ *   { name: string }       rename — was `POST /api/characters/[id]/rename`
+ *
+ * The rename absorbed the verb route (§10 A5: CRUD never gets a verb; a narrow
+ * field edit is what PATCH is FOR). It still exists as its own field rather than
+ * folding into the PUT because PUT takes a multipart snapshot of the ENTIRE card,
+ * and the publish modal that renames knows a name and nothing else — making it
+ * reconstruct a card it never loaded is how a client silently clobbers fields it
+ * did not know about. Underneath it is still an ordinary edit: the card is
+ * re-read server-side, the name replaced, and a new immutable snapshot written
+ * (identical bytes dedupe, so renaming to the same name is free).
  */
+const PatchSchema = z.union([
+  z.object({ archived: z.boolean() }),
+  z.object({ name: CharacterRenameSchema.shape.name }),
+]);
+
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
-  const id = decodeURIComponent((await params).id);
-  const parsed = await readJsonBody(req, z.object({ archived: z.boolean() }));
+  const id = await lineageIdFrom(params, userId);
+  if (!id) return notFound();
+  const parsed = await readJsonBody(req, PatchSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
+
+  if ("name" in body) {
+    const character = await getCharacter(userId, id);
+    if (!character) return notFound();
+    // Creator v2 §03: the build pipeline has exclusive write until every section lands.
+    if (await buildHasExclusiveWrite(userId, id)) {
+      return NextResponse.json(
+        { error: "This character is still being built.", code: "build_in_progress" },
+        { status: 409 },
+      );
+    }
+    try {
+      const result = await updateCharacterCard(
+        userId,
+        id,
+        { ...characterToCardInput(character), name: body.name },
+        null,
+        character.cardId,
+      );
+      return NextResponse.json({ name: body.name, cardId: result.cardId });
+    } catch (err) {
+      if (err instanceof CharacterEditConflict) {
+        return NextResponse.json({ error: err.message, code: "edit_conflict" }, { status: 409 });
+      }
+      const message = publicErrorMessage(err, "Failed to rename the character. Try again.");
+      return NextResponse.json({ error: message }, { status: 502 });
+    }
+  }
+
   try {
     if (body.archived) {
       await archiveCharacter(userId, id);
@@ -127,12 +197,19 @@ export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
 });
 
 /**
- * Permanently delete a character (irreversible). Also clears its char-side
- * chats unless ?deleteChats=false is passed.
+ * Permanently delete a character (irreversible). Its char-side chats go with it
+ * unless `?keep=chats` asks to spare them.
+ *
+ * The option stays in the QUERY rather than moving to the body (§14.5, the
+ * half-accepted S8): DELETE bodies are legal HTTP but unreliable across proxies
+ * and clients, so this is the one sanctioned behaviour flag left in a query
+ * string. `keep=chats` replaces `deleteChats=false` — a positive noun instead of
+ * a double-negative boolean (§10.7: camelCase params die).
  */
 export const DELETE = withUser(async (req, { params }: Ctx, userId) => {
-  const id = decodeURIComponent((await params).id);
-  const deleteChats = new URL(req.url).searchParams.get("deleteChats") !== "false";
+  const id = await lineageIdFrom(params, userId);
+  if (!id) return notFound();
+  const deleteChats = new URL(req.url).searchParams.get("keep") !== "chats";
   try {
     await deleteCharacterCard(userId, id, { deleteChats });
     return NextResponse.json({ id, deleted: true });

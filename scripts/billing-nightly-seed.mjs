@@ -116,7 +116,7 @@ async function main() {
   // Create a character owned by the admin (the audit chats with it as admin).
   const form = new FormData();
   form.append("payload", JSON.stringify({ name: "Billing Nightly Char", firstMessage: "Hello." }));
-  const created = await f("/api/characters/create", { method: "POST", body: form });
+  const created = await f("/api/characters", { method: "POST", body: form });
   const body = await created.json().catch(() => ({}));
   const characterId = body.characterId;
   if (!created.ok || typeof characterId !== "string") {

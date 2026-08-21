@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { getCharacter } from "@/lib/characters/characters";
+import { resolveLineageRef } from "@/lib/characters/character-store";
 import {
   characterLoreView,
   createLorebook,
@@ -32,10 +33,13 @@ interface Ctx {
 const SetLinksSchema = z.object({ lorebookIds: z.array(z.string()).max(200) });
 const CreateSchema = z.object({ name: z.string().trim().min(1).max(100) });
 
-/** Resolve + ownership-gate the lineage, returning its id or a 404 response. */
+/** Resolve + ownership-gate the lineage, returning its id or a 404 response.
+ *  `raw` is the humane SHORT ref (§10 A2); `resolveLineageRef` is `userId`-scoped,
+ *  so a foreign ref is null here — the same answer an unknown one gets (A10). */
 async function ownedLineage(userId: string, raw: string): Promise<string | null> {
-  const lineageId = decodeURIComponent(raw);
-  const character = await getCharacter(userId, lineageId);
+  const resolved = await resolveLineageRef(userId, decodeURIComponent(raw));
+  if (!resolved) return null;
+  const character = await getCharacter(userId, resolved.id);
   if (!character) return null;
   // getCharacter sets `id` to the lineageId — bind to that (what the junction
   // and the inference path both key on), not the raw client-supplied param.

@@ -75,7 +75,7 @@ export const LINEAGE_VISIBLE = 2;
 // ── The remix action (H1) ────────────────────────────────────────────────────
 
 export type RemixResult =
-  | { ok: true; lineageId: string; name: string; editUrl: string; sourceSeq: number }
+  | { ok: true; lineageId: string; lineageRef: string; name: string; editUrl: string; sourceSeq: number }
   | { ok: false; code: "not_found"; message: string };
 
 /**
@@ -135,17 +135,21 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
     actorUserId: userId,
   });
 
-  const lineageRef = await getLineage(userId, lineageId);
+  const lineage = await getLineage(userId, lineageId);
   return {
     ok: true,
     lineageId,
+    // The remix's humane ref, handed out explicitly rather than left for a
+    // caller to scrape back out of `editUrl` — since §10 A2 this is the id its
+    // own API calls (rename, publish) address, so it is data, not decoration.
+    lineageRef: lineage?.shortId ?? lineageId,
     name,
     sourceSeq: seq,
     // Straight into the editor (H1: "copies the character into the user's own
     // editable characters and opens the editor") — the remix is only worth
     // anything once it diverges, and the H2 gate will insist on it anyway.
     // Canonical humane ref (§7.1), so the hop never bounces through the 308.
-    editUrl: characterEditorUrl(lineageRef?.shortId ?? lineageId),
+    editUrl: characterEditorUrl(lineage?.shortId ?? lineageId),
   };
 }
 

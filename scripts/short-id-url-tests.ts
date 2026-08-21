@@ -14,6 +14,7 @@
 //   npm run test:short-ids
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { testShortId } from "./lib/test-ids.mjs";
 ensureDatabaseUrl();
 
 let pass = 0;
@@ -140,6 +141,16 @@ async function main() {
     const read = await lorebooks.getLorebook(USER_A, book.id);
     check("lorebook: read rows carry the alias", read?.shortId === book.shortId);
   }
+
+  // Drift guard (fragility rule 3): `scripts/lib/test-ids.mjs` duplicates the
+  // short-id alphabet because the `.mjs` suites cannot import src. This pins the
+  // copy to the original — if the alphabet or the length moves in
+  // src/lib/short-id.ts, every fixture id stops conforming and this fails here
+  // rather than as a mysterious 404 inside some other suite.
+  check(
+    "test fixture ids conform to the real isPublicId (alphabet has not drifted)",
+    Array.from({ length: 200 }, () => testShortId()).every(isPublicId),
+  );
 
   await wipeUsers(pgPool, [USER_A, USER_B]);
   await pgPool.end().catch(() => {});

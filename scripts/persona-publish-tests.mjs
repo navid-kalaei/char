@@ -38,6 +38,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
 
 // 3194: the first port NOT claimed by another suite (3195 chat-import, 3196
 // onboarding, 3197 profile/billing, 3198 images/2FA, 3199 e2e + the manual
@@ -205,9 +206,9 @@ async function seedImage(pool, userId, personaId, bytes, { verdict = "allow", st
   if (store) writeBlob(hash, bytes);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1,$2,NULL,$3,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
+     VALUES ($1, ${SHORT_ID_SQL},$2,NULL,$3,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
     [id, userId, personaId, hash, JSON.stringify({ seed: 1 }), verdict, Date.now()],
   );
   return { id, hash };
@@ -489,9 +490,9 @@ async function run(pool) {
       Buffer.isBuffer(version?.avatar_blob) && Buffer.compare(version.avatar_blob, uploadedBytes) === 0,
     );
   }
-  const avatarServe = await fetch(`${BASE}/api/public-avatar/persona/${publicIdAv}/2`, { redirect: "manual" });
+  const avatarServe = await fetch(`${BASE}/api/public-avatars/personas/${publicIdAv}/2`, { redirect: "manual" });
   check("version avatar serves logged-out (200 PNG)", avatarServe.status === 200 && avatarServe.headers.get("content-type") === "image/png", `status ${avatarServe.status}`);
-  const avatarMissing = await fetch(`${BASE}/api/public-avatar/persona/${publicIdAv}/1`, { redirect: "manual" });
+  const avatarMissing = await fetch(`${BASE}/api/public-avatars/personas/${publicIdAv}/1`, { redirect: "manual" });
   check("avatar-less version's avatar → 404", avatarMissing.status === 404, `status ${avatarMissing.status}`);
 
   // A REFUSED generated image is not provenance (§10.2 excludes refuse).
@@ -703,7 +704,7 @@ async function run(pool) {
   // Deleting the avatar persona CASCADES its generated_image rows away — the
   // version's byte COPY must keep serving (the §10.3 asymmetry).
   await publisher.fetch(`/api/personas/${personaAv.id}`, { method: "DELETE" });
-  const avAfterDelete = await fetch(`${BASE}/api/public-avatar/persona/${publicIdAv}/2`, { redirect: "manual" });
+  const avAfterDelete = await fetch(`${BASE}/api/public-avatars/personas/${publicIdAv}/2`, { redirect: "manual" });
   check(
     "🔒 tombstoned persona's pinned avatar snapshot still serves",
     avAfterDelete.status === 200,
@@ -719,7 +720,7 @@ async function run(pool) {
   const modHtml = modRes.status === 200 ? await modRes.text() : "";
   check("moderation-removed page renders the stub", modRes.status === 200 && modHtml.includes("Removed by moderation"), `status ${modRes.status}`);
   check("🔒 moderation removal scrubs the attribution chip", !modHtml.includes(`@${PUBLISHER_HANDLE}`));
-  const modAvatar = await fetch(`${BASE}/api/public-avatar/persona/${publicIdMod}/1`, { redirect: "manual" });
+  const modAvatar = await fetch(`${BASE}/api/public-avatars/personas/${publicIdMod}/1`, { redirect: "manual" });
   check("🔒 moderation removal stops avatar serving (404)", modAvatar.status === 404, `status ${modAvatar.status}`);
   void modAllowed;
 

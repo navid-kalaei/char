@@ -26,11 +26,14 @@ type LoreView = CharacterLoreView;
  * (withUser + zod + per-user isolation) and return the fresh view.
  */
 export function CharacterLoreSection({
-  lineageId,
+  lineageRef,
   initial,
   importedWorld,
 }: {
-  lineageId: string;
+  /** The character's humane SHORT ref — the same one the page URL carries, and
+   *  since §10 A2 the same one the API takes. The internal lineage uuid no
+   *  longer crosses to the client. */
+  lineageRef: string;
   initial: LoreView;
   /** The card's `world` metadata — offered as a one-click "create & attach". */
   importedWorld: string;
@@ -44,7 +47,7 @@ export function CharacterLoreSection({
   // point instead of a dropdown + a name field + a button all competing.
   const [adding, setAdding] = useState(false);
 
-  const base = characterLorebooksApi(lineageId);
+  const base = characterLorebooksApi(lineageRef);
 
   async function run(fn: () => Promise<LoreView>) {
     setBusy(true);

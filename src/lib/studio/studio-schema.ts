@@ -160,7 +160,7 @@ export interface StudioCommunityCharacter {
   /** Catalog public id — the clone route's `[id]`. */
   publicId: string;
   name: string;
-  /** `/api/public-avatar/{cardId}` — auth-free, viewer-independent. */
+  /** `/api/public-avatars/{cardId}` — auth-free, viewer-independent. */
   avatarPath: string;
   /** Display tags (feeds the browse modal's chips via popularTags/tagKey). */
   tags: string[];

@@ -18,10 +18,17 @@ import { cn } from "@/lib/utils";
 import { adminPublishApi, characterApi } from "@/lib/api-urls";
 
 interface CharacterActionsProps {
+  /**
+   * The internal lineage uuid. Still needed by the two ADMIN doors below
+   * (`/api/admin/publish/[id]`, the edit-tags dialog's metadata PATCH), which
+   * have not had their §10 A2 cutover yet — the admin family moves last. Every
+   * user-facing call takes `characterRef` instead, and this prop goes with them.
+   */
   characterId: string;
-  /** Humane URL ref (short id) — what the editor/lore pushes emit; every API
-   *  call keeps the internal `characterId`. Falls back to `characterId`. */
-  editRef?: string;
+  /** The character's humane SHORT ref — what the editor/lore pushes emit AND
+   *  what the character API now takes (§10 A2). Always present on an owned
+   *  character (`character_lineage.short_id` is NOT NULL). */
+  characterRef: string;
   name: string;
   archived: boolean;
   /** "menu" = ⋯ dropdown (library grid); "inline" = visible buttons (archived view). */
@@ -59,7 +66,7 @@ interface CharacterActionsProps {
     /** Current studio opt-in (slice 4) — the flow's checkbox default. */
     allowImageGeneration: boolean;
     publisher: { name: string; handle: string | null };
-    target: Omit<CharacterPublishTarget, "id">;
+    target: Omit<CharacterPublishTarget, "id" | "ref">;
   };
   /**
    * Admin-only tag/NSFW editing. Server-gated like `publish`: the library page
@@ -72,7 +79,7 @@ interface CharacterActionsProps {
 
 export function CharacterActions({
   characterId,
-  editRef,
+  characterRef,
   name,
   archived,
   layout = "menu",
@@ -133,7 +140,7 @@ export function CharacterActions({
     setBusy(true);
     setError(null);
     try {
-      await apiSend("PATCH", characterApi(characterId), { archived: next });
+      await apiSend("PATCH", characterApi(characterRef), { archived: next });
       setOpen(false);
       router.refresh();
     } catch (err) {
@@ -185,8 +192,8 @@ export function CharacterActions({
     setBusy(true);
     setError(null);
     try {
-      const qs = alsoDeleteChats ? "" : "?deleteChats=false";
-      await apiSend("DELETE", `${characterApi(characterId)}${qs}`);
+      const qs = alsoDeleteChats ? "" : "?keep=chats";
+      await apiSend("DELETE", `${characterApi(characterRef)}${qs}`);
       setConfirmDelete(false);
       setOpen(false);
       router.refresh();
@@ -293,7 +300,7 @@ export function CharacterActions({
           {archived ? null : (
             <MenuItem
               icon={<Pencil className="h-4 w-4" />}
-              onClick={() => router.push(characterEditorUrl(editRef ?? characterId))}
+              onClick={() => router.push(characterEditorUrl(characterRef))}
               disabled={busy}
             >
               Edit
@@ -302,7 +309,7 @@ export function CharacterActions({
           {archived ? null : (
             <MenuItem
               icon={<BookOpen className="h-4 w-4" />}
-              onClick={() => router.push(characterEditorUrl(editRef ?? characterId, "lore"))}
+              onClick={() => router.push(characterEditorUrl(characterRef, "lore"))}
               disabled={busy}
             >
               Lore
@@ -448,7 +455,7 @@ export function CharacterActions({
       {communityPublish ? (
         <CharacterPublishFlow
           active={publishFlow}
-          character={{ id: characterId, ...communityPublish.target }}
+          character={{ ...communityPublish.target, id: characterId, ref: characterRef }}
           publisher={communityPublish.publisher}
           nextSeq={communityPublish.nextSeq}
           allowImageGeneration={communityPublish.allowImageGeneration}

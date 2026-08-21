@@ -96,7 +96,11 @@
     ".next-social/types/**/*.ts",
     ".next-social/dev/types/**/*.ts",
     ".next-profile/types/**/*.ts",
-    ".next-profile/dev/types/**/*.ts"
+    ".next-profile/dev/types/**/*.ts",
+    ".next-e2e/types/**/*.ts",
+    ".next-e2e/dev/types/**/*.ts",
+    ".next-probe/types/**/*.ts",
+    ".next-probe/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

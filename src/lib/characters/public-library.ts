@@ -64,7 +64,7 @@ async function buildPublicCharacters(): Promise<Character[]> {
       if (!rec) return null;
       const ch = publicCardToCharacter(rec, e);
       if (!ch) return null;
-      // The default /api/avatar route is the viewer's OWN library (auth-gated);
+      // The default /api/avatars route is the viewer's OWN library (auth-gated);
       // public cards must resolve against the shared, content-addressed bytes and
       // be reachable while logged out. Keyed by the snapshot cardId, not the id.
       return { ...ch, avatarPath: publicAvatarApi(e.cardId) };

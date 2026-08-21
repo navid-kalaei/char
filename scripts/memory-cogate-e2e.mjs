@@ -145,7 +145,7 @@ async function run() {
 
   const form = new FormData();
   form.append("payload", JSON.stringify({ name: "Mara", description: "A guide who remembers.", firstMessage: "Welcome. What shall we do?" }));
-  const id = (await (await f("/api/characters/create", { method: "POST", body: form })).json()).characterId;
+  const id = (await (await f("/api/characters", { method: "POST", body: form })).json()).characterId;
   check("character created", !!id);
 
   // ── Check 1 — cadence gate through the route, tested via the setting itself ──

@@ -22,7 +22,18 @@ import { characterCloneApi } from "@/lib/api-urls";
 // surface that renders a character can offer the full profile.
 export interface CharacterPeekData {
   name: string;
-  /** The character identity (lineageId) — used for "make a copy to edit". */
+  /**
+   * The character identity — and it is NOT one id tier. On a Discover card this
+   * is the catalog PUBLIC id (`publicCardToCharacter` makes the catalog row's
+   * publicId the synthetic lineage's id); on a saved library card it is the
+   * private lineage uuid. Only the public case ever reaches "make a copy to
+   * edit" (the button is hidden when `saved`), which is the only reason passing
+   * it straight to the clone API is correct.
+   *
+   * Kept named `lineageId` for now — the honest name is a separate rename that
+   * ripples through peek-data and every card surface. The route it feeds says
+   * the same thing: `/api/community/characters/[id]/clone` takes a public id.
+   */
   lineageId: string;
   avatarPath: string;
   /** Summariser-derived personality keywords — plain chips, never links. */

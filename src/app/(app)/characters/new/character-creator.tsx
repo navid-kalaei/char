@@ -31,7 +31,7 @@ import {
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import { CreatorReview } from "./creator-review";
 import type { AvatarCandidate } from "./avatar-rail";
-import { CHARACTER_CREATE_API, LOREBOOKS_API, characterApi, lorebookEntriesApi } from "@/lib/api-urls";
+import { CHARACTERS_API, LOREBOOKS_API, characterApi, lorebookEntriesApi } from "@/lib/api-urls";
 
 /** The editor's per-field "still generating" set. Always empty now: the v1
  *  whole-character mock that staggered field reveals is gone from this machine —
@@ -54,7 +54,7 @@ export function BlankCharacterEditor() {
   // Image generation must root in an owned lineage (§10.2), so the first
   // generation creates the character from the current draft; from then on the
   // final Create is an UPDATE against this pair (cardId = the PUT's baseCardId).
-  const [createdChar, setCreatedChar] = useState<{ lineageId: string; cardId: string; shortId?: string } | null>(
+  const [createdChar, setCreatedChar] = useState<{ lineageId: string; cardId: string; shortId: string } | null>(
     null,
   );
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -154,14 +154,18 @@ export function BlankCharacterEditor() {
       fd.append("payload", JSON.stringify(buildPayload()));
       const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
         "POST",
-        CHARACTER_CREATE_API,
+        CHARACTERS_API,
         fd,
       );
       if (!data.characterId || !data.cardId) throw new Error(data.error ?? "Request failed");
+      // shortId is what the follow-up PUT addresses (§10 A2), so a create that
+      // somehow answered without one cannot be saved against — treat it as the
+      // failed request it is instead of storing an unusable pair.
+      if (!data.shortId) throw new Error(data.error ?? "Request failed");
       setCreatedChar({
         lineageId: data.characterId,
         cardId: data.cardId,
-        ...(data.shortId ? { shortId: data.shortId } : {}),
+        shortId: data.shortId,
       });
       setDirty(true); // the draft now outlives the tab, but edits since are unsaved
       setGenerateOpen(true);
@@ -227,8 +231,8 @@ export function BlankCharacterEditor() {
       const data = await apiSend<{ characterId?: string; shortId?: string; cardId?: string; error?: string }>(
         createdChar ? "PUT" : "POST",
         createdChar
-          ? characterApi(createdChar.lineageId)
-          : CHARACTER_CREATE_API,
+          ? characterApi(createdChar.shortId)
+          : CHARACTERS_API,
         fd,
       );
       if (!data.characterId) throw new Error(data.error ?? "Request failed");

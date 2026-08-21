@@ -96,7 +96,10 @@ async function run() {
 
   const form = new FormData();
   form.append("payload", JSON.stringify({ name: "Mara", description: "A guide.", firstMessage: "Welcome. What shall we do?" }));
-  const id = (await (await f("/api/characters/create", { method: "POST", body: form })).json()).characterId;
+  const created = await (await f("/api/characters", { method: "POST", body: form })).json();
+  const id = created.characterId;
+  // §10 A2: the per-character chats collection takes the humane SHORT ref.
+  const ref = created.shortId;
   check("character created", !!id);
 
   const sane = await f("/api/chat", json({ characterId: id, message: "Hello there.", dryRun: true }));
@@ -144,7 +147,7 @@ async function run() {
   check("the same paste sent for real → HTTP 200 (truncated, not refused)", status === 200, `HTTP ${status}`);
 
   await new Promise((r) => setTimeout(r, 1000));
-  const got = await (await f(`/api/chats/${encodeURIComponent(id)}`)).json();
+  const got = await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`)).json();
   const msgs = got.chats?.[0]?.messages ?? [];
   const lastUser = [...msgs].reverse().find((m) => m.role === "user");
   const lastChar = [...msgs].reverse().find((m) => m.role === "character");

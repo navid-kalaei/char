@@ -13,22 +13,35 @@ import {
 } from "@/lib/chat/chats";
 import { getCharacter, getCharacterSnapshot } from "@/lib/characters/characters";
 import { recordEvent } from "@/lib/analytics/analytics-events";
+import { resolveLineageRef } from "@/lib/characters/character-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// The [characterId] route segment is a lineageId (the character identity).
-// getCharacter is tolerant of legacy cardId values and resolves both to the
-// lineage; character.id is the lineageId, character.cardId the current snapshot.
+// A character's chats, correctly nested under the character that owns them
+// (§10.3/A4: this used to be `/api/chats/[characterId]` — a character-keyed path
+// squatting the chats namespace, which is why `/api/chats/[id]` could not mean
+// "one chat").
+//
+// `[id]` is the character's humane SHORT ref (§10 A2), resolved `userId`-scoped
+// so a foreign ref answers exactly like an unknown one (A10). That resolution
+// replaces the old segment's tolerance for a legacy cardId: one id form, checked
+// once, instead of a resolver that guessed between two.
 
-export const GET = withUser(async (
-  _req,
-  { params }: { params: Promise<{ characterId: string }> },
-  userId
-) => {
-  const id = decodeURIComponent((await params).characterId);
-  const character = await getCharacter(userId, id);
-  const lineageId = character?.id ?? id;
+interface Ctx {
+  params: Promise<{ id: string }>;
+}
+
+async function lineageIdFrom(params: Ctx["params"], userId: string): Promise<string | null> {
+  const ref = decodeURIComponent((await params).id);
+  return (await resolveLineageRef(userId, ref))?.id ?? null;
+}
+
+const notFound = () => NextResponse.json({ error: "Character not found." }, { status: 404 });
+
+export const GET = withUser(async (_req, { params }: Ctx, userId) => {
+  const lineageId = await lineageIdFrom(params, userId);
+  if (!lineageId) return notFound();
   const chats = await listChatsForCharacter(userId, lineageId);
   const activeId = await getActiveChatId(userId, lineageId);
   return NextResponse.json({ chats, activeId });
@@ -42,22 +55,16 @@ const PostBodySchema = z.object({
   cardId: z.string().min(1).optional(),
 });
 
-export const POST = withUser(async (
-  req,
-  { params }: { params: Promise<{ characterId: string }> },
-  userId
-) => {
-  const id = decodeURIComponent((await params).characterId);
+export const POST = withUser(async (req, { params }: Ctx, userId) => {
+  const lineageId = await lineageIdFrom(params, userId);
+  if (!lineageId) return notFound();
   // Body is optional here (a bare POST get-or-creates the active chat), so an
   // empty/absent body is fine; only a present-but-malformed body is rejected.
   const parsed = await readJsonBody(req, PostBodySchema);
   const body = parsed.ok ? parsed.data : {};
   try {
-    const character = await getCharacter(userId, id);
-    if (!character) {
-      return NextResponse.json({ error: "Character not found." }, { status: 404 });
-    }
-    const lineageId = character.id;
+    const character = await getCharacter(userId, lineageId);
+    if (!character) return notFound();
     if (body.action === "new") {
       // Optionally pin to a specific historical version. getCharacterSnapshot
       // validates the cardId belongs to this lineage's history and yields THAT

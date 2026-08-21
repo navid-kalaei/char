@@ -195,7 +195,7 @@ export function ChatPanel({
   async function useLatestSnapshot() {
     setUpdating(true);
     try {
-      await apiSend("POST", characterChatsApi(characterId), {
+      await apiSend("POST", characterChatsApi(characterRef), {
         action: "use_latest",
         chatId,
       });
@@ -640,7 +640,7 @@ export function ChatPanel({
             </div>
           }
           titleSlot={
-            <HistoryDropdown characterId={characterId} characterRef={characterRef} chats={siblingChats} variant="scrim" />
+            <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="scrim" />
           }
           galleryPill={
             <MobileGalleryPill
@@ -666,7 +666,7 @@ export function ChatPanel({
         >
           <div className={cn("min-h-0", (headerCollapsed || headerAnimating) && "overflow-hidden")}>
             <header className="flex items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5">
-              <HistoryDropdown characterId={characterId} characterRef={characterRef} chats={siblingChats} variant="chip" />
+              <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="chip" />
               <div className="flex-1" />
               <PersonaPicker
                 personas={personas}

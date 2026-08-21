@@ -34,6 +34,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
 
 // 3186: below community-favorites' 3187 (3188 community-images, 3189 character-remix,
 // 3190 character-publish, 3191 chat-fork, 3192 chat-publish, 3193 social, 3194 persona,
@@ -123,6 +124,14 @@ function client() {
 
 const json = (body) => ({
   method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** PATCH twin of json() — the character API's narrow edits (rename, archive)
+ *  are a PATCH on the resource since §10 A5 retired the `/rename` verb route. */
+const patchJson = (body) => ({
+  method: "PATCH",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
@@ -275,9 +284,9 @@ async function seedImage(pool, uid, lineageId, tag) {
   writeBlob(hash);
   await pool.query(
     `INSERT INTO generated_image
-       (id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
   return { id, hash };
@@ -576,11 +585,13 @@ async function run(pool) {
   // ── remixed + remix_published ──────────────────────────────────────────────
   console.log("\n— remixed / remix_published —");
   let remixLineage = null;
+  let remixRef = null;
   {
     const res = await actor.fetch("/api/community/remix", json({ publicId: charId }));
     const body = await res.json().catch(() => ({}));
     check("remix succeeds", res.status === 200, JSON.stringify(body));
     remixLineage = body.lineageId;
+    remixRef = body.lineageRef;
     const rows = await rowsFor(pool, authorId, "remixed");
     check(
       "the original's creator is notified, pointing at THEIR character",
@@ -591,8 +602,8 @@ async function run(pool) {
   {
     // H2: a remix must be tellable apart before it can publish.
     const renamed = await actor.fetch(
-      `/api/characters/${encodeURIComponent(remixLineage)}/rename`,
-      json({ name: `Vesper Reborn ${RUN}` }),
+      `/api/characters/${encodeURIComponent(remixRef)}`,
+      patchJson({ name: `Vesper Reborn ${RUN}` }),
     );
     check("the remix is renamed (H2)", renamed.status === 200, `got ${renamed.status}`);
     const res = await actor.fetch(
