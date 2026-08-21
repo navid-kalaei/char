@@ -257,8 +257,12 @@ regression tests where constructible; #5, #9, #10 documented/clarified; #6 defer
 
 ## 12. Follow-ups / deferred
 
-- **Review #6 (deferred):** `unpublishCharacter` 404s when the library lineage's current
-  snapshot has moved off the recorded `publicCard`; needs a lookup by a historical snapshot.
+- **~~Review #6~~ (RESOLVED by the §10 A2 route split):** `unpublishCharacter` used
+  to 404 when the library lineage's current snapshot had moved off the recorded
+  `publicCard`. Unpublish is now addressed by the CATALOG public id
+  (`archivePublishedByPublicId`), so the source lineage's snapshot is irrelevant —
+  which is what "needs a lookup by a historical snapshot" was asking for. The
+  lineage-scoped function is deleted.
 - **Character deletion is a hard delete** (out of editing scope): `deleteCharacterCard` →
   `deleteChatsForCharacter` / `deleteLineage` remove chats + lineage + history outright. The
   owner's intended model is a **soft delete that propagates to revisions + chat sessions**.

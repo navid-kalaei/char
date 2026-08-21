@@ -49,11 +49,10 @@ async function main() {
     return;
   }
   const { createCharacterCard, getCharacter } = await import("../src/lib/characters/characters.ts");
-  const { clonePublicCharacter, publishCharacter, unpublishCharacter, listPublishedSourceIds } =
+  const { clonePublicCharacter, publishCharacter, listPublishedSourceIds } =
     await import("../src/lib/characters/public-library.ts");
-  const { getCatalogEntry, isCardPublished, listCatalog } = await import(
-    "../src/lib/characters/published-catalog.ts"
-  );
+  const { archivePublishedByPublicId, getCatalogEntry, isCardPublished, listCatalog } =
+    await import("../src/lib/characters/published-catalog.ts");
   const { getCard, listOwned } = await import("../src/lib/characters/character-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
@@ -120,7 +119,10 @@ async function main() {
   check("dedup: 3 pointers (admin + 2 users) → 1 record, 0 copies", counts.every((n) => n === 1) && rec !== null);
 
   // --- unpublish: archived → gone from the catalog; deep-link clone refused -----
-  await tolerant(unpublishCharacter(ADMIN, adminLineage));
+  // The lineage-scoped `unpublishCharacter` died with the F6 route split — the
+  // live door is catalog-addressed. No `tolerant()` needed: the old wrapper only
+  // needed it because it called `revalidateTag`, which throws outside a request.
+  check("unpublish: archives the live catalog entry", (await archivePublishedByPublicId(publicId!)) === true);
   check("unpublish: catalog entry no longer live", (await getCatalogEntry(publicId!)) === null);
   check("unpublish: card no longer public (avatar gate closes)", (await isCardPublished(cardId)) === false);
   check("unpublish: a fresh cloner is refused the unpublished id", (await clonePublicCharacter(USER_B, publicId!)) === null);

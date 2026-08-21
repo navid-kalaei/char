@@ -315,24 +315,3 @@ export async function applyImageAsAvatar(
   };
 }
 
-/** Count of the viewer's non-refused images for one subject — the character
- *  editor's strip header renders it without shipping the whole listing. */
-export async function countUserImages(userId: string, scope: ImageScope): Promise<number> {
-  const subjectFilter =
-    scope.kind === "character"
-      ? eq(generatedImage.characterLineageId, scope.characterLineageId)
-      : scope.kind === "persona"
-        ? eq(generatedImage.personaId, scope.personaId)
-        : undefined;
-  const rows = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(generatedImage)
-    .where(
-      and(
-        eq(generatedImage.userId, userId),
-        ne(generatedImage.screenVerdict, "refuse"),
-        ...(subjectFilter ? [subjectFilter] : []),
-      ),
-    );
-  return rows[0]?.n ?? 0;
-}

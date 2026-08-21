@@ -18,7 +18,6 @@ import {
   getLineage,
 } from "@/lib/characters/character-store";
 import {
-  archivePublished,
   getCatalogEntry,
   getVersionCardId,
   isCardPublished,
@@ -213,11 +212,6 @@ export type PublishOutcome =
   | { ok: true; publicId: string; seq: number; url: string }
   | { ok: false; status: number; error: string };
 
-/** Unpublish answers with the archived id alone — there is no version to report. */
-export type UnpublishOutcome =
-  | { ok: true; publicId: string }
-  | { ok: false; status: number; error: string };
-
 /**
  * Publish (or republish) a card from an admin's own library to Discover.
  *
@@ -263,23 +257,6 @@ export async function publishCharacter(
     default:
       return assertNever(result.code);
   }
-}
-
-/**
- * Unpublish: archive the catalog entry — instant, reversible (republish reuses the
- * id), and `listCatalog` already excludes archived rows. Users who cloned the card
- * keep their copies — that is correct and by design.
- */
-export async function unpublishCharacter(
-  adminUserId: string,
-  lineageId: string,
-): Promise<UnpublishOutcome> {
-  const publicId = await archivePublished(adminUserId, lineageId);
-  if (!publicId) {
-    return { ok: false, status: 404, error: "This character is not published." };
-  }
-  revalidateTag(PUBLIC_LIBRARY_TAG, "max");
-  return { ok: true, publicId };
 }
 
 export type EditTagsOutcome =

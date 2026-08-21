@@ -21,12 +21,12 @@ catalog is separate, global, public data.
 
 - `src/lib/characters/published-catalog.ts` — the catalog data layer:
   `listCatalog()`, `getCatalogEntry(publicId)`, `isCardPublished(cardId)`,
-  `upsertPublished(...)`, `archivePublished(...)`, `setCatalogTags(...)`,
+  `upsertPublished(...)`, `archivePublishedByPublicId(publicId)`, `setCatalogTags(...)`,
   `listPublishedSourceLineageIds(...)`.
 - `src/lib/characters/public-library.ts` — the app-facing surface over it:
   `buildPublicCharacters()` / `listPublicCharacters` (cached via `unstable_cache`,
   `revalidate: 300`, tag `PUBLIC_LIBRARY_TAG`), `fetchPublicAvatar()`,
-  `clonePublicCharacter()`, `publishCharacter()` / `unpublishCharacter()`,
+  `clonePublicCharacter()`, `publishCharacter()`,
   `editCharacterTags()`, `listPublishedSourceIds()`.
 
 **Why the rearchitecture (the resilience guarantee).** The old model OWNED the
@@ -56,9 +56,9 @@ deletion**. A user/account delete can never empty Discover again.
 Publishing operates over the **lineage** identity (see
 `docs/features/character-editing.md`), not raw card ids:
 
-- `publishCharacter`/`unpublishCharacter` take the admin's **lineageId** and act on
-  that lineage's **current snapshot** (`source.cardId`). Republish publishes
-  whatever the admin has now.
+- `publishCharacter` takes the admin's **lineageId** and acts on that lineage's
+  **current snapshot** (`source.cardId`). Republish publishes whatever the admin
+  has now. Unpublish is catalog-addressed instead — see below.
 - The catalog's `public_id` is the Discover/clone identity; `clonePublicCharacter`
   takes it and mints the cloner a fresh per-user lineage over the shared `card_id`
   (no bytes copied — the dedup win).
@@ -78,7 +78,7 @@ visitors can load it; `fetchPublicAvatar(cardId)` streams the bytes via
 
 ```
 publishCharacter(adminUserId, lineageId)   → { ok, publicId } | { ok: false, status, error }
-unpublishCharacter(adminUserId, lineageId) → { ok, publicId } | { ok: false, status, error }
+archivePublishedByPublicId(publicId)       → boolean
 ```
 
 **publishCharacter:** resolve the source lineage in the admin's own library
@@ -87,9 +87,15 @@ cardId, tagsOverride})`. Idempotent per source lineage: first publish mints a
 `public_id`; republish UPDATES the same row's `card_id` (+ tags) and clears
 `archived_at`, keeping the `public_id`. → `revalidateTag(PUBLIC_LIBRARY_TAG)`.
 
-**unpublishCharacter:** `archivePublished(sourceUserId, sourceLineageId)` sets
-`archived_at` (404 when not live). The row is kept so a later republish reuses its
-`public_id`. → `revalidateTag(PUBLIC_LIBRARY_TAG)`.
+**Unpublish** (`archivePublishedByPublicId`, called by the DELETE route): sets
+`archived_at` on the live catalog row, returning false when nothing matched (the
+route turns that into a 404). The row is kept so a later republish reuses its
+`public_id`; the route does the `revalidateTag(PUBLIC_LIBRARY_TAG)`.
+
+It is addressed by the CATALOG public id, not by the admin's own lineage — that
+changed with the §10 A2 route split (finding F6). Unpublishing names the thing
+that is public, so an admin can take down a character they did not publish; that
+is the same reach moderation-remove already had, not new authority.
 
 `editCharacterTags` writes the admin's source tags (authoritative) then best-effort
 `setCatalogTags` (no-op when not published). `listPublishedSourceIds` returns the

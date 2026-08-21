@@ -117,8 +117,9 @@ transaction would be *wrong* in several cases:
   cleanups are explicitly best-effort (`.catch(() => {})`, "a failure here
   shouldn't fail the delete"). A transaction would let a cleanup hiccup roll back
   the actual delete. Left as-is.
-- `unpublishCharacter`: single write. `publishCharacter` has a retry-self-healing
-  window (admin-only, republish re-syncs). Not worth cross-module tx plumbing.
+- `archivePublishedByPublicId` (unpublish): single write. `publishCharacter` has a
+  retry-self-healing window (admin-only, republish re-syncs). Not worth
+  cross-module tx plumbing.
 
 **Real fix shipped — a security finding, not just integrity:** the import path
 marked imported cards untrusted *best-effort* (`markImported(...).catch(() =>

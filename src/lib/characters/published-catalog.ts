@@ -649,27 +649,6 @@ export async function bumpChatStarted(publicId: string): Promise<void> {
     .where(and(eq(publishedCharacter.publicId, publicId), liveOnly()));
 }
 
-/** Unpublish: mark the entry archived (kept, so a later republish reuses its id).
- *  Returns the archived entry's `public_id`, or null when it was not live. */
-export async function archivePublished(
-  sourceUserId: string,
-  sourceLineageId: string,
-): Promise<string | null> {
-  assertIds(sourceUserId, sourceLineageId);
-  const rows = await db
-    .update(publishedCharacter)
-    .set({ archivedAt: nowMs() })
-    .where(
-      and(
-        eq(publishedCharacter.sourceUserId, sourceUserId),
-        eq(publishedCharacter.sourceLineageId, sourceLineageId),
-        liveOnly(),
-      ),
-    )
-    .returning({ publicId: publishedCharacter.publicId });
-  return rows[0]?.publicId ?? null;
-}
-
 /**
  * Unpublish BY CATALOG ID — the admin door's shape since §10 A2 (finding F6):
  * `DELETE /api/admin/community/characters/[id]` names the public thing being
