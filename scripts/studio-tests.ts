@@ -1083,6 +1083,20 @@ async function run(): Promise<void> {
   check("the clone's studio URL lands (redirect into a session)",
     land.status === 307 || land.status === 303 || land.status === 200, `status ${land.status}`);
 
+  // §15.9: /studio ALWAYS renders. `other` now has a studio pointer (the landing
+  // above created a session), and before the URL redesign that made /studio
+  // redirect them into the room — so the only browse surface in the studio was
+  // unreachable for exactly the users who had used it. Resume is a card now.
+  {
+    const returning = await other.fetch("/studio");
+    check("/studio renders for a RETURNING user (no auto-redirect)", returning.status === 200,
+      `status ${returning.status} loc ${returning.headers.get("location") ?? "-"}`);
+    const html = await returning.text();
+    check("…offering the last session as a “Jump back in” card", html.includes("Jump back in"));
+    check("…still showing the browse surface underneath",
+      html.includes("Who are we creating today?"));
+  }
+
   // ── Free first generation (slice 5) ─────────────────────────────────────
   console.log("\nFree first generation (promo grant)\n");
   process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);

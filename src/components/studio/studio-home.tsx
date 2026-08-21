@@ -9,7 +9,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { studioUrl } from "@/lib/app-urls";
+import { CHARACTER_NEW_PATH, studioUrl } from "@/lib/app-urls";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { hasTagKey } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
@@ -48,9 +48,20 @@ type CommunityChip = (typeof COMMUNITY_CHIPS)[number]["key"];
 export function StudioHome({
   characters,
   community,
+  resume,
 }: {
   characters: StudioPickerCharacter[];
   community: StudioCommunityCharacter[] | null;
+  /** The last session, as a CARD. `/studio` used to redirect a returning user
+   *  into it, which hid this whole browse surface from exactly the people with
+   *  the most characters (§15.9). Null = first visit, or the pointer's
+   *  character is no longer in the roster. */
+  resume: {
+    characterRef: string;
+    sessionRef: string;
+    name: string;
+    avatarPath: string;
+  } | null;
 }) {
   const [query, setQuery] = React.useState("");
   const [chip, setChip] = React.useState<CommunityChip>("popular");
@@ -104,6 +115,39 @@ export function StudioHome({
         />
       </div>
 
+      {/* Jump back in — the resume affordance that replaced the auto-redirect.
+          Above "My characters" because for a returning user it is the one thing
+          they came for; a first-time visitor never sees it and lands on the
+          heading + search exactly as before. */}
+      {resume ? (
+        <section className="mt-8">
+          <h2 className={SECTION_LABEL}>Jump back in</h2>
+          <Link
+            href={studioUrl(resume.characterRef, resume.sessionRef)}
+            // Same reasoning as the cast row below: no eager prefetch, because
+            // the room's server-side work can race a prefetched RSC payload.
+            prefetch={false}
+            className="mt-3 flex items-center gap-3.5 rounded-xl border bg-card px-3.5 py-3 transition-colors hover:bg-accent/50"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
+            <img
+              src={resume.avatarPath}
+              alt=""
+              className="h-11 w-11 flex-none rounded-full border object-cover"
+            />
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-sm font-bold">{resume.name}</span>
+              <span className="font-mono text-[10px] text-muted-foreground">
+                continue your last session
+              </span>
+            </span>
+            <span aria-hidden className="ml-auto text-muted-foreground">
+              ›
+            </span>
+          </Link>
+        </section>
+      ) : null}
+
       {/* My characters — one row: 3 most recently used + New character. */}
       <section className="mt-9">
         <div className="flex items-baseline">
@@ -150,7 +194,7 @@ export function StudioHome({
             </Link>
           ))}
           <Link
-            href="/characters/new"
+            href={CHARACTER_NEW_PATH}
             className="flex min-h-[104px] flex-col items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed px-2 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
           >
             <span className="text-lg leading-none" aria-hidden>
