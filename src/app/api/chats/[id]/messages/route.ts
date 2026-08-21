@@ -89,6 +89,7 @@ async function runTurn(
     body,
     characterId,
     lineageId,
+    cardId,
     dryRun,
     swipe,
     continueTurn,
@@ -488,6 +489,10 @@ async function runTurn(
         messageId: args.messageId,
         swipeId: args.swipeId,
         characterId,
+        // The pinned snapshot, beside the lineage: the Discover usage fan-in
+        // joins on this, because a cloner chats the same card under their own
+        // lineage (lib/discover/discover-usage.ts).
+        cardId,
         characterName: character?.name ?? null,
         promptTokens,
         completionTokens,

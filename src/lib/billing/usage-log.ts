@@ -52,6 +52,9 @@ export interface UsageEvent {
    * reply, N for the Nth regeneration/swipe. Null when not a chat generation. */
   swipeId?: number | null;
   characterId?: string | null;
+  /** The pinned snapshot the turn composed against — the fan-in key for public
+   *  character rankings (see db/schema/usage.ts). Null for non-chat kinds. */
+  cardId?: string | null;
   /** Character display name, denormalized at write time so cross-user character
    * analytics group by a stable, readable key (characters are per-user copies,
    * so character_id alone splits the same character across users). */
@@ -112,6 +115,7 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
         messageId: e.messageId ?? null,
         swipeId: e.swipeId ?? null,
         characterId: e.characterId ?? null,
+        cardId: e.cardId ?? null,
         characterName: e.characterName ?? null,
         promptTokens: prompt,
         completionTokens: completion,

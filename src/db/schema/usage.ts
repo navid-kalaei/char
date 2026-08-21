@@ -42,6 +42,21 @@ export const usageEvent = pgTable(
     messageId: text("message_id"),
     swipeId: integer("swipe_id"),
     characterId: text("character_id"),
+    /**
+     * The PINNED SNAPSHOT the turn composed against (`chat.character_id`).
+     *
+     * Separate from `character_id` because they answer different questions and
+     * one column cannot do both. `character_id` is the LINEAGE — the user's
+     * identity for the character, which is what the usage page's name map and
+     * the `?character=<ref>` filter resolve against. `card_id` is the shared,
+     * content-addressed snapshot, and it is the only key that fans a public
+     * character's usage in across everyone who chats it: a cloner gets their
+     * own lineage over the SAME card, so a lineage-keyed join would count only
+     * the publisher's own chats (see lib/discover/discover-usage.ts).
+     *
+     * Nullable: non-chat kinds (and older rows) have no pinned snapshot.
+     */
+    cardId: text("card_id"),
     characterName: text("character_name"),
     promptTokens: integer("prompt_tokens").notNull(),
     completionTokens: integer("completion_tokens").notNull(),

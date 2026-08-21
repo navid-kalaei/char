@@ -106,6 +106,10 @@ interface ChatTurnContext {
   /** Same value as `characterId` above; kept because trust (isImported) reads
    *  it under this name. */
   lineageId: string;
+  /** The PINNED snapshot this turn composed against, logged beside the lineage.
+   *  It is the key the Discover usage fan-in joins on — a cloner chats the same
+   *  shared card under their own lineage, so only the card counts them in. */
+  cardId: string;
   dryRun: boolean;
   swipe: boolean;
   continueTurn: boolean;
@@ -379,6 +383,7 @@ export async function prepareChatTurn(
       // Usage/analytics log under the character IDENTITY — see the field doc.
       characterId: lineageId,
       lineageId,
+      cardId: character.cardId,
       dryRun,
       swipe,
       continueTurn,
