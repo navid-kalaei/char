@@ -88,6 +88,11 @@ export const creatorSuggestion = pgTable(
   "creator_suggestion",
   {
     id: text().primaryKey().notNull(),
+    // Humane URL alias (short-id.ts): the [id] segment of
+    // /api/ideas/[ideaRef]/suggestions/[id]/skip. The UUID PK stays the internal
+    // key (creator_cast_member.suggestion_id points at it); resolution is
+    // userId-scoped, so a foreign ref 404s exactly like an unknown one.
+    shortId: text("short_id").notNull(),
     ideaId: text("idea_id").notNull(),
     // Denormalized from the idea: isolation scoping (fragility rule 6) and the
     // test-footprint wipe both key on user_id without a join. Same reason
@@ -109,6 +114,7 @@ export const creatorSuggestion = pgTable(
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    uniqueIndex("creator_suggestion_short_id_uq").on(table.shortId),
     // The Suggestions screen reads one idea's cards in deal order.
     index("creator_suggestion_idea_idx").on(
       table.ideaId.asc().nullsLast(),

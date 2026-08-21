@@ -19,6 +19,7 @@
 //   npm run test:creator-store
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { newPublicId } from "../src/lib/short-id.ts";
 ensureDatabaseUrl();
 
 let pass = 0;
@@ -365,11 +366,17 @@ async function main() {
   // stays honest. Seeded in bulk: this is a read-path property, not a write one.
   const big = await store.createOrReopenIdea(USER_A, "a whole crowd of lighthouse keepers");
   const overflow = schema.CREATOR_LIST_LIMIT + 5;
+  // short_id is NOT NULL (migration 0059), and this fixture bypasses the store's
+  // mint — so the refs come from newPublicId() here rather than a second
+  // alphabet in SQL (fragility rule 3). `unnest(...) WITH ORDINALITY` replaces
+  // generate_series so each row gets its own ref while keeping the 1..n ordering
+  // the "keeps the NEWEST cards" assertion below depends on.
+  const shortIds = Array.from({ length: overflow }, () => newPublicId());
   await pgPool.query(
-    `INSERT INTO creator_suggestion (id, idea_id, user_id, name, hook, blurb, tags, status, created_at)
-     SELECT gen_random_uuid()::text, $1, $2, 'Keeper ' || g, 'h', 'b', '[]'::jsonb, 'dealt', $3::bigint + g
-       FROM generate_series(1, $4) g`,
-    [big.idea.id, USER_A, Date.now(), overflow]
+    `INSERT INTO creator_suggestion (id, short_id, idea_id, user_id, name, hook, blurb, tags, status, created_at)
+     SELECT gen_random_uuid()::text, s.sid, $1, $2, 'Keeper ' || s.g, 'h', 'b', '[]'::jsonb, 'dealt', $3::bigint + s.g
+       FROM unnest($4::text[]) WITH ORDINALITY AS s(sid, g)`,
+    [big.idea.id, USER_A, Date.now(), shortIds]
   );
   const capped = await store.listSuggestions(USER_A, big.idea.id);
   check("cap: the list stops at CREATOR_LIST_LIMIT", capped.length === schema.CREATOR_LIST_LIMIT);

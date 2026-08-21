@@ -12,6 +12,7 @@ import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { retireDeletedUser } from "@/lib/auth/account-cleanup";
 import { truthyEnv } from "@/lib/env-flags";
+import { newPublicId } from "@/lib/short-id";
 import {
   deliverEmailVerification,
   deliverPasswordReset,
@@ -228,6 +229,22 @@ export const auth = betterAuth({
         required: false,
         input: false,
       },
+      // The humane user ref (migration 0060) — the `[id]` segment of every admin
+      // URL, page and API alike. Declared here for two reasons: it is what maps
+      // the camelCase field to the snake_case column on Better Auth's own INSERT
+      // (the create hook below supplies the value), and it makes the ref ride
+      // `session.user` so a surface that needs it never re-queries.
+      //
+      // `input: false` for the same reason as `handle`: parseInputData REJECTS an
+      // input:false field outright, so neither POST /api/auth/update-user nor
+      // sign-up field smuggling can set or move a user's ref. The only writer is
+      // the create hook.
+      shortId: {
+        type: "string",
+        required: false,
+        input: false,
+        fieldName: "short_id",
+      },
     },
     // Self-serve account deletion from /settings/account. Better Auth verifies
     // the user's password against THEIR OWN session-derived id (no client-named
@@ -269,13 +286,23 @@ export const auth = betterAuth({
         // First registrant is the admin; everyone else is a normal user.
         // (Low-concurrency bootstrap moment — a simultaneous double-signup race
         // is acceptable for a self-hosted instance; promote/demote at /admin.)
+        //
+        // This is also the ONE mint site for `shortId` (migration 0060), the ref
+        // every admin URL carries. It rides this hook rather than a column
+        // DEFAULT because a SQL default would have to duplicate short-id.ts's
+        // alphabet in live schema — frozen-history duplication inside a migration
+        // is fine, a permanent one is fragility rule 3. The column is NOT NULL
+        // with a unique index, so a mint that ever failed to happen is an INSERT
+        // error at signup, never a silently ref-less user.
         before: async (newUser) => {
           const [row] = await db.select({ n: count() }).from(user);
           // count() always returns one row; guard fail-closed (throw, don't
           // default to admin) so a missing row can never grant admin.
           if (!row) throw new Error("Failed to count users for admin bootstrap");
           const isFirst = row.n === 0;
-          return { data: { ...newUser, role: isFirst ? "admin" : "user" } };
+          return {
+            data: { ...newUser, role: isFirst ? "admin" : "user", shortId: newPublicId() },
+          };
         },
       },
       update: {

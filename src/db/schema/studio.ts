@@ -85,6 +85,10 @@ export const studioTurn = pgTable(
   "studio_turn",
   {
     id: text().primaryKey().notNull(),
+    // Humane URL alias (short-id.ts): the [turnId] segment of
+    // /api/studio/turns/[turnId]/images. The UUID PK stays the internal key;
+    // resolution is userId-scoped, so a foreign ref 404s like an unknown one.
+    shortId: text("short_id").notNull(),
     sessionId: text("session_id").notNull(),
     // Denormalized from the session: isolation scoping, the queue lease, and
     // test-footprint wipes all key on user_id without a join.
@@ -119,6 +123,7 @@ export const studioTurn = pgTable(
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    uniqueIndex("studio_turn_short_id_uq").on(table.shortId),
     unique("studio_turn_session_seq_key").on(table.sessionId, table.seq),
     index("studio_turn_session_idx").using(
       "btree",

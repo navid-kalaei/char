@@ -196,6 +196,9 @@ async function insertEntries(lorebookId: string, entries: LorebookEntry[]): Prom
   await db.insert(lorebookEntry).values(
     entries.map((e) => ({
       id: e.id,
+      // Minted here, the one entry-insert site: an entry's humane ref is a
+      // storage concern, and the wire type never carries one.
+      shortId: newPublicId(),
       lorebookId,
       title: e.title,
       keys: e.keys,

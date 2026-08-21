@@ -25,6 +25,11 @@ export const chatMemoryEntity = pgTable(
   "chat_memory_entity",
   {
     id: text().primaryKey().notNull(),
+    // Humane URL alias (short-id.ts): the [entityId] segment of
+    // /api/chats/[id]/memory/[entityId]. The UUID PK stays the internal key.
+    // This table has no user_id (see the header), so resolution goes through the
+    // owned parent chat — a foreign ref 404s exactly like an unknown one.
+    shortId: text("short_id").notNull(),
     chatId: text("chat_id").notNull(),
     // 'character' | 'location' | 'fact' (room for 'item'|'faction' later).
     type: text().notNull(),
@@ -54,6 +59,7 @@ export const chatMemoryEntity = pgTable(
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    uniqueIndex("chat_memory_entity_short_id_uq").on(table.shortId),
     // Backstop for the extraction-write race (fragility sweep 2026-07-19 #9):
     // app-level dedup (normName + aliases in applyExtraction) is richer than any
     // index can express, but two rows with the IDENTICAL raw name are always the

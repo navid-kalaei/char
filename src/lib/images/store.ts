@@ -9,6 +9,7 @@ import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
 import { publishedImage } from "@/db/schema/community";
 import { deleteBlob } from "@/lib/images/blobs";
+import { newPublicId } from "@/lib/short-id";
 import type { ImageScreenVerdict } from "@/lib/community/types";
 
 /** The `params` jsonb contract — what was ACTUALLY sent upstream, recorded for
@@ -48,7 +49,9 @@ export interface NewGeneratedImage {
 }
 
 export async function insertGeneratedImage(row: NewGeneratedImage): Promise<void> {
-  await db.insert(generatedImage).values(row);
+  // The humane ref is minted HERE, not by callers: it is a storage concern, and
+  // one mint site means no generation path can ever forget it.
+  await db.insert(generatedImage).values({ ...row, shortId: newPublicId() });
 }
 
 /**

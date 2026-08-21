@@ -23,6 +23,7 @@ import { z } from "zod";
 // bare directory import.
 import { db, chatMemoryEntity as entityTable, chatSceneState as sceneTable } from "@/db/index";
 import { isUniqueViolation } from "@/lib/db/errors";
+import { newPublicId } from "@/lib/short-id";
 import { readChatById } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
@@ -314,6 +315,7 @@ export async function createEntity(
   const now = Date.now();
   const row = {
     id: randomUUID(),
+    shortId: newPublicId(),
     chatId,
     type: input.type,
     name,
@@ -490,6 +492,7 @@ export async function applyExtraction(
         .insert(entityTable)
         .values({
           id: randomUUID(),
+          shortId: newPublicId(),
           chatId,
           type: u.type,
           name,
@@ -589,6 +592,7 @@ export async function seedCanonEntities(
     const now = Date.now();
     const row = {
       id: randomUUID(),
+      shortId: newPublicId(),
       chatId,
       type: "character" as const,
       name,

@@ -296,6 +296,7 @@ export async function recordSuggestion(
   const id = randomUUID();
   await db.insert(creatorSuggestion).values({
     id,
+    shortId: newPublicId(),
     ideaId,
     userId,
     name: input.name,

@@ -288,6 +288,11 @@ export const comment = pgTable(
     targetKind: text("target_kind").notNull(),
     /** The target's PUBLIC id (never a private row id). */
     targetId: text("target_id").notNull(),
+    /** Humane URL alias (short-id.ts): the [id] segment of
+     *  /api/community/comments/[id]. The UUID PK stays the internal key
+     *  (parent_id points at it); resolution is author-scoped on the delete door,
+     *  so a foreign ref 404s exactly like an unknown one. */
+    shortId: text("short_id").notNull(),
     /** No FK, nullable: a comment survives its author's account deletion, with
      *  attribution flattened to "deleted user" at read time (§1.3). */
     userId: text("user_id"),
@@ -299,6 +304,7 @@ export const comment = pgTable(
     removedKind: text("removed_kind"),
   },
   (table) => [
+    uniqueIndex("comment_short_id_uq").on(table.shortId),
     // The one read: a target's whole thread, newest-or-oldest first. Covers both
     // sorts and the count (EXPLAIN'd at 200k rows — index scan, no sort node).
     index("comment_target_idx").on(table.targetKind, table.targetId, table.createdAt),

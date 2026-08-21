@@ -17,6 +17,7 @@ import { runTask } from "@/lib/prompts/task-executor";
 import { studioTurnResultSchema, type StudioTurnResult } from "@/lib/prompts/tasks";
 import { generateImage, type GenerateImageResult } from "@/lib/images/generate";
 import { findUserImage } from "@/lib/images/library";
+import { newPublicId } from "@/lib/short-id";
 import { pickStudioModel, tierPriceMicro, tierStyleLines, type StudioTier } from "@/lib/studio/models";
 import {
   studioLockKey,
@@ -434,6 +435,7 @@ async function insertTurn(
     const seq = (maxSeq[0]?.m ?? 0) + 1;
     const raw = {
       id: turnId,
+      shortId: newPublicId(),
       sessionId: session.id,
       userId,
       seq,

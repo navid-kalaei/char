@@ -36,6 +36,7 @@ import type {
   RemovalKind,
 } from "@/lib/community/types";
 import { nowMs } from "@/lib/now";
+import { newPublicId } from "@/lib/short-id";
 
 /**
  * How many ROOT comments one page renders. No pagination surface exists in the
@@ -308,6 +309,7 @@ export async function createComment(
   const id = randomUUID();
   await db.insert(comment).values({
     id,
+    shortId: newPublicId(),
     targetKind: input.targetKind,
     targetId: input.targetId,
     userId,
