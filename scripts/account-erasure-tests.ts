@@ -21,7 +21,7 @@
 //   • the tombstone itself is never deleted (it is the audit record)
 
 import { ensureDatabaseUrl } from "./test-support.ts";
-import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -70,7 +70,7 @@ async function main() {
     const now = Date.now();
     await pgPool.query(
       `INSERT INTO chat (id, short_id, user_id, character_id, title, created_at, updated_at)
-       VALUES ($1,substr(md5($1),1,12),$2,'charX','intimate title',$3,$3)`,
+       VALUES ($1,${shortIdSql()},$2,'charX','intimate title',$3,$3)`,
       [chatId, userId, now],
     );
     await pgPool.query(
@@ -81,7 +81,7 @@ async function main() {
     await pgPool.query(`INSERT INTO message_swipe (message_id, idx, content) VALUES ($1,0,'intimate swipe')`, [msgId]);
     await pgPool.query(
       `INSERT INTO chat_memory_entity (id, short_id, chat_id, type, name, created_at, updated_at)
-       VALUES ($1, ${SHORT_ID_SQL},$2,'character','Someone',$3,$3)`,
+       VALUES ($1, ${shortIdSql()},$2,'character','Someone',$3,$3)`,
       [uuid(), chatId, now],
     );
     await pgPool.query(

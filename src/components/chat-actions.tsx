@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { chatSessionApi } from "@/lib/api-urls";
 
 interface ChatActionsProps {
-  chatId: string;
+  chatRef: string;
   /** Human label for the chat, used in the delete confirmation copy. */
   title: string;
   archived: boolean;
@@ -31,7 +31,7 @@ interface ChatActionsProps {
  * file and is gated behind a confirmation dialog.
  */
 export function ChatActions({
-  chatId,
+  chatRef,
   title,
   archived,
   layout = "icons",
@@ -54,7 +54,7 @@ export function ChatActions({
     setBusy(true);
     setError(null);
     try {
-      await apiSend("PATCH", chatSessionApi(chatId), { archived: next });
+      await apiSend("PATCH", chatSessionApi(chatRef), { archived: next });
       router.refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Network error");
@@ -67,7 +67,7 @@ export function ChatActions({
     setBusy(true);
     setError(null);
     try {
-      await apiSend("DELETE", chatSessionApi(chatId));
+      await apiSend("DELETE", chatSessionApi(chatRef));
       setConfirmDelete(false);
       router.refresh();
     } catch (err) {

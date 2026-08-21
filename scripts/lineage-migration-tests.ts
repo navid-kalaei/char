@@ -13,6 +13,7 @@ import { readFileSync } from "fs";
 import { spawnSync } from "child_process";
 import { Pool } from "pg";
 import { ensureDatabaseUrl } from "./test-support.ts";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -105,7 +106,7 @@ async function main() {
     const chatResolvable = randomUUID();
     const chatOrphan = randomUUID();
     await pool.query(
-      `INSERT INTO chat (id, short_id, user_id, character_id, created_at, updated_at) VALUES ($1,substr(md5($1),1,12),$3,$4,$6,$6), ($2,substr(md5($2),1,12),$3,$5,$6,$6)`,
+      `INSERT INTO chat (id, short_id, user_id, character_id, created_at, updated_at) VALUES ($1,${shortIdSql()},$3,$4,$6,$6), ($2,${shortIdSql('$2')},$3,$5,$6,$6)`,
       [chatResolvable, chatOrphan, U, cardCreated, cardOrphan, now]
     );
     await pool.query(`INSERT INTO chat_active (user_id, character_id, chat_id) VALUES ($1,$2,$3)`, [
@@ -125,7 +126,7 @@ async function main() {
     ]);
     const lbId = randomUUID();
     await pool.query(
-      `INSERT INTO lorebook (id, short_id, user_id, name, created_at, updated_at) VALUES ($1,substr(md5($1),1,12),$2,'Book',$3,$3)`,
+      `INSERT INTO lorebook (id, short_id, user_id, name, created_at, updated_at) VALUES ($1,${shortIdSql()},$2,'Book',$3,$3)`,
       [lbId, U, now]
     );
     await pool.query(`INSERT INTO lorebook_character (lorebook_id, character_id) VALUES ($1,$2)`, [

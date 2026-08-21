@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { memoryView, MemoryError } from "@/lib/memory/chat-memory-entities";
 import { runManualExtraction } from "@/lib/memory/memory-extract-on-demand";
+import { resolveChatRef } from "@/lib/chat/chats";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ chatId: string }>;
+  params: Promise<{ id: string }>;
 }
 
 // On-demand "Update memory now" (3.4) for a chat ([chatId]): force ONE extraction
@@ -19,7 +20,9 @@ interface Ctx {
 // updates in a single round-trip. Runs off the reply critical path by being its
 // own request.
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
   const outcome = await runManualExtraction(userId, chatId);
   if (!outcome.ok) {
     if (outcome.reason === "not_found") {

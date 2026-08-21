@@ -23,7 +23,7 @@ function setup(initial: Message[]) {
   const refresh = vi.fn();
   const router = { refresh } as unknown as ReturnType<typeof useRouter>;
   const { result } = renderHook(() =>
-    useMessageStreaming({ characterId: "c1", chatId: "ch1", setMessages, router }),
+    useMessageStreaming({ characterId: "c1", chatId: "ch1", chatRef: "chat2345abcd", setMessages, router }),
   );
   const last = () => box.messages[box.messages.length - 1];
   return { result, box, last, refresh };

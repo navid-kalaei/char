@@ -10,6 +10,7 @@ import {
   editMessage,
   readChatById,
   renameChat,
+  resolveChatRef,
   selectSwipe,
   setAuthorsNote,
   setMessageHidden,
@@ -26,10 +27,12 @@ export const dynamic = "force-dynamic";
 
 export const GET = withUser(async (
   _req,
-  { params }: { params: Promise<{ chatId: string }> },
+  { params }: { params: Promise<{ id: string }> },
   userId
 ) => {
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
   // Soft-deleted chats are permanently hidden — never serve one even by id.
   if (await isChatDeleted(userId, chatId)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -63,13 +66,15 @@ const PatchBodySchema = z.object({
 
 export const PATCH = withUser(async (
   req,
-  { params }: { params: Promise<{ chatId: string }> },
+  { params }: { params: Promise<{ id: string }> },
   userId
 ) => {
   const parsed = await readJsonBody(req, PatchBodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
   try {
     if (typeof body.archived === "boolean") {
       if (body.archived) {
@@ -170,10 +175,12 @@ export const PATCH = withUser(async (
 
 export const DELETE = withUser(async (
   _req,
-  { params }: { params: Promise<{ chatId: string }> },
+  { params }: { params: Promise<{ id: string }> },
   userId
 ) => {
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
   await deleteChat(userId, chatId);
   await purgeChat(userId, chatId);
   return NextResponse.json({ ok: true });

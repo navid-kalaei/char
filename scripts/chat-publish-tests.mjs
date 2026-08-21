@@ -41,6 +41,7 @@ import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // 3192: the first port NOT claimed by another suite (3193 social, 3194 persona,
 // 3195 chat-import, 3196 onboarding, 3197 profile/billing, 3198 images/2FA,
@@ -334,7 +335,7 @@ async function seedChat(pool, userId, cardId, messages, { title = "" } = {}) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, $5, $5)`,
     [chatId, userId, cardId, title, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {
@@ -922,7 +923,12 @@ async function run(pool) {
   ]);
   const hookPub = await publishChat(publisher, { chatId: chatHook, title: `Hooked ${RUN}` });
   check("hook chat publishes", hookPub.status === 200, `status ${hookPub.status}`);
-  const delChat = await publisher.fetch(`/api/chat-sessions/${chatHook}`, { method: "DELETE" });
+  // §10 A2: the chat resource is addressed by its humane short ref. The fixture
+  // seeds one deterministically, so read it back rather than recomputing it.
+  const chatHookRef = (
+    await pool.query(`SELECT short_id FROM chat WHERE id = $1`, [chatHook])
+  ).rows[0]?.short_id;
+  const delChat = await publisher.fetch(`/api/chats/${encodeURIComponent(chatHookRef)}`, { method: "DELETE" });
   check("private chat delete succeeds", delChat.status === 200 || delChat.status === 204, `status ${delChat.status}`);
   {
     const row = (

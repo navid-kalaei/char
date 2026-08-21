@@ -96,6 +96,12 @@ async function main() {
   console.log(`\nBilling E2E audit → ${CHAR}  (actor: ${EMAIL})`);
   if (!PASSWORD) { skip("entire audit", "CHAR_ADMIN_PASSWORD not set"); return done(); }
   if (!CHARACTER_ID) { skip("entire audit", "CHAR_TEST_CHARACTER_ID not set (open a chat, copy the id from the URL)"); return done(); }
+  // §10 A3: a turn posts into ONE chat. The env value comes from a chat URL, so
+  // it is the character's humane SHORT ref — resolve its chat once.
+  const chatRef = (
+    await (await f(`/api/characters/${encodeURIComponent(CHARACTER_ID)}/chats`, jsonBody({}))).json().catch(() => ({}))
+  ).chat?.shortId;
+  if (!chatRef) { skip("entire audit", "could not open a chat for CHAR_TEST_CHARACTER_ID"); return done(); }
 
   const f = await signIn(EMAIL, PASSWORD);
   const session = await (await f("/api/auth/get-session")).json().catch(() => ({}));
@@ -128,7 +134,7 @@ async function main() {
   // returns 404/5xx) — those aren't billing outcomes and shouldn't fail the audit.
   async function turn(fakeInference, message = "Audit turn.") {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const r = await f("/api/chat", jsonBody({ characterId: CHARACTER_ID, message, fakeInference }));
+      const r = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, jsonBody({ message, fakeInference }));
       if (r.status === 200) { await r.text().catch(() => ""); await sleep(900); return { status: 200, body: null }; }
       const body = await r.json().catch(() => ({}));
       if (r.status === 402 || attempt === 1) return { status: r.status, body };

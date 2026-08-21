@@ -34,7 +34,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // 3190: below chat-fork's 3191 (3192 chat-publish, 3193 social, 3194 persona,
 // 3195 chat-import, 3196 onboarding, 3197 profile/billing, 3198 images/2FA,
@@ -241,7 +241,7 @@ async function seedCharacter(pool, uid, { tag, name, card = {}, avatar = null })
   const lineageId = `charpub-${RUN}-lin-${tag}`;
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -299,7 +299,7 @@ async function seedGeneratedImage(pool, uid, lineageId, hash, { verdict = "allow
     `INSERT INTO generated_image
        (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, $5, NULL, $6)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, $5, NULL, $6)`,
     [crypto.randomUUID(), uid, lineageId, hash, verdict, Date.now()],
   );
 }
@@ -325,7 +325,7 @@ async function seedChat(pool, uid, cardId, messages) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, '', $4, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, '', $4, $4)`,
     [chatId, uid, cardId, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {
@@ -1103,7 +1103,7 @@ async function run(pool) {
     const theirLineage = `charpub-${RUN}-lin-clone`;
     await pool.query(
       `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-       VALUES ($1, substr(md5($1),1,12), $2, $3, 'public', NULL, $4)`,
+       VALUES ($1, ${shortIdSql()}, $2, $3, 'public', NULL, $4)`,
       [theirLineage, otherId, cardId, Date.now()],
     );
     await pool.query(

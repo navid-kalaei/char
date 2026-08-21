@@ -154,6 +154,8 @@ export class MemoryError extends Error {
 
 export interface MemoryEntity {
   id: string;
+  /** Humane short ref — the client-visible id (§10 A2). */
+  ref: string;
   chatId: string;
   type: EntityType;
   name: string;
@@ -186,6 +188,7 @@ type EntityRow = typeof entityTable.$inferSelect;
 function rowToEntity(r: EntityRow): MemoryEntity {
   return {
     id: r.id,
+    ref: r.shortId,
     chatId: r.chatId,
     type: (isEntityType(r.type) ? r.type : "fact"),
     name: r.name,
@@ -340,6 +343,30 @@ export async function createEntity(
     throw err;
   }
   return rowToEntity(row);
+}
+
+/**
+ * Resolve an entity's humane SHORT ref (the `[entityId]` segment of
+ * `/api/chats/[id]/memory/[entityId]`) to its internal id.
+ *
+ * This table has no `user_id` — every row is scoped transitively through
+ * `chat.user_id` — so ownership is asserted on the CHAT first and the lookup is
+ * then narrowed to that chat. A ref belonging to someone else's chat therefore
+ * cannot resolve here even if it exists, and an unknown ref answers the same
+ * way: null (A10, no existence oracle).
+ */
+export async function resolveEntityRef(
+  userId: string,
+  chatId: string,
+  ref: string,
+): Promise<string | null> {
+  await assertChatOwned(userId, chatId);
+  const rows = await db
+    .select({ id: entityTable.id })
+    .from(entityTable)
+    .where(and(eq(entityTable.chatId, chatId), eq(entityTable.shortId, ref)))
+    .limit(1);
+  return rows[0]?.id ?? null;
 }
 
 export async function editEntity(

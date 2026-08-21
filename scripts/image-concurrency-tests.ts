@@ -23,6 +23,7 @@ import path from "node:path";
 import pg from "pg";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 function loadEnvLocal(): void {
   let raw = "";
@@ -203,7 +204,7 @@ async function run(): Promise<void> {
   );
   await pgPool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, userId, cardId, now],
   );
   await credit({ userId, amountMicro: 2_000_000, source: "admin", refId: `imgconc-${RUN}` });

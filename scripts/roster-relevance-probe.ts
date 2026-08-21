@@ -45,6 +45,7 @@ const USER_NAME = "Commander";
 function ent(over: Partial<MemoryEntity> & { name: string }): MemoryEntity {
   return {
     id: over.id ?? over.name,
+    ref: over.ref ?? over.id ?? over.name,
     chatId: "probe",
     type: "character",
     aliases: [],

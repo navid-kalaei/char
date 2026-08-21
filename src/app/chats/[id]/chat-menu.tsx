@@ -9,9 +9,9 @@ import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { chatExportApi, chatSessionApi } from "@/lib/api-urls";
 
-/** PATCH/DELETE /api/chat-sessions/{chatId} — the chat session mutation API. */
-function patchSession(chatId: string, body: unknown): Promise<unknown> {
-  return apiSend("PATCH", chatSessionApi(chatId), body);
+/** PATCH/DELETE /api/chats/{chatRef} — the chat session mutation API. */
+function patchSession(chatRef: string, body: unknown): Promise<unknown> {
+  return apiSend("PATCH", chatSessionApi(chatRef), body);
 }
 
 /** The chat ⋯ menu — exactly: Connection & model…, Edit character, Rename chat,
@@ -26,7 +26,7 @@ function patchSession(chatId: string, body: unknown): Promise<unknown> {
 export function ChatMenu({
   characterId,
   characterRef,
-  chatId,
+  chatRef,
   currentTitle,
   currentModel,
   onOpenConnection,
@@ -39,7 +39,7 @@ export function ChatMenu({
   characterId: string;
   /** Humane URL ref (short id) — what pushes emit; APIs keep `characterId`. */
   characterRef: string;
-  chatId: string;
+  chatRef: string;
   currentTitle: string;
   /** The live model, shown as the right-hint on "Connection & model…". */
   currentModel: string;
@@ -82,7 +82,7 @@ export function ChatMenu({
     }
     setBusy(true);
     try {
-      await patchSession(chatId, { title });
+      await patchSession(chatRef, { title });
       setRenaming(false);
       setOpen(false);
       onChanged();
@@ -106,7 +106,7 @@ export function ChatMenu({
     if (!confirm(prompt)) return;
     setBusy(true);
     try {
-      await apiSend("DELETE", chatSessionApi(chatId));
+      await apiSend("DELETE", chatSessionApi(chatRef));
       setOpen(false);
       // Route back to character; getOrCreateActiveChat picks the next session
       // or seeds a fresh one with the opener.
@@ -123,7 +123,7 @@ export function ChatMenu({
     setError(null);
     try {
       const { blob, filename } = await apiBlob(
-        chatExportApi(chatId)
+        chatExportApi(chatRef)
       );
       const href = URL.createObjectURL(blob);
       const a = document.createElement("a");

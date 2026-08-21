@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { readChatById } from "@/lib/chat/chats";
+import {
+  readChatById,
+  resolveChatRef,
+} from "@/lib/chat/chats";
 import { getCharacter } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { stChatExportFilename } from "@/lib/chat/chat-export";
@@ -13,7 +16,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ chatId: string }>;
+  params: Promise<{ id: string }>;
 }
 
 /**
@@ -51,7 +54,9 @@ export const GET = withUser(async (req, { params }: Ctx, userId) => {
   const limited = await enforceTransferLimit(req, userId, "chat_export");
   if (limited) return limited;
 
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
 
   try {
     const chat = await readChatById(userId, chatId);

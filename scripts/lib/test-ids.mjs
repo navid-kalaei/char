@@ -36,7 +36,9 @@ export function testShortId() {
  *
  * Interpolated into the VALUES list rather than passed as a parameter so adding
  * the column to an existing fixture never renumbers its placeholders — the edit
- * stays a two-token insertion instead of a rewrite of the whole call.
+ * stays a two-token insertion instead of a rewrite of the whole call. The
+ * argument is which placeholder holds the row id; a multi-row VALUES list needs
+ * a different one per tuple.
  *
  * `md5` alone would NOT do: hex contains `0` and `1`, which the alphabet
  * deliberately excludes (they look like `o` and `l`), so a hex id fails
@@ -45,5 +47,6 @@ export function testShortId() {
  * characters, keeping it deterministic per row — and therefore as unique as the
  * ids themselves.
  */
-export const SHORT_ID_SQL =
-  "substr(translate(md5($1), '0123456789abcdef', 'abcdefghijkmnpqr'), 1, 12)";
+export function shortIdSql(idPlaceholder = "$1") {
+  return `substr(translate(md5(${idPlaceholder}), '0123456789abcdef', 'abcdefghijkmnpqr'), 1, 12)`;
+}

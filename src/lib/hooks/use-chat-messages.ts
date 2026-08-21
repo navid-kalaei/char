@@ -6,9 +6,9 @@ import { type ChatError, type Message, greetingFallback } from "@/lib/chat/chat-
 import type { StreamReply } from "@/lib/hooks/use-message-streaming";
 import { chatSessionApi } from "@/lib/api-urls";
 
-/** PATCH /api/chat-sessions/{chatId} with a JSON body (the chat mutation API). */
-function patchSession(chatId: string, body: unknown): Promise<unknown> {
-  return apiSend("PATCH", chatSessionApi(chatId), body);
+/** PATCH /api/chats/{chatRef} with a JSON body (the chat mutation API). */
+function patchSession(chatRef: string, body: unknown): Promise<unknown> {
+  return apiSend("PATCH", chatSessionApi(chatRef), body);
 }
 
 /**
@@ -19,7 +19,7 @@ function patchSession(chatId: string, body: unknown): Promise<unknown> {
  * `streamReply`. The form owns messages/error/pending; this hook owns the ops.
  */
 export function useChatMessages({
-  chatId,
+  chatRef,
   messages,
   setMessages,
   setError,
@@ -28,7 +28,7 @@ export function useChatMessages({
   router,
   allGreetings,
 }: {
-  chatId: string;
+  chatRef: string;
   messages: Message[];
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
   setError: React.Dispatch<React.SetStateAction<ChatError | null>>;
@@ -66,7 +66,7 @@ export function useChatMessages({
     // generated text joins it, so server and client indices line up.
     if (!current.swipes?.length && base.length > 1) {
       try {
-        await patchSession(chatId, {
+        await patchSession(chatRef, {
           setSwipes: { index: lastIdx, swipes: base, swipeId: m.swipeId ?? 0 },
         });
       } catch {
@@ -112,7 +112,7 @@ export function useChatMessages({
       ? { selectSwipe: { index: lastIdx, swipeId: targetId } }
       : { setSwipes: { index: lastIdx, swipes, swipeId: targetId } };
     try {
-      await patchSession(chatId, body);
+      await patchSession(chatRef, body);
     } catch {
       /* best-effort; optimistic swap already updated the view */
     }
@@ -145,7 +145,7 @@ export function useChatMessages({
       return copy;
     });
     try {
-      await patchSession(chatId, { setHidden: { index, hidden } });
+      await patchSession(chatRef, { setHidden: { index, hidden } });
     } finally {
       router.refresh();
     }
@@ -158,7 +158,7 @@ export function useChatMessages({
     setError(null);
     setMessages((m) => m.slice(0, index));
     try {
-      await patchSession(chatId, { truncateFrom: index });
+      await patchSession(chatRef, { truncateFrom: index });
     } finally {
       router.refresh();
     }
@@ -175,7 +175,7 @@ export function useChatMessages({
       return copy;
     });
     try {
-      await patchSession(chatId, { editIndex: index, editContent: content });
+      await patchSession(chatRef, { editIndex: index, editContent: content });
     } finally {
       router.refresh();
     }

@@ -73,6 +73,13 @@ const DENSE_MESSAGE =
 async function main() {
   console.log(`\nREAL managed-inference billing verification → ${CHAR}  (actor: ${EMAIL})`);
   if (!CHARACTER_ID) { skip("entire verify", "CHAR_TEST_CHARACTER_ID not set"); return done(); }
+  // §10 A3: a turn posts into ONE chat. CHAR_TEST_CHARACTER_ID is copied out of a
+  // chat URL, so it is the character's humane SHORT ref — open (or resume) its
+  // chat once and address every turn below by that chat's ref.
+  const chatRef = (
+    await (await f(`/api/characters/${encodeURIComponent(CHARACTER_ID)}/chats`, post({}))).json().catch(() => ({}))
+  ).chat?.shortId;
+  if (!chatRef) { skip("entire verify", "could not open a chat for CHAR_TEST_CHARACTER_ID"); return done(); }
   const url = dbUrl();
   if (!url) { skip("entire verify", "DATABASE_URL not resolvable"); return done(); }
   const pool = new pg.Pool({ connectionString: url });
@@ -108,7 +115,7 @@ async function main() {
       await setBalance(5);
       const before = await balanceMicro();
 
-      const r = await f("/api/chat", post({ characterId: CHARACTER_ID, message: DENSE_MESSAGE }));
+      const r = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, post({ message: DENSE_MESSAGE }));
       if (r.status !== 200) {
         const body = await r.json().catch(() => ({}));
         // A provider/model failure is itself a valid billing observation: the hold

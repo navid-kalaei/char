@@ -189,8 +189,11 @@ async function run() {
   console.log("\n3. Chat with a character (real turn, faked provider)");
   // Open/seed the active chat for the created character.
   const chatOpen = await f(`/api/characters/${encodeURIComponent(createdRef)}/chats`, json({ action: "new" }));
-  const chatId = (await chatOpen.json().catch(() => ({})))?.chat?.id;
-  check("chat session created", typeof chatId === "string");
+  const openedChat = (await chatOpen.json().catch(() => ({})))?.chat;
+  const chatId = openedChat?.id;
+  // §10 A3: a turn is a message posted into THIS chat, addressed by its short ref.
+  const chatRef = openedChat?.shortId;
+  check("chat session created", typeof chatId === "string" && typeof chatRef === "string");
   // Fund the wallet + enable managed inference so the turn meters the wallet.
   // This PUT (as admin) writes the instance-wide app_settings doc — snapshot it
   // first so the finally can restore the prior value.
@@ -201,12 +204,11 @@ async function run() {
   const bal0 = await (await f("/api/billing/balance")).json().catch(() => ({}));
   check("wallet funded ($5) + managed enabled", Math.round((bal0.balanceUsd ?? 0) * 100) === 500 && bal0.managedEnabled === true, JSON.stringify(bal0));
 
-  const turn = await f("/api/chat", json({
-    characterId: createdId,
+  const turn = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({
     message: "Hi Aria, how are you?",
     fakeInference: { costUsd: 0.02, promptTokens: 1200, completionTokens: 350 },
   }));
-  check("POST /api/chat → 200 (turn ran)", turn.status === 200, `status ${turn.status}`);
+  check("POST /api/chats/:ref/messages → 200 (turn ran)", turn.status === 200, `status ${turn.status}`);
   await turn.text().catch(() => ""); // drain the streamed reply
   await new Promise((r) => setTimeout(r, 700)); // settleTurn runs in finally
 
@@ -231,7 +233,7 @@ async function run() {
     const cur = (await (await f("/api/billing/balance")).json().catch(() => ({}))).balanceUsd ?? 0;
     if (cur > 0) await f("/api/admin/billing", json({ userId, amountUsd: -cur, note: "e2e drain" }));
     await new Promise((r) => setTimeout(r, 300));
-    const blocked = await f("/api/chat", json({ characterId: createdId, message: "again?", fakeInference: { costUsd: 0.02 } }));
+    const blocked = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: "again?", fakeInference: { costUsd: 0.02 } }));
     const body = await blocked.json().catch(() => ({}));
     check("zero balance → 402 insufficient_credit", blocked.status === 402 && body.code === "insufficient_credit", `status ${blocked.status} ${JSON.stringify(body).slice(0, 100)}`);
   }

@@ -6,6 +6,7 @@ import {
   appendMessage,
   editMessage,
   readChatById,
+  resolveChatRef,
   type ChatMessage,
 } from "@/lib/chat/chats";
 import { prepareChatTurn } from "@/lib/chat/prepare-chat-turn";
@@ -76,12 +77,13 @@ export const dynamic = "force-dynamic";
 async function runTurn(
   req: Request,
   userId: string,
+  chatId: string,
   claimSlot: () => () => void
 ): Promise<Response> {
   // Parse, authorise, and load the turn — every can-fail precondition
   // (validation, rate limit, dry-run/NSFW/managed gates, chat ownership,
   // swipe/continue guards) returns its own response from here.
-  const prep = await prepareChatTurn(req, userId);
+  const prep = await prepareChatTurn(req, userId, chatId);
   if (!prep.ok) return prep.response;
   const {
     body,
@@ -685,7 +687,21 @@ async function runTurn(
   });
 }
 
-export const POST = withUser(async (req, _ctx, userId) => {
+/**
+ * One chat turn: `POST /api/chats/[id]/messages`.
+ *
+ * The completion CREATES a message in exactly one chat, so the chat is identity
+ * and rides the path (§10 A3) — it used to be an optional `chatId` in the body of
+ * a flat `/api/chat`, with "the character's active chat, creating one if absent"
+ * as the fallback. That made this a second, quieter chat-create door; starting a
+ * chat is `POST /api/characters/[id]/chats` and only that.
+ *
+ * `[id]` is the chat's humane SHORT ref, resolved userId-scoped, so a foreign
+ * chat answers with the same 404 as an unknown one (A10).
+ */
+export const POST = withUser(async (req, { params }: { params: Promise<{ id: string }> }, userId) => {
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
   // Per-process cap on concurrent turns (chat-concurrency.ts). The wallet
   // reserve bounds what a burst COSTS and the per-user limiter bounds how OFTEN
   // one account starts a turn; neither bounds how many streams are open at once,
@@ -704,7 +720,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
   }
   let pumpOwnsSlot = false;
   try {
-    return await runTurn(req, userId, () => {
+    return await runTurn(req, userId, resolved.id, () => {
       pumpOwnsSlot = true;
       return release;
     });

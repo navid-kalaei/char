@@ -8,13 +8,16 @@ import {
   SceneStateSchema,
   type SceneState,
 } from "@/lib/memory/chat-memory-entities";
-import { readChatById } from "@/lib/chat/chats";
+import {
+  readChatById,
+  resolveChatRef,
+} from "@/lib/chat/chats";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ chatId: string }>;
+  params: Promise<{ id: string }>;
 }
 
 // Manual scene-state override (roadmap P2) — the Memory drawer's Scene section
@@ -40,7 +43,9 @@ const ScenePatchSchema = SceneStateSchema.partial().extend({
 });
 
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
   const parsed = await readJsonBody(req, ScenePatchSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {

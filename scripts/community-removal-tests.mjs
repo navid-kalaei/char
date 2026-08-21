@@ -36,7 +36,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // 3184: below community-browse's 3185 (3186 notifications, 3187 favorites,
 // 3188 images, 3189 remix, 3190 character-publish, 3191 chat-fork, 3192
@@ -290,7 +290,7 @@ async function seedCharacter(pool, uid, { tag, name, avatarTag = null, cardId = 
   const lineageId = `charrm-${RUN}-lin-${tag}`;
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, id, now],
   );
   await pool.query(
@@ -307,7 +307,7 @@ async function seedCharacter(pool, uid, { tag, name, avatarTag = null, cardId = 
       `INSERT INTO generated_image
          (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
           params, explicit, screen_verdict, screen_reason, created_at)
-       VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded avatar', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+       VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded avatar', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
       [`charrm-${RUN}-gen-${tag}`, uid, lineageId, avatar, now],
     );
   }
@@ -323,7 +323,7 @@ async function seedImage(pool, uid, lineageId, tag) {
     `INSERT INTO generated_image
        (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
     [id, uid, lineageId, hash, Date.now()],
   );
   return { id, hash };
@@ -336,7 +336,7 @@ async function seedChat(pool, uid, cardId, messages, { title = "" } = {}) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, $5, $5)`,
     [chatId, uid, cardId, title, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {

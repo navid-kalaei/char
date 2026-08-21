@@ -348,6 +348,15 @@ function bootServer() {
       // path with three parallel requests. Every other chat turn in this suite
       // is sequential, so a cap of 1 is invisible to them.
       CHAR_CHAT_MAX_CONCURRENT: "1",
+      // Pin the chat rate limit LOW so TEST 8's burst is small and fast. It used
+      // to ride the production default of 30/min, which was survivable while the
+      // burst addressed a bogus character and every request failed instantly.
+      // Since §10 A3 put the chat in the path, the route resolves it BEFORE the
+      // limiter, so the burst has to be real turns — and 33 sequential turns
+      // against a concurrency cap of 1 take longer than the limiter's own
+      // one-minute window, so the count reset and the 429 never came. A low
+      // limit makes the test independent of how long a turn takes.
+      CHAT_RATE_PER_MIN: "5",
       // Crypto rail (TEST 9): dummy keys + the fake provider-HTTP seam make the
       // section hermetic — IPN verification, crediting, idempotency and alerts
       // all run REAL; only NOWPayments' invoice/payment HTTP is faked.
@@ -921,12 +930,19 @@ async function runTests() {
     if (admin) await admin("/api/settings", put({ managedInferenceEnabled: true }));
     await f("/api/settings", put({ connection: { source: "char", model: MODEL, maxTokens: 512 } }));
     let characterId = process.env.CHAR_TEST_CHARACTER_ID ?? null;
+    let chatRef = null;
     try {
       const form = new FormData();
       form.append("payload", JSON.stringify({ name: "Billing Test Char", firstMessage: "Hello from billing tests." }));
       const cc = await f("/api/characters", { method: "POST", body: form });
       const cb = await cc.json().catch(() => ({}));
-      if (cc.ok && typeof cb.characterId === "string") characterId = cb.characterId;
+      if (cc.ok && typeof cb.characterId === "string") {
+        characterId = cb.characterId;
+        // §10 A3: a turn is a message posted into ONE chat, so open the chat here
+        // — `/api/chat` no longer get-or-creates the character's active one.
+        const opened = await (await f(`/api/characters/${encodeURIComponent(cb.shortId)}/chats`, json({}))).json();
+        chatRef = opened?.chat?.shortId ?? null;
+      }
     } catch { /* fall back to CHAR_TEST_CHARACTER_ID */ }
 
     if (!process.env.CHAR_FAKE_INFERENCE) {
@@ -941,8 +957,7 @@ async function runTests() {
       await new Promise((r) => setTimeout(r, 200));
 
       const before = (await getBalance(f)).balanceUsd;
-      const turn = await f("/api/chat", json({
-        characterId,
+      const turn = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({
         message: "Test turn for billing.",
         fakeInference: { costUsd, promptTokens: 1500, completionTokens: 400 },
       }));
@@ -978,7 +993,7 @@ async function runTests() {
         const slow = { costUsd, promptTokens: 1500, completionTokens: 400, delayMs: 2000 };
         const fire = async (n) => {
           const t0 = Date.now();
-          const res = await f("/api/chat", json({ characterId, message: `concurrent ${n}`, fakeInference: slow }));
+          const res = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: `concurrent ${n}`, fakeInference: slow }));
           const body = res.status === 200 ? await res.text() : await res.json().catch(() => ({}));
           return { status: res.status, body, retryAfter: res.headers.get("Retry-After"), ms: Date.now() - t0 };
         };
@@ -1005,7 +1020,7 @@ async function runTests() {
         // The slot must come BACK — a leaked release turns the cap into a
         // permanent capacity loss for the life of the process.
         await new Promise((r) => setTimeout(r, 300));
-        const after = await f("/api/chat", json({ characterId, message: "after the wave", fakeInference: { costUsd } }));
+        const after = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: "after the wave", fakeInference: { costUsd } }));
         await after.text().catch(() => "");
         check("the slot is released — a later turn is seated again", after.status === 200, `status ${after.status}`);
       }
@@ -1017,8 +1032,7 @@ async function runTests() {
         if (cur > 0) await admin("/api/admin/billing", json({ userId, amountUsd: -cur, note: "fake-inference test drain" }));
         await new Promise((r) => setTimeout(r, 200));
         const ledgerBefore = await ledgerSum(f);
-        const blocked = await f("/api/chat", json({
-          characterId,
+        const blocked = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({
           message: "Should be blocked.",
           fakeInference: { costUsd },
         }));
@@ -1044,15 +1058,33 @@ async function runTests() {
   // per-minute window is exhausted. The limiter runs before character validation,
   // so a dummy characterId is fine. Tune the burst to exceed CHAT_RATE_PER_MIN
   // (default 30; set it low on the server for a faster/cheaper run).
-  console.log("\nTEST 8 — /api/chat per-user rate limit (non-admin)");
+  console.log("\nTEST 8 — chat-turn per-user rate limit (non-admin)");
   {
-    const perMin = Number(process.env.CHAT_RATE_PER_MIN ?? 30);
+    // The limiter now sits BEHIND the route's chat resolution (§10 A3 put the
+    // chat in the path), so this needs a real conversation to burst against —
+    // an unknown ref would 404 before the limiter ever ran, and the test would
+    // pass while proving nothing.
+    const rlForm = new FormData();
+    rlForm.append("payload", JSON.stringify({ name: "Rate Limit Char", firstMessage: "hi" }));
+    const rlCreated = await (await f("/api/characters", { method: "POST", body: rlForm })).json().catch(() => ({}));
+    const rlChatRef = rlCreated.shortId
+      ? (await (await f(`/api/characters/${encodeURIComponent(rlCreated.shortId)}/chats`, json({}))).json())?.chat?.shortId
+      : null;
+    check("rate-limit fixture chat opened", typeof rlChatRef === "string", String(rlChatRef));
+    // Must match the server boot env above (EXTERNAL runs can override both).
+    const perMin = Number(process.env.CHAT_RATE_PER_MIN ?? 5);
     const burst = Math.max(perMin + 3, 5);
     const results = [];
     for (let i = 0; i < burst; i++) {
-      const r = await f("/api/chat", json({ characterId: "rate-test", message: "x" }));
+      const r = await f(`/api/chats/${encodeURIComponent(rlChatRef)}/messages`, json({ message: "x" }));
       let code;
       if (r.status === 429) code = (await r.json().catch(() => ({}))).code;
+      // DRAIN a streamed 200 before the next iteration. These are real turns now
+      // (the burst addresses a real chat since the chat moved into the path), and
+      // TEST 7b left the per-process concurrency cap at 1 — an undrained stream
+      // still owns the slot, so the next request would come back 503 and the
+      // burst would never reach the rate limiter at all.
+      else if (r.status === 200) await r.text().catch(() => {});
       results.push({ status: r.status, code });
     }
     const limited = results.filter((r) => r.status === 429 && r.code === "rate_limited");

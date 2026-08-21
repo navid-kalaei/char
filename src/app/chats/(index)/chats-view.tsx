@@ -19,8 +19,9 @@ import { chatSessionApi } from "@/lib/api-urls";
 export interface ChatRow {
   chatId: string;
   characterId: string;
-  /** URL refs (humane short ids) — for `chatUrl()` only; the API mutations on
-   *  this row keep using the internal `chatId`/`characterId`. */
+  /** URL refs (humane short ids). Since §10 A2 these address the API too, not
+   *  just `chatUrl()` — `chatId`/`characterId` stay for React keys and the
+   *  published-state joins. */
   characterRef: string;
   chatRef: string;
   characterName: string;
@@ -118,7 +119,7 @@ export function ChatsView({ rows }: Props) {
                       .map((r) =>
                         apiSend(
                           "DELETE",
-                          chatSessionApi(r.chatId)
+                          chatSessionApi(r.chatRef)
                         ).catch(() => {})
                       )
                   );
@@ -258,7 +259,7 @@ export function ChatsView({ rows }: Props) {
                   </Link>
                 ) : null}
                 <ChatActions
-                  chatId={row.chatId}
+                  chatRef={row.chatRef}
                   title={row.title}
                   archived={row.archived}
                   layout="icons"

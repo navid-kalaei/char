@@ -33,7 +33,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // 3182: below moderation-queue's 3183 (3184 removal, 3185 browse, 3186
 // notifications, 3187 favorites, 3188 images, 3189 remix, 3190
@@ -328,7 +328,7 @@ async function seedCharacter(pool, uid, { tag, name, avatar }) {
   const lineageId = `charshare-${RUN}-lin-${tag}`;
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(
@@ -354,7 +354,7 @@ async function seedImage(pool, uid, lineageId, tag, { explicit = false, art: a, 
     `INSERT INTO generated_image
        (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, $5, 'allow', NULL, $6)
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, $5, 'allow', NULL, $6)
      ON CONFLICT (id) DO NOTHING`,
     [id, uid, lineageId, h, explicit, Date.now()],
   );
@@ -366,7 +366,7 @@ async function seedChat(pool, uid, cardId, title) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, $5, $5)`,
     [chatId, uid, cardId, title, now],
   );
   const msgs = [

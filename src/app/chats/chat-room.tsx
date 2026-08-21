@@ -246,6 +246,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         pinnedVersion={pinnedVersion}
         currentVersion={currentVersion}
         chatId={chat.id}
+        chatRef={chat.shortId ?? chat.id}
         characterName={character.name}
         avatarPath={character.avatarPath}
         shortDescription={tmpl(character.shortDescription)}

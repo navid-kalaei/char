@@ -108,13 +108,19 @@ async function run() {
     const id = created.characterId;
     // §10 A2: the chats collection is addressed by the humane SHORT ref.
     const ref = created.shortId;
+  // §10 A3: a turn is a message posted into ONE chat, addressed by its humane
+    // short ref — `/api/chat` and its "use the active chat" fallback are gone.
+    const chatRef = (
+      await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`, json({}))).json()
+    ).chat?.shortId;
+
     console.log(`\n### ${c.name}  (id ${String(id).slice(0, 8)})`);
     console.log(`[greeting] ${c.first_mes}`);
     if (!id) { console.log("  ✗ create failed"); continue; }
     for (const msg of c.turns) {
       console.log(`\n[you] ${msg}`);
       const t0 = Date.now();
-      const res = await f("/api/chat", json({ characterId: id, message: msg }));
+      const res = await f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json({ message: msg }));
       await res.text().catch(() => "");
       await new Promise((r) => setTimeout(r, 400));
       const reply = await lastReply(f, ref);

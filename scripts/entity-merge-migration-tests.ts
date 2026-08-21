@@ -17,7 +17,7 @@ import { readFileSync } from "fs";
 import { spawnSync } from "child_process";
 import { Pool } from "pg";
 import { ensureDatabaseUrl } from "./test-support.ts";
-import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -92,7 +92,7 @@ async function main() {
       [chatB1, userB],
     ] as const) {
       await pool.query(
-        `INSERT INTO chat (id, short_id, user_id, character_id, created_at, updated_at) VALUES ($1,substr(md5($1),1,12),$2,'card-x',1000,1000)`,
+        `INSERT INTO chat (id, short_id, user_id, character_id, created_at, updated_at) VALUES ($1,${shortIdSql()},$2,'card-x',1000,1000)`,
         [id, uid]
       );
     }
@@ -116,7 +116,7 @@ async function main() {
         `INSERT INTO chat_memory_entity
            (id, short_id, chat_id, type, name, aliases, description, state, pinned, salience,
             origin, source_seq, first_seen_seq, last_seen_seq, promoted_to, created_at, updated_at)
-         VALUES ($1, ${SHORT_ID_SQL},$2,'character',$3,$4,$5,'',$6,$7,$8,1,$9,$10,$11,$12,$12)`,
+         VALUES ($1, ${shortIdSql()},$2,'character',$3,$4,$5,'',$6,$7,$8,1,$9,$10,$11,$12,$12)`,
         [
           r.id,
           r.chatId,

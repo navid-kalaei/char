@@ -20,6 +20,7 @@ import pg from "pg";
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 function loadEnvLocal() {
   let raw = "";
@@ -192,7 +193,7 @@ async function seedCharacter(uid) {
   );
   await pool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, uid, cardId, now],
   );
   await pool.query(

@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { readChatById } from "@/lib/chat/chats";
+import {
+  readChatById,
+  resolveChatRef,
+} from "@/lib/chat/chats";
 import { authoredLoreView } from "@/lib/lorebooks/lorebooks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ chatId: string }>;
+  params: Promise<{ id: string }>;
 }
 
 // Read-only AUTHORED lore for a chat ([chatId]) — the lorebook entries that
@@ -20,7 +23,9 @@ interface Ctx {
 // path runs, so this view can't drift from what actually injects.
 
 export const GET = withUser(async (_req, { params }: Ctx, userId) => {
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
   const chat = await readChatById(userId, chatId);
   if (!chat) return NextResponse.json({ error: "Not found" }, { status: 404 });
   // lineageId is the character identity the lorebook junction keys on; legacy

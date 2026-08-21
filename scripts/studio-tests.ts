@@ -34,7 +34,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // The in-process half decrypts the REAL image-catalog doc (the dev roster with
 // its tiered models is the suite's roster — no temp catalog to juggle), so the
@@ -670,7 +670,7 @@ async function run(): Promise<void> {
   const refusedId = randomUUID();
   await pgPool.query(
     `INSERT INTO generated_image (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative, params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, NULL, $4, 'quick', 'refused thing', NULL, '{}'::jsonb, false, 'refuse', 'test', $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'quick', 'refused thing', NULL, '{}'::jsonb, false, 'refuse', 'test', $5)`,
     [refusedId, ownerId, lineageId, "0".repeat(64), Date.now()],
   );
   const refusedRef = await owner.fetch(
@@ -745,7 +745,7 @@ async function run(): Promise<void> {
   await pgPool.query(
     `INSERT INTO studio_turn (id, short_id, session_id, user_id, seq, user_text, status, images_requested,
        image_ids, failures, attempts, next_attempt_at, created_at, reference_image_id)
-     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, 90, 'queued with a dead ref', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5, $6)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 90, 'queued with a dead ref', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5, $6)`,
     [qDeadId, session.id, ownerId, Date.now() - 1000, Date.now(), refSource.id],
   );
   const balBeforeQDead = (await getBalance(ownerId)).balanceMicro;
@@ -962,7 +962,7 @@ async function run(): Promise<void> {
   await pgPool.query(
     `INSERT INTO studio_turn (id, short_id, session_id, user_id, seq, user_text, status, images_requested,
        image_ids, failures, attempts, next_attempt_at, created_at)
-     VALUES ($1, ${SHORT_ID_SQL}, $2, $3, 99, 'stale', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 99, 'stale', 'queued', 2, '[]'::jsonb, '[]'::jsonb, 0, $4, $5)`,
     [staleId, poorSession.id, poorId, Date.now() + 60_000, Date.now() - 25 * 60 * 60_000],
   );
   const reaped = await expireStaleStudioTurns();

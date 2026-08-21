@@ -38,7 +38,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // 3194: the first port NOT claimed by another suite (3195 chat-import, 3196
 // onboarding, 3197 profile/billing, 3198 images/2FA, 3199 e2e + the manual
@@ -208,7 +208,7 @@ async function seedImage(pool, userId, personaId, bytes, { verdict = "allow", st
     `INSERT INTO generated_image
        (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, ${SHORT_ID_SQL},$2,NULL,$3,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
+     VALUES ($1, ${shortIdSql()},$2,NULL,$3,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
     [id, userId, personaId, hash, JSON.stringify({ seed: 1 }), verdict, Date.now()],
   );
   return { id, hash };

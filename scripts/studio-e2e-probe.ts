@@ -31,6 +31,7 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // Real providers are the point: kill every fake seam before any import.
 delete process.env.CHAR_FAKE_INFERENCE;
@@ -121,7 +122,7 @@ async function main(): Promise<void> {
   );
   await pgPool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, tags_override, added_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, 'created', NULL, $4)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', NULL, $4)`,
     [lineageId, USER_ID, cardId, now],
   );
   await pgPool.query(

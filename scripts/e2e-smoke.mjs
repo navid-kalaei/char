@@ -213,10 +213,12 @@ async function runSmoke() {
   check("POST /api/characters → characterId", createChar.ok && typeof characterId === "string", `status ${createChar.status} ${JSON.stringify(charBody)}`);
 
   let chatId = null;
+  let chatRef = null;
   if (characterId) {
     const newChat = await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`, json({ action: "new" }));
     const cb = await newChat.json().catch(() => ({}));
     chatId = cb?.chat?.id ?? null;
+    chatRef = cb?.chat?.shortId ?? null;
     check("POST /api/characters/:ref/chats {new} → chat created", newChat.status === 201 && typeof chatId === "string", `status ${newChat.status}`);
 
     const listed = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json();
@@ -285,12 +287,12 @@ async function runSmoke() {
     // Archive is a flag, not exclusion: listChats still returns the chat but
     // sets archived=true (the UI sections it). Assert the flag flips — that
     // round-trips the migrated archive registry (idSetStore → readArchivedChatIds).
-    const arch = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: true }) });
+    const arch = await f(`/api/chats/${encodeURIComponent(chatRef)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: true }) });
     check("PATCH archived:true → 200", arch.ok, `status ${arch.status}`);
     let listed = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json();
     check("chat flagged archived=true after reload (from PG registry)", listed.chats.find((c) => c.id === chatId)?.archived === true);
 
-    const restore = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: false }) });
+    const restore = await f(`/api/chats/${encodeURIComponent(chatRef)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: false }) });
     check("PATCH archived:false → 200", restore.ok, `status ${restore.status}`);
     listed = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json();
     check("chat flagged archived=false after restore", listed.chats.find((c) => c.id === chatId)?.archived === false);
@@ -301,7 +303,7 @@ async function runSmoke() {
     // smoke → it holds the window silently), so this asserts the ROUTE contract —
     // auth-gated, 200, and the view shape the drawer renders.
     console.log("\nOn-demand memory extraction");
-    const extract = await f(`/api/chat-sessions/${encodeURIComponent(chatId)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
+    const extract = await f(`/api/chats/${encodeURIComponent(chatRef)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
     check("POST /memory/extract (authed) → 200", extract.status === 200, `status ${extract.status}`);
     const exView = extract.status === 200 ? await extract.json() : {};
     check(
@@ -310,7 +312,7 @@ async function runSmoke() {
       JSON.stringify(Object.keys(exView))
     );
     // withUser must block an unauthenticated hit (no cookie jar) — a bare POST 401s.
-    const noAuth = await fetch(`${BASE}/api/chat-sessions/${encodeURIComponent(chatId)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
+    const noAuth = await fetch(`${BASE}/api/chats/${encodeURIComponent(chatRef)}/memory/extract`, { method: "POST", headers: { Origin: BASE } });
     check("POST /memory/extract without a session → 401", noAuth.status === 401, `status ${noAuth.status}`);
   }
 }

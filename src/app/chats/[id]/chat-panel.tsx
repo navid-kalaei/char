@@ -116,7 +116,16 @@ interface ChatPanelProps {
   pinnedVersion: VersionRef | null;
   /** The lineage's current version (only set when newer than the pinned one). */
   currentVersion: VersionRef | null;
+  /**
+   * The internal chat uuid. Kept ONLY for analytics: `message_sent` /
+   * `message_send_failed` carry `chat_id`, and the server-emitted `chat_started`
+   * uses the internal id — mixing a short ref in here would split one funnel
+   * across two id spaces. §10 A2 retires the uuid as the API currency, not as
+   * the analytics key.
+   */
   chatId: string;
+  /** The chat's humane SHORT ref — what every `/api/chats/…` call addresses. */
+  chatRef: string;
   characterName: string;
   avatarPath: string;
   /** One-line trait/scenario summary for the portrait scrim. */
@@ -161,6 +170,7 @@ export function ChatPanel({
   pinnedVersion,
   currentVersion,
   chatId,
+  chatRef,
   characterName,
   avatarPath,
   shortDescription,
@@ -207,6 +217,7 @@ export function ChatPanel({
   const { pending, error, setError, notice, reset: resetStreaming, streamReply } = useMessageStreaming({
     characterId,
     chatId,
+    chatRef,
     setMessages,
     router,
   });
@@ -253,7 +264,7 @@ export function ChatPanel({
   // Per-message operations (regenerate/swipe/continue/hide/delete/edit-persist).
   const { retryReply, swipeNew, swipeTo, continueReply, toggleHidden, deleteFrom, saveMessageEdit } =
     useChatMessages({
-      chatId,
+      chatRef,
       messages,
       setMessages,
       setError,
@@ -308,7 +319,7 @@ export function ChatPanel({
   const togglePanel = (panel: "memory" | "gallery") =>
     setOpenPanel((p) => (p === panel ? null : panel));
   const [memoryRefresh, setMemoryRefresh] = useState(0);
-  const memoryBase = chatMemoryApi(chatId);
+  const memoryBase = chatMemoryApi(chatRef);
 
   // The in-chat gallery (10a–10c/11a–11b): the card art plus the viewer's own
   // private generations for this character — fetched here because the ▤ count
@@ -377,7 +388,7 @@ export function ChatPanel({
   // character has no lore". SWR keys the fetch by chatId, so switching chats can't
   // land a stale response (the old hand-rolled `cancelled` flag is gone).
   const { data: lore, error: loreErrorObj, mutate: retryLore } = useApiQuery(
-    chatLoreApi(chatId),
+    chatLoreApi(chatRef),
     AuthoredLoreViewSchema
   );
   const loreError = !!loreErrorObj;
@@ -570,7 +581,7 @@ export function ChatPanel({
     <ChatMenu
       characterId={characterId}
       characterRef={characterRef}
-      chatId={chatId}
+      chatRef={chatRef}
       currentTitle={currentTitle}
       currentModel={conn.model}
       onOpenConnection={() => setConnOpen(true)}
@@ -623,6 +634,9 @@ export function ChatPanel({
               />
               <ContextInfoButton
                 characterId={characterId}
+                // The token probe takes its ids in the BODY, not a path, and
+                // `/api/tokens/context` is a computation the scheme leaves alone
+                // (§11 misc) — so it keeps the internal ids until that family moves.
                 chatId={chatId}
                 draft={draft}
                 messageCount={messages.length}
@@ -675,6 +689,9 @@ export function ChatPanel({
               />
               <ContextInfoButton
                 characterId={characterId}
+                // The token probe takes its ids in the BODY, not a path, and
+                // `/api/tokens/context` is a computation the scheme leaves alone
+                // (§11 misc) — so it keeps the internal ids until that family moves.
                 chatId={chatId}
                 draft={draft}
                 messageCount={messages.length}
@@ -1070,7 +1087,7 @@ export function ChatPanel({
             desktop `absolute` boxes resolve against the wrapper above, so they
             start below the header; on mobile each takes the whole screen. */}
         <MemoryDrawer
-          chatId={chatId}
+          chatRef={chatRef}
           characterId={characterId}
           characterRef={characterRef}
           open={memoryOpen}

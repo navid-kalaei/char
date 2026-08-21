@@ -5,17 +5,19 @@ import { readJsonBody } from "@/lib/validation";
 import {
   deleteEntity,
   editEntity,
+  resolveEntityRef,
   setPinned,
   MemoryError,
   type MemoryEntity,
 } from "@/lib/memory/chat-memory-entities";
+import { resolveChatRef } from "@/lib/chat/chats";
 import { CreateSchema } from "../route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ chatId: string; entityId: string }>;
+  params: Promise<{ id: string; entityId: string }>;
 }
 
 // Per-entity edit / pin / forget. Ownership is enforced inside the lib (the
@@ -26,9 +28,12 @@ interface Ctx {
 const PatchSchema = CreateSchema.partial().extend({ pinned: z.boolean().optional() });
 
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
-  const { chatId: rawChat, entityId: rawId } = await params;
-  const chatId = decodeURIComponent(rawChat);
-  const entityId = decodeURIComponent(rawId);
+  const { id: rawChat, entityId: rawId } = await params;
+  const chat = await resolveChatRef(userId, decodeURIComponent(rawChat));
+  if (!chat) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = chat.id;
+  const entityId = await resolveEntityRef(userId, chatId, decodeURIComponent(rawId));
+  if (!entityId) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const parsed = await readJsonBody(req, PatchSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const { pinned, ...edits } = parsed.data;
@@ -45,9 +50,14 @@ export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
 });
 
 export const DELETE = withUser(async (_req, { params }: Ctx, userId) => {
-  const { chatId: rawChat, entityId: rawId } = await params;
+  const { id: rawChat, entityId: rawId } = await params;
+  const chat = await resolveChatRef(userId, decodeURIComponent(rawChat));
+  if (!chat) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = chat.id;
+  const entityId = await resolveEntityRef(userId, chatId, decodeURIComponent(rawId));
+  if (!entityId) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
-    await deleteEntity(userId, decodeURIComponent(rawChat), decodeURIComponent(rawId));
+    await deleteEntity(userId, chatId, entityId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof MemoryError) return NextResponse.json({ error: err.message }, { status: err.status });

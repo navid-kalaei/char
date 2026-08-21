@@ -37,6 +37,7 @@ import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 // 3191: below chat-publish's 3192 (3193 social, 3194 persona, 3195 chat-import,
 // 3196 onboarding, 3197 profile/billing, 3198 images/2FA, 3199 e2e). A foreign
@@ -246,7 +247,7 @@ async function seedChat(pool, userId, cardId, messages, { title = "" } = {}) {
   const now = Date.now();
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, substr(md5($1),1,12), $2, $3, NULL, $4, $5, $5)`,
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, $5, $5)`,
     [chatId, userId, cardId, title, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {

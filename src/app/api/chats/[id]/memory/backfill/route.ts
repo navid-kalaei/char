@@ -1,14 +1,17 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { estimateBackfill, resumeBackfill, startBackfill } from "@/lib/memory/memory-backfill";
 import { readJobsForChat } from "@/lib/memory/memory-jobs";
 import { assertNever } from "@/lib/utils";
+import { resolveChatRef } from "@/lib/chat/chats";
+import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ chatId: string }>;
+  params: Promise<{ id: string }>;
 }
 
 /**
@@ -21,11 +24,16 @@ interface Ctx {
  *        and confirmed.
  *
  * Identity is the session's userId (withUser) and every loader re-resolves the chat
- * under it, so neither verb can reach another user's chat. No request body on POST —
- * the chat id is in the path and there is nothing else to validate.
+ * under it, so neither verb can reach another user's chat.
  */
+/** Optional POST body. `resume` is the only field, and omitting it means "full
+ *  rebuild" — so a bare POST with no body at all stays valid. */
+const BackfillBodySchema = z.object({ resume: z.boolean().optional() }).default({});
+
 export const GET = withUser(async (_req, { params }: Ctx, userId) => {
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
   const estimate = await estimateBackfill(userId, chatId);
   if (!estimate) return NextResponse.json({ error: "Chat not found" }, { status: 404 });
   const jobs = await readJobsForChat(userId, chatId);
@@ -33,12 +41,21 @@ export const GET = withUser(async (_req, { params }: Ctx, userId) => {
 });
 
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
-  const chatId = decodeURIComponent((await params).chatId);
-  // `?resume=1` — the retry after a parked failure: re-enqueue WITHOUT the
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
+  // `{ resume: true }` — the retry after a parked failure: re-enqueue WITHOUT the
   // rollback+rewind, so the build continues from the pointer and bills only the
-  // remainder. A plain POST stays the full (re)build. Query flag, not a body —
-  // there is still nothing to validate beyond a boolean.
-  const resume = new URL(req.url).searchParams.get("resume") === "1";
+  // remainder. A plain POST stays the full (re)build.
+  //
+  // It rides the BODY, not `?resume=1` (§10 A6 / S8): a flag that changes what a
+  // mutation DOES belongs in the payload, and POST has one. The two sanctioned
+  // query flags left are DELETE options (bodies are unreliable there) and
+  // `?stream=`, which picks a response representation rather than an action.
+  // An absent body is the common case, so it parses as `{}` rather than a 400.
+  const parsed = await readJsonBody(req, BackfillBodySchema);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const resume = parsed.data.resume === true;
   const outcome = resume ? await resumeBackfill(userId, chatId) : await startBackfill(userId, chatId);
   if (outcome.ok) return NextResponse.json({ queued: true });
 

@@ -37,7 +37,7 @@ describe("MemoryBackfillPanel job-state", () => {
       { kind: "memory_backfill", status: "failed", lastError: "It broke." },
       { kind: "memory_backfill", status: "done", lastError: null },
     ]);
-    const { container } = render(<MemoryBackfillPanel chatId="c1" refreshKey={0} />);
+    const { container } = render(<MemoryBackfillPanel chatRef="c1" refreshKey={0} />);
     // needsBuild=false + latest job done → the panel renders nothing at all.
     await waitFor(() => expect(container).toBeEmptyDOMElement());
     expect(screen.queryByText(/Memory build stopped/)).toBeNull();
@@ -48,7 +48,7 @@ describe("MemoryBackfillPanel job-state", () => {
       { kind: "memory_backfill", status: "done", lastError: null },
       { kind: "memory_backfill", status: "failed", lastError: "Provider quota." },
     ]);
-    render(<MemoryBackfillPanel chatId="c1" refreshKey={0} />);
+    render(<MemoryBackfillPanel chatRef="c1" refreshKey={0} />);
     await screen.findByText(/Memory build stopped/);
     expect(screen.getByText(/Provider quota\./)).toBeInTheDocument();
 
@@ -66,7 +66,7 @@ describe("MemoryBackfillPanel job-state", () => {
       { kind: "memory_backfill", status: "failed", lastError: "old" },
       { kind: "memory_backfill", status: "running", lastError: null },
     ]);
-    render(<MemoryBackfillPanel chatId="c1" refreshKey={0} />);
+    render(<MemoryBackfillPanel chatRef="c1" refreshKey={0} />);
     await screen.findByText(/Building memory from this history/);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByText(/Memory build stopped/)).toBeNull();

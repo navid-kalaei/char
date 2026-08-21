@@ -31,7 +31,7 @@ import path from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
-import { SHORT_ID_SQL } from "./lib/test-ids.mjs";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -275,7 +275,7 @@ async function seedImage(
     `INSERT INTO generated_image
        (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
         params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, ${SHORT_ID_SQL},$2,$3,NULL,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
+     VALUES ($1, ${shortIdSql()},$2,$3,NULL,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
     [id, userId, LINEAGE, hash, JSON.stringify({ seed: 1 }), opts.verdict ?? "allow", Date.now()]
   );
   return { id, hash, bytes };
@@ -378,7 +378,7 @@ async function testSchemaInvariants(userId: string): Promise<void> {
       `INSERT INTO generated_image
          (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, params,
           explicit, screen_verdict, created_at)
-       VALUES ($1, ${SHORT_ID_SQL},$2,$3,$4,$5,'realistic','p','{}'::jsonb,false,$6,$7)`,
+       VALUES ($1, ${shortIdSql()},$2,$3,$4,$5,'realistic','p','{}'::jsonb,false,$6,$7)`,
       [randomUUID(), userId, lineage, persona, sha256(png(99)), verdict, Date.now()]
     );
 
@@ -831,7 +831,7 @@ async function testGeneration(
   const poorLineage = `imglin-p-${RUN}`;
   await pgPool.query(
     `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
-     VALUES ($1,substr(md5($1),1,12),$2,'imgcard','native',$3)`,
+     VALUES ($1,${shortIdSql()},$2,'imgcard','native',$3)`,
     [poorLineage, poorId, Date.now()]
   );
   const ins = await gen(poor, { subject: { characterLineageId: poorLineage } });
@@ -1198,7 +1198,7 @@ async function main(): Promise<void> {
 
     await pgPool.query(
       `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
-       VALUES ($1,substr(md5($1),1,12),$2,'imgcard','native',$3), ($4,substr(md5($4),1,12),$5,'imgcard','native',$3)`,
+       VALUES ($1,${shortIdSql()},$2,'imgcard','native',$3), ($4,${shortIdSql('$4')},$5,'imgcard','native',$3)`,
       [LINEAGE, ownerId, Date.now(), OTHER_LINEAGE, otherId]
     );
 

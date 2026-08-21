@@ -30,12 +30,12 @@ function formatCost(usd: number): string {
   return `about $${usd.toFixed(2)}`;
 }
 
-export function MemoryBackfillPanel({ chatId, refreshKey }: { chatId: string; refreshKey: number }) {
+export function MemoryBackfillPanel({ chatRef, refreshKey }: { chatRef: string; refreshKey: number }) {
   const [data, setData] = useState<Payload | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const url = chatMemoryBackfillApi(chatId);
+  const url = chatMemoryBackfillApi(chatRef);
 
   const load = useCallback(async () => {
     try {

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
+import { resolveChatRef } from "@/lib/chat/chats";
 import {
   createEntity,
   memoryView,
@@ -13,7 +14,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 interface Ctx {
-  params: Promise<{ chatId: string }>;
+  params: Promise<{ id: string }>;
 }
 
 // The in-chat "Memory" surface for a chat ([chatId]) — the dynamic per-chat
@@ -32,7 +33,9 @@ export const CreateSchema = z.object({
 });
 
 export const GET = withUser(async (_req, { params }: Ctx, userId) => {
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
   try {
     return NextResponse.json(await memoryView(userId, chatId));
   } catch (err) {
@@ -42,7 +45,9 @@ export const GET = withUser(async (_req, { params }: Ctx, userId) => {
 });
 
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
-  const chatId = decodeURIComponent((await params).chatId);
+  const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
+  if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const chatId = resolved.id;
   const parsed = await readJsonBody(req, CreateSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   try {

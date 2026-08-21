@@ -154,13 +154,26 @@ export function suggestionSkipApi(ideaRef: string, suggestionId: string): string
   return `${ideaApi(ideaRef)}/suggestions/${encodeURIComponent(suggestionId)}/skip`;
 }
 
-// ── chat (the completion) + chat sessions (the resource) ──────────────────────
+// ── chats ────────────────────────────────────────────────────────────────────
+// ONE route family per resource (§10 A3). Chats used to be addressed four ways —
+// `/api/chat` (the completion), `/api/chats/[characterId]` (a per-character
+// collection squatting this namespace), `/api/chat-sessions/[chatId]` (the
+// resource itself) and `/api/chats/import`. Now `/api/chats/[id]` IS the chat,
+// its collection nests under the character, and the completion is a message
+// posted into one chat.
+//
+// `ref` is the chat's humane SHORT id — the same one `/chats/<c>/<t>` carries.
 
-/** One chat turn. Everything rides the body; the response is an SSE stream. */
-export const CHAT_API = "/api/chat";
+export const CHATS_API = "/api/chats";
 
-export function chatSessionApi(chatId: string): string {
-  return `/api/chat-sessions/${encodeURIComponent(chatId)}`;
+export function chatSessionApi(ref: string): string {
+  return `${CHATS_API}/${encodeURIComponent(ref)}`;
+}
+
+/** One chat turn: the completion creates a message in THIS chat. The response is
+ *  an SSE stream; everything else rides the body. */
+export function chatMessagesApi(ref: string): string {
+  return `${chatSessionApi(ref)}/messages`;
 }
 
 export function chatExportApi(chatId: string): string {
@@ -194,11 +207,11 @@ export function chatMemorySceneApi(chatId: string): string {
   return `${chatMemoryApi(chatId)}/scene`;
 }
 
-/** Backfill the entity store over an existing transcript. `resume` continues an
- *  interrupted run rather than restarting it. */
-export function chatMemoryBackfillApi(chatId: string, opts?: { resume?: boolean }): string {
-  const base = `${chatMemoryApi(chatId)}/backfill`;
-  return opts?.resume ? `${base}?resume=1` : base;
+/** Backfill the entity store over an existing transcript. Whether a POST resumes
+ *  an interrupted run or rebuilds from scratch is a `{ resume }` BODY field now
+ *  (§10 A6 / S8) — a flag that changes what the mutation does is payload. */
+export function chatMemoryBackfillApi(chatId: string): string {
+  return `${chatMemoryApi(chatId)}/backfill`;
 }
 
 // ── chat import ──────────────────────────────────────────────────────────────

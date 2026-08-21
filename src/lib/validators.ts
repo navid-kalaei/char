@@ -364,6 +364,9 @@ export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.op
 /** One remembered entity, as the Memory drawer renders it. */
 export const MemoryEntitySchema = z.object({
   id: z.string(),
+  /** The entity's humane SHORT ref — what `/api/chats/[id]/memory/[entityId]`
+   *  addresses since §10 A2. `id` stays the internal uuid the drawer keys on. */
+  ref: z.string(),
   type: z.enum(ENTITY_TYPES),
   name: z.string(),
   aliases: z.array(z.string()),

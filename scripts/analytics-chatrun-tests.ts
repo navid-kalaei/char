@@ -9,6 +9,7 @@
 //   Run: node --import ./scripts/ts-register.mjs scripts/analytics-chatrun-tests.ts
 
 import { ensureDatabaseUrl } from "./test-support.ts";
+import { shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -56,7 +57,7 @@ async function main() {
   const insChat = (uid: string, id: string) =>
     pgPool.query(
       `INSERT INTO chat (id, short_id, user_id, character_id, title, summary, created_at, updated_at)
-       VALUES ($1,substr(md5($1),1,12),$2,$3,'','',0,0)`,
+       VALUES ($1,${shortIdSql()},$2,$3,'','',0,0)`,
       [id, uid, charId]
     );
   let mid = 0;

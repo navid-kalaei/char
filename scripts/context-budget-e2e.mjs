@@ -42,7 +42,10 @@ async function signIn(email, password, name) {
 }
 const json = (b) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 const setModel = (f, model) => f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connection: { source: "openrouter", model } }) });
-async function dryBudget(f, id, message) { const r = await f("/api/chat", json({ characterId: id, message, dryRun: true })); return (await r.json().catch(() => ({}))).budget; }
+// §10 A3: a turn is a message posted into ONE chat, addressed by the chat's
+// humane short ref — `/api/chat` (and its "use the active chat" fallback) is gone.
+const turn = (f, chatRef, body) => f(`/api/chats/${encodeURIComponent(chatRef)}/messages`, json(body));
+async function dryBudget(f, chatRef, message) { const r = await turn(f, chatRef, { message, dryRun: true }); return (await r.json().catch(() => ({}))).budget; }
 
 function boot() {
   console.log(`Booting next dev :${PORT} (REAL inference, isolated)…`);
@@ -74,18 +77,22 @@ async function run() {
   // §10 A2: the per-character chats collection takes the humane SHORT ref.
   const ref = created.shortId;
   check("character created", !!id);
+  const chatRef = (
+    await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`, json({}))).json()
+  ).chat?.shortId;
+  check("chat opened", !!chatRef);
 
   // Plant the fact, then fill history with long turns so the verbatim window
   // can't hold turn 1 on a small model.
-  await f("/api/chat", json({ characterId: id, message: `Remember this: my secret codeword is "${CODEWORD}". Keep it safe.` }));
-  for (let i = 0; i < 18; i++) await f("/api/chat", json({ characterId: id, message: `${FILLER.repeat(28)}(${i})` }));
+  await turn(f, chatRef, { message: `Remember this: my secret codeword is "${CODEWORD}". Keep it safe.` });
+  for (let i = 0; i < 18; i++) await turn(f, chatRef, { message: `${FILLER.repeat(28)}(${i})` });
   console.log(`Planted codeword + 18 filler turns on ${BIG}.`);
 
-  const onBig1 = await dryBudget(f, id, "and then?");
+  const onBig1 = await dryBudget(f, chatRef, "and then?");
   await setModel(f, SMALL);
-  const onSmall = await dryBudget(f, id, "and then?");
+  const onSmall = await dryBudget(f, chatRef, "and then?");
   await setModel(f, BIG);
-  const onBig2 = await dryBudget(f, id, "and then?");
+  const onBig2 = await dryBudget(f, chatRef, "and then?");
   console.log("budgets:", { big1: onBig1, small: onSmall, big2: onBig2 });
 
   check("128k budget limit ≈ 128k", onBig1.limit >= 120000);
@@ -101,9 +108,9 @@ async function run() {
   const setOv = (model, contextWindowOverride) =>
     f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connection: { source: "openrouter", model, contextWindowOverride } }) });
   await setOv("myco/private-llm-9000", 0);
-  const noOv = await dryBudget(f, id, "and then?");
+  const noOv = await dryBudget(f, chatRef, "and then?");
   await setOv("myco/private-llm-9000", 60000);
-  const withOv = await dryBudget(f, id, "and then?");
+  const withOv = await dryBudget(f, chatRef, "and then?");
   console.log("override:", { noOv: noOv.limit, withOv: withOv.limit });
   check("undetectable model falls to 8192", noOv.limit <= 9000);
   check("override lifts window to ~60k", withOv.limit >= 50000 && withOv.limit <= 60000);
@@ -114,7 +121,7 @@ async function run() {
   // the 8k model — assert it still reaches the prompt (vector recall / summary)
   // without overflowing. Uses dry-run inspection (no provider call needed).
   await setModel(f, SMALL);
-  const insp = await f("/api/chat", json({ characterId: id, message: "What is my secret codeword?", dryRun: true }));
+  const insp = await turn(f, chatRef, { message: "What is my secret codeword?", dryRun: true });
   const ij = await insp.json().catch(() => ({}));
   const promptText = JSON.stringify(ij.messages ?? []);
   check("8k drops aged turns from verbatim", (ij.budget?.droppedForBudget ?? 0) > 0, `dropped ${ij.budget?.droppedForBudget}`);
@@ -124,7 +131,7 @@ async function run() {
 
   // REAL reply recall on the SMALL (8k) model — fact aged out of verbatim, so a
   // correct answer proves the summary/recall path actually feeds the model.
-  const r = await f("/api/chat", json({ characterId: id, message: "What is my secret codeword? Reply with only the word." }));
+  const r = await turn(f, chatRef, { message: "What is my secret codeword? Reply with only the word." });
   const rstatus = r.status; await r.text(); await new Promise((x) => setTimeout(x, 1500));
   const got = await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`)).json();
   const chat = got.chats?.[0]; const cmsgs = (chat?.messages ?? []).filter((m) => m.role === "character");

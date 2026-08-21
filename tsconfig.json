@@ -99,8 +99,8 @@
     ".next-profile/dev/types/**/*.ts",
     ".next-e2e/types/**/*.ts",
     ".next-e2e/dev/types/**/*.ts",
-    ".next-probe/types/**/*.ts",
-    ".next-probe/dev/types/**/*.ts"
+    ".next-msgcap/types/**/*.ts",
+    ".next-msgcap/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

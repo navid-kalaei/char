@@ -6,7 +6,7 @@ import { track } from "@/lib/analytics/analytics-client";
 import { parseApiErrorBody } from "@/lib/api-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import { decodeLiveText, decodeError, decodeNotice, type TruncationNotice } from "@/lib/inference/protocol";
-import { CHAT_API } from "@/lib/api-urls";
+import { chatMessagesApi } from "@/lib/api-urls";
 import {
   type ChatError,
   type Message,
@@ -45,11 +45,15 @@ export type StreamReply = (
 export function useMessageStreaming({
   characterId,
   chatId,
+  chatRef,
   setMessages,
   router,
 }: {
   characterId: string;
+  /** Internal uuid — analytics only (`chat_id` joins server-emitted events). */
   chatId: string;
+  /** Humane short ref — what the completion endpoint addresses (§10 A2). */
+  chatRef: string;
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
   router: ReturnType<typeof useRouter>;
 }): {
@@ -111,7 +115,7 @@ export function useMessageStreaming({
     // (e.g. after switching to a larger-window model) leaves no stale chip.
     setNotice(null);
     try {
-      const res = await fetch(CHAT_API, {
+      const res = await fetch(chatMessagesApi(chatRef), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
