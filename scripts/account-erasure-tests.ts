@@ -21,7 +21,7 @@
 //   • the tombstone itself is never deleted (it is the audit record)
 
 import { ensureDatabaseUrl } from "./test-support.ts";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { seedLineage, shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -68,11 +68,14 @@ async function main() {
     const chatId = `${userId}-chat`;
     const msgId = `${chatId}-m0`;
     const now = Date.now();
+    // `lineage_id` is NOT NULL since 0061 and FK-backed since 0065, so the
+    // synthetic identity has to be a real row (per-user: the erasure sweep is
+    // the subject here, and a shared lineage would outlive the user under test).
+    const lineageId = await seedLineage(pgPool, userId, `${userId}-lin`);
     await pgPool.query(
-      // `lineage_id` is NOT NULL since 0061; no FK, so a synthetic id suffices.
       `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-       VALUES ($1,${shortIdSql()},$2,'charX','lin-charX','intimate title',$3,$3)`,
-      [chatId, userId, now],
+       VALUES ($1,${shortIdSql()},$2,'charX',$4,'intimate title',$3,$3)`,
+      [chatId, userId, now, lineageId],
     );
     await pgPool.query(
       `INSERT INTO chat_message (id, chat_id, seq, role, content, at)

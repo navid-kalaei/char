@@ -80,11 +80,15 @@ async function main() {
   try {
     // This suite REPLAYS a pre-lineage migration, so it has to recreate the
     // schema of that era. `chat.lineage_id` became NOT NULL in 0061 (which also
-    // deleted the orphan rows this test seeds); drop the constraint on the
-    // SCRATCH database so the legacy state is representable again. No restore
-    // needed — the finally drops the whole database. Same shape as the
-    // `short_id DEFAULT` toggle in `runBackfill` below.
+    // deleted the orphan rows this test seeds) and FK-backed in 0065 — and in
+    // the legacy state the column held a CARD id, which by definition is not in
+    // `character_lineage`. Drop both on the SCRATCH database so that state is
+    // representable again. No restore needed — the finally drops the whole
+    // database. Same shape as the `short_id DEFAULT` toggle in `runBackfill`.
     await pool.query(`ALTER TABLE chat ALTER COLUMN lineage_id DROP NOT NULL`);
+    await pool.query(`ALTER TABLE chat DROP CONSTRAINT IF EXISTS chat_lineage_fkey`);
+    await pool.query(`ALTER TABLE chat_active DROP CONSTRAINT IF EXISTS chat_active_character_fkey`);
+    await pool.query(`ALTER TABLE lorebook_character DROP CONSTRAINT IF EXISTS lorebook_character_character_fkey`);
 
     // ── Insert legacy (pre-lineage) data, keyed by cardId ────────────────────
     const U = "mig-user";

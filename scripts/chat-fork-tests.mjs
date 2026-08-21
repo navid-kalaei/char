@@ -37,7 +37,7 @@ import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { seedLineage, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3191: below chat-publish's 3192 (3193 social, 3194 persona, 3195 chat-import,
 // 3196 onboarding, 3197 profile/billing, 3198 images/2FA, 3199 e2e). A foreign
@@ -245,13 +245,14 @@ async function seedCharacter(pool, { name, inCatalog = true, tag }) {
 async function seedChat(pool, userId, cardId, messages, { title = "" } = {}) {
   const chatId = crypto.randomUUID();
   const now = Date.now();
+  // `lineage_id` is NOT NULL since 0061 and FK-backed since 0065, so the
+  // synthetic identity has to be a real lineage row. Per (user, card) so a
+  // forker and the original publisher never share one.
+  const lineageId = await seedLineage(pool, userId, `lin-${userId}-${cardId}`, cardId);
   await pool.query(
-    // `lineage_id` is NOT NULL since migration 0061. It carries no FK, so a
-    // synthetic identity is fine here — this suite is about fork provenance,
-    // not about resolving the source character.
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
      VALUES ($1, ${shortIdSql()}, $2, $3, $4, $5, $6, $6)`,
-    [chatId, userId, cardId, `lin-${cardId}`, title, now],
+    [chatId, userId, cardId, lineageId, title, now],
   );
   for (let seq = 0; seq < messages.length; seq++) {
     const m = messages[seq];
