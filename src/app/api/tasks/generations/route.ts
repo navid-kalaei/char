@@ -63,7 +63,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
   const result = await runTask({ userId, task, variables, groupId, attempt });
   if (result.ok) {
     return NextResponse.json({
-      runId: result.runId,
+      runRef: result.runRef,
       groupId: result.groupId,
       attempt: result.attempt,
       model: result.model,
@@ -89,10 +89,12 @@ export const POST = withUser(async (req, _ctx, userId) => {
 // split is exposed — balance is intentionally NOT read here (a $0 managed user
 // keeps an enabled wand). This is UX only; the executor is the security gate.
 // PATCH — record the Accept/Regenerate/Edit/dismiss outcome on a run row (R5).
-// `runId` is scoped to the caller in recordTaskOutcome, so this can only ever
-// touch the user's own row; a foreign/unknown id is a 404 (never a cross-user write).
+// `runRef` is the run's humane short id (§10 A2) — the only form of this row's
+// id that ever reaches a client — and it is scoped to the caller in
+// recordTaskOutcome, so this can only ever touch the user's own row; a
+// foreign/unknown ref is a 404 (never a cross-user write).
 const OutcomeSchema = z.object({
-  runId: z.string().uuid(),
+  runRef: z.string().min(1).max(64),
   outcome: taskOutcomeSchema,
   // The kept text, only meaningful for `edited`; capped like any user-authored field.
   finalText: z.string().max(MAX_MESSAGE_CHARS).optional(),
@@ -101,9 +103,9 @@ const OutcomeSchema = z.object({
 export const PATCH = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, OutcomeSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const { runId, outcome, finalText } = parsed.data;
+  const { runRef, outcome, finalText } = parsed.data;
 
-  const res = await recordTaskOutcome({ userId, runId, outcome, finalText });
+  const res = await recordTaskOutcome({ userId, runRef, outcome, finalText });
   if (!res.ok) return NextResponse.json({ error: "Run not found." }, { status: 404 });
   return NextResponse.json({ ok: true });
 });

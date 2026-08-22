@@ -31,7 +31,7 @@ import path from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
-import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
+import { seedLineage, shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -843,11 +843,7 @@ async function testGeneration(
   // ── Insufficient balance: typed 402, no debit, no hold (ownership gates
   // first, so the poor user needs their OWN subject to reach the wallet gate) ──
   const poorLineage = `imglin-p-${RUN}`;
-  await pgPool.query(
-    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
-     VALUES ($1,${shortIdSql()},$2,'imgcard','native',$3)`,
-    [poorLineage, poorId, Date.now()]
-  );
+  await seedLineage(pgPool, poorId, poorLineage, "imgcard");
   const poorLineageRef = await shortIdOf(pgPool, "character_lineage", poorLineage);
   const ins = await gen(poor, { subject: { characterRef: poorLineageRef } });
   const insBody = (await ins.json()) as GenErr;
@@ -1026,15 +1022,18 @@ async function testStudioRoutes(
   const form = new FormData();
   form.set("payload", JSON.stringify({ name: `Avatar Target ${RUN}`, description: "for the crossover test" }));
   const created = await owner.fetch("/api/characters", { method: "POST", body: form });
-  const createdBody = (await created.json()) as {
-    characterId?: string;
-    lineageId?: string;
-    shortId?: string;
-  };
-  const avatarLineage = createdBody.lineageId ?? createdBody.characterId ?? "";
-  const avatarLineageRef = createdBody.shortId ?? "";
+  // §10 A2: the create response carries ONE id, the humane ref. The lineage uuid
+  // the SQL assertions below need is resolved here rather than read off the wire.
+  const createdBody = (await created.json()) as { ref?: string };
+  const avatarLineageRef = createdBody.ref ?? "";
+  const avatarLineage = (
+    await pgPool.query<{ id: string }>(
+      `SELECT id FROM character_lineage WHERE short_id = $1`,
+      [avatarLineageRef],
+    )
+  ).rows[0]?.id ?? "";
   check("seeded a real character for the avatar test", created.status === 200 && !!avatarLineage,
-    `status ${created.status}`);
+    `status ${created.status} ${JSON.stringify(createdBody)}`);
 
   const cardIdOf = async (lineageId: string) =>
     (
@@ -1237,11 +1236,10 @@ async function main(): Promise<void> {
     const poorId = ids.rows.find((r) => r.email === POOR_EMAIL)?.id ?? "";
     if (!ownerId || !otherId || !poorId) throw new Error("seeded users not found");
 
-    await pgPool.query(
-      `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
-       VALUES ($1,${shortIdSql()},$2,'imgcard','native',$3), ($4,${shortIdSql('$4')},$5,'imgcard','native',$3)`,
-      [LINEAGE, ownerId, Date.now(), OTHER_LINEAGE, otherId]
-    );
+    // Through the shared helper since 0066 FK'd `current_card_id`: it seeds the
+    // shared `imgcard` row once and both lineages point at it.
+    await seedLineage(pgPool, ownerId, LINEAGE, "imgcard");
+    await seedLineage(pgPool, otherId, OTHER_LINEAGE, "imgcard");
     LINEAGE_REF = await shortIdOf(pgPool, "character_lineage", LINEAGE);
     OTHER_LINEAGE_REF = await shortIdOf(pgPool, "character_lineage", OTHER_LINEAGE);
 

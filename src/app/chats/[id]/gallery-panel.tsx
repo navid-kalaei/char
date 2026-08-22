@@ -38,11 +38,11 @@ import { imageApi } from "@/lib/api-urls";
 
 type Segment = "character" | "mine";
 
-const SEGMENT_KEY = (lineageId: string) => `char:chat-gallery-seg:${lineageId}`;
+const SEGMENT_KEY = (characterRef: string) => `char:chat-gallery-seg:${characterRef}`;
 
-function readStoredSegment(lineageId: string): Segment {
+function readStoredSegment(characterRef: string): Segment {
   if (typeof window === "undefined") return "character";
-  const raw = window.localStorage.getItem(SEGMENT_KEY(lineageId));
+  const raw = window.localStorage.getItem(SEGMENT_KEY(characterRef));
   // Closed set — anything else (old value, tampering) falls back to the default.
   return raw === "mine" ? "mine" : "character";
 }
@@ -66,7 +66,7 @@ export function GalleryPanel({
   open,
   onClose,
   characterName,
-  lineageId,
+  characterRef,
   cardArt,
   currentPortrait,
   onUsePortrait,
@@ -77,7 +77,7 @@ export function GalleryPanel({
   open: boolean;
   onClose: () => void;
   characterName: string;
-  lineageId: string;
+  characterRef: string;
   /** The character's card art — display-only, always present. */
   cardArt: string;
   /** What the portrait panel currently shows (session override or card art). */
@@ -92,7 +92,7 @@ export function GalleryPanel({
    *  thumb opens the panel ON that image), or null for the grid. */
   openImageId?: string | null;
 }) {
-  const [segment, setSegment] = React.useState<Segment>(() => readStoredSegment(lineageId));
+  const [segment, setSegment] = React.useState<Segment>(() => readStoredSegment(characterRef));
   const [viewIdx, setViewIdx] = React.useState<number | null>(null);
   // Opening ON an image (a filmstrip thumb) forces the "Yours" segment and the
   // lightbox in one go. Adjusted during render off a request token rather than
@@ -116,7 +116,7 @@ export function GalleryPanel({
     setSegment(next);
     setViewIdx(null);
     try {
-      window.localStorage.setItem(SEGMENT_KEY(lineageId), next);
+      window.localStorage.setItem(SEGMENT_KEY(characterRef), next);
     } catch {
       /* storage full/blocked — the preference just doesn't stick */
     }

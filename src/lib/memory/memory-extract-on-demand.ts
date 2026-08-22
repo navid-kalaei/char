@@ -1,6 +1,6 @@
 import { readChatById } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
-import { getCharacter } from "@/lib/characters/characters";
+import { getCharacterById } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { resolveCatalogModel, catalogTokenizerId, type CharModel } from "@/lib/billing/char-catalog";
 import { getModelCapabilities } from "@/lib/connection/model-capabilities";
@@ -42,11 +42,10 @@ export async function runManualExtraction(
   // demand. Surfaced to the caller so the button can explain itself.
   if (!settings.memoryEnabled) return { ok: false, reason: "disabled" };
 
-  // The character identity is the lineage (falls back to the pinned snapshot's
-  // cardId for legacy chats); getCharacter is tolerant of either.
-  const characterId = chat.lineageId ?? chat.characterId;
+  // The character identity is the lineage.
+  const characterId = chat.lineageId;
   const [character, persona] = await Promise.all([
-    getCharacter(userId, characterId),
+    getCharacterById(userId, characterId),
     getActivePersona(userId),
   ]);
 

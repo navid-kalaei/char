@@ -126,3 +126,23 @@ export async function deleteSecret(userId: string, secretKey: string, id?: strin
     : and(eq(userSecret.userId, userId), eq(userSecret.secretKey, secretKey));
   await db.delete(userSecret).where(where);
 }
+
+/**
+ * Drop EVERY stored credential for one user — the account-deletion purge.
+ *
+ * Runs immediately on delete rather than waiting out the content-retention
+ * window, because the window's justification does not apply here: chats are
+ * kept so an abuse report or chargeback that surfaces later can be answered,
+ * and a provider API key is not evidence of anything. Holding a deleted
+ * person's BYOK credential is pure liability — for them and for us.
+ *
+ * Returns the row count so the caller can log it, and is idempotent (a second
+ * run deletes nothing), which is what makes the delete hook safe to retry.
+ */
+export async function deleteAllSecretsForUser(userId: string): Promise<number> {
+  const rows = await db
+    .delete(userSecret)
+    .where(eq(userSecret.userId, userId))
+    .returning({ secretKey: userSecret.secretKey });
+  return rows.length;
+}

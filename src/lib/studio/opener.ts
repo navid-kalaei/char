@@ -17,7 +17,7 @@ import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/bi
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
-import { getCharacter } from "@/lib/characters/characters";
+import { getCharacterById } from "@/lib/characters/characters";
 import { reportError } from "@/lib/report-error";
 import type { StudioSessionRow } from "@/lib/studio/sessions";
 import type { ModelMessage } from "ai";
@@ -134,7 +134,7 @@ export async function ensureStudioOpener(
     .limit(1);
   if (hasTurn) return null;
 
-  const character = await getCharacter(userId, session.characterLineageId);
+  const character = await getCharacterById(userId, session.characterLineageId);
   if (!character) return null;
 
   const text = await generateStudioOpenerText(userId, character.name, character.description);

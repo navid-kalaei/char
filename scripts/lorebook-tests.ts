@@ -38,7 +38,7 @@ function book(id: string, name = id): Lorebook {
     name,
     description: "",
     globallyEnabled: false,
-    characterIds: [],
+    characterRefs: [],
     entries: [],
     createdAt: 0,
     updatedAt: 0,

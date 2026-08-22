@@ -14,6 +14,7 @@ import {
   boolean,
 } from "drizzle-orm/pg-core";
 import { characterLineage } from "./character";
+import { generatedImage } from "./images";
 import { STUDIO_TURN_STATUSES } from "../../lib/studio/studio-schema";
 
 const TURN_STATUSES = STUDIO_TURN_STATUSES.map((s) => `'${s}'`).join(", ");
@@ -61,6 +62,14 @@ export const studioSession = pgTable(
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    // Nullable pointers into the image store, so SET NULL rather than cascade:
+    // deleting the image the canvas last showed must not take the SESSION with
+    // it — the conversation that produced it is the thing worth keeping.
+    foreignKey({
+      columns: [table.lastSelectedImageId],
+      foreignColumns: [generatedImage.id],
+      name: "studio_session_last_image_fkey",
+    }).onDelete("set null"),
     uniqueIndex("studio_session_short_id_uq").on(table.shortId),
     index("studio_session_user_char_idx").using(
       "btree",
@@ -123,6 +132,14 @@ export const studioTurn = pgTable(
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    // `reference_image_id` deliberately carries NO foreign key, and adding one
+    // is a mistake this comment exists to prevent. A dangling reference is
+    // MEANINGFUL STATE — "the image you picked is gone" — which the generator
+    // detects to fail the turn as `generation_failed` and charge nothing.
+    // SET NULL would erase that signal and silently downgrade an img2img turn
+    // into a text-only one, changing what the user asked for; RESTRICT would
+    // stop them deleting their own image. Asserted by `test:studio`
+    // ("the referenced image deletes normally (no FK holds it)").
     uniqueIndex("studio_turn_short_id_uq").on(table.shortId),
     unique("studio_turn_session_seq_key").on(table.sessionId, table.seq),
     index("studio_turn_session_idx").using(
@@ -153,6 +170,18 @@ export const studioActive = pgTable(
     sessionId: text("session_id").notNull(),
   },
   (table) => [
+    // A pointer table: a row that outlives either end is garbage, and the same
+    // shape on `chat_active` had leaked seven rows before its cascade existed.
+    foreignKey({
+      columns: [table.sessionId],
+      foreignColumns: [studioSession.id],
+      name: "studio_active_session_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.characterLineageId],
+      foreignColumns: [characterLineage.id],
+      name: "studio_active_character_fkey",
+    }).onDelete("cascade"),
     primaryKey({
       columns: [table.userId, table.characterLineageId],
       name: "studio_active_pkey",

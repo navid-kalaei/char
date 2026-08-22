@@ -4,14 +4,16 @@ import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import {
+  chatToWire,
   getActiveChatId,
+  resolveChatRef,
   getOrCreateActiveChat,
   listChatsForCharacter,
   setActiveChat,
   setChatToCurrentSnapshot,
   startNewChat,
 } from "@/lib/chat/chats";
-import { getCharacter, getCharacterSnapshot } from "@/lib/characters/characters";
+import { getCharacterById, getCharacterSnapshot } from "@/lib/characters/characters";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { resolveLineageRef } from "@/lib/characters/character-store";
 
@@ -44,12 +46,18 @@ export const GET = withUser(async (_req, { params }: Ctx, userId) => {
   if (!lineageId) return notFound();
   const chats = await listChatsForCharacter(userId, lineageId);
   const activeId = await getActiveChatId(userId, lineageId);
-  return NextResponse.json({ chats, activeId });
+  // §10 A2: the client gets refs, never the internal uuids. `activeId` is
+  // resolved through the same list so both halves speak one id.
+  const wire = chats.map(chatToWire);
+  const activeRef = chats.find((c) => c.id === activeId)?.shortId ?? null;
+  return NextResponse.json({ chats: wire, activeId: activeRef });
 });
 
 const PostBodySchema = z.object({
   action: z.enum(["new", "activate", "use_latest"]).optional(),
-  chatId: z.string().optional(),
+  /** The chat's humane SHORT ref (§10 A2) — the same id this route hands out.
+   *  Resolved to the internal uuid below, which is what the store keys on. */
+  chatRef: z.string().min(1).optional(),
   // Pin a NEW chat to a specific (historical) version instead of the current
   // snapshot. Only honoured with action: "new".
   cardId: z.string().min(1).optional(),
@@ -63,7 +71,7 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const parsed = await readJsonBody(req, PostBodySchema);
   const body = parsed.ok ? parsed.data : {};
   try {
-    const character = await getCharacter(userId, lineageId);
+    const character = await getCharacterById(userId, lineageId);
     if (!character) return notFound();
     if (body.action === "new") {
       // Optionally pin to a specific historical version. getCharacterSnapshot
@@ -93,21 +101,26 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
         name: "chat_started",
         props: { mode: "new", character_id: pinned.cardId, chat_id: chat.id },
       });
-      return NextResponse.json({ chat }, { status: 201 });
+      return NextResponse.json({ chat: chatToWire(chat) }, { status: 201 });
     }
-    if (body.action === "activate" && body.chatId) {
-      await setActiveChat(userId, lineageId, body.chatId);
+    // Both id-bearing actions take a ref; resolving here is also the ownership
+    // gate — a foreign ref is the same 404 as one that never existed (A10).
+    const target = body.chatRef ? await resolveChatRef(userId, body.chatRef) : null;
+    if (body.action === "activate") {
+      if (!target) return NextResponse.json({ error: "Chat not found." }, { status: 404 });
+      await setActiveChat(userId, lineageId, target.id);
       void recordEvent({
         userId,
         name: "chat_started",
-        props: { mode: "resume", character_id: character.cardId, chat_id: body.chatId },
+        props: { mode: "resume", character_id: character.cardId, chat_id: target.id },
       });
       return NextResponse.json({ ok: true });
     }
-    if (body.action === "use_latest" && body.chatId) {
+    if (body.action === "use_latest") {
+      if (!target) return NextResponse.json({ error: "Chat not found." }, { status: 404 });
       // Re-pin an existing chat to the lineage's current snapshot ("use latest").
-      const chat = await setChatToCurrentSnapshot(userId, lineageId, body.chatId, character.cardId);
-      return NextResponse.json({ chat });
+      const chat = await setChatToCurrentSnapshot(userId, lineageId, target.id, character.cardId);
+      return NextResponse.json({ chat: chatToWire(chat) });
     }
     const chat = await getOrCreateActiveChat(userId, lineageId, character.cardId, {
       seedFirstMessage: character.firstMessage ?? null,
@@ -119,7 +132,7 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
         scenario: character.scenario,
       },
     });
-    return NextResponse.json({ chat });
+    return NextResponse.json({ chat: chatToWire(chat) });
   } catch (err) {
     return NextResponse.json(
       { error: publicErrorMessage(err, "Could not update the chat. Try again.") },

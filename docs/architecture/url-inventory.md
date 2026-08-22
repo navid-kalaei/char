@@ -23,7 +23,7 @@ now carries what verification found (F1–F8).*
 | token | format | source |
 |---|---|---|
 | **short** | 12 chars, lowercase a–z minus `l`/`o` + digits 2–9 (`isPublicId`) | `src/lib/short-id.ts` — PK of `published_*` tables AND the `short_id` URL alias on private tables |
-| **uuid** | raw internal `randomUUID()` PK | never in ANY URL (pages 2026-08-03, APIs 2026-08-21); a foreign key inside the data layer only |
+| **uuid** | raw internal `randomUUID()` PK | never in ANY URL (pages 2026-08-03, APIs 2026-08-21) and never in a request/response body (2026-08-21, F7+F8); a foreign key inside the data layer only. Two deliberate exceptions, both analytics keys the client renders but never addresses anything with: `ChatPanel`'s `characterId`/`chatId` props, which keep the uuid so one funnel isn't split across two id spaces |
 | **sha256** | 64-hex content hash (`isImageHash`) | `src/lib/images/urls.ts` — generated-image bytes |
 | **card** | 32-char sha256 *prefix* | `character-store.ts` — content-addressed card id |
 | **handle** | `[a-z0-9_]`, set-once | community identity |
@@ -240,9 +240,16 @@ All at `src/app/(app)/admin<rest-of-URL>/page.tsx` — same `(app)` group, plus
 - **`/admin/billing` — Billing ops.** Account ledgers, risk review, payment
   rails, integrity checks. **Conditional (client):** `userId=` preselects that
   account — the deep-link target of the payment-anomaly Discord alerts.
-- **`/admin/users/[userId]` — User detail/actions** (better-auth user id).
-  **`…/chats` — Chat viewer** into that user's conversations; **conditional
-  (client):** `chat=` preselects one (deep link from the Activity tables).
+- **`/admin/users/[userId]` — User detail/actions** (`user.short_id`, since
+  `0060`; the better-auth uuid never reaches the URL). **`…/chats` — Chat
+  viewer** into that user's conversations, and **`…/chats/[chatRef]`** opens
+  one — the chat's humane ref as a path segment, the deep-link target of the
+  Activity tables. It was the LAST uuid living in a page URL: the Activity row
+  fed `usage_event.chat_id` (an internal analytics key) into a `chat=` query
+  named `chatRef`, so §1's "never in ANY URL" was false until the F7/F8
+  follow-up re-keyed the Activity queries themselves — `admin-analytics.ts`
+  now selects `chat.short_id AS "chatRef"` through a join, so the link builder
+  is handed a ref and has nothing left to translate.
 - **`/admin/usage` — Cross-user usage log.** No query in the page (the client
   table drives `/api/admin/usage`'s filters).
 - **`/admin/char-models` — Managed model catalog** (edit/health/reload). No
@@ -255,10 +262,11 @@ All at `src/app/(app)/admin<rest-of-URL>/page.tsx` — same `(app)` group, plus
 ## 7. API routes
 
 **Post-cutover (2026-08-21).** The two-tier id scheme is gone: §10 A2 landed, so
-**every client-visible row ref is the short id, in page URLs and API paths
-alike** — an id copied from a page URL works in the API and back. The internal
-uuid PK survives only as a foreign key inside the data layer and never crosses
-the wire. Content-addressed ids stay what they are (card 32-hex, `/img` sha256),
+**every client-visible row ref is the short id — in page URLs, API paths, and
+request/response bodies alike** — and an id copied from a page URL works in the
+API and back. The internal uuid PK survives only as a foreign key inside the data
+layer and never crosses the wire; the follow-up that closed F7 and F8 (§14.12)
+is what made that true of bodies and server-rendered props, not just URLs. Content-addressed ids stay what they are (card 32-hex, `/img` sha256),
 as do handle, tagKey and the task enum.
 
 Only a handful of route files read a query string, and none reads identity from
@@ -513,8 +521,8 @@ the clearest statement of what the rule is FOR.
     short → uuid before its client component can talk to the API. **FIXED** —
     this was A2, the load-bearing change of the whole program. Seven tables
     gained a `short_id`, every resolver is `userId`-scoped in the store layer,
-    and A10's no-oracle property is asserted per table (phase 5). Two carve-outs
-    remain and are deliberate: see F7 and F8.
+    and A10's no-oracle property is asserted per table (phase 5). The two
+    carve-outs it left, F7 and F8, were closed on 2026-08-21 — see §14.12.
 
 ---
 
@@ -544,7 +552,7 @@ UI rules as `ui §11.n`.*
    handle, tagKey, and the task enum. Tables newly needing a short id:
    chat-memory entities, comments, creator suggestions, generated images,
    lorebook entries, studio turns (+ `user`, already required by the UI
-   scheme).
+   scheme) — and, closing F8 afterwards, `llm_task_run`.
 3. **Collections are plural nouns, and a resource has ONE route family.**
    Today chats are addressed four ways — `/api/chat` (completion),
    `/api/chats/[characterId]` (per-character collection, character-keyed!),
@@ -1030,21 +1038,81 @@ public surface.
       moderation-remove already reached anyone's content — but it needed a new
       `archivePublishedByPublicId` in `published-catalog.ts`.
 
-    And two carve-outs the cutover deliberately did NOT close, recorded so the
-    next reader doesn't mistake them for oversights:
+    And two carve-outs the cutover deliberately did NOT close at the time —
+    **both closed on 2026-08-21** in the follow-up described below:
 
-    - **F7 — `Character.id` is still the lineage uuid on server-rendered
-      props**, with `shortId` beside it, and `characterIds` in the lorebook
-      body still carries uuids. A2's text scopes to "every client-visible row
-      ref **in an API URL**", and every character *path* and *named body ref*
-      (`characterRef`) is short. Collapsing the character view type is a
-      coherent follow-up, not a half-flip to smuggle into the persona commit.
-    - **F8 — `llm_task_run.id` (`runId`) crosses in the `PATCH
-      /api/tasks/generations` body as a uuid.** `llm_task_run` is not in A2's
+    - **F7 — `Character.id` was the lineage uuid on server-rendered props**,
+      with `shortId` beside it, and `characterIds` in the lorebook body carried
+      uuids. A2's text scopes to "every client-visible row ref **in an API
+      URL**", and every character *path* and *named body ref* (`characterRef`)
+      was already short — so this was a coherent follow-up, not a half-flip to
+      smuggle into the persona commit. **The original entry understated it in
+      two ways.** It named only `Character.id`, but this was TWO families:
+      `ChatSession` had the same dual-field shape. And the root cause was not
+      the extra field, it was that both types declared `shortId?: string`
+      while the columns are `NOT NULL` — the optional type is what produced 36
+      `x.shortId ?? x.id` fallbacks whose right branch is unreachable, and what
+      hid the fact that `Character.id` was *polymorphic* (lineage uuid from
+      `recordToCharacter`, catalog publicId from `publicCardToCharacter`).
+      **FIXED:** `Character.id` is now "the ref that addresses this character
+      on the surface it came from" — one currency, two namespaces, discriminated
+      by the existing `Character.source`. `getCharacter` became
+      `getCharacterById(userId, lineageId)` and *throws* on a humane ref
+      (`isPublicId` is a total discriminator: a uuid has dashes, a cardId is
+      32-hex containing `0`/`1`, and neither is in the short-id alphabet), so
+      one guard covers all 28 callers. `ChatSession` split into the internal
+      domain type plus a `ChatWire` boundary, mirroring studio's
+      `StudioSessionRow` / `studioSessionWireSchema` — the pattern chats never
+      got, and the actual defect, since one type was serving as both the
+      domain object passed into extraction/billing and the wire type returned
+      raw from `GET /api/characters/[id]/chats`.
+    - **F8 — `llm_task_run.id` (`runId`) crossed in the `PATCH
+      /api/tasks/generations` body as a uuid.** `llm_task_run` was not in A2's
       list of tables needing a short id, and the id rides a body rather than a
-      URL. Closing it means a seventh short-id migration; deferred deliberately.
-      The same reasoning covers `UsageRow.chatId`/`characterId`, which are
-      display join keys the client never puts in a URL.
+      URL, which is why the cutover did not mint a seventh short-id column.
+      **FIXED** by minting one (`0064`, the 0041 three-phase pattern): the
+      executor returns `runRef`, and `recordTaskOutcome` matches on
+      `short_id` + `userId`. Uniformity rather than a security fix — the
+      UPDATE was already `userId`-scoped, so a foreign runId had always been a
+      no-op. Still exempt, and permanently: `ChatPanel`'s
+      `characterId`/`chatId` props and `UsageRow.chatId`/`characterId`, which
+      are analytics/display join keys the client never addresses anything
+      with. Splitting a funnel across two id spaces would cost more than the
+      uniformity is worth.
+
+    **What the follow-up cost, and the one bug it caused.** Collapsing the
+    character currency is not a rename: both ids are `string`, so `tsc` cannot
+    tell a ref from a uuid, and the dangerous shape is *a map keyed by one id
+    space and read with the other* — the read sites `?? id` the miss and render
+    a raw id instead of erroring. The mitigation that did the work was
+    **re-keying at the producer, not the page**: `getResumeChatMap`,
+    `getResumeInfoMap`, `getActiveChatMap`, `listPublishedSourceRefs`, the
+    studio activity/image-count maps and the lorebook junction all flipped
+    inside test-covered store functions, which left only two hand-audit pages
+    instead of a dozen. `Record` → `Map` throughout was the second half: with a
+    `Map`, `x.get(c.id)` forces a human onto the line exactly when its currency
+    flips, where `x[c.id]` compiles forever.
+
+    Two things this proved, both worth carrying forward:
+
+    - **A cross-unit invariant broke silently in the same class it warns
+      about.** An earlier phase repointed `usage_event.character_id` from the
+      pinned cardId to the lineage — correct for the usage page's name map and
+      the `?character=<ref>` filter, which resolve against
+      `character_lineage.id`. But `lib/discover/discover-usage.ts` joins
+      `published_character_version.card_id = usage_event.character_id`, so that
+      join silently matched **nothing**: popularity, trending, engaging and
+      segments all went to zero, taking the `DISCOVER_PRIVACY_MIN_USERS`
+      k-anonymity floor with them. Both columns are `text`. The fix
+      (`0063`) gives the pinned snapshot its own `usage_event.card_id`, because
+      the two answer different questions and **only the card can answer the
+      second one**: a cloner chats the SAME shared snapshot under their OWN
+      lineage, so a lineage-keyed join counts a published character's usage as
+      just the publisher's.
+    - **`npx tsc --noEmit` is not the typecheck.** It silently skips
+      `tsconfig.scripts.json` (~90 suite/ops files). Six suites were type-broken
+      by the collapse and invisible until `npm run typecheck` ran both projects
+      — exactly the hole CLAUDE.md documents.
 13. **Share URLs are a publish-API contract, not a client guess.** The
     public URL a share/copy control hands out is the one the publish
     response returns (`done.url` in `publish-chat.tsx` /

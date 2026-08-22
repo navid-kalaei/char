@@ -4,7 +4,7 @@ import { requireUserId } from "@/lib/auth/current-user";
 import { resolveLineageRef } from "@/lib/characters/character-store";
 import { characterEditorUrl, studioUrl } from "@/lib/app-urls";
 import {
-  getCharacter,
+  getCharacterById,
   characterToCardInput,
   listCharacterHistory,
 } from "@/lib/characters/characters";
@@ -40,9 +40,9 @@ export default async function EditCharacterPage(props: {
   const resolved = await resolveLineageRef(userId, ref);
   if (!resolved) notFound();
   const lineageId = resolved.id;
-  const character = await getCharacter(userId, lineageId);
+  const character = await getCharacterById(userId, lineageId);
   if (!character) notFound();
-  // getCharacter sets `id` to the lineageId — the key the lorebook junction and
+  // getCharacterById sets `id` to the lineageId — the key the lorebook junction and
   // the inference path both use. Derive the lore view + current version number on
   // the server (not a client effect).
   const [loreView, history, landing, imageModels] = await Promise.all([

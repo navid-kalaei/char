@@ -25,7 +25,7 @@ import {
 } from "@/lib/billing/char-catalog";
 import { type FakeInferenceOverride } from "@/lib/billing/fake-inference";
 import {
-  getCharacter,
+  getCharacterById,
   getCharacterSnapshot,
   type Character,
 } from "@/lib/characters/characters";
@@ -92,11 +92,24 @@ type ChatRequestBody = z.infer<typeof ChatRequestSchema>;
 /** Everything the turn pipeline needs once the request is validated + loaded. */
 interface ChatTurnContext {
   body: ChatRequestBody;
-  /** The PINNED snapshot cardId the turn composes against (also what usage is
-   *  logged under, keeping analytics snapshot-grained). */
+  /** The character IDENTITY (lineageId) that usage is logged under.
+   *
+   *  It used to be the pinned snapshot cardId, "keeping analytics
+   *  snapshot-grained" — but nothing could consume that grain: every reader
+   *  joins `usage_event.character_id` against a lineage (the usage page's name
+   *  map, and `?character=<ref>`, which resolves a short ref to
+   *  `character_lineage.id`). A cardId never matched either, so character names
+   *  silently rendered as raw ids and the filter returned zero rows. The
+   *  snapshot a turn composed against is still recoverable — the chat's
+   *  `characterId` column holds it. */
   characterId: string;
-  /** The character identity. Used for trust (isImported is keyed by lineage). */
+  /** Same value as `characterId` above; kept because trust (isImported) reads
+   *  it under this name. */
   lineageId: string;
+  /** The PINNED snapshot this turn composed against, logged beside the lineage.
+   *  It is the key the Discover usage fan-in joins on — a cloner chats the same
+   *  shared card under their own lineage, so only the card counts them in. */
+  cardId: string;
   dryRun: boolean;
   swipe: boolean;
   continueTurn: boolean;
@@ -199,24 +212,30 @@ export async function prepareChatTurn(
   if (!chat) {
     return { ok: false, response: NextResponse.json({ error: "Chat session not found" }, { status: 404 }) };
   }
-  // Nullable by schema: a chat outlives the character being deleted from the
-  // owner's library. There is nothing to compose against then, and that is a
-  // gone-resource answer, not a bad request.
-  if (!chat.lineageId) {
-    return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
-  }
   const lineageId = chat.lineageId;
 
   // `current` resolves the lineage's live snapshot; the chat may be PINNED to an
   // older one (see getCharacterSnapshot below).
   const [current, persona, settings] = await Promise.all([
-    getCharacter(userId, lineageId),
+    getCharacterById(userId, lineageId),
     getActivePersona(userId),
     readEffectiveSettings(userId),
   ]);
 
   if (!current) {
     return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
+  }
+  // `?keep=chats` keeps the conversation READABLE, not continuable: the
+  // character was deleted, so there is nothing left to speak as. 409 rather
+  // than 404 — the chat genuinely exists and the user can still open it.
+  if (current.deleted) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "This character was deleted. The conversation is read-only.", code: "character_deleted" },
+        { status: 409 },
+      ),
+    };
   }
   const characterBooks = await lorebooksForCharacter(userId, lineageId);
 
@@ -373,10 +392,10 @@ export async function prepareChatTurn(
     ok: true,
     ctx: {
       body,
-      // Usage/analytics log under the pinned snapshot cardId (snapshot-grained);
-      // trust uses the lineageId.
-      characterId: chat.characterId,
+      // Usage/analytics log under the character IDENTITY — see the field doc.
+      characterId: lineageId,
       lineageId,
+      cardId: character.cardId,
       dryRun,
       swipe,
       continueTurn,

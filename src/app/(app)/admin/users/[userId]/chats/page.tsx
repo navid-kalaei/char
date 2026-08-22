@@ -22,7 +22,8 @@ export const dynamic = "force-dynamic";
  */
 export default async function AdminUserChatsPage(
   props: {
-    /** `chatId` is present only on the `/chats/[chatId]` child route, which
+    /** `chatId` is the chat's SHORT ref (§10 A2), present only on the
+     *  `/chats/[chatId]` child route, which
      *  renders this same page (§14) — the selected conversation is a path
      *  segment now, not `?chat=` (§11.1). */
     params: Promise<{ userId: string; chatId?: string }>;

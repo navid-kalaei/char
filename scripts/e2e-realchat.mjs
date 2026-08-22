@@ -112,7 +112,7 @@ async function run() {
     // short ref — `/api/chat` and its "use the active chat" fallback are gone.
     const chatRef = (
       await (await f(`/api/characters/${encodeURIComponent(ref)}/chats`, json({}))).json()
-    ).chat?.shortId;
+    ).chat?.id;
 
     console.log(`\n### ${c.name}  (id ${String(id).slice(0, 8)})`);
     console.log(`[greeting] ${c.first_mes}`);

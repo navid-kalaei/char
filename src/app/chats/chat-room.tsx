@@ -8,7 +8,7 @@ import {
 import { publishedStateForPersona } from "@/lib/community/published-personas";
 import { forkProvenanceForChat } from "@/lib/community/forks";
 import { publishedChatUrl } from "@/lib/community/urls";
-import { getCharacter, getCharacterSnapshot, getVersionInfo } from "@/lib/characters/characters";
+import { getCharacterById, getCharacterSnapshot, getVersionInfo } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
 import {
   getOrCreateActiveChat,
@@ -34,21 +34,22 @@ import { ChatPanel } from "./[id]/chat-panel";
 import { TrackCharacterOpen } from "@/components/track-character-open";
 
 interface ChatRoomProps {
-  /** A lineageId (the character identity). Tolerant of legacy cardId values. */
-  characterId: string;
+  /** The lineage uuid — the character identity. Both callers hand it over
+   *  already resolved from the URL ref, so the room never re-resolves it. */
+  lineageId: string;
   /** When given, that exact chat session is loaded and marked active. */
   requestedChatId?: string;
 }
 
-export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) {
+export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
   const userId = await requireUserId();
-  // `current` resolves the lineage's live snapshot; `lineageId` is its identity.
-  const current = await getCharacter(userId, characterId);
+  // `current` is the lineage's live snapshot. Its `id` is the humane REF (§10
+  // A2) — what every link and push in this tree emits, since UUID URLs no
+  // longer resolve — while `lineageId` stays the identity every store call and
+  // lorebook attachment is keyed by.
+  const current = await getCharacterById(userId, lineageId);
   if (!current) notFound();
-  const lineageId = current.id;
-  // The humane URL ref every link/push in this tree emits (§7.1 inward —
-  // UUID URLs no longer resolve, so this must be the short id).
-  const characterRef = current.shortId ?? lineageId;
+  const characterRef = current.id;
 
   // No NSFW age gate here anymore: Char is 18+-only, every account that gets
   // past requireUserId (which locks out stored minors) is an adult by invariant.
@@ -99,7 +100,13 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
   // when the lineage's current snapshot has moved past what this chat is pinned to.
   const character =
     (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current;
-  const newerSnapshotAvailable = chat.characterId !== current.cardId;
+  // `?keep=chats` tombstoned the character: the conversation stays readable but
+  // nothing new can be composed against it. Every "move this chat forward"
+  // affordance below is suppressed rather than left to fail — a version banner
+  // offering to adopt a newer snapshot of a character that no longer exists is
+  // an invitation to an action the server will refuse.
+  const characterDeleted = current.deleted;
+  const newerSnapshotAvailable = !characterDeleted && chat.characterId !== current.cardId;
 
   // Which version this chat is pinned to (and, when stale, what's now current) —
   // so the banner can name it rather than show an opaque "newer version" chip.
@@ -109,7 +116,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
     // §10.4 (slice 5c): "the CREATOR published a newer version". Only asked when
     // the local banner isn't already up — one of the two is the right sentence,
     // never both, and this one costs three reads so it stays behind that check.
-    newerSnapshotAvailable
+    newerSnapshotAvailable || characterDeleted
       ? Promise.resolve(null)
       : upstreamCharacterUpdate(userId, lineageId, chat.characterId),
   ]);
@@ -242,11 +249,12 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         characterRef={characterRef}
         cardId={character.cardId}
         newerSnapshotAvailable={newerSnapshotAvailable}
+        characterDeleted={characterDeleted}
         upstreamUpdate={upstreamUpdate}
         pinnedVersion={pinnedVersion}
         currentVersion={currentVersion}
         chatId={chat.id}
-        chatRef={chat.shortId ?? chat.id}
+        chatRef={chat.shortId}
         characterName={character.name}
         avatarPath={character.avatarPath}
         shortDescription={tmpl(character.shortDescription)}
@@ -268,7 +276,7 @@ export async function ChatRoom({ characterId, requestedChatId }: ChatRoomProps) 
         summary={chat.summary}
         siblingChats={siblingChats.map((c) => ({
           id: c.id,
-          shortId: c.shortId ?? c.id,
+          shortId: c.shortId,
           // Raw title: the rename dialog prefers an empty input with its
           // placeholder over a pre-filled "New chat" to overwrite.
           title: c.title,

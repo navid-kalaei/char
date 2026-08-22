@@ -24,6 +24,7 @@
 //   (needs DATABASE_URL + LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY [+ MINIO_ROOT_* for blobs])
 
 import { readFileSync } from "fs";
+import { newPublicId } from "../src/lib/short-id.ts";
 import { createHash, createHmac } from "node:crypto";
 import { ensureDatabaseUrl } from "./test-support.ts";
 
@@ -223,10 +224,10 @@ async function main() {
     const cascadeRun = uuid();
     await pgPool.query(
       `INSERT INTO llm_task_run
-         (id, user_id, task, prompt_id, model, group_id, attempt, input, output,
+         (id, short_id, user_id, task, prompt_id, model, group_id, attempt, input, output,
           cost_micro, duration_ms, outcome, final_text, created_at)
-       VALUES ($1,$2,$3,$4,'char-prime',$5,1,'raw in','raw out',1234,250,NULL,NULL,now())`,
-      [cascadeRun, cascadeUser, TASK, promptId, uuid()],
+       VALUES ($1,$6,$2,$3,$4,'char-prime',$5,1,'raw in','raw out',1234,250,NULL,NULL,now())`,
+      [cascadeRun, cascadeUser, TASK, promptId, uuid(), newPublicId()],
     );
     await writeTraceFor(cascadeUser, cascadeRun, new Date().toISOString());
     const appeared = await pollUntil(async () => (await traceIdsFor(cascadeUser)).length > 0, 15);

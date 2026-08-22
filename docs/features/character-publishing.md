@@ -86,7 +86,7 @@ here", never "is this content allowed".
 
 ### Gate order (cheap → expensive)
 
-1. **ownership** — `getCharacter(userId, lineageId)`; a foreign or unknown
+1. **ownership** — `getCharacterById(userId, lineageId)`; a foreign or unknown
    lineage is the SAME 404, so the route can't be used to probe another
    account's library.
 2. **republish state** — a tombstoned publication 409s forever; identical bytes

@@ -163,7 +163,6 @@ interface Batch {
 }
 
 export interface ChatImageModeOptions {
-  lineageId: string;
   /** The character's humane SHORT ref — what the generate subject names (§10 A2). */
   characterRef: string;
   characterName: string;
@@ -202,7 +201,6 @@ export interface ChatImageMode {
 }
 
 export function useChatImageMode({
-  lineageId,
   characterRef,
   characterName,
   description,

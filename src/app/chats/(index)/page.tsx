@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
 import { requireUserId } from "@/lib/auth/current-user";
+import { reportError } from "@/lib/report-error";
+import { lineageRefsById } from "@/lib/characters/character-store";
 import { listCharacters } from "@/lib/characters/characters";
 import { previewFor } from "@/lib/chat/chat-preview";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -29,20 +31,33 @@ export default async function ChatsPage() {
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
   const userName = activePersona?.name ?? "User";
 
-  const rows: ChatRow[] = chats.map((chat) => {
-    // Chats group + navigate by character identity (lineageId). Fall back to the
-    // pinned cardId for legacy chats with no lineage (the route shim resolves it).
-    const lineageId = chat.lineageId ?? chat.characterId;
-    const char = charById.get(lineageId);
-    const characterName = char?.name ?? "Unknown character";
+  // Chats group + navigate by character identity, which the chat row holds as a
+  // lineage uuid while every surface id here is a ref (§10 A2). This is the one
+  // translation; a chat whose lineage vanished is dropped rather than linked
+  // with a uuid that resolves nowhere.
+  const refOf = await lineageRefsById(userId);
+
+  const rows: ChatRow[] = chats.flatMap((chat) => {
+    const characterRef = refOf.get(chat.lineageId);
+    if (!characterRef) {
+      // Impossible since 0065 — `chat.lineage_id` is NOT NULL and FK-backed, so
+      // Postgres will not let this row exist. Kept as a loud tripwire rather
+      // than a silent drop: a real conversation must never vanish from the
+      // user's list without a signal (fragility rule 7).
+      reportError("chats/list", new Error(`chat ${chat.shortId} has no resolvable lineage`));
+      return [];
+    }
+    // A DELETED character (`?keep=chats`) is absent from `charById` — the
+    // library read filters tombstones out — but its conversations were kept on
+    // purpose, so they stay listed and openable under an honest label.
+    const char = charById.get(characterRef);
+    const characterName = char?.name ?? "Deleted character";
     const { preview, isEmpty } = previewFor(chat, characterName, userName);
     const activityAt = lastActivityAt(chat);
     const publication = publishedBySource.get(chat.id) ?? null;
-    return {
-      chatId: chat.id,
-      characterId: lineageId,
-      characterRef: char?.shortId ?? lineageId,
-      chatRef: chat.shortId ?? chat.id,
+    return [{
+      characterRef,
+      chatRef: chat.shortId,
       characterName,
       characterAvatar: char?.avatarPath ?? "",
       title: chat.title || (isEmpty ? "Draft" : "New chat"),
@@ -51,7 +66,7 @@ export default async function ChatsPage() {
       updatedAt: chat.updatedAt,
       activityAt,
       activityLabel: formatRelativeTime(activityAt),
-      isActive: activeMap[lineageId] === chat.id,
+      isActive: activeMap.get(characterRef) === chat.shortId,
       isEmpty,
       archived: chat.archived,
       published: publication
@@ -62,7 +77,7 @@ export default async function ChatsPage() {
             forkCount: publication.forkCount,
           }
         : null,
-    };
+    }];
   });
 
   // Most-recent activity first.

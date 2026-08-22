@@ -92,7 +92,7 @@ async function main() {
   // A's lineage carries history rows + a label in child tables that have NO
   // userId column and NO FK cascade. A `lineageId`-keyed delete by another user
   // must NOT wipe them.
-  const lineageA = await store.createLineage(USER_A, idSera1, "created", 5000);
+  const { id: lineageA } = await store.createLineage(USER_A, idSera1, "created", 5000);
   await store.appendLineageHistory(lineageA, idOther, 5100); // a 2nd history row
   await store.setCardLabel(lineageA, idSera1, "v1", 5200);
   check(

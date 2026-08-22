@@ -37,7 +37,7 @@ const UPGRADE_TOOLTIP = "Update your tier to use this feature.";
 type Phase = "idle" | "loading" | "result" | "error" | "topup" | "filled";
 
 interface GenerateResult {
-  runId: string;
+  runRef: string;
   output: string;
 }
 
@@ -143,7 +143,7 @@ export function useGenerateWand({
   // The generation chain: one group per request, attempts increment on Regenerate.
   const groupRef = useRef<string>("");
   const attemptRef = useRef(0);
-  const runIdRef = useRef<string>("");
+  const runRefRef = useRef<string>("");
   const abortRef = useRef<AbortController | null>(null);
   // Synchronous single-flight latch (R20): set at the top of generate BEFORE any
   // await, so two clicks dispatched in the same frame (before React flushes the
@@ -227,7 +227,7 @@ export function useGenerateWand({
           undefined,
           { signal: controller.signal },
         );
-        runIdRef.current = r.runId;
+        runRefRef.current = r.runRef;
         setProposal(r.output);
         // Fill-in-place: the field IS the preview. `openRef` still opens — the
         // generation is shown but unresolved until the caller commits, so
@@ -277,9 +277,9 @@ export function useGenerateWand({
   // Fire-and-forget outcome PATCH (R5). Never blocks the UI; the PG row is
   // authoritative and a failed PATCH just leaves outcome null (reads as rejected).
   const patchOutcome = useCallback((outcome: TaskOutcome, finalText?: string) => {
-    const runId = runIdRef.current;
-    if (!runId) return;
-    void apiSend("PATCH", TASK_GENERATIONS_API, { runId, outcome, finalText }).catch(() => {});
+    const runRef = runRefRef.current;
+    if (!runRef) return;
+    void apiSend("PATCH", TASK_GENERATIONS_API, { runRef, outcome, finalText }).catch(() => {});
   }, []);
 
   function reset() {
@@ -287,7 +287,7 @@ export function useGenerateWand({
     setEditing(false);
     setProposal("");
     setEditedText("");
-    runIdRef.current = "";
+    runRefRef.current = "";
     // Clear the funnel latch: dismissing an error/topup/preview (all route through
     // reset) means no preview is live, so unmount must NOT fire a phantom
     // 'abandoned'. Regenerate deliberately does NOT call reset, so it stays open.
@@ -329,12 +329,12 @@ export function useGenerateWand({
    */
   const recordOutcome = useCallback(
     (outcome: TaskOutcome, finalText?: string) => {
-      if (!runIdRef.current) return;
+      if (!runRefRef.current) return;
       patchOutcome(outcome, finalText);
       if (outcome === "accepted" || outcome === "edited") funnel("prompt_generation_accepted");
       else funnel("prompt_generation_abandoned");
       openRef.current = false;
-      runIdRef.current = ""; // one commit per generation; a re-press is a no-op
+      runRefRef.current = ""; // one commit per generation; a re-press is a no-op
     },
     [patchOutcome, funnel],
   );

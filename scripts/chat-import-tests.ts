@@ -362,7 +362,7 @@ async function main() {
   }
 
   const cstore = await import("../src/lib/characters/character-store.ts");
-  const { createImportedChat, readChatById, readImportedHashes, deleteChat } = await import("../src/lib/chat/chats.ts");
+  const { createImportedChat, readChatById, readImportedHashes, deleteChat, resolveChatRef } = await import("../src/lib/chat/chats.ts");
   const { commitFiles, analyzeFiles, sha256 } = await import("../src/lib/chat-import/commit.ts");
   const { enqueueMemoryJob, leaseNextJob, readJobsForChat } = await import("../src/lib/memory/memory-jobs.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
@@ -371,9 +371,11 @@ async function main() {
 
   // Give each user a character to import into.
   const cardA = await cstore.putCard({ name: "Akiko", description: "d" }, null, Date.now());
-  const lineageA = await cstore.createLineage(USER_A, cardA, "imported", Date.now());
+  // Two id spaces (§10 A2): `commitFiles` speaks REFS on its wire — that is the
+  // ownership gate — while readChatById and the job queue stay on uuids.
+  const { id: lineageA, shortId: refA } = await cstore.createLineage(USER_A, cardA, "imported", Date.now());
   const cardB = await cstore.putCard({ name: "Bee", description: "d" }, null, Date.now());
-  const lineageB = await cstore.createLineage(USER_B, cardB, "imported", Date.now());
+  const { id: lineageB, shortId: refB } = await cstore.createLineage(USER_B, cardB, "imported", Date.now());
 
   section("Storage — the contract");
 
@@ -387,10 +389,10 @@ async function main() {
       msg({ mes: "sys", is_system: true })
     ),
   };
-  const [committed] = await commitFiles(USER_A, [file], [{ sha256: sha256(file.bytes), lineageId: lineageA }]);
+  const [committed] = await commitFiles(USER_A, [file], [{ sha256: sha256(file.bytes), characterRef: refA }]);
   check("commit succeeds", committed?.ok === true, committed && !committed.ok ? committed.error : "");
 
-  const chatId = committed && committed.ok ? committed.chatId : "";
+  const chatId = committed?.ok ? (await resolveChatRef(USER_A, committed.chatRef))?.id ?? "" : "";
   const stored = chatId ? await readChatById(USER_A, chatId) : null;
   check("the chat is readable back", stored !== null);
   if (stored) {
@@ -431,7 +433,7 @@ async function main() {
 
   section("Idempotency");
 
-  const again = await commitFiles(USER_A, [file], [{ sha256: sha256(file.bytes), lineageId: lineageA }]);
+  const again = await commitFiles(USER_A, [file], [{ sha256: sha256(file.bytes), characterRef: refA }]);
   check("re-dropping the SAME file is refused as a duplicate", again[0]?.ok === false);
   const { rows: countRows } = await pgPool.query<{ n: string }>(
     "SELECT COUNT(*)::text AS n FROM chat WHERE user_id = $1",
@@ -449,7 +451,7 @@ async function main() {
   await deleteChat(USER_A, chatId);
   const afterDelete = await readImportedHashes(USER_A);
   check("a soft-deleted import releases its hash", !afterDelete.has(sha256(file.bytes)));
-  const reimport = await commitFiles(USER_A, [file], [{ sha256: sha256(file.bytes), lineageId: lineageA }]);
+  const reimport = await commitFiles(USER_A, [file], [{ sha256: sha256(file.bytes), characterRef: refA }]);
   check(
     "…so the user can re-import a chat they deleted (not blocked forever)",
     reimport[0]?.ok === true,
@@ -459,9 +461,9 @@ async function main() {
   section("🔒 Security — cross-user isolation");
 
   // B tries to import a chat INTO A's character.
-  const bIntoA = await commitFiles(USER_B, [file], [{ sha256: sha256(file.bytes), lineageId: lineageA }]);
+  const bIntoA = await commitFiles(USER_B, [file], [{ sha256: sha256(file.bytes), characterRef: refA }]);
   check(
-    "user B CANNOT import into user A's lineage (forged lineageId → not found)",
+    "user B CANNOT import into user A's lineage (forged character ref → not found)",
     bIntoA[0]?.ok === false,
     bIntoA[0]?.ok ? "IMPORTED! IDOR!" : ""
   );
@@ -472,11 +474,11 @@ async function main() {
   check("…and nothing was written for B either", aChats[0]?.n === "0", `chats=${aChats[0]?.n}`);
 
   // B's own import works — proving the refusal above is about ownership, not a bug.
-  const bOwn = await commitFiles(USER_B, [file], [{ sha256: sha256(file.bytes), lineageId: lineageB }]);
+  const bOwn = await commitFiles(USER_B, [file], [{ sha256: sha256(file.bytes), characterRef: refB }]);
   check("user B CAN import into their OWN lineage", bOwn[0]?.ok === true);
 
   // A cannot read B's chat.
-  const bChatId = bOwn[0]?.ok ? bOwn[0].chatId : "";
+  const bChatId = bOwn[0]?.ok ? (await resolveChatRef(USER_B, bOwn[0].chatRef))?.id ?? "" : "";
   check("user A cannot read user B's chat (data-layer scoping → null)", (await readChatById(USER_A, bChatId)) === null);
   check("user B can read their own", (await readChatById(USER_B, bChatId)) !== null);
 
@@ -491,7 +493,7 @@ async function main() {
 
   const other = { filename: "other.jsonl", bytes: jsonl(HEADER, msg({ mes: "different bytes" })) };
   // Commit the reviewed digest, but send DIFFERENT bytes.
-  const swapped = await commitFiles(USER_A, [other], [{ sha256: sha256(file.bytes), lineageId: lineageA }]);
+  const swapped = await commitFiles(USER_A, [other], [{ sha256: sha256(file.bytes), characterRef: refA }]);
   check(
     "bytes that don't match the reviewed digest are REFUSED (no swap between review and commit)",
     swapped[0]?.ok === false
@@ -499,7 +501,7 @@ async function main() {
 
   section("Memory jobs — the queue");
 
-  const liveChat = reimport[0]?.ok ? reimport[0].chatId : "";
+  const liveChat = reimport[0]?.ok ? (await resolveChatRef(USER_A, reimport[0].chatRef))?.id ?? "" : "";
   await enqueueMemoryJob(USER_A, liveChat, "memory_backfill");
   await enqueueMemoryJob(USER_A, liveChat, "memory_backfill"); // double-click
   const { rows: jobRows } = await pgPool.query<{ n: string }>(

@@ -80,3 +80,37 @@ export async function userRefOf(pool, userId) {
   if (!ref) throw new Error(`no user row for id ${userId}`);
   return ref;
 }
+
+/**
+ * Seed a REAL `character_lineage` row for a fixture's synthetic id.
+ *
+ * `chat.lineage_id` is FK-backed since migration 0065, so a suite can no longer
+ * invent a lineage id and hang a chat off it — the insert fails with a 23503.
+ * That constraint exists because a chat whose character does not resolve is
+ * unreachable in the product (`/chats/<characterRef>/<chatRef>` resolves the
+ * character segment), which is exactly the state those fixtures were creating.
+ *
+ * The card is deliberately NOT seeded: nothing FKs `current_card_id`, and a
+ * suite that only exercises the chat tree has no character to resolve. A suite
+ * that DOES resolve one should build it through `createCharacterCard` instead.
+ *
+ * Idempotent, so a helper called per-chat is safe.
+ */
+export async function seedLineage(pool, userId, lineageId, cardId = `${lineageId}-card`) {
+  // The card comes first: `character_lineage.current_card_id` is FK'd to it
+  // since 0066. A minimal card is enough — a fixture that needs a REAL character
+  // (name, greeting, avatar) should go through `createCharacterCard` instead of
+  // this helper, which exists only to give a chat tree something to hang off.
+  await pool.query(
+    `INSERT INTO character_card (card_id, card, created_at)
+     VALUES ($1, $2::jsonb, 1000) ON CONFLICT (card_id) DO NOTHING`,
+    [cardId, JSON.stringify({ name: "Fixture character", description: "" })],
+  );
+  await pool.query(
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at)
+     VALUES ($1, ${shortIdSql()}, $2, $3, 'created', 1000)
+     ON CONFLICT (id) DO NOTHING`,
+    [lineageId, userId, cardId],
+  );
+  return lineageId;
+}

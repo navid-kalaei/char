@@ -3,6 +3,7 @@ import {
   index,
   uniqueIndex,
   unique,
+  foreignKey,
   primaryKey,
   check,
   uuid,
@@ -134,6 +135,9 @@ export const paymentTopup = pgTable(
   },
   (table) => [
     unique("payment_topup_provider_provider_ref_key").on(table.provider, table.providerRef),
+    // "This account's top-ups" is a per-user read (billing page, admin ledger,
+    // the account-deletion sweep) and had no index behind it.
+    index("payment_topup_user_idx").on(table.userId),
   ],
 );
 
@@ -245,6 +249,11 @@ export const promoCode = pgTable(
   },
   (table) => [
     unique("promo_code_code_key").on(table.code),
+    foreignKey({
+      columns: [table.campaignId],
+      foreignColumns: [promoCampaign.id],
+      name: "promo_code_campaign_fkey",
+    }).onDelete("cascade"),
     index("promo_code_campaign_idx").using("btree", table.campaignId.asc().nullsLast()),
     check(
       "promo_code_redeemed_chk",
@@ -273,6 +282,18 @@ export const promoRedemption = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
   },
   (table) => [
+    // Money-adjacent provenance: a redemption row proves a grant was issued, so
+    // its campaign and code must still exist to explain it.
+    foreignKey({
+      columns: [table.campaignId],
+      foreignColumns: [promoCampaign.id],
+      name: "promo_redemption_campaign_fkey",
+    }),
+    foreignKey({
+      columns: [table.codeId],
+      foreignColumns: [promoCode.id],
+      name: "promo_redemption_code_fkey",
+    }),
     unique("promo_redemption_campaign_dedupe_key").on(table.campaignId, table.dedupeKey),
     // FIFO decrement + expiry sweep both scan by user/expiry.
     index("promo_redemption_user_expiry_idx").using(

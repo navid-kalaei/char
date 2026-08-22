@@ -9,24 +9,41 @@ import { USAGE_API } from "@/lib/api-urls";
 export const dynamic = "force-dynamic";
 
 // A user's own usage & audit log. The table fetches /api/usage (session-scoped
-// server-side); here we just supply the label maps and filter facets so stored
-// ids render as character names / chat titles.
+// server-side); here we supply the chat-title map and the filter facets.
+//
+// There is deliberately NO character-name map: `usage_event.character_name` is
+// denormalized at write time precisely so cross-user analytics can group by a
+// stable, readable key (usage-log.ts). A second map keyed by lineage id was
+// redundant with that column — and, until migration 0062, silently wrong.
 export default async function UsagePage(props: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const userId = await requireUserId();
   // §11.12: the filters live in the URL, so this view is shareable/bookmarkable.
   const initial = parseUsageUrlState(await props.searchParams);
-  const [characters, chats, facets] = await Promise.all([
-    listCharacters(userId),
+  const [chats, characters, facets] = await Promise.all([
     listChats(userId),
+    listCharacters(userId),
     usageFacets(userId),
   ]);
 
-  const characterNames: Record<string, string> = {};
-  for (const c of characters) characterNames[c.id] = c.name;
   const chatTitles: Record<string, string> = {};
   for (const c of chats) if (c.title) chatTitles[c.id] = c.title;
+
+  // The FILTER options are keyed by the humane short ref — the currency the URL
+  // and `parseUsageParams` both speak — while `chatTitles` above stays keyed by
+  // the internal uuid, which is what `usage_event.chat_id` holds. Built here, at
+  // the producer, rather than translated inside the table: both ids are
+  // `string`, so keying one with the other would silently render "no options"
+  // instead of failing. Offering the whole library (not only what already has
+  // usage) keeps this a plain read — picking a quiet character honestly shows
+  // an empty log rather than hiding the control.
+  const characterOptions = characters
+    .filter((c) => !c.archived)
+    .map((c) => ({ ref: c.id, name: c.name }));
+  const chatOptions = chats
+    .filter((c) => c.title)
+    .map((c) => ({ ref: c.shortId, title: c.title }));
 
   return (
     <section className="space-y-4">
@@ -44,8 +61,9 @@ export default async function UsagePage(props: {
         initial={initial}
         providers={facets.providers}
         models={facets.models}
-        characterNames={characterNames}
         chatTitles={chatTitles}
+        characterOptions={characterOptions}
+        chatOptions={chatOptions}
       />
     </section>
   );

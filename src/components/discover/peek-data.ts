@@ -24,7 +24,7 @@ export function buildCharacterPeek(
   const tmpl = (s: string | undefined) => applyTemplating(s, c.name, userName);
   return {
     name: c.name,
-    lineageId: c.id,
+    characterRef: c.id,
     avatarPath: c.avatarPath,
     traits: c.summary.traits,
     tags: displayTags(c.tags).filter((t) => !c.summary.traits.includes(t)),

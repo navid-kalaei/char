@@ -207,24 +207,26 @@ async function runSmoke() {
   form.append("payload", JSON.stringify({ name: "E2E Char", firstMessage: "Hello from E2E." }));
   const createChar = await f("/api/characters", { method: "POST", body: form });
   const charBody = await createChar.json().catch(() => ({}));
-  const characterId = charBody.characterId;
-  // §10 A2: the per-character chats collection takes the humane SHORT ref.
-  const characterRef = charBody.shortId;
-  check("POST /api/characters → characterId", createChar.ok && typeof characterId === "string", `status ${createChar.status} ${JSON.stringify(charBody)}`);
+  // §10 A2: the create response hands back ONE id, the humane short ref — the
+  // same form every character path and body takes. No uuid crosses here.
+  const characterRef = charBody.ref;
+  check("POST /api/characters → ref", createChar.ok && typeof characterRef === "string", `status ${createChar.status} ${JSON.stringify(charBody)}`);
+  check("…and it is a humane ref, not a uuid", /^[a-z0-9]{12}$/.test(String(characterRef)), String(characterRef));
 
-  let chatId = null;
+  // §10 A2: the chats route projects through `chatToWire`, so a chat has ONE id
+  // on the wire and it is the humane ref. There is no uuid to hold onto here.
   let chatRef = null;
-  if (characterId) {
+  if (characterRef) {
     const newChat = await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`, json({ action: "new" }));
     const cb = await newChat.json().catch(() => ({}));
-    chatId = cb?.chat?.id ?? null;
-    chatRef = cb?.chat?.shortId ?? null;
-    check("POST /api/characters/:ref/chats {new} → chat created", newChat.status === 201 && typeof chatId === "string", `status ${newChat.status}`);
+    chatRef = cb?.chat?.id ?? null;
+    check("POST /api/characters/:ref/chats {new} → chat created", newChat.status === 201 && typeof chatRef === "string", `status ${newChat.status}`);
+    check("…and the wire id is the humane ref, not the internal uuid", /^[a-z0-9]{12}$/.test(String(chatRef)), String(chatRef));
 
     const listed = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json();
     check(
       "chat persisted + listed after reload (from PG)",
-      Array.isArray(listed.chats) && listed.chats.some((c) => c.id === chatId) && listed.activeId === chatId
+      Array.isArray(listed.chats) && listed.chats.some((c) => c.id === chatRef) && listed.activeId === chatRef
     );
   }
 
@@ -282,7 +284,7 @@ async function runSmoke() {
   }
 
   // ── Archive / restore ────────────────────────────────────────────────────────
-  if (chatId && characterId) {
+  if (chatRef && characterRef) {
     console.log("\nArchive / restore round-trip");
     // Archive is a flag, not exclusion: listChats still returns the chat but
     // sets archived=true (the UI sections it). Assert the flag flips — that
@@ -290,12 +292,12 @@ async function runSmoke() {
     const arch = await f(`/api/chats/${encodeURIComponent(chatRef)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: true }) });
     check("PATCH archived:true → 200", arch.ok, `status ${arch.status}`);
     let listed = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json();
-    check("chat flagged archived=true after reload (from PG registry)", listed.chats.find((c) => c.id === chatId)?.archived === true);
+    check("chat flagged archived=true after reload (from PG registry)", listed.chats.find((c) => c.id === chatRef)?.archived === true);
 
     const restore = await f(`/api/chats/${encodeURIComponent(chatRef)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived: false }) });
     check("PATCH archived:false → 200", restore.ok, `status ${restore.status}`);
     listed = await (await f(`/api/characters/${encodeURIComponent(characterRef)}/chats`)).json();
-    check("chat flagged archived=false after restore", listed.chats.find((c) => c.id === chatId)?.archived === false);
+    check("chat flagged archived=false after restore", listed.chats.find((c) => c.id === chatRef)?.archived === false);
 
     // ── On-demand "Update memory now" (3.4) ────────────────────────────────────
     // The Memory drawer button's endpoint: forces one extraction pass and returns

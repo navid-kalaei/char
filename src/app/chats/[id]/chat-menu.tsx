@@ -24,7 +24,6 @@ function patchSession(chatRef: string, body: unknown): Promise<unknown> {
  * actual removal — "Clear messages" and `clearCurrent()` — is done: neither the
  * item nor the handler nor its confirm exists anywhere in the tree. */
 export function ChatMenu({
-  characterId,
   characterRef,
   chatRef,
   currentTitle,
@@ -36,8 +35,8 @@ export function ChatMenu({
   onOpenManage,
   scrim = false,
 }: {
-  characterId: string;
-  /** Humane URL ref (short id) — what pushes emit; APIs keep `characterId`. */
+  /** Humane URL ref (short id) — the ONLY id this menu holds; every push and
+   *  API call addresses the character by it (§10 A2). */
   characterRef: string;
   chatRef: string;
   currentTitle: string;

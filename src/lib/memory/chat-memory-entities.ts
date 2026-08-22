@@ -826,7 +826,7 @@ export function buildMemoryBook(entities: MemoryEntity[]): Lorebook | null {
     name: "Memory",
     description: "Auto-written conversation memory",
     globallyEnabled: false,
-    characterIds: [],
+    characterRefs: [],
     entries,
     createdAt: now,
     updatedAt: now,

@@ -115,7 +115,7 @@ async function createChar(f, name, description, firstMessage) {
   // short ref — `/api/chat` and its "use the active chat" fallback are gone.
   const chatRef = (
     await (await f(`/api/characters/${encodeURIComponent(created.shortId)}/chats`, json({}))).json()
-  ).chat?.shortId;
+  ).chat?.id;
 
   return created.characterId;
 }

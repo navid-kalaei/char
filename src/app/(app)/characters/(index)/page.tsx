@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Archive } from "lucide-react";
 import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { listCharacters, type Character } from "@/lib/characters/characters";
+import { lineageRefsById } from "@/lib/characters/character-store";
 import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { listPersonas } from "@/lib/personas/personas";
@@ -165,7 +166,8 @@ export default async function CharactersPage(props: {
     listChats(userId),
     isAdmin ? listPublishedSourceIds(userId) : Promise.resolve(new Set<string>()),
     // Community publish state (slice 5a) — for EVERY user, not just admins:
-    // publishing a character is a user-facing action now. Keyed by lineage id.
+    // publishing a character is a user-facing action now. Keyed by lineage
+    // uuid (its two other callers hold one); re-keyed to refs below.
     livePublishedByLineage(userId),
     // The idea rows: with birth-at-ready the grid holds only FINISHED
     // characters (listCharacters excludes unborn lineages), so an in-flight
@@ -183,12 +185,25 @@ export default async function CharactersPage(props: {
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
   const userName = activePersona?.name ?? "User";
 
+  // §10 A2: `Character.id` is the humane ref, while chats and the catalog key on
+  // the lineage uuid. ONE translation table for the page, so every map below is
+  // built in the id its consumer actually holds — a `.get(c.id)` against a
+  // uuid-keyed map compiles fine and silently returns undefined.
+  const refOf = await lineageRefsById(userId);
+  const publishedByRef = new Map(
+    [...communityPublished].flatMap(([lineageId, live]) => {
+      const ref = refOf.get(lineageId);
+      return ref ? [[ref, live] as const] : [];
+    }),
+  );
+
   // Real chat counts (chats with at least one user message), keyed by character
-  // identity (lineageId) — chats group by lineage, not by pinned snapshot.
+  // ref — chats group by lineage, not by pinned snapshot.
   const realChatCounts = new Map<string, number>();
   for (const chat of allChats) {
-    if (chat.lineageId && chat.messages.some((m) => m.role === "user")) {
-      realChatCounts.set(chat.lineageId, (realChatCounts.get(chat.lineageId) ?? 0) + 1);
+    const ref = refOf.get(chat.lineageId);
+    if (ref && chat.messages.some((m) => m.role === "user")) {
+      realChatCounts.set(ref, (realChatCounts.get(ref) ?? 0) + 1);
     }
   }
 
@@ -203,9 +218,10 @@ export default async function CharactersPage(props: {
     // still A–Z (stable sort over the alphabetical base).
     const rank = new Map<string, number>();
     allChats.forEach((chat, i) => {
-      if (!chat.lineageId || rank.has(chat.lineageId)) return;
+      const ref = refOf.get(chat.lineageId);
+      if (!ref || rank.has(ref)) return;
       if (!chat.messages.some((m) => m.role === "user")) return;
-      rank.set(chat.lineageId, i);
+      rank.set(ref, i);
     });
     owned.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
   }
@@ -220,17 +236,14 @@ export default async function CharactersPage(props: {
   const picked: { chat: (typeof allChats)[number]; char: Character }[] = [];
   for (const chat of allChats) {
     if (picked.length >= 4) break;
-    const char = chat.lineageId ? ownedById.get(chat.lineageId) : undefined;
+    const char = ownedById.get(refOf.get(chat.lineageId) ?? "");
     if (!char) continue;
     if (!chat.messages.some((m) => m.role === "user")) continue;
     picked.push({ chat, char });
   }
-  // Humane URLs: /chat links use the short-id aliases — the only form the chat
-  // pages resolve. Sessions carry their alias, so this is an in-memory map.
-  const chatShortById = new Map(allChats.map((c) => [c.id, c.shortId ?? c.id]));
   const continueRows: ContinueRow[] = picked.map(({ chat, char }) => ({
-    characterRef: char.shortId ?? char.id,
-    chatRef: chatShortById.get(chat.id) ?? chat.id,
+    characterRef: char.id,
+    chatRef: chat.shortId,
     characterName: char.name,
     avatarPath: char.avatarPath,
     title: chat.title || "New chat",
@@ -306,23 +319,22 @@ export default async function CharactersPage(props: {
           </div>
           <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {owned.map((c) => {
-            const resumeChatId = resumeChatMap[c.id] ?? null;
+            // `resumeChatMap` is ref→ref now, so there is no id to translate.
+            const resumeChatRef = resumeChatMap.get(c.id) ?? null;
             // Only BORN characters reach this grid (birth-at-ready), so every
             // card is a finished character and its door is always chat.
-            const href = resumeChatId
-              ? chatUrl(c.shortId ?? c.id, chatShortById.get(resumeChatId) ?? resumeChatId)
-              : chatUrl(c.shortId ?? c.id);
+            const href = resumeChatRef ? chatUrl(c.id, resumeChatRef) : chatUrl(c.id);
             const realCount = realChatCounts.get(c.id) ?? 0;
             // The live publication, if any — drives both the user's publish
             // state and (for admins) the Feature toggle's target + state.
-            const live = communityPublished.get(c.id);
+            const live = publishedByRef.get(c.id);
             const blurb = applyTemplating(c.summary.blurb, c.name, userName);
             const tags = c.tags;
             const hasSummary = Boolean(blurb) || tags.length > 0;
             return (
               <li key={c.id} className="relative">
                 <CharacterActions
-                  characterRef={c.shortId ?? c.id}
+                  characterRef={c.id}
                   name={c.name}
                   archived={false}
                   publish={
@@ -494,7 +506,7 @@ async function ArchivedGrid({ userId }: { userId: string }) {
                     ) : null}
                     <div className="mt-auto pt-2">
                       <CharacterActions
-                        characterRef={c.shortId ?? c.id}
+                        characterRef={c.id}
                         name={c.name}
                         archived
                         layout="inline"

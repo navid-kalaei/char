@@ -3,11 +3,18 @@
 //
 // WHY THIS EXISTS — the bug it fixes:
 //
-// `usage_event.character_id` holds the chat's PINNED CARD id (the immutable
-// snapshot the turn composed against — see chat/prepare-chat-turn.ts), not the
-// catalog's public id. Every ranking used to group by that column and the page
-// then looked each ranking up by the catalog entry's CURRENT `card_id`. That was
-// survivable while a character had exactly one snapshot forever.
+// `usage_event.card_id` holds the chat's PINNED CARD id (the immutable snapshot
+// the turn composed against — see chat/prepare-chat-turn.ts), not the catalog's
+// public id. Every ranking used to group by that column and the page then looked
+// each ranking up by the catalog entry's CURRENT `card_id`. That was survivable
+// while a character had exactly one snapshot forever.
+//
+// WHY THE CARD AND NOT THE LINEAGE. `usage_event` carries both, and only the
+// card fans usage in correctly: a cloner chats the SAME shared snapshot under
+// their OWN lineage, so a lineage-keyed join would count a published
+// character's chats as just the publisher's. The lineage column exists for the
+// other question — "which of MY characters is this?" — which the usage page's
+// name map and the `?character=<ref>` filter ask.
 //
 // Community slice 5a gave characters VERSIONS: `published_character.card_id`
 // now moves on every republish. So the moment a creator improved their
@@ -56,7 +63,7 @@ import { sql } from "drizzle-orm";
  */
 export const USAGE_BY_CHARACTER = sql`
   FROM usage_event ue
-  JOIN published_character_version v ON v.card_id = ue.character_id
+  JOIN published_character_version v ON v.card_id = ue.card_id
   JOIN published_character c ON c.public_id = v.public_id
    AND c.archived_at IS NULL
    AND c.removed_at IS NULL

@@ -21,7 +21,8 @@
 //   • the tombstone itself is never deleted (it is the audit record)
 
 import { ensureDatabaseUrl } from "./test-support.ts";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { seedLineage, shortIdSql } from "./lib/test-ids.mjs";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 ensureDatabaseUrl();
 
@@ -68,10 +69,14 @@ async function main() {
     const chatId = `${userId}-chat`;
     const msgId = `${chatId}-m0`;
     const now = Date.now();
+    // `lineage_id` is NOT NULL since 0061 and FK-backed since 0065, so the
+    // synthetic identity has to be a real row (per-user: the erasure sweep is
+    // the subject here, and a shared lineage would outlive the user under test).
+    const lineageId = await seedLineage(pgPool, userId, `${userId}-lin`, "charX");
     await pgPool.query(
-      `INSERT INTO chat (id, short_id, user_id, character_id, title, created_at, updated_at)
-       VALUES ($1,${shortIdSql()},$2,'charX','intimate title',$3,$3)`,
-      [chatId, userId, now],
+      `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
+       VALUES ($1,${shortIdSql()},$2,'charX',$4,'intimate title',$3,$3)`,
+      [chatId, userId, now, lineageId],
     );
     await pgPool.query(
       `INSERT INTO chat_message (id, chat_id, seq, role, content, at)
@@ -95,7 +100,9 @@ async function main() {
        VALUES ($1,$2,0,12345,'intimate embedded text',$3)`,
       [userId, chatId, `[${new Array(384).fill(0).join(",")}]`],
     );
-    await pgPool.query(`INSERT INTO chat_active (user_id, character_id, chat_id) VALUES ($1,'charX',$2)`, [userId, chatId]);
+    // `chat_active.character_id` is FK'd to the lineage since 0065 — the same
+    // real row the chat above hangs off, not the pinned card id.
+    await pgPool.query(`INSERT INTO chat_active (user_id, character_id, chat_id) VALUES ($1,$3,$2)`, [userId, chatId, lineageId]);
     await pgPool.query(`INSERT INTO chat_archive (user_id, item_id, added_at) VALUES ($1,$2,$3)`, [userId, chatId, now]);
     await pgPool.query(`INSERT INTO chat_deleted (user_id, item_id, added_at) VALUES ($1,$2,$3)`, [userId, `${chatId}-old`, now]);
     // MUST SURVIVE: financial record + content-free behavioral metadata.
@@ -146,6 +153,62 @@ async function main() {
       (await import("../src/lib/prompts/run-lifecycle.ts")).RAW_BODY_RETENTION_DAYS !== undefined &&
         erasure.DELETED_ACCOUNT_RETENTION_DAYS === 30,
     );
+
+    // ── COVERAGE: every user-keyed table is classified ────────────────────────
+    // The sweep is a hand-written list of DELETEs. Nothing about adding a new
+    // user-keyed table forces anyone to think about erasing it, so a table
+    // holding conversation-grade content could go unerased silently and forever
+    // — the failure mode this guard exists to make impossible. It is the schema
+    // equivalent of `assertNever`: classify the table or fail.
+    console.log("\n  erasure coverage (schema exhaustiveness):");
+    {
+      const cov = erasure.ERASURE_COVERAGE;
+      const declared = new Set<string>([
+        ...cov.erased,
+        ...cov.scrubbed,
+        ...Object.keys(cov.survives),
+      ]);
+      const { rows } = await pgPool.query<{ table_name: string }>(
+        `SELECT DISTINCT c.table_name
+           FROM information_schema.columns c
+           JOIN information_schema.tables t
+             ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+          WHERE c.table_schema = 'public'
+            AND c.column_name = 'user_id'
+            AND t.table_type = 'BASE TABLE'
+          ORDER BY 1`,
+      );
+      const live = rows.map((r) => r.table_name);
+      const unclassified = live.filter((t) => !declared.has(t));
+      const stale = [...declared].filter((t) => !live.includes(t));
+      check(
+        "every user-keyed table is classified erased/scrubbed/survives",
+        unclassified.length === 0,
+        unclassified.length
+          ? `UNCLASSIFIED: ${unclassified.join(", ")} — add it to ERASURE_COVERAGE and say what happens to it`
+          : "",
+      );
+      check(
+        "…and no classified table has been dropped from the schema",
+        stale.length === 0,
+        stale.length ? `STALE: ${stale.join(", ")}` : "",
+      );
+      const noReason = Object.entries(cov.survives).filter(([, why]) => !why || why.length < 12);
+      check(
+        "every survivor carries a reason",
+        noReason.length === 0,
+        noReason.map(([t]) => t).join(", "),
+      );
+      // A table cannot be in two buckets — that would make the policy ambiguous
+      // and let a rename silently pass the exhaustiveness check above.
+      const seen = new Set<string>();
+      const dupes = [...cov.erased, ...cov.scrubbed, ...Object.keys(cov.survives)].filter((t) => {
+        if (seen.has(t)) return true;
+        seen.add(t);
+        return false;
+      });
+      check("no table is classified twice", dupes.length === 0, dupes.join(", "));
+    }
 
     console.log("\n  erasure sweep:");
     const res = await erasure.eraseExpiredDeletedAccounts();
@@ -218,6 +281,12 @@ async function main() {
     check("live user STILL untouched after every sweep", (await count("chat", "user_id", LIVE)) === 1);
   } finally {
     await wipe();
+    // Teardown goes through the ONE shared sweep, not the targeted `wipe()`
+    // above — that one exists to reset state BETWEEN phases and only knows the
+    // tables this suite asserts on. Its blind spot is why a `character_lineage`
+    // fixture leaked into `test:db-residue`; the shared list is the thing a new
+    // user-keyed table gets added to.
+    await wipeTestFootprint(pgPool, { ids: ALL, keepUsers: true });
     console.log(`\n  ${pass} passed, ${fail} failed`);
     await pgPool.end();
     if (fail > 0) process.exit(1);

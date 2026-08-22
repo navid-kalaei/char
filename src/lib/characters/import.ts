@@ -39,6 +39,9 @@ interface ImportResult {
   ok: true;
   fileName: string;
   characterId: string;
+  /** The lineage's humane SHORT ref — what the caller redirects to (§10 A2),
+   *  handed back by `createLineage` so no one re-reads the row to find it. */
+  ref: string;
 }
 
 interface ImportError {
@@ -196,7 +199,7 @@ export async function importCardFile(
   const avatarHash = inferred === "png" ? await putAvatar(Buffer.from(sanitized.bytes)) : null;
   const now = Date.now();
   const cardId = await putCard(sanitized.card, avatarHash, now);
-  const lineageId = await createLineage(userId, cardId, "imported", now);
+  const { id: lineageId, shortId: lineageRef } = await createLineage(userId, cardId, "imported", now);
   await addPointer(userId, cardId, "imported", now);
   // Imported cards are untrusted for prompt overrides — record so the composer
   // demotes their system_prompt/PHI (see character-trust.ts). Trust is keyed by
@@ -222,7 +225,7 @@ export async function importCardFile(
   } catch (err) {
     logUpstreamError("import/lorebook", null, err);
   }
-  return { ok: true, fileName: `${cardId}.png`, characterId: lineageId };
+  return { ok: true, fileName: `${cardId}.png`, characterId: lineageId, ref: lineageRef };
 }
 
 /** Buffer a response body, cancelling and returning null once it exceeds

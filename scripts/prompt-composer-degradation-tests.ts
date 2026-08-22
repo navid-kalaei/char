@@ -122,7 +122,7 @@ function entry(id: string, over: Partial<LorebookEntry> = {}): LorebookEntry {
 function book(entries: LorebookEntry[]): Lorebook {
   return {
     id: "book", name: "book", description: "", globallyEnabled: false,
-    characterIds: [], entries, createdAt: 0, updatedAt: 0,
+    characterRefs: [], entries, createdAt: 0, updatedAt: 0,
   };
 }
 

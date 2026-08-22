@@ -4,7 +4,7 @@ import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import {
   fetchAvatar,
-  getCharacter,
+  getCharacterById,
   normalizeTags,
   publicCardToCharacter,
   writeCharacterTags,
@@ -18,13 +18,12 @@ import {
   getLineage,
 } from "@/lib/characters/character-store";
 import {
-  archivePublished,
   getCatalogEntry,
   getVersionCardId,
   isCardPublished,
   listCatalog,
   listGenerableCatalog,
-  listPublishedSourceLineageIds,
+  listPublishedSourceRefs,
   setCatalogTags,
 } from "@/lib/characters/published-catalog";
 import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
@@ -171,7 +170,7 @@ export async function clonePublicCharacter(
   /** A published version seq (§3.1, decision 18: every version is chattable).
    *  Omitted = the current one, which is what the hero CTA always uses. */
   seq?: number,
-): Promise<string | null> {
+): Promise<{ lineageId: string; ref: string } | null> {
   const entry = await getCatalogEntry(id);
   if (!entry) return null; // unknown or unpublished → not a live public character
   // The AUTHOR starting a chat with their own publication (the /c/[id] CTA links
@@ -182,7 +181,7 @@ export async function clonePublicCharacter(
   // falls through to a normal clone.
   if (seq === undefined && entry.sourceUserId === userId) {
     const own = await getLineage(userId, entry.sourceLineageId);
-    if (own) return own.id;
+    if (own) return { lineageId: own.id, ref: own.shortId };
   }
   // An explicit version pins THAT snapshot's bytes instead of the current ones.
   // Unknown/out-of-range seq is the same miss as an unknown character — never a
@@ -200,10 +199,13 @@ export async function clonePublicCharacter(
   const existing = (await findLineagesByCurrentCard(userId, cardId)).find(
     (l) => l.source === "public",
   );
-  if (existing) return existing.id;
+  if (existing) return { lineageId: existing.id, ref: existing.shortId };
   const now = Date.now();
   await addPointer(userId, cardId, "public", now);
-  return createLineage(userId, cardId, "public", now);
+  // `createLineage` hands back both halves, so no caller has to re-read the row
+  // it just wrote just to learn its humane ref.
+  const made = await createLineage(userId, cardId, "public", now);
+  return { lineageId: made.id, ref: made.shortId };
 }
 
 export type PublishOutcome =
@@ -211,11 +213,6 @@ export type PublishOutcome =
   // one (`CharacterPublishedSchema`) — the publish flow is one component with one
   // success handler, and it should not care which door answered it.
   | { ok: true; publicId: string; seq: number; url: string }
-  | { ok: false; status: number; error: string };
-
-/** Unpublish answers with the archived id alone — there is no version to report. */
-export type UnpublishOutcome =
-  | { ok: true; publicId: string }
   | { ok: false; status: number; error: string };
 
 /**
@@ -265,23 +262,6 @@ export async function publishCharacter(
   }
 }
 
-/**
- * Unpublish: archive the catalog entry — instant, reversible (republish reuses the
- * id), and `listCatalog` already excludes archived rows. Users who cloned the card
- * keep their copies — that is correct and by design.
- */
-export async function unpublishCharacter(
-  adminUserId: string,
-  lineageId: string,
-): Promise<UnpublishOutcome> {
-  const publicId = await archivePublished(adminUserId, lineageId);
-  if (!publicId) {
-    return { ok: false, status: 404, error: "This character is not published." };
-  }
-  revalidateTag(PUBLIC_LIBRARY_TAG, "max");
-  return { ok: true, publicId };
-}
-
 export type EditTagsOutcome =
   | { ok: true; tags: string[] }
   | { ok: false; status: number; error: string };
@@ -299,7 +279,7 @@ export async function editCharacterTags(
   rawTags: string[],
 ): Promise<EditTagsOutcome> {
   const tags = normalizeTags(rawTags);
-  const source = await getCharacter(adminUserId, lineageId);
+  const source = await getCharacterById(adminUserId, lineageId);
   if (!source) {
     return { ok: false, status: 404, error: "Character not found in your library." };
   }
@@ -315,9 +295,9 @@ export async function editCharacterTags(
 }
 
 /**
- * The admin's source lineage ids that are currently LIVE on Discover — drives the
+ * The admin's character refs that are currently LIVE on Discover — drives the
  * "Published ✓" badge on the admin's own library grid.
  */
 export async function listPublishedSourceIds(adminUserId: string): Promise<Set<string>> {
-  return listPublishedSourceLineageIds(adminUserId);
+  return listPublishedSourceRefs(adminUserId);
 }

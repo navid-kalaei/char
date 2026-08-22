@@ -28,8 +28,6 @@ export const GET = withUser(async (_req, { params }: Ctx, userId) => {
   const chatId = resolved.id;
   const chat = await readChatById(userId, chatId);
   if (!chat) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  // lineageId is the character identity the lorebook junction keys on; legacy
-  // chats without one fall back to the pinned cardId (globals still apply).
-  const characterId = chat.lineageId ?? chat.characterId;
-  return NextResponse.json(await authoredLoreView(userId, characterId));
+  // lineageId is the character identity the lorebook junction keys on.
+  return NextResponse.json(await authoredLoreView(userId, chat.lineageId));
 });

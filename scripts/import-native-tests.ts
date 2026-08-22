@@ -1,10 +1,11 @@
 // Integration tests for native card import + SSRF guard. SSRF guard is pure;
 // the JSON import path is Postgres-backed (needs DATABASE_URL): sanitize → store
-// record + pointer → resolves via getCharacter.
+// record + pointer → resolves via getCharacterById.
 //
 //   npm run test:import-native
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { isPublicId } from "../src/lib/short-id.ts";
 import { checkPublicUrl } from "../src/lib/ssrf.ts";
 ensureDatabaseUrl();
 
@@ -28,7 +29,7 @@ async function main() {
     return;
   }
   const { importCardFile, importCardFromUrl } = await import("../src/lib/characters/import.ts");
-  const { getCharacter, listCharacters } = await import("../src/lib/characters/characters.ts");
+  const { getCharacterById, listCharacters } = await import("../src/lib/characters/characters.ts");
   const { isImported } = await import("../src/lib/characters/character-trust.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, [USER]);
@@ -60,12 +61,17 @@ async function main() {
   const bytes = new Uint8Array(Buffer.from(JSON.stringify(card), "utf8"));
   const result = await importCardFile(USER, bytes, "aria.json", { fileType: "json" });
   check("import(json): ok", result.ok === true);
+  // Both ids: the lineage uuid the store takes, and the humane ref that IS
+  // `Character.id` on every surface (§10 A2). importCardFile returns both, so
+  // nothing re-reads the row to find the ref.
   const id = result.ok ? result.characterId : "";
-  check("import(json): returned a cardId", id.length > 0);
+  const ref = result.ok ? result.ref : "";
+  check("import(json): returned a lineage id", id.length > 0);
+  check("import(json): returned a humane ref", isPublicId(ref));
 
-  const ch = await getCharacter(USER, id);
-  check("import(json): resolves via getCharacter", ch?.name === "ImportedAria");
-  check("import(json): appears in the library", (await listCharacters(USER)).some((c) => c.id === id));
+  const ch = await getCharacterById(USER, id);
+  check("import(json): resolves via getCharacterById", ch?.name === "ImportedAria");
+  check("import(json): appears in the library under its REF", (await listCharacters(USER)).some((c) => c.id === ref));
   check("import(json): marked untrusted (imported)", await isImported(USER, id));
 
   // --- admin-only format refused in native mode -----------------------------

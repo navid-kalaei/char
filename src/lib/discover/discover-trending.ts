@@ -59,8 +59,8 @@ async function queryTrending(): Promise<string[]> {
                  ) AS prior_users
           ${USAGE_BY_CHARACTER}
            WHERE ue.kind = ${USAGE_KIND_CHAT}
-             AND ue.character_id IS NOT NULL
-             AND ue.character_id <> ''
+             AND ue.card_id IS NOT NULL
+             AND ue.card_id <> ''
              AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
           ${GROUP_BY_CHARACTER}
           HAVING count(DISTINCT ue.user_id) FILTER (

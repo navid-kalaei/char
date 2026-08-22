@@ -230,10 +230,10 @@ async function createCharacter(f) {
   form.append("file", new File([JSON.stringify(card)], "Akiko.json", { type: "application/json" }));
   const res = await f("/api/chats/import/upload", { method: "POST", body: form });
   if (!res.ok) throw new Error(`card import failed: ${res.status} ${await res.text()}`);
-  return (await res.json()).characterId;
+  return (await res.json()).ref;
 }
 
-async function importChat(f, lineageId) {
+async function importChat(f, characterRef) {
   const form = new FormData();
   form.append("files", new File([ST_CHAT], "Akiko - live.jsonl"));
   const a = await f("/api/chats/import/analyze", { method: "POST", body: form });
@@ -242,7 +242,7 @@ async function importChat(f, lineageId) {
 
   const form2 = new FormData();
   form2.append("files", new File([ST_CHAT], "Akiko - live.jsonl"));
-  form2.append("selections", JSON.stringify({ selections: [{ sha256: sha, lineageId }] }));
+  form2.append("selections", JSON.stringify({ selections: [{ sha256: sha, characterRef }] }));
   const c = await f("/api/chats/import/commit", { method: "POST", body: form2 });
   const body = await c.json();
   return body.results?.[0];
@@ -275,14 +275,14 @@ async function run() {
   });
   check("managed connection set (source=char, model=char-rp)", setConn.ok, `status ${setConn.status}`);
 
-  const lineageId = await createCharacter(f);
-  const imported = await importChat(f, lineageId);
+  const characterRef = await createCharacter(f);
+  const imported = await importChat(f, characterRef);
   check("real ST chat imported", imported?.ok === true, JSON.stringify(imported));
   const chatId = imported?.chatId;
   // §10 A2/A3: every /api/chats/… call addresses the chat by its humane short
   // ref, which the commit result already carries. `chatId` stays for the direct
   // SQL assertions below, which are keyed on the internal id.
-  const chatRef = imported?.chatShortId;
+  const chatRef = imported?.chatRef;
 
   section("1 — The imported history actually composes into a prompt (real model reply)");
 

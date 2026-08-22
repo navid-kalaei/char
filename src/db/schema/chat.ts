@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { characterCard, characterLineage } from "./character";
 import {
   pgTable,
   index,
@@ -28,9 +29,12 @@ export const chat = pgTable(
     characterId: text("character_id").notNull(),
     // Which character (identity), stable across edits. Groups a character's chats
     // and drives "use latest" (shown when characterId !== lineage.currentCardId).
-    // Nullable: backfilled best-effort; null when the owner no longer has the
-    // character.
-    lineageId: text("lineage_id"),
+    // NOT NULL since 0061, and FK-backed since 0065: a chat without a resolvable
+    // character cannot be addressed (`/chats/<characterRef>/<chatRef>`), so the
+    // dangling state was never renderable — it just failed quietly. Deleting a
+    // character with "also delete chats" cascades here; the `?keep=chats` door
+    // tombstones the lineage instead, so kept chats keep resolving.
+    lineageId: text("lineage_id").notNull(),
     title: text().default("").notNull(),
     summary: text().default("").notNull(),
     summarisedThrough: integer("summarised_through").default(0).notNull(),
@@ -74,6 +78,20 @@ export const chat = pgTable(
     forkedFromSeq: integer("forked_from_seq"),
   },
   (table) => [
+    foreignKey({
+      columns: [table.lineageId],
+      foreignColumns: [characterLineage.id],
+      name: "chat_lineage_fkey",
+    }).onDelete("cascade"),
+    // The PINNED snapshot. NO ACTION on purpose: a chat composes against this
+    // exact card forever, so deleting it would silently change what the
+    // conversation means. The card is immutable and shared, so nothing legitimate
+    // needs to.
+    foreignKey({
+      columns: [table.characterId],
+      foreignColumns: [characterCard.cardId],
+      name: "chat_card_fkey",
+    }),
     uniqueIndex("chat_short_id_uq").on(table.shortId),
     index("chat_user_char_idx").using(
       "btree",
@@ -196,6 +214,19 @@ export const chatActive = pgTable(
     chatId: text("chat_id").notNull(),
   },
   (table) => [
+    // Both ends FK'd since 0065: this is a POINTER table, so a row outliving
+    // either end is pure garbage — and it did, silently, until the cascade
+    // existed (0061's chat delete left seven of them behind).
+    foreignKey({
+      columns: [table.chatId],
+      foreignColumns: [chat.id],
+      name: "chat_active_chat_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.characterId],
+      foreignColumns: [characterLineage.id],
+      name: "chat_active_character_fkey",
+    }).onDelete("cascade"),
     primaryKey({ columns: [table.characterId, table.userId], name: "chat_active_pkey" }),
   ],
 );

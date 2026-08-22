@@ -69,19 +69,14 @@ export const POST = withUser(async (req, _ctx, userId) => {
   }
 
   try {
-    const { characterId, cardId, avatarFile } = await createCharacterCard(userId, input, avatar);
     // `cardId` is the snapshot a follow-up PUT needs as `baseCardId` — the creator
     // early-creates (no avatar) to root image generation, then saves via update.
-    //
-    // `shortId` is the lineage's humane ref: what the client's links emit AND,
-    // since §10 A2, the id its follow-up PUT addresses. It used to be `?? null`,
-    // which was survivable while the PUT took the uuid — now a null would hand
-    // the creator a ref that 404s its own save. The lineage was written one line
-    // ago, so an unreadable one is a broken invariant, not an absent value:
-    // fail loudly here rather than shipping a null the client can't use.
-    const shortId = (await getLineage(userId, characterId))?.shortId;
-    if (!shortId) throw new Error(`lineage ${characterId} has no short_id right after create`);
-    return NextResponse.json({ characterId, shortId, cardId, avatarFile });
+    // `ref` is the lineage's humane id: what the client's links emit AND what its
+    // follow-up PUT addresses (§10 A2). `createCharacterCard` returns it, so the
+    // re-read that used to sit here — plus its "no short_id right after create"
+    // invariant check — is gone: you cannot fail to read what you were handed.
+    const { ref, cardId, avatarFile } = await createCharacterCard(userId, input, avatar);
+    return NextResponse.json({ ref, cardId, avatarFile });
   } catch (err) {
     const message = publicErrorMessage(err, "Failed to create the character. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });

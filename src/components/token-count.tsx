@@ -97,8 +97,8 @@ interface ContextTokens {
 }
 
 /** Per-chat "the condensed note was acknowledged" flag. */
-function condensedSeenKey(chatId: string) {
-  return `char:condensed-seen:${chatId}`;
+function condensedSeenKey(chatRef: string) {
+  return `char:condensed-seen:${chatRef}`;
 }
 
 /**
@@ -116,15 +116,16 @@ function condensedSeenKey(chatId: string) {
  * per keystroke.
  */
 export function ContextInfoButton({
-  characterId,
-  chatId,
+  characterRef,
+  chatRef,
   draft,
   messageCount,
   paused,
   className,
 }: {
-  characterId: string;
-  chatId: string;
+  /** Humane refs (§10 A2) — the only ids `/api/tokens/context` accepts. */
+  characterRef: string;
+  chatRef: string;
   draft: string;
   /** Bump on new turns so the condensed state refreshes after a reply lands. */
   messageCount: number;
@@ -143,7 +144,7 @@ export function ContextInfoButton({
   // Per-chat "the condensed note was acknowledged" flag, backed by localStorage.
   // Server + first client render see "1" (dismissed → no dot), then the real
   // stored value is read after hydration. Re-keys automatically on chat switch.
-  const [condensedSeen, setCondensedSeen] = useLocalStorage(condensedSeenKey(chatId), "1", {
+  const [condensedSeen, setCondensedSeen] = useLocalStorage(condensedSeenKey(chatRef), "1", {
     serializer: (v) => v,
     deserializer: (v) => v,
     initializeWithValue: false,
@@ -168,8 +169,8 @@ export function ContextInfoButton({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            characterId,
-            chatId,
+            characterRef,
+            chatRef,
             draft: withDraft ? draftRef.current : "",
           }),
         });
@@ -192,7 +193,7 @@ export function ContextInfoButton({
   // Refresh once per landed turn — the cheap signal that drives the pill.
   useEffect(() => {
     if (!paused) loadContext(false);
-  }, [characterId, chatId, messageCount, paused]);
+  }, [characterRef, chatRef, messageCount, paused]);
 
   // Fresh numbers (including the unsent draft) when the popover opens.
   useEffect(() => {

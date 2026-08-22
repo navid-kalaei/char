@@ -27,13 +27,14 @@ interface Ctx {
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {
   const publicId = decodeURIComponent((await params).id);
   try {
-    const lineageId = await clonePublicCharacter(userId, publicId);
-    if (!lineageId) {
+    const cloned = await clonePublicCharacter(userId, publicId);
+    if (!cloned) {
       return NextResponse.json({ error: "That character isn't available to copy." }, { status: 404 });
     }
-    // `shortId` is the clone's humane URL ref — what the client navigates to.
-    const shortId = (await getLineage(userId, lineageId))?.shortId ?? null;
-    return NextResponse.json({ lineageId, characterId: lineageId, shortId });
+    // One id on the wire: the clone's humane ref, which is what the client
+    // navigates to and what its follow-up calls address (§10 A2). The clone
+    // hands it back, so there is no row to re-read.
+    return NextResponse.json({ ref: cloned.ref });
   } catch (err) {
     const message = publicErrorMessage(err, "Failed to make a copy. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });

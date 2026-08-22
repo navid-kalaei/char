@@ -14,7 +14,7 @@ import { createHash, randomUUID } from "crypto";
 import path from "path";
 import { z } from "zod";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
-import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, max, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
 // strip-only script loader (scripts/ts-register.mjs), which honours neither the
 // "@/" alias nor a bare directory import.
@@ -251,6 +251,10 @@ export interface Lineage {
   source: OwnedSource;
   tagsOverride?: string[];
   addedAt: number;
+  /** Tombstoned by `?keep=chats` (migration 0065): the character is gone, but
+   *  the row survives so its kept conversations stay addressable. Never a
+   *  character on any surface — see `listLineages` / `resolveLineageRef`. */
+  deletedAt: number | null;
 }
 
 export interface LineageHistoryEntry {
@@ -267,6 +271,7 @@ const lineageCols = {
   source: characterLineage.source,
   tagsOverride: characterLineage.tagsOverride,
   addedAt: characterLineage.addedAt,
+  deletedAt: characterLineage.deletedAt,
 };
 
 function rowToLineage(r: {
@@ -277,6 +282,7 @@ function rowToLineage(r: {
   source: string;
   tagsOverride: string[] | null;
   addedAt: number;
+  deletedAt: number | null;
 }): Lineage {
   return {
     id: r.id,
@@ -285,6 +291,7 @@ function rowToLineage(r: {
     currentCardId: r.currentCardId,
     source: r.source as OwnedSource,
     addedAt: r.addedAt,
+    deletedAt: r.deletedAt,
     ...(r.tagsOverride ? { tagsOverride: r.tagsOverride } : {}),
   };
 }
@@ -318,11 +325,12 @@ export async function createLineage(
   source: OwnedSource,
   addedAt: number,
   tagsOverride?: string[]
-): Promise<string> {
+): Promise<{ id: string; shortId: string }> {
   const id = randomUUID();
+  const shortId = newPublicId();
   await db.insert(characterLineage).values({
     id,
-    shortId: newPublicId(),
+    shortId,
     userId,
     currentCardId,
     source,
@@ -330,7 +338,20 @@ export async function createLineage(
     addedAt,
   });
   await appendLineageHistory(id, currentCardId, addedAt);
-  return id;
+  // BOTH halves: the uuid the FKs key on, and the humane ref every URL uses.
+  // Returning one forced four call sites to re-read the row they just wrote.
+  return { id, shortId };
+}
+
+/** uuid → humane ref for a user's lineages. The counterpart-map producers use
+ *  this to key by the id their consumers actually hold (§10 A2); mirrors
+ *  `lib/auth/user-refs.ts` and `images/library.ts`. */
+export async function lineageRefsById(userId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ id: characterLineage.id, shortId: characterLineage.shortId })
+    .from(characterLineage)
+    .where(eq(characterLineage.userId, userId));
+  return new Map(rows.map((r) => [r.id, r.shortId]));
 }
 
 /** A user's owned lineages (most-recent first). */
@@ -338,7 +359,11 @@ export async function listLineages(userId: string): Promise<Lineage[]> {
   const rows = await db
     .select(lineageCols)
     .from(characterLineage)
-    .where(eq(characterLineage.userId, userId))
+    // A tombstoned lineage is storage for kept chats, not a character. This is
+    // THE choke point: listCharacters is the only caller, so excluding here
+    // keeps a deleted character out of the library, the studio picker and
+    // every name map at once.
+    .where(and(eq(characterLineage.userId, userId), isNull(characterLineage.deletedAt)))
     .orderBy(desc(characterLineage.addedAt));
   return rows.map(rowToLineage);
 }
@@ -350,19 +375,50 @@ export async function listLineages(userId: string): Promise<Lineage[]> {
  * 6): a ref that exists but belongs to someone else resolves to null, exactly
  * like a ref that doesn't exist. Internal id → short lookups go through
  * getLineage(), not this.
+ *
+ * Tombstoned lineages (`?keep=chats`) are REFUSED by default — fail closed, so
+ * a deleted character cannot be edited, published, imaged or chatted-into
+ * through any of the ~17 surfaces that resolve a ref. `includeDeleted` is the
+ * explicit opt-in, and only the two chat pages take it: their whole job is to
+ * open a conversation the user deliberately kept.
  */
 export async function resolveLineageRef(
   userId: string,
   ref: string,
+  { includeDeleted = false }: { includeDeleted?: boolean } = {},
 ): Promise<ResolvedRef | null> {
   const rows = await db
     .select({ id: characterLineage.id, shortId: characterLineage.shortId })
     .from(characterLineage)
     .where(
-      and(eq(characterLineage.userId, userId), eq(characterLineage.shortId, ref)),
+      and(
+        eq(characterLineage.userId, userId),
+        eq(characterLineage.shortId, ref),
+        ...(includeDeleted ? [] : [isNull(characterLineage.deletedAt)]),
+      ),
     )
     .limit(1);
   return rows[0] ?? null;
+}
+
+/**
+ * Tombstone a lineage instead of deleting it: the `?keep=chats` half of
+ * `deleteCharacterCard`. History and labels are deliberately KEPT — a kept chat
+ * pins a snapshot, and `getCharacterSnapshot` walks the history to prove
+ * entitlement to it, so clearing them would make the conversation unreadable.
+ * Idempotent, and userId-scoped like every other write here.
+ */
+export async function tombstoneLineage(
+  userId: string,
+  lineageId: string,
+  at: number,
+): Promise<void> {
+  const updated = await db
+    .update(characterLineage)
+    .set({ deletedAt: at })
+    .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)))
+    .returning({ id: characterLineage.id });
+  if (updated.length === 0) throw new LineageNotFoundError(lineageId);
 }
 
 /** A single lineage scoped to its owner, or null. */

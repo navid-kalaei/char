@@ -17,11 +17,9 @@ import { chatSessionApi } from "@/lib/api-urls";
  * chats/page.tsx, which builds the array — one declaration for the pair.
  */
 export interface ChatRow {
-  chatId: string;
-  characterId: string;
-  /** URL refs (humane short ids). Since §10 A2 these address the API too, not
-   *  just `chatUrl()` — `chatId`/`characterId` stay for React keys and the
-   *  published-state joins. */
+  /** The humane short refs (§10 A2) — the ONE id currency that reaches a
+   *  client. They address the API as well as `chatUrl()`, and `chatRef` is
+   *  unique, so it doubles as the React key: no uuid crosses the wire. */
   characterRef: string;
   chatRef: string;
   characterName: string;
@@ -160,7 +158,7 @@ export function ChatsView({ rows }: Props) {
         <ul className="divide-y divide-border overflow-hidden rounded-xl border bg-card">
           {filtered.map((row) => (
             <li
-              key={row.chatId}
+              key={row.chatRef}
               className="group relative flex items-stretch transition-colors hover:bg-accent/40 focus-within:bg-accent/40"
             >
               <Link

@@ -106,6 +106,13 @@ export function useMessageStreaming({
     // On failure: drop a brand-new placeholder turn, roll a swipe back to its
     // previous alternative, or restore a continued reply to its base text —
     // never destroy the existing reply.
+    //
+    // The user's own message DELIBERATELY survives a failed send: it is what
+    // leaves the thread ending on a user turn, which is the condition
+    // `retryReply` needs ("the only way back without typing a new message" —
+    // use-chat-messages.ts) and what `canRetry` tests. Do not "fix" this into a
+    // two-turn rollback; the tests below pin it, and the composer separately
+    // restores the draft so nothing is lost either way.
     const rollback = () =>
       setMessages((m) =>
         isContinue ? withLastContent(m, base) : isSwipe ? settleSwipe(m) : m.slice(0, -1),
@@ -119,8 +126,9 @@ export function useMessageStreaming({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          characterId,
-          chatId,
+          // No ids in the body: the chat rides the path and the character is
+          // derived from it (§10 A3). `characterId`/`chatId` here are analytics
+          // keys only — the schema stripped them, so sending them was a lie.
           message,
           swipe: isSwipe || undefined,
           continue: isContinue || undefined,

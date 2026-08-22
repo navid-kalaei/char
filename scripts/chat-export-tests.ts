@@ -13,7 +13,7 @@
 // USERS_ROOT under the temp dir, then clean it up at the end.
 
 import { ensureDatabaseUrl } from "./test-support.ts";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { seedLineage, shortIdSql } from "./lib/test-ids.mjs";
 
 // Chats + registries are Postgres-backed — load DATABASE_URL from .env.local.
 ensureDatabaseUrl();
@@ -64,10 +64,15 @@ async function main() {
   // Seed chat rows directly. The chat row holds metadata in real columns; the
   // messages live in chat_message rows — seed both.
   const seed = async (userId: string, opts: SeedOpts) => {
+    // `lineage_id` is NOT NULL since 0061 and FK-backed since 0065, so the
+    // fixture's synthetic identity must be a real row. It still carries no
+    // card — this suite is about export shape and isolation, not about
+    // resolving character names.
+    const lineageId = await seedLineage(pgPool, userId, `lin-${userId}-${opts.characterId}`, opts.characterId);
     await pgPool.query(
-      `INSERT INTO chat (id, short_id, user_id, character_id, title, created_at, updated_at)
-       VALUES ($1, ${shortIdSql()}, $2, $3, $4, $5, $5)`,
-      [opts.id, userId, opts.characterId, opts.title ?? "", opts.at]
+      `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
+       VALUES ($1, ${shortIdSql()}, $2, $3, $4, $5, $6, $6)`,
+      [opts.id, userId, opts.characterId, lineageId, opts.title ?? "", opts.at]
     );
     const messages = opts.messages ?? [{ role: "character", content: "hi", at: opts.at }];
     for (let i = 0; i < messages.length; i++) {

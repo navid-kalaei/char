@@ -10,7 +10,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { studioSession, studioTurn } from "@/db/schema/studio";
 import { withChatTx } from "@/lib/chat/chat-locks";
-import { getCharacter } from "@/lib/characters/characters";
+import { getCharacterById } from "@/lib/characters/characters";
 import { getBalance } from "@/lib/billing/wallet";
 import { readSettings } from "@/lib/settings/settings";
 import { runTask } from "@/lib/prompts/task-executor";
@@ -116,7 +116,7 @@ export async function deriveAssistant(
   /** Live raw task-output deltas (route streaming); absent on the queue runner. */
   onDelta?: (text: string) => void,
 ): Promise<DeriveOutcome> {
-  const character = await getCharacter(userId, ctx.session.characterLineageId);
+  const character = await getCharacterById(userId, ctx.session.characterLineageId);
   const sheet = character
     ? `Name: ${character.name}\n\nDescription:\n${character.description}`.slice(0, 50_000)
     : "Name: (unknown)";

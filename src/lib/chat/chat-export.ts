@@ -1,4 +1,4 @@
-import { getCharacter, getCharacterSnapshot } from "@/lib/characters/characters";
+import { getCharacterSnapshot } from "@/lib/characters/characters";
 import { listAllChatsForExport, type ChatMessage, type ChatSessionForExport } from "@/lib/chat/chats";
 import { chatUsageRowsForUser, type ChatUsageRow } from "@/lib/billing/usage-log";
 
@@ -61,6 +61,11 @@ export interface ExportedChatModelSegment {
 }
 
 export interface ExportedChat {
+  /** The chat's humane SHORT ref (§10 A2). This document is a user-downloadable
+   *  artifact and the admin viewer's selection key — a uuid here would resolve
+   *  nowhere, while a ref pastes straight into /chats/<char>/<ref>. The
+   *  `segmentsByChat` join below is keyed on the uuid, so it looks up by
+   *  `chat.id` and only the emitted field is the ref. */
   id: string;
   characterId: string;
   characterName: string | null;
@@ -209,25 +214,18 @@ export async function buildUserChatExport(
   const genByMessage = generationsByMessage(usageRows);
 
   // Resolve names by the chat's IDENTITY (lineageId) → its PINNED snapshot, not
-  // by the pinned cardId (which is snapshot-grained and not a key into the now
-  // lineage-keyed getCharacter; after an edit/revert it's a historical cardId
-  // that no lineage's currentCardId equals → would always resolve null). The
-  // pinned snapshot gives the exact name the chat composes against. Orphaned
-  // chats (null lineageId, owner no longer has the character) fall back to the
-  // tolerant cardId shim, best-effort. Cached per (lineageId, cardId).
+  // by the pinned cardId (which is snapshot-grained: after an edit/revert it is
+  // a historical cardId no lineage's currentCardId equals, so it would always
+  // resolve null). The pinned snapshot gives the exact name the chat composes
+  // against. Cached per (lineageId, cardId).
   const nameCache = new Map<string, string | null>();
-  async function characterName(
-    lineageId: string | null,
-    cardId: string
-  ): Promise<string | null> {
-    const key = `${lineageId ?? ""}:${cardId}`;
+  async function characterName(lineageId: string, cardId: string): Promise<string | null> {
+    const key = `${lineageId}:${cardId}`;
     const cached = nameCache.get(key);
     if (cached !== undefined) return cached;
     let name: string | null = null;
     try {
-      const c = lineageId
-        ? await getCharacterSnapshot(targetUser.id, lineageId, cardId)
-        : await getCharacter(targetUser.id, cardId);
+      const c = await getCharacterSnapshot(targetUser.id, lineageId, cardId);
       name = c?.name ?? null;
     } catch {
       name = null;
@@ -240,7 +238,7 @@ export async function buildUserChatExport(
   for (const chat of chats) {
     const models = segmentsByChat.get(chat.id) ?? [];
     exported.push({
-      id: chat.id,
+      id: chat.shortId,
       characterId: chat.characterId,
       characterName: await characterName(chat.lineageId, chat.characterId),
       title: chat.title,

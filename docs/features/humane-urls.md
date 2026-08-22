@@ -48,12 +48,29 @@ a ref that doesn't exist. There is no redirect layer.
   resolvers.
 - **Every emitter hands out short refs natively** — there is no fallback layer
   to lean on:
-  - `Character.shortId` and `ChatSession.shortId` are set on every store read;
-    `ResumeInfo` carries `chatShortId`; `GeneratedImageView` carries
-    `characterRef`. Since the API cutover (2026-08-21), `Persona`, `Lorebook`,
-    `LorebookEntry`, the studio session/turn and the generated image have no
-    separate `shortId` field at all — their `id` **is** the ref, and the uuid
-    stays inside the owning store module.
+  - **No view type carries a `shortId` field beside its `id` any more.** For
+    `Persona`, `Lorebook`, `LorebookEntry`, the studio session/turn, the
+    generated image and the comment, the `id` **is** the ref (API cutover,
+    2026-08-21); `Character` joined them in the follow-up that closed F7, and
+    `GeneratedImageView` carries `characterRef`. Chats keep the split
+    *explicitly* rather than by accident: `ChatSession` is the INTERNAL domain
+    object (uuid `id` + `shortId`) and `ChatWire` is what crosses the boundary,
+    with one `id` that is the ref — the studio two-type shape
+    (`StudioSessionRow` / `studioSessionWireSchema`), since a chat is genuinely
+    both an internal object (extraction, summarisation, billing, advisory
+    locks) and a wire payload. `chatToWire()` is the single place the uuid is
+    dropped.
+  - **The counterpart maps are ref-keyed at the PRODUCER.**
+    `getResumeChatMap`, `getResumeInfoMap` and `getActiveChatMap` return
+    `Map`s keyed by character ref and valued with a chat ref (`ResumeInfo`
+    carries `chatRef`); `listPublishedSourceRefs`, the studio activity and
+    image-count maps and the lorebook junction (`Lorebook.characterRefs`) do
+    the same. That is deliberate: a map keyed in one id space and read in the
+    other compiles fine and returns `undefined`, and the read sites `?? id` the
+    miss into a rendered raw id. Fixing it at the producer — inside functions
+    the suites cover — beats fixing it at each page, and `Map` over `Record`
+    means `x.get(c.id)` forces a human onto the line the day a currency flips,
+    where `x[c.id]` would compile forever.
   - Create/clone/import API responses include the ref (`POST /api/characters`,
     `…/clone`, `/api/chats/import/*`, chat creation, chat-import commit
     outcomes, persona/lorebook creates).

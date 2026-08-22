@@ -34,7 +34,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
-import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
+import { seedLineage, shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3186: below community-favorites' 3187 (3188 community-images, 3189 character-remix,
 // 3190 character-publish, 3191 chat-fork, 3192 chat-publish, 3193 social, 3194 persona,
@@ -297,10 +297,14 @@ async function seedImage(pool, uid, lineageId, tag) {
 async function seedChat(pool, userId, cardId, title) {
   const chatId = crypto.randomUUID();
   const now = Date.now();
+  // `lineage_id` is NOT NULL since 0061 and FK-backed since 0065, so the
+  // synthetic identity has to be a real lineage row. Per (user, card) so two
+  // users chatting the same published card don't share one.
+  const lineageId = await seedLineage(pool, userId, `lin-${userId}-${cardId}`, cardId);
   await pool.query(
     `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
-     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, $5, $5)`,
-    [chatId, userId, cardId, title, now],
+     VALUES ($1, ${shortIdSql()}, $2, $3, $4, $5, $6, $6)`,
+    [chatId, userId, cardId, lineageId, title, now],
   );
   const lines = [
     ["character", `Opening line ${RUN}`],

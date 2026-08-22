@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { getLineage } from "@/lib/characters/character-store";
 import { z } from "zod";
 import { importCardFromUrl } from "@/lib/characters/import";
 import { ageRestrictedResponse, getSession, isActiveAdmin } from "@/lib/auth/current-user";
@@ -47,11 +46,8 @@ export async function POST(req: Request) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
-  // The lineage's humane URL ref — what the success panel's chat link emits.
-  const shortId = (await getLineage(userId, result.characterId))?.shortId ?? null;
-  return NextResponse.json({
-    fileName: result.fileName,
-    characterId: result.characterId,
-    shortId,
-  });
+  // The lineage's humane URL ref — what the success panel's chat link emits, and
+  // the only id this route hands out (§10 A2). `importCardFile` returns it, so
+  // there is no row to re-read.
+  return NextResponse.json({ fileName: result.fileName, ref: result.ref });
 }

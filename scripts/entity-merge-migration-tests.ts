@@ -92,7 +92,8 @@ async function main() {
       [chatB1, userB],
     ] as const) {
       await pool.query(
-        `INSERT INTO chat (id, short_id, user_id, character_id, created_at, updated_at) VALUES ($1,${shortIdSql()},$2,'card-x',1000,1000)`,
+        // `lineage_id` is NOT NULL since 0061; no FK, so a synthetic id suffices.
+        `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, created_at, updated_at) VALUES ($1,${shortIdSql()},$2,'card-x','lin-card-x',1000,1000)`,
         [id, uid]
       );
     }

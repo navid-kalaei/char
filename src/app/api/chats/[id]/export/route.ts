@@ -4,7 +4,7 @@ import {
   readChatById,
   resolveChatRef,
 } from "@/lib/chat/chats";
-import { getCharacter } from "@/lib/characters/characters";
+import { getCharacterById } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { stChatExportFilename } from "@/lib/chat/chat-export";
 import { toStJsonl } from "@/lib/chat-import/st-export";
@@ -63,7 +63,7 @@ export const GET = withUser(async (req, { params }: Ctx, userId) => {
     // Not "403 not yours" — 404, so this can't be used to enumerate which chat ids exist.
     if (!chat) return NextResponse.json({ error: "Chat not found." }, { status: 404 });
 
-    const character = chat.lineageId ? await getCharacter(userId, chat.lineageId) : null;
+    const character = chat.lineageId ? await getCharacterById(userId, chat.lineageId) : null;
     const persona = await getActivePersona(userId).catch(() => null);
 
     const body = toStJsonl(chat.messages, {

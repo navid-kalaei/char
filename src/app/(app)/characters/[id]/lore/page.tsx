@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { resolveLineageRef } from "@/lib/characters/character-store";
 import { characterEditorUrl } from "@/lib/app-urls";
-import { getCharacter, characterToCardInput } from "@/lib/characters/characters";
+import { getCharacterById, characterToCardInput } from "@/lib/characters/characters";
 import { characterLoreView } from "@/lib/lorebooks/lorebooks";
 import { Button } from "@/components/ui/button";
 import { CharacterLoreSection } from "../CharacterLoreSection";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  * menu and a pointer on the edit page. Lore lived only at the bottom of the long
  * edit form before — undiscoverable; this gives it its own destination and keeps
  * the edit form focused on the (versioned) card. Same auth + data path as the
- * edit page: `requireUserId()` gate, owner-scoped `getCharacter`, and the lore
+ * edit page: `requireUserId()` gate, owner-scoped `getCharacterById`, and the lore
  * view derived on the server.
  */
 export default async function CharacterLorePage(props: {
@@ -28,10 +28,10 @@ export default async function CharacterLorePage(props: {
   const resolved = await resolveLineageRef(userId, ref);
   if (!resolved) notFound();
   const lineageId = resolved.id;
-  const character = await getCharacter(userId, lineageId);
+  const character = await getCharacterById(userId, lineageId);
   if (!character) notFound();
 
-  // getCharacter sets `id` to the lineageId — the key the lorebook junction and
+  // getCharacterById sets `id` to the lineageId — the key the lorebook junction and
   // the inference path both use.
   const loreView = await characterLoreView(userId, character.id);
   const cardInput = characterToCardInput(character);

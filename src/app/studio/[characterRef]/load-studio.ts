@@ -3,7 +3,7 @@
 // client effects). Session resolution is get-or-create — the chat room's
 // precedent — so the client always has a session to post turns at.
 
-import { listCharacters, getCharacter } from "@/lib/characters/characters";
+import { listCharacters, getCharacterById } from "@/lib/characters/characters";
 import { listGenerableCharacters } from "@/lib/characters/public-library";
 import { getResumeInfoMap } from "@/lib/chat/chats";
 import { ensureStudioFreeGrant } from "@/lib/billing/promo/studio-free-grant";
@@ -23,7 +23,7 @@ import {
   setStudioActive,
   type StudioSessionRow,
 } from "@/lib/studio/sessions";
-import { db } from "@/db/index";
+import { characterLineage, db } from "@/db/index";
 import { studioSession } from "@/db/schema/studio";
 import { generatedImage } from "@/db/schema/images";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
@@ -66,34 +66,39 @@ export interface StudioRoomData {
   defaultChips: string[];
 }
 
-/** Newest studio-session activity per lineage — the studio half of "last used". */
+/** Newest studio-session activity per character, keyed by the character's humane
+ *  REF — the id its consumer (`Character.id`) holds since §10 A2. Re-keyed here,
+ *  at the producer, rather than translated at the call site: both ids are
+ *  `string`, so a mismatch would silently read as "never used" instead of
+ *  failing. The join also drops sessions whose lineage is gone. */
 async function studioActivityMap(userId: string): Promise<Map<string, number>> {
   const rows = await db
     .select({
-      lineageId: studioSession.characterLineageId,
+      ref: characterLineage.shortId,
       at: sql<number>`max(${studioSession.updatedAt})`,
     })
     .from(studioSession)
+    .innerJoin(characterLineage, eq(characterLineage.id, studioSession.characterLineageId))
     .where(eq(studioSession.userId, userId))
-    .groupBy(studioSession.characterLineageId)
+    .groupBy(characterLineage.shortId)
     .orderBy(desc(sql`max(${studioSession.updatedAt})`));
-  return new Map(rows.map((r) => [r.lineageId, Number(r.at)]));
+  return new Map(rows.map((r) => [r.ref, Number(r.at)]));
 }
 
 /** Viewer-owned generated-image counts per lineage — the home cards' meta line
  *  ("12 images · 2h ago"). Covered by generated_image_user_created_idx. */
 async function imageCountMap(userId: string): Promise<Map<string, number>> {
+  // Ref-keyed, for the same reason as `studioActivityMap` above.
   const rows = await db
     .select({
-      lineageId: generatedImage.characterLineageId,
+      ref: characterLineage.shortId,
       n: sql<number>`count(*)`,
     })
     .from(generatedImage)
-    .where(and(eq(generatedImage.userId, userId), isNotNull(generatedImage.characterLineageId)))
-    .groupBy(generatedImage.characterLineageId);
-  return new Map(
-    rows.flatMap((r) => (r.lineageId ? [[r.lineageId, Number(r.n)] as const] : [])),
-  );
+    .innerJoin(characterLineage, eq(characterLineage.id, generatedImage.characterLineageId))
+    .where(eq(generatedImage.userId, userId))
+    .groupBy(characterLineage.shortId);
+  return new Map(rows.map((r) => [r.ref, Number(r.n)]));
 }
 
 /** The community browse set, failure-isolated (rule 13): a broken catalog read
@@ -117,13 +122,13 @@ export async function loadPickerCharacters(userId: string): Promise<StudioPicker
     imageCountMap(userId),
   ]);
   return characters
-    .filter((c) => !c.archived && c.shortId)
+    .filter((c) => !c.archived)
     .map((c) => ({
-      ref: c.shortId ?? "",
+      ref: c.id,
       name: c.name,
       avatarPath: c.avatarPath,
       favorite: c.favorite,
-      lastUsedAt: Math.max(studioAt.get(c.id) ?? 0, resume[c.id]?.at ?? 0),
+      lastUsedAt: Math.max(studioAt.get(c.id) ?? 0, resume.get(c.id)?.at ?? 0),
       imageCount: counts.get(c.id) ?? 0,
     }));
 }
@@ -138,10 +143,10 @@ export async function loadStudioRoom(
   sessionRef: string,
 ): Promise<StudioRoomData | null> {
   const [character, session] = await Promise.all([
-    getCharacter(userId, lineageId),
+    getCharacterById(userId, lineageId),
     resolveStudioSession(userId, sessionRef),
   ]);
-  if (!character?.shortId || !session || session.characterLineageId !== lineageId) return null;
+  if (!character || !session || session.characterLineageId !== lineageId) return null;
 
   const [turns, list, pickerCharacters, communityCharacters, models, settings, landing, freeGrant] =
     await Promise.all([
@@ -159,7 +164,7 @@ export async function loadStudioRoom(
 
   return {
     character: {
-      ref: character.shortId,
+      ref: character.id,
       lineageId,
       name: character.name,
       avatarPath: character.avatarPath,

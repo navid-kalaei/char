@@ -69,7 +69,7 @@ export default async function LorebooksPage() {
       ) : (
         <ul className="space-y-4">
           {lorebooks.map((book) => {
-            const charNames = book.characterIds.map((id) => charName.get(id) ?? "Unknown");
+            const charNames = book.characterRefs.map((ref) => charName.get(ref) ?? "Unknown");
             const personaNames = personasFor(book);
             return (
               <li key={book.id}>

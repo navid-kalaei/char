@@ -12,6 +12,7 @@
 //   Run: node --import ./scripts/ts-register.mjs scripts/prompt-lifecycle-tests.ts
 
 import { readFileSync } from "fs";
+import { newPublicId } from "../src/lib/short-id.ts";
 import { ensureDatabaseUrl } from "./test-support.ts";
 
 ensureDatabaseUrl();
@@ -102,14 +103,17 @@ async function main() {
     const createdAt = new Date(Date.now() - (opts.ageDays ?? 0) * DAY_MS).toISOString();
     await pgPool.query(
       `INSERT INTO llm_task_run
-         (id, user_id, task, prompt_id, model, group_id, attempt, input, output,
+         (id, short_id, user_id, task, prompt_id, model, group_id, attempt, input, output,
           cost_micro, duration_ms, outcome, final_text, created_at, failure_code, failure_detail)
-       VALUES ($1,$2,$3,$4,$5,$6,1,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+       VALUES ($1,$16,$2,$3,$4,$5,$6,1,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [
         id, opts.userId, TASK, opts.promptId, opts.model, uuid(),
         opts.input ?? "raw input", opts.output ?? "raw output",
         opts.costMicro, opts.durationMs, opts.outcome, opts.finalText ?? null, createdAt,
         opts.failureCode ?? null, opts.failureDetail ?? null,
+        // $16 — the run's humane ref (NOT NULL since 0064); the suite addresses
+        // rows by their uuid PK, so this only has to exist and be unique.
+        newPublicId(),
       ],
     );
     return id;

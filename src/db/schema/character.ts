@@ -33,6 +33,17 @@ export const characterPointer = pgTable(
     addedAt: bigint("added_at", { mode: "number" }).notNull(),
   },
   (table) => [
+    // Cards are IMMUTABLE and SHARED (content-addressed, deduped across users),
+    // so a reference to one must never be able to dangle. NO ACTION rather than
+    // cascade: deleting a card out from under a live reference is the mistake,
+    // not something to propagate. Nothing deletes cards today — the "later GC
+    // sweep" the store's comment promises was never built — which is exactly
+    // why the constraint is cheap now and load-bearing the day it is.
+    foreignKey({
+      columns: [table.cardId],
+      foreignColumns: [characterCard.cardId],
+      name: "character_pointer_card_fkey",
+    }),
     index("character_pointer_user_idx").using(
       "btree",
       table.userId.asc().nullsLast(),
@@ -64,8 +75,34 @@ export const characterLineage = pgTable(
     source: text().notNull(),
     tagsOverride: jsonb("tags_override").$type<string[]>(),
     addedAt: bigint("added_at", { mode: "number" }).notNull(),
+    /**
+     * Tombstone for `DELETE /api/characters/[id]?keep=chats` — the door that
+     * removes the character but PROMISES to keep its conversations.
+     *
+     * The row has to survive for that promise to mean anything: a chat is
+     * addressed `/chats/<characterRef>/<chatRef>` and the page resolves the
+     * character segment, so hard-deleting the lineage left the kept chats
+     * unopenable (and, once the list stopped rendering rows it couldn't
+     * address, invisible). It is also what lets `chat.lineage_id` carry a real
+     * foreign key: the only remaining hard delete is the one that takes the
+     * chats with it.
+     *
+     * A tombstoned lineage is NOT a character. `listLineages` (and therefore
+     * the library, the studio picker and every name map) excludes it, and
+     * `resolveLineageRef` refuses it unless a caller explicitly opts in — the
+     * chat pages are the only two that do.
+     */
+    deletedAt: bigint("deleted_at", { mode: "number" }),
   },
   (table) => [
+    // The lineage's CURRENT snapshot. Same reasoning as the pointer above: a
+    // character whose card vanished renders as nothing, so the reference is not
+    // allowed to dangle.
+    foreignKey({
+      columns: [table.currentCardId],
+      foreignColumns: [characterCard.cardId],
+      name: "character_lineage_current_card_fkey",
+    }),
     uniqueIndex("character_lineage_short_id_uq").on(table.shortId),
     index("character_lineage_user_idx").using(
       "btree",
@@ -97,6 +134,19 @@ export const characterLineageHistory = pgTable(
     at: bigint({ mode: "number" }).notNull(),
   },
   (table) => [
+    // History belongs to its lineage: `deleteLineage` deletes these by hand, and
+    // every path that did not go through it leaked them (161 orphans by the time
+    // this landed). The cascade is the guarantee that hand-written delete was.
+    foreignKey({
+      columns: [table.lineageId],
+      foreignColumns: [characterLineage.id],
+      name: "character_lineage_history_lineage_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.cardId],
+      foreignColumns: [characterCard.cardId],
+      name: "character_lineage_history_card_fkey",
+    }),
     index("character_lineage_history_lineage_idx").using(
       "btree",
       table.lineageId.asc().nullsLast(),
@@ -122,6 +172,16 @@ export const characterCardLabel = pgTable(
     at: bigint({ mode: "number" }).notNull(),
   },
   (table) => [
+    foreignKey({
+      columns: [table.lineageId],
+      foreignColumns: [characterLineage.id],
+      name: "character_card_label_lineage_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.cardId],
+      foreignColumns: [characterCard.cardId],
+      name: "character_card_label_card_fkey",
+    }),
     index("character_card_label_lineage_idx").using(
       "btree",
       table.lineageId.asc().nullsLast(),
@@ -199,6 +259,14 @@ export const characterRemix = pgTable(
     at: bigint({ mode: "number" }).notNull(),
   },
   (table) => [
+    // The remixer's OWN lineage — a private row, so it goes when they delete the
+    // character. `source_public_id` deliberately keeps no FK: provenance has to
+    // outlive the original's removal.
+    foreignKey({
+      columns: [table.lineageId],
+      foreignColumns: [characterLineage.id],
+      name: "character_remix_lineage_fkey",
+    }).onDelete("cascade"),
     // "Which published characters are remixes of THIS one" — the Remixes shelf,
     // the family walk, and the Discover badge batch all read by source.
     index("character_remix_source_idx").on(table.sourcePublicId),

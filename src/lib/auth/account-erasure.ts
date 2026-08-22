@@ -53,6 +53,86 @@ export function deletedAccountCutoffIso(retentionDays = DELETED_ACCOUNT_RETENTIO
   return new Date(Date.now() - Math.max(0, retentionDays) * MS_PER_DAY).toISOString();
 }
 
+/**
+ * WHAT HAPPENS TO EVERY USER-KEYED TABLE WHEN AN ACCOUNT IS DELETED.
+ *
+ * This exists because the erasure sweep below is a hand-written list of DELETEs,
+ * and nothing about adding a new user-keyed table forces anyone to think about
+ * it. The retention *window* has a drift guard; the *coverage* had none, so a
+ * new table holding conversation-grade content would simply never be erased —
+ * silently, forever, on an 18+ platform. That is a privacy liability that grows
+ * with the codebase rather than a bug that shows up once.
+ *
+ * `test:account-erasure` asserts this classification is EXHAUSTIVE against
+ * `information_schema`: every table with a `user_id` column must appear in
+ * exactly one bucket, and every name here must still exist. Add a table and the
+ * suite fails until you say what happens to it — the schema equivalent of
+ * `assertNever`.
+ *
+ * It is a POLICY DECLARATION, not a description of the code. Deciding a table
+ * survives is a legitimate answer; leaving it unlisted is not. Where a `survives`
+ * reason reads as a question rather than a decision, that is deliberate: those
+ * are the open items in `docs/reviews/open-gaps-2026-07-19.md`, now visible
+ * instead of implicit.
+ *
+ * Better Auth's own tables (`user`, `session`, `account`, `verification`,
+ * `twoFactor`, `rateLimit`) are absent on purpose — they key on `userId`/`id`,
+ * they are owned by its migrator, and its own FK cascade removes them.
+ */
+export const ERASURE_COVERAGE = {
+  /** Rows DELETED outright once the retention window closes. */
+  erased: [
+    "chat", // batched below; cascades messages, swipes, memory entities, scenes
+    "chat_active",
+    "chat_archive",
+    "chat_deleted",
+    "chat_memory_job",
+    "vector_memory", // raw message text; no FK to chat, so no cascade reaches it
+    "creator_idea", // + creator_suggestion / _deal / _cast_member / _portrait_batch by FK
+    "creator_suggestion",
+    "creator_deal",
+    "creator_cast_member",
+    "creator_portrait_batch",
+    "llm_task_run", // purged IMMEDIATELY by retireDeletedUser, not on this sweep
+    "user_secret", // ditto: a BYOK credential is liability, never evidence
+  ],
+  /** Rows KEPT (they are records), with their content-bearing columns cleared. */
+  scrubbed: [
+    "webhook_event", // raw_body/payload carry email/name/card-last4
+    "provider_snapshot", // payload re-fills from the daily export until it ages out
+  ],
+  /** Rows kept in full. Each needs a REASON — "we didn't think about it" is not one. */
+  survives: {
+    wallet: "financial record — accounting + the chargeback window; holds no content",
+    wallet_ledger: "financial record; append-only audit of every credit/debit",
+    wallet_reserve: "financial record; the reserve/settle audit trail",
+    payment_customer: "financial record — the provider-side customer link",
+    payment_topup: "financial record — the PI-vs-Checkout double-credit gate",
+    promo_redemption: "financial record — proves a grant was issued once",
+    usage_event: "billing + Discover ranking input; denormalized, holds no prose",
+    analytics_event: "behavioral metadata, no content; deleting it holes historical funnels",
+    chat_rate_hit: "abuse-control counter, no content",
+    pending_trace_erasure: "the erasure QUEUE itself — deleting it would strand the work",
+    character_lineage: "library asset, not conversation (open policy question)",
+    character_pointer: "library asset — the entitlement to a shared, deduped card",
+    character_archive: "library asset — an id-set registry over the above",
+    character_imported: "library asset — the trust flag over the above",
+    persona: "library asset, not conversation (open policy question)",
+    persona_pref: "library asset — the active/default pointer",
+    lorebook: "library asset, not conversation (open policy question)",
+    generated_image: "library asset; bytes are content-addressed and may be shared",
+    studio_session: "library asset — the studio's own history; rides the studio_turn decision",
+    studio_turn:
+      "OPEN — holds user-typed image prompts, which are conversation-grade. " +
+      "Options + cost in docs/reviews/open-gaps-2026-07-19.md (library-assets entry)",
+    studio_active: "pointer only, no content",
+    comment: "public prose; tombstoned by the §5 cascade rather than deleted",
+    reaction: "public social signal, no prose",
+    favorite: "public social signal, no prose",
+    notification: "public social signal; tombstoned with its target",
+  },
+} as const;
+
 export interface AccountErasureResult {
   /** Tombstones found past the window and attempted this tick. */
   scanned: number;

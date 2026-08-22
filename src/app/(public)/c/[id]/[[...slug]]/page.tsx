@@ -247,11 +247,12 @@ export default async function CharacterPage(props: PageProps) {
   // this page and Discover agree on what counts as a browsable tag.
   const browsableTags = displayTags(character.tags);
   // The viewer's own copy, as BOTH keys: internal id for data loads, humane
-  // short id for the links (UUID URLs no longer resolve).
+  // short id for the links (UUID URLs no longer resolve — so the ref comes only
+  // from a real lineage row, never from the uuid as a fallback).
   const ownLineage =
     isOwn && viewerId ? await getLineage(viewerId, row.sourceLineageId) : viewerLineage;
   const ownLineageId = isOwn ? row.sourceLineageId : (viewerLineage?.id ?? null);
-  const ownLineageRef = ownLineage?.shortId ?? ownLineageId;
+  const ownLineageRef = ownLineage?.shortId ?? null;
   const studioPath = ownLineageRef ? studioUrl(ownLineageRef) : null;
 
   // ONE batch lookup for every identity this page renders: story publishers, the

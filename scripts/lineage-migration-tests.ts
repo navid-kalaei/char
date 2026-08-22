@@ -78,6 +78,18 @@ async function main() {
 
   const pool = new Pool({ connectionString: url });
   try {
+    // This suite REPLAYS a pre-lineage migration, so it has to recreate the
+    // schema of that era. `chat.lineage_id` became NOT NULL in 0061 (which also
+    // deleted the orphan rows this test seeds) and FK-backed in 0065 — and in
+    // the legacy state the column held a CARD id, which by definition is not in
+    // `character_lineage`. Drop both on the SCRATCH database so that state is
+    // representable again. No restore needed — the finally drops the whole
+    // database. Same shape as the `short_id DEFAULT` toggle in `runBackfill`.
+    await pool.query(`ALTER TABLE chat ALTER COLUMN lineage_id DROP NOT NULL`);
+    await pool.query(`ALTER TABLE chat DROP CONSTRAINT IF EXISTS chat_lineage_fkey`);
+    await pool.query(`ALTER TABLE chat_active DROP CONSTRAINT IF EXISTS chat_active_character_fkey`);
+    await pool.query(`ALTER TABLE lorebook_character DROP CONSTRAINT IF EXISTS lorebook_character_character_fkey`);
+
     // ── Insert legacy (pre-lineage) data, keyed by cardId ────────────────────
     const U = "mig-user";
     const cardCreated = "a".repeat(32);
@@ -207,8 +219,12 @@ async function main() {
       "chat: resolvable chat gets lineage_id",
       (await one(`SELECT lineage_id FROM chat WHERE id=$1`, [chatResolvable]))?.lineage_id === linCreated
     );
+    // The 0005 backfill left an unresolvable chat NULL. Migration 0061 later
+    // made that state illegal and deleted such rows, so this asserts what 0005
+    // did on the schema of its day — the constraint above is dropped precisely
+    // to keep this observable.
     check(
-      "chat: orphan chat stays NULL",
+      "chat: orphan chat stays NULL (0005's behaviour; 0061 later deletes these)",
       (await one(`SELECT lineage_id FROM chat WHERE id=$1`, [chatOrphan]))?.lineage_id === null
     );
     check(

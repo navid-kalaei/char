@@ -6,9 +6,9 @@ the honest remainder: what the scheme specifies but the cutover did not build,
 what it deliberately deferred, and what turned up along the way. Every item says
 what is broken TODAY, not what it would be nice to have.*
 
-**Nothing here blocks launch.** Items 3–5 are places where the shipped behavior
-is narrower than §12; 6 is unrelated and pre-existing; 7–11 are what the API
-cutover left. Ticked items should be deleted, not left ticked.
+**Nothing here blocks launch.** What remains is item 6 (unrelated and
+pre-existing) and item 8 (a parked scope decision). Ticked items should be
+deleted, not left ticked.
 
 *Updated 2026-08-21 (second pass), after the API cutover
 (`url-inventory.md` §10–§15, branch `api-url-redesign`, 14 commits, merged to
@@ -17,72 +17,89 @@ and `user.short_id` shipped inside it — every admin page URL and admin API pat
 now names an account by that ref, so uuid is no longer any URL's id format.
 Item 4's "needs a resolve step" note is resolved too: the `?character=`/`?chat=`
 usage filters take short refs and resolve at the API boundary; only the UI
-controls are missing. Items 7–11 are new, and they are the honest remainder of
-the API half — two deliberate carve-outs, two coverage gaps, and one hazard the
-migration walked into.*
+controls are missing.*
+
+*Updated 2026-08-22 (fourth pass). Items **3**, **5** and **9** are DONE and
+therefore deleted, and the numbering of what remains is left alone so links into
+this file keep meaning the same thing:*
+
+- *3 — the wrong-parent 308. Both trees now resolve the LEAF and 308 to canonical
+  when the parent segment disagrees (`chats/[id]/[chatId]/page.tsx`,
+  `studio/[characterRef]/[sessionRef]/page.tsx`), carrying the whole query
+  through `redirectToCanonical`. `/studio`'s mismatch path turned out to be worse
+  than `/chats`': it was a **307 to the wrong character's studio** that silently
+  dropped the session, not a 404. Pinned by the new `npm run
+  test:canonical-parent`, which also pins §10 A10 (a foreign leaf is
+  byte-identical to an absent one) on both trees.*
+- *5 — §12's `/u/<handle>` row now lists all four live tabs.*
+- *9 — the script loader stubs `next/headers` and `next/navigation`
+  (`scripts/stubs/`) instead of failing to resolve them, so a module a `.ts`
+  suite imports can no longer die at IMPORT time for a reason unrelated to the
+  test. The stubs **throw on use** rather than answering "no session" — a quiet
+  answer would let a suite exercise an auth path and pass vacuously. `next/server`
+  is mapped to its real file. Both halves are asserted in `test:short-ids`, and
+  `current-user.ts`'s header now states the request-scoped/data-layer split.*
+
+*Updated 2026-08-22 (fifth pass). Items **4** and **7** are DONE and therefore
+deleted:*
+
+- *4 — the usage log's character/chat filters have UI. Two `Select`s on
+  `/settings/usage` (user mode only; `/admin/usage` is cross-user, where a
+  picker over one account's library would be meaningless), carried through the
+  page URL as humane short refs, verified live: selecting a character rewrites
+  the URL to `?character=<ref>`, the totals drop from 932 requests to the 2 that
+  character actually has, and a reload reproduces the filtered view from the URL
+  alone. The API query the table fetches was ALSO extracted out of the
+  `"use client"` table into `usage-filters.ts` as `usageApiQuery` — it was a
+  second hand-maintained copy of the same field list, which is exactly why the
+  node test had re-typed it a third time (fragility rule 3). One declaration
+  now, and `test:url-search-state` round-trips every field of `UsageFilters`
+  through both serializers, so a filter added without a parse/serialize entry
+  fails there.*
+- *7 — `npm run test:route-contract` (86 assertions) covers the ideas tree's 14
+  handlers and all five admin catalog/prompt doors over HTTP. It deliberately
+  does NOT re-test behaviour the store suites already own; it pins the WIRING a
+  store test structurally cannot see, with three probes per handler: no cookie →
+  401 (proves the path never drifted into `PUBLIC_PATHS`), wrong method while
+  SIGNED IN → 405 (Next answers 405 only when the file is at that path — a moved
+  file answers 404; the session is required because `proxy.ts` 401s a
+  cookie-less probe before Next route-matches), and unknown-but-well-formed refs
+  → the resolver's own status (a 500 there means a path param stopped parsing).
+  Plus §10 A10 no-oracle on `ideaRef`, the zero-balance 402 on both money doors,
+  and the full four-state admin gate matrix. Nothing it does mutates shared
+  state — the admin probes pick arguments that reach the store and are refused.*
+
+**What the fourth pass found on its own** — a defect much larger than the item that
+uncovered it. `test:canonical-parent` could not get any redirect out of the
+studio: every status was 200. The cause was `studio/[characterRef]/loading.tsx`,
+the **same** Suspense-flush trap `admin/loading.tsx` had already shipped once
+(§7). The sweep that followed found six more shadowed pages —
+`/characters/<unknown>`, `/ideas/<unknown>`, `/personas/<unknown>` and
+`/lorebooks/<unknown>` had all been answering **200 instead of 404**, verified by
+HTTP probe before and after. Six `loading.tsx` files were deleted, and
+`test:route-guard` grew invariant 3 so it cannot come back: no `loading.tsx` at
+or above a page that calls `notFound`/`redirect`/`permanentRedirect`, allowlisted
+as exact pairs.
+
+Three of those skeletons were then RESTORED without giving the status back up, by
+moving the index into an `(index)` route group so the boundary stops covering its
+siblings (`characters`, `personas`, `lorebooks` — the shape `chats/(index)/` and
+`(public)/(discover)/` already used). `ideas` deliberately got none: its index is
+a sync server component around a `"use client"` child, so it can never suspend
+and its old `loading.tsx` was only ever painting over the `[ideaRef]` pages.
+`ideas/[ideaRef]/cast` and `studio/[characterRef]` stay skeleton-less — a group
+cannot help when the pages UNDER the boundary are the ones that 404; that needs
+an in-page `<Suspense>` placed after the redirect decisions. Full write-up:
+auth.md §13.
+
+*Updated 2026-08-21 (third pass), after the follow-up that closed the API half's
+two deliberate carve-outs — F7 (the character/chat id currency) and F8 (the
+wand's `runId`), branch `url-refactor-finish`. Both are DONE and therefore
+deleted, and the remaining items renumbered; what is left is two coverage gaps
+and one hazard the migration walked into. See `url-inventory.md` §14.12 for what
+that follow-up cost and the one bug it caused.*
 
 ---
-
-## 3. A wrong parent segment in a chat URL 404s instead of 308ing
-
-**Status:** shipped behavior is narrower than §12 / §15.7.
-
-§12 specifies `/chats/<short>/<short>` as "leaf resolves; wrong parent 308s to
-canonical", and §15.7 makes that the policy for both `/chats` and `/studio`'s
-redundant parent segments — the same posture slugs get. What actually happens:
-`chats/[id]/[chatId]/page.tsx` resolves both refs independently and
-`chat-room.tsx:62` then does `if (!chat || chat.lineageId !== lineageId)
-notFound()`.
-
-So a **valid chat id under a stale character segment 404s**. Nothing leaks —
-both reads are `userId`-scoped, which is why this was never a security question
-— but a link that could be corrected instead dead-ends. The likely real-world
-trigger is a URL saved before a character was re-created or replaced.
-
-This also **closes §15.13's first unverified item**: a mismatched pair does not
-render a confused room, it 404s.
-
-- [ ] `/chats/<c>/<t>`: resolve the leaf, then 308 to `chatUrl(chat.lineageRef, chatRef)`
-      when the parent disagrees — reusing `redirectToCanonical` so the query rides along
-- [ ] Same for `/studio/<c>/<s>` (verify first — its mismatch path is unaudited)
-
-## 4. Two usage filters exist in the API but have no UI, so they never reached the URL
-
-**Status:** §11.12 half-done.
-
-§11.12 says a filterable table's page URL carries the same filters its API takes.
-`parseUsageParams` (`lib/billing/usage-log.ts:398`) accepts **`character` and
-`chat`** alongside the six the cutover graduated — but the usage table renders no
-control for either, so there was nothing to put in the URL and §12's
-`?character=<short>` / `?chat=<short>` are unimplemented.
-
-Worth doing because "what did this one character cost me" is exactly the
-question the log exists to answer, and the query support is already there.
-
-The id currency is no longer a blocker: since the API cutover `?character=` and
-`?chat=` take **short refs** and resolve to the internal columns inside
-`queryUsage` (a scalar subquery per ref, EXPLAINed at 200k rows). What is left is
-purely the UI.
-
-- [ ] Add character + chat filter controls to `components/usage/usage-table.tsx`
-- [ ] Carry them through the page URL (the API half already speaks short refs)
-- [ ] Extend `usage-filters.ts` (parse + serialize) and the node test
-
-## 5. `/u/[handle]` shipped four tabs; §12 lists three
-
-**Status:** deliberate deviation, recorded here so it is not read as a bug.
-
-§12's row says `?tab=characters|stories|personas`. The profile has always had
-**four** live tabs — characters, chats, images, personas (all four went live in
-slices 3a–5c) — so dropping images would have removed a working surface, which
-the URL redesign had no mandate to do. Shipped set:
-`characters|stories|images|personas`.
-
-`stories` is used rather than `chats` for the published-chats tab, which is
-what §12 asked for and matches `/s/` and `/c`'s `?stories=` shelf. The
-`ProfileCounts` field stays `chats` (`tabs.ts` maps `key` → `countKey`).
-
-- [ ] Fix §12's row to list four values (documentation only)
 
 ## 6. Unrelated: a Stripe sandbox card decline fails a billing assertion
 
@@ -102,62 +119,7 @@ is not something to fold into a URL migration.
 
 ---
 
-## 7. `Character.id` is still the lineage uuid on server-rendered props
-
-**Status:** deliberate carve-out (recorded as F7 in `url-inventory.md` §14.12).
-
-Every character *path* and every named body ref (`characterRef`) is the short id.
-But the `Character` view type still carries `id` = lineage uuid with `shortId`
-beside it (`lib/characters/characters.ts:55`), and `LorebookInput.characterIds`
-(`lib/lorebooks/lorebook-types.ts:82`) still carries lineage uuids in a request
-body — the one place a character uuid still crosses the wire.
-
-Why it was left: A2's text scopes to "every client-visible row ref **in an API
-URL**", and no character URL carries a uuid. Collapsing the view type is the same
-shape as the persona/lorebook/studio/image collapses that DID ship (one `id` that
-IS the ref, uuid confined to the store module) — a coherent follow-up, not a
-half-flip to smuggle into a commit about something else.
-
-Worth doing because the dual field is exactly the two-currency smell A2 exists to
-kill, and it is the reason `character-actions.tsx` carried an `editRef` prop
-beside `characterId` until phase 3.9 deleted it.
-
-- [ ] Collapse `Character.id` to the short ref; keep the uuid inside `characters.ts` / `character-store.ts`
-- [ ] Rename `LorebookInput.characterIds` → `characterRefs`, resolving in `assertOwnedCharacters`
-- [ ] Sweep the internal callers that pass a lineage uuid (`creator-build.ts`, `characters/[id]/lorebooks` route, `chat-memory-entities.ts`)
-
-## 8. `llm_task_run.runId` crosses as a uuid in a request body
-
-**Status:** deliberate carve-out (F8).
-
-`PATCH /api/tasks/generations` takes `runId: z.string().uuid()` — a client-visible
-row ref that is still an internal PK. `llm_task_run` is not in A2's list of tables
-needing a short id, and the id rides a body rather than a URL, which is why the
-cutover did not mint a seventh short-id column for it.
-
-The same reasoning covers `UsageRow.chatId` / `characterId`: they are display
-join keys the client renders through a name map and never puts in a URL.
-
-- [ ] Decide whether the wand's run id is worth a `short_id` migration, or whether "not in a URL" is the permanent line
-
-## 9. Two API families have no HTTP-level test coverage
-
-**Status:** gap the cutover inherited and did not close.
-
-`/api/ideas/*` (the whole creator tree — 13 routes) and the admin catalog/prompt
-doors (`/api/admin/models`, `/api/admin/prompts/[task]` + `/runs`) have **no
-suite that calls them over HTTP**. `test:creator-store` and `test:prompt-admin`
-cover the same behaviour at the STORE layer, which is why the cutover's renames
-were verifiable at all — but a store test cannot catch a moved route file, a
-wrong method, or a param that no longer parses.
-
-This is why phase 3.3 (ideas) and phase 3.9 (admin) leaned on typecheck + store
-suites + a hand-run probe rather than a standing net. The probes were throwaway.
-
-- [ ] Add an HTTP smoke pass for the ideas tree (create idea → cast → member sheet → one section action)
-- [ ] Add one for the admin catalog PATCH and the prompt PATCH/runs GET (needs a 2FA-enrolled admin — copy `moderation-queue-tests.mjs`'s TOTP enrollment)
-
-## 10. The URL guard covers `src/` only, so `scripts/` can spell a dead path
+## 8. The URL guard covers `src/` only, so `scripts/` can spell a dead path
 
 **Status:** scope decision taken during the cutover; the consequence is real.
 
@@ -169,36 +131,26 @@ edits or a duplicated builder (a fragility-rule-3 violation).
 
 The mitigation used was "a stale path 404s loudly at test time", which held: every
 family's suites were swept and re-run. But it is a weaker net than the one `src/`
-gets, and it only fires for paths a suite actually exercises — see item 9.
+gets, and it only fires for paths a suite actually exercises.
 
 - [ ] Decide: extend the guard to `scripts/` with a literal allowlist, or accept the gap and say so in the guard's header
 
-## 11. Nothing stops a script-loaded module importing `next/headers`
-
-**Status:** hazard hit once during the cutover, fixed by hand, not guarded.
-
-Phase 3.9 put the `user.short_id` resolvers in `lib/auth/current-user.ts`. That
-module imports `next/headers`, which the plain-node script loader
-(`scripts/ts-register.mjs`) cannot resolve — so `test:moderation-queue`, which
-imports `lib/community/moderation-queue.ts`, died at import time with
-`ERR_MODULE_NOT_FOUND`. The fix was to split the resolvers into
-`lib/auth/user-refs.ts` (data layer only, no request context).
-
-Typecheck and lint both pass on the broken arrangement. Only running the suite
-catches it, and only if that suite is in the set you happen to run.
-
-- [ ] Guard it: for each module a `.ts` suite imports, assert its transitive imports exclude `next/headers` / `next/navigation` — or document the split rule in `current-user.ts`'s header so the next person doesn't re-merge them
+*Note (2026-08-22): `test:route-contract` narrows this a little — every
+`/api/ideas/*` and admin catalog/prompt path is now spelled in a suite that
+FAILS if the route moved (the 405 probe), so a stale literal in those two
+families cannot sit unnoticed. The other ~38 suites are unchanged; the decision
+above still stands.*
 
 ---
 
 ## Resolved while doing the work
 
 §15.13 listed four claims that could not be verified when the scheme was
-written. Three are now answered and the fourth is item 3 above:
+written. All four are now answered:
 
 | §15.13 claim | Answer |
 |---|---|
-| What `ChatRoom` renders for a mismatched character/chat pair | It **404s** (`chat-room.tsx:62`) — it never renders a confused room. See item 3 for the policy gap this exposes |
+| What `ChatRoom` renders for a mismatched character/chat pair | It never renders a confused room. It used to **404** (`chat-room.tsx:62`); since 2026-08-22 the page resolves the leaf first and **308s to canonical** (old item 3) |
 | Whether `/studio` home is reachable for a user with a last-studio pointer | It was NOT, and now it always is — the auto-redirect is gone (§15.9, commit `9e5352992`) |
 | Whether the moderation queue's kind filter and the item page's kind set are byte-identical | **Yes** — both import the same `COMMUNITY_TARGET_KINDS` (7 values incl. `bio`, no `account`), so they cannot drift |
 | Whether any OG card exists for `/p?version=` historical versions | **None** — `/og/[kind]/[id]`'s `p` card keys off the persona public id only. The assumption was correct |
@@ -232,7 +184,25 @@ doc as findings **F1–F4** (the tasks GET was an entitlement probe, not a read 
 runs; the images GET was a model roster, so `/api/images/entitlement` was never a
 real route; `/api/admin/users` POST touches Better Auth only; the studio uuid
 tolerance had zero callers). **F5–F6** record the two places reality forced the
-plan to change, and **F7–F8** are items 7 and 8 above.
+plan to change, and **F7–F8** — the character/chat id currency and the wand's
+`runId` — were CLOSED on 2026-08-21 by the follow-up documented in
+`url-inventory.md` §14.12. They used to be items 7 and 8 here; the items below
+were renumbered when they were removed.
+
+That follow-up also surfaced two defects of its own, both recorded in §14.12
+rather than here because neither is open work:
+
+6. **A cross-unit invariant broke silently.** Repointing
+   `usage_event.character_id` from the pinned cardId to the lineage — right for
+   the usage page and the `?character=<ref>` filter — emptied the Discover usage
+   fan-in, which joins that column against
+   `published_character_version.card_id`. Popularity, trending, engaging and
+   segments all read zero, taking their k-anonymity floor with them. Both
+   columns are `text`, so nothing typechecked differently. Migration `0063`
+   gives the pinned snapshot its own `usage_event.card_id`.
+7. **`npx tsc --noEmit` is not `npm run typecheck`.** It skips
+   `tsconfig.scripts.json`; six suites were type-broken and invisible until both
+   projects ran.
 
 Six defects surfaced and were **fixed in the commit that found them**:
 

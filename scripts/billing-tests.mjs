@@ -933,7 +933,7 @@ async function runTests() {
     const costUsd = 0.05;
     // Self-provision the metered path so it doesn't depend on external fixtures:
     // managedInferenceEnabled is an ADMIN (instance-wide) setting; the connection
-    // (source/model) is per-user; and getCharacter is per-user, so this user must
+    // (source/model) is per-user; and getCharacterById is per-user, so this user must
     // OWN the character it chats. /api/settings is PUT-only.
     const admin =
       process.env.CHAR_ADMIN_EMAIL && process.env.CHAR_ADMIN_PASSWORD
@@ -954,7 +954,7 @@ async function runTests() {
         // §10 A3: a turn is a message posted into ONE chat, so open the chat here
         // — `/api/chat` no longer get-or-creates the character's active one.
         const opened = await (await f(`/api/characters/${encodeURIComponent(cb.shortId)}/chats`, json({}))).json();
-        chatRef = opened?.chat?.shortId ?? null;
+        chatRef = opened?.chat?.id ?? null;
       }
     } catch { /* fall back to CHAR_TEST_CHARACTER_ID */ }
 
@@ -1081,7 +1081,7 @@ async function runTests() {
     rlForm.append("payload", JSON.stringify({ name: "Rate Limit Char", firstMessage: "hi" }));
     const rlCreated = await (await f("/api/characters", { method: "POST", body: rlForm })).json().catch(() => ({}));
     const rlChatRef = rlCreated.shortId
-      ? (await (await f(`/api/characters/${encodeURIComponent(rlCreated.shortId)}/chats`, json({}))).json())?.chat?.shortId
+      ? (await (await f(`/api/characters/${encodeURIComponent(rlCreated.shortId)}/chats`, json({}))).json())?.chat?.id
       : null;
     check("rate-limit fixture chat opened", typeof rlChatRef === "string", String(rlChatRef));
     // Must match the server boot env above (EXTERNAL runs can override both).

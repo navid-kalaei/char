@@ -73,12 +73,13 @@ export function CharacterHistory({
   const chatFrom = useAsyncAction(async (cardId: string) => {
     setBusyId(cardId);
     try {
-      const data = await apiSend<{ chat?: { id?: string; shortId?: string } }>(
+      // §10 A2: the route projects through `chatToWire`, so `id` IS the ref.
+      const data = await apiSend<{ chat?: { id?: string } }>(
         "POST",
         characterChatsApi(lineageRef),
         { action: "new", cardId }
       );
-      const newRef = data.chat?.shortId ?? data.chat?.id;
+      const newRef = data.chat?.id;
       if (newRef) {
         router.push(chatUrl(lineageRef, newRef));
       } else {

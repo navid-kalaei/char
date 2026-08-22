@@ -9,6 +9,7 @@ import {
   boolean,
   bigint,
 } from "drizzle-orm/pg-core";
+import { characterLineage } from "./character";
 
 // lorebooks.ts — lorebook + entries (FK CASCADE) + character junction.
 
@@ -87,6 +88,14 @@ export const lorebookCharacter = pgTable(
       columns: [table.lorebookId],
       foreignColumns: [lorebook.id],
       name: "lorebook_character_lorebook_id_fkey",
+    }).onDelete("cascade"),
+    // The character end, FK'd since 0065. Only the book end had one, so
+    // deleting a CHARACTER leaked its junction rows on every delete —
+    // `deleteLineage` cleans history and labels but never touched this table.
+    foreignKey({
+      columns: [table.characterId],
+      foreignColumns: [characterLineage.id],
+      name: "lorebook_character_character_fkey",
     }).onDelete("cascade"),
     primaryKey({
       columns: [table.characterId, table.lorebookId],

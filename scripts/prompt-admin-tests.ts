@@ -15,6 +15,7 @@
 //   Run: node --import ./scripts/ts-register.mjs scripts/prompt-admin-tests.ts
 
 import { readFileSync } from "fs";
+import { newPublicId } from "../src/lib/short-id.ts";
 import { ensureDatabaseUrl } from "./test-support.ts";
 
 ensureDatabaseUrl();
@@ -226,9 +227,9 @@ async function main() {
   console.log("\n  R15 run access log:");
   const activeId = (await versionRows()).find((v) => v.active)?.id ?? "";
   await pgPool.query(
-    `INSERT INTO llm_task_run (user_id, task, prompt_id, model, group_id, attempt, input, output, outcome)
-     VALUES ('run-owner', $1, $2, $3, gen_random_uuid(), 1, 'raw user input', 'raw model output', 'accepted')`,
-    [TASK, activeId, PRIMARY],
+    `INSERT INTO llm_task_run (short_id, user_id, task, prompt_id, model, group_id, attempt, input, output, outcome)
+     VALUES ($4, 'run-owner', $1, $2, $3, gen_random_uuid(), 1, 'raw user input', 'raw model output', 'accepted')`,
+    [TASK, activeId, PRIMARY, newPublicId()],
   );
   const runs = await admin.getPromptRuns(TASK, 25);
   check("getPromptRuns returns the raw run joined to its version", runs.length === 1 && runs[0]?.input === "raw user input" && runs[0]?.version != null);

@@ -7,7 +7,7 @@ import { readJsonBody } from "@/lib/validation";
 import {
   characterToCardInput,
   deleteCharacterCard,
-  getCharacter,
+  getCharacterById,
   updateCharacterCard,
   CharacterEditConflict,
 } from "@/lib/characters/characters";
@@ -33,7 +33,7 @@ interface Ctx {
  * (§10 A2: the uuid API currency is retired, so a ref copied out of a page URL
  * works here). Resolution is `userId`-scoped in the store, so another account's
  * real ref yields the identical 404 as a ref that never existed — A10's no-oracle
- * rule, and the reason this cannot be a bare `getCharacter` on the raw segment.
+ * rule, and the reason this cannot be a bare `getCharacterById` on the raw segment.
  *
  * Returns the internal lineage id, which is what every store call below takes.
  */
@@ -156,7 +156,7 @@ export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
   const body = parsed.data;
 
   if ("name" in body) {
-    const character = await getCharacter(userId, id);
+    const character = await getCharacterById(userId, id);
     if (!character) return notFound();
     // Creator v2 §03: the build pipeline has exclusive write until every section lands.
     if (await buildHasExclusiveWrite(userId, id)) {

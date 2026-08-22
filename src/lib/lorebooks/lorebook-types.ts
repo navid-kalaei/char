@@ -78,8 +78,10 @@ export interface Lorebook {
   description: string;
   /** Inject this book on every chat regardless of character link. */
   globallyEnabled: boolean;
-  /** Character ids this book is attached to (by id). */
-  characterIds: string[];
+  /** Characters this book is attached to, by their humane SHORT refs — this is
+   *  a wire field (the editor posts it straight back), and the junction's uuid
+   *  PKs are resolved inside the store (§10 A2). */
+  characterRefs: string[];
   entries: LorebookEntry[];
   createdAt: number;
   updatedAt: number;
@@ -107,7 +109,7 @@ export type LorebookEntryInput = Partial<
 >;
 
 export type LorebookInput = Partial<
-  Pick<Lorebook, "name" | "description" | "globallyEnabled" | "characterIds">
+  Pick<Lorebook, "name" | "description" | "globallyEnabled" | "characterRefs">
 >;
 
 // Request-body schemas for the lorebook endpoints. All fields optional (the lib
@@ -117,7 +119,7 @@ export const LorebookInputSchema = z.object({
   name: z.string().optional(),
   description: z.string().optional(),
   globallyEnabled: z.boolean().optional(),
-  characterIds: z.array(z.string()).optional(),
+  characterRefs: z.array(z.string()).optional(),
 });
 
 export const LorebookEntryInputSchema = z.object({

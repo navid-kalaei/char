@@ -91,9 +91,13 @@ client contributes exactly two things:
 
 1. **the bytes** — re-hashed and matched against the reviewed digest, so the file that
    lands is the file that was reviewed (a swap is rejected, not imported);
-2. **a `lineageId` per file** — re-verified against the *session user* via
-   `getCharacter`, which returns `null` for a character they don't own. A forged id is
-   a "character not found", never a write into someone else's account.
+2. **a `characterRef` per file** — the character's humane short id (§10 A2 —
+   the one id currency that reaches a client), re-resolved against the *session
+   user* via `resolveLineageRef`, which matches `short_id` AND `user_id` and so
+   finds nothing for a character they don't own. A forged ref is a "character
+   not found", byte-identical to a ref that never existed, never a write into
+   someone else's account. The resolver is the ownership gate, not a lookup
+   that a separate check then guards.
 
 The pinned `cardId` is resolved server-side from the lineage. The client never names a
 snapshot.
@@ -130,8 +134,11 @@ memory-backfill affordance keys off (§4).
 
 ## 3. Export — a different document from the admin export
 
-`GET /api/chats/[chatId]/export` (`withUser`), serializer
-`src/lib/chat-import/st-export.ts`.
+`GET /api/chats/[chatRef]/export` (`withUser`), serializer
+`src/lib/chat-import/st-export.ts`. The path segment is the chat's humane ref;
+the route resolves it userId-scoped before any read, and the export document's
+own `id` field is that same ref — a downloadable artifact must not carry an
+internal uuid that resolves nowhere.
 
 `readChatById(userId, chatId)` filters on `chat.user_id = userId` **in the query**. A
 chat belonging to someone else doesn't come back as "forbidden" — it comes back

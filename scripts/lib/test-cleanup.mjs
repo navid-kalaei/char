@@ -251,6 +251,19 @@ export async function wipeTestFootprint(pool, opts) {
     }
   }
 
+  // ── Actor-keyed audit trails: the column is `actor_user_id`, not `user_id`,
+  //    so the loop below cannot reach them — but the residue guard scans every
+  //    `%_user_id` column, so a row left here fails `test:db-residue`. Written
+  //    by any suite that touches an admin prompt door (a `view_runs` access
+  //    record is logged even for a read that returns nothing).
+  if (idArr.length) {
+    await del(
+      "llm_prompt_audit",
+      `DELETE FROM llm_prompt_audit WHERE actor_user_id = ANY($1)`,
+      [idArr],
+    );
+  }
+
   // ── The plain user-keyed tables.
   if (idArr.length) {
     for (const t of ID_TABLES) {

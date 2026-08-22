@@ -101,7 +101,7 @@ async function main() {
   // it is the character's humane SHORT ref — resolve its chat once.
   const chatRef = (
     await (await f(`/api/characters/${encodeURIComponent(CHARACTER_ID)}/chats`, jsonBody({}))).json().catch(() => ({}))
-  ).chat?.shortId;
+  ).chat?.id;
   if (!chatRef) { skip("entire audit", "could not open a chat for CHAR_TEST_CHARACTER_ID"); return done(); }
 
   const f = await signIn(EMAIL, PASSWORD);
@@ -135,7 +135,7 @@ async function main() {
   const latestInference = async () => { const l = await ledger(); return l.entries.find((e) => e.source === "inference"); };
   const usageRows = async () => (await (await f(`/api/admin/usage?user=${userRef}&limit=20`)).json());
   // Run one turn. Returns {status, body}. Drains the stream on 200 so settle runs.
-  // Retries once on a transient failure (e.g. ST getCharacter flaking under load
+  // Retries once on a transient failure (e.g. ST getCharacterById flaking under load
   // returns 404/5xx) — those aren't billing outcomes and shouldn't fail the audit.
   async function turn(fakeInference, message = "Audit turn.") {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -337,7 +337,7 @@ async function main() {
     // clamped completion = min(maxTokens, maxContextTokens), so 1e6 must match
     // the budget value while a small maxTokens scales down.
     // Probe the 402 reserve at a given maxTokens; retry until a clean 402 (ST
-    // getCharacter can flake under the prior burst's load).
+    // getCharacterById can flake under the prior burst's load).
     const probeAt = async (maxTokens) => {
       await putConn(maxTokens);
       for (let i = 0; i < 4; i++) {

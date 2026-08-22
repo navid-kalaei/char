@@ -309,7 +309,19 @@ export const comment = pgTable(
     // sorts and the count (EXPLAIN'd at 200k rows — index scan, no sort node).
     index("comment_target_idx").on(table.targetKind, table.targetId, table.createdAt),
     // Reply lookup when a root is removed/deleted, and the one-level check.
+    // Self-reference: a reply hangs off its root. CASCADE, because a thread
+    // whose root is gone is not a thread — and the one-level rule (enforced by
+    // the check below) means the cascade can never be deeper than one hop.
+    foreignKey({
+      columns: [table.parentId],
+      foreignColumns: [table.id],
+      name: "comment_parent_fkey",
+    }).onDelete("cascade"),
     index("comment_parent_idx").on(table.parentId).where(sql`parent_id IS NOT NULL`),
+    // Isolation reads filter on user_id (the author's own comments, and the
+    // account-deletion sweep); it was the one user-keyed column here with no
+    // index behind it.
+    index("comment_user_idx").on(table.userId),
     check("comment_target_kind", sql.raw(`target_kind IN (${sqlList(COMMENT_TARGET_KINDS)})`)),
     check("comment_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
     check("comment_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),

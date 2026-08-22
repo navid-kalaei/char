@@ -2,6 +2,7 @@ import { z } from "zod";
 import { writeDoc } from "@/lib/db/doc-store";
 import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
 import { tombstoneAllUserContent } from "@/lib/community/removal";
+import { deleteAllSecretsForUser } from "@/lib/connection/secrets";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -105,6 +106,20 @@ export async function retireDeletedUser(user: {
     // user can no longer fix themselves — alert, don't just log.
     console.error("[account] failed to tombstone published content for", user.id, err);
     reportError("account.tombstone-content", err, { userId: user.id });
+  }
+
+  // Credentials go IMMEDIATELY, not on the retention sweep: the window exists so
+  // a late abuse report or chargeback can still be answered, and a provider API
+  // key answers neither. Keeping a deleted person's BYOK secret is liability
+  // with no upside, so it is purged here beside the task-run logs.
+  try {
+    const n = await deleteAllSecretsForUser(user.id);
+    if (n > 0) console.warn(`[account] purged ${n} stored credential(s) for`, user.id);
+  } catch (err) {
+    // The account is already gone, so the user cannot retry this themselves —
+    // a surviving credential is a security gap that needs ops, not a log line.
+    console.error("[account] failed to purge stored credentials for", user.id, err);
+    reportError("account.purge-secrets", err, { userId: user.id });
   }
 
   // R15b cascade-delete: purge the user's LLM task run logs (raw intimate content).

@@ -2,9 +2,10 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
-import { getCharacter, getCharacterSnapshot } from "@/lib/characters/characters";
+import { getCharacterById, getCharacterSnapshot } from "@/lib/characters/characters";
 import { isImported } from "@/lib/characters/character-trust";
-import { readChatById, type ChatMessage } from "@/lib/chat/chats";
+import { readChatById, resolveChatRef, type ChatMessage } from "@/lib/chat/chats";
+import { resolveLineageRef } from "@/lib/characters/character-store";
 import { lorebookByRef, lorebooksForCharacter } from "@/lib/lorebooks/lorebooks";
 import { getActivePersona } from "@/lib/personas/personas";
 import { compose } from "@/lib/prompts/prompt-composer";
@@ -17,9 +18,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const ContextTokensRequestSchema = z.object({
-  characterId: z.string().optional(),
-  /** Chat whose history/summary to count. Omit for a fresh-chat preview. */
-  chatId: z.string().optional(),
+  /** The character's humane ref — the one id currency on the wire (§10 A2). */
+  characterRef: z.string().optional(),
+  /** Chat whose history/summary to count, by ref. Omit for a fresh-chat preview. */
+  chatRef: z.string().optional(),
   /** Unsent message draft — counted as the next user turn. */
   draft: z.string().optional(),
 });
@@ -39,25 +41,28 @@ export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, ContextTokensRequestSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
-  const { characterId, chatId } = body;
-  if (!characterId) {
-    return NextResponse.json({ error: "characterId required" }, { status: 400 });
+  const { characterRef, chatRef } = body;
+  if (!characterRef) {
+    return NextResponse.json({ error: "characterRef required" }, { status: 400 });
   }
 
-  // characterId is a lineageId; `current` is its live snapshot. A given chat is
-  // counted against its PINNED snapshot (set below) for an accurate preview.
+  // The ref resolves under THIS user, so someone else's ref is the same 404 as
+  // one that never existed (§10 A10). Everything below is lineageId-keyed —
+  // lorebook attachments, chat grouping, snapshot entitlement, trust — so the
+  // uuid is what travels inward, never the ref the client named.
+  const resolved = await resolveLineageRef(userId, characterRef);
+  if (!resolved) {
+    return NextResponse.json({ error: "Character not found" }, { status: 404 });
+  }
+  const lineageId = resolved.id;
   const [current, persona, settings] = await Promise.all([
-    getCharacter(userId, characterId),
+    getCharacterById(userId, lineageId),
     getActivePersona(userId),
     readEffectiveSettings(userId),
   ]);
   if (!current) {
     return NextResponse.json({ error: "Character not found" }, { status: 404 });
   }
-  // Resolve the lineageId from `current` (getCharacter tolerates legacy cardId
-  // values). Lorebook attachments, chat grouping, snapshot entitlement and trust
-  // are all lineageId-keyed, so use it — not the raw client id — throughout.
-  const lineageId = current.id;
   const characterBooks = await lorebooksForCharacter(userId, lineageId);
 
   // Same persona→lorebook merge as the chat route, so the counted prompt
@@ -68,8 +73,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
       ? [...characterBooks, personaBook]
       : characterBooks;
 
-  const chat = chatId ? await readChatById(userId, chatId) : null;
-  if (chatId && (!chat || chat.lineageId !== lineageId)) {
+  const chatRow = chatRef ? await resolveChatRef(userId, chatRef) : null;
+  const chat = chatRow ? await readChatById(userId, chatRow.id) : null;
+  if (chatRef && (!chat || chat.lineageId !== lineageId)) {
     return NextResponse.json({ error: "Chat session not found" }, { status: 404 });
   }
   // Count against the chat's pinned snapshot when one exists; else the current.

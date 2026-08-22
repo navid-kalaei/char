@@ -177,10 +177,10 @@ export async function UserActivitySection({
                 </thead>
                 <tbody className="divide-y">
                   {chatModels.map((c) => (
-                    <tr key={c.chatId} className="align-top">
+                    <tr key={c.chatRef} className="align-top">
                       <td className="py-2 pr-3">
                         <Link
-                          href={adminUserChatsUrl(userRef, c.chatId)}
+                          href={adminUserChatsUrl(userRef, c.chatRef)}
                           className="block truncate text-primary hover:underline"
                           title="Open this chat"
                         >

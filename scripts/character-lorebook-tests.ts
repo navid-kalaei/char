@@ -37,7 +37,7 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const { createCharacterCard, getCharacter } = await import("../src/lib/characters/characters.ts");
+  const { createCharacterCard, getCharacterById } = await import("../src/lib/characters/characters.ts");
   const {
     createLorebook,
     updateLorebook,
@@ -63,8 +63,15 @@ async function main() {
     return c;
   }
   const avatar = () => new File([Buffer.from("AV")], "a.png", { type: "image/png" });
-  const charA = (await createCharacterCard(USER_A, card("Aria"), avatar())).lineageId;
-  const charB = (await createCharacterCard(USER_B, card("Bram"), avatar())).lineageId;
+  // BOTH id spaces, on purpose (§10 A2). The lorebook API speaks `characterRefs`
+  // — the humane short ids — while the junction table and every store call stay
+  // on the lineage uuid. Holding them separately is what makes a currency slip
+  // in either direction fail here instead of silently linking nothing.
+  const a = await createCharacterCard(USER_A, card("Aria"), avatar());
+  const b = await createCharacterCard(USER_B, card("Bram"), avatar());
+  const charA = a.lineageId;
+  const refA = a.ref;
+  const charB = b.lineageId;
   const bookA = await createLorebook(USER_A, { name: "Aria's World" });
   const bookA2 = await createLorebook(USER_A, { name: "Spare Book" });
   const bookB = await createLorebook(USER_B, { name: "Bram's World" });
@@ -94,9 +101,18 @@ async function main() {
     name: "Fresh Lore",
     description: "",
     globallyEnabled: false,
-    characterIds: [charA],
+    characterRefs: [refA],
   });
   check("create-and-attach links the new book", (await lorebookRefsForCharacter(USER_A, charA))[0] === made.id);
+  // The uuid is NOT a ref: passing it where a ref belongs must be refused as a
+  // foreign character, never quietly accepted.
+  let uuidRejected = false;
+  try {
+    await createLorebook(USER_A, { name: "uuid-as-ref", characterRefs: [charA] });
+  } catch (err) {
+    uuidRejected = err instanceof LorebookError && err.status === 404;
+  }
+  check("a lineage UUID is refused where a character REF is expected", uuidRejected);
 
   // ── 5. Global books surface as globalCount, not available/attached ─────────
   const globalBook = await createLorebook(USER_A, { name: "House Rules", globallyEnabled: true });
@@ -117,7 +133,7 @@ async function main() {
   check("B's character stays unlinked after the rejected attach", (await lorebookRefsForCharacter(USER_B, charB)).length === 0);
 
   // B cannot read A's character (the gate the route's ownership check uses).
-  check("B cannot resolve A's character (getCharacter null)", (await getCharacter(USER_B, charA)) === null);
+  check("B cannot resolve A's character (getCharacterById null)", (await getCharacterById(USER_B, charA)) === null);
   // ...and A cannot read B's book.
   check("A cannot read B's book (getLorebook null)", (await getLorebook(USER_A, bookB.id)) === null);
 
@@ -134,7 +150,7 @@ async function main() {
   // is a 404, and the book is not created.
   let createRejected = false;
   try {
-    await createLorebook(USER_B, { name: "B's book, A's character", characterIds: [charA] });
+    await createLorebook(USER_B, { name: "B's book, A's character", characterRefs: [refA] });
   } catch (err) {
     createRejected = err instanceof LorebookError && err.status === 404;
   }
@@ -142,7 +158,7 @@ async function main() {
   const bookB2 = await createLorebook(USER_B, { name: "B's second book" });
   let updateRejected = false;
   try {
-    await updateLorebook(USER_B, bookB2.id, { characterIds: [charA] });
+    await updateLorebook(USER_B, bookB2.id, { characterRefs: [refA] });
   } catch (err) {
     updateRejected = err instanceof LorebookError && err.status === 404;
   }
@@ -156,8 +172,8 @@ async function main() {
     )).rowCount === 0
   );
   // Positive control: the check must reject only FOREIGN ids, not linking at all.
-  const preLinked = await createLorebook(USER_A, { name: "A's pre-linked book", characterIds: [charA] });
-  check("A can still pre-link A's OWN character", preLinked.characterIds[0] === charA);
+  const preLinked = await createLorebook(USER_A, { name: "A's pre-linked book", characterRefs: [refA] });
+  check("A can still pre-link A's OWN character", preLinked.characterRefs[0] === refA);
   await setLorebookLinksForCharacter(USER_A, charA, []); // back to the state below
 
   // The delete inside setLorebookLinksForCharacter is scoped to books THIS user
@@ -215,9 +231,10 @@ async function main() {
   // What the in-chat "Authored lore" surface renders: the books that inject for
   // a character, read-only, plus the "Lore (N)" count. Same query the inference
   // path runs (lorebooksForCharacter), so it can't drift from what injects.
-  const charD = (await createCharacterCard(USER_A, card("Dyne"), avatar())).lineageId;
-  const charDObj = await getCharacter(USER_A, charD);
-  const bookD = await createLorebook(USER_A, { name: "Dyne's Lore", characterIds: [charD] });
+  const d = await createCharacterCard(USER_A, card("Dyne"), avatar());
+  const charD = d.lineageId;
+  const charDObj = await getCharacterById(USER_A, charD);
+  const bookD = await createLorebook(USER_A, { name: "Dyne's Lore", characterRefs: [d.ref] });
   await addEntry(USER_A, bookD.id, { title: "The Spire", keys: ["spire"], content: "A black tower.", enabled: true });
   await addEntry(USER_A, bookD.id, { title: "Always", content: "Constant fact.", constant: true, enabled: true });
   await addEntry(USER_A, bookD.id, { title: "Off entry", keys: ["x"], content: "disabled", enabled: false });
