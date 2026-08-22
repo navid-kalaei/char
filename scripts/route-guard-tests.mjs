@@ -174,6 +174,99 @@ check(
   `raw admin role check bypasses the 2FA gate in: ${rawRoleViolations.join(", ")}`,
 );
 
+// ── 3. No `loading.tsx` above a page that redirects or 404s ─────────────────
+// A `loading.tsx` wraps its whole subtree in Suspense, so the response starts
+// streaming BEFORE the page body runs — and Next can then no longer answer with
+// a real status. `notFound()` degrades to an HTTP 200 carrying the not-found UI
+// and `redirect()` to a 200 + client-side navigation, which breaks crawlers,
+// link checkers, the no-oracle contract (a 404 that isn't a 404) and every HTTP
+// assertion a suite makes about the page.
+//
+// This has bitten three times: `admin/loading.tsx` turned every admin
+// notFound() into a 200 (deleted, auth.md §13); `studio/[characterRef]/` and
+// `ideas/[ideaRef]/cast/` did the same to their whole subtrees — found by
+// test:canonical-parent, which could not get a 307/308 out of the studio at all.
+//
+// The rule is page-centric on purpose: a loading.tsx three segments up is just
+// as fatal as a sibling one, and the fix is always the same — delete it, or
+// move the redirect into a LAYOUT (which runs before streaming starts).
+const NAV_RE = /\b(?:notFound|redirect|permanentRedirect|forbidden|unauthorized)\s*\(/;
+// Deliberate exceptions, allowlisted as exact `loading.tsx shadows page.tsx`
+// PAIRS rather than by directory: a future sibling page under the same
+// loading.tsx is then still caught. The only sanctioned reason is a page whose
+// ONLY navigation call is the `redirect("/login")` defence-in-depth backstop —
+// unreachable in practice (proxy.ts bounces cookie-less visitors and the route
+// group's layout gates before the page runs), so its degradation to a 200
+// cannot be observed. A page that can `notFound()` never belongs here: that IS
+// observable, and a 200 carrying not-found UI is a lie about the resource.
+//
+// To keep a route-level skeleton on an INDEX whose siblings can 404, move the
+// index into an `(index)` route group and put loading.tsx there — the shape
+// `chats/(index)/` and `(public)/(discover)/` already use. `characters`,
+// `personas` and `lorebooks` were converted that way and kept their skeletons;
+// `test:canonical-parent` pins both directions (the index streams `aria-busy`,
+// the `[id]` sibling 404s and carries no fallback).
+//
+// `ideas` was NOT converted, deliberately: its index is a SYNC server component
+// wrapping a "use client" child that fetches for itself, so it can never
+// suspend and a loading.tsx there would be a file that never renders. Its old
+// one was not the index's skeleton at all — it only ever painted over the
+// `[ideaRef]` pages, in the index's shape, while breaking their 404.
+//
+// Still unconverted: `ideas/[ideaRef]/cast`. A group cannot help there — the
+// pages UNDER that boundary are the ones that 404 — so restoring its skeleton
+// means an in-page <Suspense> around the data, placed after the redirect/404
+// decisions run (vercel-react-best-practices: async-suspense-boundaries).
+const LOADING_ALLOWLIST = [
+  "src/app/(app)/settings/loading.tsx shadows src/app/(app)/settings/page.tsx",
+  "src/app/(app)/settings/loading.tsx shadows src/app/(app)/settings/account/page.tsx",
+  "src/app/(app)/settings/loading.tsx shadows src/app/(app)/settings/billing/page.tsx",
+  "src/app/chats/(index)/import/loading.tsx shadows src/app/chats/(index)/import/page.tsx",
+  // The four `(index)` groups exist precisely SO their skeleton stops covering
+  // the sibling `[id]`/`[ideaRef]` pages that can 404. What is left inside each
+  // group is the index page itself, and only `characters` has a navigation call
+  // there at all — the same unreachable `redirect("/login")` backstop as above.
+  "src/app/(app)/characters/(index)/loading.tsx shadows src/app/(app)/characters/(index)/page.tsx",
+];
+
+function walkPages(dir, out = []) {
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) walkPages(full, out);
+    else if (entry === "page.tsx") out.push(full);
+  }
+  return out;
+}
+
+const shadowed = [];
+let pagesScanned = 0;
+for (const page of walkPages(APP_DIR)) {
+  const rel = page.replace(/\\/g, "/");
+  pagesScanned++;
+  if (!NAV_RE.test(stripComments(readFileSync(page, "utf8")))) continue;
+  // Walk up to src/app looking for a loading.tsx in any ancestor (or sibling).
+  for (let dir = path.dirname(page); dir.startsWith(APP_DIR); dir = path.dirname(dir)) {
+    const loading = path.join(dir, "loading.tsx");
+    const loadingRel = loading.replace(/\\/g, "/");
+    let exists = false;
+    try {
+      exists = statSync(loading).isFile();
+    } catch {
+      /* no loading.tsx here */
+    }
+    if (exists) {
+      const pair = `${loadingRel} shadows ${rel}`;
+      if (!LOADING_ALLOWLIST.includes(pair)) shadowed.push(pair);
+      break;
+    }
+  }
+}
+check(
+  `no loading.tsx above a redirecting/404ing page (${pagesScanned} page.tsx files)`,
+  shadowed.length === 0,
+  `Suspense boundary turns the page's status into a 200: ${shadowed.join("; ")}`,
+);
+
 console.log(
   `${fail === 0 ? "\x1b[32m" : "\x1b[31m"}${pass} passed, ${fail} failed\x1b[0m`,
 );

@@ -615,14 +615,54 @@ choke point** for pages, so:
 The `/admin` column covers the whole subtree, `/admin/moderation` (slice 7b)
 included — it adds no new gate, and its action route sits under `/api/admin/*`.
 Re-probed for that slice across all four relevant states (`npm run
-test:moderation-queue` §A). ⚠ One consequence of `(app)/admin/loading.tsx`: every
-page under `/admin` renders inside a Suspense boundary, so a `notFound()` there
-resolves with HTTP **200** and the not-found body — the same streaming-flush trap
-as a public page with a boundary above its lookup, noted below. Admin pages must
-therefore not rely on the 404 *status* as a gate (the gate is `requireAdmin`),
-and an admin page whose lookup can miss should render its own empty state rather
-than throw — `/admin/moderation/item`'s "Not in the queue" is the pattern: it
-says the true thing at 200 instead of a generic 404 that arrives as one anyway.
+test:moderation-queue` §A).
+
+> ### ⚠ `loading.tsx` above a page destroys that page's HTTP status
+> A `loading.tsx` puts its **entire subtree** in a Suspense boundary, so the
+> response starts streaming before the page body runs and Next can no longer set
+> a status: `notFound()` arrives as **HTTP 200** carrying the not-found body,
+> `redirect()` as a 200 plus a client-side navigation. It is not a gate bypass —
+> `requireAdmin`/`requireUserId` still run, and refusing a foreign ref stays
+> byte-identical to refusing an absent one (§10 A10 holds) — but it is a lie
+> about the resource, it breaks crawlers and link checkers, and it silently
+> invalidates every HTTP status assertion a suite makes about the page.
+>
+> This shipped **three** times. `(app)/admin/loading.tsx` was the first (deleted;
+> ui-url-inventory §7). `studio/[characterRef]/loading.tsx` and
+> `ideas/[ideaRef]/cast/loading.tsx` were the next two, found on 2026-08-22 when
+> `test:canonical-parent` could not get a 307 or 308 out of the studio at all —
+> and the sweep that followed showed `/characters/<unknown>`,
+> `/ideas/<unknown>`, `/personas/<unknown>` and `/lorebooks/<unknown>` had all
+> been answering **200** instead of 404 for the same reason.
+>
+> **`npm run test:route-guard` now fails on it** (invariant 3): no `loading.tsx`
+> at or above a page that calls `notFound`/`redirect`/`permanentRedirect`. The
+> allowlist takes exact `loading.tsx shadows page.tsx` PAIRS, and the only
+> sanctioned reason is a page whose sole navigation call is the unreachable
+> `redirect("/login")` backstop.
+>
+> **Keeping a skeleton AND a real status: use an `(index)` route group.** A
+> group is URL-invisible but a real segment, so a `loading.tsx` inside it covers
+> the index and nothing else; the `[id]` sibling sits outside the boundary and
+> keeps its 404. `chats/(index)/` and `(public)/(discover)/` already had this
+> shape; `characters`, `personas` and `lorebooks` were converted to it on
+> 2026-08-22 and kept their skeletons. Adding a route group is a gating moment
+> (§13's trap) — these sit inside `(app)`, inherit its gates unchanged, and that
+> was re-verified at runtime with `test:onboarding`'s un-onboarded probes rather
+> than by reading the tree.
+>
+> Two cases the group does NOT solve, both worth recognizing:
+> - **An index that cannot suspend.** `/ideas` renders a sync server component
+>   around a `"use client"` child that fetches for itself, so a `loading.tsx`
+>   there would never render. Its old one only ever painted over the
+>   `[ideaRef]` pages. Correct answer: no boundary at all.
+> - **A boundary whose own children 404** (`ideas/[ideaRef]/cast`). No grouping
+>   helps; restoring that skeleton needs an in-page `<Suspense>` around the data,
+>   placed after the redirect/404 decisions have run.
+>
+> Enforce gates in a **layout**, which runs before streaming starts. An admin
+> page whose lookup can miss should still prefer its own honest empty state over
+> a throw — `/admin/moderation/item`'s "Not in the queue" is the pattern.
 
 `/terms` and `/eighteen-plus` are proxy-public and consent-exempt in every state.
 `/u/[handle]` 404s for unknown/invalid/reserved handles and **banned** users (§5
