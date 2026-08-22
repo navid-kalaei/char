@@ -15,7 +15,7 @@ import {
   EMPTY_USAGE_URL_STATE,
   RANGE_PRESETS,
   parseUsageUrlState,
-  presetFrom,
+  usageApiQuery,
   usageUrlQuery,
   type UsageFilters,
   type UsageUrlState,
@@ -32,8 +32,16 @@ export interface UsageTableProps {
   providers: string[];
   /** Distinct models present in the log (filter dropdown). */
   models: string[];
-  /** chatId → title (user mode). */
+  /** chatId → title (user mode) — keyed by the internal UUID, because that is
+   *  what `usage_event.chat_id` holds and this map only labels ROWS. */
   chatTitles?: Record<string, string>;
+  /** The character/chat FILTER options (user mode). Keyed by the humane SHORT
+   *  ref, because that is what the URL and the API take — deliberately a
+   *  different id space from `chatTitles` above, which is why they are separate
+   *  props with different shapes rather than one map that could be read with the
+   *  wrong currency. Empty/omitted = render no control. */
+  characterOptions?: { ref: string; name: string }[];
+  chatOptions?: { ref: string; title: string }[];
   /** The admin user picker's options (admin mode: row label + user filter). */
   users?: AdminUserOption[];
   /** The filter state the SERVER read out of the page URL (§11.12). Absent =
@@ -83,10 +91,14 @@ function useUsageFilters(initial: UsageFilters) {
 
 export function UsageTable(props: UsageTableProps) {
   const { mode, endpoint, providers, models, chatTitles, users, basePath } = props;
+  // Only the user-facing log filters by character/chat: `/admin/usage` is
+  // cross-user, where a picker over one account's library would be meaningless.
+  const characterOptions = mode === "user" ? (props.characterOptions ?? []) : [];
+  const chatOptions = mode === "user" ? (props.chatOptions ?? []) : [];
   const initial = props.initial ?? EMPTY_USAGE_URL_STATE;
 
   const { filters, setFilters, setFilter, reset } = useUsageFilters(initial.filters);
-  const { q, provider, model, user, range, since, until } = filters;
+  const { q, provider, model, user, character, chat, range, since, until } = filters;
   const [page, setPage] = useState(initial.page);
 
   // Chrome only opens the calendar from the tiny indicator icon; make the whole
@@ -112,7 +124,7 @@ export function UsageTable(props: UsageTableProps) {
 
   // Any filter change resets to page 1. Adjusted during render (the alternative to
   // a sync effect) so it never sets state synchronously inside one.
-  const filterKey = `${debouncedQ}|${provider}|${model}|${user}|${range}|${since}|${until}`;
+  const filterKey = `${debouncedQ}|${provider}|${model}|${user}|${character}|${chat}|${range}|${since}|${until}`;
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
   if (prevFilterKey !== filterKey) {
     setPrevFilterKey(filterKey);
@@ -122,37 +134,17 @@ export function UsageTable(props: UsageTableProps) {
   // The request URL fully encodes the filter state; SWR keys on it, so it dedupes
   // concurrent requests and ignores out-of-order responses (replacing the manual
   // reqId guard). keepPreviousData keeps the prior page visible while the next loads.
-  const queryUrl = useMemo(() => {
-    // The API's `until` is exclusive; push a custom end date to end-of-day so
-    // it's included. Since the §10 cutover the API speaks the same `since`/
-    // `until` the page URL does — it used to be `from`/`to` here and `since`/
-    // `until` there, for the same two dates.
-    const fromValue = range === "custom" ? since : (presetFrom(range) ?? "");
-    const toValue = range === "custom" && until ? `${until}T23:59:59.999` : "";
-    const qs = buildSearchParams(
-      [
-        { key: "q" },
-        { key: "provider" },
-        { key: "model" },
-        { key: "user" },
-        { key: "since" },
-        { key: "until" },
-        { key: "limit" },
-        { key: "offset" }, // no default → always emitted (client fetch, not a canonical URL)
-      ],
-      {
-        q: debouncedQ,
-        provider,
-        model,
-        user: mode === "admin" ? user : "",
-        since: fromValue,
-        until: toValue,
-        limit: USAGE_PAGE_SIZE,
-        offset: (page - 1) * USAGE_PAGE_SIZE,
-      },
-    );
-    return `${endpoint}?${qs}`;
-  }, [endpoint, mode, debouncedQ, provider, model, user, range, since, until, page]);
+  const queryUrl = useMemo(
+    () =>
+      `${endpoint}?${usageApiQuery({ ...filters, q: debouncedQ }, page, {
+        mode,
+        pageSize: USAGE_PAGE_SIZE,
+      })}`,
+    // `filters` is excluded on purpose: `q` is used only through its DEBOUNCED
+    // copy, so depending on the object would refetch on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [endpoint, mode, debouncedQ, provider, model, user, character, chat, range, since, until, page],
+  );
 
   // §11.12: mirror the live filters into the page URL so the view is
   // bookmarkable and shareable. `replaceState`, not the Next router: these are
@@ -283,6 +275,36 @@ export function UsageTable(props: UsageTableProps) {
             </option>
           ))}
         </Select>
+        {characterOptions.length > 0 && (
+          <Select
+            value={character}
+            onChange={(e) => setFilter("character", e.target.value)}
+            aria-label="Filter by character"
+            className="w-auto max-w-52"
+          >
+            <option value="">All characters</option>
+            {characterOptions.map((c) => (
+              <option key={c.ref} value={c.ref}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        )}
+        {chatOptions.length > 0 && (
+          <Select
+            value={chat}
+            onChange={(e) => setFilter("chat", e.target.value)}
+            aria-label="Filter by chat"
+            className="w-auto max-w-52"
+          >
+            <option value="">All chats</option>
+            {chatOptions.map((c) => (
+              <option key={c.ref} value={c.ref}>
+                {c.title}
+              </option>
+            ))}
+          </Select>
+        )}
         <div
           role="radiogroup"
           aria-label="Time range"
@@ -327,7 +349,7 @@ export function UsageTable(props: UsageTableProps) {
             />
           </div>
         )}
-        {(q || provider || model || user || range !== "all") && (
+        {(q || provider || model || user || character || chat || range !== "all") && (
           <Button
             variant="ghost"
             size="sm"

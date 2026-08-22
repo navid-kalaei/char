@@ -34,6 +34,12 @@ export interface UsageFilters {
   model: string;
   /** Admin mode only — the account being inspected. */
   user: string;
+  /** User mode only — a character's humane SHORT ref (§10 A2), never the lineage
+   *  uuid. `queryUsage` resolves it to `usage_event.character_id` in a scalar
+   *  subquery, so this is the same currency the URL shows. */
+  character: string;
+  /** User mode only — a chat's humane SHORT ref, resolved the same way. */
+  chat: string;
   range: RangePreset;
   /** Inclusive start date (`YYYY-MM-DD`), only meaningful when range is "custom". */
   since: string;
@@ -46,6 +52,8 @@ export const EMPTY_USAGE_FILTERS: UsageFilters = {
   provider: "",
   model: "",
   user: "",
+  character: "",
+  chat: "",
   range: "all",
   since: "",
   until: "",
@@ -69,6 +77,8 @@ export function parseUsageUrlState(sp: RawSearchParams): UsageUrlState {
       provider: str("provider"),
       model: str("model"),
       user: str("user"),
+      character: str("character"),
+      chat: str("chat"),
       range: RANGE_VALUES.includes(rawRange) ? (rawRange as RangePreset) : "all",
       since: str("since"),
       until: str("until"),
@@ -85,6 +95,8 @@ export function usageUrlQuery(filters: UsageFilters, page: number): string {
       { key: "provider" },
       { key: "model" },
       { key: "user" },
+      { key: "character" },
+      { key: "chat" },
       { key: "range", default: "all" },
       { key: "since" },
       { key: "until" },
@@ -97,6 +109,59 @@ export function usageUrlQuery(filters: UsageFilters, page: number): string {
       since: filters.range === "custom" ? filters.since : "",
       until: filters.range === "custom" ? filters.until : "",
       page,
+    },
+  );
+}
+
+/**
+ * The same filter state as the **API** query the table fetches — a different
+ * serialization from `usageUrlQuery` above, and deliberately next to it.
+ *
+ * Two things differ, and both used to be silent: `page`/`limit` become
+ * `limit`/`offset` (what the SQL does) and are ALWAYS emitted, and the range
+ * preset is resolved to a concrete `since` instant. It lived inline in
+ * `usage-table.tsx`, which is a `"use client"` module a node test cannot
+ * import — so the test hand-copied the spec list, and a filter added to one
+ * copy left the other green (fragility rule 3). One declaration now, imported
+ * by both.
+ *
+ * `mode` gates the two mutually-exclusive filters: `user` is admin-only (a
+ * cross-user log), `character`/`chat` are user-only (one account's library).
+ */
+export function usageApiQuery(
+  filters: UsageFilters,
+  page: number,
+  { mode, pageSize }: { mode: "user" | "admin"; pageSize: number },
+): string {
+  // The API's `until` is exclusive; push a custom end date to end-of-day so it
+  // is included.
+  const since = filters.range === "custom" ? filters.since : (presetFrom(filters.range) ?? "");
+  const until = filters.range === "custom" && filters.until ? `${filters.until}T23:59:59.999` : "";
+  return buildSearchParams(
+    [
+      { key: "q" },
+      { key: "provider" },
+      { key: "model" },
+      { key: "user" },
+      { key: "character" },
+      { key: "chat" },
+      { key: "since" },
+      { key: "until" },
+      { key: "limit" },
+      // No default → always emitted (a client fetch, not a canonical URL).
+      { key: "offset" },
+    ],
+    {
+      q: filters.q,
+      provider: filters.provider,
+      model: filters.model,
+      user: mode === "admin" ? filters.user : "",
+      character: mode === "user" ? filters.character : "",
+      chat: mode === "user" ? filters.chat : "",
+      since,
+      until,
+      limit: pageSize,
+      offset: (page - 1) * pageSize,
     },
   );
 }

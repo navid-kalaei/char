@@ -1,4 +1,5 @@
 import { requireUserId } from "@/lib/auth/current-user";
+import { listCharacters } from "@/lib/characters/characters";
 import { listChats } from "@/lib/chat/chats";
 import { usageFacets } from "@/lib/billing/usage-log";
 import { UsageTable } from "@/components/usage/usage-table";
@@ -20,10 +21,29 @@ export default async function UsagePage(props: {
   const userId = await requireUserId();
   // §11.12: the filters live in the URL, so this view is shareable/bookmarkable.
   const initial = parseUsageUrlState(await props.searchParams);
-  const [chats, facets] = await Promise.all([listChats(userId), usageFacets(userId)]);
+  const [chats, characters, facets] = await Promise.all([
+    listChats(userId),
+    listCharacters(userId),
+    usageFacets(userId),
+  ]);
 
   const chatTitles: Record<string, string> = {};
   for (const c of chats) if (c.title) chatTitles[c.id] = c.title;
+
+  // The FILTER options are keyed by the humane short ref — the currency the URL
+  // and `parseUsageParams` both speak — while `chatTitles` above stays keyed by
+  // the internal uuid, which is what `usage_event.chat_id` holds. Built here, at
+  // the producer, rather than translated inside the table: both ids are
+  // `string`, so keying one with the other would silently render "no options"
+  // instead of failing. Offering the whole library (not only what already has
+  // usage) keeps this a plain read — picking a quiet character honestly shows
+  // an empty log rather than hiding the control.
+  const characterOptions = characters
+    .filter((c) => !c.archived)
+    .map((c) => ({ ref: c.id, name: c.name }));
+  const chatOptions = chats
+    .filter((c) => c.title)
+    .map((c) => ({ ref: c.shortId, title: c.title }));
 
   return (
     <section className="space-y-4">
@@ -42,6 +62,8 @@ export default async function UsagePage(props: {
         providers={facets.providers}
         models={facets.models}
         chatTitles={chatTitles}
+        characterOptions={characterOptions}
+        chatOptions={chatOptions}
       />
     </section>
   );

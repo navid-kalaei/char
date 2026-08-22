@@ -6,6 +6,13 @@
 //   Run: node --import ./scripts/ts-register.mjs scripts/url-search-state-tests.ts
 
 import { buildSearchParams, queryString, withParam } from "../src/lib/url-params.ts";
+import {
+  EMPTY_USAGE_FILTERS,
+  parseUsageUrlState,
+  usageApiQuery,
+  usageUrlQuery,
+  type UsageFilters,
+} from "../src/components/usage/usage-filters.ts";
 
 let pass = 0;
 let fail = 0;
@@ -57,34 +64,95 @@ eq(
 eq("page 1 omitted", admin({ page: 1 }), "");
 eq("page 2 emitted", admin({ page: 2 }), "page=2");
 
-// ── usage-table spec (page has no default → always emitted) ──────────────────
-const USAGE_SPECS = [
-  { key: "q" },
-  { key: "provider" },
-  { key: "model" },
-  { key: "user" },
-  { key: "since" },
-  { key: "until" },
-  { key: "page" },
-];
-const usage = (v: Record<string, unknown>) => buildSearchParams(USAGE_SPECS, v);
+// ── usage-table: the REAL serializer, not a re-typed spec ────────────────────
+// This block used to hand-copy `USAGE_SPECS` out of usage-filters.ts, so adding
+// a filter there left the test green while the new param never reached the URL
+// (fragility rule 3 — two hand-maintained copies of one list always drift).
+// It now imports `usageUrlQuery`/`parseUsageUrlState` and round-trips them, so
+// a filter that is not carried through the URL fails HERE.
+const usage = (v: Partial<UsageFilters>, page = 1) =>
+  usageUrlQuery({ ...EMPTY_USAGE_FILTERS, ...v }, page);
 
-console.log("\nbuildSearchParams — usage (page always emitted)");
+console.log("\nusageUrlQuery — the PAGE url (omit-on-default)");
+eq("all defaults → empty query", usage({}), "");
 eq(
-  "empty filters still send page=1",
-  usage({ q: "", provider: "", model: "", user: "", since: "", until: "", page: 1 }),
-  "page=1",
+  "provider + custom range + page",
+  usage({ provider: "openai", range: "custom", since: "2026-01-01" }, 2),
+  "provider=openai&range=custom&since=2026-01-01&page=2",
+);
+eq("user only included when present", usage({ q: "gpt", user: "u1" }), "q=gpt&user=u1");
+eq(
+  "the character/chat filters reach the URL as humane short refs",
+  usage({ character: "abcdefghijkm", chat: "nnnnpppqqqrr" }),
+  "character=abcdefghijkm&chat=nnnnpppqqqrr",
 );
 eq(
-  "provider + range + page",
-  usage({ q: "", provider: "openai", model: "", user: "", since: "2026-01-01T00:00:00.000Z", until: "", page: 2 }),
-  "provider=openai&since=2026-01-01T00%3A00%3A00.000Z&page=2",
+  "since/until are dropped outside a custom range",
+  usage({ range: "7d", since: "2026-01-01", until: "2026-02-01" }),
+  "range=7d",
+);
+
+// ── the API query the table actually FETCHES — a different serialization ─────
+// (limit/offset instead of page, the range preset resolved to an instant, and
+// the two mode-exclusive filters gated). Same module, so it cannot drift from
+// the page URL above the way the hand-copied spec list did.
+const api = (v: Partial<UsageFilters>, page = 1, mode: "user" | "admin" = "user") =>
+  usageApiQuery({ ...EMPTY_USAGE_FILTERS, ...v }, page, { mode, pageSize: 50 });
+
+console.log("\nusageApiQuery — the fetched query (limit/offset always emitted)");
+eq("all defaults → just the window", api({}), "limit=50&offset=0");
+eq("page 3 becomes an offset", api({}, 3), "limit=50&offset=100");
+eq(
+  "character/chat ride along in user mode",
+  api({ character: "abcdefghijkm", chat: "nnnnpppqqqrr" }),
+  "character=abcdefghijkm&chat=nnnnpppqqqrr&limit=50&offset=0",
 );
 eq(
-  "user only included when present",
-  usage({ q: "gpt", provider: "", model: "", user: "u1", since: "", until: "", page: 1 }),
-  "q=gpt&user=u1&page=1",
+  "🔒 admin mode drops character/chat and keeps user (they are mode-exclusive)",
+  api({ user: "u1", character: "abcdefghijkm", chat: "nnnnpppqqqrr" }, 1, "admin"),
+  "user=u1&limit=50&offset=0",
 );
+eq(
+  "🔒 user mode drops the admin-only user filter",
+  api({ user: "u1" }),
+  "limit=50&offset=0",
+);
+eq(
+  "a custom until is pushed to end-of-day (the API's until is exclusive)",
+  api({ range: "custom", since: "2026-01-01", until: "2026-02-01" }),
+  "since=2026-01-01&until=2026-02-01T23%3A59%3A59.999&limit=50&offset=0",
+);
+eq(
+  "a relative preset resolves to a concrete instant",
+  /(^|&)since=\d{4}-/.test(api({ range: "7d" })) ? "resolved" : api({ range: "7d" }),
+  "resolved",
+);
+
+console.log("\nparseUsageUrlState ⇄ usageUrlQuery round-trip");
+{
+  // EVERY field, so a filter added to UsageFilters without a parse or a
+  // serialize entry fails here rather than silently vanishing from the URL.
+  const full: UsageFilters = {
+    q: "gpt",
+    provider: "openai",
+    model: "gpt-5",
+    user: "u1",
+    character: "abcdefghijkm",
+    chat: "nnnnpppqqqrr",
+    range: "custom",
+    since: "2026-01-01",
+    until: "2026-02-01",
+  };
+  const round = parseUsageUrlState(
+    Object.fromEntries(new URLSearchParams(usageUrlQuery(full, 3))),
+  );
+  for (const key of Object.keys(full) as (keyof UsageFilters)[]) {
+    eq(`round-trips ${key}`, String(round.filters[key]), String(full[key]));
+  }
+  eq("round-trips page", String(round.page), "3");
+}
+eq("junk range falls back to the default", parseUsageUrlState({ range: "sideways" }).filters.range, "all");
+eq("junk page falls back to 1", String(parseUsageUrlState({ page: "-4" }).page), "1");
 
 // ── queryString: the §11.9 canonical-308 policy (carry EVERYTHING) ───────────
 console.log("\nqueryString — canonical 308s carry the whole query");
