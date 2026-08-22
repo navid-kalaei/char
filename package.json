@@ -118,6 +118,7 @@
     "test:character-publish": "node scripts/character-publish-tests.mjs",
     "test:character-remix": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/character-remix-tests.mjs",
     "test:community-images": "node scripts/community-images-tests.mjs",
+    "test:canonical-parent": "node scripts/canonical-parent-tests.mjs",
     "test:community-browse": "node scripts/community-browse-tests.mjs",
     "test:community-share": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/community-share-tests.mjs",
     "test:community-removal": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/community-removal-tests.mjs",

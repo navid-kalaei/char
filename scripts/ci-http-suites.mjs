@@ -55,6 +55,11 @@ const SUITES = [
     "self-boot",
   ],
   [
+    "test:canonical-parent",
+    "the wrong-parent 308 on /chats + /studio, §10 A10 no-oracle on both leaves, and the loading.tsx Suspense trap that turns a 404 into a 200 (auth.md §13)",
+    [],
+  ],
+  [
     "test:persona-publish",
     "the publish gates, the §10.2 avatar gate, tombstones, and /p/[id]'s 7-state matrix",
     ["CHAR_PERSONA_PUBLISH_RATE_PER_MIN", "CHAR_PERSONA_PUBLISH_RATE_PER_DAY"],

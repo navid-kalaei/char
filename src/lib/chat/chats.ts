@@ -233,9 +233,16 @@ const swipeReadCols = {
  * URLs accept — to the caller's OWN chat. Scoped by userId (fragility rule 6):
  * someone else's ref resolves to null exactly like a nonexistent one.
  */
-export async function resolveChatRef(userId: string, ref: string): Promise<ResolvedRef | null> {
+export async function resolveChatRef(
+  userId: string,
+  ref: string,
+): Promise<(ResolvedRef & { lineageId: string }) | null> {
   const rows = await db
-    .select({ id: chatTable.id, shortId: chatTable.shortId })
+    // `lineageId` rides along so a caller can tell "this chat lives under a
+    // DIFFERENT character" from "no such chat" without a second read — the
+    // /chats/<parent>/<leaf> page needs exactly that to 308 a wrong-but-valid
+    // parent segment to canonical (§12 / §15.7) instead of dead-ending.
+    .select({ id: chatTable.id, shortId: chatTable.shortId, lineageId: chatTable.lineageId })
     .from(chatTable)
     .where(
       and(eq(chatTable.userId, userId), eq(chatTable.shortId, ref)),
