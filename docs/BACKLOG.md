@@ -1,0 +1,175 @@
+# Backlog — the ONE entry point for open work
+
+Status: **verified against the code 2026-08-22** (every item below was checked
+against `src/`, `scripts/`, `package.json`, and git history — not just the docs).
+This is an **index**: each line links to the doc that owns the detail; the detail
+lives THERE. When an item ships, tick it here and update the owning doc; when a
+whole owning doc empties, archive it (`docs/archive/`).
+
+Companion lists that stay separate on purpose:
+- [`operations/operator-backlog.md`](operations/operator-backlog.md) — **manual owner
+  tasks outside the repo** (dashboard clicks, registrations, habits). Nothing there
+  ships by deploying code.
+- [`roadmap/roadmap.md`](roadmap/roadmap.md) — product **prioritization** (what to
+  build next and why). This file only mirrors its still-open items.
+
+---
+
+## The matrix — priority × effort × side
+
+Priority: **P0** = launch blocker · **P1** = money/security before real traffic ·
+**P2** = hardening, do opportunistically · **P3** = growth/polish, sequence freely.
+Effort: **S** ≤ 1 day · **M** = days · **L** = 1–2 weeks · **XL** = multi-week program.
+Detail for every row is in the sections below (same order).
+
+| # | Item | Priority | Effort | Side |
+| --- | --- | --- | --- | --- |
+| 1 | CSAM screening on upload paths | P0 | L | Engineering |
+| 2 | Card-import moderation skips managed users | P0 | S | Engineering |
+| 3 | Production bring-up gates | P0 | M | Ops |
+| 4 | Stripe webhook event subscriptions | P0 | S | Ops |
+| 5 | Persona-avatar upload hardening (re-encode, rate-limit, auth posture) | P1 | S | Engineering |
+| 6 | SSRF migration to `request-filtering-agent` | P1 | S | Engineering |
+| 7 | Image-COGS price feed | P1 | M | Engineering |
+| 8 | Real-provider billing ship gate re-run + Tier-2/3 test stragglers | P1 | M | Engineering |
+| 9 | Staging redeploy (~106 commits behind) | P1 | S | Ops |
+| 10 | Testing gaps: Playwright, heavy components, USER-FLOWS, nightly seeds, k6 | P2 | L | Engineering |
+| 11 | Prompt-management residue (R17 boot check, 5 unbuilt tasks, E1–E8) | P2 | M | Engineering |
+| 12 | Billing observability polish (O4 labels, C6, C9, C11, O3, C8) | P2 | M | Engineering |
+| 13 | Image pipeline §3.4 job table (act on §4 triggers only) | P2 | M | Engineering |
+| 14 | Small stragglers (`replyTo`, `pruneEntityViews`, version-avatar stream, `.json() as`, URL items 6+8) | P2 | S | Engineering |
+| 15 | Dependency upgrades phase 2 (transformers, sharp, lucide, js-yaml, TS 6) | P2 | M | Engineering |
+| 16 | Subscription tiers (P6) | P3 | XL | Product |
+| 17 | In-chat scene images + per-message illustration (GEN-1 surfaces 2–3) | P3 | L | Product |
+| 18 | Group chats / narrator mode (P8) | P3 | XL | Product |
+| 19 | Privacy Pack / incognito (P7) | P3 | L | Product |
+| 20 | Owner decisions: publish-anonymously, "replied" notification | P3 | S | Product |
+| 21 | Character UX finishers: library search, PNG card export, named revisions | P3 | M | Product |
+| 22 | SillyTavern parity tail (impersonate, WI recursion, macros, …) | P3 | XL | Product |
+| 23 | Small-wins menu (blurbs, reaper, prompt caching, directory, blog, …) | P3 | S–M each | Product |
+| 24 | Operator habits + legal (refund rule, self-crawl, DMCA agent, ToS) | ongoing | — | Ops |
+
+---
+
+## 1. Launch blockers
+
+- [ ] **CSAM screening on the UPLOAD paths** — the LLM `image_screen` covers
+      *generated* bytes only; persona-avatar uploads and imported cards get size
+      + magic-byte checks, no content screen. Hash-match/classifier + quarantine
+      flow: [`roadmap/image-storage-and-moderation.md`](roadmap/image-storage-and-moderation.md) §P0.
+      The Cloudflare CSAM-scanning zone toggle is an operator item
+      ([`operations/deployment.md`](operations/deployment.md) §CSAM).
+- [ ] **Card-import moderation runs on the user's own connection, skipping
+      managed users** (`src/lib/characters/card-moderation.ts`) — ranked the top
+      real code gap in [`operations/billing-open-gaps.md`](operations/billing-open-gaps.md) §S1.
+- [ ] **Production bring-up gates** — prod env is still a localhost template;
+      `char-screen` + Novita creds + geo-block + R2/CDN purge config unexercised.
+      List: [`roadmap/community/slice-3a-followups.md`](roadmap/community/slice-3a-followups.md) §3,
+      procedure: [`operations/environment-replay-book.md`](operations/environment-replay-book.md).
+- [ ] **Stripe webhook event subscriptions** (operator clicks, ~10 min) —
+      `payment_intent.*`, `radar.early_fraud_warning.created`, and the
+      async-session trio. Handlers shipped and are dead code until clicked;
+      without the first, every in-sheet top-up is **paid but never credited**.
+      [`operations/operator-backlog.md`](operations/operator-backlog.md) §Stripe.
+
+## 2. Engineering backlog (code)
+
+- [ ] **SSRF migration to `request-filtering-agent`** — 0 of 5 steps done; the
+      rebinding TOCTOU in `src/lib/ssrf.ts` is still live.
+      [`roadmap/engineering/ssrf-request-filtering-agent-migration.md`](roadmap/engineering/ssrf-request-filtering-agent-migration.md)
+- [ ] **Dependency upgrades phase 2** — 0 of 5 bumps landed (transformers, sharp,
+      lucide, js-yaml, TS 6); §2.5's toolchain-compat claim predates Next 16, re-check first.
+      [`roadmap/engineering/dependency-upgrades-phase-2.md`](roadmap/engineering/dependency-upgrades-phase-2.md)
+- [ ] **Testing gaps** — no Playwright E2E, no k6 load tests, no `docs/USER-FLOWS.md`,
+      the five heavy components (`ChatPanel`, `EditCharacterForm`, `ModelPickerDialog`,
+      `DiscoverBrowser`, `AuthForm`) untested, plus ~8 Tier-2/3 billing stragglers
+      (lazy TTL-sweep firing, reconcile `limit`/mid-loop-error, rate-limit
+      boundaries/fail-open, ledger pagination clamps, `failStatus`/`noUsage` fake
+      knobs) and a nightly random-seed invariants re-run.
+      [`roadmap/engineering/testing-strategy.md`](roadmap/engineering/testing-strategy.md)
+- [ ] **Image pipeline §3.4** — job table + worker + client polling (deliberately
+      deferred; act on the §4 triggers).
+      [`roadmap/engineering/image-pipeline-concurrency-and-memory.md`](roadmap/engineering/image-pipeline-concurrency-and-memory.md)
+- [ ] **Prompt-management residue** — R17's boot-time incompatible-active-template
+      check; 5 never-built catalog tasks (generate persona, suggest tags,
+      impersonate, responder picker, chat title); gate T8 (judge-refusal story for
+      18+ evals); expansions E1–E8 (evals, A/B, playground, all-call observability,
+      streaming `ttft`, quotas, variant UI).
+      [`archive/prompt-management/prompt-management-requirements.md`](archive/prompt-management/prompt-management-requirements.md)
+- [ ] **URL-redesign leftovers** — item 6 (Stripe sandbox one-tap saved-card 402)
+      and item 8 (URL guard covers `src/` only, `scripts/` can spell a dead path).
+      [`architecture/url-redesign-backlog.md`](architecture/url-redesign-backlog.md)
+- [ ] **`sendEmail` gains `replyTo`** — the one code half inside the operator
+      backlog (reply-able receipts).
+      [`operations/operator-backlog.md`](operations/operator-backlog.md)
+- [ ] **Small hardening stragglers** — persona-avatar upload: re-encode bytes
+      (strip EXIF/polyglots) + rate-limit the endpoint + confirm the
+      any-logged-in-user avatar-route posture
+      ([`roadmap/image-storage-and-moderation.md`](roadmap/image-storage-and-moderation.md) §P1/§P3);
+      persona version-avatar route buffers whole blobs; `pruneEntityViews` is
+      written but never scheduled
+      ([`roadmap/community/slice-3a-followups.md`](roadmap/community/slice-3a-followups.md) §5,
+      [`roadmap/community/plan.md`](roadmap/community/plan.md) §6a);
+      one client `.json() as` cast left (`src/components/memory-backfill-panel.tsx`).
+
+## 3. Billing / margin follow-ups
+
+- [ ] **Doc-vs-code regressions from the 2026-08-17 margin simplification** — the
+      auto-breaker, `margin-watch.ts`, `provider_price_history`, and the
+      promo-funded revenue split were *deleted by design*; several "CLOSED" claims
+      in the two docs below now describe removed code. Both docs carry a
+      correction banner; the still-real items are: image-COGS price feed (P1),
+      refunds not netted from revenue (C6), fee-aware `MARGIN_WARN` (C9, blocked
+      on top-up data), per-tier build pricing (C11), platform-paid `screen` rows
+      unlabeled in the usage table (O4), spend-guard blind spot for direct
+      `generateText` imports (O3), stale `exec -T app` in deployment.md (C8),
+      re-run of the real-provider ship gate (B2).
+      [`operations/margin-integrity-remaining-work.md`](operations/margin-integrity-remaining-work.md) ·
+      [`operations/billing-open-gaps.md`](operations/billing-open-gaps.md)
+- [ ] **Staging drift** — staging was deployed 2026-08-18 and is already ~106
+      commits behind `main` again.
+
+## 4. Product roadmap (open items mirrored from `roadmap/roadmap.md`)
+
+- [ ] **Subscription tiers (P6)** — no tier/entitlement code exists at all; also
+      gates the character-history depth caps in
+      [`roadmap/character-editing-and-revisions.md`](roadmap/character-editing-and-revisions.md).
+      Design refs: [`roadmap/monetization/`](roadmap/monetization/) (reference, not backlog).
+- [ ] **Privacy Pack / incognito (P7)** — also the planned 2FA-required cohort
+      (`architecture/auth.md` §11).
+- [ ] **Group chats / narrator mode (P8)** — `talkativeness` is stored but nothing
+      consumes it.
+- [ ] **In-chat scene images + per-message illustration (GEN-1 surfaces 2–3)** —
+      surface 1 (portraits) shipped as `/studio`.
+- [ ] **Character library search** (old #8) and **PNG v3 card export** (old #12 —
+      export machinery exists only on the import side).
+- [ ] **Named revisions (Phase 2)** — user-titled snapshots, restore semantics,
+      publish-a-chosen-revision.
+      [`roadmap/character-editing-and-revisions.md`](roadmap/character-editing-and-revisions.md) §10
+- [ ] **"Publish anonymously" toggle for personas** — open owner decision
+      ([`roadmap/community/slice-3a-followups.md`](roadmap/community/slice-3a-followups.md) §4);
+      likewise the "replied" notification kind
+      ([`roadmap/community/plan.md`](roadmap/community/plan.md) §6b).
+- [ ] **Small wins list** — publish-time chat blurbs, clone/draft reaper, provider
+      prompt caching, auto-moderation on report, user directory, blog,
+      guidelines page, Telegram, mobile sweep, share-button cross-browser pass.
+      [`roadmap/roadmap.md`](roadmap/roadmap.md)
+- [ ] **SillyTavern parity gaps** — Impersonate (P3b), lorebook recursion (P4),
+      timed effects + inclusion groups (P5), macro engine (P6), structured example
+      dialogue (P7), plus the long feature-gap checklist.
+      [`roadmap/sillytavern-parity/st-parity-plan.md`](roadmap/sillytavern-parity/st-parity-plan.md) ·
+      [`roadmap/sillytavern-parity/st-feature-gaps.md`](roadmap/sillytavern-parity/st-feature-gaps.md)
+
+---
+
+## Recently closed & archived (2026-08-22 audit)
+
+Verified fully done and moved to `docs/archive/`:
+- the whole **prompt-management program** (5 docs → `archive/prompt-management/`)
+- **wallet reconciliation + zod tightening** (→ `archive/code-quality/priority-4-…`)
+- **code-quality Wave 6** (2 of 3 items; residue is in §2 above → `archive/code-quality/wave-6.md`)
+- **creator avatar prompts** (→ `archive/feature-plans/`)
+
+Verified done but their docs stay live as reference: the community slice ledger
+(slices 0–8), the studio slice ledger (1–7), the URL redesign (items 3/4/5/7/9),
+and the four "awaiting sign-off" character-editing decisions (all shipped).
