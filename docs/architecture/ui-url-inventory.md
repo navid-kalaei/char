@@ -553,7 +553,7 @@ Same grouping and columns as §2. **ᶜ** = client-read one-shot (rule 10).
 | `/p/<short>[/<slug>]` | Published persona | `?version=<seq>` `?chats=top\|viewed\|new` |
 | `/s/<short>[/<slug>]` | Story | `?comments=top\|new` |
 | `/t/<tagKey>` | Tag browse | `?tab=all\|characters\|images` |
-| `/u/<handle>` | Public profile | `?tab=characters\|stories\|personas` |
+| `/u/<handle>` | Public profile | `?tab=characters\|stories\|images\|personas` |
 | `/i` | Global image gallery — the `i` namespace index (was `/gallery`) | `?sort=top\|new` |
 | `/terms` | Terms of Service (consent-exempt) | — |
 | `/eighteen-plus` | 18+ lockout exit (consent-exempt) | — |
@@ -655,7 +655,7 @@ smells (S).
 | `/p/<short>[/<slug>]` | `/p/<short>[/<slug>]` | param rename | R7/S2 — `v`→`version`, `t`→`chats`; R9/S4 — slug 308 now carries all params |
 | `/s/<short>[/<slug>]` | `/s/<short>[/<slug>]` | param rename | R7/S2 — `c`→`comments` |
 | `/t/<tagKey>` | `/t/<tagKey>` | param rename | R7/R8 — `show`→`tab`; R9/S4 — normalization 308 stops dropping the query |
-| `/u/<handle>` | `/u/<handle>` | keep | URL keeps; R12/S5/S6 — tabs graduate to `?tab=characters\|stories\|personas` |
+| `/u/<handle>` | `/u/<handle>` | keep | URL keeps; R12/S5/S6 — tabs graduate to `?tab=characters\|stories\|images\|personas` (FOUR: the images tab went live in slice 5c and dropping it would have removed a working surface) |
 | `/gallery` | `/i` | rename | R2/R3 — the gallery is the `i` namespace's index; kills R3's only content-page exception (§15.14) |
 | `/terms` | `/terms` | keep | consent-exempt (`EXEMPT_PATHS` matches exact pathname); renaming buys nothing |
 | `/eighteen-plus` | `/eighteen-plus` | keep | consent-exempt + `AGE_RESTRICTED_PATH`; every gate redirects here |
