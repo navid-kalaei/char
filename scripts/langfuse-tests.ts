@@ -1,4 +1,4 @@
-// Iteration-6 LangfusePlatform tests (docs/roadmap/engineering/langfuse-integration-plan.md §0/§2/§3).
+// Iteration-6 LangfusePlatform tests (docs/archive/prompt-management/langfuse-integration-plan.md §0/§2/§3).
 // Concerns (Phase 1 = 1–3; Phase 2 added the kill switch + check:env deploy gate):
 //   1. SDK-isolation grep guard — the Langfuse client may live in EXACTLY ONE module
 //      (src/lib/prompts/platform.ts). Fails the build if imported anywhere else.

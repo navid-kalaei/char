@@ -101,7 +101,7 @@ the smallest distance to a user-visible feature.
 ### 4.2 Playwright / Wave-6 test harness — before touching billing
 
 [`testing-strategy.md`](../roadmap/engineering/testing-strategy.md) calls Playwright
-E2E "highest priority"; [`code-quality-wave-6.md`](../roadmap/engineering/code-quality-wave-6.md)
+E2E "highest priority"; [`code-quality-wave-6.md`](../archive/code-quality/wave-6.md)
 also carries eslint 47→0 and the ~26 remaining response casts → validators. Doing the
 E2E harness **before P6** means the subscription work lands with browser-level
 coverage of the money paths.
@@ -132,7 +132,7 @@ coverage of the money paths.
 | Item | Doc | Note |
 |---|---|---|
 | SSRF `request-filtering-agent` migration | [`ssrf-request-filtering-agent-migration.md`](../roadmap/engineering/ssrf-request-filtering-agent-migration.md) | Closes fragility residual #27 (rebinding TOCTOU); natural companion to §2's ssrf work |
-| Zod on remaining mutating routes | [`wallet-reconciliation-and-zod.md`](../roadmap/engineering/wallet-reconciliation-and-zod.md) Part B | Part A appears **superseded** by fragility #22/#23 (settle anchor + sweep) — verify, then mark the doc |
+| Zod on remaining mutating routes | [`wallet-reconciliation-and-zod.md`](../archive/code-quality/priority-4-wallet-reconciliation-and-zod.md) Part B | Part A appears **superseded** by fragility #22/#23 (settle anchor + sweep) — verify, then mark the doc |
 | Dependency upgrades phase 2 | [`dependency-upgrades-phase-2.md`](../roadmap/engineering/dependency-upgrades-phase-2.md) | Isolated leaf majors (sharp, transformers, lucide, js-yaml, TS 6) |
 
 ### 4.6 Anytime fillers & later

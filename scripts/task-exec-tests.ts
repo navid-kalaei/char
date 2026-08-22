@@ -1,4 +1,4 @@
-// Iteration-2 task-execution spine tests (docs/roadmap/engineering/prompt-store.md,
+// Iteration-2 task-execution spine tests (docs/archive/prompt-management/prompt-store.md,
 // prompt-management-build-plan.md iteration 2). The R21 bar for the headless path:
 //   • cross-user isolation on llm_task_run
 //   • entitlement no-bypass (a BYOK user is rejected tier_restricted, zero calls)

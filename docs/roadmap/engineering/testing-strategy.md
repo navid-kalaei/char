@@ -1,6 +1,14 @@
 # Automated Testing Strategy
 
-> **Status:** Proposal / research findings (2026-06-26) — **mostly still forward-looking**, with one recommendation adopted: **`fast-check` (property-based testing) has shipped** (`fast-check` in `package.json`; drives `scripts/billing-invariants-tests.ts`, run under `test:billing` — the §7.4 invariant suite). The other recommendations remain **NOT built** as of 2026-07-15: no **Playwright** (E2E/interactive flows), no **k6** (load testing), and no **`docs/USER-FLOWS.md`** catalog yet.
+> **Status (audit 2026-08-22):** the §7 billing focus is essentially complete — **all six
+> Tier-1 money-correctness cases and the §7.4 fast-check invariant suite are DONE and in CI**
+> (`ci-db-suites.mjs`). The §2 inventory is stale (now ~77 vitest files and ~150 `test:*`
+> scripts, TS 5.9.3). Still open: **Playwright** E2E, **k6** load tests, `docs/USER-FLOWS.md`,
+> the five heavy components (`ChatPanel`, `EditCharacterForm`, `ModelPickerDialog`,
+> `DiscoverBrowser`, `AuthForm`), the nightly random-seed invariants re-run, and ~8 Tier-2/3
+> stragglers (lazy TTL-sweep firing, reconcile `limit`/mid-loop error, rate-limit
+> boundaries/fail-open, pagination clamps, `failStatus`/`noUsage` fake knobs), plus the §4.2
+> vitest-projects consolidation.
 > **Scope:** Frontend, backend, load testing, interactive flows, edge cases, and user-flow documentation.
 > **Current focus:** The active testing effort is scoped to the **billing + wallet domain** — see [§7 Billing & wallet — complete flow coverage plan](#7-billing--wallet--complete-flow-coverage-plan) for the flow map, coverage matrix, and prioritized checklist. The rest of this document is the broader backdrop.
 

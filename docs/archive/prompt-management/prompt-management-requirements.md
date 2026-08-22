@@ -1,5 +1,13 @@
 # LLM task-prompt management — requirements & decision register
 
+> **ARCHIVED 2026-08-22 — the program shipped; kept as the decision register.**
+> All §0 decisions are implemented. Open residue moved to `docs/BACKLOG.md`:
+> R17's boot-time compat check, 5 never-built catalog tasks (persona, tags,
+> impersonate, responder picker, chat title), gate T8 (judge-refusal story),
+> expansions E1–E8. One post-doc drift: `TaskDef.byok` task-bindings
+> (`src/lib/prompts/task-binding.ts`, 2026-08-16) qualify R10/D13/D14 — a BYOK
+> task run touches no wallet. Current truth: `docs/architecture/prompts.md`.
+
 Status: **DECISIONS CONFIRMED** (2026-07-17 — see §0 for the resolution of record;
 the per-decision `Status:` fields in §4 are historical). This document
 captures WHAT the prompt-management system must do and WHICH architectural

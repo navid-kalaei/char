@@ -33,7 +33,7 @@ reads as *additive*:
 
 | Lever | COGS | Tech | Notes |
 |---|---|---|---|
-| **⭐ AI image generation** | [COGS] | **have tooling** | Character portraits, "selfies," scene art. The **#1 companion-app money-maker** (Replika, Character.AI). We already have the infrastructure/experience in the `novita-image` + `image-director` scripts — it just isn't a *user* feature yet. Sell as a **per-tier monthly image quota + pay-per-image credits** past it. Plays directly to the uncensored positioning. |
+| **⭐ AI image generation** | [COGS] | **SHIPPED** (pay-per-image via `/studio`, 2026-08; quota-per-tier still open) | Character portraits, "selfies," scene art. The **#1 companion-app money-maker** (Replika, Character.AI). We already have the infrastructure/experience in the `novita-image` + `image-director` scripts — it just isn't a *user* feature yet. Sell as a **per-tier monthly image quota + pay-per-image credits** past it. Plays directly to the uncensored positioning. |
 | **Voice / TTS** | [COGS] | new build | Voice messages, later voice "calls." The other giant companion axis. Proven premium lever; not built. |
 | **Group chats / multi-character scenes** | [cheap-ish] | new build | More than one character in a conversation — a genuinely different experience. Natural Premium/creator feature. |
 | **Proactive messages** | [cheap] | new build | The companion messages *you* first ("been thinking about what you said"). Doubles as a **retention engine** and a paid perk. |

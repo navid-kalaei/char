@@ -1,8 +1,13 @@
 # Code Quality — Wave 6 (test harness + finish line)
 
-> **Status:** Planned / not started.
+> **ARCHIVED 2026-08-22 — 2 of 3 items done, residue folded into the live backlog.**
+> W6-1's vitest+RTL harness exists (77 `src/**/*.test.ts(x)` files, incl. all four
+> named hook targets); W6-2 hit eslint 0/0; W6-3's `apiSend` migration (93 files) and
+> zod boundary landed. Still open — and tracked in `docs/BACKLOG.md` /
+> `../../roadmap/engineering/testing-strategy.md` — Playwright E2E, and one client
+> `.json() as` straggler (`src/components/memory-backfill-panel.tsx`).
 
-Waves 0–5 of the [code-quality improvement plan](../../archive/code-quality/improvement-plan.md)
+Waves 0–5 of the [code-quality improvement plan](./improvement-plan.md)
 cleared the audit's structural debt — **god files 0, `useState` sprawl fixed, a shared
 API-client/hook layer built, dead code 0, mixed-concern routes split**. What remains is the
 safety net the audit never called out, plus two finish-line hygiene items. This is genuinely
@@ -10,9 +15,9 @@ open work that was never started; it lives here (rather than in the archive) so 
 visible. Full per-task detail — verified site lists, acceptance gates, sequencing — is in the
 archived plans:
 
-- [improvement-plan.md `#wave-6`](../../archive/code-quality/improvement-plan.md#wave-6--test-harness--finish-line--34-days--next)
+- [improvement-plan.md `#wave-6`](./improvement-plan.md#wave-6--test-harness--finish-line--34-days--next)
   (the tasks + tracker)
-- [wave-5.md](../../archive/code-quality/wave-5.md) (the T-1 test-harness recommendation and the
+- [wave-5.md](./wave-5.md) (the T-1 test-harness recommendation and the
   verified FE-10b cast inventory the items below carry forward)
 
 Do **W6-1 first** — it makes W6-2 safe to attempt; W6-3 is incremental background work.
@@ -29,7 +34,7 @@ Playwright covers the fake-inference chat → debit → 402 path.
 
 _(Note: some of this has since materialized — a Vitest React harness and per-hook tests now
 exist; verify current state against `vitest.config.ts` + `src/**/*.test.ts` before scoping.
-Playwright / k6 remain unbuilt — see [testing-strategy.md](./testing-strategy.md).)_
+Playwright / k6 remain unbuilt — see [testing-strategy.md](../../roadmap/engineering/testing-strategy.md).)_
 
 ## W6-2 · eslint 47 → 0 (the React 19 `react-hooks` sweep) — _was FE-11_
 Not just neatness: with `reactCompiler: true`, the 33 `set-state-in-effect` warnings can make
@@ -42,7 +47,7 @@ disable is annotated.
 ## W6-3 · Migrate the ~26 remaining response casts → `apiSend` + validators — _was FE-10b_
 Low-urgency hygiene. ~16 simple `as { error?: string }` write-actions become `apiSend` (the
 cast disappears; catch `ApiError`); ~10 complex bodies get tolerant zod schemas in
-`validators.ts`. Verified site list in [wave-5.md](../../archive/code-quality/wave-5.md) (FE-10b).
+`validators.ts`. Verified site list in [wave-5.md](./wave-5.md) (FE-10b).
 Best done while already touching each file. Done when no client `await res.json() … as` casts
 remain.
 

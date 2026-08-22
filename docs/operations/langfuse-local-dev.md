@@ -4,7 +4,7 @@ Status: **current truth** (2026-07-17). Local-development runbook for the self-h
 Langfuse instance used by the prompt-management **derived trace platform** (iteration 6).
 This is the **dev** setup; production deployment is owned by Phase 2 and documented in
 [`deployment.md`](deployment.md) §0/§8. Design + rationale:
-[`../roadmap/engineering/langfuse-integration-plan.md`](../roadmap/engineering/langfuse-integration-plan.md).
+[`../archive/prompt-management/langfuse-integration-plan.md`](../archive/prompt-management/langfuse-integration-plan.md).
 
 > **An agent can act on this file alone.** The commands below are the whole workflow —
 > you do not need to remember ports, project names, or the compose invocation.

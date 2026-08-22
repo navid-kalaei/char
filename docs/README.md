@@ -12,6 +12,7 @@ the top; if a folder and a doc ever disagree, the folder wins.
 | Operate / deploy the service | [`operations/deployment.md`](operations/deployment.md) (§0 is an AI-agent runbook) |
 | Know how a shipped feature works | [`features/`](#features--how-shipped-product-features-work-current-truth) |
 | Plan what product to build next | [`roadmap/roadmap.md`](roadmap/roadmap.md) |
+| See ALL open work in one place | [`BACKLOG.md`](BACKLOG.md) ← **the single backlog entry point** |
 | See the latest state-of-the-project snapshot | [`reviews/`](#reviews--dated-point-in-time-snapshots-not-standing-truth) |
 
 > **Two folders are NOT current truth.** [`roadmap/`](#roadmap--planned-not-yet-built-work-proposals)
@@ -26,6 +27,7 @@ the top; if a folder and a doc ever disagree, the folder wins.
 ```
 docs/
   feature-playbook.md   ← the definition of done — read before building anything
+  BACKLOG.md            ← the ONE index of open work (each item links to its owning doc)
   product/              plain-language tours (all audiences)
   architecture/         how the system works today (current truth)
   operations/           running & deploying the service (current truth)
@@ -59,7 +61,7 @@ auto-triggered by the `/feature` Claude Code skill.
 - [app-shell-and-navigation.md](architecture/app-shell-and-navigation.md) — how every authenticated page is framed: `AppNav` **is** the shell (desktop sidebar + collapse, mobile tab bar + More sheet) and is mounted in **THREE** places because Discover lives in `(public)` and chat forces a rail; the bell/Gallery/Favorites entries, the nav theme tokens (and the `bg-popover` trap), and the accent-across-groups rule
 - [url-inventory.md](architecture/url-inventory.md) — **the API URL scheme, shipped 2026-08-21** (pre-launch hard cutover, the REST twin of `ui-url-inventory.md`; a retired route 404s). **§7 is the one-screen map** of every API/byte route with its path-param formats, query params and the page(s) that call it; §8 the builders and outbound URLs; §9 the numbered inconsistency list that drove the redesign, each item now marked fixed-or-kept. **§10 is the rule set a NEW route must satisfy** — one short-id currency (A2), identity in the path (A1), sub-collections over scope discriminators (A4), no verbs in paths (A5), and A10's no-oracle refusal. §11–§13 record what moved where; §14 is settled, don't relitigate — its §14.12 carries findings F1–F8 from implementing it
 - [ui-url-inventory.md](architecture/ui-url-inventory.md) — **the BROWSER URL scheme, shipped 2026-08-21** (pre-launch hard cutover; a retired URL 404s). **§2 is the one-screen map** of all 70 pages with their path-param id formats and every query param they actually read (accepted values, fallback-vs-404, client-read-and-stripped); §3–§7 the per-param behavior; §8 what is deliberately left. **§11 is the rule set a NEW page must satisfy** — one param vocabulary, identity in the path, canonical 308s that carry the whole query, filters in the URL, the publish wall, and (§11.17) "a `(public)` page's body is identical for every viewer". §13 records what moved and why; §15 is settled, don't relitigate
-- [url-redesign-backlog.md](architecture/url-redesign-backlog.md) — **what the 2026-08-21 URL cutovers did NOT do**, after both shipped. Items 3–6 are the page half (the wrong-parent chat 308 that 404s instead, the two usage filters the API takes but no UI offers, the profile's fourth tab, a pre-existing Stripe sandbox failure); **items 7–11 are the API half** — the two deliberate uuid carve-outs (`Character.id`, the wand's `runId`), the two families with no HTTP-level coverage (ideas, admin catalog/prompts), the URL guard's `src/`-only scope, and the unguarded `next/headers` import hazard. Plus **eleven defects the two migrations surfaced and fixed** — read these before writing a test that asserts a 404, a fixture that hand-writes SQL, or a codemod that touches imports. (`user.short_id` and the API redesign were items 1–2; both shipped, so both are deleted)
+- [url-redesign-backlog.md](architecture/url-redesign-backlog.md) — **what the 2026-08-21 URL cutovers did NOT do**, after both shipped. As of the 2026-08-22 audit only **items 6 and 8 remain open** (the pre-existing Stripe sandbox one-tap failure; the URL guard's `src/`-only scope) — 3/4/5/7/9 closed, 10/11 are deliberate carve-outs/records. Plus **eleven defects the two migrations surfaced and fixed** — read these before writing a test that asserts a 404, a fixture that hand-writes SQL, or a codemod that touches imports. (`user.short_id` and the API redesign were items 1–2; both shipped, so both are deleted)
 - [payments-billing.md](architecture/payments-billing.md) — prepaid wallet, metering, Stripe top-ups (decisions + cost model)
 - [billing-reserve-and-reasoning.md](architecture/billing-reserve-and-reasoning.md) — the implemented money path: how a turn is reserved (pre-authorized) and settled (charged), the per-model reasoning-reserve multiplier, and the webhook/alerting safeguards; §9 also carries the promo ledger contract + the add-a-payment-provider runbook
 - [promotions.md](architecture/promotions.md) — the promotion engine: redemption codes + top-up bonuses as provider-agnostic ledger constructs (deliberately NO Stripe Coupons), expiring grants (promo-first FIFO spend + capped expiry clawback), the money contract, every flow (redeem/bonus/clawback/backstop sweep), the security model, admin surface, and the test map
@@ -139,6 +141,8 @@ Findings are as of their date — verify before acting on any single item.
 - [quality-assessment-2026-07-13.md](reviews/quality-assessment-2026-07-13.md) — **2026-07-13** code-quality audit: measured size/churn/growth, the god-component claims that did and did not hold up, a prioritized remediation list, and **§11: a ready-to-paste agent prompt per issue**
 
 ## roadmap/ — planned, not-yet-built work *(proposals, not current truth)*
+> **Start at [`../BACKLOG.md`](BACKLOG.md)** — the one verified index of everything
+> still open across roadmap/, operations/, and architecture/ (audited 2026-08-22).
 - [roadmap.md](roadmap/roadmap.md) — ordered priority list for what to build next (with a shipped section)
 
 ### roadmap/community/ — the community layer (public pages, publishing, reactions)
@@ -163,15 +167,13 @@ Claude Design project `c180029b-17a7-4723-8a29-1c993d599cef`.
 - [open-world-and-monetization-research.md](roadmap/monetization/open-world-and-monetization-research.md) — research dossier: open-world roleplay + monetization strategy input (not a build plan)
 
 ### roadmap/engineering/ — technical backlog & tech-debt *(not product roadmap)*
-- [code-quality-wave-6.md](roadmap/engineering/code-quality-wave-6.md) — the never-started "Wave 6" hardening: test harness, eslint→0, the ~26 unvalidated cast migrations (surfaced out of the archived code-quality program)
-- [testing-strategy.md](roadmap/engineering/testing-strategy.md) — automated-testing strategy (fast-check adopted; Playwright / k6 / user-flow docs still pending)
-- [image-pipeline-concurrency-and-memory.md](roadmap/engineering/image-pipeline-concurrency-and-memory.md) — **open**: no leaks, but image generation has no global concurrency cap and holds ~7–9 MiB per in-flight request; `/img/[hash]` buffers whole blobs. Fixes ranked, cheapest first
-- [wallet-reconciliation-and-zod.md](roadmap/engineering/wallet-reconciliation-and-zod.md) — durable settle anchor (`reserve_id`) + zod on remaining mutating routes
-- [ssrf-request-filtering-agent-migration.md](roadmap/engineering/ssrf-request-filtering-agent-migration.md) — replace the custom import-URL SSRF guard with `request-filtering-agent` (closes the rebinding TOCTOU)
-- [dependency-upgrades-phase-2.md](roadmap/engineering/dependency-upgrades-phase-2.md) — the Phase 2 isolated leaf-major bumps (transformers, sharp, lucide, js-yaml, TS 6)
-- [prompt-observability.md](roadmap/engineering/prompt-observability.md) — decision: no Langfuse; per-task prompt versioning + quality tracking via an `llm_task_run` table on the existing metering/analytics seams (build with the first prompt-enhancement feature)
-- [prompt-management-requirements.md](roadmap/engineering/prompt-management-requirements.md) — **requirements + decision register (D1–D17)** for runtime-editable task prompts: what the system must do, each open architectural decision with options and a recommendation, awaiting owner confirmation
-- [prompt-store.md](roadmap/engineering/prompt-store.md) — draft design embodying the recommended decisions: `llm_prompt` versioned templates (+model/fallback per version), `llm_task_run` attempt-chain trace (outcome/cost/duration), seed-from-code, `/admin/prompts` editor, two-tier prompt boundary
+*(The 2026-08-22 audit archived the finished docs — Wave 6, wallet-reconciliation,
+and the whole prompt-management set now live in `archive/`; open residue is in
+[`BACKLOG.md`](BACKLOG.md).)*
+- [testing-strategy.md](roadmap/engineering/testing-strategy.md) — automated-testing strategy. Adopted: fast-check + the §7 billing Tier-1 matrix (all done). Still open: Playwright, k6, `docs/USER-FLOWS.md`, the five heavy components, ~8 Tier-2/3 stragglers
+- [image-pipeline-concurrency-and-memory.md](roadmap/engineering/image-pipeline-concurrency-and-memory.md) — §3.1–§3.3 shipped 2026-08-10 (semaphore, streamed `/img`, maxDuration); **§3.4 (job table + polling) is the open remainder**, gated on the §4 triggers
+- [ssrf-request-filtering-agent-migration.md](roadmap/engineering/ssrf-request-filtering-agent-migration.md) — **unstarted**: replace the custom import-URL SSRF guard with `request-filtering-agent` (closes the rebinding TOCTOU)
+- [dependency-upgrades-phase-2.md](roadmap/engineering/dependency-upgrades-phase-2.md) — **unstarted**: the Phase 2 isolated leaf-major bumps (transformers, sharp, lucide, js-yaml, TS 6); re-check §2.5 toolchain compat against Next 16 first
 
 ### roadmap/sillytavern-parity/ — remaining behavioral gaps vs. SillyTavern
 *(ST is already removed; these are feature-gap wishlists, not a dependency.)*

@@ -1,5 +1,8 @@
 # Iteration 6 — Adopt Langfuse (self-hosted) as the derived trace platform
 
+> **ARCHIVED 2026-08-22.** Shipped 2026-07-18; every §7 checkbox re-verified
+> against the code on archive. Runbook: `docs/operations/langfuse-local-dev.md`.
+
 Status: **SHIPPED (2026-07-18)** — all four phases done, verified end-to-end against a
 real local Langfuse (v3.221.1). Closes the prompt-management v1 build
 (`prompt-management-build-plan.md` iteration 6): `FakePlatform` swapped for the real
@@ -353,7 +356,7 @@ dashboard. Prompts are NOT moved to Langfuse — `getActive` keeps reading the P
 best-effort: Langfuse being down must never fail a task or an account deletion. This
 phase assumes Phase 0 already proved a local self-hosted Langfuse works (LANGFUSE_HOST /
 keys available locally). Deep detail is in
-docs/roadmap/engineering/langfuse-integration-plan.md §0/§2/§3.
+docs/archive/prompt-management/langfuse-integration-plan.md §0/§2/§3.
 
 SCOPE.
 - Add `class LangfusePlatform implements PromptPlatform` IN THE ONE MODULE
@@ -409,7 +412,7 @@ The defining constraint: this is an 18+ platform and trace bodies are intimate u
 content, so NOTHING may egress to a third party — Langfuse MUST be our own self-hosted
 instance, never *.langfuse.com. This phase makes the config shippable and guarded; it
 does NOT change runtime behaviour (flag still defaults to 'fake'). Detail:
-docs/roadmap/engineering/langfuse-integration-plan.md §1/§3 and docs/operations/
+docs/archive/prompt-management/langfuse-integration-plan.md §1/§3 and docs/operations/
 deployment.md §0/§8.
 
 SCOPE.
@@ -469,7 +472,7 @@ Langfuse is a DERIVED copy: Postgres deletion is what legally counts; the Langfu
 delete is best-effort. On an 18+ platform, R15b (account deletion) and R15c (retention)
 require raw bodies to be erased WHEREVER they live — including Langfuse's ClickHouse +
 MinIO. Langfuse's own retention-TTL is Enterprise-gated, so on OSS WE must drive
-retention via its delete API. Detail: docs/roadmap/engineering/langfuse-integration-
+retention via its delete API. Detail: docs/archive/prompt-management/langfuse-integration-
 plan.md §0/§3.
 
 SCOPE.
@@ -511,8 +514,8 @@ retention window. Postgres stays the system of record; Langfuse is a derived cop
 app must behave IDENTICALLY whether the flag is 'fake' or 'langfuse' except that the
 latter also mirrors traces. There is a CHAR_FAKE_INFERENCE seam that fakes the provider
 HTTP response so metered task runs execute for zero real spend — use it for the E2E.
-Detail: docs/roadmap/engineering/langfuse-integration-plan.md §4 and the iteration-6 row
-of docs/roadmap/engineering/prompt-management-build-plan.md.
+Detail: docs/archive/prompt-management/langfuse-integration-plan.md §4 and the iteration-6 row
+of docs/archive/prompt-management/prompt-management-build-plan.md.
 
 SCOPE.
 - Full E2E against a REAL local Langfuse (CHAR_PROMPT_PLATFORM=langfuse + fake inference,

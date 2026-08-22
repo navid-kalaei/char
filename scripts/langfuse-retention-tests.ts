@@ -1,5 +1,5 @@
 // Iteration-6 Phase-3 tests: cascade-delete + retention on the DERIVED Langfuse copy
-// (docs/roadmap/engineering/langfuse-integration-plan.md §0/§3, R15b/R15c).
+// (docs/archive/prompt-management/langfuse-integration-plan.md §0/§3, R15b/R15c).
 //
 //   1. FAKE-PATH (always runs) — FakePlatform.pruneTracesOlderThan filters its ring by
 //      the window, so the retention contract is covered even with no Langfuse up.

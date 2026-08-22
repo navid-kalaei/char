@@ -1,5 +1,9 @@
 # Prompts: real image generation in the character creator + admin image stats
 
+> **ARCHIVED 2026-08-22 — both prompts executed.** Prompt 1 shipped 2026-07-29
+> (creator avatar generation via `AvatarGenerationModal` + the metered image
+> pipeline); Prompt 2 shipped as the admin analytics Images tab (`f711b24f2`).
+
 Two self-contained prompts, runnable independently and in either order. Each is
 pasted as-is into a fresh agent session. Both assume the Char repo root.
 

@@ -4,10 +4,17 @@
 > Avatars now live in Postgres `bytea` (`character_avatar.bytes` deduped by hash +
 > `persona.avatar_blob`, per-user) for cross-replica correctness — fragility audit #16, see the
 > §1 update note and `docs/architecture/data-storage.md` §3. What's still open is the moderation
-> pipeline (P0 CSAM scanning — a launch blocker), upload re-encode (P1), and the object-storage
-> abstraction for multi-host (P2). This doc keeps the full storage assessment as design record.
+> pipeline (P0 CSAM scanning — a launch blocker) and the P3 hardening list. This doc keeps the
+> full storage assessment as design record.
 >
-> Last updated: 2026-07-08 (storage-done annotation); design body 2026-06-26
+> **Audit 2026-08-22:** **P2 is DONE** (`src/lib/images/blobs.ts` — R2/S3 abstraction,
+> content-addressed, prod-refusing disk fallback; avatars deliberately stay in Postgres).
+> **P1 is half-done**: character-card imports ARE fully re-encoded (`card-sanitizer.ts`,
+> superseding the "do NOT re-encode cards" caveat below), but **persona-avatar uploads are
+> still stored verbatim** (magic-bytes + size cap only). P0 remains fully open — generated
+> images get the LLM `image_screen`, uploads get no content screen at all.
+>
+> Last updated: 2026-08-22 (P1/P2 audit); design body 2026-06-26
 
 ## 1. How images are stored today
 

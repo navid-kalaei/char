@@ -1,5 +1,9 @@
 # Prompt management — iterative build plan (`/feature` prompts)
 
+> **ARCHIVED 2026-08-22 — all 6 iterations shipped and verified.** The one
+> route-name drift: the doc's `POST /api/tasks/generate` shipped as
+> `/api/tasks/generations`. Current truth: `docs/architecture/prompts.md`.
+
 Status: **ready to build** (2026-07-17). Decisions of record:
 [`prompt-management-requirements.md`](./prompt-management-requirements.md) §0 +
 [`prompt-store.md`](./prompt-store.md). Design decisions are pinned at the bottom of
@@ -45,8 +49,8 @@ skeleton everything else hangs on.
 
 ```
 /feature Build the prompt-store foundation (iteration 1 of the prompt-management build).
-FIRST read docs/roadmap/engineering/prompt-management-requirements.md §0 and
-docs/roadmap/engineering/prompt-store.md for the decisions of record. Scope:
+FIRST read docs/archive/prompt-management/prompt-management-requirements.md §0 and
+docs/archive/prompt-management/prompt-store.md for the decisions of record. Scope:
 - Drizzle migration: llm_prompt + llm_task_run per prompt-store.md §1, PLUS indexes
   (user_id), (task, prompt_id), UNIQUE(group_id, attempt), (created_at); the partial
   unique index UNIQUE(task, variant) WHERE active; and a variant column defaulting
@@ -78,7 +82,7 @@ to the authoritative Postgres run log — all headless and testable.
 
 ```
 /feature Build the task execution spine (iteration 2). FIRST read
-docs/roadmap/engineering/prompt-management-requirements.md §0 and prompt-store.md. Scope,
+docs/archive/prompt-management/prompt-management-requirements.md §0 and prompt-store.md. Scope,
 for the enhance_description task only:
 - Register enhance_description fully in the tasks.ts registry: its zod variables schema,
   output contract, failure policy (D7: user-facing artifact = fail loud), outcome mode.

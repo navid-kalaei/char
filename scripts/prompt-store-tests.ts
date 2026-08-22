@@ -1,4 +1,4 @@
-// Iteration-1 prompt-store foundation tests (docs/roadmap/engineering/prompt-store.md).
+// Iteration-1 prompt-store foundation tests (docs/archive/prompt-management/prompt-store.md).
 // Covers: seed idempotency, the activation-uniqueness constraint (partial unique
 // index), task validation at all three boundaries (API / DB-readback / boot), and
 // the getActivePrompt resolver's cache / freshness / fail-loud behavior — plus the
