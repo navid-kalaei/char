@@ -55,6 +55,11 @@ const SUITES = [
     "self-boot",
   ],
   [
+    "test:route-contract",
+    "the ideas tree + admin catalog/prompt doors over HTTP: the admin gate matrix on all five doors, §10 A10 no-oracle on ideaRef, and the route-file/method/param probes a store test cannot make",
+    [],
+  ],
+  [
     "test:canonical-parent",
     "the wrong-parent 308 on /chats + /studio, §10 A10 no-oracle on both leaves, and the loading.tsx Suspense trap that turns a 404 into a 200 (auth.md §13)",
     [],
