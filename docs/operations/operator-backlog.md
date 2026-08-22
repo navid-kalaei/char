@@ -112,7 +112,7 @@ new owner-actions here as they come up.
 
 ## Creator flow rework (2026-08-18) — one-time, after deploying the branch
 
-- [ ] Push the GLM serving-host lock to each live environment's DB catalog.
+- [x] Push the GLM serving-host lock to each live environment's DB catalog. *(staging pushed 2026-08-18; prod: nothing to push — no live catalog yet, the enc YAML carries it for bring-up.)*
       The committed `data/char-models.<env>.enc.yaml` now carries
       `providerPrefs: {order: [deepinfra, decart], allowFallbacks: false}` +
       cost 0.77/2.56 on the `char-concept` backend, but the YAML is

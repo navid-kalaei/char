@@ -1,7 +1,10 @@
 # Community layer — implementation plan & ledger
 
-Status: **living ledger — update the slice table + per-slice status after every
-slice lands.** The technical contract all slices conform to:
+Status: **program COMPLETE (slices 0–8 all shipped; re-verified 2026-08-22)** —
+now a reference ledger, not a work queue. Open remainder: the 2c production ops
+gates, the "replied"-notification owner decision (§6b), the unscheduled
+`pruneEntityViews` (§6a), and the deliberate residuals each slice lists —
+indexed in `docs/BACKLOG.md`. The technical contract all slices conform to:
 [`architecture.md`](architecture.md). Product/UX truth:
 [`../../DESIGN-BRIEF-COMMUNITY.md`](../../DESIGN-BRIEF-COMMUNITY.md).
 Wireframes: Claude Design project `c180029b-17a7-4723-8a29-1c993d599cef` —

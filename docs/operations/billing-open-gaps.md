@@ -1,7 +1,11 @@
 # Money & safety — open gaps ledger
 
 > **2026-08-17 — simplified.** The margin subsystem was cut back by owner decision: the R2 auto-breaker, the daily catalog sweep (`margin-watch.ts`), price history (`provider_price_history`), the 1-day window, the trailing-median COGS baseline, the blind-streak/unresolved trackers and the promo-funded stamp were REMOVED (see git history). What runs now: the write-time price guard, the per-debit `negative-margin` / `wallet-went-negative` alerts, and ONE daily billing-watch tick (7d realized sweep + absolute $10/day platform-COGS cap + Monday heartbeat). Sections below describing removed machinery are historical.
-
+> **Audit 2026-08-22:** P4 and O7's "shipped/closed" claims are among those regressed-by-design
+> (the promo-funded stamp and the breaker were deleted). O2's mechanism is now an **absolute**
+> `PLATFORM_COGS_DAILY_CAP_MICRO` ($10/day), not 3×-trailing-median; O3's seam list is now
+> `nonStreamNativeGenerate/streamNativeGenerate/structuredGenerateWithModel/renderImage`.
+> **The top open code gap is S1** (card-import moderation on the user's own connection) — see `docs/BACKLOG.md`.
 
 > The remaining gaps across pricing, billing, observability, cost, and user
 > safety **after** the 2026-08-05 hardening wave (audit F1–F5 fixed,

@@ -1,5 +1,11 @@
 # Slice 3a follow-ups — open items handed off from the persona-publishing session
 
+> **Audit 2026-08-22:** items **1 and 2 are DONE** (3b reports plumbing + deletion
+> tombstone cascade, both suite-covered) and item 6's whole deferred list shipped in
+> slices 3b/8. Still open: **§3 production ops gates** (prod never stood up), **§4**
+> the publish-anonymously owner decision, and **§5** (publish-after-edit friction +
+> the unstreamed version-avatar route). Indexed in `docs/BACKLOG.md`.
+
 Written 2026-07-27, at the end of the 3a build session (branch
 `feat/community-persona-publishing-3a`, unmerged at time of writing). What
 SHIPPED and how it was verified — including the real-provider pass — is in

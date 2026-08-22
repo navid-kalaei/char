@@ -618,7 +618,7 @@ webhook URLs use your real domain in place of `char.chat`.
 > cron script identically. The **promo backstop** (missed grant credits, missed
 > top-up bonuses, expiring-grant clawbacks — `sweepPromoGrants`) rides this same
 > loop and lock; `=0` turns it off together with the settle sweep. See
-> `docs/roadmap/engineering/wallet-reconciliation-and-zod.md` for the reconciliation design.
+> `docs/archive/code-quality/priority-4-wallet-reconciliation-and-zod.md` for the reconciliation design.
 
 > **Provider snapshots (data survival):** a **DAILY** in-process loop
 > (`startProviderSnapshotLoop`, fleet advisory-locked, first run ~5 min after

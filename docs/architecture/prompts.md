@@ -106,7 +106,7 @@ program and no longer holds for **tasks**: the managed task family (the
 magic-wand generations + the internal pipeline tasks) resolves its prompt text
 at runtime from Postgres (`llm_prompt`, seeded from `TASK_DEFS` in
 `src/lib/prompts/tasks.ts`, owner-tunable in `/admin/prompts`). Full contract:
-`docs/roadmap/engineering/prompt-store.md`. Adding a task = one `LLM_TASKS`
+`docs/archive/prompt-management/prompt-store.md`. Adding a task = one `LLM_TASKS`
 entry + one `TASK_DEFS` def; route, executor, seeding, admin UI, billing, and
 rate limiting all derive from the registry (no migration).
 
@@ -138,7 +138,7 @@ rate limiting all derive from the registry (no migration).
 > code seed on the next dev boot.
 >
 > Prompts are **not** managed by Langfuse (deliberate — see
-> `docs/roadmap/engineering/langfuse-integration-plan.md` §0): Postgres is the
+> `docs/archive/prompt-management/langfuse-integration-plan.md` §0): Postgres is the
 > system of record, Langfuse only mirrors run traces, and this sync would work
 > identically with Langfuse deleted.
 >

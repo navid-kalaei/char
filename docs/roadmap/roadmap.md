@@ -153,7 +153,7 @@ untrusted-data treatment (auto-written memory injects only as labeled world-info
   [`memory.md`](../architecture/memory.md); tests `npm run test:memory`. **Decision (signed off):**
   extraction cadence is **per-turn by default**, made a setting (`memoryExtractionEveryNTurns`).
 
-### P4 — "Memory" panel + bind-from-character (the invisible lorebook UX)
+### P4 — "Memory" panel + bind-from-character (the invisible lorebook UX) ✅ SHIPPED
 **Manual surface shipped (2026-06-29):** lorebook **attach/create on the character editor**
 ("Lore" section), `/lorebooks` reframed relationship-first + demoted to advanced manager, an
 in-app 3-paths explainer, the raw keyword editor tucked behind an **Advanced** disclosure, and
@@ -209,7 +209,11 @@ this goes multi-host. This already has its own design doc — **don't duplicate 
   P1 re-encode, P2 object storage, P3 hardening). Today generated images are CLI-only and unstored.
 - **Blocks:** GEN-1 and the avatar half of GEN-2.
 
-### GEN-1 — In-app image generation (scene · portrait · per-message)
+### GEN-1 — In-app image generation (scene · portrait · per-message) — PARTIAL (audit 2026-08-22)
+> **Surface 1 SHIPPED** as the `/studio` chat-driven image studio + creator avatar
+> generation (`src/lib/studio/`, `src/lib/images/`) — metered, moderated
+> (`image_screen`), priced. **Surfaces 2 (in-chat scene) and 3 (per-message
+> illustration) remain open**; the chat panel only links out to the studio.
 Productize the existing `scripts/` pipeline into the app: a server route + UI that generates images,
 with a **consistent character look** (decision: lock appearance, don't free-prompt). Huge reuse —
 `promptgen` already extracts appearance + setting + current-moment + visual-continuity into
@@ -224,7 +228,11 @@ Sequence the three surfaces (all three requested):
   (seed vs reference-image/IP-adapter vs description-only) is an open decision below.
 - **Depends on:** GEN-0 (storage + moderation). Scene quality improves with P2/P3.
 
-### GEN-2 — AI-assisted character creator ("describe it → I'll build it")
+### GEN-2 — AI-assisted character creator ("describe it → I'll build it") ✅ SHIPPED (audit 2026-08-22)
+> Shipped as **Character Creator v2** (`/ideas` tree, `src/lib/characters/creator-build.ts`:
+> blueprint → profile ∥ opening ∥ voice ∥ lore + auto portrait; 12 `creator_build_*`
+> tasks). The "server-side text-generation helper — none exists today" line below is
+> obsolete: `runTask` is that helper. Kept for design rationale.
 User describes what they want; the AI proposes an **avatar, description/personality, lorebook
 entries, and a first message**, the user **reviews/regenerates/edits each part** (chosen flow), then
 the character + linked lorebook are created. Extends the existing manual creator at `/characters/new`.

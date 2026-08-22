@@ -17,7 +17,7 @@ import { sql } from "drizzle-orm";
 // ONE list, so adding an outcome is a one-line change with no parallel edits to drift.
 import { TASK_OUTCOMES, TASK_FAILURE_CODES, PROMPT_AUDIT_ACTIONS } from "@/lib/prompts/tasks";
 
-// Managed prompt store (docs/roadmap/engineering/prompt-store.md §1) — the app-side
+// Managed prompt store (docs/archive/prompt-management/prompt-store.md §1) — the app-side
 // spine for runtime-editable LLM "task" prompts. Postgres is the AUTHORITATIVE
 // system of record (the adopted platform trace is a derived, rebuildable view).
 //

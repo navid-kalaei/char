@@ -29,20 +29,20 @@ char already covers.
 - **Advanced samplers** — top_k, min_p, top_a, typical_p, TFS, repetition penalty/range/slope, mirostat, dynamic temperature, smoothing, DRY, XTC, seed, logit bias, banned tokens. char exposes only temperature/top_p/max_tokens/frequency/presence
 - **Sampler presets** — save/load/import/export named generation presets
 - **CFG (classifier-free guidance)** — negative prompts at chat/character/global scope
-- **Accurate tokenizers** — real per-model tokenizers + token counter UI + logprobs/token-probability viewer (char uses rough estimation in `tokens.ts`)
+- ~~**Accurate tokenizers**~~ **DONE** (audit 2026-08-22) — real per-model tokenizers (`src/lib/prompts/tokenizer.ts`: tiktoken/llama3/llama/mistral) + token counter UI (`token-count.tsx`, `/api/tokens`). Still open: logprobs/token-probability viewer
 - **Reasoning block handling** — parse/collapse `<think>` blocks from reasoning models (DeepSeek R1, etc.)
 
 ## Characters & world info
 
 - ~~**Character editing**~~ — **DONE**: edit existing card fields after creation, with automatic revision history and clone-to-edit for public cards (see [`../../features/character-editing.md`](../../features/character-editing.md)). (JSON export shipped via chat/character export; **PNG v3-card export for owners** is the one remaining piece — tracked in the roadmap "Smaller independent wins.")
 - ~~**Character duplication**~~ — **DONE**: "make a copy to edit" forks a private lineage.
-- **Embedded character-book extraction** — importing a card's built-in lorebook into the WI system (char honors the `world` link but doesn't materialize embedded books)
+- ~~**Embedded character-book extraction**~~ **DONE** (audit 2026-08-22) — `importCharacterBook` (`src/lib/lorebooks/lorebooks.ts`) materializes embedded books on card import
 - **Lorebook import/export** — ST world-info JSON files
 - **WI advanced mechanics** — recursive scanning, inclusion groups + group weights, sticky/cooldown/delay timed effects, vectorized entries, per-entry character filters, min-activations, automation IDs (char has keys/logic/probability/position/budget but not these)
 
 ## Extensions ecosystem (entirely absent)
 
-- **Image generation** — Stable Diffusion/ComfyUI/DALL-E from chat ("send me a selfie")
+- ~~**Image generation**~~ **DONE** (audit 2026-08-22) — shipped as the metered `/studio` + `src/lib/images/` pipeline (Novita, priced catalog, `image_screen` moderation)
 - **TTS / speech recognition** — ElevenLabs, OpenAI TTS, browser STT
 - **Character expressions/sprites** — emotion-classified sprite display, Live2D/VRM
 - **Translation** — auto-translate messages both directions

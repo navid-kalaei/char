@@ -286,20 +286,19 @@ Tier-1 cut.
 - ✅ **Public = read-only; edit = explicit "make a copy to edit"** (new lineage, original
   untouched). (§6)
 
-**Open for v1 — each with a recommendation (awaiting sign-off)**
-1. **Existing chats on edit** — silent vs affordance vs prompt. **→ Recommend a passive,
-   state-derived "use latest" chip** (no per-edit notifications). (§5)
-2. **Imported-card edit laundering** — never / always / field-level. **→ Recommend never
-   (sticky) for v1**; field-level later. (§6)
-3. **Republish source** — **→ Recommend the current snapshot.** (§6)
-4. **Concurrent-edit conflict** — last-write-wins vs prompt. **→ Recommend a conflict
-   prompt** (cheap with content-addressing). (§8)
+**The four v1 decisions — ALL SHIPPED as recommended (audit 2026-08-22)**
+1. ✅ **Existing chats on edit** — passive "use latest" banner in `chat-room.tsx`. (§5)
+2. ✅ **Imported-card edit laundering** — never (sticky): `character-trust.ts` membership
+   survives edits. (§6)
+3. ✅ **Republish source** — current snapshot (version-append in `published-*.ts`). (§6)
+4. ✅ **Concurrent-edit conflict** — `baseCardId` CAS → 409 `edit_conflict` on the
+   character PUT. (§8)
 
 **Deferred to Phase 2** (no v1 decision needed): named revisions, restore semantics,
 `characterVersion`-vs-title, publish-a-chosen-revision. (§10)
 
-Recommended next step: confirm/override the four v1 items, then an engineering plan review
-to lock the lineage schema, the edit/update endpoint, and the chat-pin column.
+What remains of this doc: **§10 Phase 2 (named revisions)** and the tier-gated
+history-depth pricing gate (blocked on subscription tiers) — indexed in `docs/BACKLOG.md`.
 
 ---
 
