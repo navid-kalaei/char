@@ -23,6 +23,18 @@ import { touchUser } from "@/lib/auth/presence";
  *
  * Every lib function that touches user data takes this `userId` as its first
  * argument (explicit threading — greppable + type-checked).
+ *
+ * **This module is REQUEST-SCOPED.** It imports `next/headers`, so nothing in
+ * it works — or ever could work — outside a Next request. Pure ADDRESSING
+ * helpers (`user.short_id` ↔ uuid) therefore live next door in
+ * `lib/auth/user-refs.ts`: they are a different concern, and store modules the
+ * `.ts` suites import need them without a request context. Keep that split.
+ *
+ * The `next/headers` import no longer breaks those suites at IMPORT time — the
+ * script loader stubs it (`scripts/stubs/next-headers.mjs`) — but the stub
+ * THROWS the moment a session function is actually called, which is the honest
+ * answer: there is no session to read. Reach for `user-refs.ts` or drive the
+ * route over HTTP instead.
  */
 
 // Resolve the session fresh on every call. We deliberately do NOT wrap this in

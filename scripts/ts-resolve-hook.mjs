@@ -13,10 +13,27 @@ import { fileURLToPath } from "node:url";
 const SRC_ROOT = new URL("../src/", import.meta.url);
 
 export async function resolve(specifier, context, next) {
-  // `next/cache` only resolves inside a Next build; redirect to a no-op stub so
-  // lib modules that import it (public-library, discover-*) are testable here.
-  if (specifier === "next/cache") {
-    return next(new URL("./stubs/next-cache.mjs", import.meta.url).href, context);
+  // Next server modules that only resolve inside a Next build. Without a stub,
+  // a lib module importing one kills the suite at IMPORT time — which is what
+  // `next/cache` was stubbed for, and what `next/headers` did to
+  // test:moderation-queue during the URL cutover (url-redesign-backlog #9).
+  // `next/cache` is a NO-OP stub (caching is not the subject under test);
+  // `next/headers` and `next/navigation` THROW on use, because answering
+  // "no cookies" or "didn't redirect" would let a suite pass vacuously.
+  const STUBS = {
+    "next/cache": "./stubs/next-cache.mjs",
+    "next/headers": "./stubs/next-headers.mjs",
+    "next/navigation": "./stubs/next-navigation.mjs",
+  };
+  const stub = STUBS[specifier];
+  if (stub) {
+    return next(new URL(stub, import.meta.url).href, context);
+  }
+  // `next/server` is REAL (NextResponse etc.) — it just isn't exported for
+  // Node's resolver without the extension. Point at the file rather than
+  // stubbing: a suite that reaches it should get the genuine class.
+  if (specifier === "next/server") {
+    return next("next/server.js", context);
   }
   const hasExt = /\.[a-zA-Z0-9]+$/.test(specifier);
   // `@/…` alias → an absolute file URL under src/. Extensionless, so apply the

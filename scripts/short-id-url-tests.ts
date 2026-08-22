@@ -181,6 +181,41 @@ async function main() {
     Array.from({ length: 200 }, () => testShortId()).every(isPublicId),
   );
 
+  // ── the script loader's Next stubs (url-redesign-backlog #9) ──────────────
+  // `lib/auth/current-user.ts` imports `next/headers`, which plain node cannot
+  // resolve — so ANY module a `.ts` suite imports that transitively reaches it
+  // used to die at IMPORT time (this killed test:moderation-queue during the
+  // URL cutover, invisible to typecheck and lint). The loader now stubs it.
+  // Both halves are pinned here: the import must SUCCEED, and calling a
+  // session function must THROW — a stub that quietly answered "no session"
+  // would let a suite exercise an auth path and pass vacuously.
+  const currentUser = await import("../src/lib/auth/current-user.ts").catch(
+    (err: unknown) => (err instanceof Error ? err : new Error(String(err))),
+  );
+  check(
+    "script loader: importing lib/auth/current-user.ts (next/headers) succeeds",
+    !(currentUser instanceof Error),
+    currentUser instanceof Error ? currentUser.message : "",
+  );
+  if (!(currentUser instanceof Error)) {
+    const threw = await currentUser
+      .requireUserId()
+      .then(() => null)
+      .catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
+    check(
+      "script loader: the next/headers stub THROWS on use (never a vacuous pass)",
+      typeof threw === "string" && threw.includes("not available under the script loader"),
+      String(threw),
+    );
+  }
+  // The addressing half must stay reachable WITHOUT a request context — that is
+  // why user-refs.ts exists as its own module (see current-user.ts's header).
+  const userRefs = await import("../src/lib/auth/user-refs.ts");
+  check(
+    "lib/auth/user-refs.ts resolves a ref with no request context",
+    (await userRefs.resolveUserRef("qqqqqqqqqqqq")) === null,
+  );
+
   await wipeUsers(pgPool, [USER_A, USER_B]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
