@@ -1,5 +1,11 @@
 # Priority 4 — Wallet-settle reconciliation + zod on remaining mutating routes
 
+> **ARCHIVED 2026-08-22 — fully shipped.** Both parts landed (`1f9d5ee16`,
+> `3d85ec286`) and every acceptance checkbox was re-verified against the code:
+> `recordSettleInputs` + `reconcileUnsettledReserves` + the advisory-locked
+> boot loop, and all five zod tightenings. The summary-debit decision resolved
+> as "log, don't sweep" (`chat-summarisation.ts`).
+
 **Source:** `docs/archive/code-quality/assessment.md` §Priority 4
 **Effort:** zod ~0.5 day · reconciliation ~1–1.5 day · **Risk:** low (additive — no change to the happy-path settle)
 **Type:** revenue-leak hardening (durable settle anchor + sweep) + schema tightening. **No user-facing behavior change.**

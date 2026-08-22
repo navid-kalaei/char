@@ -1,5 +1,12 @@
 # Prompt observability & versioning — build vs. Langfuse
 
+> **ARCHIVED 2026-08-22 — the headline decision here was REVERSED.** Langfuse
+> WAS adopted (self-hosted, `LangfusePlatform` in `src/lib/prompts/platform.ts`,
+> `docker-compose.langfuse.yml`), and prompts are DB rows edited at
+> `/admin/prompts`, not code constants. Everything in the "planned build"
+> section shipped, via the later prompt-management program. Current truth:
+> `docs/architecture/prompts.md`.
+
 Status: **decision made, build pending** (2026-07-16). Decision: **do not adopt
 Langfuse**; extend the existing Postgres telemetry with a per-run log table when
 the first prompt-enhancement feature ships.

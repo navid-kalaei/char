@@ -1,5 +1,10 @@
 # Managed prompt store — runtime-editable task prompts
 
+> **ARCHIVED 2026-08-22 — fully built.** Every element of §1–§6 shipped and was
+> verified against the code. Current truth: `docs/architecture/prompts.md`.
+> Residual gaps (R17 boot-time compat check, playground) are tracked in
+> `docs/BACKLOG.md`.
+
 Status: **CONFIRMED as the app-side spine + Plan B** (2026-07-17 — see "Confirmed on
 review" below). The requirements and the now-resolved architectural decisions (D1–D17)
 live in [`prompt-management-requirements.md`](./prompt-management-requirements.md) §0;
