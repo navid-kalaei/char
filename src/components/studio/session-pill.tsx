@@ -78,7 +78,7 @@ export function SessionPill({
       const data = await apiSend<{ session?: { id?: string } }>(
         "POST",
         STUDIO_SESSIONS_API,
-        { characterId: characterRef },
+        { characterRef },
       );
       setOpen(false);
       if (data.session?.id) router.push(studioUrl(characterRef, data.session.id));

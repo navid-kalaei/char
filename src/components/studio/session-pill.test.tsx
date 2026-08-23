@@ -121,7 +121,7 @@ describe("SessionPill", () => {
     fireEvent.click(screen.getByRole("button", { name: /\+ new session/i }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith("POST", STUDIO_SESSIONS_API, {
-        characterId: "char2345abcd",
+        characterRef: "char2345abcd",
       }),
     );
     await waitFor(() =>

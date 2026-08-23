@@ -232,7 +232,7 @@ async function main() {
   const charRef = await seedCharacter(userId);
 
   // Zero balance → the send must persist a QUEUED turn.
-  const created = await (await f("/api/studio/sessions", json({ characterId: charRef }))).json();
+  const created = await (await f("/api/studio/sessions", json({ characterRef: charRef }))).json();
   const sessionRef = created.session?.id; // §10 A2: the wire id IS the ref
   check("studio session created", typeof sessionRef === "string");
   const turnRes = await f(`/api/studio/sessions/${sessionRef}/turns`, json({ text: "A portrait when funds land" }));
