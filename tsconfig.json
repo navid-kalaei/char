@@ -100,7 +100,11 @@
     ".next-e2e/types/**/*.ts",
     ".next-e2e/dev/types/**/*.ts",
     ".next-msgcap/types/**/*.ts",
-    ".next-msgcap/dev/types/**/*.ts"
+    ".next-msgcap/dev/types/**/*.ts",
+    ".next-canon/types/**/*.ts",
+    ".next-canon/dev/types/**/*.ts",
+    ".next-obsgate/types/**/*.ts",
+    ".next-obsgate/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
