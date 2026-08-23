@@ -99,6 +99,24 @@ npm run test:langfuse    # runs writeTrace / deleteTraces against http://localho
 
 If the suite reports "skipped", the stack isn't up or `LANGFUSE_HOST` isn't in `.env.local`.
 
+Since the full-coverage tracing slice (2026-08-23) the suite also covers: the
+**trace-coverage static guard** (every raw provider call site in `src/` traces or is
+allowlisted — always runs, no Langfuse needed), FakePlatform **scores** +
+`traceGeneration`, and live assertions that a trace carries `sessionId` /
+`promptVersion` metadata and that `writeScore` lands a categorical `outcome` score.
+In the UI this shows up as **Sessions** (`chat:<chatId>`, `studio:<id>`,
+`build:<memberId>`, `deal:<id>` group whole flows), **Scores** on wand traces,
+and — since the flow-nesting slice — **trace trees**: multi-stage flows
+(creator builds, studio turns, chat turns, extraction passes, chat publishes,
+each image generation) render as ONE trace with child observations per stage
+(the waterfall view; see docs/architecture/prompts.md §Trace coverage for the
+flow table).
+Failed generations appear as ERROR-level traces. Trace input/output is clamped by
+`CHAR_LANGFUSE_IO_CLAMP` (default 200k chars). Volume note: with chat replies,
+summaries, extraction chunks and image renders all mirrored, trace volume is
+roughly 3–4× the tasks-only era — the daily retention prune bounds age, but size
+the Langfuse volumes accordingly.
+
 `test:langfuse:retention` (Phase 3) covers the erasure gates against this instance: the
 account-delete cascade reaching Langfuse (Postgres rows gone + trace gone), the retention
 prune on the single-sourced `RAW_BODY_RETENTION_DAYS` window, and the **#8834 blob-deletion

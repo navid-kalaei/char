@@ -141,6 +141,67 @@ rate limiting all derive from the registry (no migration).
 > `docs/archive/prompt-management/langfuse-integration-plan.md` §0): Postgres is the
 > system of record, Langfuse only mirrors run traces, and this sync would work
 > identically with Langfuse deleted.
+
+### Trace coverage — every AI path mirrors to the platform (2026-08-23)
+
+Langfuse (when `CHAR_PROMPT_PLATFORM=langfuse`) receives a best-effort trace for
+**every** AI generation, not just `runTask` successes. Coverage map:
+
+| Path | Trace name | sessionId | How |
+|---|---|---|---|
+| `runTask` success **and post-claim failure** | the `LlmTask` | caller-supplied (`studio:<id>`, `build:<memberId>`) | executor mirrors; failures carry `level: ERROR` + `failureCode` |
+| Wand outcome (Accept/Regen/Edit) | — | — | `recordTaskOutcome` writes a categorical Langfuse **score** `outcome` (`accepted\|regenerated\|edited\|rejected`) on the run's trace |
+| Chat reply | `chat_reply` | `chat:<chatId>` | route's `settleBilling` (one trace per TURN; `servedModel` in metadata records failover). **Cost = usage-log COGS, not the branded charge.** |
+| Chat summariser | `chat_summary` | `chat:<chatId>` | `chat-summarisation.ts` beside `recordUsage` |
+| Entity extraction | `entity_extraction` | `chat:<chatId>` (groupId = window `refId`) | `meterCall` |
+| Studio opener | `studio_opener` | `studio:<id>` | beside `recordInternalTaskUsage` |
+| Image screen / publish screen | `image_screen` / `publish_screen` | passed through / — | beside `recordInternalTaskUsage` |
+| Creator build stages + deal | `creator_build_*` / `creator_suggestion` | `build:<memberId>` / `deal:<dealId>` | `generateStageOnce` / `generateConcept` |
+| Card-import moderation | `card_moderation` | — | `moderateCardText` |
+| Image generation | `image_render` | `studio:<id>` / `build:<memberId>` | `generateImage` — prompt in, image **hash** out (never bytes) |
+
+Rules the map rests on:
+
+- **Every trace carries `userId`** — per-user erasure (R15b) enumerates by it;
+  `traceGeneration` (the helper for paths with no `llm_task_run` row, exported
+  from `lib/prompts/platform.ts`) makes it required by type. Scores cascade with
+  their trace's deletion (proven live in `test:langfuse:retention`).
+- **Pre-claim `runTask` failures are NOT traced** (kill switch, invalid vars,
+  entitlement, rate limit, reserve fail, duplicate claim): no provider call
+  happened; Langfuse is a *generation* mirror — GlitchTip covers those.
+- **Probes are metered, not traced**: `/api/connection/test` and the catalog
+  health probe write `usage_event` rows (`connection_probe`,
+  `catalog_health_probe`) but are not prompt surfaces.
+- Trace input/output is clamped by the adapter (`CHAR_LANGFUSE_IO_CLAMP`,
+  default 200k chars) so a context-window-sized chat prompt can't blow the
+  ingestion limit and silently drop.
+- **The static guard** (`test:langfuse` "trace coverage") fails when a file
+  calls a raw provider function without tracing or an explicit allowlist entry —
+  a future AI call site cannot ship untraced. Privacy posture is unchanged in
+  kind (task traces already carried intimate content); volume is larger, and the
+  existing retention prune + per-user cascade delete apply to every trace name.
+
+**Multi-stage flows nest as ONE trace tree** (`flowId`/`flowName` on the trace
+seam): every stage of a flow emits a child GENERATION OBSERVATION under one
+shared flow trace, so the Langfuse trace view renders the whole flow as a
+waterfall — click any node for that stage's exact input/output/cost. The flows:
+
+| Flow trace | flowId | Members |
+|---|---|---|
+| `creator_build` | `creatorCastMember.id` | blueprint + parallel stages + first portrait (render + screen). Resumable across worker leases — later stages join the same tree. Stage metadata carries `ideaId` + `lineageId`. |
+| `portrait_batch` | `creatorPortraitBatch.id` | N renders + screens (its OWN tree, not the long-finished build's) |
+| `creator_deal` | `creator_deal.id` | N concept cards of one hand (metadata carries `ideaId`) |
+| `studio_turn` | `studioTurn.id` | the assistant runTask + each image render + screen — spans the send request AND the per-image requests |
+| `chat_turn` | minted uuid per POST | pre-compose summary + reply + post-reply extraction chunks (incl. the combined-pass fallback summary) |
+| `memory_extraction` | minted uuid per pass | manual/backfill extraction chunks + refusal escalation |
+| `image_generation` | minted uuid | standalone `/api/images`: render + screen |
+| `publish_chat` | minted uuid | up to `MAX_SCREEN_CHUNKS` publish_screen calls of one chat publish |
+
+Deliberately FLAT (single call — a flow would be a one-node tree): wand
+generations (groupId already chains attempts; the outcome SCORE depends on
+flat mode — trace id = run id), studio opener, build section rerolls (session
+`build:<memberId>` keeps them beside the build), single-content publish
+screens, card-import moderation.
 >
 > **Visibility & deploy gate (2026-08-12):** the boot sync is per-task
 > isolated (one failing task can't block the rest from seeding — failures land
