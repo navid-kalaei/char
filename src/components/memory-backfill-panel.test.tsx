@@ -3,7 +3,7 @@
 //     was later rebuilt successfully must NOT keep showing "Memory build stopped"
 //     (readJobsForChat returns oldest→newest; matching ANY failed row did exactly
 //     that).
-//  2. The failed card carries a working RESUME affordance that POSTs `?resume=1`
+//  2. The failed card carries a working RESUME affordance that POSTs {resume:true}
 //     (continue-from-pointer), not the full-rebuild plain POST.
 // Renders the real component (jsdom + RTL); fetch is stubbed — no network.
 
@@ -43,7 +43,7 @@ describe("MemoryBackfillPanel job-state", () => {
     expect(screen.queryByText(/Memory build stopped/)).toBeNull();
   });
 
-  it("shows the failed card with a Resume button when the LATEST job failed, and resumes via ?resume=1", async () => {
+  it("shows the failed card with a Resume button when the LATEST job failed, and resumes via a {resume:true} body", async () => {
     const fetchFn = stubFetch([
       { kind: "memory_backfill", status: "done", lastError: null },
       { kind: "memory_backfill", status: "failed", lastError: "Provider quota." },
@@ -54,9 +54,18 @@ describe("MemoryBackfillPanel job-state", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Resume build/ }));
     await waitFor(() => {
-      const resumeCall = fetchFn.mock.calls.find(
-        (c: unknown[]) => String(c[0]).includes("resume=1") && (c[1] as RequestInit | undefined)?.method === "POST"
-      );
+      // `resume` rides the JSON body since the wire-drift fix (709c506e1): the
+      // route reads it via readJsonBody and 400s a bodyless POST — the old
+      // `?resume=1` query form never worked.
+      const resumeCall = fetchFn.mock.calls.find((c: unknown[]) => {
+        const init = c[1] as RequestInit | undefined;
+        if (init?.method !== "POST" || typeof init.body !== "string") return false;
+        try {
+          return (JSON.parse(init.body) as { resume?: boolean }).resume === true;
+        } catch {
+          return false;
+        }
+      });
       expect(resumeCall).toBeTruthy();
     });
   });

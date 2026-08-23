@@ -1168,7 +1168,7 @@ async function run(): Promise<void> {
 
   // Landing: the clone's studio URL resolves under the picker (redirects into
   // its resume-or-new session — the room the router.push targets).
-  const land = await other.fetch(`/studio/${String(cloneOnce.shortId)}`);
+  const land = await other.fetch(`/studio/${String(cloneOnce.ref)}`);
   check("the clone's studio URL lands (redirect into a session)",
     land.status === 307 || land.status === 303 || land.status === 200, `status ${land.status}`);
 
