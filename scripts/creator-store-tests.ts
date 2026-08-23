@@ -370,7 +370,7 @@ async function main() {
   check("detail: foreign idea → null", (await store.getIdeaDetail(USER_B, first.idea.id)) === null);
 
   // --- the poll payload is bounded, the counts are not -----------------------
-  // GET /api/creator/ideas/[ref] is polled while a deal is in flight, and the
+  // GET /api/ideas/[ref] is polled while a deal is in flight, and the
   // design means an idea to grow forever — so the ARRAYS cap while the rollup
   // stays honest. Seeded in bulk: this is a read-path property, not a write one.
   const big = await store.createOrReopenIdea(USER_A, "a whole crowd of lighthouse keepers");

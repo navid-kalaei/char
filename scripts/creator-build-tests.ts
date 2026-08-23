@@ -442,7 +442,7 @@ async function main() {
   check("wire: avatarHash matches the applied first portrait", typeof detail1?.character.avatarHash === "string" && detail1.character.avatarHash.length > 0);
   check(
     "wire: lore hand rides as addressable rows",
-    Boolean(detail1?.lore && detail1.lore.bookId && detail1.lore.entries.length >= 1 && detail1.lore.entries.every((e) => e.id && e.title && e.keys.length >= 1)),
+    Boolean(detail1?.lore && detail1.lore.bookRef && detail1.lore.entries.length >= 1 && detail1.lore.entries.every((e) => e.id && e.title && e.keys.length >= 1)),
     JSON.stringify(detail1?.lore),
   );
   // Slice 6 (§05): the Ready card's "Publish…" door. A never-published

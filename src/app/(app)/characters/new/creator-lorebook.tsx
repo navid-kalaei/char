@@ -5,7 +5,7 @@
 //
 // Conflict with how lorebooks actually work here, resolved deliberately: a lorebook
 // binds relationally to a saved character (the `lorebook_character` junction), and
-// `/api/characters/create` accepts no lorebook — that contract is frozen. So these
+// `POST /api/characters` accepts no lorebook — that contract is frozen. So these
 // entries are held in local state and persisted by the orchestrator AFTER create,
 // through the existing `POST /api/lorebooks` (which binds via `characterIds`) and
 // `POST /api/lorebooks/[id]/entries`. A failure there is surfaced, never swallowed.

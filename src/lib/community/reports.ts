@@ -191,9 +191,8 @@ export async function publicTargetPath(
     case "character":
       return characterUrl(id);
     case "image": {
-      // The lightbox is a VIEW of the character page (§3.3), not a route of its
-      // own — so the link needs the publication's character. (This returned null
-      // while images had no public surface; 5c shipped one.)
+      // Since the URL redesign the image page IS its own route (/i/<id>) — the
+      // read is only to confirm the publication still exists before linking.
       const row = await getPublishedImage(id);
       return row ? publishedImageUrl(row.publicId) : null;
     }

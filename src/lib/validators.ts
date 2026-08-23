@@ -259,7 +259,7 @@ export const ImageListResponseSchema = z.object({
   images: z.array(GeneratedImageViewSchema),
 });
 
-/** POST /api/images/generate — one delivered image. `refuse` never reaches here
+/** POST /api/images (use-image-generation) — one delivered image. `refuse` never reaches here
  *  (it is a 422 with the refusal reason), so the verdict union is the delivered
  *  pair only. */
 export const GenerateImageResponseSchema = z.object({
