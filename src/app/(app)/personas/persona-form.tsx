@@ -20,6 +20,7 @@ import {
 } from "@/lib/personas/persona-types";
 import { PublishPersonaSection, type PublishedState } from "./publish-persona";
 import { PERSONAS_API, PERSONA_ACTIVE_API, personaApi, personaAvatarApi } from "@/lib/api-urls";
+import { PersonaResponseSchema } from "@/lib/validators";
 
 interface PersonaFormProps {
   persona?: Persona;
@@ -101,11 +102,7 @@ export function PersonaForm({ persona, isDefault, published, publisher }: Person
       };
       const url = persona ? personaApi(persona.id) : PERSONAS_API;
       const method = isEdit ? "PUT" : "POST";
-      const data = await apiSend<{ persona?: Persona; error?: string }>(method, url, payload);
-      if (!data.persona) {
-        setError(data.error ?? "Request failed");
-        return;
-      }
+      const data = await apiSend(method, url, payload, PersonaResponseSchema);
       const saved = data.persona;
 
       if (avatarFile) {

@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import type { Lorebook } from "@/lib/lorebooks/lorebook-types";
 import { LOREBOOKS_API } from "@/lib/api-urls";
+import { LorebookCreateResponseSchema } from "@/lib/validators";
 
 export function NewLorebookForm() {
   const router = useRouter();
@@ -28,11 +28,12 @@ export function NewLorebookForm() {
     setBusy(true);
     setError(null);
     try {
-      const data = await apiSend<{ lorebook: Lorebook }>("POST", LOREBOOKS_API, {
-        name,
-        description,
-        globallyEnabled,
-      });
+      const data = await apiSend(
+        "POST",
+        LOREBOOKS_API,
+        { name, description, globallyEnabled },
+        LorebookCreateResponseSchema,
+      );
       router.push(lorebookEditorUrl(data.lorebook.id));
       router.refresh();
     } catch (err) {

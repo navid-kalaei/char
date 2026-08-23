@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/select";
 import { LorebookBindingPaths } from "@/components/lorebook-binding-paths";
 import type { CharacterLoreView } from "@/lib/lorebooks/lorebooks";
 import { characterLorebooksApi } from "@/lib/api-urls";
+import { CharacterLoreCreatedResponseSchema, CharacterLoreViewSchema } from "@/lib/validators";
 
 // `/api/characters/[id]/lorebooks` returns the server type verbatim — alias it so
 // the wire shape can't drift from the producer (type-only: erased at build).
@@ -62,7 +63,7 @@ export function CharacterLoreSection({
   }
 
   function setLinks(refs: string[]) {
-    return run(() => apiSend<LoreView>("PUT", base, { lorebookRefs: refs }));
+    return run(() => apiSend("PUT", base, { lorebookRefs: refs }, CharacterLoreViewSchema));
   }
 
   function attach(ref: string) {
@@ -81,11 +82,7 @@ export function CharacterLoreSection({
     return run(async () => {
       // The route returns the new book's humane `ref` (§10 A2) — the old
       // `id` annotation was the pre-refactor shape.
-      const res = await apiSend<LoreView & { created: { ref: string; name: string } }>(
-        "POST",
-        base,
-        { name: trimmed }
-      );
+      const res = await apiSend("POST", base, { name: trimmed }, CharacterLoreCreatedResponseSchema);
       setNewName("");
       return res;
     });

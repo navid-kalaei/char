@@ -32,6 +32,7 @@ import { AvatarGenerationModal } from "@/components/images/avatar-generation-mod
 import { CreatorReview } from "./creator-review";
 import type { AvatarCandidate } from "./avatar-rail";
 import { CHARACTERS_API, LOREBOOKS_API, characterApi, lorebookEntriesApi } from "@/lib/api-urls";
+import { CharacterUpsertResponseSchema, LorebookCreateResponseSchema } from "@/lib/validators";
 
 /** The editor's per-field "still generating" set. Always empty now: the v1
  *  whole-character mock that staggered field reveals is gone from this machine —
@@ -152,15 +153,9 @@ export function BlankCharacterEditor() {
     try {
       const fd = new FormData();
       fd.append("payload", JSON.stringify(buildPayload()));
-      const data = await apiSend<{ ref?: string; cardId?: string; error?: string }>(
-        "POST",
-        CHARACTERS_API,
-        fd,
-      );
-      // The ref is what the follow-up PUT addresses (§10 A2), so a create that
-      // somehow answered without one cannot be saved against — treat it as the
-      // failed request it is instead of storing an unusable pair.
-      if (!data.ref || !data.cardId) throw new Error(data.error ?? "Request failed");
+      // The ref is what the follow-up PUT addresses (§10 A2) — the schema makes
+      // a create that somehow answered without the pair the failed request it is.
+      const data = await apiSend("POST", CHARACTERS_API, fd, CharacterUpsertResponseSchema);
       setCreatedChar({ ref: data.ref, cardId: data.cardId });
       setDirty(true); // the draft now outlives the tab, but edits since are unsaved
       setGenerateOpen(true);
@@ -223,14 +218,14 @@ export function BlankCharacterEditor() {
       // After an early-create (avatar generation needed a lineage) the character
       // already exists: Create is an UPDATE of it, not a second character.
       if (createdChar) fd.append("baseCardId", createdChar.cardId);
-      const data = await apiSend<{ ref?: string; cardId?: string; error?: string }>(
+      const data = await apiSend(
         createdChar ? "PUT" : "POST",
         createdChar ? characterApi(createdChar.ref) : CHARACTERS_API,
         fd,
+        CharacterUpsertResponseSchema,
       );
       const ref = data.ref;
-      if (!ref) throw new Error(data.error ?? "Request failed");
-      if (createdChar && data.cardId) {
+      if (createdChar) {
         setCreatedChar({ ...createdChar, cardId: data.cardId });
       }
 
@@ -340,10 +335,12 @@ async function persistLore(
   const usable = entries.filter((e) => e.content.trim() || e.keys.length);
   if (!usable.length) return "";
   try {
-    const { lorebook } = await apiSend<{ lorebook: { id: string } }>("POST", LOREBOOKS_API, {
-      name: `${characterName} — lore`,
-      characterRefs: [characterRef],
-    });
+    const { lorebook } = await apiSend(
+      "POST",
+      LOREBOOKS_API,
+      { name: `${characterName} — lore`, characterRefs: [characterRef] },
+      LorebookCreateResponseSchema,
+    );
     for (const entry of usable) {
       await apiSend(
         "POST",

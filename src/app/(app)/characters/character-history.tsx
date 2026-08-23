@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CharacterHistoryEntry } from "@/lib/characters/characters";
 import { characterChatsApi, characterHistoryApi } from "@/lib/api-urls";
+import { ChatStartedResponseSchema } from "@/lib/validators";
 
 // `/api/characters/[id]/history` returns the server type verbatim — alias it so
 // the wire shape can't drift from the producer (type-only: erased at build).
@@ -74,17 +75,13 @@ export function CharacterHistory({
     setBusyId(cardId);
     try {
       // §10 A2: the route projects through `chatToWire`, so `id` IS the ref.
-      const data = await apiSend<{ chat?: { id?: string } }>(
+      const data = await apiSend(
         "POST",
         characterChatsApi(lineageRef),
-        { action: "new", cardId }
+        { action: "new", cardId },
+        ChatStartedResponseSchema,
       );
-      const newRef = data.chat?.id;
-      if (newRef) {
-        router.push(chatUrl(lineageRef, newRef));
-      } else {
-        router.refresh();
-      }
+      router.push(chatUrl(lineageRef, data.chat.id));
     } finally {
       setBusyId(null);
     }
