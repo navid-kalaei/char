@@ -10,18 +10,16 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { isFavorited } from "@/lib/community/favorites";
 import { recordView, viewContext } from "@/lib/community/views";
-import {
-  getPublishedImage,
-  listGalleryImages,
-  type PublishedImageRow,
-} from "@/lib/community/published-images";
+import { getPublishedImage, type PublishedImageRow } from "@/lib/community/published-images";
 import { countComments } from "@/lib/community/comments";
-import { parseCommentSort } from "@/lib/community/validators";
+import { parseCommentSort, parseImageOrigin } from "@/lib/community/validators";
+import { neighbourHref, resolveNeighbourhood } from "@/lib/community/image-neighbourhood";
 import {
   characterUrl,
   ogImageUrl,
   publishedImageUrl,
   startChatUrl,
+  startUrl,
 } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
 import { firstValue } from "@/lib/url-params";
@@ -69,6 +67,15 @@ type PageProps = {
 };
 
 const NUMBER_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
+
+/** Canvas-3 §3a: ☆ ↗ ⋯ float ON the stage now that the footer is a filmstrip,
+ *  so their triggers need the ✕ pill's plane instead of the in-bar chip's.
+ *  `className` lands on each component's wrapper, hence the child selector —
+ *  `>button` is the trigger only, never the popover/menu rows nested deeper.
+ *  (FavoriteStar has its own `overlay` variant for exactly this and keeps its
+ *  gold saved-state, so it is NOT given this.) */
+const STAGE_FLOAT =
+  "[&>button]:border-border [&>button]:bg-card/90 [&>button]:text-foreground [&>button]:backdrop-blur";
 
 /** The publication INCLUDING tombstoned ones (this page renders their stub). */
 const resolveImage = cache(async (rawParam: string): Promise<PublishedImageRow | null> => {
@@ -187,10 +194,18 @@ export default async function PublishedImagePage(props: PageProps) {
     );
   }
 
-  // Siblings for ‹ ›. The creator's own hidden images page too — they are the
-  // only one who can see them, and skipping them would make the arrows lie.
-  const [siblings, reactions, publishers, saved, commentCount] = await Promise.all([
-    listGalleryImages(character.publicId, isCharacterCreator),
+  // The SHELF this image is being browsed inside — ‹ ›, the filmstrip and ✕ all
+  // come from it, so the three can never disagree with each other or with the
+  // grid that was tapped. `?from=` names it; absent (a share, an OG click, a
+  // notification) means the character's own gallery, which is also the floor
+  // every unreadable shelf falls back to. See image-neighbourhood.ts.
+  const [neighbourhood, reactions, publishers, saved, commentCount] = await Promise.all([
+    resolveNeighbourhood(parseImageOrigin(firstValue((await props.searchParams).from)), {
+      imagePublicId: image.publicId,
+      character,
+      viewerId,
+      isCharacterCreator,
+    }),
     readReactions({ kind: "image", id: image.publicId }, viewerId),
     attributionUsers([image.publisherUserId]),
     isFavorited(viewerId, { kind: "image", id: image.publicId }),
@@ -201,6 +216,7 @@ export default async function PublishedImagePage(props: PageProps) {
     // counted — the publisher's own don't (§4).
     recordView("image", image.publicId, image.publisherUserId, await viewContext(viewerId)),
   ]);
+  const siblings = neighbourhood.items;
   const index = siblings.findIndex((s) => s.publicId === image.publicId);
   const prev = index > 0 ? siblings[index - 1] : undefined;
   const next = index >= 0 ? siblings[index + 1] : undefined;
@@ -222,11 +238,14 @@ export default async function PublishedImagePage(props: PageProps) {
     creator_handle: publisher && !publisher.banned ? publisher.handle : null,
   };
 
-  // ✕ / Esc / swipe-down land on the character's gallery — the shelf this image
-  // sits in, which is what the reader was looking at.
-  const closeHref = `${canonicalPath}#gallery`;
-  const prevHref = prev ? publishedImageUrl(prev.publicId) : null;
-  const nextHref = next ? publishedImageUrl(next.publicId) : null;
+  // ✕ / Esc / swipe-down land back on the shelf the reader came FROM — the
+  // gallery, a tag, a profile, My images, or the character page. Paging keeps
+  // the shelf: every neighbour link carries the resolved origin, so ‹ › never
+  // silently swaps the set out from under the filmstrip.
+  const closeHref = neighbourhood.closeHref;
+  const hrefFor = (publicId: string): string => neighbourHref(publicId, neighbourhood.origin);
+  const prevHref = prev ? hrefFor(prev.publicId) : null;
+  const nextHref = next ? hrefFor(next.publicId) : null;
 
   return (
     <>
@@ -261,22 +280,19 @@ export default async function PublishedImagePage(props: PageProps) {
               closeHref={closeHref}
               className="absolute inset-0 lg:hidden"
             />
-            {/* 2a top scrim: ✕ · counter+18+ pill · ☆ ↗ ⋯. The ↗ rides along —
-                the caption's "same contents as the desktop stage footer" wins
-                over the mock drawing only ☆ ⋯. */}
+            {/* 2a top scrim: ✕ · counter pill · ☆ ↗ ⋯. The ↗ rides along — the
+                caption's "same contents as the desktop stage footer" wins over
+                the mock drawing only ☆ ⋯. No 18+ badge: the platform is 18+ by
+                invariant, so it marks nothing (owner call 2026-08-22) — the
+                grids keep theirs, where a mixed shelf makes it a real signal. */}
             <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 bg-linear-to-b from-sidebar/80 to-transparent p-3 pb-8 lg:hidden">
               <LightboxClose
                 closeHref={closeHref}
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card/85 text-sm text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11"
               />
-              {index >= 0 || image.explicit ? (
+              {index >= 0 ? (
                 <span className="mt-1.5 rounded-full bg-background/70 px-2.5 py-1 font-mono text-[10px] tabular-nums text-foreground/90 backdrop-blur">
-                  {[
-                    index >= 0 ? `${index + 1} / ${siblings.length}` : null,
-                    image.explicit ? "18+" : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {`${index + 1} / ${siblings.length}`}
                 </span>
               ) : null}
               <div className="flex items-center gap-1.5">
@@ -313,6 +329,47 @@ export default async function PublishedImagePage(props: PageProps) {
               closeHref={closeHref}
               className="absolute left-4 top-3.5 hidden h-8 w-8 items-center justify-center rounded-lg border border-border bg-card/90 text-sm text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
             />
+            {/* §3a: the stage footer became the filmstrip, so the actions it
+                used to hold float on the art opposite ✕ — the private ☆ still
+                lives HERE and the public ♥ in the rail (retention §2a: never
+                adjacent). ⋯ owns Download/Report/Hide/Delete. */}
+            <div className={`absolute right-4 top-3.5 z-10 hidden items-center gap-2 lg:flex ${STAGE_FLOAT}`}>
+              <FavoriteStar
+                targetKind="image"
+                targetId={image.publicId}
+                favorited={saved}
+                signedIn={!!viewerId}
+                returnTo={imagePath}
+                variant="overlay"
+                floatPrompt="below"
+              />
+              <ShareSheet
+                path={imagePath}
+                ogPath={ogImageUrl("i", image.publicId)}
+                title={`Image of ${character.name}`}
+                label="image"
+                explicit={image.explicit}
+                entity={entity}
+                variant="icon"
+              />
+              <LightboxMenu
+                imageUrl={image.url}
+                publicId={image.publicId}
+                hidden={image.hidden}
+                isPublisher={isPublisher}
+                isCharacterCreator={isCharacterCreator}
+                signedIn={!!viewerId}
+                returnTo={imagePath}
+                placement="down"
+              />
+            </div>
+            {/* §3a: views ride the art as a quiet pill (the counter it used to
+                sit beside is the filmstrip's job now). */}
+            {image.viewCount > 0 ? (
+              <span className="absolute bottom-3.5 left-4 hidden rounded-full border border-border bg-card/85 px-2.5 py-1 font-mono text-[10px] tabular-nums text-foreground/75 backdrop-blur lg:block">
+                {`${NUMBER_FORMAT.format(image.viewCount)} ${image.viewCount === 1 ? "view" : "views"}`}
+              </span>
+            ) : null}
             {prevHref ? (
               <Link
                 replace
@@ -335,57 +392,48 @@ export default async function PublishedImagePage(props: PageProps) {
             ) : null}
           </div>
 
-          {/* The 46px stage footer owns the meta: counter · views · 18+ chip
-              left, ☆ ↗ ⋯ right. The private ☆ lives HERE and the public ♥ in
-              the rail (retention §2a: never adjacent). The lightbox IS the
-              image's share target (§3.3: one URL per image, no route of its
-              own); ⋯ owns Download/Report/Hide/Delete. */}
-          <div className="hidden h-[46px] shrink-0 items-center gap-3.5 border-t border-border/60 px-4 lg:flex">
-            {index >= 0 ? (
-              <span className="font-mono text-[10.5px] tabular-nums text-foreground/80">
-                {`${index + 1} / ${siblings.length}`}
-              </span>
-            ) : null}
-            {image.viewCount > 0 ? (
-              <span className="font-mono text-[10px] tabular-nums text-muted-foreground/70">
-                {`${NUMBER_FORMAT.format(image.viewCount)} ${image.viewCount === 1 ? "view" : "views"}`}
-              </span>
-            ) : null}
-            {image.explicit ? (
-              <span className="rounded-full border border-border px-1.5 py-0.5 text-[9px] font-bold text-foreground/80">
-                18+
-              </span>
-            ) : null}
-            <div className="ml-auto flex items-center gap-2">
-              <FavoriteStar
-                targetKind="image"
-                targetId={image.publicId}
-                favorited={saved}
-                signedIn={!!viewerId}
-                returnTo={imagePath}
-                floatPrompt="above"
-              />
-              <ShareSheet
-                path={imagePath}
-                ogPath={ogImageUrl("i", image.publicId)}
-                title={`Image of ${character.name}`}
-                label="image"
-                explicit={image.explicit}
-                entity={entity}
-                variant="icon"
-                placement="up"
-              />
-              <LightboxMenu
-                imageUrl={image.url}
-                publicId={image.publicId}
-                hidden={image.hidden}
-                isPublisher={isPublisher}
-                isCharacterCreator={isCharacterCreator}
-                signedIn={!!viewerId}
-                returnTo={imagePath}
-              />
+          {/* §3a: the stage footer is the GALLERY FILMSTRIP — the shelf this
+              image sits in, one tap per sibling, current one ringed. It says
+              "3 / 8" better than the counter it replaces did, so the counter is
+              gone from desktop (the mobile scrim still carries it: no filmstrip
+              there). Same rows the ‹ › arrows page through, so the two agree by
+              construction — the creator's hidden images included, for them.
+              `replace` matches the arrows: paging must not stack history.
+              ponytail: no scroll-into-view for the active thumb — 24 thumbs
+              (GALLERY_LIMIT) fit a 1440px stage; add one if the cap rises. */}
+          {siblings.length > 1 ? (
+            <div className="hidden h-[68px] shrink-0 items-center justify-center border-t border-border/60 px-4 lg:flex">
+              <ul className="flex max-w-full items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {siblings.map((s) => {
+                  const current = s.publicId === image.publicId;
+                  return (
+                    <li key={s.publicId} className="shrink-0">
+                      <Link
+                        replace
+                        href={hrefFor(s.publicId)}
+                        aria-label={`Image of ${character.name}`}
+                        aria-current={current ? "true" : undefined}
+                        className="block"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={s.url}
+                          alt=""
+                          width={36}
+                          height={48}
+                          className={
+                            current
+                              ? "h-12 w-9 rounded-md object-cover object-top outline-2 outline-offset-1 outline-primary"
+                              : "h-12 w-9 rounded-md border border-border object-cover object-top opacity-55 transition-opacity hover:opacity-100"
+                          }
+                        />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
-          </div>
+          ) : null}
         </div>
 
         {/* The info rail (1b) / mobile bottom sheet (2a/2b): every image is a
@@ -396,7 +444,8 @@ export default async function PublishedImagePage(props: PageProps) {
         <LightboxRail
           pinned={
             <>
-          <div className="flex flex-none items-center gap-2.5 border-b border-border/60 p-3.5">
+          <div className="flex flex-none flex-col gap-2.5 border-b border-border/60 p-3.5">
+            <div className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={publicAvatarApi(character.cardId)}
@@ -427,12 +476,30 @@ export default async function PublishedImagePage(props: PageProps) {
                 </ul>
               ) : null}
             </div>
-            <Link
-              href={startChatUrl(character.publicId)}
-              className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              Start chat
-            </Link>
+            </div>
+            {/* §2a/§3a: the CTA PAIR. Both doors this image opens, side by
+                side — chat primary, the studio (where this image came from)
+                secondary. Studio generation is rooted in an OWNED lineage, so
+                it takes the same `/start` entry Discover's "✨ Generate images"
+                uses (`?to=images`): one place that re-runs auth/18+/onboarding
+                and reuses an existing clone rather than a second copy. */}
+            <div className="flex gap-2">
+              <Link
+                href={startChatUrl(character.publicId)}
+                className="flex flex-1 items-center justify-center rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 pointer-coarse:min-h-11"
+              >
+                Start chat
+              </Link>
+              <Link
+                href={startUrl(character.publicId, { to: "images" })}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary pointer-coarse:min-h-11"
+              >
+                <span aria-hidden className="text-[11px] text-primary">
+                  ✦
+                </span>
+                Open in Studio
+              </Link>
+            </div>
           </div>
 
           <div className="flex flex-none flex-col gap-2 border-b border-border/60 px-3.5 py-2.5">
