@@ -383,7 +383,7 @@ async function run(): Promise<void> {
 
   // ── Session CRUD ───────────────────────────────────────────────────────────
   console.log("Session CRUD + isolation\n");
-  const created = await asJson(await owner.fetch("/api/studio/sessions", json({ characterId: charRef })));
+  const created = await asJson(await owner.fetch("/api/studio/sessions", json({ characterRef: charRef })));
   // §10 A2: one id, and it IS the short ref — there is no `shortId` field left.
   const session = created.session as { id: string; title: string };
   check("create session returns a wire session whose id IS the short ref",
@@ -397,7 +397,7 @@ async function run(): Promise<void> {
       list1.activeSessionRef === session.id,
   );
 
-  const foreignCreate = await other.fetch("/api/studio/sessions", json({ characterId: charRef }));
+  const foreignCreate = await other.fetch("/api/studio/sessions", json({ characterRef: charRef }));
   check("🔒 creating a session on a FOREIGN character is a 404", foreignCreate.status === 404);
   const foreignGet = await other.fetch(`/api/studio/sessions/${session.id}`);
   check("🔒 a foreign session GET is a 404 (indistinguishable from absent)", foreignGet.status === 404);
@@ -700,7 +700,7 @@ async function run(): Promise<void> {
   // Foreign / refused / unknown — all the SAME 404-shaped miss.
   const otherChar = await seedCharacter(otherId, "o", "Sable");
   const otherSess = (
-    (await asJson(await other.fetch("/api/studio/sessions", json({ characterId: otherChar.shortId })))) as {
+    (await asJson(await other.fetch("/api/studio/sessions", json({ characterRef: otherChar.shortId })))) as {
       session?: { id: string };
     }
   ).session;
@@ -767,7 +767,7 @@ async function run(): Promise<void> {
   // (A persona-rooted image hits the same lineage comparison — null ≠ lineage.)
   const ownerChar2 = await seedCharacter(ownerId, "c", "Vex");
   const char2Sess = (
-    (await asJson(await owner.fetch("/api/studio/sessions", json({ characterId: ownerChar2.shortId })))) as {
+    (await asJson(await owner.fetch("/api/studio/sessions", json({ characterRef: ownerChar2.shortId })))) as {
       session?: { id: string };
     }
   ).session;
@@ -839,7 +839,7 @@ async function run(): Promise<void> {
   // ── Zero-balance queue + webhook fire (the money path) ─────────────────────
   console.log("\nZero-balance queue → Stripe webhook → runner\n");
   const poorCreate = await asJson(
-    await poor.fetch("/api/studio/sessions", json({ characterId: poorChar.shortId })),
+    await poor.fetch("/api/studio/sessions", json({ characterRef: poorChar.shortId })),
   );
   const poorSession = poorCreate.session as { id: string; shortId: string };
   const qRes = await poor.fetch(
@@ -912,7 +912,7 @@ async function run(): Promise<void> {
   const poor2Id = await userId(`studio-${RUN}-poor2@local.dev`);
   const poor2Char = await seedCharacter(poor2Id, "q", "Wren");
   const p2Create = await asJson(
-    await poor2.fetch("/api/studio/sessions", json({ characterId: poor2Char.shortId })),
+    await poor2.fetch("/api/studio/sessions", json({ characterRef: poor2Char.shortId })),
   );
   const p2Session = p2Create.session as { id: string; shortId: string };
   const p2Res = await poor2.fetch(
@@ -1249,7 +1249,7 @@ async function run(): Promise<void> {
   // here without changing shared test-seeding infra.
   const { loadStudioRoom } = await import("@/app/studio/[characterRef]/load-studio");
   const freeSessCreate = await asJson(
-    await freeUser.fetch("/api/studio/sessions", json({ characterId: freeChar.shortId })),
+    await freeUser.fetch("/api/studio/sessions", json({ characterRef: freeChar.shortId })),
   );
   const freeSess = freeSessCreate.session as { id: string };
   const freeRoomData = await loadStudioRoom(freeUserId, freeChar.lineageId, freeSess.id);
@@ -1271,7 +1271,7 @@ async function run(): Promise<void> {
     check("🔒 a paused campaign fails closed (no grant, not eligible)", pausedGrant.eligible === false);
     check("…and no wallet credit happened", (await getBalance(pausedUserId)).balanceMicro === 0);
     const pausedSessCreate = await asJson(
-      await pausedUser.fetch("/api/studio/sessions", json({ characterId: pausedChar.shortId })),
+      await pausedUser.fetch("/api/studio/sessions", json({ characterRef: pausedChar.shortId })),
     );
     const pausedSess = pausedSessCreate.session as { id: string };
     const pausedRoomData = await loadStudioRoom(pausedUserId, pausedChar.lineageId, pausedSess.id);
@@ -1363,7 +1363,7 @@ async function run(): Promise<void> {
 
   const failChar = await seedCharacter(ownerId, "oe", "FAKE_OPENER_ERROR");
   const failSessCreate = await asJson(
-    await owner.fetch("/api/studio/sessions", json({ characterId: failChar.shortId })),
+    await owner.fetch("/api/studio/sessions", json({ characterRef: failChar.shortId })),
   );
   const failSess = failSessCreate.session as { id: string };
   const failSessRow = await resolveStudioSession(ownerId, failSess.id);
@@ -1379,7 +1379,7 @@ async function run(): Promise<void> {
 
   const httpChar = await seedCharacter(ownerId, "oh", "HttpOpener");
   const httpSessCreate = await asJson(
-    await owner.fetch("/api/studio/sessions", json({ characterId: httpChar.shortId })),
+    await owner.fetch("/api/studio/sessions", json({ characterRef: httpChar.shortId })),
   );
   const httpSess = httpSessCreate.session as { id: string };
   const openerPost = await asJson(await owner.fetch(`/api/studio/sessions/${httpSess.id}/opener`, json({})));

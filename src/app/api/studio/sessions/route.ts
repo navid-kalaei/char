@@ -17,15 +17,16 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CreateSchema = z.object({
-  /** Character ref — short id (or internal id) of an OWNED lineage. */
-  characterId: z.string().min(1).max(200),
+  /** Character ref — the humane short id of an OWNED lineage (§10 A2: a field
+   *  carrying a short ref is named `*Ref`). */
+  characterRef: z.string().min(1).max(200),
 });
 
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, CreateSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
-  const lineage = await resolveLineageRef(userId, parsed.data.characterId);
+  const lineage = await resolveLineageRef(userId, parsed.data.characterRef);
   if (!lineage) return NextResponse.json({ error: "Character not found." }, { status: 404 });
 
   const session = await createStudioSession(userId, lineage.id);
