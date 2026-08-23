@@ -167,6 +167,19 @@ export const SavedCardSchema = z.object({
 export type SavedCard = z.infer<typeof SavedCardSchema>;
 export const SavedCardsResponseSchema = z.object({ cards: z.array(SavedCardSchema) });
 
+// ── public-character clone ──────────────────────────────────────────────────
+
+/**
+ * `POST /api/community/characters/[id]/clone` — the clone's humane ref, the one
+ * id on the wire (§10 A2). ONE declaration (rule 11): the route `satisfies` it
+ * and both callers (Discover's Copy-to-edit, the studio browse) parse with it.
+ * The a7640b825 refactor changed the shape and only found ONE of the two
+ * hand-typed client copies — the studio's stale zod schema then failed every
+ * clone at runtime, which is exactly the drift this shared schema ends.
+ */
+export const CharacterCloneResponseSchema = z.object({ ref: z.string() });
+export type CharacterCloneResponse = z.infer<typeof CharacterCloneResponseSchema>;
+
 // ── generated images (community slice 2) ────────────────────────────────────
 
 /**

@@ -24,6 +24,7 @@ import { CharacterHistory } from "./character-history";
 import { CharacterImageLibrary } from "@/components/images/image-library";
 import { CHARACTERS_PATH } from "@/lib/app-urls";
 import { characterApi } from "@/lib/api-urls";
+import type { CharacterMutationResult } from "@/lib/characters/characters";
 
 export function EditCharacterForm({
   lineageId,
@@ -153,14 +154,14 @@ export function EditCharacterForm({
       fd.append("baseCardId", base);
       // An unchanged avatar keeps reusing the existing blob — only send a replacement.
       if (avatarFile) fd.append("avatar", avatarFile);
-      const data = await apiSend<{
-        characterId?: string;
-        error?: string;
-        cardId?: string;
-        version?: number | null;
-        changed?: boolean;
-      }>("PUT", characterApi(lineageRef), fd);
-      if (!data.characterId) throw new Error(data.error ?? "Save failed");
+      // Rule 11: the PUT's shape is the server's own return type, imported
+      // type-only (erased at build) — not a hand-retyped copy. The old inline
+      // copy still checked the pre-refactor `characterId` key, so every
+      // SUCCESSFUL save threw "Save failed".
+      const data = await apiSend<
+        CharacterMutationResult & { changed?: boolean; version?: number | null }
+      >("PUT", characterApi(lineageRef), fd);
+      if (!data.ref) throw new Error("Save failed");
       if (data.cardId) setBase(data.cardId); // advance the base for the next save
       if (data.version != null) setShownVersion(data.version);
       setDirty(false);

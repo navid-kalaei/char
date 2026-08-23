@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
+import type { CharacterCloneResponse } from "@/lib/validators";
 import { getLineage } from "@/lib/characters/character-store";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { clonePublicCharacter } from "@/lib/characters/public-library";
@@ -33,8 +34,10 @@ export const POST = withUser(async (_req, { params }: Ctx, userId) => {
     }
     // One id on the wire: the clone's humane ref, which is what the client
     // navigates to and what its follow-up calls address (§10 A2). The clone
-    // hands it back, so there is no row to re-read.
-    return NextResponse.json({ ref: cloned.ref });
+    // hands it back, so there is no row to re-read. `satisfies` the shared
+    // schema (rule 11) so a reshape here is a compile error in this file, not a
+    // runtime parse failure in a client that wasn't updated.
+    return NextResponse.json({ ref: cloned.ref } satisfies CharacterCloneResponse);
   } catch (err) {
     const message = publicErrorMessage(err, "Failed to make a copy. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
