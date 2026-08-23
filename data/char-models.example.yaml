@@ -218,7 +218,7 @@ catalog:
     price:
       inputPerMillion: 0.8
       outputPerMillion: 2.3
-    contextWindow: 32768
+    contextWindow: 32000
     structuredOutput: true
     # EXPLICIT vision capability — the screen tasks (image_screen/publish_screen)
     # send image inputs; their pinned model MUST set this, and check:catalog
@@ -248,7 +248,7 @@ catalog:
     price:
       inputPerMillion: 1.5
       outputPerMillion: 9.5
-    contextWindow: 204800
+    contextWindow: 202752
     structuredOutput: true
     # GLM-5.2 IS a reasoning backend, so declare it (check:catalog is
     # authoritative and fails without the multiplier) even though the creator

@@ -203,7 +203,7 @@ catalog:
       price:
         inputPerMillion: 1.5
         outputPerMillion: 9.5
-      contextWindow: 204800
+      contextWindow: 202752
       structuredOutput: true
       reasoning: true
       reasoningReserveMultiplier: 3
@@ -220,8 +220,13 @@ catalog:
                 - decart
             allowFallbacks: false
 sops:
+    kms: []
+    gcp_kms: []
+    azure_kv: []
+    hc_vault: []
     age:
-        - enc: |
+        - recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
+          enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
             YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSByTml3bGNzL0Z2NUJ4SXJF
             T2dLMmJXUEVzSmF4SGNtQ3pzVE5Vbis3a0VRCnlCOEttKy8zWmtJaGRNa3A3SXhI
@@ -229,8 +234,8 @@ sops:
             SUI1WHRUazZOY2pwOWJuUG84akpvOFkKlRyeV5LISSUp6wkbVvFE/i5Wk4B4V6Fg
             BN+4/ScwiLt07/fIVpOlPWAFLYDnQbf6j3JoWqFG/BGl4DTbEB8NBg==
             -----END AGE ENCRYPTED FILE-----
-          recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
+    lastmodified: "2026-08-23T20:20:04Z"
+    mac: ENC[AES256_GCM,data:pKzuUMx1K9ZyBgFTnHrxK07yhEw1N1ruUdQ3nHbcMLNdMfztX253bJFhjw39hYuvuawxgEilwt4AFQh0o00xiv/6tbvyDeflNZ7vmGlWi/cxIAgwDvC+t/q5Ii4iWxfxzffQ7XvbLuzeLcjmblv3aGITWdIs33aJhK830REKNiE=,iv:ecBBOkCZDRnJkNDfBzIHne6+3lWXpG1LRS3gYiUR2rQ=,tag:YA7ZTzVT2aAFsCTrDidgcQ==,type:str]
+    pgp: []
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-20T01:09:03Z"
-    mac: ENC[AES256_GCM,data:323XG3eKQUthGgsnTxudgI8moEV5Yxq0ZBmhz5KoYZnwREZ15907oBwEeV2pRocPv/TPXd3AiqB8vNfvdqjvCeKPCJAYh1+7hchsU6YBZlju0FlTb8FT2fE7aSD7TxqDdcL1N/BF8AS6yWFiwXg0aGxG4yG8QucqBb0qHvR/5xw=,iv:/PW25UoMunbWGFxtN+enIb6BazbsF1W8IfSyW/BFzCc=,tag:DUVYCWgcNdIyFK0AOravDQ==,type:str]
     version: 3.13.3
