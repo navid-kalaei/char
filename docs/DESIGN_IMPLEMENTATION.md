@@ -4973,3 +4973,263 @@ list and avatar apply are member-scoped (`…/card`, `…/portraits`, `…/avata
 
 Companion docs: `docs/features/humane-urls.md` (URL table),
 `docs/architecture/data-storage.md` §8 (the birth predicate).
+
+---
+
+## Lightbox step 5 — Canvas-3 §3a: filmstrip + CTA pair (2026-08-22)
+
+Design doc: `Canvas-3.dc.html` frame 3a (frame 1a is the as-built state it
+replaces; 2a is the intermediate that introduced the CTA pair). Desktop only —
+the mobile scrim/sheet (2a/2b) is untouched.
+
+### Done
+
+**The stage footer is now the gallery filmstrip** (`src/app/(public)/i/[id]/page.tsx`).
+The 46px meta bar is gone; in its place a 68px strip of the character's sibling
+images (36×48 thumbs, the current one ringed in `--primary`, the rest at 55%
+opacity until hover). It renders from the same `listGalleryImages` rows the
+‹ › arrows page through — including the creator's hidden ones for them — so
+strip and arrows agree by construction, and each thumb is an ordinary `replace`
+Link. It only renders when there is more than one image.
+
+**The `3 / 8` counter is gone from desktop.** The strip says it better. The
+mobile scrim still carries it (no filmstrip there).
+
+**☆ ↗ ⋯ float on the stage**, top-right, opposite ✕. `FavoriteStar` uses its
+existing `overlay` variant; `ShareSheet`/`LightboxMenu` get the ✕ pill's plane
+through the `STAGE_FLOAT` child-selector class (their `className` lands on the
+wrapper, and `>button` is the trigger only — the popover rows stay untouched).
+The ☆/♥ separation is unchanged: private star on the stage, public heart in the
+rail, never adjacent.
+
+**Views became a floating pill**, bottom-left of the stage. **18+ moved to the
+byline** (desktop only — the mobile scrim's counter pill already carries it, and
+two badges on one screen is one too many).
+
+**The rail header is a CTA pair.** The character block now stacks over
+`Start chat` + `✦ Open in Studio`, each half-width. Studio generation is rooted
+in an OWNED lineage, so the second button takes the same `/start?to=images`
+entry Discover's "✨ Generate images" uses: one place that re-runs
+auth/18+/onboarding and reuses an existing clone instead of making a second one.
+
+### Deviations
+
+1. **No scroll-into-view for the active thumb** (marked `ponytail:` in code).
+   `GALLERY_LIMIT` is 24 and 24 thumbs fit a 1440px stage; below `lg` the strip
+   is hidden and in between it scrolls. Worth a client shim only if the cap rises.
+2. **The floating ☆ plane is `background/80`** (FavoriteStar's own overlay
+   variant) where ↗ ⋯ are `card/90`. Within a point of each other in dark; reusing
+   the purpose-built variant beat a fourth plane definition.
+
+### Verified
+
+`/browse` at 1440×900 and 390×844 against a 5-image character: strip renders and
+ringed thumb follows navigation, per-image view pill updates, both CTAs resolve
+(`/start/<id>` and `/start/<id>?to=images`), 18+ shows once per breakpoint, no
+console errors, `/i/<unknown>` still 404s. `npm run typecheck`, `lint`,
+`test:guards` and `test:community-urls` clean.
+
+---
+
+## Lightbox step 6 — the image page knows where you came from (2026-08-22)
+
+Three defects from the §3a pass, all one root cause: `/i/<id>` answered ‹ ›, the
+filmstrip and ✕ from the CHARACTER's gallery no matter which shelf the reader
+had been looking at. Open an image from `/i` and ✕ dropped you on a character
+page you had never seen; the arrows paged a set that wasn't on screen a moment
+ago. Plus one piece of chrome the owner cut.
+
+### Done
+
+**`?from=` — the shelf rides the URL.** `ImageOrigin` (types.ts) is the closed
+set: `character` (absent — a share, an OG click, a notification, the canonical),
+`gallery` (with its sort), `tag`, `user` (with the tab's Top | New) and `mine`.
+`imageOriginParam` serializes (urls.ts, beside `publishedImageUrl`, which now
+takes it), `parseImageOrigin` parses (validators.ts, beside `parseGallerySort`),
+and junk falls back rather than 404ing — a mangled `from` is a mangled back
+button, not a broken page.
+
+**`image-neighbourhood.ts` — ONE resolver** answers all three questions from one
+ordered list, so they cannot drift apart. Each branch runs the SAME read, in the
+same order, as the surface it names — `/t/[tag]`'s image half moved into
+`listTagImages` so the page and the strip literally call one function (its two
+caps moved with it), and the profile's Top | New is reproduced server-side
+(stable sort, so ties stay newest-first exactly as the tab has them).
+
+**Fallback is always allowed, failing is not.** The named shelf is validated by
+MEMBERSHIP — a list that doesn't contain this image is not this image's shelf,
+whatever the URL claimed. Gated-off gallery, unknown handle, signed-out `mine`,
+a read that throws, a stale link, an image past a feed cap: all land on the
+character gallery. The reader always gets working arrows and a working ✕.
+
+**Emitters**: `/i` (its sort), `/t/[tag]`, the profile images tab (its sort),
+and My images' "Published ✓ — view it". `/c/[id]`'s gallery emits nothing,
+because the character gallery IS the default.
+
+**The 18+ chip is gone from this page** (owner call): the platform is 18+ by
+invariant, so on a page that is one image it marks nothing. The GRIDS keep
+theirs — a mixed shelf is where it's a real signal — and the site footer's legal
+line is untouched.
+
+**`MY_IMAGES_PATH` moved** from `nav-images.tsx` to `app-urls.ts`: a server
+module needed it as a ✕ target, and importing a value from a `"use client"` file
+is the export trap. A private page path belonged there anyway.
+
+### Deviations
+
+1. **The profile shelf reproduces Top | New but nothing deeper.** That switch is
+   client state (§11.1 — a reorder earns no URL), so the order rides the link
+   instead. Any future per-tab filter would have to do the same or accept drift.
+2. **`mine` is "my PUBLISHED images"**, not the `/images` library itself — the
+   library is mostly unpublished rows that have no `/i/<id>` at all.
+
+### Verified
+
+`/browse` against 8 images / 2 characters / 2 publishers, every shelf: gallery
+(strip spans both characters, ✕ → `/i`, sort preserved), character (bare — 4
+images, ✕ → `/c/…#gallery`), tag (✕ → `/t/human`), user (✕ →
+`/u/<handle>?tab=images`), `mine` signed-in (✕ → `/images`) and `mine` signed-out
++ `from=garbage!!` (both fall back to the character gallery). Paging carries the
+shelf. No 18+ on the page at either breakpoint; the counter reads `3 / 8` alone.
+Round-trip + fallback unit tests in `validators.test.ts`; `typecheck`, `lint`,
+`test:guards`, `test:community-urls` clean.
+
+---
+
+## URL-refactor drift sweep — stale client copies of reshaped responses (2026-08-22)
+
+Trigger: the studio's community browse showed "Couldn't open that character —
+try again" on every pick. Root cause was NOT data: commit `a7640b825` (the
+humane-ref currency collapse) reshaped `POST …/clone` to `{ref}` and updated
+only one of the two hand-typed client copies. The studio's own zod schema still
+demanded `{lineageId, shortId}`, so every successful clone failed to parse.
+Rule 11's exact failure mode: one wire shape, two declarations, drifted.
+
+Swept every client caller of the refactored families (characters, chats,
+studio, personas, imports, wand, usage) against its route's actual response.
+
+### Broken (all fixed)
+
+1. **Studio community browse** (`useCloneAndGo`) — stale `{lineageId, shortId}`
+   schema. Now parses the shared `CharacterCloneResponseSchema` and navigates
+   on `res.ref`.
+2. **Character editor Save** (`character-form.tsx`) — checked the pre-refactor
+   `data.characterId`, so EVERY successful save threw "Save failed" (the save
+   itself landed; only the client lied). Now keys on `data.ref`, with the shape
+   imported type-only from the server's own `CharacterMutationResult` — one
+   declaration, erased at build.
+3. **Lore section create** (`CharacterLoreSection.tsx`) — stale
+   `created:{id}` annotation vs the route's `created:{ref}`. Type-only fix
+   (nothing read it yet; the next caller would have gotten `undefined`).
+4. **Discover Copy-to-edit** (`character-peek.tsx`) — worked, but only because
+   its `<{ref?: string}>` generic was an unvalidated cast (rule 4 hole). Now
+   parses the shared schema so the NEXT reshape fails loudly, not silently.
+
+The shared half lives in `lib/validators.ts` (`CharacterCloneResponseSchema`);
+the clone route `satisfies` it, so a reshape becomes a compile error in the
+route file rather than a runtime failure in whichever client wasn't updated.
+
+### Verified clean (checked caller-by-caller against route output)
+
+Creator create (`{ref, cardId}`), new-chat buttons (`chatToWire` → `id` =
+shortId), studio session-pill (`sessionToWire` → `id` = shortId), persona form
+(`{persona}`), generate-wand (`runRef`), chat/character import panels (`ref` /
+shared import types), usage log (`characterId` is the usage row's own column,
+untouched by the refactor), studio summaries (server-filled props, not parses).
+
+### Verified live
+
+Studio → community shelf → Joaquín: lands on `/studio/<ref>/<session>`, no
+error. Character editor → edit → Save: "Saved as version 2." banner, PUT 200.
+`typecheck`, `lint`, `test:guards`, `test:community-urls` clean.
+
+### Note
+
+The owner offered a DB wipe — declined as pointless: no stored data was stale,
+and fresh rows would hit the same parse failures. The reliability fix is the
+single-declaration rule, not a reset.
+
+---
+
+## URL-refactor drift sweep, part 2 — the deep audit (2026-08-22)
+
+Four parallel audits over the whole surface the 2026-08-21 refactor could have
+desynced: (1) every client response-parse site vs its route's real output,
+(2) every request body vs its route's schema, (3) every page link/redirect +
+proxy allowlist vs the route tree, (4) `api-urls.ts` ↔ route tree in both
+directions incl. HTTP methods and test scripts. ~110 parse sites, ~112 send
+sites, ~153 link emitters, 124 API routes, 96 builders. Every finding below was
+re-verified by hand before fixing; the key ones were also proven live.
+
+### Broken → fixed (11)
+
+1. **`scripts/context-budget-tests.ts`** read the deleted `api/chat/route.ts` —
+   the suite CRASHED (ENOENT), so its 11 ordering invariants on the money path
+   (overflow-before-reserve-before-network, tokenizer-preload-before-budget)
+   were unenforced. Retargeted to `api/chats/[id]/messages/route.ts`; 113/113.
+2. **Set-as-avatar from the editor's image library 400'd every time**
+   (`image-library.tsx`): sent `characterLineageRef`, route requires
+   `characterRef`. Proven live both directions (old key → 400, new key → 200).
+3. **Memory backfill "Build"/"Resume" always failed**
+   (`memory-backfill-panel.tsx`): bodyless POST (readJsonBody 400s it) with the
+   flag in a query the route never reads — and even past that, resume would
+   have re-run the FULL rebuild and re-billed the whole history. Now sends
+   `{resume}` as JSON. Fixed the route's wrong "absent body parses as {}"
+   comment too.
+4. **Chat "(forget: …)" silently did nothing** (`chat-panel.tsx`): deleted by
+   the entity's internal uuid; the route resolves short refs only, 404 swallowed
+   by the best-effort catch. Now `hit.ref` via `chatMemoryEntityApi`.
+5. **Admin risk panel's suspend button could never work** (`risk-review.tsx` ↔
+   risk route): the route serialized ledger UUIDs; the ban action, emailFor map
+   and adminUserUrl all speak `user.short_id`. Fixed at the WIRE (uuid→ref in
+   the route via `userRefsById`), same for **stats** and **integrity** routes —
+   admin panels showed raw uuids instead of emails everywhere those rows
+   rendered. Live: stats now returns all-short-ref user ids.
+6. **Admin promo redemptions paging never moved** (`redemptions-panel.tsx`):
+   `?limit=PAGE_SIZE&offset=nextOffset` — literal text, missing `${}`; the
+   route's parse fell back to page 1 forever.
+7. **Admin models health parse threw on a fresh instance**: route returns
+   `{report: null}`, schema said `.optional()`. Now `.nullish()`.
+8. **`/c/[id]` Edit link 404'd for a publisher whose private copy is gone**:
+   `characterEditorUrl(ref ?? sourceLineageId)` fell back to the UUID no page
+   resolves — and both lineage reads return TOMBSTONED rows, so `studioPath`
+   had the same latent 404. Now only a LIVE lineage yields refs; owner with no
+   live copy gets an empty slot (never a Report menu on their own character).
+9. **`/p/[id]` had the identical shape** (`personaEditorUrl(ref ?? uuid)`).
+   Now the owner-without-copy falls back to the visitor's Use-persona button
+   (with `existingCopyOf` computed for that case too) instead of a 404 CTA.
+10. **Cookie-less scrapers bounced to /login** on `/opengraph-image`,
+    `/twitter-image`, `/apple-icon`, `/manifest.webmanifest` (extension-less, so
+    the matcher's static exemption missed them; not in `isPublic`) — every
+    default link unfurl broke and the PWA manifest fetch failed. Allowlisted;
+    live: all four 200 without a cookie. Bare `/start` also now 404s cleanly
+    instead of the login → post-login-404 dead end.
+11. **Memory scene/extract hand-concats** (`chat-panel.tsx`, `memory-drawer.tsx`)
+    bypassed their dedicated builders (`chatMemorySceneApi`/`chatMemoryExtractApi`
+    had ZERO callers) — the guard-invisible retyped-suffix pattern. Now on the
+    builders.
+
+Plus comment-accuracy fixes everywhere a comment named a dead route
+(`/api/creator/*`, `/api/characters/create`, `/api/images/generate`,
+`/api/community/characters/[id]/publish`, `/api/chat`, the reports.ts lightbox
+note, creator-schema's wrong "publish takes the UUID" claim) — stale comments
+are how the next drift gets written.
+
+### Verified clean (the answer to "are there more?")
+
+Every other parse site, send site, link emitter, builder and method matched:
+all ~30 remaining inline `apiSend<>` generics check out against their routes
+(chat wires/session wires/persona/lore/import/wand/usage/billing/settings/
+admin-prompts/promo-create/connection), both streaming protocols share one
+marker module with their routes, studio sessions POST's `characterId` body key
+is old-NAMED but wire-compatible, no retired URL form survives outside
+comments, no method mismatches, no script probes dead endpoints, sitemap/
+notifications/emails/OG all emit through builders, `PUBLIC_PATHS` has no dead
+entries.
+
+### Residue note
+
+Live verification used the QA accounts on an isolated dev server (port 3006,
+own dist dir, since torn down): `nav-qa-step2`'s character got a real avatar
+apply (a new card version) and Hester Vane a whitespace edit — both QA-owned
+test characters.
