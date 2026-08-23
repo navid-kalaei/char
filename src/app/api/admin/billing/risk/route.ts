@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withAdmin } from "@/lib/auth/current-user";
+import { userRefsById } from "@/lib/auth/user-refs";
 import { readJsonBody } from "@/lib/validation";
 import { markClawbackReviewed } from "@/lib/billing/wallet";
 import {
@@ -59,6 +60,19 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
     getClawbackEvents({ limit: 200 }),
   ]);
 
+  // §10 A2 at the wire: wallet-analytics rows carry the Better Auth UUID
+  // (ledger/wallet key), but every admin surface speaks `user.short_id` — the
+  // ban action (`POST /api/admin/users` → resolveUserRef), the emailFor map,
+  // and adminUserUrl all resolve short refs ONLY. Serializing the uuid made
+  // the risk panel's suspend button 404 forever and every email lookup miss.
+  // A uuid with no ref row falls back to itself: still displayable, and the
+  // panel's actions fail loudly on it instead of silently.
+  const refs = await userRefsById([
+    ...negativeWallets.map((w) => w.userId),
+    ...clawbacks.map((c) => c.userId),
+  ]);
+  const refOf = (uuid: string): string => refs.get(uuid) ?? uuid;
+
   const payload: RiskResponse = {
     counts: {
       negativeWalletCount: counts.negativeWalletCount,
@@ -70,7 +84,7 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
       unreviewedClawbacks: counts.unreviewedClawbacks,
     },
     negativeWallets: negativeWallets.map((w) => ({
-      userId: w.userId,
+      userId: refOf(w.userId),
       balanceUsd: w.balanceMicro / MICRO_PER_USD,
       chargebackCount: w.chargebackCount,
       refundCount: w.refundCount,
@@ -78,7 +92,7 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
     })),
     clawbacks: clawbacks.map((c) => ({
       id: c.id,
-      userId: c.userId,
+      userId: refOf(c.userId),
       kind: c.kind,
       amountUsd: c.amountMicro / MICRO_PER_USD,
       source: c.source,

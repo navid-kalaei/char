@@ -42,7 +42,13 @@ import {
   type AuthoredLoreEntryDTO,
 } from "@/lib/validators";
 import { cn } from "@/lib/utils";
-import { chatMemoryApi, chatMemoryEntityApi, chatMemoryPromoteApi } from "@/lib/api-urls";
+import {
+  chatMemoryApi,
+  chatMemoryEntityApi,
+  chatMemoryExtractApi,
+  chatMemoryPromoteApi,
+  chatMemorySceneApi,
+} from "@/lib/api-urls";
 
 // In-chat "Memory" surface, revised per Nav Hi-Fi 4e/4f: live memory first
 // (Scene as a tinted card, then Pinned, then Cast open / Places / Facts
@@ -191,7 +197,7 @@ export function MemoryDrawer({
   // presence gate reads it on the very next turn.
   async function patchScene(body: Record<string, unknown>) {
     try {
-      await apiSend("PATCH", `${base}/scene`, body);
+      await apiSend("PATCH", chatMemorySceneApi(chatRef), body);
       await load();
     } catch (err) {
       fail(err, "Couldn’t update the scene. Try again.");
@@ -218,7 +224,7 @@ export function MemoryDrawer({
     setUpdating(true);
     setUpdateError(null);
     try {
-      setView(await apiSend("POST", `${base}/extract`, undefined, MemoryViewSchema));
+      setView(await apiSend("POST", chatMemoryExtractApi(chatRef), undefined, MemoryViewSchema));
     } catch (err) {
       setUpdateError(
         err instanceof ApiError && err.status === 409

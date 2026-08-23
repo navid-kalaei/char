@@ -234,8 +234,11 @@ export function CharacterImageLibrary({
         publish={publish}
         characterName={characterName}
         onSetAsAvatar={async (img) => {
+          // Key is `characterRef` — the route's schema requires exactly one of
+          // characterRef/personaRef; the old `characterLineageRef` spelling was
+          // stripped as unknown, so every Set-as-avatar from this library 400'd.
           await apiSend("POST", imageAvatarApi(img.id), {
-            characterLineageRef: lineageRef,
+            characterRef: lineageRef,
           });
           setViewing(null);
           // The avatar lives on a NEW card snapshot, so the surrounding editor is

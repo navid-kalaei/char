@@ -61,7 +61,15 @@ export function MemoryBackfillPanel({ chatRef, refreshKey }: { chatRef: string; 
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(resume ? `${url}?resume=1` : url, { method: "POST" });
+      // `resume` is a BODY field (§10 A6 — a flag that changes what the
+      // mutation does is payload; the route never reads the query). And the
+      // body must EXIST: readJsonBody 400s a bodyless POST, so the old
+      // `?resume=1`-with-no-body form failed every press of both buttons.
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resume }),
+      });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         setError(body.error ?? "Couldn’t start the memory build.");

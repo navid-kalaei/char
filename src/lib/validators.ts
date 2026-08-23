@@ -371,8 +371,11 @@ export type BackendHealth = z.infer<typeof BackendHealthSchema>;
 export type ModelHealth = z.infer<typeof ModelHealthSchema>;
 export type HealthReport = z.infer<typeof HealthReportSchema>;
 
-/** GET /api/admin/models/health — the last persisted health snapshot. */
-export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.optional() });
+/** GET /api/admin/models/health — the last persisted health snapshot.
+ *  `nullish`, not `optional`: the route returns `{ report: null }` on a fresh
+ *  instance (readHealthReport() is `| null`), and `.optional()` rejects null —
+ *  the parse threw until the first report was ever persisted. */
+export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.nullish() });
 
 // ── in-chat memory drawer ───────────────────────────────────────────────────
 // The dynamic per-chat entity store (Cast · Places · Facts) + the read-only

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAdmin } from "@/lib/auth/current-user";
+import { userRefsById } from "@/lib/auth/user-refs";
 import { getPlatformStats, getUserBreakdown, type Breakdown } from "@/lib/billing/wallet-analytics";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
@@ -60,6 +61,10 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
   const days = ALLOWED_DAYS.has(raw) ? raw : 30;
 
   const [s, userRows] = await Promise.all([getPlatformStats(days), getUserBreakdown(days)]);
+  // §10 A2 at the wire: the breakdown rows key on the ledger's uuid; the admin
+  // client (emailFor map, adminUserUrl) speaks user.short_id only. Same mapping
+  // as the risk route — uuid falls back to itself when no ref row exists.
+  const refs = await userRefsById(userRows.map((u) => u.userId));
   const usd = (m: number) => m / MICRO_PER_USD;
   const mapBreakdown = (b: Breakdown[]): StatsBreakdownRow[] =>
     b.map((x) => ({
@@ -92,7 +97,7 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
     topModels: mapBreakdown(s.topModels),
     topCharacters: mapBreakdown(s.topCharacters),
     users: userRows.map((u) => ({
-      userId: u.userId,
+      userId: refs.get(u.userId) ?? u.userId,
       topupsUsd: usd(u.topupsMicro),
       compedUsd: usd(u.compedMicro),
       promoUsd: usd(u.promoMicro),

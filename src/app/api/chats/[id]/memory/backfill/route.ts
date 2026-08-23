@@ -52,7 +52,8 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
   // mutation DOES belongs in the payload, and POST has one. The two sanctioned
   // query flags left are DELETE options (bodies are unreliable there) and
   // `?stream=`, which picks a response representation rather than an action.
-  // An absent body is the common case, so it parses as `{}` rather than a 400.
+  // NOTE the body is REQUIRED: readJsonBody 400s a bodyless POST (json() throws
+  // on empty), so callers always send at least `{}` — the panel sends {resume}.
   const parsed = await readJsonBody(req, BackfillBodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const resume = parsed.data.resume === true;

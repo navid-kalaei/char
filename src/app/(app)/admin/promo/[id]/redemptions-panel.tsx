@@ -30,7 +30,9 @@ export function RedemptionsPanel({
     setError(null);
     try {
       const data = await apiGet<RedemptionsResponse>(
-        `${adminPromoRedemptionsApi(campaignId)}?limit=PAGE_SIZE&offset=nextOffset`
+        // The placeholders were LITERAL text (missing ${}), so the route's
+        // QuerySchema fell back to page 1 on every "Next" — paging never moved.
+        `${adminPromoRedemptionsApi(campaignId)}?limit=${PAGE_SIZE}&offset=${nextOffset}`
       );
       setPage(data);
       setOffset(nextOffset);
