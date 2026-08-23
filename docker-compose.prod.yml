@@ -176,9 +176,16 @@ services:
       APP_URL: ${APP_URL:-}
       # Server-side error reporting DSN (RUNTIME). For the bundled GlitchTip
       # (profile below) use the INTERNAL origin so reports stay on the private
-      # network: http://<key>@glitchtip-web:8080/<project-id>. Blank = off.
-      # The app NEVER depends on GlitchTip — if it's down, reporting just no-ops.
+      # network: http://<key>@glitchtip-web:8080/<project-id>. REQUIRED since
+      # 2026-08-22: the boot gate (src/lib/observability-gate.ts) refuses to
+      # start on a blank/invalid/unreachable DSN.
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # Runtime half of the same contract: the hourly observability heartbeat
+      # verifies its canary was actually STORED via the GlitchTip API — without
+      # the token it degrades to send-only (a dead ingestion worker goes
+      # undetected). Same token the deploy preflight uses.
+      GLITCHTIP_API_TOKEN: ${GLITCHTIP_API_TOKEN:-}
+      CHAR_OBS_HEARTBEAT_INTERVAL_MS: ${CHAR_OBS_HEARTBEAT_INTERVAL_MS:-3600000}
       # Inference defaults + managed-model catalog. CHAR_MODELS_CONFIG is resolved
       # against the app cwd (/app), i.e. the mounted char-data volume at /app/data.
       CHAR_DEFAULT_SOURCE: ${CHAR_DEFAULT_SOURCE:-openrouter}

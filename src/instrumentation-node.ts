@@ -743,3 +743,70 @@ export function startRetentionPruneLoop() {
     `[retention] prune loop enabled — every ${Math.round(intervalMs / 1000)}s (first sweep in ${RETENTION_WARMUP_MS / 1000}s)`
   );
 }
+
+// ── Observability heartbeat ──────────────────────────────────────────────────
+// Distinct lock: one instance per fleet sends + verifies the canary per tick
+// (a per-replica heartbeat would multiply the Discord alert on an outage).
+export const OBS_HEARTBEAT_LOCK_KEY = 4915_2035;
+
+const DEFAULT_OBS_HEARTBEAT_INTERVAL_MS = 3_600_000; // hourly
+const OBS_HEARTBEAT_WARMUP_MS = 600_000; // first beat ~10 min after boot
+
+/**
+ * Observability heartbeat loop — the mid-run outage detector: sends a canary
+ * through the REAL Sentry SDK path and verifies GlitchTip actually STORED it
+ * (src/lib/observability-heartbeat.ts); a miss screams via container log +
+ * Discord, the channels that don't depend on the broken backend. ON by default;
+ * CHAR_OBS_HEARTBEAT_INTERVAL_MS=0 opts out. Advisory-locked → one instance in
+ * a fleet beats per tick.
+ */
+export function startObservabilityHeartbeatLoop() {
+  const intervalMs = numEnv(
+    process.env.CHAR_OBS_HEARTBEAT_INTERVAL_MS,
+    DEFAULT_OBS_HEARTBEAT_INTERVAL_MS,
+  );
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { pgPool } = await import("./lib/auth/db");
+      const client = await pgPool.connect();
+      try {
+        const { rows } = await client.query<{ got: boolean }>(
+          "SELECT pg_try_advisory_lock($1) AS got",
+          [OBS_HEARTBEAT_LOCK_KEY],
+        );
+        if (!rows[0]?.got) return; // another instance beats this tick
+        try {
+          const { runObservabilityHeartbeat } = await import("./lib/observability-heartbeat");
+          const r = await runObservabilityHeartbeat();
+          if (r.status === "ok") {
+            console.log(`[observability-heartbeat] ✓ canary stored (${r.eventId})`);
+          }
+          // "failed" already screamed inside the runner; "skipped"/"sent-only" are quiet.
+        } finally {
+          await client
+            .query("SELECT pg_advisory_unlock($1)", [OBS_HEARTBEAT_LOCK_KEY])
+            .catch(() => {});
+        }
+      } finally {
+        client.release();
+      }
+    } catch (err) {
+      console.error("[observability-heartbeat] tick failed (will retry next tick):", err);
+    } finally {
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), OBS_HEARTBEAT_WARMUP_MS);
+  warmup.unref?.();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(
+    `[observability-heartbeat] loop enabled — every ${Math.round(intervalMs / 1000)}s (first beat in ${OBS_HEARTBEAT_WARMUP_MS / 1000}s)`,
+  );
+}

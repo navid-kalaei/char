@@ -1044,8 +1044,35 @@ async function run(): Promise<void> {
       [ownerId],
     );
   }
+  // The spike must also reach Discord (the channel INDEPENDENT of the error
+  // backend). postDiscordBilling is fire-and-forget, so capture the webhook
+  // POST with a throwaway local listener.
+  const discordHits: string[] = [];
+  const { createServer } = await import("node:http");
+  const hookServer = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c: Buffer) => (body += String(c)));
+    req.on("end", () => {
+      discordHits.push(body);
+      res.writeHead(204).end();
+    });
+  });
+  await new Promise<void>((resolve) => hookServer.listen(0, "127.0.0.1", resolve));
+  const hookAddr = hookServer.address();
+  const prevHook = process.env.DISCORD_BILLING_WEBHOOK_URL;
+  process.env.DISCORD_BILLING_WEBHOOK_URL =
+    hookAddr && typeof hookAddr === "object" ? `http://127.0.0.1:${hookAddr.port}/hook` : "";
   const spike = await sweepImageFailureSpike();
   check("a failure spike over the threshold ALERTS", spike.alerted && spike.count >= 3, JSON.stringify(spike));
+  for (let i = 0; i < 20 && discordHits.length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+  check(
+    "…and mirrors to the Discord billing channel",
+    discordHits.some((b) => b.includes("image failure spike")),
+    JSON.stringify(discordHits),
+  );
+  if (prevHook === undefined) delete process.env.DISCORD_BILLING_WEBHOOK_URL;
+  else process.env.DISCORD_BILLING_WEBHOOK_URL = prevHook;
+  hookServer.close();
   const again = await sweepImageFailureSpike();
   check("…but at most once per cooldown", !again.alerted);
   process.env.CHAR_IMAGE_FAILURE_ALERT_THRESHOLD = "0";
