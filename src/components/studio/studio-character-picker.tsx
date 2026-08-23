@@ -9,7 +9,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
-import { studioUrl } from "@/lib/app-urls";
+import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import {
   buildCommunitySection,
@@ -29,10 +29,13 @@ export function StudioCharacterPicker({
   current,
   characters,
   community,
+  bare = false,
 }: {
   current: { name: string; avatarPath: string };
   characters: StudioPickerCharacter[];
   community: StudioCommunityCharacter[] | null;
+  /** Rail identity (5a): 36×44 avatar + name ▾ with no pill chrome. */
+  bare?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [browse, setBrowse] = useState(false);
@@ -65,10 +68,22 @@ export function StudioCharacterPicker({
         onClick={toggle}
         aria-expanded={open}
         aria-label={`Choose character — current: ${current.name}`}
-        className="flex min-h-9 min-w-0 items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-[13px] font-semibold transition-colors hover:bg-accent pointer-coarse:min-h-11"
+        className={cn(
+          "flex min-w-0 items-center gap-2 font-semibold transition-colors",
+          bare
+            ? "min-h-11 gap-2.5 text-sm hover:text-foreground"
+            : "min-h-9 rounded-lg border bg-card px-2.5 py-1.5 text-[13px] hover:bg-accent pointer-coarse:min-h-11",
+        )}
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
-        <img src={current.avatarPath} alt="" className="h-6 w-6 flex-none rounded-full border object-cover" />
+        <img
+          src={current.avatarPath}
+          alt=""
+          className={cn(
+            "flex-none border object-cover object-top",
+            bare ? "h-11 w-9 rounded-lg" : "h-6 w-6 rounded-full",
+          )}
+        />
         <span className="truncate">{current.name}</span>
         <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
       </button>
@@ -171,7 +186,7 @@ export function StudioCharacterPicker({
               Browse all community characters →
             </button>
             <Link
-              href="/characters/new"
+              href={IDEA_NEW_PATH}
               onClick={() => setOpen(false)}
               className="flex min-h-11 items-center rounded-lg px-2.5 py-2 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground"
             >

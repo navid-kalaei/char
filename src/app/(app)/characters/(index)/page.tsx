@@ -12,7 +12,7 @@ import { listIdeas } from "@/lib/characters/creator-store";
 import { type CreatorIdeaWire } from "@/lib/characters/creator-schema";
 import {
   CHARACTERS_PATH,
-  CHARACTER_NEW_PATH,
+  IDEA_NEW_PATH,
   CHAT_IMPORT_PATH,
   chatUrl,
   creatorIdeaCastUrl,
@@ -270,7 +270,7 @@ export default async function CharactersPage(props: {
               </Button>
             </Link>
           ) : null}
-          <Link href={CHARACTER_NEW_PATH}>
+          <Link href={IDEA_NEW_PATH}>
             <Button size="sm">+ Create a character</Button>
           </Link>
         </div>
@@ -279,11 +279,11 @@ export default async function CharactersPage(props: {
       {owned.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
           <p className="mb-4 text-muted-foreground">
-            No characters yet — create one from scratch, import a card, or save one
+            No characters yet — create one with AI, import a card, or save one
             from Discover.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <Link href={CHARACTER_NEW_PATH}>
+            <Link href={IDEA_NEW_PATH}>
               <Button>+ Create a character</Button>
             </Link>
             <Link href={CHAT_IMPORT_PATH}>

@@ -65,7 +65,7 @@ const DYNAMIC = /["'`]\/(c|s|p|u|t|i|img|start|chats|characters|ideas|personas|l
  *  `/connection` are RETIRED spellings, kept here so a stale link fails loudly
  *  with the same "import the builder" advice rather than 404ing in production. */
 const LITERAL =
-  /["'`]\/(i|gallery|favorites|inbox|chats|characters|ideas|library|import|connection)["'`]/;
+  /["'`]\/(i|gallery|favorites|inbox|chats|characters|characters\/new|ideas|library|import|connection)["'`]/;
 
 /**
  * Any `/api/…` path spelled outside `lib/api-urls.ts` (the API URL redesign,

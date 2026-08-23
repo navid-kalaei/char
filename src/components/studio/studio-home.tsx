@@ -9,7 +9,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CHARACTER_NEW_PATH, studioUrl } from "@/lib/app-urls";
+import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { hasTagKey } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
@@ -194,7 +194,7 @@ export function StudioHome({
             </Link>
           ))}
           <Link
-            href={CHARACTER_NEW_PATH}
+            href={IDEA_NEW_PATH}
             className="flex min-h-[104px] flex-col items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed px-2 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
           >
             <span className="text-lg leading-none" aria-hidden>

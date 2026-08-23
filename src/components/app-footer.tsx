@@ -14,7 +14,7 @@ import {
   type SocialPlatform,
 } from "@/components/social-links";
 import { cn } from "@/lib/utils";
-import { CHARACTERS_PATH, CHARACTER_NEW_PATH, CHATS_PATH, CHAT_IMPORT_PATH, isChatRoom } from "@/lib/app-urls";
+import { CHARACTERS_PATH, IDEA_NEW_PATH, CHATS_PATH, CHAT_IMPORT_PATH, isChatRoom } from "@/lib/app-urls";
 
 // Build-time inlined (static property access only) — gates the Community
 // column and the contact strip, which are all Discord-backed. Without it
@@ -48,7 +48,7 @@ const EXPLORE_LINKS = [
 ];
 
 const CREATE_LINKS = [
-  { href: CHARACTER_NEW_PATH, label: "Create a character" },
+  { href: IDEA_NEW_PATH, label: "Create a character" },
   { href: CHAT_IMPORT_PATH, label: "Import a card" },
   { href: "/personas", label: "Personas" },
   { href: "/lorebooks", label: "Lorebooks" },

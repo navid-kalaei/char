@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
+import { IDEA_NEW_PATH, creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import {
   creatorIdeaListWireSchema,
   type CreatorIdeaWire,
@@ -110,7 +110,7 @@ export function IdeasIndex() {
           </span>
         </div>
         <Link
-          href="/characters/new"
+          href={IDEA_NEW_PATH}
           className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
         >
           ＋ new idea
@@ -120,7 +120,7 @@ export function IdeasIndex() {
       {data.ideas.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No ideas yet —{" "}
-          <Link href="/characters/new" className="text-primary hover:underline">
+          <Link href={IDEA_NEW_PATH} className="text-primary hover:underline">
             type your first one
           </Link>
           .

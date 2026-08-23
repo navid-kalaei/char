@@ -35,7 +35,7 @@ import {
 } from "@/lib/discover/discover-rank";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeInfoMap } from "@/lib/chat/chats";
-import { CHARACTERS_PATH, chatUrl, studioUrl } from "@/lib/app-urls";
+import { CHARACTERS_PATH, IDEA_NEW_PATH, chatUrl, studioUrl } from "@/lib/app-urls";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { Button } from "@/components/ui/button";
@@ -485,7 +485,7 @@ export default async function Home(
               Pick a character to start chatting.
             </p>
           </div>
-          <Link href="/characters/new" className="shrink-0">
+          <Link href={IDEA_NEW_PATH} className="shrink-0">
             <Button>
               <Plus className="mr-1.5 h-3.5 w-3.5" strokeWidth={2.4} />
               Create character
@@ -504,7 +504,7 @@ export default async function Home(
                 <Link href={CHARACTERS_PATH}>
                   <Button>Go to my characters</Button>
                 </Link>
-                <Link href="/characters/new">
+                <Link href={IDEA_NEW_PATH}>
                   <Button variant="outline">+ Create a character</Button>
                 </Link>
               </div>
