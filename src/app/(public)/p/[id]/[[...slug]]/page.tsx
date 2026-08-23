@@ -171,8 +171,10 @@ export default async function PersonaPage(props: PageProps) {
 
   const isOwn = !!persona.sourceUserId && session?.user?.id === persona.sourceUserId;
   // The owner's edit link needs the private persona's humane URL ref (UUID URLs
-  // no longer resolve). Null when the source persona was deleted — the CTA's
-  // fallback ref then simply 404s, same as the deleted state always did.
+  // no longer resolve). Null when the source persona was deleted — the "it's
+  // yours" CTA then falls back to the copy CTA below rather than rendering a
+  // doorway whose only destination is a 404 (the old `?? sourcePersonaId`
+  // fallback linked the uuid, which no page resolves).
   const ownPersonaRef =
     isOwn && session?.user?.id
       ? ((await getPersonaById(session.user.id, persona.sourcePersonaId))?.id ?? null)
@@ -187,7 +189,12 @@ export default async function PersonaPage(props: PageProps) {
   const viewerId = session?.user?.id ?? null;
   const [reactions, existingCopy, personaChats, personaChatTotal] = await Promise.all([
     readReactions({ kind: "persona", id: persona.publicId }, viewerId),
-    viewerId && !isOwn ? existingCopyOf(viewerId, persona.publicId) : Promise.resolve(null),
+    // Owners normally get the Edit CTA, but an owner whose PRIVATE copy is gone
+    // (ownPersonaRef null) falls back to the visitor button — so their existing
+    // public-sourced copy must be looked up for them too.
+    viewerId && (!isOwn || !ownPersonaRef)
+      ? existingCopyOf(viewerId, persona.publicId)
+      : Promise.resolve(null),
     listPublishedChatsForPersona(persona.publicId, chatSort),
     // Open question 22 (closed): the header shows the TRUE total, not the ≤12
     // rows the shelf pages over.
@@ -329,11 +336,8 @@ export default async function PersonaPage(props: PageProps) {
             reactions, on one line). State C (it's yours) replaces the copy CTA
             in the same slot — including the mobile pinned bar. ── */}
         <section className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:justify-center">
-          {isOwn ? (
-            <OwnPersonaCta
-              editHref={personaEditorUrl(ownPersonaRef ?? persona.sourcePersonaId)}
-              signedIn={!!viewerId}
-            />
+          {isOwn && ownPersonaRef ? (
+            <OwnPersonaCta editHref={personaEditorUrl(ownPersonaRef)} signedIn={!!viewerId} />
           ) : (
             <UsePersonaButton
               publicId={persona.publicId}

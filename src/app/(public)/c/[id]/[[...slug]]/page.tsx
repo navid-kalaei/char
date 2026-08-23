@@ -252,8 +252,18 @@ export default async function CharacterPage(props: PageProps) {
   const ownLineage =
     isOwn && viewerId ? await getLineage(viewerId, row.sourceLineageId) : viewerLineage;
   const ownLineageId = isOwn ? row.sourceLineageId : (viewerLineage?.id ?? null);
-  const ownLineageRef = ownLineage?.shortId ?? null;
+  // LIVE lineages only: getLineage/findLineageByAnyCard return tombstoned rows,
+  // but every page these refs link to (editor, studio) resolves through
+  // resolveLineageRef, which refuses deleted — a ref off a tombstoned row is a
+  // rendered 404. The catalog row outlives the private copy (catalog-decouple),
+  // so "isOwn with no live lineage" is a real state, not an edge case.
+  const liveOwnLineage = ownLineage && ownLineage.deletedAt === null ? ownLineage : null;
+  const ownLineageRef = liveOwnLineage?.shortId ?? null;
   const studioPath = ownLineageRef ? studioUrl(ownLineageRef) : null;
+  // The Edit affordance's target — null hides the pencil entirely. The old
+  // `ownLineageRef ?? row.sourceLineageId` fallback linked the lineage UUID,
+  // which no page resolves any more (this file's own comment above says so).
+  const ownEditPath = ownLineageRef ? characterEditorUrl(ownLineageRef) : null;
 
   // ONE batch lookup for every identity this page renders: story publishers, the
   // remix creators in the shelf, and the original's creator for the badge.
@@ -395,13 +405,18 @@ export default async function CharacterPage(props: PageProps) {
                 {isOwn ? (
                   // The owner's Edit rides the same action cluster the Report
                   // menu occupies for everyone else — one slot, role-dependent.
+                  // Owner with no live private copy: EMPTY slot — no pencil
+                  // (its only destination is a 404), and never a Report menu
+                  // for their own character.
+                  ownEditPath ? (
                   <Link
-                    href={characterEditorUrl(ownLineageRef ?? row.sourceLineageId)}
+                    href={ownEditPath}
                     aria-label="Edit character"
                     className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/80 text-muted-foreground backdrop-blur-sm transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
                   >
                     <Pencil className="h-4 w-4" aria-hidden />
                   </Link>
+                  ) : null
                 ) : (
                   <ReportMenu
                     targetKind="character"
@@ -479,13 +494,16 @@ export default async function CharacterPage(props: PageProps) {
                   {isOwn ? (
                     // Owner's slot in the cluster: Edit where everyone else
                     // gets Report — styled like the Share button beside it.
+                    // No live copy → empty slot (see the icon cluster above).
+                    ownEditPath ? (
                     <Link
-                      href={characterEditorUrl(ownLineageRef ?? row.sourceLineageId)}
+                      href={ownEditPath}
                       className="flex items-center gap-1.5 rounded-9 border border-border bg-card px-3.5 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
                     >
                       <Pencil className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
                       Edit
                     </Link>
+                    ) : null
                   ) : (
                     <ReportMenu
                       targetKind="character"
