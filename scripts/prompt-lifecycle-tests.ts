@@ -260,6 +260,7 @@ async function main() {
         return null;
       },
       async writeTrace() {},
+      async writeScore() {},
       async pruneTracesOlderThan() {},
       async deleteTraces() {
         stub.calls++;

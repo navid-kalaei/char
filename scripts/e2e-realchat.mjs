@@ -105,9 +105,10 @@ async function run() {
     const form = new FormData();
     form.append("payload", JSON.stringify({ name: c.name, description: c.description, firstMessage: c.first_mes }));
     const created = await (await f("/api/characters", { method: "POST", body: form })).json().catch(() => ({}));
-    const id = created.characterId;
+    // The create response is { ref, cardId, avatarFile } (URL-redesign wire shape).
+    const id = created.cardId;
     // §10 A2: the chats collection is addressed by the humane SHORT ref.
-    const ref = created.shortId;
+    const ref = created.ref;
   // §10 A3: a turn is a message posted into ONE chat, addressed by its humane
     // short ref — `/api/chat` and its "use the active chat" fallback are gone.
     const chatRef = (

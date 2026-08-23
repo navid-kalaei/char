@@ -132,6 +132,7 @@ async function main() {
       variables: { name: "Nyx", description: "a wandering bard" },
       groupId,
       attempt: 1,
+      sessionId: "studio:e2e-session",
       resolveModel: async (id: string) => (id === "char-prime" ? fakeModel(id) : null),
       settings: managedSettings,
     });
@@ -154,9 +155,17 @@ async function main() {
     const TraceSchema = z.object({
       id: z.string(),
       userId: z.string().nullish(),
+      sessionId: z.string().nullish(),
       input: z.unknown(),
       output: z.unknown(),
-      metadata: z.object({ model: z.string().nullish(), promptId: z.string().nullish() }).nullish(),
+      metadata: z
+        .object({
+          model: z.string().nullish(),
+          promptId: z.string().nullish(),
+          promptVersion: z.number().nullish(),
+          variant: z.string().nullish(),
+        })
+        .nullish(),
       totalCost: z.number().nullish(),
       latency: z.number().nullish(),
       observations: z.array(z.unknown()),
@@ -186,6 +195,12 @@ async function main() {
       check("trace.output = the (fake) generated reply", trace.output === "Enhanced description.", String(trace.output));
       check("trace.metadata.model = the served model", trace.metadata?.model === row.model, JSON.stringify(trace.metadata));
       check("trace.metadata.promptId is set", typeof trace.metadata?.promptId === "string" && trace.metadata.promptId.length > 0);
+      check("trace.sessionId = the caller's flow id", trace.sessionId === "studio:e2e-session", String(trace.sessionId));
+      check(
+        "trace.metadata carries promptVersion + variant",
+        typeof trace.metadata?.promptVersion === "number" && trace.metadata?.variant === "default",
+        JSON.stringify(trace.metadata),
+      );
       check("cost flowed through to the trace (totalCost > 0)", Number(trace.totalCost) > 0, String(trace.totalCost));
       check("duration flowed through to the trace (latency > 0)", Number(trace.latency) > 0, String(trace.latency));
     }

@@ -30,14 +30,22 @@ export function loadEnvFile(path: string): void {
 }
 
 /**
- * Load DATABASE_URL from .env.local if not already in the environment.
- * Deliberately narrow — a suite must not pick up unrelated .env.local keys
- * (provider API keys, CHAR_FAKE_* seams) as a side effect of finding the DB.
+ * Load DATABASE_URL — plus the secret-box keys — from .env.local if not already
+ * in the environment. Deliberately narrow — a suite must not pick up unrelated
+ * .env.local keys (provider API keys, CHAR_FAKE_* seams) as a side effect of
+ * finding the DB. The secret-box keys ARE part of "the DB": catalog credentials
+ * and BYOK secrets are encrypted at rest, so a dev database with
+ * managedInferenceEnabled=true (any billing-tests admin run sets it) makes
+ * `readEffectiveSettings` decrypt on read — without the key, every suite that
+ * touches settings throws "needs CHAR_SECRETS_KEY or BETTER_AUTH_SECRET".
  */
 export function ensureDatabaseUrl(): void {
-  if (process.env.DATABASE_URL) return;
-  const m = /^\s*DATABASE_URL\s*=\s*(.*)$/m.exec(readFileOr("", ".env.local"));
-  if (m?.[1]) process.env.DATABASE_URL = m[1].trim().replace(/^["']|["']$/g, "");
+  const env = readFileOr("", ".env.local");
+  for (const key of ["DATABASE_URL", "CHAR_SECRETS_KEY", "BETTER_AUTH_SECRET"]) {
+    if (process.env[key]) continue;
+    const m = new RegExp(`^\\s*${key}\\s*=\\s*(.*)$`, "m").exec(env);
+    if (m?.[1]) process.env[key] = m[1].trim().replace(/^["']|["']$/g, "");
+  }
 }
 
 function readFileOr(fallback: string, path: string): string {

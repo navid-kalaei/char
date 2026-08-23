@@ -43,6 +43,10 @@ async function main() {
 
   const store = await import("../src/lib/prompts/prompt-store.ts");
   const exec = await import("../src/lib/prompts/task-executor.ts");
+  const platformMod = await import("../src/lib/prompts/platform.ts");
+  // A score-recording FakePlatform so the best-effort outcome→score mirror is assertable.
+  const platform = new platformMod.FakePlatform();
+  platformMod.setPromptPlatform(platform);
   const { TASK_OUTCOMES } = await import("../src/lib/prompts/tasks.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
@@ -100,6 +104,21 @@ async function main() {
   check("accepted: outcome='accepted'", rowA?.outcome === "accepted", String(rowA?.outcome));
   check("accepted: final_text stays NULL", rowA?.final_text === null, String(rowA?.final_text));
   check("accepted: outcome_at stamped", rowA?.outcome_at != null);
+  // The platform mirror: one categorical `outcome` score on the run's trace id
+  // (= the row uuid), so accept-vs-regenerate rates are queryable per prompt version.
+  await new Promise((r) => setImmediate(r)); // flush the fire-and-forget score
+  {
+    const { rows: pkA } = await pgPool.query<{ id: string }>(
+      `SELECT id FROM llm_task_run WHERE short_id = $1`,
+      [rAccept],
+    );
+    const sc = platform.recordedScores().find((x) => x.traceId === pkA[0]?.id);
+    check(
+      "outcome mirrored as a platform score (name=outcome, value=accepted)",
+      sc?.name === "outcome" && sc?.value === "accepted",
+      JSON.stringify(sc),
+    );
+  }
 
   const rEdit = await seedRun(UA);
   await exec.recordTaskOutcome({ userId: UA, runRef: rEdit, outcome: "edited", finalText: "the kept text" });
@@ -128,8 +147,11 @@ async function main() {
   // ── Cross-user isolation (C1) ───────────────────────────────────────────────
   console.log("\n  cross-user isolation on the outcome write:");
   const aRow = await seedRun(UA);
+  const scoresBefore = platform.recordedScores().length;
   const foreign = await exec.recordTaskOutcome({ userId: UB, runRef: aRow, outcome: "accepted" });
   check("B writing A's runRef → ok:false", foreign.ok === false, JSON.stringify(foreign));
+  await new Promise((r) => setImmediate(r));
+  check("no platform score written for the refused foreign patch", platform.recordedScores().length === scoresBefore);
   check("A's row is untouched (outcome still NULL)", (await row(aRow))?.outcome === null, String((await row(aRow))?.outcome));
   const own = await exec.recordTaskOutcome({ userId: UA, runRef: aRow, outcome: "accepted" });
   check("A writing A's own runRef → ok:true", own.ok === true);

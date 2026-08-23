@@ -24,7 +24,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -33,7 +33,7 @@ import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
 import { seedLineage, shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
-ensureDatabaseUrl();
+ensureDatabaseUrl(); // also loads the secret-box keys (encrypt-at-rest catalog creds)
 
 // ── Slice 2b: the generation pipeline runs against a TEMP image-model roster
 // (known price, no credentials — the CHAR_FAKE_IMAGE seam never needs a key).
@@ -51,7 +51,11 @@ const IMG_YAML = path.join(mkdtempSync(path.join(tmpdir(), "char-imgcat-")), "im
 writeFileSync(
   IMG_YAML,
   [
-    "credentials: {}",
+    // The 2026-08-21 guard refuses an enabled model whose credential key is
+    // absent — the fixture ships the key (fake value; CHAR_FAKE_IMAGE means it
+    // is never sent to a provider).
+    "credentials:",
+    "  novita: sk-test-not-a-real-key",
     "catalog:",
     "  - id: imgtest",
     "    name: Test Model",
@@ -258,8 +262,8 @@ function bootServer() {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  child.stdout?.on("data", () => {});
-  child.stderr?.on("data", () => {});
+  child.stdout?.on("data", (d) => process.env.IMG_TEST_SERVER_LOG && appendFileSync(process.env.IMG_TEST_SERVER_LOG, d));
+  child.stderr?.on("data", (d) => process.env.IMG_TEST_SERVER_LOG && appendFileSync(process.env.IMG_TEST_SERVER_LOG, d));
   return child;
 }
 
@@ -1137,6 +1141,9 @@ async function testCheckEnv(): Promise<void> {
     "BETTER_AUTH_TRUSTED_ORIGINS=https://char.chat",
     "REQUIRE_EMAIL_VERIFICATION=0",
     "NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=0",
+    // Boot-required everywhere since the observability-gate slice — without it
+    // every fixture fails on the DSN rule instead of the rule under test.
+    "SENTRY_DSN=https://abc123abc123abc123abc123abc123ab@glitchtip.char.chat/1",
   ];
   const R2_OK = [
     "CHAR_R2_ENDPOINT=https://acct.r2.cloudflarestorage.com",

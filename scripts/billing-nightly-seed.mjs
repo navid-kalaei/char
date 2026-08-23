@@ -118,7 +118,8 @@ async function main() {
   form.append("payload", JSON.stringify({ name: "Billing Nightly Char", firstMessage: "Hello." }));
   const created = await f("/api/characters", { method: "POST", body: form });
   const body = await created.json().catch(() => ({}));
-  const characterId = body.characterId;
+  // The create response is { ref, cardId, avatarFile } (URL-redesign wire shape).
+  const characterId = body.cardId;
   if (!created.ok || typeof characterId !== "string") {
     throw new Error(`character create failed: ${created.status} ${JSON.stringify(body)}`);
   }

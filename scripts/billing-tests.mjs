@@ -238,6 +238,22 @@ async function createTestCharge(stripe, userId, description) {
   }
 }
 
+// The EFW handler's auto-refund uses reason "fraudulent" (CORRECT product
+// behavior), which makes Stripe Radar auto-add the card FINGERPRINT to the
+// sandbox block list. Every named test card (tok_visa/pm_card_visa) shares ONE
+// 4242 fingerprint, so a single EFW poisons every later 4242 charge — in this
+// run AND the next ("generic_decline" that is really block_if_in_blocklist;
+// burned 2026-08-16..23). Scrub it before the charge fixtures and again after
+// the EFW test. Test-mode Radar hygiene only: prod keeps its blocklist.
+async function scrubFingerprintBlocklist(stripe) {
+  const lists = await stripe.radar.valueLists.list({ limit: 100 }).catch(() => null);
+  const fpList = lists?.data.find((l) => l.alias === "card_fingerprint_blocklist");
+  if (!fpList) return;
+  const items = await stripe.radar.valueListItems.list({ value_list: fpList.id, limit: 100 }).catch(() => null);
+  for (const it of items?.data ?? []) await stripe.radar.valueListItems.del(it.id).catch(() => {});
+  if (items?.data.length) console.log(`  (scrubbed ${items.data.length} EFW-induced card-fingerprint blocklist entr${items.data.length === 1 ? "y" : "ies"})`);
+}
+
 // A dispute references a REAL charge id — the handler retrieves the charge from
 // Stripe to resolve the user, so `chargeId` must be a charge created with
 // metadata.userId on the same test account.
@@ -597,6 +613,9 @@ async function runTests() {
       check("ledger sum still == balance after refund", Math.round(sum * 100) === Math.round(after * 100), `sum=${sum} bal=${after}`);
     }
 
+    // Self-heal a sandbox poisoned by a prior run's EFW test (see helper).
+    await scrubFingerprintBlocklist(stripe);
+
     console.log("\nTEST 5b — chargeback (charge.dispute.created): clawback + needsReview");
     {
       // A real test-mode charge carrying metadata.userId — the dispute handler
@@ -722,6 +741,9 @@ async function runTests() {
         check("ledger sum == balance after EFW flow", Math.round(sum * 100) === Math.round(after * 100), `sum=${sum} bal=${after}`);
       }
     }
+
+    // Scrub the fingerprint the EFW auto-refund just blocklisted (see helper).
+    await scrubFingerprintBlocklist(stripe);
 
     console.log("\nTEST 5f — EFW on a MISSING charge is not silently dropped");
     {
@@ -949,11 +971,12 @@ async function runTests() {
       form.append("payload", JSON.stringify({ name: "Billing Test Char", firstMessage: "Hello from billing tests." }));
       const cc = await f("/api/characters", { method: "POST", body: form });
       const cb = await cc.json().catch(() => ({}));
-      if (cc.ok && typeof cb.characterId === "string") {
-        characterId = cb.characterId;
+      // The create response is { ref, cardId, avatarFile } (URL-redesign wire shape).
+      if (cc.ok && typeof cb.cardId === "string") {
+        characterId = cb.cardId;
         // §10 A3: a turn is a message posted into ONE chat, so open the chat here
         // — `/api/chat` no longer get-or-creates the character's active one.
-        const opened = await (await f(`/api/characters/${encodeURIComponent(cb.shortId)}/chats`, json({}))).json();
+        const opened = await (await f(`/api/characters/${encodeURIComponent(cb.ref)}/chats`, json({}))).json();
         chatRef = opened?.chat?.id ?? null;
       }
     } catch { /* fall back to CHAR_TEST_CHARACTER_ID */ }
@@ -1080,8 +1103,8 @@ async function runTests() {
     const rlForm = new FormData();
     rlForm.append("payload", JSON.stringify({ name: "Rate Limit Char", firstMessage: "hi" }));
     const rlCreated = await (await f("/api/characters", { method: "POST", body: rlForm })).json().catch(() => ({}));
-    const rlChatRef = rlCreated.shortId
-      ? (await (await f(`/api/characters/${encodeURIComponent(rlCreated.shortId)}/chats`, json({}))).json())?.chat?.id
+    const rlChatRef = rlCreated.ref
+      ? (await (await f(`/api/characters/${encodeURIComponent(rlCreated.ref)}/chats`, json({}))).json())?.chat?.id
       : null;
     check("rate-limit fixture chat opened", typeof rlChatRef === "string", String(rlChatRef));
     // Must match the server boot env above (EXTERNAL runs can override both).

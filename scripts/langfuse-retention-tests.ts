@@ -233,6 +233,23 @@ async function main() {
     const appeared = await pollUntil(async () => (await traceIdsFor(cascadeUser)).length > 0, 15);
     check("trace lands in Langfuse before the account delete", appeared);
 
+    // Score-cascade proof (R15b): outcome scores ride on traces; per-user erasure
+    // enumerates TRACES only, so this is the empirical check that Langfuse OSS
+    // cascades a trace's scores on trace delete. If this ever fails, deleteByFilter
+    // must also sweep score ids — do not build that until this proves the need.
+    await lf.writeScore({ traceId: cascadeRun, name: "outcome", value: "accepted" });
+    const scoresFor = async (traceId: string): Promise<number> => {
+      const res = await fetch(
+        `${host}/api/public/v2/scores?traceId=${encodeURIComponent(traceId)}&limit=10`,
+        { headers: { Authorization: authHeader } },
+      );
+      if (!res.ok) return -1;
+      const body = (await res.json()) as { data?: unknown[] };
+      return Array.isArray(body.data) ? body.data.length : -1;
+    };
+    const scoreAppeared = await pollUntil(async () => (await scoresFor(cascadeRun)) > 0, 15);
+    check("outcome score lands on the trace before the account delete", scoreAppeared);
+
     // The REAL account-delete hook — same path Better Auth's afterDelete runs.
     await cleanup.retireDeletedUser({ id: cascadeUser, email: "c@x.test", name: "C" });
 
@@ -243,6 +260,8 @@ async function main() {
     check("AUTHORITATIVE Postgres rows are gone (this is what counts)", leftover[0]?.n === "0", leftover[0]?.n);
     const traceGone = await gonePoll(async () => (await traceIdsFor(cascadeUser)).length === 0);
     check("derived Langfuse trace erased by the cascade (best-effort reached it)", traceGone);
+    const scoresGone = await gonePoll(async () => (await scoresFor(cascadeRun)) === 0);
+    check("trace's scores cascade with the trace delete (no score-sweep needed)", scoresGone);
 
     // ── 2b. Erasure obligation is durable and self-completing (sweep #11) ─────────
     // Against the REAL sink, deletion is worker-queued (~40s+), so the delete pass

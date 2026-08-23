@@ -257,11 +257,30 @@ async function main() {
   );
   check("input is fenced (untrusted vars are DATA)", rowsA[0]?.input.includes("<var_description") === true, rowsA[0]?.input.slice(0, 80));
   check("derived trace mirrored to the platform", platform.recordedTraces().length === 1 && platform.recordedTraces()[0]?.id === rowsA[0]?.id);
+  {
+    const mirrored = platform.recordedTraces()[0];
+    check(
+      "mirror carries prompt version + variant (per-version dashboards)",
+      typeof mirrored?.promptVersion === "number" && mirrored?.variant === "default",
+      JSON.stringify({ v: mirrored?.promptVersion, variant: mirrored?.variant }),
+    );
+  }
+
 
   // ── Cross-user isolation ──────────────────────────────────────────────────
   console.log("\n  cross-user isolation on llm_task_run:");
   check("A's run row is scoped to A", (await runRows(UA)).length === 1);
   check("B sees NONE of A's run rows", (await runRows(UB)).length === 0);
+
+  // sessionId pass-through: a caller-supplied flow id rides onto the mirror.
+  {
+    const before = platform.recordedTraces().length;
+    const sess = await run(UA, { sessionId: "studio:sess-1", groupId: randomUUID() });
+    await new Promise((r) => setImmediate(r));
+    check("sessionId run succeeds", sess.ok === true);
+    const t = platform.recordedTraces()[before];
+    check("caller sessionId rides onto the mirrored trace", t?.sessionId === "studio:sess-1", JSON.stringify(t?.sessionId));
+  }
 
   // ── Entitlement no-bypass (BYOK → 403 tier_restricted, zero calls) ─────────
   console.log("\n  entitlement no-bypass (BYOK):");
@@ -425,6 +444,15 @@ async function main() {
       "claim row kept as failed attempt (output NULL)",
       hangRows.length === 1 && hangRows[0]?.output === null,
       JSON.stringify(hangRows.map((r) => ({ id: r.id, output: r.output }))),
+    );
+    // The failed run must ALSO reach the platform mirror (level ERROR) — a
+    // refusal/timeout is exactly the trace a prompt engineer needs to see.
+    await new Promise((r) => setImmediate(r)); // flush the fire-and-forget mirror
+    const errTrace = platform.recordedTraces().find((t) => t.id === hangRows[0]?.id);
+    check(
+      "failed run mirrored to the platform with level ERROR + failure code",
+      errTrace?.level === "ERROR" && /timeout/.test(errTrace?.statusMessage ?? ""),
+      JSON.stringify({ level: errTrace?.level, status: errTrace?.statusMessage }),
     );
     // The observability half: a failed run must be distinguishable from an
     // abandoned one FOREVER, not just in the log line that scrolled past.

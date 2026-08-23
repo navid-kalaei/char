@@ -71,6 +71,70 @@ function sdkIsolationTest(): void {
   );
 }
 
+// ── 1b. Trace-coverage guard ────────────────────────────────────────────────
+// Every file in src/ that calls a raw AI provider function must either trace
+// (writeTrace / traceGeneration / runTask, whose executor mirrors) or be on the
+// explicit allowlist below. This is what keeps "every AI path is in Langfuse"
+// true for the NEXT feature, not just the audited ones.
+function traceCoverageTest(): void {
+  console.log("\n  trace coverage (every provider call site traces or is allowlisted):");
+  // Longer alternatives first so structuredGenerateWithModel isn't half-matched.
+  const providerCall =
+    /\b(structuredGenerateWithModel|nonStreamNativeGenerate|streamNativeGenerate|structuredGenerate|novitaRender|renderImage)\s*\(/;
+  const traces = /\b(writeTrace|traceGeneration|runTask)\s*\(/;
+  const ALLOWLIST = new Set([
+    // The chokepoint itself + its barrel.
+    "src/lib/inference/provider.ts",
+    "src/lib/inference/index.ts",
+    // Probes: metered (usage_event) but deliberately NOT traced — not prompt surfaces.
+    "src/app/api/connection/test/route.ts",
+    "src/lib/billing/char-health.ts",
+    // Traced by their caller (positive pointer assertions below).
+    "src/lib/images/render.ts",          // → generate.ts
+    "src/lib/images/providers/novita.ts", // → generate.ts
+    "src/lib/inference/chat-inference.ts", // → the chat route
+    "src/lib/memory/summariser.ts",      // → chat-summarisation.ts
+  ]);
+  const files: string[] = [];
+  walk("src", files);
+  const offenders: string[] = [];
+  for (const f of files) {
+    if (f.endsWith(".test.ts") || f.endsWith(".test.tsx")) continue;
+    const rel = f.replace(/\\/g, "/");
+    if (ALLOWLIST.has(rel)) continue;
+    const text = readFileSync(f, "utf8");
+    if (providerCall.test(text) && !traces.test(text)) offenders.push(rel);
+  }
+  check(
+    "every provider call site traces or is allowlisted",
+    offenders.length === 0,
+    offenders.join(", "),
+  );
+  // The allowlist's "traced by caller" pointers must stay true, or the rows rot
+  // into silent coverage holes.
+  const pointers: Array<[string, string]> = [
+    ["src/app/api/chats/[id]/messages/route.ts", "the chat route traces chat_reply"],
+    ["src/lib/memory/chat-summarisation.ts", "chat-summarisation traces chat_summary"],
+    ["src/lib/images/generate.ts", "generate.ts traces image_render"],
+  ];
+  for (const [file, label] of pointers) {
+    let ok = false;
+    try {
+      ok = /\btraceGeneration\s*\(/.test(readFileSync(file, "utf8"));
+    } catch {
+      ok = false;
+    }
+    check(label, ok, file);
+  }
+  // Positive control: the call-site regex must match real code, so a rename that
+  // neuters the guard fails here instead of passing silently.
+  check(
+    "provider-call pattern matches a real call (guard is not inert)",
+    providerCall.test("const res = await nonStreamNativeGenerate(conn, body);") &&
+      providerCall.test("await structuredGenerateWithModel(languageModel, {"),
+  );
+}
+
 /** Load LANGFUSE_* from .env.local into the environment if absent (mirrors
  *  ensureDatabaseUrl). Without this the live section skips even with a Langfuse up. */
 function ensureLangfuseEnv(): void {
@@ -90,6 +154,7 @@ function ensureLangfuseEnv(): void {
 async function main() {
   ensureLangfuseEnv();
   sdkIsolationTest();
+  traceCoverageTest();
 
   // ── 2. Secret redaction ───────────────────────────────────────────────────
   console.log("\n  secret redaction:");
@@ -157,8 +222,58 @@ async function main() {
     });
     await p.deleteTraces("kill");
     await p.pruneTracesOlderThan(new Date().toISOString());
+    await p.writeScore({ traceId: "kill", name: "outcome", value: "accepted" });
     globalThis.fetch = origFetch;
     check("no fetch call made by the fake platform (kill switch holds)", calls === 0, `calls=${calls}`);
+    platformMod.setPromptPlatform(new platformMod.FakePlatform());
+  }
+
+  // ── 4b. FakePlatform scores + the traceGeneration helper ───────────────────
+  console.log("\n  FakePlatform writeScore + traceGeneration:");
+  {
+    const fp = new platformMod.FakePlatform();
+    platformMod.setPromptPlatform(fp);
+    await fp.writeScore({ traceId: "t1", name: "outcome", value: "regenerated" });
+    await fp.writeScore({ traceId: "t1", name: "outcome", value: "accepted" });
+    const scores = fp.recordedScores();
+    check("writeScore records the score", scores.length === 1, `len=${scores.length}`);
+    check(
+      "same-name score on the same trace upserts (no duplicates)",
+      scores[0]?.value === "accepted",
+      JSON.stringify(scores[0]),
+    );
+    // traceGeneration: fire-and-forget wrapper — synthesizes id/timestamp, keeps
+    // userId REQUIRED (erasability), and never throws.
+    platformMod.traceGeneration({
+      userId: "u-trace",
+      task: "chat_reply",
+      model: "m",
+      input: "in",
+      output: "out",
+      sessionId: "chat:c1",
+      level: "ERROR",
+      statusMessage: "boom",
+    });
+    await new Promise((r) => setImmediate(r)); // flush the void'd write
+    const t = fp.recordedTraces().find((x) => x.task === "chat_reply");
+    check("traceGeneration lands a trace on the platform", t !== undefined);
+    check("…with a synthesized id + required userId", !!t?.id && t?.userId === "u-trace");
+    check("…carrying sessionId/level/statusMessage", t?.sessionId === "chat:c1" && t?.level === "ERROR" && t?.statusMessage === "boom");
+    // Flow nesting fields ride through the helper untouched.
+    platformMod.traceGeneration({
+      userId: "u-trace",
+      task: "creator_build_blueprint",
+      model: "m",
+      input: "in",
+      output: "out",
+      flowId: "flow-1",
+      flowName: "creator_build",
+    });
+    await new Promise((r) => setImmediate(r));
+    const ft = fp.recordedTraces().find((x) => x.flowId === "flow-1");
+    check("traceGeneration passes flowId/flowName through", ft?.flowName === "creator_build");
+    fp.reset();
+    check("reset clears scores too", fp.recordedScores().length === 0);
     platformMod.setPromptPlatform(new platformMod.FakePlatform());
   }
 
@@ -180,6 +295,9 @@ async function main() {
       "BETTER_AUTH_SECRET=supersecretvalue",
       "BETTER_AUTH_URL=https://char.chat",
       "BETTER_AUTH_TRUSTED_ORIGINS=https://char.chat",
+      // Boot-required everywhere since the observability-gate slice — without it
+      // every fixture fails on the DSN rule instead of the guard under test.
+      "SENTRY_DSN=https://abc123abc123abc123abc123abc123ab@glitchtip.char.chat/1",
     ].join("\n");
     function runCheckEnv(extra: string[]): { code: number; out: string } {
       writeFileSync(file, `${BASE}\n${extra.join("\n")}\n`);
@@ -336,6 +454,9 @@ async function main() {
         outcome: null,
         finalText: null,
         createdAt: new Date().toISOString(),
+        sessionId: `sess-${runId}`,
+        promptVersion: 3,
+        variant: "default",
       });
     } catch {
       threw = true;
@@ -358,6 +479,90 @@ async function main() {
       await new Promise((r) => setTimeout(r, 1500));
     }
     check("writeTrace lands the trace in Langfuse (userId-tagged)", count === 1, `count=${count}`);
+
+    // The trace body carries the session + version metadata the dashboards group by.
+    {
+      const res = await fetch(`${base}/api/public/traces/${encodeURIComponent(runId)}`, {
+        headers: { Authorization: authHeader },
+      });
+      const body = res.ok
+        ? ((await res.json()) as { sessionId?: string | null; metadata?: Record<string, unknown> | null })
+        : null;
+      check("trace carries sessionId", body?.sessionId === `sess-${runId}`, JSON.stringify(body?.sessionId));
+      check(
+        "trace metadata carries promptVersion + variant",
+        body?.metadata?.promptVersion === 3 && body?.metadata?.variant === "default",
+        JSON.stringify(body?.metadata),
+      );
+    }
+
+    // Flow nesting: two generations sharing a flowId land as ONE trace with
+    // TWO child observations — the tree the UI renders for multi-stage flows.
+    {
+      const flowId = `test-flow-${Date.now()}`;
+      for (const [i, task] of (["creator_build_blueprint", "creator_build_profile"] as const).entries()) {
+        await lf.writeTrace({
+          id: `${flowId}-run${i}`,
+          userId,
+          task,
+          promptId: "p-test",
+          model: "char-prime",
+          groupId: null,
+          attempt: 1,
+          input: `stage input ${i}`,
+          output: `stage output ${i}`,
+          costMicro: 100,
+          durationMs: 50,
+          outcome: null,
+          finalText: null,
+          createdAt: new Date().toISOString(),
+          sessionId: `sess-${runId}`,
+          flowId,
+          flowName: "creator_build",
+        });
+      }
+      let flow: { name?: string; observations?: unknown[] } | null = null;
+      for (let i = 0; i < 10; i++) {
+        const res = await fetch(`${base}/api/public/traces/${encodeURIComponent(flowId)}`, {
+          headers: { Authorization: authHeader },
+        });
+        if (res.ok) {
+          const body = (await res.json()) as { name?: string; observations?: unknown[] };
+          if ((body.observations?.length ?? 0) >= 2) {
+            flow = body;
+            break;
+          }
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      check("flow: ONE trace holds BOTH stage observations (the tree view)", flow?.observations?.length === 2, `obs=${flow?.observations?.length}`);
+      check("flow trace is named after the flow, not a stage", flow?.name === "creator_build", String(flow?.name));
+    }
+
+    // writeScore: never throws, and the categorical score lands on the trace.
+    let scoreThrew = false;
+    try {
+      await lf.writeScore({ traceId: runId, name: "outcome", value: "accepted" });
+    } catch {
+      scoreThrew = true;
+    }
+    check("writeScore never throws", !scoreThrew);
+    async function scoreCount(): Promise<number> {
+      const res = await fetch(
+        `${base}/api/public/v2/scores?traceId=${encodeURIComponent(runId)}&limit=10`,
+        { headers: { Authorization: authHeader } },
+      );
+      if (!res.ok) return -1;
+      const body = (await res.json()) as { data?: unknown[] };
+      return Array.isArray(body.data) ? body.data.length : -1;
+    }
+    let scores = 0;
+    for (let i = 0; i < 10; i++) {
+      scores = await scoreCount();
+      if (scores > 0) break;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    check("writeScore lands the outcome score on the trace", scores === 1, `scores=${scores}`);
 
     // deleteTraces must NEVER throw and must queue removal of the user's traces.
     let delThrew = false;

@@ -210,6 +210,7 @@ async function main() {
       return backing.getActive(t, v);
     },
     writeTrace: (r) => backing.writeTrace(r),
+    writeScore: (s) => backing.writeScore(s),
     // Delegate the rest of the contract — a partial double silently drops the
     // methods a later slice added (deleteTraces/pruneTracesOlderThan).
     deleteTraces: (u) => backing.deleteTraces(u),
