@@ -10,13 +10,7 @@ import { DiscordNudge } from "@/components/discord-nudge";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { IMPORT_UPLOAD_API, IMPORT_URL_API } from "@/lib/api-urls";
-
-interface ImportResult {
-  /** The imported character's humane ref — the only id the route returns. */
-  ref?: string;
-  fileName?: string;
-  error?: string;
-}
+import { CharacterImportResponseSchema } from "@/lib/validators";
 
 const SAFE_EXTS = [".png", ".json"];
 const ADMIN_EXTS = [".yaml", ".yml", ".charx", ".byaf"];
@@ -41,15 +35,11 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     const form = new FormData();
     form.append("file", file);
     try {
-      const data = await apiSend<ImportResult>("POST", IMPORT_UPLOAD_API, form);
-      if (!data.ref) {
-        setStatus({ kind: "error", message: data.error ?? "Upload failed" });
-        return;
-      }
+      const data = await apiSend("POST", IMPORT_UPLOAD_API, form, CharacterImportResponseSchema);
       setStatus({
         kind: "success",
         characterRef: data.ref,
-        fileName: data.fileName ?? file.name,
+        fileName: data.fileName,
       });
       router.refresh();
     } catch (err) {
@@ -65,15 +55,11 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
     if (!target) return;
     setStatus({ kind: "uploading", label: `Fetching ${target}…` });
     try {
-      const data = await apiSend<ImportResult>("POST", IMPORT_URL_API, { url: target });
-      if (!data.ref) {
-        setStatus({ kind: "error", message: data.error ?? "Import failed" });
-        return;
-      }
+      const data = await apiSend("POST", IMPORT_URL_API, { url: target }, CharacterImportResponseSchema);
       setStatus({
         kind: "success",
         characterRef: data.ref,
-        fileName: data.fileName ?? target,
+        fileName: data.fileName,
       });
       setUrl("");
       router.refresh();

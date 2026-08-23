@@ -10,6 +10,7 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
 import { characterChatsApi } from "@/lib/api-urls";
+import { ChatStartedResponseSchema } from "@/lib/validators";
 
 export interface SiblingChatRef {
   id: string;
@@ -58,18 +59,14 @@ export function HistoryDropdown({
     setBusy(true);
     try {
       // §10 A2: the route projects through `chatToWire`, so `id` IS the ref.
-      const data = await apiSend<{ chat?: { id?: string } }>(
+      const data = await apiSend(
         "POST",
         characterChatsApi(characterRef),
-        { action: "new" }
+        { action: "new" },
+        ChatStartedResponseSchema,
       );
-      const newRef = data.chat?.id;
       setOpen(false);
-      if (newRef) {
-        router.push(chatUrl(characterRef, newRef));
-      } else {
-        router.refresh();
-      }
+      router.push(chatUrl(characterRef, data.chat.id));
     } catch {
       alert("Failed to start a new chat");
     } finally {

@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { CHAT_IMPORT_ANALYZE_API, CHAT_IMPORT_COMMIT_API } from "@/lib/api-urls";
+import { ChatImportAnalysisSchema, ChatImportCommitResponseSchema } from "@/lib/validators";
 import {
   MAX_FILES_PER_REQUEST,
   MAX_FILE_BYTES,
@@ -71,7 +72,7 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
     const form = new FormData();
     for (const f of list) form.append("files", f);
     try {
-      const result = await apiSend<AnalysisResult>("POST", CHAT_IMPORT_ANALYZE_API, form);
+      const result = await apiSend("POST", CHAT_IMPORT_ANALYZE_API, form, ChatImportAnalysisSchema);
       const seeded: Record<string, string> = {};
       for (const f of result.files) {
         if (f.matchedRef) seeded[f.sha256] = f.matchedRef;
@@ -105,7 +106,7 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
     form.append("selections", JSON.stringify({ selections }));
 
     try {
-      const res = await apiSend<{ results: CommitOutcome[] }>("POST", CHAT_IMPORT_COMMIT_API, form);
+      const res = await apiSend("POST", CHAT_IMPORT_COMMIT_API, form, ChatImportCommitResponseSchema);
       const ok = res.results.filter((r) => r.ok);
       // One chat imported → drop the user straight into it. That's the whole point.
       if (ok.length === 1 && ok[0]?.ok) {
