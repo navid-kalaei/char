@@ -17,8 +17,15 @@ import {
   type PersonaRole,
 } from "@/lib/personas/persona-types";
 import type { AppSettings } from "@/lib/settings/settings";
+import { AppSettingsSchema } from "@/lib/settings/settings-schema";
 import { MemoryModelField } from "./memory-model-field";
 import { SETTINGS_API } from "@/lib/api-urls";
+import { z } from "zod";
+
+// PUT /api/settings replies with the redacted effective settings (plus a
+// `secrets` flag map this form doesn't read — zod strips it). The payload half
+// is THE settings declaration, so the wire shape can't drift from the doc.
+const SettingsResponseSchema = z.object({ settings: AppSettingsSchema });
 
 /**
  * isAdmin gates the instance-wide knobs (operator prompts, model/engine
@@ -47,7 +54,7 @@ export function SettingsForm({
   }
 
   const save = useAsyncAction(async () => {
-    const data = await apiSend<{ settings: AppSettings }>("PUT", SETTINGS_API, form);
+    const data = await apiSend("PUT", SETTINGS_API, form, SettingsResponseSchema);
     setForm(data.settings);
     setSaved(true);
     router.refresh();
