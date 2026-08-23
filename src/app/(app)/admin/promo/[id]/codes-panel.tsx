@@ -20,6 +20,7 @@ import type { CodeRow } from "@/lib/billing/promo/promo-admin";
 import { adminPromoErrorMessage } from "../admin-error-messages";
 import { fmtDate } from "../promo-ui";
 import { adminPromoCodesApi } from "@/lib/api-urls";
+import { AdminPromoCodesResponseSchema } from "@/lib/validators";
 
 function codeStatus(c: CodeRow): { variant: "active" | "warning" | "error"; label: string } {
   if (c.disabled) return { variant: "error", label: "disabled" };
@@ -95,13 +96,18 @@ export function CodesPanel({
 
   const generate = useAsyncAction(async () => {
     try {
-      const data = await apiSend<{ codes: string[] }>("POST", codesUrl, {
-        ...(mode === "bulk"
-          ? { count: Math.max(1, Math.min(1000, Math.floor(Number(count) || 1))) }
-          : { code: customCode.trim() }),
-        ...(maxRedemptions.trim() !== "" ? { maxRedemptions: Number(maxRedemptions) } : {}),
-        ...(expiresAt !== "" ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
-      });
+      const data = await apiSend(
+        "POST",
+        codesUrl,
+        {
+          ...(mode === "bulk"
+            ? { count: Math.max(1, Math.min(1000, Math.floor(Number(count) || 1))) }
+            : { code: customCode.trim() }),
+          ...(maxRedemptions.trim() !== "" ? { maxRedemptions: Number(maxRedemptions) } : {}),
+          ...(expiresAt !== "" ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+        },
+        AdminPromoCodesResponseSchema,
+      );
       setBatch(data.codes);
       setCustomCode("");
       onChanged();

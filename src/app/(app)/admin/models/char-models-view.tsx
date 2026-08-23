@@ -8,7 +8,11 @@ import type { HealthReport, ModelHealth } from "@/lib/billing/char-health";
 import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
-import { CharHealthResponseSchema } from "@/lib/validators";
+import {
+  AdminCatalogViewSchema,
+  AdminModelsEditResponseSchema,
+  CharHealthResponseSchema,
+} from "@/lib/validators";
 import { ModelCard, type BackendPanel, type ModelPanel } from "./char-models-card";
 import { AddModelForm, CredentialForm, type EditFn } from "./char-models-editor";
 import { ADMIN_MODELS_API, ADMIN_MODELS_HEALTH_API, ADMIN_MODELS_RELOAD_API } from "@/lib/api-urls";
@@ -60,29 +64,29 @@ export function CharModelsView({
   const health: HealthReport | null = healthData?.report ?? null;
 
   const reload = useAsyncAction(async () => {
-    setView(await apiSend<AdminCatalogView>("POST", ADMIN_MODELS_RELOAD_API));
+    setView(await apiSend("POST", ADMIN_MODELS_RELOAD_API, undefined, AdminCatalogViewSchema));
   });
 
   const runHealthCheck = useAsyncAction(async () => {
-    const d = await apiSend<{ report: HealthReport }>("POST", ADMIN_MODELS_HEALTH_API);
+    const d = await apiSend("POST", ADMIN_MODELS_HEALTH_API, undefined, CharHealthResponseSchema);
     // Push the fresh report into the SWR cache (no refetch).
     await mutateHealth({ report: d.report }, { revalidate: false });
   });
 
   // The catalog edit primitive: post an action, and on the server's fresh view
-  // re-render live. THROWS the server's validation message on a 400 so a form can
-  // show it inline and stay open (the "live check"). Quick summary-row actions use
-  // the `edit` useAsyncAction wrapper; the field/backend forms call submitEdit
-  // directly (they need close-on-success + local error).
+  // re-render live. A 400 throws the server's validation message (ApiError) so a
+  // form can show it inline and stay open (the "live check"). Quick summary-row
+  // actions use the `edit` useAsyncAction wrapper; the field/backend forms call
+  // submitEdit directly (they need close-on-success + local error).
   const submitEdit: EditFn = async (action) => {
-    const d = await apiSend<{ view?: AdminCatalogView; error?: string }>(
+    const d = await apiSend(
       // PATCH: the action MODIFIES the catalog (§10 A5 — the verb left the path).
       "PATCH",
       ADMIN_MODELS_API,
       action,
+      AdminModelsEditResponseSchema,
     );
-    if (d.view) setView(d.view);
-    else throw new Error(d.error ?? "Edit failed");
+    setView(d.view);
   };
   const edit = useAsyncAction(submitEdit);
 

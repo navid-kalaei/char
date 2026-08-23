@@ -24,6 +24,7 @@ import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { lineDiff } from "@/lib/prompts/line-diff";
 import { TASK_CHAIN_BUDGET_MS } from "@/lib/prompts/task-timing";
 import { adminPromptApi, adminPromptRunsApi } from "@/lib/api-urls";
+import { PromptDetailResponseSchema } from "@/lib/validators";
 import type {
   PromptDetailView as DetailView,
   PromptVersion,
@@ -53,19 +54,23 @@ export function PromptDetailView({ initial, models }: { initial: DetailView; mod
   const [confirm, setConfirm] = useState<{ version: PromptVersion; rollback: boolean } | null>(null);
 
   const save = useAsyncAction(async (payload: Record<string, unknown>) => {
-    const d = await apiSend<{ view: DetailView }>("PATCH", adminPromptApi(view.task), {
-      action: "saveVersion",
-      ...payload,
-    });
+    const d = await apiSend(
+      "PATCH",
+      adminPromptApi(view.task),
+      { action: "saveVersion", ...payload },
+      PromptDetailResponseSchema,
+    );
     setView(d.view);
     setEditing(false);
   });
 
   const activate = useAsyncAction(async (promptId: string) => {
-    const d = await apiSend<{ view: DetailView }>("PATCH", adminPromptApi(view.task), {
-      action: "activate",
-      promptId,
-    });
+    const d = await apiSend(
+      "PATCH",
+      adminPromptApi(view.task),
+      { action: "activate", promptId },
+      PromptDetailResponseSchema,
+    );
     setView(d.view);
     setConfirm(null);
   });

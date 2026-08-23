@@ -19,6 +19,7 @@ import {
 import { adminPromoErrorMessage } from "./admin-error-messages";
 import { CAMPAIGN_KIND_LABEL } from "./promo-ui";
 import { ADMIN_PROMO_CAMPAIGNS_API } from "@/lib/api-urls";
+import { AdminPromoCampaignCreatedSchema } from "@/lib/validators";
 import {
   RedemptionCodeFields,
   TopupBonusFields,
@@ -81,14 +82,19 @@ export function CreateCampaignForm({
     const config =
       kind === "redemption_code" ? buildRedemptionConfig(redemption) : buildTopupConfig(topup);
     try {
-      const data = await apiSend<{ id: string }>("POST", ADMIN_PROMO_CAMPAIGNS_API, {
-        name: name.trim(),
-        kind,
-        config,
-        ...(budgetMicro !== undefined ? { budgetMicro } : {}),
-        ...(startsAt !== "" ? { startsAt: new Date(startsAt).toISOString() } : {}),
-        ...(endsAt !== "" ? { endsAt: new Date(endsAt).toISOString() } : {}),
-      });
+      const data = await apiSend(
+        "POST",
+        ADMIN_PROMO_CAMPAIGNS_API,
+        {
+          name: name.trim(),
+          kind,
+          config,
+          ...(budgetMicro !== undefined ? { budgetMicro } : {}),
+          ...(startsAt !== "" ? { startsAt: new Date(startsAt).toISOString() } : {}),
+          ...(endsAt !== "" ? { endsAt: new Date(endsAt).toISOString() } : {}),
+        },
+        AdminPromoCampaignCreatedSchema,
+      );
       onCreated(data.id);
     } catch (err) {
       throw new Error(adminPromoErrorMessage(err));
