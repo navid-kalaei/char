@@ -361,6 +361,7 @@ services:
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       CHAR_LANGFUSE_TIMEOUT_MS: ${CHAR_LANGFUSE_TIMEOUT_MS:-5000}
       CHAR_LANGFUSE_DELETE_BUDGET_MS: ${CHAR_LANGFUSE_DELETE_BUDGET_MS:-30000}
+      CHAR_LANGFUSE_IO_CLAMP: ${CHAR_LANGFUSE_IO_CLAMP:-200000}
     volumes:
       # Mount the whole data dir, not just data/users: instance-wide admin
       # settings live at data/admin-settings.json and must survive rebuilds.
