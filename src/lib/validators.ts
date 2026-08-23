@@ -15,6 +15,19 @@ import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
 // A pure leaf (imports nothing) — safe in the client bundle, and the shared
 // source for the entity vocabulary the memory store validates server-side.
 import { ENTITY_TYPES } from "@/lib/memory/entity-types";
+// Type-ONLY imports from server modules — fully erased at build time (rule 11),
+// so they don't drag server code into the client bundle. They pin the schemas
+// below to the server's own declarations: a route reshape breaks the ZodType
+// annotation at compile time instead of drifting silently.
+import type { AdminCatalogView } from "@/lib/billing/char-catalog";
+import type { TokenizerId } from "@/lib/prompts/tokenizer";
+import type { PromptDetailView } from "@/lib/prompts/admin-prompts";
+import type { LlmTask, PromptAuditAction } from "@/lib/prompts/tasks";
+import type { CharacterLoreView } from "@/lib/lorebooks/lorebooks";
+import type { AnalysisResult, CommitOutcome, SkipReason } from "@/lib/chat-import/commit";
+// Client-safe VALUE imports (both files are "no Node-only deps" leaves).
+import { PersonaSchema } from "@/lib/personas/persona-types";
+import { LorebookSchema } from "@/lib/lorebooks/lorebook-types";
 
 // ── connection / model picker ───────────────────────────────────────────────
 
@@ -166,6 +179,38 @@ export const SavedCardSchema = z.object({
 });
 export type SavedCard = z.infer<typeof SavedCardSchema>;
 export const SavedCardsResponseSchema = z.object({ cards: z.array(SavedCardSchema) });
+
+/** POST /api/billing/topups — the hosted-checkout redirect target. Failures
+ *  (rate-limit, config, bad amount) are non-2xx and throw ApiError, so a 2xx
+ *  always carries the url. */
+export const TopupCheckoutResponseSchema = z.object({ url: z.string() });
+export type TopupCheckoutResponse = z.infer<typeof TopupCheckoutResponseSchema>;
+
+/** POST /api/billing/topups/intent — in-sheet PaymentIntent create/confirm.
+ *  `clientSecret` is genuinely nullable (a confirmed saved-card intent may not
+ *  need client action); `status` is Stripe's PaymentIntent status verbatim. */
+export const TopupIntentResponseSchema = z.object({
+  clientSecret: z.string().nullable(),
+  status: z.string(),
+});
+export type TopupIntentResponse = z.infer<typeof TopupIntentResponseSchema>;
+
+/** POST /api/promo/redeem — the success body (every failure mode is a non-2xx
+ *  with a machine `code`, handled off ApiError). */
+export const PromoRedeemResponseSchema = z.object({
+  ok: z.literal(true),
+  amountUsd: z.number(),
+  balanceUsd: z.number(),
+});
+export type PromoRedeemResponse = z.infer<typeof PromoRedeemResponseSchema>;
+
+/** POST /api/admin/users/[id]/billing — signed adjustment result. `ok: false`
+ *  rides a 200: the ledger declined the entry without it being an HTTP error. */
+export const AdminAdjustResponseSchema = z.object({
+  ok: z.boolean(),
+  balanceUsd: z.number(),
+});
+export type AdminAdjustResponse = z.infer<typeof AdminAdjustResponseSchema>;
 
 // ── public-character clone ──────────────────────────────────────────────────
 
@@ -376,6 +421,223 @@ export type HealthReport = z.infer<typeof HealthReportSchema>;
  *  instance (readHealthReport() is `| null`), and `.optional()` rejects null —
  *  the parse threw until the first report was ever persisted. */
 export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.nullish() });
+
+// ── admin: managed catalog / prompts / promo ────────────────────────────────
+
+/** The admin catalog editor's whole view, keys stripped — what POST /reload
+ *  returns bare and PATCH /api/admin/models returns as `{ view }`. Annotated
+ *  `ZodType<AdminCatalogView>` so a drift from the server declaration is a
+ *  compile error here, not a silent strip. The two union fields use
+ *  `z.custom<…>` string checks because their id lists live in server-only
+ *  modules (tokenizer.ts reads node:fs) — membership is the server's job. */
+const AdminCredentialViewSchema = z.object({
+  name: z.string(),
+  provider: z.string(),
+  hasKey: z.boolean(),
+  hasReverseProxy: z.boolean(),
+  reverseProxy: z.string().optional(),
+  hasProxyPassword: z.boolean(),
+});
+const AdminBackendViewSchema = z.object({
+  credential: z.string(),
+  model: z.string(),
+  priority: z.number(),
+  credentialResolved: z.boolean(),
+  cost: z.object({ inputPerMillion: z.number(), outputPerMillion: z.number() }).optional(),
+});
+const AdminModelViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  enabled: z.boolean(),
+  showToUsers: z.boolean(),
+  inputPerMillion: z.number(),
+  outputPerMillion: z.number(),
+  contextWindow: z.number().optional(),
+  structuredOutput: z.boolean(),
+  reasoning: z.boolean(),
+  reasoningReserveMultiplier: z.number().optional(),
+  tokenizer: z.custom<TokenizerId>((v) => typeof v === "string").optional(),
+  temperature: z.number().optional(),
+  topP: z.number().optional(),
+  backends: z.array(AdminBackendViewSchema),
+});
+export const AdminCatalogViewSchema: z.ZodType<AdminCatalogView> = z.object({
+  ok: z.boolean(),
+  present: z.boolean(),
+  error: z.string().optional(),
+  defaultModelId: z.string().optional(),
+  extractionModelId: z.string().optional(),
+  credentials: z.array(AdminCredentialViewSchema),
+  catalog: z.array(AdminModelViewSchema),
+});
+
+/** PATCH /api/admin/models — every edit action returns the fresh view (a 400
+ *  with the validation message throws ApiError instead). */
+export const AdminModelsEditResponseSchema = z.object({ view: AdminCatalogViewSchema });
+
+/** One prompt version row as /admin/prompts renders it (admin-prompts.ts is
+ *  server-only, so the schema is the client-safe half — rule 11). */
+const PromptVersionSchema = z.object({
+  id: z.string(),
+  version: z.number(),
+  template: z.string(),
+  model: z.string(),
+  fallbackModels: z.array(z.string()),
+  notes: z.string().nullable(),
+  active: z.boolean(),
+  createdAt: z.string(),
+  createdBy: z.string().nullable(),
+  runCount: z.number(),
+  meanCostMicro: z.number().nullable(),
+  acceptanceRate: z.number().nullable(),
+});
+const PromptAuditEntrySchema = z.object({
+  action: z.custom<PromptAuditAction>((v) => typeof v === "string"),
+  actorUserId: z.string(),
+  createdAt: z.string(),
+  version: z.number().nullable(),
+  runCount: z.number().nullable(),
+});
+export const PromptDetailViewSchema: z.ZodType<PromptDetailView> = z.object({
+  task: z.custom<LlmTask>((v) => typeof v === "string"),
+  description: z.string(),
+  variables: z.array(z.object({ key: z.string(), optional: z.boolean() })),
+  versions: z.array(PromptVersionSchema),
+  audit: z.array(PromptAuditEntrySchema),
+});
+
+/** PATCH /api/admin/prompts/[task] — saveVersion/activate both return the
+ *  fresh detail view; failures are non-2xx ApiErrors. */
+export const PromptDetailResponseSchema = z.object({ view: PromptDetailViewSchema });
+
+/** POST /api/admin/promo/campaigns — the created campaign's id (201). */
+export const AdminPromoCampaignCreatedSchema = z.object({ id: z.string() });
+
+/** POST /api/admin/promo/campaigns/[id]/codes — the freshly minted batch. */
+export const AdminPromoCodesResponseSchema = z.object({ codes: z.array(z.string()) });
+
+// ── characters / personas / lorebooks (private library) ─────────────────────
+
+/** POST/PUT /api/personas[/[id]] — the created/updated persona. */
+export const PersonaResponseSchema = z.object({ persona: PersonaSchema });
+
+/** POST /api/lorebooks — the created book (201). */
+export const LorebookCreateResponseSchema = z.object({ lorebook: LorebookSchema });
+
+/** POST /api/characters — the create result. Deliberately WITHOUT `lineageId`:
+ *  §10 A2 keeps the internal uuid off this wire (`ref` + the snapshot pair is
+ *  the whole contract). */
+export const CharacterCreateResponseSchema = z.object({
+  ref: z.string(),
+  cardId: z.string(),
+  avatarFile: z.string(),
+});
+
+/** PUT /api/characters/[id] — a save: the mutation result plus whether the
+ *  card actually changed and the new version number. The route also serializes
+ *  `lineageId`/`avatarFile`; no client reads them, so they're stripped here. */
+export const CharacterSaveResponseSchema = z.object({
+  ref: z.string(),
+  cardId: z.string(),
+  changed: z.boolean(),
+  version: z.number().nullable(),
+});
+
+/** The creator's dual-door submit (POST create / PUT after an early-create):
+ *  the pair both routes guarantee and the creator stores. */
+export const CharacterUpsertResponseSchema = z.object({
+  ref: z.string(),
+  cardId: z.string(),
+});
+
+/** POST /api/chats/import/{upload,url} — one imported character. */
+export const CharacterImportResponseSchema = z.object({
+  ref: z.string(),
+  fileName: z.string(),
+});
+
+const CharacterLoreViewObject = z.object({
+  attached: z.array(z.object({ ref: z.string(), name: z.string(), entryCount: z.number() })),
+  available: z.array(z.object({ ref: z.string(), name: z.string() })),
+  globalCount: z.number(),
+});
+/** GET/PUT /api/characters/[id]/lorebooks — pinned to the server's own type. */
+export const CharacterLoreViewSchema: z.ZodType<CharacterLoreView> = CharacterLoreViewObject;
+/** The POST (create-and-attach) variant: the fresh view + the new book's ref. */
+export const CharacterLoreCreatedResponseSchema = CharacterLoreViewObject.extend({
+  created: z.object({ ref: z.string(), name: z.string() }),
+});
+
+// ── chats / chat import ─────────────────────────────────────────────────────
+
+/** POST /api/characters/[id]/chats {action:"new"} — the fresh chat, projected
+ *  through `chatToWire`. The wire carries the full ChatWire; the starters that
+ *  parse with this only navigate, so everything past the ref is stripped. */
+export const ChatStartedResponseSchema = z.object({
+  chat: z.object({ id: z.string() }),
+});
+
+/** One analyzed import file (POST /api/chats/import/analyze). Mirrors
+ *  `AnalyzedFile` — the many per-status fields are genuinely optional. */
+const AnalyzedFileSchema = z.object({
+  sha256: z.string(),
+  filename: z.string(),
+  status: z.enum(["ready", "unresolved", "skipped"]),
+  title: z.string().optional(),
+  messageCount: z.number().optional(),
+  userMessageCount: z.number().optional(),
+  hiddenCount: z.number().optional(),
+  firstAt: z.number().optional(),
+  lastAt: z.number().optional(),
+  skippedLines: z.number().optional(),
+  droppedExtras: z.boolean().optional(),
+  characterName: z.string().nullish(),
+  matchedRef: z.string().nullish(),
+  reason: z.custom<SkipReason>((v) => typeof v === "string").optional(),
+  detail: z.string().optional(),
+});
+
+/** POST /api/chats/import/analyze — the review-table payload, pinned to the
+ *  server's `AnalysisResult`. */
+export const ChatImportAnalysisSchema: z.ZodType<AnalysisResult> = z.object({
+  files: z.array(AnalyzedFileSchema),
+  characters: z.array(z.object({ ref: z.string(), name: z.string() })),
+});
+
+const CommitOutcomeSchema: z.ZodType<CommitOutcome> = z.discriminatedUnion("ok", [
+  z.object({
+    filename: z.string(),
+    ok: z.literal(true),
+    chatRef: z.string(),
+    characterRef: z.string(),
+    messageCount: z.number(),
+  }),
+  z.object({ filename: z.string(), ok: z.literal(false), error: z.string() }),
+]);
+
+/** POST /api/chats/import/commit — one outcome per committed file. */
+export const ChatImportCommitResponseSchema = z.object({
+  results: z.array(CommitOutcomeSchema),
+});
+
+// ── LLM task runs / studio ──────────────────────────────────────────────────
+
+/** POST /api/tasks/generations — one successful wand run (failures, including
+ *  the 402 zero-balance case, are non-2xx ApiErrors). */
+export const TaskGenerationResponseSchema = z.object({
+  runRef: z.string(),
+  groupId: z.string(),
+  attempt: z.number(),
+  model: z.string(),
+  output: z.string(),
+});
+
+/** POST /api/studio/sessions — the fresh session via `sessionToWire`; the pill
+ *  only navigates by ref, so the rest of the wire session is stripped. */
+export const StudioSessionCreatedSchema = z.object({
+  session: z.object({ id: z.string() }),
+});
 
 // ── in-chat memory drawer ───────────────────────────────────────────────────
 // The dynamic per-chat entity store (Cast · Places · Facts) + the read-only

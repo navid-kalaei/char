@@ -87,6 +87,42 @@ export interface Lorebook {
   updatedAt: number;
 }
 
+/** Runtime mirrors of the interfaces above, for validating API responses at
+ *  the client boundary (rule 4). Annotated so a drift from the interface is a
+ *  compile error. The numeric enums are type-checked only (`z.custom`) — the
+ *  store normalizes them on write; membership isn't the client's job. */
+export const LorebookEntrySchema: z.ZodType<LorebookEntry> = z.object({
+  id: z.string(),
+  title: z.string(),
+  keys: z.array(z.string()),
+  secondaryKeys: z.array(z.string()),
+  selectiveLogic: z.custom<SelectiveLogic>((v) => typeof v === "number"),
+  useProbability: z.boolean(),
+  probability: z.number(),
+  content: z.string(),
+  constant: z.boolean(),
+  priority: z.number(),
+  position: z.custom<EntryPosition>((v) => typeof v === "number"),
+  depth: z.number(),
+  scanDepth: z.number(),
+  enabled: z.boolean(),
+  caseInsensitive: z.boolean(),
+  matchWholeWord: z.boolean(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+export const LorebookSchema: z.ZodType<Lorebook> = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  globallyEnabled: z.boolean(),
+  characterRefs: z.array(z.string()),
+  entries: z.array(LorebookEntrySchema),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
 export type LorebookEntryInput = Partial<
   Pick<
     LorebookEntry,

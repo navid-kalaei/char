@@ -41,6 +41,25 @@ export interface Persona {
   updatedAt: number;
 }
 
+/** Runtime mirror of `Persona`, for validating API responses at the client
+ *  boundary (rule 4). Annotated `ZodType<Persona>` so a drift from the
+ *  interface above is a compile error, never a silent strip. The numeric enums
+ *  are type-checked only (`z.custom`) — the server writes them, membership is
+ *  its clamp's job. */
+export const PersonaSchema: z.ZodType<Persona> = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  title: z.string(),
+  position: z.custom<PersonaPosition>((v) => typeof v === "number"),
+  depth: z.number(),
+  role: z.custom<PersonaRole>((v) => typeof v === "number"),
+  lorebook: z.string(),
+  avatarPath: z.string().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
 export type PersonaInput = Partial<
   Pick<
     Persona,
