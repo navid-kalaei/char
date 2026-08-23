@@ -172,6 +172,25 @@ function validateConfig(raw: unknown): ImageCatalogConfig {
     console.warn(
       `[image-catalog] enabled model(s) ${missing.join(", ")} declare no costMicroPerImage — their spend is INVISIBLE to margin analytics (DebitCogs "none"). See docs/operations/image-model-pricing.md.`
     );
+  // Same FLAG/REJECT split for a dangling credential reference: an existing doc
+  // must keep loading (the R4/N7 posture above), but it must be LOUD — every
+  // enabled model in this state fails 100% of its generations at request time.
+  // Fire-and-forget lazy import: validateConfig is sync and the Sentry SDK must
+  // never be pulled eagerly (the logUpstreamError pattern).
+  const noCred = modelsMissingCredential(r.data);
+  if (noCred.length) {
+    console.error(
+      `[image-catalog] enabled model(s) ${noCred.join(", ")} reference a credential key that is NOT in \`credentials\` — every generation on them fails ("credential is not configured"). Reseed or fix the doc; new writes of this shape are rejected.`
+    );
+    void import("@/lib/report-error")
+      .then((m) =>
+        m.reportError(
+          "image-catalog.missing-credential",
+          new Error(`enabled image model(s) reference a missing credential: ${noCred.join(", ")}`),
+        ),
+      )
+      .catch(() => {});
+  }
   return r.data;
 }
 
@@ -201,10 +220,27 @@ export function liveModelsUnderTarget(cfg: ImageCatalogConfig): string[] {
     .map(({ id, ratio }) => `${id} (${ratio.toFixed(2)}×)`);
 }
 
+/** Enabled models whose `backend.credential` names a key ABSENT from
+ * `credentials` — a statically-dead configuration: every generation throws
+ * "credential is not configured" at request time (a leaked test fixture shipped
+ * exactly this on 2026-08-21 and 502ed the studio). Pure; exported for the
+ * catalog test. */
+export function modelsMissingCredential(cfg: ImageCatalogConfig): string[] {
+  return cfg.catalog
+    .filter((m) => m.enabled && !cfg.credentials[m.backend.credential])
+    .map((m) => `${m.id} (→ ${m.backend.credential})`);
+}
+
 /** REJECT half of the above: refuse to WRITE a catalog whose live models can't
- * be margin-watched, or that sells under the house margin. Runs on seed +
- * `--force` reimport (both on the deploy path), never on a read. */
+ * be margin-watched, that sells under the house margin, or whose enabled models
+ * reference a credential that doesn't exist. Runs on seed + `--force` reimport
+ * (both on the deploy path), never on a read. */
 function assertLiveCostsMeasured(cfg: ImageCatalogConfig): ImageCatalogConfig {
+  const noCred = modelsMissingCredential(cfg);
+  if (noCred.length)
+    throw new Error(
+      `Invalid image catalog: enabled model(s) ${noCred.join(", ")} reference a credential key that is not in \`credentials\` — every generation would fail at request time ("credential is not configured"). Add the key or disable the model.`
+    );
   const missing = liveModelsMissingCost(cfg);
   if (missing.length)
     throw new Error(
