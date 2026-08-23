@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
@@ -8,6 +9,7 @@ import { writeSecret, readSecretValue } from "@/lib/connection/secrets";
 import { nativeListModels, nonStreamNativeGenerate } from "@/lib/inference";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings/settings";
 import { buildGenerateBody } from "@/lib/connection/connection";
+import { recordUsage } from "@/lib/billing/usage-log";
 import {
   classifyUpstreamError,
   handleUpstreamError,
@@ -123,7 +125,10 @@ export const POST = withUser(async (req, _ctx, userId) => {
         detail: safeProviderDetail(raw),
       });
     }
-    const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: { message?: string };
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
     if (data?.error) {
       logUpstreamError("connection/probe", res.status, JSON.stringify(data).slice(0, 500));
       const friendly = classifyUpstreamError(null, data.error.message ?? "");
@@ -133,6 +138,23 @@ export const POST = withUser(async (req, _ctx, userId) => {
         detail: data.error.message ? redactSecrets(data.error.message).slice(0, 240) : undefined,
       });
     }
+    // The probe was a REAL 1-token generation on the user's own key — record it
+    // (spend-tracking invariant). BYOK semantics: their spend, costUsd 0/unknown.
+    void recordUsage({
+      userId,
+      kind: "task",
+      task: "connection_probe",
+      provider: conn.source,
+      model: conn.model,
+      servedModel: conn.model,
+      servedCredential: null,
+      promptTokens: typeof data.usage?.prompt_tokens === "number" ? data.usage.prompt_tokens : 1,
+      completionTokens: typeof data.usage?.completion_tokens === "number" ? data.usage.completion_tokens : 1,
+      tokenSource: typeof data.usage?.prompt_tokens === "number" ? "provider" : "estimated",
+      costUsd: 0,
+      priceKnown: false,
+      dedupKey: `probe:${randomUUID()}`,
+    });
     return NextResponse.json({
       ok: true,
       models: (provider.suggestedModels ?? []).map((id) => ({ id })),

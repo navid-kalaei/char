@@ -15,6 +15,6 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
   return NextResponse.json({ report: await readHealthReport() });
 });
 
-export const POST = withAdmin(async (_req, _ctx, _userId) => {
-  return NextResponse.json({ report: await runAndStoreHealth() });
+export const POST = withAdmin(async (_req, _ctx, userId) => {
+  return NextResponse.json({ report: await runAndStoreHealth(userId) });
 });

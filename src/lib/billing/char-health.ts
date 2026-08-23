@@ -27,6 +27,7 @@ import { buildGenerateBody, resolveBackendConnection } from "@/lib/connection/co
 import { nonStreamNativeGenerate } from "@/lib/inference";
 import { DEFAULT_CONNECTION } from "@/lib/settings/settings";
 import { readDoc, writeDoc } from "@/lib/db/doc-store";
+import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { classifyUpstreamError, logUpstreamError } from "@/lib/inference/upstream-error";
 
 // Regenerable catalog-health cache — a singleton doc in Postgres.
@@ -45,11 +46,14 @@ const HEALTH_PROBE_TIMEOUT_MS = 15_000;
 // Re-exported so server callers keep importing the health types from here.
 export type { BackendHealth, ModelHealth, HealthReport };
 
-/** Probe ONE backend with a 1-token generate down the real managed path. */
+/** Probe ONE backend with a 1-token generate down the real managed path.
+ *  `meterUserId` (the acting admin) attributes the probe's real provider burn to
+ *  a usage_event row — absent (no user context) the probe stays unmetered. */
 async function probeBackend(
   cfg: CharConfig,
   model: CharModel,
-  backend: CharBackend
+  backend: CharBackend,
+  meterUserId?: string
 ): Promise<BackendHealth> {
   const result: BackendHealth = {
     credential: backend.credential,
@@ -89,7 +93,10 @@ async function probeBackend(
       return result;
     }
     // A 200 can still carry an inline provider error object.
-    const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: { message?: string };
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
     if (data?.error) {
       logUpstreamError(tag, res.status, JSON.stringify(data).slice(0, 500));
       const friendly = classifyUpstreamError(null, data.error.message ?? "");
@@ -98,6 +105,25 @@ async function probeBackend(
       return result;
     }
     result.ok = true;
+    // The probe is a REAL billed generation on catalog credentials — record it
+    // like every other platform-paid call (spend-tracking invariant).
+    if (meterUserId) {
+      const u = data.usage;
+      recordInternalTaskUsage({
+        kind: "task",
+        userId: meterUserId,
+        model: model.id,
+        realModel: backend.model,
+        task: "catalog_health_probe",
+        credential: backend.credential,
+        backendCost: backend.cost ?? null,
+        promptTokens: typeof u?.prompt_tokens === "number" ? u.prompt_tokens : 1,
+        completionTokens: typeof u?.completion_tokens === "number" ? u.completion_tokens : 1,
+        hasProviderUsage: typeof u?.prompt_tokens === "number",
+        costUsd: null,
+        durationMs: result.latencyMs,
+      });
+    }
     return result;
   } catch (err) {
     result.latencyMs = Date.now() - started;
@@ -110,7 +136,7 @@ async function probeBackend(
 
 /** Probe the whole catalog. Models run concurrently; backends within a model
  * run concurrently too — a model is available if ANY backend answers. */
-async function checkCatalogHealth(): Promise<HealthReport> {
+async function checkCatalogHealth(meterUserId?: string): Promise<HealthReport> {
   const started = Date.now();
   let cfg: CharConfig | null;
   try {
@@ -137,7 +163,7 @@ async function checkCatalogHealth(): Promise<HealthReport> {
   const config = cfg;
   const models = await Promise.all(
     config.catalog.map(async (m): Promise<ModelHealth> => {
-      const backends = await Promise.all(m.backends.map((b) => probeBackend(config, m, b)));
+      const backends = await Promise.all(m.backends.map((b) => probeBackend(config, m, b, meterUserId)));
       return {
         id: m.id,
         name: m.name,
@@ -169,8 +195,8 @@ export async function readHealthReport(): Promise<HealthReport | null> {
 
 /** Run a live check and persist it — the shared entry point for the dashboard
  * button, the 5-minute poller, and the dev CLI. */
-export async function runAndStoreHealth(): Promise<HealthReport> {
-  const report = await checkCatalogHealth();
+export async function runAndStoreHealth(meterUserId?: string): Promise<HealthReport> {
+  const report = await checkCatalogHealth(meterUserId);
   await writeHealthReport(report);
   return report;
 }
