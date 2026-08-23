@@ -10,6 +10,7 @@ import { ledgerEntryLabel } from "@/lib/billing/ledger-labels";
 import type { AdminUserOption } from "./page";
 import type { DriftRow, IntegrityResponse } from "@/app/api/admin/billing/integrity/route";
 import { ADMIN_BILLING_INTEGRITY_API, adminUserBillingApi } from "@/lib/api-urls";
+import { AdminAdjustResponseSchema } from "@/lib/validators";
 
 interface Entry {
   id: string;
@@ -372,18 +373,19 @@ export function AdminBilling({
     }
     setBusy(true);
     try {
-      const data = await apiSend<{ ok?: boolean; balanceUsd?: number; error?: string }>(
+      const data = await apiSend(
         "POST",
         // The account is the path now (§10 A1) — `userId` is no longer a body field.
         adminUserBillingApi(userId),
         { amountUsd: value, note: note || undefined },
+        AdminAdjustResponseSchema,
       );
       if (!data.ok) {
-        setMsg({ kind: "err", text: data.error ?? "Adjustment failed." });
+        setMsg({ kind: "err", text: "Adjustment failed." });
       } else {
         setMsg({
           kind: "ok",
-          text: `Applied ${usd(value)}. New balance ${usd(data.balanceUsd ?? 0)}.`,
+          text: `Applied ${usd(value)}. New balance ${usd(data.balanceUsd)}.`,
         });
         setAmount("");
         setNote("");

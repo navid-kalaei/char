@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, apiSend } from "@/lib/api-client";
-import { RateLimitedBodySchema } from "@/lib/validators";
+import { PromoRedeemResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
 import { sendVerificationEmail } from "@/lib/auth/client";
 import { PROMO_REDEEM_API } from "@/lib/api-urls";
 
@@ -105,10 +105,11 @@ export function RedeemCard({
     if (!trimmed || busy || coolingDown) return;
     setState({ s: "busy" });
     try {
-      const data = await apiSend<{ ok: true; amountUsd: number; balanceUsd: number }>(
+      const data = await apiSend(
         "POST",
         PROMO_REDEEM_API,
         { code: trimmed },
+        PromoRedeemResponseSchema,
       );
       setCode("");
       setState({ s: "success", amountUsd: data.amountUsd, balanceUsd: data.balanceUsd });

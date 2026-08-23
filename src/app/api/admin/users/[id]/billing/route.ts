@@ -6,6 +6,7 @@ import { resolveUserRef } from "@/lib/auth/user-refs";
 import { readJsonBody } from "@/lib/validation";
 import { getBalance, getLedger, getLedgerStats, adjust } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import type { AdminAdjustResponse } from "@/lib/validators";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,5 +86,5 @@ export const POST = withAdmin(async (req, ctx: Ctx, _userId) => {
   return NextResponse.json({
     ok: res.applied,
     balanceUsd: res.balanceMicro / MICRO_PER_USD,
-  });
+  } satisfies AdminAdjustResponse);
 });

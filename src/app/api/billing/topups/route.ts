@@ -16,6 +16,7 @@ import {
   publicPaymentMessage,
 } from "@/lib/billing/payment-error";
 import { topupCreateGate } from "@/lib/billing/payment-watch";
+import type { TopupCheckoutResponse } from "@/lib/validators";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
   const returnPath = parsed.data.returnPath ? safeNextPath(parsed.data.returnPath) : undefined;
   try {
     const { url } = await backend.createTopupCheckout({ userId, email, amountMicro, origin, returnPath });
-    return NextResponse.json({ url });
+    return NextResponse.json({ url } satisfies TopupCheckoutResponse);
   } catch (err) {
     if (err instanceof InvalidAmountError) {
       return NextResponse.json(

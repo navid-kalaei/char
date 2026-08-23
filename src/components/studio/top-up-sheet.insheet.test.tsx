@@ -42,6 +42,7 @@ vi.mock("@stripe/react-stripe-js", () => ({
 import { SWRConfig } from "swr";
 import { TopUpSheet } from "./top-up-sheet";
 import { BILLING_BALANCE_API, BILLING_PAYMENT_METHODS_API, BILLING_TOPUPS_API, BILLING_TOPUP_INTENT_API, PROMO_OFFERS_API } from "@/lib/api-urls";
+import { TopupIntentResponseSchema } from "@/lib/validators";
 
 // Fresh SWR cache per render — without it, one test's saved-cards fetch is
 // served from cache in the next and the mock's new roster never loads.
@@ -65,10 +66,12 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
     sheet();
     fireEvent.click(screen.getByRole("button", { name: /^pay \$12$/i }));
     await waitFor(() =>
-      expect(apiSend).toHaveBeenCalledWith("POST", BILLING_TOPUP_INTENT_API, {
-        amountUsd: 12,
-        idempotencyKey: expect.any(String),
-      }),
+      expect(apiSend).toHaveBeenCalledWith(
+        "POST",
+        BILLING_TOPUP_INTENT_API,
+        { amountUsd: 12, idempotencyKey: expect.any(String) },
+        TopupIntentResponseSchema,
+      ),
     );
     expect(await screen.findByTestId("payment-element")).toBeInTheDocument();
     // Never the hosted-Checkout redirect in this mode.
@@ -86,11 +89,12 @@ describe("TopUpSheet (in-sheet payment mode)", () => {
     const tile = await screen.findByRole("button", { name: /visa ·· 4242/i });
     fireEvent.click(tile);
     await waitFor(() =>
-      expect(apiSend).toHaveBeenCalledWith("POST", BILLING_TOPUP_INTENT_API, {
-        amountUsd: 12,
-        paymentMethodId: "pm_dom1",
-        idempotencyKey: expect.any(String),
-      }),
+      expect(apiSend).toHaveBeenCalledWith(
+        "POST",
+        BILLING_TOPUP_INTENT_API,
+        { amountUsd: 12, paymentMethodId: "pm_dom1", idempotencyKey: expect.any(String) },
+        TopupIntentResponseSchema,
+      ),
     );
     // Client-side success NEVER credits — it waits on the webhook.
     expect(await screen.findByText(/confirming your payment/i)).toBeInTheDocument();

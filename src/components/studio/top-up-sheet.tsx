@@ -24,6 +24,8 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
   BalanceResponseSchema,
   SavedCardsResponseSchema,
+  TopupCheckoutResponseSchema,
+  TopupIntentResponseSchema,
   type SavedCard,
 } from "@/lib/validators";
 import { cn } from "@/lib/utils";
@@ -181,16 +183,12 @@ export function TopUpSheet({
     setBusy(true);
     setError(null);
     try {
-      const data = await apiSend<{ url?: string; error?: string }>(
+      const data = await apiSend(
         "POST",
         BILLING_TOPUPS_API,
         { amountUsd, provider, returnPath: pathname ?? "/studio" },
+        TopupCheckoutResponseSchema,
       );
-      if (!data.url) {
-        setError(data.error ?? GENERIC_ERROR);
-        setBusy(false);
-        return;
-      }
       window.location.href = data.url; // hosted checkout; returns here
     } catch (err) {
       setError(err instanceof ApiError ? err.message : GENERIC_ERROR);
@@ -206,10 +204,11 @@ export function TopUpSheet({
     setError(null);
     baselineRef.current = balance?.availableMicro ?? null;
     try {
-      const data = await apiSend<{ clientSecret?: string | null }>(
+      const data = await apiSend(
         "POST",
         BILLING_TOPUP_INTENT_API,
         { amountUsd, idempotencyKey: attemptKey() },
+        TopupIntentResponseSchema,
       );
       if (!data.clientSecret) {
         setError(GENERIC_ERROR);
@@ -231,10 +230,11 @@ export function TopUpSheet({
     setError(null);
     baselineRef.current = balance?.availableMicro ?? null;
     try {
-      const data = await apiSend<{ clientSecret?: string | null; status?: string }>(
+      const data = await apiSend(
         "POST",
         BILLING_TOPUP_INTENT_API,
         { amountUsd, paymentMethodId: cardId, idempotencyKey: attemptKey() },
+        TopupIntentResponseSchema,
       );
       if (data.status === "succeeded" || data.status === "processing") {
         setPhase({ kind: "confirming" });

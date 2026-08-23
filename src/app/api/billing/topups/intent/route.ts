@@ -13,6 +13,7 @@ import {
   publicPaymentMessage,
 } from "@/lib/billing/payment-error";
 import { topupCreateGate } from "@/lib/billing/payment-watch";
+import type { TopupIntentResponse } from "@/lib/validators";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -95,7 +96,7 @@ export async function POST(req: Request) {
       savedPaymentMethodId: parsed.data.paymentMethodId,
       attemptKey: parsed.data.idempotencyKey,
     });
-    return NextResponse.json({ clientSecret, status });
+    return NextResponse.json({ clientSecret, status } satisfies TopupIntentResponse);
   } catch (err) {
     if (err instanceof InvalidAmountError) {
       return NextResponse.json(

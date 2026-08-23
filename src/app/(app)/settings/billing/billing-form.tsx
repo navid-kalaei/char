@@ -9,7 +9,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { track } from "@/lib/analytics/analytics-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
-import { BalanceResponseSchema } from "@/lib/validators";
+import { BalanceResponseSchema, TopupCheckoutResponseSchema } from "@/lib/validators";
 import { ledgerEntryLabel } from "@/lib/billing/ledger-labels";
 import {
   PAYMENT_PROVIDERS,
@@ -167,16 +167,12 @@ export function BillingForm({
     setBusy(true);
     track("topup_started", { amountUsd: value, provider });
     try {
-      const data = await apiSend<{ url?: string; error?: string }>(
+      const data = await apiSend(
         "POST",
         BILLING_TOPUPS_API,
         { amountUsd: value, provider },
+        TopupCheckoutResponseSchema,
       );
-      if (!data.url) {
-        setError(data.error ?? "Couldn't start the payment.");
-        setBusy(false);
-        return;
-      }
       window.location.href = data.url; // hosted Checkout
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't start the payment.");

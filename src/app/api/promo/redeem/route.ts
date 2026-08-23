@@ -24,6 +24,7 @@ import { checkRateLimit, type RateResult } from "@/lib/rate-limit";
 import { redeemCode } from "@/lib/billing/promo/promo";
 import { notePromoRedeemFailure } from "@/lib/billing/payment-watch";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import type { PromoRedeemResponse } from "@/lib/validators";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -102,5 +103,5 @@ export const POST = withUser(async (req, _ctx, userId) => {
     ok: true,
     amountUsd: result.amountMicro / MICRO_PER_USD,
     balanceUsd: result.balanceMicro / MICRO_PER_USD,
-  });
+  } satisfies PromoRedeemResponse);
 });
