@@ -31,15 +31,11 @@ import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import type { PromptFunnelEvent } from "@/lib/analytics/prompt-funnel-events";
 import type { LlmTask, TaskOutcome } from "@/lib/prompts/tasks";
 import { TASK_ENTITLEMENT_API, TASK_GENERATIONS_API } from "@/lib/api-urls";
+import { TaskGenerationResponseSchema } from "@/lib/validators";
 
 const UPGRADE_TOOLTIP = "Update your tier to use this feature.";
 
 type Phase = "idle" | "loading" | "result" | "error" | "topup" | "filled";
-
-interface GenerateResult {
-  runRef: string;
-  output: string;
-}
 
 export interface GenerateWandProps {
   task: LlmTask;
@@ -220,11 +216,11 @@ export function useGenerateWand({
       const controller = new AbortController();
       abortRef.current = controller;
       try {
-        const r = await apiSend<GenerateResult>(
+        const r = await apiSend(
           "POST",
           TASK_GENERATIONS_API,
           { task, variables, groupId: groupRef.current, attempt: attemptRef.current },
-          undefined,
+          TaskGenerationResponseSchema,
           { signal: controller.signal },
         );
         runRefRef.current = r.runRef;

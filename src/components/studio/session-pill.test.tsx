@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionPill } from "./session-pill";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
 import { STUDIO_SESSIONS_API } from "@/lib/api-urls";
+import { StudioSessionCreatedSchema } from "@/lib/validators";
 
 const apiSend = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({}));
 vi.mock("@/lib/api-client", async (importOriginal) => {
@@ -120,9 +121,12 @@ describe("SessionPill", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: /\+ new session/i }));
     await waitFor(() =>
-      expect(apiSend).toHaveBeenCalledWith("POST", STUDIO_SESSIONS_API, {
-        characterRef: "char2345abcd",
-      }),
+      expect(apiSend).toHaveBeenCalledWith(
+        "POST",
+        STUDIO_SESSIONS_API,
+        { characterRef: "char2345abcd" },
+        StudioSessionCreatedSchema,
+      ),
     );
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith("/studio/char2345abcd/fresh2345abc"),

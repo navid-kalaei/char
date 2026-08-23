@@ -17,6 +17,7 @@ import { imagePath } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
 import { STUDIO_SESSIONS_API, studioSessionApi } from "@/lib/api-urls";
+import { StudioSessionCreatedSchema } from "@/lib/validators";
 
 export function SessionPill({
   characterRef,
@@ -75,14 +76,14 @@ export function SessionPill({
   async function newSession() {
     setBusy(true);
     try {
-      const data = await apiSend<{ session?: { id?: string } }>(
+      const data = await apiSend(
         "POST",
         STUDIO_SESSIONS_API,
         { characterRef },
+        StudioSessionCreatedSchema,
       );
       setOpen(false);
-      if (data.session?.id) router.push(studioUrl(characterRef, data.session.id));
-      else router.refresh();
+      router.push(studioUrl(characterRef, data.session.id));
     } finally {
       setBusy(false);
     }
