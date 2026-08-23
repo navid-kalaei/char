@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ReactionBar, type ReactionBarProps } from "@/components/community/reaction-bar";
 import { publishedImageUrl } from "@/lib/community/urls";
+import type { ImageOrigin } from "@/lib/community/types";
 import type { GalleryTile } from "@/lib/community/gallery";
 
 /**
@@ -32,10 +33,15 @@ import type { GalleryTile } from "@/lib/community/gallery";
 export function ImageTile({
   tile,
   name,
+  origin,
   quickReact,
 }: {
   tile: GalleryTile;
   name?: string;
+  /** WHICH SHELF this grid is — threaded into the image page so its ‹ ›,
+   *  filmstrip and ✕ are this grid's, not the character gallery's. Omit only
+   *  where the character page IS the shelf. */
+  origin?: ImageOrigin;
   /** Opt-in (gallery only): renders art-link + ReactionBar footer and drops the
    *  passive ♥ pill. Absent = the original passive tile (tag page, profile). */
   quickReact?: {
@@ -48,7 +54,7 @@ export function ImageTile({
 }) {
   const art = (
     <Link
-      href={publishedImageUrl(tile.publicId)}
+      href={publishedImageUrl(tile.publicId, origin)}
       className="group relative block overflow-hidden rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       {/* Content-addressed bytes — immutable, so no cache-buster. */}

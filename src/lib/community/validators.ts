@@ -9,21 +9,26 @@
 
 import { z } from "zod";
 import {
+  CHARACTER_ORIGIN,
   COMMENT_SORTS,
   COMMENT_TARGET_KINDS,
   COMMUNITY_TARGET_KINDS,
   FAVORITE_TARGET_KINDS,
   GALLERY_SORTS,
   PERSONA_REMOVAL_DEPTHS,
+  PROFILE_IMAGE_SORTS,
   PUBLISHED_CHAT_SORTS,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
   TAG_SEGMENTS,
+  tagKey,
   type CommentSort,
   type FavoriteTargetKind,
   type GallerySort,
+  type ImageOrigin,
+  type ProfileImageSort,
   type PublishedChatSort,
   type TagSegment,
 } from "@/lib/community/types";
@@ -540,6 +545,49 @@ export function favoriteTabValue(kind: FavoriteTargetKind): string {
  *  default (Trending, the landing sort), never a 404 on a public browse page. */
 export function parseGallerySort(raw: string | undefined): GallerySort {
   return (GALLERY_SORTS as readonly string[]).includes(raw ?? "") ? (raw as GallerySort) : "trending";
+}
+
+/**
+ * `/i/<id>?from=` — the shelf the reader is browsing this image inside
+ * ({@link ImageOrigin}; the inverse is `imageOriginParam` in urls.ts).
+ *
+ * Junk falls back to the character's own gallery (§11.11), never a 404: a
+ * mangled `from` is a mangled BACK BUTTON, and the image is still perfectly
+ * viewable. That fallback is also why nothing here needs to be trusted — the
+ * param picks which public read runs, never what it returns, and every branch
+ * ends in a read already scoped for a signed-out visitor.
+ */
+export function parseImageOrigin(raw: string | undefined): ImageOrigin {
+  // A `from` is at most `u:<20-char handle>:<4>`; anything longer is not ours.
+  if (!raw || raw.length > 64) return CHARACTER_ORIGIN;
+  const [kind, key, sort] = raw.split(":");
+  switch (kind) {
+    case "g":
+      return { kind: "gallery", sort: parseGallerySort(key) };
+    case "t": {
+      // Normalized HERE as everywhere else (tagUrl's rule): "Sci-Fi" and "scifi"
+      // are one tag, so they must be one shelf.
+      const tag = key ? tagKey(key) : "";
+      return tag ? { kind: "tag", tag } : CHARACTER_ORIGIN;
+    }
+    case "u": {
+      const check = checkHandle(key); // takes unknown — an absent key is simply not ok
+      if (!check.ok) return CHARACTER_ORIGIN;
+      return { kind: "user", handle: check.handle, sort: parseProfileImageSort(sort) };
+    }
+    case "m":
+      return { kind: "mine" };
+    default:
+      return CHARACTER_ORIGIN;
+  }
+}
+
+/** The profile images tab's Top | New. Default `top` — the tab's own initial
+ *  state, so a link built before the reader touched the switch still matches. */
+export function parseProfileImageSort(raw: string | undefined): ProfileImageSort {
+  return (PROFILE_IMAGE_SORTS as readonly string[]).includes(raw ?? "")
+    ? (raw as ProfileImageSort)
+    : "top";
 }
 
 /** `/t/[tag]?tab=` — the All | Characters | Images segment (§11.8: tab values

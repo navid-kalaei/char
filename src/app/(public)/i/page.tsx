@@ -153,6 +153,9 @@ export default async function GalleryPage(props: PageProps) {
           <ImageMasonry
             tiles={live}
             names={Object.fromEntries(names)}
+            // The shelf the image page pages, closes back to, and draws its
+            // filmstrip from — this sort, not the character's own gallery.
+            origin={{ kind: "gallery", sort }}
             quickReact={{
               reactions: Object.fromEntries(
                 [...reactions].map(([id, st]) => [id, { counts: st.counts, mine: st.mine }]),

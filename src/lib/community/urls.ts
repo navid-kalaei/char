@@ -9,8 +9,9 @@
  * canonical metadata all import the same builder.
  */
 
-import { tagKey } from "@/lib/community/types";
+import { tagKey, type ImageOrigin } from "@/lib/community/types";
 import { buildSearchParams } from "@/lib/url-params";
+import { assertNever } from "@/lib/utils";
 
 /** Canonical profile path for a (normalized, lowercase) handle. */
 export function profileUrl(handle: string): string {
@@ -60,8 +61,37 @@ export function characterUrl(publicId: string, name?: string): string {
  *
  * No slug: an image has no name to decorate one with.
  */
-export function publishedImageUrl(imagePublicId: string): string {
-  return `/i/${encodeURIComponent(imagePublicId)}`;
+export function publishedImageUrl(imagePublicId: string, origin?: ImageOrigin): string {
+  const query = buildSearchParams([{ key: "from" }], { from: imageOriginParam(origin) });
+  return `/i/${encodeURIComponent(imagePublicId)}${query ? `?${query}` : ""}`;
+}
+
+/**
+ * `?from=` — the shelf an image is being browsed inside ({@link ImageOrigin}).
+ * `undefined` for the character's own gallery, so the DEFAULT shelf is a bare
+ * URL: the canonical, the OG card, a share and a notification link all keep
+ * exactly the address they had, and only a browse surface decorates it.
+ *
+ * The inverse is `parseImageOrigin` (validators.ts). Keep the two together: this
+ * is a private wire format, not a stored value — nothing persists a `from`, so
+ * both halves can change in one commit.
+ */
+export function imageOriginParam(origin: ImageOrigin | undefined): string | undefined {
+  if (!origin) return undefined;
+  switch (origin.kind) {
+    case "character":
+      return undefined;
+    case "gallery":
+      return `g:${origin.sort}`;
+    case "tag":
+      return `t:${tagKey(origin.tag)}`;
+    case "user":
+      return `u:${origin.handle}:${origin.sort}`;
+    case "mine":
+      return "m";
+    default:
+      return assertNever(origin);
+  }
 }
 
 /**

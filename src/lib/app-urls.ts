@@ -53,6 +53,13 @@ export function studioUrl(characterRef?: string, sessionRef?: string): string {
  *  must share its members' namespace, and `/characters/<id>` are its children). */
 export const CHARACTERS_PATH = "/characters";
 
+/** "My images" — the viewer's own cross-character image library, the private
+ *  twin of the public `/i` gallery. It lived in `nav-images.tsx` until the
+ *  image page needed it as a ✕ target: that file is `"use client"`, and a
+ *  server module importing a value from one is the export trap. A private page
+ *  path belongs here anyway (this file's whole job). */
+export const MY_IMAGES_PATH = "/images";
+
 /** The blank-card creator — the flow that directly creates a character, so it
  *  takes the collection's `new` (§13). The AI pipeline starts at `/ideas/new`. */
 export const CHARACTER_NEW_PATH = "/characters/new";

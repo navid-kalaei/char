@@ -14,8 +14,14 @@ import {
   handleSuggestions,
   normalizeHandle,
   parseGallerySort,
+  parseImageOrigin,
 } from "@/lib/community/validators";
-import { GALLERY_SORTS } from "@/lib/community/types";
+import { imageOriginParam } from "@/lib/community/urls";
+import {
+  GALLERY_SORTS,
+  PROFILE_IMAGE_SORTS,
+  type ImageOrigin,
+} from "@/lib/community/types";
 
 describe("HandleSchema", () => {
   it("accepts lowercase letters, digits and underscore in 3–20 chars", () => {
@@ -139,5 +145,69 @@ describe("parseGallerySort", () => {
   // staying in the union — renaming it is a link-breaking change.
   it('keeps "top" parsing as itself', () => {
     expect(parseGallerySort("top")).toBe("top");
+  });
+});
+
+describe("image origin (?from=) — the shelf an image is browsed inside", () => {
+  // The round trip is the contract: whatever a grid SERIALIZES, the image page
+  // must PARSE back to the same shelf, or its ‹ ›, filmstrip and ✕ silently
+  // page a different set than the one that was tapped.
+  const shelves: ImageOrigin[] = [
+    { kind: "character" },
+    ...GALLERY_SORTS.map((sort) => ({ kind: "gallery", sort }) as const),
+    { kind: "tag", tag: "fantasy" },
+    ...PROFILE_IMAGE_SORTS.map((sort) => ({ kind: "user", handle: "mika", sort }) as const),
+    { kind: "mine" },
+  ];
+
+  it("round-trips every shelf", () => {
+    for (const origin of shelves) {
+      expect(parseImageOrigin(imageOriginParam(origin)), JSON.stringify(origin)).toEqual(origin);
+    }
+  });
+
+  it("leaves the default shelf OFF the URL", () => {
+    // A bare /i/<id> is the canonical, the OG click and the share — decorating
+    // it would make one image two addresses.
+    expect(imageOriginParam({ kind: "character" })).toBeUndefined();
+    expect(imageOriginParam(undefined)).toBeUndefined();
+  });
+
+  it("falls back to the character gallery on junk, never throwing", () => {
+    for (const raw of [
+      undefined,
+      "",
+      "sideways",
+      "g", // a kind with no sort still resolves (to the default sort), see below
+      "t", // tag kind, no key → no shelf
+      "t:!!!", // normalizes to empty
+      "u", // user kind, no handle
+      "u:x", // too short for a handle
+      "c",
+      `u:${"a".repeat(90)}`, // over the length cap
+      "m:extra:junk:here",
+    ]) {
+      const parsed = parseImageOrigin(raw);
+      if (raw === "g") expect(parsed).toEqual({ kind: "gallery", sort: "trending" });
+      else if (raw === "m:extra:junk:here") expect(parsed.kind).toBe("mine");
+      else expect(parsed, String(raw)).toEqual({ kind: "character" });
+    }
+  });
+
+  it("normalizes a handle's case, as /u/[handle] itself does", () => {
+    // The profile URL is case-insensitive and canonicalizes to lowercase, so a
+    // `from` must not be stricter than the page it points back at.
+    expect(parseImageOrigin("u:MiKa")).toEqual({ kind: "user", handle: "mika", sort: "top" });
+  });
+
+  it("normalizes a tag the way tagUrl does — one tag, one shelf", () => {
+    expect(parseImageOrigin("t:Sci-Fi")).toEqual(parseImageOrigin("t:scifi"));
+    expect(imageOriginParam({ kind: "tag", tag: "Sci-Fi" })).toBe("t:scifi");
+  });
+
+  it("defaults a profile shelf to the tab's own initial sort", () => {
+    // The tab mounts on "top"; a link built before the reader touches the
+    // switch must still describe what they are looking at.
+    expect(parseImageOrigin("u:mika")).toEqual({ kind: "user", handle: "mika", sort: "top" });
   });
 });

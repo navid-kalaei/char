@@ -47,6 +47,7 @@ function ranked<T>(items: T[], sort: Sort, score: (t: T) => number): T[] {
 export function ProfileTabs({
   active,
   basePath,
+  handle,
   displayName,
   isOwn,
   counts,
@@ -60,6 +61,9 @@ export function ProfileTabs({
   active: ProfileTab;
   /** The profile's canonical path; the tab links hang `?tab=` off it. */
   basePath: string;
+  /** The normalized handle — the images tab's `origin`, so an image opened from
+   *  here pages this profile rather than the character's gallery. */
+  handle: string;
   displayName: string;
   isOwn: boolean;
   counts: ProfileCounts;
@@ -226,6 +230,11 @@ export function ProfileTabs({
               {ranked(images, sort, (i) => imageReactions[i.publicId] ?? 0).map((img) => (
                 <ImageTile
                   key={img.publicId}
+                  // The shelf: THIS profile, in the order the switch is showing.
+                  // The sort is client state here (§11.1 — a reorder earns no
+                  // URL), but the image page must still page the same order the
+                  // reader just tapped, so it rides the link instead.
+                  origin={{ kind: "user", handle, sort }}
                   tile={{
                     publicId: img.publicId,
                     characterPublicId: img.characterPublicId,
