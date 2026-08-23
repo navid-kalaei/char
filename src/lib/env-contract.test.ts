@@ -93,6 +93,7 @@ const NOT_FORWARDED = new Set([
   "CHAR_MIGRATE_NONFATAL",
   "CHAR_ALLOW_UNRESERVED_REASONING",
   "CHAR_PROMPT_INSPECTOR",
+  "CHAR_ALLOW_NO_OBSERVABILITY", // observability boot gate opt-out — CI/emergency only
 ]);
 
 // Reads that are legitimately undocumented in .env.production.example.

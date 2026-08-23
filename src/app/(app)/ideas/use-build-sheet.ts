@@ -478,7 +478,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
       await withAbort((signal) =>
         apiSend(
           "PUT",
-          lorebookEntryApi(lore.bookId, entryId),
+          lorebookEntryApi(lore.bookRef, entryId),
           patch,
           undefined,
           { signal },
@@ -501,7 +501,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
       await withAbort((signal) =>
         apiSend(
           "DELETE",
-          lorebookEntryApi(lore.bookId, entryId),
+          lorebookEntryApi(lore.bookRef, entryId),
           undefined,
           undefined,
           { signal },

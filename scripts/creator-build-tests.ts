@@ -60,7 +60,10 @@ const IMG_YAML = path.join(mkdtempSync(path.join(tmpdir(), "char-buildcat-")), "
 writeFileSync(
   IMG_YAML,
   [
-    "credentials: {}",
+    // The fake render never reads the key, but the credential the model names
+    // must EXIST — modelsMissingCredential() rejects a dangling reference on
+    // every catalog write path (the guard this fixture's own leak motivated).
+    "credentials: { novita: fake-build-test-key }",
     "catalog:",
     "  - id: buildtest",
     "    name: Build Test Model",
@@ -168,7 +171,12 @@ async function main() {
   // reaches an already-seeded database.
   await prompts.syncPrompts();
 
-  // Install the throwaway image roster (snapshot → reimport → restore at end).
+  // Install the throwaway image roster (snapshot → reimport → restore). The
+  // restore MUST survive any exit path: an interrupted run once left the
+  // credential-less `buildtest` fixture installed in the dev DB (2026-08-21),
+  // 502ing every real generation until someone traced it. `finally` covers a
+  // throw; a SIGINT/SIGTERM handler covers Ctrl-C (finally does NOT run when
+  // the process is killed by a signal).
   const catSnapshot = (
     await pgPool
       .query<{ data: unknown; updated_at: string | number }>(
@@ -177,6 +185,29 @@ async function main() {
       .catch(() => null)
   )?.rows[0];
   await catalog.reimportImageCatalogFromFile();
+  let catRestored = false;
+  const restoreCatalogOnce = async () => {
+    if (catRestored) return;
+    catRestored = true;
+    if (catSnapshot) {
+      await pgPool.query(
+        `INSERT INTO image_catalog (id, data, updated_at) VALUES ('global', $1, $2)
+         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+        [JSON.stringify(catSnapshot.data), catSnapshot.updated_at],
+      );
+    } else {
+      await pgPool.query(`DELETE FROM image_catalog WHERE id = 'global'`).catch(() => {});
+    }
+  };
+  for (const sig of ["SIGINT", "SIGTERM"] as const) {
+    process.once(sig, () => {
+      console.error(`\n${sig} — restoring the real image catalog before exit…`);
+      void restoreCatalogOnce()
+        .catch((e) => console.error("catalog restore failed:", e))
+        .finally(() => process.exit(130));
+    });
+  }
+  try {
 
   const PRICE = schema.CREATOR_BUILD_PRICE_MICRO;
   let creditSeq = 0;
@@ -442,7 +473,7 @@ async function main() {
   check("wire: avatarHash matches the applied first portrait", typeof detail1?.character.avatarHash === "string" && detail1.character.avatarHash.length > 0);
   check(
     "wire: lore hand rides as addressable rows",
-    Boolean(detail1?.lore && detail1.lore.bookId && detail1.lore.entries.length >= 1 && detail1.lore.entries.every((e) => e.id && e.title && e.keys.length >= 1)),
+    Boolean(detail1?.lore && detail1.lore.bookRef && detail1.lore.entries.length >= 1 && detail1.lore.entries.every((e) => e.id && e.title && e.keys.length >= 1)),
     JSON.stringify(detail1?.lore),
   );
   // Slice 6 (§05): the Ready card's "Publish…" door. A never-published
@@ -1127,15 +1158,9 @@ async function main() {
     await pgPool.query(`DELETE FROM character_avatar WHERE hash = $1`, [row.hash]).catch(() => {});
   }
   await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2, $3, $4)`, [USER_A, USER_B, USER_D, USER_E]);
-  // Restore the dev database's real image roster.
-  if (catSnapshot) {
-    await pgPool.query(
-      `INSERT INTO image_catalog (id, data, updated_at) VALUES ('global', $1, $2)
-       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
-      [JSON.stringify(catSnapshot.data), catSnapshot.updated_at],
-    );
-  } else {
-    await pgPool.query(`DELETE FROM image_catalog WHERE id = 'global'`).catch(() => {});
+  } finally {
+    // Restore the dev database's real image roster — on success AND on a throw.
+    await restoreCatalogOnce();
   }
   await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E]);
   await pgPool.end().catch(() => {});

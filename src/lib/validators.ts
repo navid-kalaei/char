@@ -167,6 +167,19 @@ export const SavedCardSchema = z.object({
 export type SavedCard = z.infer<typeof SavedCardSchema>;
 export const SavedCardsResponseSchema = z.object({ cards: z.array(SavedCardSchema) });
 
+// ── public-character clone ──────────────────────────────────────────────────
+
+/**
+ * `POST /api/community/characters/[id]/clone` — the clone's humane ref, the one
+ * id on the wire (§10 A2). ONE declaration (rule 11): the route `satisfies` it
+ * and both callers (Discover's Copy-to-edit, the studio browse) parse with it.
+ * The a7640b825 refactor changed the shape and only found ONE of the two
+ * hand-typed client copies — the studio's stale zod schema then failed every
+ * clone at runtime, which is exactly the drift this shared schema ends.
+ */
+export const CharacterCloneResponseSchema = z.object({ ref: z.string() });
+export type CharacterCloneResponse = z.infer<typeof CharacterCloneResponseSchema>;
+
 // ── generated images (community slice 2) ────────────────────────────────────
 
 /**
@@ -246,7 +259,7 @@ export const ImageListResponseSchema = z.object({
   images: z.array(GeneratedImageViewSchema),
 });
 
-/** POST /api/images/generate — one delivered image. `refuse` never reaches here
+/** POST /api/images (use-image-generation) — one delivered image. `refuse` never reaches here
  *  (it is a 422 with the refusal reason), so the verdict union is the delivered
  *  pair only. */
 export const GenerateImageResponseSchema = z.object({
@@ -358,8 +371,11 @@ export type BackendHealth = z.infer<typeof BackendHealthSchema>;
 export type ModelHealth = z.infer<typeof ModelHealthSchema>;
 export type HealthReport = z.infer<typeof HealthReportSchema>;
 
-/** GET /api/admin/models/health — the last persisted health snapshot. */
-export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.optional() });
+/** GET /api/admin/models/health — the last persisted health snapshot.
+ *  `nullish`, not `optional`: the route returns `{ report: null }` on a fresh
+ *  instance (readHealthReport() is `| null`), and `.optional()` rejects null —
+ *  the parse threw until the first report was ever persisted. */
+export const CharHealthResponseSchema = z.object({ report: HealthReportSchema.nullish() });
 
 // ── in-chat memory drawer ───────────────────────────────────────────────────
 // The dynamic per-chat entity store (Cast · Places · Facts) + the read-only

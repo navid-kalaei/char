@@ -71,7 +71,7 @@ PROJECT="$(envval COMPOSE_PROJECT_NAME)"
 GIT_SHA="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 export GIT_SHA   # compose interpolates it into the image tags + build arg
 
-echo "==> 2/8 Validating env file (check:env + live Stripe/Discord preflights)"
+echo "==> 2/8 Validating env file (check:env + live Stripe/Discord/GlitchTip preflights)"
 node scripts/check-env.mjs "$ENV_FILE"
 # Live half: the key authenticates, mode matches CHAR_ENV, and the webhook
 # endpoint subscribes to every handled event. Blocks only on PROVEN misconfig;
@@ -80,6 +80,16 @@ node scripts/stripe-preflight.mjs "$ENV_FILE"
 # Same semantics for the money-alert channel: a POSTed ping proves the webhook
 # still exists (401/403/404 = deleted/rotated → block); a Discord outage warns.
 node scripts/discord-preflight.mjs "$ENV_FILE"
+# STRICTER semantics for the error backend (owner call 2026-08-22): the boot
+# gate (src/lib/observability-gate.ts) refuses to start without a live DSN, so
+# an unreachable/rejecting GlitchTip blocks the deploy too — shipping would
+# only produce containers that refuse to boot. Also deep-verifies (API token):
+# canary event actually STORED + ≥1 alert rule exists.
+node scripts/glitchtip-preflight.mjs "$ENV_FILE"
+# Trace platform (Langfuse, only when CHAR_PROMPT_PLATFORM=langfuse): same
+# self-hosted block-on-anything posture. Docker-internal hosts defer to the
+# in-network boot gate (which still fails the deploy at step 7).
+node scripts/langfuse-preflight.mjs "$ENV_FILE"
 
 echo "==> 3/8 Validating managed model catalog — reasoning reserves (check:catalog)"
 # Hand the catalog check the managed key for AUTHORITATIVE OpenRouter detection.
@@ -107,8 +117,9 @@ if [ -z "${CATALOG_FILE:-}" ] && [ -f "$ENC_CATALOG" ]; then
   CATALOG_FILE="$CATALOG_PLAIN"
 fi
 CATALOG_FILE="${CATALOG_FILE:-data/char-models.yaml}"
-# Same custody for the image-generation catalog (holds the Novita key). No
-# pre-flight validator exists for it — decrypt now, sync after `up` below.
+# Same custody for the image-generation catalog (holds the Novita key) —
+# decrypt now, validate below (check:catalog static + check:novita live), sync
+# after `up`.
 ENC_IMAGE_CATALOG="data/image-models.${ENV_NAME}.enc.yaml"
 if [ -f "$ENC_IMAGE_CATALOG" ]; then
   IMAGE_CATALOG_PLAIN="$(mktemp)"
@@ -125,6 +136,10 @@ CHAR_ENV="$CHAR_ENV" \
 # ratio is enforced structurally by assertLiveCostsMeasured on the write path.
 if [ -n "${IMAGE_CATALOG_PLAIN:-}" ]; then
   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs "$IMAGE_CATALOG_PLAIN"
+  # LIVE half: the key still AUTHENTICATES (a rotated key passes every static
+  # check and then fails 100% of paid renders). Third-party posture: 401/403
+  # blocks, a Novita outage warns — a vendor must not stop a security fix.
+  node scripts/novita-preflight.mjs "$IMAGE_CATALOG_PLAIN"
 fi
 
 DC="docker compose --env-file $ENV_FILE -f $COMPOSE_FILE${PROJECT:+ -p $PROJECT}"

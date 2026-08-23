@@ -7,7 +7,12 @@ import { firstValue, withParam } from "@/lib/url-params";
 import { listPublicCharacters } from "@/lib/characters/public-library";
 import { listCatalog } from "@/lib/characters/published-catalog";
 import type { Character } from "@/lib/characters/characters";
-import { listGalleryForCharacters, type GalleryTile } from "@/lib/community/gallery";
+import { type GalleryTile } from "@/lib/community/gallery";
+import {
+  listTagImages,
+  TAG_CHARACTER_CAP,
+  TAG_IMAGE_CAP,
+} from "@/lib/community/image-neighbourhood";
 import { displayTags, hasTagKey, relatedTags, tagLabel } from "@/lib/community/tags";
 import { TAG_SEGMENTS, TAG_SEGMENT_LABELS, tagKey, type TagSegment } from "@/lib/community/types";
 import { compactCount } from "@/lib/utils";
@@ -43,11 +48,14 @@ import { FilterChip } from "@/components/community/filter-chip";
 export const dynamic = "force-dynamic";
 
 /** How many of each kind a tag page renders. Long-tail pages are small; a
- *  runaway tag is capped with the cap disclosed.
+ *  runaway tag is capped with the cap disclosed. The two caps and the image read
+ *  itself now live in `image-neighbourhood.ts`, because the image page has to
+ *  reproduce this EXACT shelf for its filmstrip — one function, so a cap change
+ *  can never desync the grid from the strip (rule 3).
  *  ponytail: flat caps, no paging — the same call the 5c gallery and the 4b
  *  comment list made. Paging arrives when a real tag passes them. */
-const CHARACTER_CAP = 60;
-const IMAGE_CAP = 60;
+const CHARACTER_CAP = TAG_CHARACTER_CAP;
+const IMAGE_CAP = TAG_IMAGE_CAP;
 
 /** Below this many items a tag page is thin content — §8.1's ONE legitimate use
  *  of noindex (never for adult content, only for pages with nothing on them). */
@@ -90,16 +98,10 @@ const resolveTag = cache(async (rawParam: string): Promise<TagView | null> => {
 
   const all = await listPublicCharacters();
   const characters = all.filter((c) => hasTagKey(c, key)).slice(0, CHARACTER_CAP);
-  // Images ride the characters: the ids are already resolved, so this is one
-  // indexed read instead of a tag → image join that no schema supports.
-  const [images, catalog] = await Promise.all([
-    listGalleryForCharacters(
-      characters.map((c) => c.id),
-      "top",
-      IMAGE_CAP,
-    ),
-    listCatalog(),
-  ]);
+  // Images ride the characters (one indexed read, not a tag → image join no
+  // schema supports) — and through the SAME function the image page's filmstrip
+  // calls, so the strip is this grid.
+  const [images, catalog] = await Promise.all([listTagImages(key), listCatalog()]);
   return {
     chatCounts: new Map(catalog.map((e) => [e.publicId, e.chatStartedCount])),
     key,
@@ -211,6 +213,7 @@ export default async function TagPage(props: PageProps) {
                   key={`i:${cell.tile.publicId}`}
                   tile={cell.tile}
                   name={nameFor(cell.tile, view.characters)}
+                  origin={{ kind: "tag", tag: view.key }}
                 />
               ),
             )}

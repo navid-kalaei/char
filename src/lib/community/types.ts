@@ -345,6 +345,43 @@ export const GALLERY_SORT_LABELS: Record<GallerySort, string> = {
 };
 
 /**
+ * WHERE an image is being browsed FROM — the vocabulary behind `/i/<id>`'s
+ * `?from=`.
+ *
+ * An image page is never a leaf: it has ‹ ›, a filmstrip and a ✕, and all three
+ * are questions about the SHELF the reader was looking at, not about the image.
+ * The image row alone cannot answer them — one image sits in the global
+ * gallery, a tag, its character's gallery, its publisher's profile and its
+ * owner's library at once — so the shelf rides the URL. Absent means the
+ * character's own gallery, which is where a bare/shared link belongs.
+ *
+ * Grammar (`kind[:key][:sort]`, serialized by `imageOriginParam` in urls.ts,
+ * parsed by `parseImageOrigin` in validators.ts): every field is `[a-z0-9_]`,
+ * so `:` splits unambiguously — a handle, a tagKey and every sort literal
+ * exclude it by construction.
+ */
+export const IMAGE_ORIGIN_KINDS = ["character", "gallery", "tag", "user", "mine"] as const;
+export type ImageOriginKind = (typeof IMAGE_ORIGIN_KINDS)[number];
+
+/** The profile images tab's Top | New switch. It is CLIENT state there (a
+ *  reorder of already-rendered rows earns no URL), but it must reach the image
+ *  page anyway: prev/next that disagree with the grid the reader just tapped is
+ *  the whole bug this param exists to fix. */
+export const PROFILE_IMAGE_SORTS = ["top", "new"] as const;
+export type ProfileImageSort = (typeof PROFILE_IMAGE_SORTS)[number];
+
+export type ImageOrigin =
+  | { kind: "character" }
+  | { kind: "gallery"; sort: GallerySort }
+  | { kind: "tag"; tag: string }
+  | { kind: "user"; handle: string; sort: ProfileImageSort }
+  | { kind: "mine" };
+
+/** The default — a bare `/i/<id>`, and the fallback for anything unparseable or
+ *  unreadable. Never null: the page always has a shelf to fall back to. */
+export const CHARACTER_ORIGIN: ImageOrigin = { kind: "character" };
+
+/**
  * The tag page's All | Characters | Images segment (wireframe §4a). `all` is a
  * MIXED grid, not two stacked lists — the wireframe's point is that a tag reads
  * as a place.

@@ -14,8 +14,8 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { z } from "zod";
 import { ApiError, apiSend } from "@/lib/api-client";
+import { CharacterCloneResponseSchema } from "@/lib/validators";
 import { studioUrl } from "@/lib/app-urls";
 import { hasTagKey, popularTags } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
@@ -23,14 +23,6 @@ import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 import type { StudioCommunityCharacter } from "@/lib/studio/studio-schema";
 import { characterCloneApi } from "@/lib/api-urls";
-
-// Rule 4: the clone response is parsed, never `as`-trusted. `shortId` nullable
-// because a legacy lineage can lack one — and studioUrl MUST get a short id,
-// never a UUID (app-urls contract), so null is an error here, not a fallback.
-const CloneResponseSchema = z.object({
-  lineageId: z.string(),
-  shortId: z.string().nullable(),
-});
 
 const TAG_CHIP_LIMIT = 6;
 
@@ -55,20 +47,18 @@ export function useCloneAndGo() {
       const ctrl = new AbortController();
       ctrlRef.current = ctrl;
       try {
+        // Rule 4 + rule 11: parsed with the SHARED response schema — this file
+        // owning its own copy is how the a7640b825 reshape broke every studio
+        // clone while Discover's caller kept working.
         const res = await apiSend(
           "POST",
           characterCloneApi(publicId),
           undefined,
-          CloneResponseSchema,
+          CharacterCloneResponseSchema,
           { signal: ctrl.signal },
         );
-        if (!res.shortId) {
-          setError("Couldn’t open that character — try again.");
-          setBusyId(null);
-          return;
-        }
         // No setBusyId(null) on success — the navigation unmounts this surface.
-        router.push(studioUrl(res.shortId));
+        router.push(studioUrl(res.ref));
       } catch (err) {
         if (ctrl.signal.aborted) return;
         setError(

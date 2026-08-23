@@ -16,6 +16,7 @@ import { apiSend } from "@/lib/api-client";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 import { characterCloneApi } from "@/lib/api-urls";
+import { CharacterCloneResponseSchema } from "@/lib/validators";
 
 // Everything the peek dialog shows, pre-templated on the server. Built by
 // buildCharacterPeek (peek-data.ts) and carried on card/hero data so any
@@ -70,9 +71,14 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
   async function copyToEdit() {
     setCopying(true);
     try {
-      const data = await apiSend<{ ref?: string }>(
+      // The SHARED clone-response schema (rule 11): this caller's old inline
+      // `<{ ref?: string }>` generic was an unvalidated cast that would have
+      // silently mis-read the next reshape instead of failing loudly.
+      const data = await apiSend(
         "POST",
-        characterCloneApi(peek.characterRef)
+        characterCloneApi(peek.characterRef),
+        undefined,
+        CharacterCloneResponseSchema
       );
       const ref = data.ref;
       if (ref) {

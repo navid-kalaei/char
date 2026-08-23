@@ -21,7 +21,7 @@ export const MAX_IDEA_CHARS = 500;
 /**
  * How many suggestions / cast members one read returns.
  *
- * `GET /api/creator/ideas/[ref]` is the POLL target while a deal is in flight,
+ * `GET /api/ideas/[ref]` is the POLL target while a deal is in flight,
  * and the design deliberately makes an idea grow forever ("the 15th character
  * from one idea costs the same two taps as the 1st"), so an uncapped list would
  * make the hottest read grow without bound. The arrays are the newest N; the
@@ -726,10 +726,11 @@ export const creatorBuildDetailWireSchema = z.object({
    *  Null until the member is ready: an unborn character cannot be linked to,
    *  by construction. */
   characterRef: z.string().nullable(),
-  /** The born character's internal id — the publish flow's `character.id`
-   *  (`/api/community/characters/[id]/publish` takes the UUID, the same one
-   *  the library hands it). Null until ready, same rule as `characterRef`:
-   *  pre-birth, no character identifier of any kind crosses the creator wire. */
+  /** The born character's internal lineage uuid. NOTE the publish flow no
+   *  longer takes it: publishing is `POST /api/community/characters` with the
+   *  humane `characterRef` (§10 A2) — this uuid is for server-keyed reads only.
+   *  Null until ready, same rule as `characterRef`: pre-birth, no character
+   *  identifier of any kind crosses the creator wire. */
   lineageId: z.string().nullable(),
   /** Current card snapshot — the `baseCardId` the next ✎ commit must send. */
   cardId: z.string(),
@@ -781,10 +782,12 @@ export const creatorBuildDetailWireSchema = z.object({
    *  hand, the lore page shows the whole book. */
   lore: z
     .object({
-      bookId: z.string(),
-      /** The book's humane short id — the ONLY ref links may use
-       *  (`lorebookEditorUrl`); `bookId` is the UUID the entry APIs take,
-       *  and UUID URLs deliberately 404. */
+      /** The book's humane short id — the ONE ref for both links
+       *  (`lorebookEditorUrl`) and the entry APIs (`lorebookEntryApi`), which
+       *  resolve short refs only. There used to be a `bookId` twin here whose
+       *  comment claimed it was "the UUID the entry APIs take" — it carried the
+       *  SAME short id under a second name, and two names for one value is how
+       *  wire drift starts (rule 11). */
       bookRef: z.string(),
       entries: z.array(
         z.object({

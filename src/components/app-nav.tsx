@@ -29,9 +29,15 @@ import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH } from "@/lib/community/urls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
-import { MyImagesRow, MY_IMAGES_PATH, useNavImages, YourLatestCard } from "@/components/nav-images";
+import { MyImagesRow, useNavImages, YourLatestCard } from "@/components/nav-images";
 import { cn, initialsFrom } from "@/lib/utils";
-import { CHARACTERS_PATH, CHAT_IMPORT_PATH, CHATS_PATH, creatorIdeasUrl } from "@/lib/app-urls";
+import {
+  CHARACTERS_PATH,
+  CHAT_IMPORT_PATH,
+  CHATS_PATH,
+  MY_IMAGES_PATH,
+  creatorIdeasUrl,
+} from "@/lib/app-urls";
 
 type NavItem = {
   href: string;

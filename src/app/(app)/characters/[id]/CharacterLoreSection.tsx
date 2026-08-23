@@ -79,7 +79,9 @@ export function CharacterLoreSection({
     const trimmed = name.trim();
     if (!trimmed) return;
     return run(async () => {
-      const res = await apiSend<LoreView & { created: { id: string; name: string } }>(
+      // The route returns the new book's humane `ref` (§10 A2) — the old
+      // `id` annotation was the pre-refactor shape.
+      const res = await apiSend<LoreView & { created: { ref: string; name: string } }>(
         "POST",
         base,
         { name: trimmed }

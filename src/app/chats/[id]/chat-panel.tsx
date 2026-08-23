@@ -61,7 +61,13 @@ import { ChatCreditNotice } from "./chat-credit-notice";
 import { ChatTruncationNotice } from "./chat-truncation-notice";
 import type { TruncationNotice } from "@/lib/inference/protocol";
 import { TypingIndicator } from "./typing-indicator";
-import { characterChatsApi, chatLoreApi, chatMemoryApi } from "@/lib/api-urls";
+import {
+  characterChatsApi,
+  chatLoreApi,
+  chatMemoryApi,
+  chatMemoryEntityApi,
+  chatMemorySceneApi,
+} from "@/lib/api-urls";
 
 /** "v3" or "v3 · Spicier rewrite" for the update banner. */
 function versionText(version: number, label: string | null): string {
@@ -437,13 +443,13 @@ export function ChatPanel({
       const clean = text.trim();
       if (!clean) return;
       try {
-        await apiSend("PATCH", `${memoryBase}/scene`, { note: clean });
+        await apiSend("PATCH", chatMemorySceneApi(chatRef), { note: clean });
         setMemoryRefresh((n) => n + 1);
       } catch {
         /* best-effort */
       }
     },
-    [memoryBase]
+    [chatRef]
   );
   // Conversational "(forget: …)" — match a remembered entity by name/alias and
   // drop it. Best-effort.
@@ -458,14 +464,17 @@ export function ChatPanel({
           all.find((e) => e.name.toLowerCase() === q || e.aliases.some((a) => a.toLowerCase() === q)) ??
           all.find((e) => e.name.toLowerCase().includes(q));
         if (hit) {
-          await apiSend("DELETE", `${memoryBase}/${encodeURIComponent(hit.id)}`);
+          // `hit.ref` (the humane short id), NOT `hit.id` (the internal uuid):
+          // the entity route resolves short refs only, so the uuid 404'd into
+          // this catch and the forget verb silently did nothing.
+          await apiSend("DELETE", chatMemoryEntityApi(chatRef, hit.ref));
           setMemoryRefresh((n) => n + 1);
         }
       } catch {
         /* best-effort */
       }
     },
-    [memoryBase]
+    [memoryBase, chatRef]
   );
 
   // When the parent re-renders with a different chat session — e.g. after the

@@ -51,7 +51,10 @@ function isPublic(pathname: string): boolean {
   // card avatars, and the start-a-chat entry (which bounces to /login itself
   // when the visitor isn't signed in).
   if (pathname.startsWith("/api/public-avatars/")) return true;
-  if (pathname.startsWith("/start/")) return true;
+  // Bare "/start" included for the same reason as bare /u,/p,/s,/c,/i,/t below:
+  // it 404s cleanly instead of 307ing to /login and dead-ending at a post-login
+  // 404 (no page exists at the bare path).
+  if (pathname === "/start" || pathname.startsWith("/start/")) return true;
   // Public profiles /u/[handle] (community §7): readable logged-out and by
   // crawlers; signed-in gates (18+ lockout, onboarding) are enforced by the
   // (public) route-group layout, not here. Bare "/u" is included so it 404s
@@ -116,6 +119,23 @@ function isPublic(pathname: string): boolean {
   // Crawler plumbing (§8.1). Both list PUBLIC pages only; the sitemap's queries
   // exclude tombstones and archived rows, and robots.txt just points at it.
   if (pathname === "/sitemap.xml" || pathname === "/robots.txt") return true;
+  // Root file-based metadata (app/opengraph-image.tsx, twitter-image.tsx,
+  // apple-icon.tsx, manifest.ts). Next serves these EXTENSION-LESS (plus
+  // generated -<id> variants), so the matcher's static-file exemption never
+  // catches them — and their consumers (OG/Twitter scrapers, the browser's
+  // manifest fetch, iOS home-screen save) all arrive with NO cookie. Without
+  // this they 307 to /login: every default link unfurl breaks and the PWA
+  // becomes uninstallable. /icon.svg escapes via its extension. Prefix match
+  // on purpose for the generated-variant forms; nothing else lives under
+  // these names.
+  if (
+    pathname.startsWith("/opengraph-image") ||
+    pathname.startsWith("/twitter-image") ||
+    pathname.startsWith("/apple-icon") ||
+    pathname === "/manifest.webmanifest"
+  ) {
+    return true;
+  }
   // Stripe webhook: server-to-server with no session cookie. Unauthenticated by
   // design — gated by Stripe signature verification in the route handler, not
   // by the session. Without this it 401s here and no top-up ever credits.

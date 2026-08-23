@@ -25,11 +25,9 @@ import {
 } from "@/lib/validators";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
-import { CHARACTERS_PATH } from "@/lib/app-urls";
+import { CHARACTERS_PATH, MY_IMAGES_PATH } from "@/lib/app-urls";
 import { BILLING_BALANCE_API } from "@/lib/api-urls";
 
-/** The library page this nav entry owns. */
-export const MY_IMAGES_PATH = "/images";
 /** Always the tooltip, at every rung of the dot's teach-then-collapse ladder. */
 const DOT_TOOLTIP = "New images since your last visit";
 /** How many thumbs the strip shows beside the live spinner slot. */

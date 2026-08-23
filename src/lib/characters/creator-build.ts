@@ -2336,7 +2336,7 @@ export async function getMemberDetail(
         const e = byId.get(id);
         return e ? [{ id: e.id, title: e.title, keys: e.keys, content: e.content }] : [];
       });
-      lore = { bookId: build.loreBookId, bookRef: book.id, entries };
+      lore = { bookRef: book.id, entries };
     }
   }
 

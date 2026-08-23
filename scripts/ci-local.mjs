@@ -90,6 +90,9 @@ if (failed) {
         DATABASE_URL: `postgresql://ci:ci@localhost:${PG_PORT}/ci`,
         BETTER_AUTH_SECRET: "ci-not-a-real-secret-ci-not-a-real-secret",
         NODE_ENV: "test",
+        // SENTRY_DSN is boot-required (observability-gate); mirror CI's explicit
+        // opt-out so the DB suites' servers boot without an error backend.
+        CHAR_ALLOW_NO_OBSERVABILITY: "1",
       },
     };
     step("db:setup (bootstrap from empty)", "npm", ["run", "db:setup"], dbEnv);

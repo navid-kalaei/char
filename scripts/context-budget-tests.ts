@@ -513,7 +513,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
 // network side effect. A doomed turn (prompt can't fit the window → budget.overflow)
 // must 400 with `context_overflow` BEFORE the summariser debits the wallet, before the
 // reserve is held, and before the provider is called — it must cost nothing and never
-// round-trip. That is an ORDERING invariant in src/app/api/chat/route.ts; like the
+// round-trip. That is an ORDERING invariant in src/app/api/chats/[id]/messages/route.ts; like the
 // composer source-guards above it is pinned against the source text, because tsc/lint
 // cannot see a reorder that moves reserveTurn ahead of the overflow gate. The behaviour
 // the order protects (overflow is set for an unfittable prompt) is proven in
@@ -521,7 +521,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
 // it before spending money or bytes.
 console.log("\n§11.16 STEP 3: pre-flight overflow reject precedes reserve + network");
 {
-  const routeSrc = readFileSync(new URL("../src/app/api/chat/route.ts", import.meta.url), "utf8");
+  const routeSrc = readFileSync(new URL("../src/app/api/chats/[id]/messages/route.ts", import.meta.url), "utf8");
   const firstOverflow = routeSrc.indexOf('code: "context_overflow"'); // pre-flight gate
   const lastOverflow = routeSrc.lastIndexOf('code: "context_overflow"'); // authoritative gate
   const summariseAt = routeSrc.indexOf("await maybeSummarise("); // summariser debit (managed)
@@ -554,7 +554,7 @@ console.log("\n§11.16 STEP 3: pre-flight overflow reject precedes reserve + net
 // one that quietly re-serialises the three starts.
 console.log("\n§11.17: tokenizer preload is awaited before the budget reads exactness");
 {
-  const routeSrc = readFileSync(new URL("../src/app/api/chat/route.ts", import.meta.url), "utf8");
+  const routeSrc = readFileSync(new URL("../src/app/api/chats/[id]/messages/route.ts", import.meta.url), "utf8");
   const startTok = routeSrc.indexOf("preloadTokenizer(");
   const startCaps = routeSrc.indexOf("getModelCapabilities(");
   const startImported = routeSrc.indexOf("isImported(");

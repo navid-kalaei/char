@@ -345,6 +345,7 @@ export default async function ProfilePage(props: PageProps) {
         <ProfileTabs
           active={activeTab}
           basePath={profileUrl(profile.handle)}
+          handle={profile.handle}
           displayName={profile.name}
           isOwn={isOwn}
           counts={counts}

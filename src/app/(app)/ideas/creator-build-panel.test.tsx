@@ -116,8 +116,7 @@ function detailWire(overrides: Record<string, unknown> = {}) {
       identity: { age: "34", pronouns: "she/her", hook: "she thinks you're the storm" },
     },
     lore: {
-      bookId: "book-1",
-      bookRef: "lb-short-1",
+            bookRef: "lb-short-1",
       entries: [{ id: "e1", title: "Vess Point", keys: ["vess", "light"], content: "The light." }],
     },
     published: null,
@@ -489,7 +488,7 @@ describe("Lore rows are removable and editable in place", () => {
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith(
         "DELETE",
-        "/api/lorebooks/book-1/entries/e1",
+        "/api/lorebooks/lb-short-1/entries/e1",
         undefined,
         undefined,
         expect.anything(),

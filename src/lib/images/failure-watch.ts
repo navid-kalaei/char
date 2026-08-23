@@ -14,7 +14,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { numEnv } from "@/lib/env-flags";
-import { reportError } from "@/lib/report-error";
+import { postDiscordBilling, reportError } from "@/lib/report-error";
 
 /** Failures within this window trip the alert. */
 const WINDOW_MINUTES = 15;
@@ -56,6 +56,14 @@ export async function sweepImageFailureSpike(now = Date.now()): Promise<FailureS
           "users are being refunded but the platform is paying provider COGS for nothing; " +
           "check the screen model and the image provider",
       ),
+    );
+    // Mirror to Discord — a COGS-burn signal must reach a human on a channel
+    // INDEPENDENT of the error backend (if GlitchTip is the thing that broke,
+    // reportError above is exactly what gets dropped). No-ops without the
+    // webhook; the 1h cooldown above throttles both channels together.
+    postDiscordBilling(
+      `🚨 **[${process.env.CHAR_ENV || "dev"}] image failure spike** — ${count} failed generations in ${WINDOW_MINUTES}min (threshold ${threshold}). ` +
+        "Users are refunded but the platform pays provider COGS for nothing; check the screen model and the image provider.",
     );
     console.error(`[image-failure-watch] SPIKE: ${count} failures in ${WINDOW_MINUTES}min`);
     return { count, threshold, alerted: true };

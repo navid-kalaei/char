@@ -20,6 +20,7 @@ import { usdFromMicro } from "@/components/images/price";
 import { PublishImageButton } from "@/components/community/publish-image";
 import { cn } from "@/lib/utils";
 import { imageApi, imageAvatarApi, imagesApi } from "@/lib/api-urls";
+import { publishedImageUrl } from "@/lib/community/urls";
 
 /** The images-list SWR key for one subject. Since §10 A4 the per-subject lists
  *  are sub-collections under their parent, so this is a PATH, not a query — the
@@ -233,8 +234,11 @@ export function CharacterImageLibrary({
         publish={publish}
         characterName={characterName}
         onSetAsAvatar={async (img) => {
+          // Key is `characterRef` — the route's schema requires exactly one of
+          // characterRef/personaRef; the old `characterLineageRef` spelling was
+          // stripped as unknown, so every Set-as-avatar from this library 400'd.
           await apiSend("POST", imageAvatarApi(img.id), {
-            characterLineageRef: lineageRef,
+            characterRef: lineageRef,
           });
           setViewing(null);
           // The avatar lives on a NEW card snapshot, so the surrounding editor is
@@ -353,7 +357,10 @@ export function ImageViewer({
               // The link goes where the social thread lives — this viewer never
               // mounts reactions/comments itself, it only reports the tallies.
               <Link
-                href={image.published.url}
+                // `from=m`: opened from your own library, so the image page's
+                // ‹ ›, filmstrip and ✕ page YOUR published images and land back
+                // here — not on the character's gallery.
+                href={publishedImageUrl(image.published.id, { kind: "mine" })}
                 className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-secondary"
               >
                 Published ✓ · {image.published.reactions} ♥ · {image.published.comments} 💬

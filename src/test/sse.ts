@@ -22,7 +22,7 @@ function streamFrom(chunks: string[]): ReadableStream<Uint8Array> {
   });
 }
 
-/** A streamable 200 Response from raw text chunks (what fetch("/api/chat") returns). */
+/** A streamable 200 Response from raw text chunks (what the chat message stream — POST /api/chats/[id]/messages — returns). */
 export function streamResponse(chunks: string[], init?: ResponseInit): Response {
   return new Response(streamFrom(chunks), { status: 200, ...init });
 }

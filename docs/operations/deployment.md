@@ -53,8 +53,12 @@ repo checkout on the server, with `.env.production` already filled in.
 git pull
 # One gated command — deploy.sh runs the whole ordered sequence:
 #   1/8 decrypt env (.enc via sops, transient)
-#   2/8 check:env + LIVE preflights (Stripe, Discord billing channel — each blocks
-#       only on a PROVEN misconfig; a vendor outage warns)   3/8 check:catalog
+#   2/8 check:env + LIVE preflights: Stripe + Discord block only on a PROVEN
+#       misconfig (a vendor outage warns); GlitchTip + Langfuse (self-hosted)
+#       block on ANY failure incl. unreachable — the boot gate would refuse
+#       those containers anyway
+#       3/8 check:catalog (+ live Novita key auth on the image catalog:
+#       401/403 blocks, a Novita outage warns — vendor doctrine)
 #   4/8 PRE-MIGRATION BACKUP (unconditional — no skip flag; a backup failure aborts)
 #   5/8 MIGRATION REHEARSAL — restores the backup just taken into a scratch DB and
 #       runs the new migrator image against it; a migration that would fail on
@@ -585,7 +589,7 @@ webhook URLs use your real domain in place of `char.chat`.
 | **LLM task-run retention prune** | `CHAR_RETENTION_INTERVAL_MS` (blank = ON @ 24 h) (runtime) | runtime | None — tiered retention (D10c): scrubs raw `llm_task_run` bodies (input/output/final_text) older than **30 days** (`RAW_BODY_RETENTION_DAYS`) while keeping per-version aggregate stats forever. Batched (partition-friendly, never one big DELETE); DAILY, fleet advisory-locked (one instance per tick), first sweep ~2 min after boot. `0` turns it OFF (run the prune from external cron instead). When `CHAR_PROMPT_PLATFORM=langfuse`, the SAME sweep also prunes the **derived Langfuse trace copy** older than the SAME 30-day window via its delete API (Langfuse OSS TTL is Enterprise-gated, so we drive it) — best-effort, so a Langfuse hiccup never fails the Postgres scrub. Separately, `llm_task_run` rows **cascade-delete** with the user account (R15b) via the account-delete hook, which also best-effort erases the user's Langfuse traces (ClickHouse rows + MinIO blobs). |
 | **Secondary social links** | `NEXT_PUBLIC_SOCIAL_X_URL`, `…_REDDIT_URL`, `…_GITHUB_URL` (build) | build | None — just URLs. Shown in footer + Settings → Community; blank hides each. |
 | **Product analytics** | `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` (build) | build | [posthog.com](https://posthog.com) → Project API Key. Blank = analytics never load. |
-| **Error monitoring** (self-hosted GlitchTip) | `SENTRY_DSN` (runtime) **+** `NEXT_PUBLIC_SENTRY_DSN` (build, optional) | both | Bring up the GlitchTip overlay and copy a project DSN — see [§8 Error monitoring](#error-monitoring-glitchtip) below. Both blank = reporting off (errors go to container logs only). Server DSN alone = server errors only; add the public client DSN for browser errors too. |
+| **Error monitoring** (self-hosted GlitchTip) | `SENTRY_DSN` (runtime, **REQUIRED**) **+** `GLITCHTIP_API_TOKEN` (runtime, REQUIRED for deploy targets) **+** `NEXT_PUBLIC_SENTRY_DSN` (build, optional) | both | Bring up the GlitchTip overlay and copy a project DSN (key DASH-LESS) — see [§8 Error monitoring](#error-monitoring-glitchtip) below. **The app refuses to BOOT without a live, valid `SENTRY_DSN`** (`src/lib/observability-gate.ts`, owner call 2026-08-22); `npm run check:env` errors on blank/malformed, and `npm run check:glitchtip` (`scripts/glitchtip-preflight.mjs`, deploy.sh step 2/8) **blocks the deploy** unless a canary event is accepted, stored (deep-verified via the API token), and ≥1 alert rule exists. Explicit opt-out: `CHAR_ALLOW_NO_OBSERVABILITY=1` (CI/emergency only). Server DSN alone = server errors only; add the public client DSN for browser errors too. |
 | **Billing alerts → Discord** | `DISCORD_BILLING_WEBHOOK_URL` (runtime, SECRET) | runtime | Discord channel → Settings → Integrations → Webhooks → copy URL. Every `payment-anomaly` (wallet drift, clawbacks, Stripe smells, payment-watch pattern detectors) posts a facts line + admin deep link + JSON payload. **REQUIRED in production** (`CHAR_ENV=production`): it is the only PUSH path an alert takes to a human, so `npm run check:env` **errors** on a blank *or* malformed value there — and `npm run check:discord` (`scripts/discord-preflight.mjs`, run by `deploy.sh` step 2/8) POSTs a real ping: 401/403/404 = deleted/rotated webhook → **blocks the deploy**; 429/5xx/network → warns and continues. Optional on staging/dev (blank = channel off; log + GlitchTip still fire). The channel also receives a **weekly margin heartbeat** (models checked, worst price/cost ratio, priced-debit volume, pricing-fetch health) from the margin-watch loop, so a dead channel is noticed between incidents rather than during one. Payment-watch tuning knobs (`CHAR_PAYMENT_WATCH_INTERVAL_MS`, `CHAR_PAYWATCH_*`, `CHAR_TOPUP_MAX_PER_HOUR`) are optional with safe defaults — see `.env.production.example` + billing doc §6. |
 
 > LLM model defaults (default model, completion source, temperature, context
@@ -1357,20 +1361,40 @@ Notes:
 
 ### Error monitoring (GlitchTip)
 
-> **Agent: skip this entire section unless you were explicitly asked to set up error
-> monitoring.** Nothing here is required for a working deploy. Everything below is the
-> *only* place the second compose file (`docker-compose.glitchtip.yml`) and the
-> `SENTRY_*` / `GLITCHTIP_*` vars are used.
+> **REQUIRED since 2026-08-22 (owner call).** `SENTRY_DSN` is boot-required in
+> EVERY environment: `src/lib/observability-gate.ts` refuses to start unless the
+> DSN is set, well-formed (dash-less key), **and** the backend answers a live
+> ingest probe — unreachable included. `npm run check:env` errors on a blank or
+> malformed DSN, and the GlitchTip preflight (`npm run check:glitchtip`, run by
+> `deploy.sh` step 2/8) blocks the deploy unless a canary event is accepted,
+> actually **stored** (async worker proven alive via `GLITCHTIP_API_TOKEN`), and
+> the project has ≥1 alert rule. The ONLY escape hatch is the explicit
+> `CHAR_ALLOW_NO_OBSERVABILITY=1` (CI runners set it; an operator may set it in
+> a genuine emergency — every report then silently no-ops).
+>
+> **Post-deploy check (the one leg code can't verify):** the preflight's canary
+> event must have produced a notification e-mail — if it didn't, fix the
+> GlitchTip e-mail settings / alert-rule recipients; events were stored but
+> nobody is being told.
+>
+> **Mid-run detection:** the app also runs an hourly **observability heartbeat**
+> (`src/lib/observability-heartbeat.ts`, `CHAR_OBS_HEARTBEAT_INTERVAL_MS`, 0 =
+> off): a canary through the real SDK path, store-verified via
+> `GLITCHTIP_API_TOKEN` (forwarded to the container). A miss — backend died
+> after boot, worker/redis down, token revoked — screams via container log +
+> the Discord billing webhook, the channels that don't depend on the broken
+> backend. Without the token it degrades to send-only. Optional extra for the
+> app-fully-down case: point a GlitchTip **uptime monitor** at the public
+> `/api/health` (GlitchTip → Uptime → Add monitor).
 
-Optional, self-hosted, and **off by default**. GlitchTip is a Sentry-API-compatible
-error tracker, so the app's `@sentry/nextjs` SDK reports to it unchanged. Every error
-payload is scrubbed (`src/lib/sentry-scrub.ts`, reusing the same `redactSecrets`
-guard that keeps secrets out of client responses) and stays on **your** infra — nothing
-goes to a third-party cloud. The app **never depends** on GlitchTip: if it's down, error
-reporting silently no-ops and the app keeps serving.
+GlitchTip is a Sentry-API-compatible error tracker, so the app's
+`@sentry/nextjs` SDK reports to it unchanged. Every error payload is scrubbed
+(`src/lib/sentry-scrub.ts`, reusing the same `redactSecrets` guard that keeps
+secrets out of client responses) and stays on **your** infra — nothing goes to a
+third-party cloud.
 
-It ships as an opt-in overlay file (`docker-compose.glitchtip.yml`) so the normal deploy
-never has to set its vars.
+It ships as an overlay file (`docker-compose.glitchtip.yml`); the app stack and
+the GlitchTip stack are deployed together on the same host.
 
 1. **Set the overlay secrets** in `.env.production` (generate with `openssl rand -hex 24`):
 

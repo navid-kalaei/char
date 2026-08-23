@@ -358,7 +358,12 @@ without touching its own import lines.
   (Sentry → self-hosted GlitchTip); never leak raw provider/ST errors to the
   client — classify with `src/lib/upstream-error.ts`, scrub with
   `src/lib/sentry-scrub.ts`. New integrations document their config in
-  `.env.production.example` + deployment §8.
+  `.env.production.example` + deployment §8. **`SENTRY_DSN` is boot-REQUIRED in
+  every environment, dev included** (`src/lib/observability-gate.ts` refuses to
+  start on a missing/invalid/unreachable backend; `check:env` +
+  `check:glitchtip` block deploys first). The only opt-out is the explicit
+  `CHAR_ALLOW_NO_OBSERVABILITY=1` (CI runners set it) — a suite that boots a
+  server either inherits `.env.local`'s DSN or sets that flag.
 
 ## Dev server etiquette
 

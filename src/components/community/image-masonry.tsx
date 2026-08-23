@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ImageTile } from "@/components/community/image-tile";
 import type { ReactionBarProps } from "@/components/community/reaction-bar";
 import type { GalleryTile } from "@/lib/community/gallery";
+import type { ImageOrigin } from "@/lib/community/types";
 
 /**
  * The masonry image grid — `/i` (retention wireframe §1a/§1c) and the
@@ -37,11 +38,15 @@ export function ImageMasonry({
   tiles,
   /** Character name per publication id, for the alt text; missing = generic. */
   names,
+  origin,
   emptyState,
   quickReact,
 }: {
   tiles: GalleryTile[];
   names?: Record<string, string>;
+  /** The shelf these tiles ARE (`/i`'s sort, a tag) — threaded to the image
+   *  page so its arrows and filmstrip page THIS grid. */
+  origin?: ImageOrigin;
   emptyState?: React.ReactNode;
   /** Opt-in per-tile ReactionBar (gallery only) — plain objects, serializable
    *  across the server→client boundary (no Map). */
@@ -96,6 +101,7 @@ export function ImageMasonry({
             key={tile.publicId}
             tile={tile}
             name={names?.[tile.characterPublicId]}
+            origin={origin}
             quickReact={
               quickReact && {
                 // Inline empty state rather than EMPTY_REACTIONS, which lives in

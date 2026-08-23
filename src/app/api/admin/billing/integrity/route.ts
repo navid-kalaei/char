@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAdmin } from "@/lib/auth/current-user";
+import { userRefsById } from "@/lib/auth/user-refs";
 import { verifyAllBalanceInvariants } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
@@ -39,11 +40,15 @@ export interface IntegrityResponse {
  */
 export const GET = withAdmin(async (_req, _ctx, _userId) => {
   const { checked, drifted } = await verifyAllBalanceInvariants();
+  const sample = drifted.slice(0, MAX_DRIFT_ROWS);
+  // §10 A2 at the wire: the invariant scan keys on the wallet's uuid; the admin
+  // panel's emailFor map speaks user.short_id. Uuid falls back to itself.
+  const refs = await userRefsById(sample.map((d) => d.userId));
   const payload: IntegrityResponse = {
     checked,
     driftedCount: drifted.length,
-    drifted: drifted.slice(0, MAX_DRIFT_ROWS).map((d) => ({
-      userId: d.userId,
+    drifted: sample.map((d) => ({
+      userId: refs.get(d.userId) ?? d.userId,
       cachedUsd: d.cached / MICRO_PER_USD,
       summedUsd: d.summed / MICRO_PER_USD,
       // Positive = the cache over-states the ledger (the user was credited money
