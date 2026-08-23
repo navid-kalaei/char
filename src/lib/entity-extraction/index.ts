@@ -71,7 +71,10 @@ import {
   estimateCost,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
+  MICRO_PER_USD,
 } from "@/lib/billing/usage-pricing";
+import { traceGeneration } from "@/lib/prompts/platform";
+import { randomUUID } from "node:crypto";
 import { isExactTokenizer, preloadTokenizer } from "@/lib/prompts/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 import { truthyEnv } from "@/lib/env-flags";
@@ -205,6 +208,10 @@ export interface ExtractResult {
   /** Roadmap P2 — the scene update the model emitted alongside the upserts; null
    *  when omitted (unchanged) or when the outcome is `failed` (never trusted). */
   scene: SceneState | null;
+  /** The exact prompt sent (system + user, joined) — for the platform trace. */
+  promptText: string;
+  /** The raw model output text — for the platform trace. */
+  rawText: string;
   /** Wall time of this extraction call (both attempts on a structured→free-text
    *  fallback). Metered into usage_event.generation_duration_ms and the
    *  `memory_extraction` behavioral row so extraction latency is admin-visible. */
@@ -359,6 +366,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     // A combined pass always carries a summary field (possibly ""); a plain pass
     // leaves it undefined so callers can tell the two apart.
     const summary = combined ? (r.summary ?? "") : undefined;
+    const promptText = promptMessages.map((m) => m.content).join("\n\n");
     if (r.hasProviderUsage) {
       return {
         upserts: r.upserts,
@@ -372,6 +380,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
         summary,
         scene: r.scene,
         durationMs,
+        promptText,
+        rawText: r.text,
       };
     }
     await preloadTokenizer(exModel).catch(() => null);
@@ -387,6 +397,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       summary,
       scene: r.scene,
       durationMs,
+      promptText,
+      rawText: r.text,
     };
   };
 
@@ -669,6 +681,10 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
 
 export interface MaybeExtractArgs {
   userId: string;
+  /** Per-chat-turn flow trace id (minted by the chat route) — extraction chunks
+   *  nest under the turn's tree. Absent (manual/backfill), a per-pass flow is
+   *  minted so multi-chunk windows still render as one tree. */
+  flowId?: string;
   /** The live chat session (read for extractedThrough; advanced via setExtracted). */
   chat: ChatSession;
   /** The post-swipe-slice history the prompt is composed against. */
@@ -742,6 +758,11 @@ const CLEAN_PASS: ExtractionPassOutcome = { committedChunks: 0, failure: null };
 export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<ExtractionPassOutcome> {
   const { userId, chat, history, settings, characterName, characterId, charModel, budget, dryRun } = args;
   const manual = args.manual === true;
+  // One flow trace per extraction pass: chunks + a refusal escalation nest as
+  // one tree. Inside a chat turn the route's per-turn flow id is used instead,
+  // so the extraction lands in the SAME tree as the reply and summary.
+  const flowId = args.flowId ?? randomUUID();
+  const flowName = args.flowId != null ? "chat_turn" : "memory_extraction";
   if (dryRun || !settings.memoryEnabled) return CLEAN_PASS;
 
   // Concern 6 — the SHARED PASS. When on, each extraction call ALSO returns the
@@ -813,6 +834,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
     // Best-effort by contract (maybeSummarise swallows its own failures).
     await maybeSummarise({
       userId,
+      flowId, // stay inside this pass's flow tree (turn or memory_extraction)
       chat,
       history,
       settings,
@@ -1004,6 +1026,30 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
           dedupKey: `extraction:${refId}`,
         }),
       ];
+      traceGeneration({
+        userId,
+        task: "entity_extraction",
+        model: modelId,
+        input: res.promptText,
+        output: res.rawText || null,
+        sessionId: `chat:${chat.id}`,
+        flowId,
+        flowName,
+        groupId: refId,
+        costMicro: Math.round(cost.costUsd * MICRO_PER_USD),
+        durationMs: res.durationMs,
+        metadata: {
+          chatId: chat.id,
+          characterId,
+          refId,
+          outcome: res.outcome,
+          path: res.path,
+          escalated: refId.endsWith(":x"),
+        },
+        ...(res.outcome === "failed"
+          ? { level: "ERROR" as const, statusMessage: `failed: ${res.reason ?? "unknown"}` }
+          : {}),
+      });
       if (usedModel) {
         const exMicro = quoteFromTokensPriceMicro(
           usedModel.price,

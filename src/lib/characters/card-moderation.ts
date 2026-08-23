@@ -9,7 +9,8 @@ import { getProvider } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
 import { logUpstreamError } from "@/lib/inference/upstream-error";
 import { recordUsage } from "@/lib/billing/usage-log";
-import { estimateCost } from "@/lib/billing/usage-pricing";
+import { estimateCost, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { traceGeneration } from "@/lib/prompts/platform";
 
 /**
  * Best-effort content moderation for imported character cards.
@@ -191,6 +192,15 @@ export async function moderateCardText(args: ModerateArgs): Promise<ModerationVe
       priceKnown: est.priceKnown,
     });
     const out = completionText(json);
+    traceGeneration({
+      userId: args.userId,
+      task: "card_moderation",
+      model: args.connection.model,
+      input: buildModerationPrompt(text),
+      output: out || null,
+      costMicro: est.costUsd != null ? Math.round(est.costUsd * MICRO_PER_USD) : null,
+      metadata: { source: args.connection.source },
+    });
     const verdict = parseVerdict(out);
     if (!verdict) {
       logUpstreamError("import/moderation", null, `unparseable verdict: ${out.slice(0, 120)}`);

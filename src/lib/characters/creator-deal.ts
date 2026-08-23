@@ -38,7 +38,8 @@ import {
   reserveForTurn,
   settleTurn,
 } from "@/lib/billing/wallet";
-import { quoteBaseCostMicro } from "@/lib/billing/usage-pricing";
+import { quoteBaseCostMicro, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { traceGeneration } from "@/lib/prompts/platform";
 import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
@@ -264,6 +265,10 @@ async function generateConcept(
    *  back to the pin — the QUOTE still holds (the frozen price), the COGS
    *  variance is the platform's, never the user's. */
   preferredModelId?: string | null,
+  sessionId?: string,
+  flowId?: string,
+  /** The idea this hand is dealt for — trace metadata, filterable in Langfuse. */
+  ideaId?: string,
 ): Promise<GeneratedCard | null> {
   try {
     const active = await getActivePrompt("creator_suggestion");
@@ -293,6 +298,21 @@ async function generateConcept(
         task: "creator_suggestion",
         hasProviderUsage: !cfg.noUsage,
         ...usage,
+      });
+      // Fake branch traces too (no rendered prompt) — FakePlatform wiring assertions.
+      traceGeneration({
+        userId,
+        task: "creator_suggestion",
+        model: preferredModelId ?? active.model,
+        input: "",
+        output: JSON.stringify(concept),
+        sessionId,
+        flowId,
+        flowName: "creator_deal",
+        metadata: { ideaId },
+        promptId: active.id,
+        promptVersion: active.version,
+        variant: active.variant,
       });
       const fakeBase = quoteBaseCostMicro({
         providerCostUsd: usage.costUsd,
@@ -382,6 +402,23 @@ async function generateConcept(
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
       durationMs: result.durationMs,
+    });
+    traceGeneration({
+      userId,
+      task: "creator_suggestion",
+      model: model.id,
+      input: `${rendered.system}\n\n${rendered.user}`,
+      output: result.object ? JSON.stringify(result.object) : null,
+      sessionId,
+      flowId,
+      flowName: "creator_deal",
+      promptId: active.id,
+      promptVersion: active.version,
+      variant: active.variant,
+      costMicro: result.costUsd != null ? Math.round(result.costUsd * MICRO_PER_USD) : null,
+      durationMs: result.durationMs,
+      metadata: { servedModel: primary.model, ideaId },
+      ...(result.object ? {} : { level: "ERROR" as const, statusMessage: `no_object: ${result.finishReason ?? "unknown"}` }),
     });
     if (!result.object) {
       // A card that billed the platform for a call and produced no usable object
@@ -634,6 +671,9 @@ async function runCard(
     deal.userId,
     { idea: args.idea, angle, avoid: args.avoid, index: args.index },
     deal.modelId,
+    `deal:${deal.id}`,
+    deal.id,
+    deal.ideaId,
   );
   if (!card) {
     await releaseReserve(deal.userId, reserveId).catch(() => {});

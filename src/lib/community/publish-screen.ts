@@ -25,6 +25,8 @@ import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/bi
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { traceGeneration } from "@/lib/prompts/platform";
 import type { ModelMessage } from "ai";
 
 const SCREEN_TIMEOUT_MS = 60_000;
@@ -40,7 +42,11 @@ const FAKE_MARKERS: Array<{ marker: string; result: PublishScreenResult | "throw
 
 /** Fake-path usage row (G1) — the seam fakes only the provider call; metering
  * stays REAL (the CHAR_FAKE_INFERENCE precedent), so tests can assert rows. */
-function recordFakeScreenUsage(userId: string, model: string): void {
+function recordFakeScreenUsage(
+  userId: string,
+  model: string,
+  flow?: { sessionId?: string; flowId?: string; flowName?: string },
+): void {
   const cfg = resolveFakeConfig();
   recordInternalTaskUsage({
     kind: "screen",
@@ -52,6 +58,17 @@ function recordFakeScreenUsage(userId: string, model: string): void {
     completionTokens: cfg.noUsage ? 0 : cfg.completionTokens,
     hasProviderUsage: !cfg.noUsage,
     costUsd: cfg.noUsage ? null : cfg.costUsd,
+  });
+  // Fake branch traces too (no rendered prompt) — FakePlatform wiring assertions.
+  traceGeneration({
+    userId,
+    task: "publish_screen",
+    model,
+    input: "",
+    output: null,
+    sessionId: flow?.sessionId,
+    flowId: flow?.flowId,
+    flowName: flow?.flowName,
   });
 }
 
@@ -74,6 +91,13 @@ export interface PublishScreenArgs {
    * question this call asks.
    */
   image?: { bytes: Uint8Array; mediaType: `image/${string}` };
+  /** Flow grouping for the platform trace (e.g. `chat:<chatId>` on a chat
+   *  publish). Trace-only. */
+  sessionId?: string;
+  /** Parent flow trace — a chunked chat publish nests its N screens as one
+   *  tree. See `TaskRunTrace.flowId`. Single-call publishes stay flat. */
+  flowId?: string;
+  flowName?: string;
 }
 
 /**
@@ -97,10 +121,10 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
     for (const { marker, result } of FAKE_MARKERS) {
       if (!args.content.includes(marker)) continue;
       if (result === "throw") throw new Error("fake screen failure (FAKE_SCREEN_ERROR)");
-      recordFakeScreenUsage(args.userId, active.model);
+      recordFakeScreenUsage(args.userId, active.model, args);
       return result;
     }
-    recordFakeScreenUsage(args.userId, active.model);
+    recordFakeScreenUsage(args.userId, active.model, args);
     return { verdict: "allow", reason: null };
   }
 
@@ -166,6 +190,23 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
     hasProviderUsage: result.hasProviderUsage,
     costUsd: result.costUsd,
     durationMs: result.durationMs,
+  });
+  traceGeneration({
+    userId: args.userId,
+    task: "publish_screen",
+    model: model.id,
+    input: `${rendered.system}\n\n${rendered.user}`,
+    output: result.object ? JSON.stringify(result.object) : null,
+    sessionId: args.sessionId,
+    flowId: args.flowId,
+    flowName: args.flowName,
+    promptId: active.id,
+    promptVersion: active.version,
+    variant: active.variant,
+    costMicro: result.costUsd != null ? Math.round(result.costUsd * MICRO_PER_USD) : null,
+    durationMs: result.durationMs,
+    metadata: { servedModel: primary.model, kind: args.kind, withImage: args.image != null },
+    ...(result.object ? {} : { level: "ERROR" as const, statusMessage: `no_verdict: ${result.finishReason}` }),
   });
   // A refusal / filtered / truncated screen is indistinguishable from "no
   // verdict" — fail closed rather than guess.

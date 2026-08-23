@@ -30,6 +30,8 @@ import {
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { traceGeneration } from "@/lib/prompts/platform";
 import { truthyEnv } from "@/lib/env-flags";
 import type { ModelMessage } from "ai";
 
@@ -78,7 +80,12 @@ const FAKE_MARKERS: Array<{ marker: string; result: ImageScreenResult | "throw" 
 
 /** Fake-path usage row (G1) — the seam fakes only the provider call; metering
  * stays REAL (the CHAR_FAKE_INFERENCE precedent), so tests can assert rows. */
-function recordFakeScreenUsage(userId: string, model: string): void {
+function recordFakeScreenUsage(
+  userId: string,
+  model: string,
+  sessionId?: string,
+  flow?: { flowId?: string; flowName?: string },
+): void {
   const cfg = resolveFakeConfig();
   recordInternalTaskUsage({
     kind: "screen",
@@ -90,6 +97,17 @@ function recordFakeScreenUsage(userId: string, model: string): void {
     completionTokens: cfg.noUsage ? 0 : cfg.completionTokens,
     hasProviderUsage: !cfg.noUsage,
     costUsd: cfg.noUsage ? null : cfg.costUsd,
+  });
+  // Fake branch traces too (no rendered prompt) — FakePlatform wiring assertions.
+  traceGeneration({
+    userId,
+    task: "image_screen",
+    model,
+    input: "",
+    output: null,
+    sessionId,
+    flowId: flow?.flowId,
+    flowName: flow?.flowName,
   });
 }
 
@@ -103,6 +121,12 @@ export interface ScreenArgs {
   /** Whose generation triggered the screen — for the usage log ONLY (the screen
    * is platform-paid, never metered to the user; spend-tracking G1). */
   userId: string;
+  /** Flow grouping for the platform trace (`studio:<id>` / `build:<memberId>`). */
+  sessionId?: string;
+  /** Parent flow trace (image generation / studio turn / build) — the screen
+   *  nests as a child observation. See `TaskRunTrace.flowId`. */
+  flowId?: string;
+  flowName?: string;
 }
 
 /**
@@ -136,10 +160,10 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
     for (const { marker, result } of FAKE_MARKERS) {
       if (!args.prompt.includes(marker)) continue;
       if (result === "throw") throw new Error("fake screen failure (FAKE_SCREEN_ERROR)");
-      recordFakeScreenUsage(args.userId, active.model);
+      recordFakeScreenUsage(args.userId, active.model, args.sessionId, args);
       return result;
     }
-    recordFakeScreenUsage(args.userId, active.model);
+    recordFakeScreenUsage(args.userId, active.model, args.sessionId, args);
     return { verdict: "allow", minor: false, explicit: false, reason: null };
   }
 
@@ -200,6 +224,23 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
     hasProviderUsage: result.hasProviderUsage,
     costUsd: result.costUsd,
     durationMs: result.durationMs,
+  });
+  traceGeneration({
+    userId: args.userId,
+    task: "image_screen",
+    model: model.id,
+    input: `${rendered.system}\n\n${rendered.user}`,
+    output: result.object ? JSON.stringify(result.object) : null,
+    sessionId: args.sessionId,
+    flowId: args.flowId,
+    flowName: args.flowName,
+    promptId: active.id,
+    promptVersion: active.version,
+    variant: active.variant,
+    costMicro: result.costUsd != null ? Math.round(result.costUsd * MICRO_PER_USD) : null,
+    durationMs: result.durationMs,
+    metadata: { servedModel: primary.model },
+    ...(result.object ? {} : { level: "ERROR" as const, statusMessage: `no_verdict: ${result.finishReason}` }),
   });
   // A refusal / filtered / truncated screen is indistinguishable from "no
   // verdict" — fail closed rather than guess.

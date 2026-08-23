@@ -83,6 +83,8 @@ export interface SummariseResult {
   tokenSource: "provider" | "estimated";
   /** Provider's own billed cost in USD (OpenRouter), or null to estimate it. */
   costUsd: number | null;
+  /** The exact prompt sent (system + user, joined) — for the platform trace. */
+  promptText: string;
 }
 
 /**
@@ -121,6 +123,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     },
     { role: "user", content: userContent },
   ];
+  const promptText = promptMessages.map((m) => m.content).join("\n\n");
 
   // Resolve where the summary call runs. A catalog turn uses the branded model's
   // PRIMARY backend (no failover — best-effort); BYOK uses the user's account.
@@ -195,6 +198,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   ) {
     return {
       text,
+      promptText,
       promptTokens: u.prompt_tokens,
       completionTokens: u.completion_tokens,
       tokenSource: "provider",
@@ -210,5 +214,5 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const promptTokens = estimateMessagesTokens(promptMessages, sumModel);
   const completionTokens = estimateTokens(text, sumModel);
 
-  return { text, promptTokens, completionTokens, tokenSource: "estimated", costUsd: null };
+  return { text, promptText, promptTokens, completionTokens, tokenSource: "estimated", costUsd: null };
 }

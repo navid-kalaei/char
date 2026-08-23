@@ -17,6 +17,8 @@ import { hasLiveMemoryJob } from "@/lib/memory/memory-jobs";
 import { combinedOwnsSummary, isMemoryMaintenanceTurn } from "@/lib/memory/memory-maintenance";
 import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 import { compose } from "@/lib/prompts/prompt-composer";
+import { traceGeneration } from "@/lib/prompts/platform";
+import { randomUUID } from "node:crypto";
 import { preloadTokenizer, isExactTokenizer } from "@/lib/prompts/tokenizer";
 import { catalogTokenizerId } from "@/lib/billing/char-catalog";
 import { computeContextBudget, resolveContextWindow } from "@/lib/prompts/context-budget";
@@ -261,6 +263,9 @@ async function runTurn(
     hasBudget: true, // contextBudget above is always constructed
     dryRun: dryRun === true,
   });
+  // ONE Langfuse flow trace per chat turn: the pre-compose summary, the reply,
+  // and the post-reply extraction all nest under it (platform.ts flowId).
+  const turnFlowId = randomUUID();
   if (maintenanceDue && !combinedOwns) {
     await maybeSummarise({
       userId,
@@ -269,6 +274,7 @@ async function runTurn(
       settings,
       characterName: character.name,
       characterId,
+      flowId: turnFlowId,
       personaName: persona?.name,
       userNameFallback: body.userName,
       charModel,
@@ -505,6 +511,33 @@ async function runTurn(
         costUsd: cost.costUsd,
         priceKnown: cost.priceKnown,
       });
+      // Mirror the turn to the prompt platform (Langfuse) — the chat reply is
+      // the app's biggest prompt surface. One trace per TURN (failover attempts
+      // that never streamed are pre-stream and already in GlitchTip; servedModel
+      // records who answered). Cost = the usage-log COGS semantic, not the
+      // branded charge. Best-effort, off the client's critical path.
+      traceGeneration({
+        userId,
+        task: "chat_reply",
+        model,
+        input: JSON.stringify(composed.messages),
+        output: args.cleaned,
+        sessionId: `chat:${chatIdForPersist}`,
+        flowId: turnFlowId,
+        flowName: "chat_turn",
+        costMicro: Math.round(cost.costUsd * MICRO_PER_USD),
+        durationMs: args.durationMs,
+        metadata: {
+          chatId: chatIdForPersist,
+          messageId: args.messageId,
+          swipeId: args.swipeId,
+          characterId,
+          servedModel: servedBackend?.model ?? (charModel ? null : settings.connection.model),
+          mode: swipe ? "swipe" : continueTurn ? "continue" : "append",
+          ttftMs: args.ttftMs,
+          source: charModel ? MANAGED_SOURCE : settings.connection.source,
+        },
+      });
       // Managed: settle the reserve — debit the ACTUAL cost, release the unused
       // hold (idempotent on reserveId; durable anchor written first). No-op for
       // BYOK. Branded all-in charge + REAL-backend base cost for margin.
@@ -523,6 +556,27 @@ async function runTurn(
         characterId,
       });
     } else {
+      // A provider call WAS made (resolveUpstream returned a streamable 200) but
+      // nothing billable came back — that turn must be visible to prompt work too.
+      traceGeneration({
+        userId,
+        task: "chat_reply",
+        model,
+        input: JSON.stringify(composed.messages),
+        output: null,
+        sessionId: `chat:${chatIdForPersist}`,
+        flowId: turnFlowId,
+        flowName: "chat_turn",
+        durationMs: args.durationMs,
+        level: "ERROR",
+        statusMessage: "empty_or_aborted_stream",
+        metadata: {
+          chatId: chatIdForPersist,
+          characterId,
+          mode: swipe ? "swipe" : continueTurn ? "continue" : "append",
+          source: charModel ? MANAGED_SOURCE : settings.connection.source,
+        },
+      });
       // No billable output (empty/aborted before any text) — release the hold
       // so the reserved credit returns to available immediately.
       await settleMeteredTurn({
@@ -565,6 +619,7 @@ async function runTurn(
         if (fresh) {
           await maybeExtractEntities({
             userId,
+            flowId: turnFlowId,
             chat: fresh,
             history: fresh.messages,
             settings,

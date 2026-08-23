@@ -140,6 +140,12 @@ export async function deriveAssistant(
     },
     groupId: turnId,
     attempt: 1,
+    sessionId: `studio:${ctx.session.id}`,
+    // One flow trace per TURN: the assistant derivation here, and the image
+    // renders + screens generated later (separate request, same turnId) all
+    // nest under it — the turn reads as one tree in Langfuse.
+    flowId: turnId,
+    flowName: "studio_turn",
     onDelta,
   });
 
@@ -515,6 +521,9 @@ export async function generateStudioTurnImage(
   const result = await generateImage(userId, {
     modelId: turn.modelId,
     characterLineageId: hit.session.characterLineageId,
+    sessionId: `studio:${hit.session.id}`,
+    flowId: turn.id,
+    flowName: "studio_turn",
     prompt: turn.imagePrompt,
     ...(turn.orientation ? { orientation: turn.orientation } : {}),
     // ↪ Reference: re-resolved (ownership + liveness) inside generateImage —

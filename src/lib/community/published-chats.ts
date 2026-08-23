@@ -40,6 +40,7 @@ import { notify } from "@/lib/community/notifications";
 import { publishedStateForPersona } from "@/lib/community/published-personas";
 import { targetOwner } from "@/lib/community/targets";
 import { screenPublishText } from "@/lib/community/publish-screen";
+import { randomUUID } from "node:crypto";
 import { newPublicId, isPublicId } from "@/lib/short-id";
 import type {
   RemovalKind,
@@ -102,6 +103,7 @@ export function planScreenChunks(lines: readonly string[]): string[] {
 async function screenChunks(
   userId: string,
   chunks: readonly string[],
+  flow?: { sessionId?: string; flowId?: string; flowName?: string },
 ): Promise<{ verdict: StoredVerdict } | { verdict: "refuse"; reason: string | null }> {
   let flagged = false;
   let refusal: { verdict: "refuse"; reason: string | null } | null = null;
@@ -112,7 +114,7 @@ async function screenChunks(
       next += 1;
       const content = chunks[i];
       if (content === undefined) return;
-      const result = await screenPublishText({ kind: "chat", userId, content });
+      const result = await screenPublishText({ kind: "chat", userId, content, ...flow });
       if (result.verdict === "refuse") refusal = { verdict: "refuse", reason: result.reason };
       else if (result.verdict === "flag") flagged = true;
     }
@@ -276,7 +278,13 @@ export async function publishChat(
   }
   let screen;
   try {
-    screen = await screenChunks(userId, chunks);
+    // One flow trace per publish: the N chunk screens nest as one tree
+    // (sessionId keeps it beside the chat's own turns in the session view).
+    screen = await screenChunks(userId, chunks, {
+      sessionId: `chat:${chatId}`,
+      flowId: randomUUID(),
+      flowName: "publish_chat",
+    });
   } catch {
     return {
       ok: false,

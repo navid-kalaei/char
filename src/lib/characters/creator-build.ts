@@ -56,12 +56,13 @@ import {
   settleTurn,
   type DebitCogs,
 } from "@/lib/billing/wallet";
-import { quoteBaseCostMicro } from "@/lib/billing/usage-pricing";
+import { quoteBaseCostMicro, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
+import { traceGeneration } from "@/lib/prompts/platform";
 import type { ActivePrompt } from "@/lib/prompts/platform";
 import { renderTemplate, runTask } from "@/lib/prompts/task-executor";
 import { TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
@@ -468,6 +469,10 @@ async function generateStageObject<T>(
   task: LlmTask,
   vars: Record<string, string>,
   schema: z.ZodType<T>,
+  sessionId?: string,
+  flowId?: string,
+  /** Extra trace metadata (ideaId/lineageId) — filterable in Langfuse. */
+  stageMeta?: Record<string, unknown>,
 ): Promise<StageGen<T> | null> {
   let active: ActivePrompt;
   try {
@@ -483,7 +488,7 @@ async function generateStageObject<T>(
   const chain = [active.model, ...active.fallbackModels];
   for (let attempt = 1; attempt <= STAGE_ATTEMPTS; attempt++) {
     const modelId = chain[Math.min(attempt - 1, chain.length - 1)] ?? active.model;
-    const got = await generateStageOnce(userId, task, vars, schema, active, modelId);
+    const got = await generateStageOnce(userId, task, vars, schema, active, modelId, sessionId, flowId, stageMeta);
     if (got) return got;
     if (attempt < STAGE_ATTEMPTS) {
       // Countable against the usage_event rows the failed attempt still wrote —
@@ -509,6 +514,9 @@ async function generateStageOnce<T>(
   schema: z.ZodType<T>,
   active: ActivePrompt,
   modelId: string,
+  sessionId?: string,
+  flowId?: string,
+  stageMeta?: Record<string, unknown>,
 ): Promise<StageGen<T> | null> {
   try {
     const def = TASK_DEFS[task];
@@ -533,6 +541,21 @@ async function generateStageOnce<T>(
         task,
         hasProviderUsage: !cfg.noUsage,
         ...usage,
+      });
+      // Fake branch traces too (no rendered prompt) — FakePlatform wiring assertions.
+      traceGeneration({
+        userId,
+        task,
+        model: modelId,
+        input: "",
+        output: raw === null ? null : JSON.stringify(raw),
+        sessionId,
+        flowId,
+        flowName: "creator_build",
+        metadata: stageMeta,
+        promptId: active.id,
+        promptVersion: active.version,
+        variant: active.variant,
       });
       if (!object || !object.success) return null;
       const base = quoteBaseCostMicro({
@@ -614,6 +637,23 @@ async function generateStageOnce<T>(
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
       durationMs: result.durationMs,
+    });
+    traceGeneration({
+      userId,
+      task,
+      model: model.id,
+      input: `${rendered.system}\n\n${rendered.user}`,
+      output: result.object ? JSON.stringify(result.object) : null,
+      sessionId,
+      flowId,
+      flowName: "creator_build",
+      promptId: active.id,
+      promptVersion: active.version,
+      variant: active.variant,
+      costMicro: result.costUsd != null ? Math.round(result.costUsd * MICRO_PER_USD) : null,
+      durationMs: result.durationMs,
+      metadata: { servedModel: primary.model, ...stageMeta },
+      ...(result.object ? {} : { level: "ERROR" as const, statusMessage: `no_object: ${result.finishReason ?? "unknown"}` }),
     });
     if (!result.object) {
       // The miss `STAGE_ATTEMPTS` exists for: the platform paid for this call and
@@ -1169,6 +1209,8 @@ export async function runBuild(build: BuildRow): Promise<void> {
   const userId = build.userId;
   const memberId = build.id;
   const lineageId = build.lineageId;
+  // Rides every stage trace's metadata so Langfuse can filter builds by idea/character.
+  const stageMeta = { ideaId: build.ideaId, lineageId };
   const money: PassMoney = {
     charge: build.charge,
     reserveId: build.reserveId,
@@ -1333,6 +1375,9 @@ export async function runBuild(build: BuildRow): Promise<void> {
           "creator_build_blueprint",
           { idea: idea.text, concept },
           creatorBlueprintResultSchema,
+          `build:${memberId}`,
+          memberId,
+          stageMeta,
         );
         if (!gen) {
           if (!idDone) await mark("identity", "failed", "generation_failed");
@@ -1392,6 +1437,9 @@ export async function runBuild(build: BuildRow): Promise<void> {
         "creator_build_profile",
         { blueprint: bpJson() },
         creatorProfileResultSchema,
+        `build:${memberId}`,
+        memberId,
+        stageMeta,
       );
       if (!gen) {
         await mark("description", "failed", "generation_failed");
@@ -1425,6 +1473,9 @@ export async function runBuild(build: BuildRow): Promise<void> {
         "creator_build_opening",
         { blueprint: bpJson(), angle_main: angleAt(0) },
         creatorOpeningResultSchema,
+        `build:${memberId}`,
+        memberId,
+        stageMeta,
       );
       if (!gen) {
         await mark("story", "failed", "generation_failed");
@@ -1465,13 +1516,19 @@ export async function runBuild(build: BuildRow): Promise<void> {
             angle_alt1: angleAt(1),
             angle_alt2: angleAt(2),
           },
-          creatorGreetingsResultSchema,
+                    creatorGreetingsResultSchema,
+          `build:${memberId}`,
+          memberId,
+          stageMeta,
         ),
         generateStageObject(
           userId,
           "creator_build_dialogue",
           { blueprint: bpJson() },
           creatorDialogueResultSchema,
+          `build:${memberId}`,
+          memberId,
+          stageMeta,
         ),
       ]);
       if (g) takeCost(g);
@@ -1503,6 +1560,9 @@ export async function runBuild(build: BuildRow): Promise<void> {
         "creator_build_lore_entries",
         { blueprint: bpJson() },
         creatorLoreResultSchema,
+        `build:${memberId}`,
+        memberId,
+        stageMeta,
       );
       if (!gen) {
         await mark("lore", "failed", "generation_failed");
@@ -1710,6 +1770,9 @@ async function runFirstPortrait(
   const result = await generateImage(userId, {
     modelId: build.portraitModelId,
     characterLineageId: build.lineageId,
+    sessionId: `build:${build.id}`,
+    flowId: build.id,
+    flowName: "creator_build",
     prompt: portraitPrompt(character?.name ?? "", build.look ?? ""),
     seed: build.portraitSeed,
     orientation: "portrait",
@@ -1931,6 +1994,10 @@ export async function rerollSection(
       // guard runTask's (groupId, attempt) uniqueness would otherwise provide.
       groupId: randomUUID(),
       attempt: 1,
+      // Flat on purpose (no flowId): a reroll is ONE call, and grafting it onto
+      // the finished build's flow trace would grow that tree forever. The shared
+      // sessionId keeps it next to the build in the session view.
+      sessionId: `build:${memberId}`,
     });
     if (!run.ok) {
       // Content unchanged — the section is still its landed self.
@@ -2209,6 +2276,11 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
           // The render still roots in the member's LINEAGE — generated_image is
           // lineage-keyed (§10.2); the member is workflow identity only.
           characterLineageId: build.lineageId,
+          sessionId: `build:${build.id}`,
+          // The batch is its own multi-call flow (N renders + screens) — nested
+          // under the BATCH id, not the long-finished build's trace.
+          flowId: batch.id,
+          flowName: "portrait_batch",
           prompt,
           // Fresh seed per candidate — rerolls VARY; faithfulness lives in the
           // frozen checkpoint + look line, and each realized seed is recorded

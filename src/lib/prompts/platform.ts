@@ -14,6 +14,7 @@
 // `llm_prompt` row (Postgres is the system of record regardless of platform). So
 // the whole spine runs against real data with no external dependency.
 
+import { randomUUID } from "crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/index";
@@ -39,16 +40,20 @@ export interface ActivePrompt {
   fallbackModels: string[];
 }
 
-/** One execution trace mirrored to the platform. Postgres `llm_task_run` is the
- *  authoritative copy (written by the executor, iteration 2); this is the derived,
- *  rebuildable view the platform stores. */
+/** One execution trace mirrored to the platform. For `runTask` executions,
+ *  Postgres `llm_task_run` is the authoritative copy (written by the executor,
+ *  iteration 2) and this is the derived, rebuildable view. Non-task generations
+ *  (chat replies, screens, image renders, …) reuse the same shape via
+ *  `traceGeneration` with a synthesized id — `task` is any trace name, not only
+ *  an `LlmTask`. `userId` stays REQUIRED: per-user erasure (R15b) enumerates the
+ *  platform by trace-body userId, so an untagged trace would be unerasable. */
 export interface TaskRunTrace {
   id: string;
   userId: string;
-  task: LlmTask;
-  promptId: string;
+  task: string;
+  promptId: string | null;
   model: string;
-  groupId: string;
+  groupId: string | null;
   attempt: number;
   input: string;
   output: string | null;
@@ -57,6 +62,35 @@ export interface TaskRunTrace {
   outcome: "accepted" | "regenerated" | "edited" | "rejected" | null;
   finalText: string | null;
   createdAt: string;
+  /** Flow grouping (Langfuse session): `chat:<id>` | `studio:<id>` | `build:<memberId>` | `deal:<id>`. */
+  sessionId?: string;
+  /** The active prompt's version/variant, when one drove this generation. */
+  promptVersion?: number;
+  variant?: string;
+  /** Failed generations mirror with level ERROR + the classified failure. */
+  level?: "ERROR";
+  statusMessage?: string;
+  /** Per-path context (chatId, messageId, servedModel, image hash, …). */
+  metadata?: Record<string, unknown>;
+  /**
+   * Multi-stage flow nesting. When set, this generation is emitted as a CHILD
+   * OBSERVATION under the trace whose id is `flowId` (created/upserted with
+   * `flowName` + this run's userId/sessionId), instead of a standalone trace —
+   * that is what renders a build/turn as ONE tree in the Langfuse UI. All
+   * stages of one flow pass the SAME flowId (the owning entity's id: build
+   * memberId, studio turnId, a minted per-chat-turn uuid, …). The flow trace
+   * carries the userId, so per-user erasure (R15b) still reaches every stage.
+   */
+  flowId?: string;
+  /** Trace name for the flow (e.g. "creator_build") — used on trace upsert. */
+  flowName?: string;
+}
+
+/** One categorical score attached to an existing trace (e.g. the wand outcome). */
+export interface TraceScore {
+  traceId: string;
+  name: string;
+  value: string;
 }
 
 /**
@@ -87,6 +121,11 @@ export interface PromptPlatform {
    *  Postgres is the system of record, so a platform write failure must never fail
    *  the task. */
   writeTrace(run: TaskRunTrace): Promise<void>;
+  /** Attach a categorical score to an already-mirrored trace (e.g. the wand's
+   *  Accept/Regenerate/Edit outcome). Best-effort like `writeTrace` — Postgres
+   *  (`llm_task_run.outcome`) stays authoritative; a platform failure must never
+   *  fail the outcome write. */
+  writeScore(score: TraceScore): Promise<void>;
   /** Best-effort per-user trace cascade-delete (R15b) — called when a user account
    *  is deleted. Postgres `llm_task_run` is the AUTHORITATIVE delete (that is what
    *  counts); this clears the derived platform copy. A failure here must never fail
@@ -151,6 +190,7 @@ async function readActivePrompt(
  */
 export class FakePlatform implements PromptPlatform {
   private traces: TaskRunTrace[] = [];
+  private scores: TraceScore[] = [];
   private static readonly MAX_TRACES = 1000;
 
   async getActive(task: LlmTask, variant = "default"): Promise<ActivePrompt | null> {
@@ -161,6 +201,18 @@ export class FakePlatform implements PromptPlatform {
     this.traces.push(run);
     if (this.traces.length > FakePlatform.MAX_TRACES) {
       this.traces.splice(0, this.traces.length - FakePlatform.MAX_TRACES);
+    }
+  }
+
+  async writeScore(score: TraceScore): Promise<void> {
+    // Same-name score on the same trace upserts (mirrors the Langfuse stable
+    // event id), so a changed outcome replaces rather than duplicates.
+    this.scores = this.scores.filter(
+      (s) => !(s.traceId === score.traceId && s.name === score.name),
+    );
+    this.scores.push(score);
+    if (this.scores.length > FakePlatform.MAX_TRACES) {
+      this.scores.splice(0, this.scores.length - FakePlatform.MAX_TRACES);
     }
   }
 
@@ -182,8 +234,13 @@ export class FakePlatform implements PromptPlatform {
   recordedTraces(): readonly TaskRunTrace[] {
     return this.traces;
   }
+  /** Scores recorded since the last reset — for test assertions on outcomes. */
+  recordedScores(): readonly TraceScore[] {
+    return this.scores;
+  }
   reset(): void {
     this.traces = [];
+    this.scores = [];
   }
 }
 
@@ -206,6 +263,17 @@ const tracesListResponseSchema = z.object({
   meta: z.object({ totalPages: z.number() }),
 });
 const deleteResponseSchema = z.object({ message: z.string() });
+
+// Per-field char ceiling for trace input/output sent to Langfuse. Chat prompts can
+// approach the model's full context window (hundreds of KB); past the ingestion
+// size limit Langfuse drops the whole event, so the clamp keeps the biggest —
+// most interesting — traces visible at the cost of a truncated tail.
+const DEFAULT_IO_CLAMP_CHARS = 200_000;
+function clampIo(text: string): string {
+  const cap = numEnv(process.env.CHAR_LANGFUSE_IO_CLAMP, DEFAULT_IO_CLAMP_CHARS);
+  if (cap <= 0 || text.length <= cap) return text;
+  return `${text.slice(0, cap)}\n…[clamped ${text.length - cap} chars]`;
+}
 
 const DELETE_PAGE_SIZE = 100;
 // Paranoia backstop against a bogus `totalPages` from Langfuse — the real bound on
@@ -278,7 +346,16 @@ export class LangfusePlatform implements PromptPlatform {
         attempt: run.attempt,
         groupId: run.groupId,
         model: run.model,
+        ...(run.promptVersion != null ? { promptVersion: run.promptVersion } : {}),
+        ...(run.variant != null ? { variant: run.variant } : {}),
+        ...(run.statusMessage != null ? { statusMessage: run.statusMessage } : {}),
+        ...run.metadata,
       };
+      // Chat prompts can approach the model's context window; unclamped they blow
+      // Langfuse's ingestion size limits and the biggest (most interesting) traces
+      // silently drop. One clamp here covers every path.
+      const input = clampIo(run.input);
+      const output = run.output == null ? null : clampIo(run.output);
       // trace.id = run.id makes the mirror idempotent (Langfuse upserts by id) and
       // gives deleteTraces a stable handle. Cost + duration ride a nested generation
       // observation — the only place Langfuse's cost/latency dashboards read them.
@@ -286,24 +363,31 @@ export class LangfusePlatform implements PromptPlatform {
       const endTime = Number.isFinite(startMs)
         ? new Date(startMs + (run.durationMs ?? 0)).toISOString()
         : run.createdAt;
+      // Flow mode (`flowId` set): the generation nests as a CHILD OBSERVATION
+      // under one shared flow trace, so a multi-stage flow (build, turn, …)
+      // renders as ONE tree in the UI. The flow trace-create is a minimal
+      // UPSERT — id/name/userId/sessionId/timestamp only, NO input/output/
+      // metadata, because every stage re-emits it and a full body would let
+      // the last stage clobber its siblings. Flat mode (no flowId) keeps the
+      // original one-trace-per-generation shape.
+      const traceId = run.flowId ?? run.id;
       const batch: unknown[] = [
         {
           id: `${run.id}-trace`,
           type: "trace-create",
           timestamp: run.createdAt,
           body: {
-            id: run.id,
-            name: run.task,
+            id: traceId,
+            name: run.flowId != null ? run.flowName ?? run.task : run.task,
             userId: run.userId,
+            ...(run.sessionId != null ? { sessionId: run.sessionId } : {}),
             // The trace carries the AUTHORITATIVE run time, not ingestion time — so
             // Langfuse dashboards show when the task actually ran, and retention-by-age
             // (`pruneTracesOlderThan` → `toTimestamp`) prunes on real run age. Without
             // this, Langfuse stamps every trace at ingestion, and the age window can't
             // see a run's true timestamp.
             timestamp: run.createdAt,
-            input: run.input,
-            output: run.output,
-            metadata,
+            ...(run.flowId == null ? { input, output, metadata } : {}),
           },
         },
         {
@@ -312,13 +396,17 @@ export class LangfusePlatform implements PromptPlatform {
           timestamp: run.createdAt,
           body: {
             id: `${run.id}-gen`,
-            traceId: run.id,
+            traceId,
             name: run.task,
             model: run.model,
-            input: run.input,
-            output: run.output,
+            input,
+            output,
             startTime: run.createdAt,
             endTime,
+            // level/statusMessage ride the observation — that's what Langfuse's
+            // error filters and the red trace badge read.
+            ...(run.level != null ? { level: run.level } : {}),
+            ...(run.statusMessage != null ? { statusMessage: run.statusMessage } : {}),
             ...(run.costMicro != null ? { costDetails: { total: run.costMicro / MICRO_PER_USD } } : {}),
             metadata,
           },
@@ -342,6 +430,39 @@ export class LangfusePlatform implements PromptPlatform {
       }
     } catch (err) {
       reportError("prompt.langfuse.writeTrace", err, { runId: run.id, task: run.task });
+    }
+  }
+
+  async writeScore(score: TraceScore): Promise<void> {
+    if (!this.configured) return;
+    try {
+      // Stable event id ⇒ a re-recorded outcome upserts the same score instead of
+      // duplicating. Categorical: outcome values are labels, not a made-up ordinal.
+      const batch: unknown[] = [
+        {
+          id: `${score.traceId}-score-${score.name}`,
+          type: "score-create",
+          timestamp: new Date().toISOString(),
+          body: {
+            id: `${score.traceId}-score-${score.name}`,
+            traceId: score.traceId,
+            name: score.name,
+            value: score.value,
+            dataType: "CATEGORICAL",
+          },
+        },
+      ];
+      const parsed = ingestionResponseSchema.safeParse(
+        await this.call("/api/public/ingestion", { method: "POST", body: JSON.stringify({ batch }) }),
+      );
+      if (!parsed.success || parsed.data.errors.length > 0) {
+        reportError("prompt.langfuse.writeScore", new Error("langfuse score ingestion failed"), {
+          traceId: score.traceId,
+          name: score.name,
+        });
+      }
+    } catch (err) {
+      reportError("prompt.langfuse.writeScore", err, { traceId: score.traceId, name: score.name });
     }
   }
 
@@ -493,4 +614,61 @@ export function setPromptPlatform(p: PromptPlatform): void {
  */
 export function promptPlatformKind(): PlatformKind {
   return resolvePlatformKind();
+}
+
+/**
+ * Fire-and-forget generation trace for AI paths with no `llm_task_run` row (chat
+ * replies, screens, build stages, image renders, …). Synthesizes a trace id and
+ * timestamp, then mirrors best-effort — never throws, never blocks the caller.
+ * `userId` is REQUIRED so every trace stays erasable (R15b). The trace-coverage
+ * guard (scripts/langfuse-tests.ts) enforces that every provider call site goes
+ * through `runTask` or this helper.
+ */
+export function traceGeneration(args: {
+  userId: string;
+  /** Trace name — an `LlmTask`, or a non-task name (`chat_reply`, `image_render`, …). */
+  task: string;
+  model: string;
+  input: string;
+  output: string | null;
+  sessionId?: string;
+  groupId?: string | null;
+  promptId?: string | null;
+  promptVersion?: number;
+  variant?: string;
+  costMicro?: number | null;
+  durationMs?: number | null;
+  level?: "ERROR";
+  statusMessage?: string;
+  metadata?: Record<string, unknown>;
+  /** Nest this generation under a shared flow trace — see `TaskRunTrace.flowId`. */
+  flowId?: string;
+  flowName?: string;
+}): void {
+  void getPromptPlatform()
+    .writeTrace({
+      id: randomUUID(),
+      userId: args.userId,
+      task: args.task,
+      promptId: args.promptId ?? null,
+      model: args.model,
+      groupId: args.groupId ?? null,
+      attempt: 1,
+      input: args.input,
+      output: args.output,
+      costMicro: args.costMicro ?? null,
+      durationMs: args.durationMs ?? null,
+      outcome: null,
+      finalText: null,
+      createdAt: new Date().toISOString(),
+      sessionId: args.sessionId,
+      promptVersion: args.promptVersion,
+      variant: args.variant,
+      level: args.level,
+      statusMessage: args.statusMessage,
+      metadata: args.metadata,
+      flowId: args.flowId,
+      flowName: args.flowName,
+    })
+    .catch(() => {});
 }

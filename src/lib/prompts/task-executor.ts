@@ -235,6 +235,14 @@ export interface RunTaskArgs {
   groupId: string;
   /** 1 = original, 2+ = regenerations (R20 idempotency keys on group_id+attempt). */
   attempt: number;
+  /** Flow grouping for the platform trace (Langfuse session) — e.g.
+   *  `studio:<sessionId>` or `build:<memberId>`. Trace-only; never persisted. */
+  sessionId?: string;
+  /** Nest this run as a child observation under a shared flow trace (multi-stage
+   *  flows: studio turn, creator build reroll, …). Trace-only; never persisted.
+   *  See `TaskRunTrace.flowId`. */
+  flowId?: string;
+  flowName?: string;
   /** Test seam: resolve a catalog model id → CharModel (defaults to the catalog).
    *  Mirrors the extractor's injected `extractionModel`, so tests stay hermetic. */
   resolveModel?: (id: string) => Promise<CharModel | null>;
@@ -582,6 +590,33 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       chain: chain.join(">"),
       run_id: runId,
     });
+    // Mirror the failed run too — a refusal/timeout is exactly the trace a prompt
+    // engineer needs to see. Same id as the row (idempotent), ERROR level.
+    void getPromptPlatform()
+      .writeTrace({
+        id: runId,
+        userId,
+        task,
+        promptId: active.id,
+        model: active.model,
+        groupId,
+        attempt,
+        input: rendered,
+        output: null,
+        costMicro: null,
+        durationMs,
+        outcome: null,
+        finalText: null,
+        createdAt: new Date().toISOString(),
+        sessionId: args.sessionId,
+        promptVersion: active.version,
+        variant: active.variant,
+        level: "ERROR",
+        statusMessage: `${failureCode}: ${failureDetail}`,
+        flowId: args.flowId,
+        flowName: args.flowName,
+      })
+      .catch(() => {});
     return {
       ok: false,
       code: failureCode === "timeout" ? "generation_timeout" : "generation_failed",
@@ -712,11 +747,18 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       attempt,
       input: rendered,
       output,
-      costMicro,
+      // BYOK runs keep NULL like the authoritative row — the user paid their
+      // provider; a 0 here would read as "free managed run" in Langfuse too.
+      costMicro: exec.kind === "byok" ? null : costMicro,
       durationMs,
       outcome: null,
       finalText: null,
       createdAt: new Date().toISOString(),
+      sessionId: args.sessionId,
+      promptVersion: active.version,
+      variant: active.variant,
+      flowId: args.flowId,
+      flowName: args.flowName,
     })
     .catch(() => {});
 
@@ -748,6 +790,20 @@ export async function recordTaskOutcome(args: {
     })
     .where(and(eq(llmTaskRun.shortId, args.runRef), eq(llmTaskRun.userId, args.userId)))
     .returning({ id: llmTaskRun.id });
+  const row = updated[0];
+  if (row) {
+    // Best-effort platform score on the mirrored trace (trace id = row uuid) —
+    // NOTE: valid because wand tasks always mirror FLAT (no flowId): in flow
+    // mode the run becomes an observation and NO trace with id = row.id exists,
+    // so a score would attach to a phantom. If outcomes ever extend to a
+    // flow-participating task, the score needs the flow's trace id instead.
+    // makes accepted-vs-regenerated rates per prompt version queryable in
+    // Langfuse. Postgres stays authoritative; a platform failure never fails
+    // the outcome write.
+    void getPromptPlatform()
+      .writeScore({ traceId: row.id, name: "outcome", value: args.outcome })
+      .catch(() => {});
+  }
   return { ok: updated.length > 0 };
 }
 

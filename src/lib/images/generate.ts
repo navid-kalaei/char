@@ -45,6 +45,7 @@ import {
 import { renderImage, IMG2IMG_STRENGTH } from "@/lib/images/render";
 import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
 import { screenGeneratedImage } from "@/lib/images/screen";
+import { traceGeneration } from "@/lib/prompts/platform";
 import { getBlob, putBlob } from "@/lib/images/blobs";
 import { findUserImageById } from "@/lib/images/library";
 import {
@@ -105,6 +106,14 @@ export type GenerateImageResult =
 
 export interface GenerateImageInput {
   modelId: string;
+  /** Flow grouping for the platform trace (`studio:<id>` / `build:<memberId>`).
+   *  SERVER-INTERNAL (like platformPaid) — never parsed from a route body. */
+  sessionId?: string;
+  /** Parent flow trace (studio turn / creator build). SERVER-INTERNAL. When
+   *  absent, generateImage mints its own flow so render + screen still nest
+   *  as one "image_generation" tree. See `TaskRunTrace.flowId`. */
+  flowId?: string;
+  flowName?: string;
   characterLineageId?: string;
   personaId?: string;
   /** The FINAL user-approved prompt (post-wand). Stored verbatim on the row. */
@@ -277,6 +286,10 @@ export async function generateImage(
   // user AND for whoever reads the alert — the stage is what separates "the
   // image model is down" from "R2 is down" from "the screen model times out".
   let stage: "generate" | "store" | "screen" | "record" = "generate";
+  // Flow nesting: inside a bigger flow (studio turn / build) join it; standalone,
+  // mint one so render + screen still render as one "image_generation" tree.
+  const flowId = input.flowId ?? randomUUID();
+  const flowName = input.flowId != null ? input.flowName : "image_generation";
   try {
     // 5. Generate. Quality prefix + default negatives are CATALOG fields applied
     // here, server-side — never part of (or visible in) the user's prompt.
@@ -319,6 +332,9 @@ export async function generateImage(
       prompt: input.prompt,
       hintTag: model.hintTag,
       userId,
+      sessionId: input.sessionId,
+      flowId,
+      flowName,
     });
 
     // POLICY (code-only, never the prompt): this is an adults-only platform, so
@@ -441,6 +457,29 @@ export async function generateImage(
       }).catch((e) => logUpstreamError("images.generate/settle", null, e));
     }
 
+    // Mirror the render to the prompt platform — prompt in, image HASH out
+    // (never bytes). Cost = the catalog's per-image COGS.
+    traceGeneration({
+      userId,
+      task: "image_render",
+      model: model.id,
+      input: negative ? `${positive}\nNEGATIVE: ${negative}` : positive,
+      output: hash,
+      sessionId: input.sessionId,
+      flowId,
+      flowName,
+      costMicro: model.costMicroPerImage ?? null,
+      durationMs: Date.now() - started,
+      metadata: {
+        hash,
+        imageId: id,
+        provider: model.backend.provider,
+        width: dims.width,
+        height: dims.height,
+        referenceImageId: reference?.id ?? null,
+        screenVerdict: screen.verdict,
+      },
+    });
     return {
       ok: true,
       id,
@@ -476,6 +515,22 @@ export async function generateImage(
         latency_ms: durationMs,
         reference: Boolean(reference),
       },
+    });
+    // A provider/screen/storage failure may still have spent provider money —
+    // mirror it as an ERROR trace so it's visible beside the successes.
+    traceGeneration({
+      userId,
+      task: "image_render",
+      model: model.id,
+      input: input.prompt,
+      output: null,
+      sessionId: input.sessionId,
+      flowId,
+      flowName,
+      durationMs,
+      level: "ERROR",
+      statusMessage: `${stage}: ${timedOut ? "timeout" : "failed"}`,
+      metadata: { provider: model.backend.provider, stage, reference: Boolean(reference) },
     });
     if (hash) await deleteBlobIfUnreferenced(hash).catch(() => {});
     if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});

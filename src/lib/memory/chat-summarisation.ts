@@ -31,7 +31,9 @@ import {
   estimateCost,
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
+  MICRO_PER_USD,
 } from "@/lib/billing/usage-pricing";
+import { traceGeneration } from "@/lib/prompts/platform";
 
 export interface SummariseArgs {
   userId: string;
@@ -54,6 +56,9 @@ export interface SummariseArgs {
   budget?: ContextBudget;
   /** Active model id for the tokenizer (budget-driven keep-recent counting). */
   model?: string;
+  /** Per-chat-turn flow trace id (minted by the route) — the summary nests
+   *  under the turn's tree in Langfuse. See `TaskRunTrace.flowId`. */
+  flowId?: string;
   /** Dry-run previews never summarise (no mutation, no billing). */
   dryRun: boolean;
   /** Test seam: forwarded to summariseSlice as its provider timeout. Lets a test
@@ -226,6 +231,18 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
       tokenSource: summary.tokenSource,
       costUsd: sumCost.costUsd,
       priceKnown: sumCost.priceKnown,
+    });
+    traceGeneration({
+      userId,
+      task: "chat_summary",
+      model: sumModel,
+      input: summary.promptText,
+      output: summary.text,
+      sessionId: `chat:${chat.id}`,
+      flowId: args.flowId,
+      flowName: "chat_turn",
+      costMicro: Math.round(sumCost.costUsd * MICRO_PER_USD),
+      metadata: { chatId: chat.id, characterId, foldTo },
     });
     // Managed: debit the wallet for the summary too (not gated — it rides
     // along with the turn the user already passed the gate for). The charge

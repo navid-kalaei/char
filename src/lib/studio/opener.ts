@@ -17,6 +17,8 @@ import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/bi
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { traceGeneration } from "@/lib/prompts/platform";
 import { getCharacterById } from "@/lib/characters/characters";
 import { reportError } from "@/lib/report-error";
 import type { StudioSessionRow } from "@/lib/studio/sessions";
@@ -36,6 +38,7 @@ async function generateStudioOpenerText(
   userId: string,
   name: string,
   description: string,
+  sessionId: string,
 ): Promise<string | null> {
   try {
     const active = await getActivePrompt("studio_opener");
@@ -57,6 +60,19 @@ async function generateStudioOpenerText(
         completionTokens: cfg.noUsage ? 0 : cfg.completionTokens,
         hasProviderUsage: !cfg.noUsage,
         costUsd: cfg.noUsage ? null : cfg.costUsd,
+      });
+      // Fake branch traces too (input "" — no prompt was rendered), so the
+      // FakePlatform can assert the wiring at zero spend.
+      traceGeneration({
+        userId,
+        task: "studio_opener",
+        model: active.model,
+        input: "",
+        output: `I can already picture ${name} here — where should we start?`,
+        sessionId: `studio:${sessionId}`,
+        promptId: active.id,
+        promptVersion: active.version,
+        variant: active.variant,
       });
       return `I can already picture ${name} here — where should we start?`;
     }
@@ -105,6 +121,20 @@ async function generateStudioOpenerText(
       costUsd: result.costUsd,
       durationMs: result.durationMs,
     });
+    traceGeneration({
+      userId,
+      task: "studio_opener",
+      model: model.id,
+      input: `${rendered.system}\n\n${rendered.user}`,
+      output: result.object?.reply ?? null,
+      sessionId: `studio:${sessionId}`,
+      promptId: active.id,
+      promptVersion: active.version,
+      variant: active.variant,
+      costMicro: result.costUsd != null ? Math.round(result.costUsd * MICRO_PER_USD) : null,
+      durationMs: result.durationMs,
+      metadata: { servedModel: primary.model },
+    });
     return result.object?.reply ?? null;
   } catch (err) {
     reportError("studio.opener/generate", err, { userId });
@@ -137,7 +167,7 @@ export async function ensureStudioOpener(
   const character = await getCharacterById(userId, session.characterLineageId);
   if (!character) return null;
 
-  const text = await generateStudioOpenerText(userId, character.name, character.description);
+  const text = await generateStudioOpenerText(userId, character.name, character.description, session.id);
   if (!text) return null;
 
   // Only persist on SUCCESS — a failure leaves the column null so the next
