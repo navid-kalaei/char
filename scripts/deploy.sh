@@ -117,8 +117,9 @@ if [ -z "${CATALOG_FILE:-}" ] && [ -f "$ENC_CATALOG" ]; then
   CATALOG_FILE="$CATALOG_PLAIN"
 fi
 CATALOG_FILE="${CATALOG_FILE:-data/char-models.yaml}"
-# Same custody for the image-generation catalog (holds the Novita key). No
-# pre-flight validator exists for it — decrypt now, sync after `up` below.
+# Same custody for the image-generation catalog (holds the Novita key) —
+# decrypt now, validate below (check:catalog static + check:novita live), sync
+# after `up`.
 ENC_IMAGE_CATALOG="data/image-models.${ENV_NAME}.enc.yaml"
 if [ -f "$ENC_IMAGE_CATALOG" ]; then
   IMAGE_CATALOG_PLAIN="$(mktemp)"
@@ -135,6 +136,10 @@ CHAR_ENV="$CHAR_ENV" \
 # ratio is enforced structurally by assertLiveCostsMeasured on the write path.
 if [ -n "${IMAGE_CATALOG_PLAIN:-}" ]; then
   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs "$IMAGE_CATALOG_PLAIN"
+  # LIVE half: the key still AUTHENTICATES (a rotated key passes every static
+  # check and then fails 100% of paid renders). Third-party posture: 401/403
+  # blocks, a Novita outage warns — a vendor must not stop a security fix.
+  node scripts/novita-preflight.mjs "$IMAGE_CATALOG_PLAIN"
 fi
 
 DC="docker compose --env-file $ENV_FILE -f $COMPOSE_FILE${PROJECT:+ -p $PROJECT}"
