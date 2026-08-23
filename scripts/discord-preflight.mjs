@@ -16,30 +16,17 @@
 // Usage: node scripts/discord-preflight.mjs [envfile]   (default .env.production;
 // a *.enc path is decrypted via sops). Run by deploy.sh right after check:env.
 
-import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { readEnvFile } from "./lib/env-file.mjs";
 
 const path = process.argv[2] ?? ".env.production";
 
-function parseEnv(raw) {
-  const out = {};
-  for (const line of raw.split("\n")) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
-    if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
-  }
-  return out;
-}
-
-let raw;
+let env;
 try {
-  raw = path.endsWith(".enc")
-    ? execFileSync("sops", ["-d", "--input-type", "dotenv", "--output-type", "dotenv", path], { encoding: "utf8" })
-    : readFileSync(path, "utf8");
+  env = readEnvFile(path);
 } catch (e) {
   console.error(`✗ cannot read/decrypt ${path}: ${e.message}`);
   process.exit(1);
 }
-const env = parseEnv(raw);
 
 const hook = env.DISCORD_BILLING_WEBHOOK_URL ?? "";
 const charEnv = env.CHAR_ENV ?? "";

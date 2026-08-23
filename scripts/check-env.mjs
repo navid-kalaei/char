@@ -245,13 +245,20 @@ if (set("CHAR_CREATOR_BUILD_MAX_CONCURRENT")) {
     E(`CHAR_CREATOR_BUILD_MAX_CONCURRENT=${v} must be an integer >= 1 — 0 would stall EVERY creator build (nothing can lease)`);
 }
 
-// ── Error monitoring (GlitchTip / Sentry; optional) ──────────────────────────
+// ── Error monitoring (GlitchTip / Sentry; REQUIRED) ──────────────────────────
+// SENTRY_DSN is boot-REQUIRED in every environment (owner call 2026-08-22 —
+// src/lib/observability-gate.ts refuses to start without a live, valid DSN), so
+// a blank or malformed value here is a deploy that cannot boot: fail the
+// preflight, not the container. Keep these rules in agreement with the gate and
+// scripts/glitchtip-preflight.mjs.
 // A Sentry DSN looks like  <scheme>://<key>@<host>/<project-id>.
 const DSN_RE = /^https?:\/\/[^@/\s]+@[^/\s]+\/\d+$/;
-if (set("SENTRY_DSN") && !DSN_RE.test(env.SENTRY_DSN))
-  W(`SENTRY_DSN doesn't look like a DSN (<scheme>://<key>@<host>/<id>) — error reporting may silently fail`);
+if (!set("SENTRY_DSN"))
+  E(`SENTRY_DSN is REQUIRED but blank/missing — the app refuses to boot without a live error backend (observability-gate)`);
+else if (!DSN_RE.test(env.SENTRY_DSN))
+  E(`SENTRY_DSN doesn't look like a DSN (<scheme>://<key>@<host>/<id>) — the boot gate will refuse to start`);
 if (set("NEXT_PUBLIC_SENTRY_DSN") && !DSN_RE.test(env.NEXT_PUBLIC_SENTRY_DSN))
-  W(`NEXT_PUBLIC_SENTRY_DSN doesn't look like a DSN (<scheme>://<key>@<host>/<id>)`);
+  E(`NEXT_PUBLIC_SENTRY_DSN doesn't look like a DSN (<scheme>://<key>@<host>/<id>) — a malformed value never works`);
 // The Sentry SDK's DSN parser only accepts a \w+ public key (alphanumeric/_). A
 // GlitchTip project key is a UUID; if you leave the DASHES in the DSN the SDK
 // throws "Invalid Sentry Dsn" at init and reporting SILENTLY no-ops (flush() still
@@ -262,10 +269,21 @@ for (const k of ["SENTRY_DSN", "NEXT_PUBLIC_SENTRY_DSN"]) {
   if (set(k) && DSN_RE.test(env[k]) && !/^\w+$/.test(dsnKey(env[k])))
     E(`${k} key contains non-alphanumeric chars (e.g. dashes) — the Sentry SDK rejects it ("Invalid Sentry Dsn") and reporting SILENTLY no-ops. GlitchTip keys are UUIDs: strip the dashes (4116db96-2386-…-607c → 4116db96238…607c).`);
 }
-if (set("NEXT_PUBLIC_SENTRY_DSN") && !set("SENTRY_DSN"))
-  W(`NEXT_PUBLIC_SENTRY_DSN set without SENTRY_DSN — browser errors are captured but SERVER errors are not (usually you want both)`);
 if (set("SENTRY_DSN")) OK(`server error reporting on (SENTRY_DSN set)`);
-else W(`error monitoring disabled (SENTRY_DSN blank) — server errors only go to container logs`);
+
+// GLITCHTIP_API_TOKEN powers the deploy preflight's DEEP verification (canary
+// event actually STORED — ingestion is async — and ≥1 alert rule exists, so
+// notifications really fire). REQUIRED for a deploy target: an unverifiable
+// error backend is the blind spot this whole block exists to close.
+if (charEnv === "staging" || charEnv === "production") {
+  if (!set("GLITCHTIP_API_TOKEN"))
+    E(`GLITCHTIP_API_TOKEN is REQUIRED (CHAR_ENV=${charEnv}) — the GlitchTip preflight cannot deep-verify ingestion/alert rules without it (mint: GlitchTip → Profile → Auth Tokens)`);
+  else if (/CHANGE_ME/i.test(env.GLITCHTIP_API_TOKEN))
+    E(`GLITCHTIP_API_TOKEN still has a CHANGE_ME placeholder`);
+  else if (env.GLITCHTIP_API_TOKEN.length < 20)
+    W(`GLITCHTIP_API_TOKEN looks too short (${env.GLITCHTIP_API_TOKEN.length} chars) — GlitchTip tokens are long hex strings; a truncated paste fails the preflight`);
+  else OK(`GLITCHTIP_API_TOKEN set (deep verification enabled)`);
+}
 
 // GlitchTip overlay vars (only used when running docker-compose.glitchtip.yml).
 // Trigger on the SECRETS only — GLITCHTIP_DOMAIN ships with a harmless default.

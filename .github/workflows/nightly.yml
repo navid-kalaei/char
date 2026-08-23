@@ -59,6 +59,9 @@ jobs:
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
       BETTER_AUTH_SECRET: ci-not-a-real-secret-ci-not-a-real-secret
+      # SENTRY_DSN is boot-required (observability-gate); the runner has no
+      # error backend, so the nightly server opts out EXPLICITLY.
+      CHAR_ALLOW_NO_OBSERVABILITY: "1"
       CHAR_BASE: http://localhost:3199
       PORT: "3199"
       NEXT_DIST_DIR: .next-nightly

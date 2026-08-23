@@ -9,6 +9,25 @@ import { truthyEnv } from "./lib/env-flags";
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Observability gate (FAIL FAST, before anything else): SENTRY_DSN must be
+    // present, well-formed, AND answer a live ingest probe — in EVERY
+    // environment, dev included. A missing/broken error backend once let six
+    // image-generation failures pass with zero notifications (2026-08-22).
+    // Explicit opt-out: CHAR_ALLOW_NO_OBSERVABILITY=1 (CI / emergency only).
+    // Success is cached on globalThis so dev HMR doesn't re-probe every reload.
+    const og = globalThis as typeof globalThis & { __charObservabilityOk?: boolean };
+    if (!og.__charObservabilityOk) {
+      const { verifyObservabilityAtBoot, verifyTracePlatformAtBoot } = await import(
+        "./lib/observability-gate"
+      );
+      await verifyObservabilityAtBoot(); // throws → boot refused
+      // Same posture for the trace platform: with CHAR_PROMPT_PLATFORM=langfuse
+      // an invalid/unreachable config would otherwise silently no-op every
+      // trace (the adapter's never-throw contract). Inert when the platform is
+      // off/fake.
+      await verifyTracePlatformAtBoot(); // throws → boot refused
+      og.__charObservabilityOk = true;
+    }
     await import("../sentry.server.config");
     // Apply pending Drizzle migrations at boot. This is the in-process schema
     // mechanism for dev and a safety net in prod (the deploy can also run
@@ -159,6 +178,7 @@ export async function register() {
       startPaymentWatchLoop,
       startNowpaymentsReconcileLoop,
       startProviderSnapshotLoop,
+      startObservabilityHeartbeatLoop,
     } = await import("./instrumentation-node");
 
     // Guard against `next dev` HMR re-invoking register(): module-level state
@@ -225,6 +245,13 @@ export async function register() {
     // provider_snapshot and diff against the topup mirror — provider-loss data
     // survival + drift alerts. ON by default; CHAR_SNAPSHOT_INTERVAL_MS=0 opts out.
     startProviderSnapshotLoop();
+
+    // Hourly observability heartbeat: a canary through the REAL SDK path,
+    // verified STORED via the GlitchTip API — the mid-run outage detector the
+    // boot gate can't be (a backend that dies AFTER boot drops events
+    // silently). Misses scream via log + Discord. ON by default;
+    // CHAR_OBS_HEARTBEAT_INTERVAL_MS=0 opts out.
+    startObservabilityHeartbeatLoop();
   }
   if (process.env.NEXT_RUNTIME === "edge") {
     await import("../sentry.edge.config");

@@ -129,6 +129,9 @@ jobs:
       # Better Auth needs a secret to construct its instance (the CLI loads auth.ts).
       BETTER_AUTH_SECRET: ci-not-a-real-secret-ci-not-a-real-secret
       NODE_ENV: test
+      # SENTRY_DSN is boot-required (observability-gate); CI runners have no
+      # error backend, so the suites that boot next servers opt out EXPLICITLY.
+      CHAR_ALLOW_NO_OBSERVABILITY: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
