@@ -5390,3 +5390,43 @@ character → door → flow → ✓ → CTA; blocked reason → no door; private
 door on the same screen. Not done (ceiling): merging the persona/character
 consents into the chat's one modal the way the image publish did — three
 permanent publishes in one checkbox is a bigger decision than one extra POST.
+
+## Sidebar: the wallet leaves "Your latest" and gets its own row (2026-08-23)
+
+**The bug.** "Your latest" closed with one line: `✨ Generate more` on the left,
+the green wallet balance flush right. That is exactly the studio's PRICE idiom —
+a green figure on a generate control (`usdFromMicro` exists to put the price ON
+the generate button) — so the balance read as "generating costs $1.75". Gestalt
+proximity plus a borrowed visual language: the number was unlabelled, sat on an
+action's line, and wore the colour that means "cost" everywhere else.
+
+**The fix is separation of concerns, not a tweak.** "Your latest" is content
+freshness; money is account state. The balance now lives in the account cluster
+as a **`Wallet` row** (`src/components/nav-wallet.tsx`) — label left, quiet
+tabular figure right, the same shape the Discord row already uses for its
+online count. The LABEL is what makes the number unambiguous. Placement: after
+Discord, before Admin/Settings, with the most-specific-wins match lighting
+Wallet (not Settings) on `/settings/billing`. The row is a door to the wallet
+page, so the figure is never a dead readout; `/settings/billing` is now
+`BILLING_PATH` in `lib/app-urls.ts` (the settings tab strip imports it too).
+
+- **Expanded sidebar:** `Wallet ……… $1.75`. Two decimals always (Intl currency);
+  sub-cent residue from a $0.0025 render is real but not what a readout is for.
+- **Collapsed rail:** the icon only; balance rides in the tooltip
+  (`Wallet · $1.75`) and the accessible name (`Wallet — balance $1.75`).
+- **Mobile "More" sheet:** the same row, same figure.
+- **Unknown balance (first paint, outage):** the row renders WITHOUT a figure —
+  never `$0.00` (rule 13). Same SWR key + schema as the studio and the billing
+  page, so a top-up anywhere updates the row.
+- **"Your latest"** keeps its thumbs, the live spinner and `✨ Generate more`,
+  and nothing else. The balance no longer appears only when you happen to have
+  images — a side-effect of the old placement that made the wallet vanish for a
+  user who had not generated anything yet.
+
+Colour: the figure is muted, not green. Green-on-a-row is the price idiom this
+change exists to get away from; a labelled row does not need colour to say
+"money". Low-balance amber stays where the shortfall is acted on (the studio's
+banner) rather than nagging from the nav.
+
+Guard: `src/components/nav-wallet.test.tsx` (two-decimal format, labelled link
+to `BILLING_PATH`, no figure while unknown, rail tooltip).
