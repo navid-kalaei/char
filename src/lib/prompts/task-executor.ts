@@ -459,6 +459,9 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       groupId,
       attempt,
       input: rendered,
+      // Playground replay: the validated variables, so an admin can re-run an
+      // edited template against this exact real input (admin-prompts.ts).
+      variables: vars,
     })
     .onConflictDoNothing({ target: [llmTaskRun.groupId, llmTaskRun.attempt] })
     .returning({ id: llmTaskRun.id });
@@ -980,8 +983,10 @@ function byokModelShim(conn: ConnectionSettings): CharModel {
 }
 
 /** Shared response tail of callModel/callModelByok: status → typed throw, body →
- *  text, provider usage counts when present, else tokenizer estimates. */
-async function parseInferenceResponse(
+ *  text, provider usage counts when present, else tokenizer estimates. Exported
+ *  for the admin playground (playground.ts), which makes the same call shape on
+ *  the dedicated test credential. */
+export async function parseInferenceResponse(
   res: Response,
   messages: WireMessage[],
   tokModel: string,
