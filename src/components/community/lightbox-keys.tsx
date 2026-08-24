@@ -2,8 +2,8 @@
 
 // Keyboard paging for the server-rendered image lightbox (character hi-fi §04:
 // "‹ › or arrow keys page the gallery; ✕ / backdrop / swipe-down dismisses").
-// The lightbox is a PAGE (`?img=`), so the keys just drive the same URLs the
-// rendered ‹ › links carry. Renders nothing.
+// The lightbox is a PAGE (`/i/<id>`, `/images/<ref>`), so the keys just drive
+// the same URLs the rendered ‹ › links carry. Renders nothing.
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
