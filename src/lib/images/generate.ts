@@ -152,8 +152,9 @@ export interface GenerateImageInput {
 }
 
 /** The catalog dims are authored portrait-first; orientation reframes them.
- *  Square uses the mean side snapped to /8 (832×1216 → 1024×1024). */
-function renderDims(
+ *  Square uses the mean side snapped to /8 (832×1216 → 1024×1024). Exported
+ *  for the admin flow playground's row-less render (flow-playground.ts). */
+export function renderDims(
   params: { width: number; height: number },
   orientation: StudioOrientation | undefined,
 ): { width: number; height: number } {
