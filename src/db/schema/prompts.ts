@@ -107,6 +107,11 @@ export const llmTaskRun = pgTable(
     // Never user content: only model ids, codes, and durations.
     failureDetail: text("failure_detail"),
     outcome: text({ enum: TASK_OUTCOMES }),
+    // The validated render variables this run executed with (playground replay:
+    // an admin re-runs an edited template against a REAL past input). Nullable —
+    // rows predating the column stay reference-only. Raw user content, so it is
+    // only ever revealed through the R15 audit-logged runs endpoint.
+    variables: jsonb().$type<Record<string, unknown>>(),
     // When outcome = 'edited': the text the user actually kept (diff vs output).
     finalText: text("final_text"),
     outcomeAt: timestamp("outcome_at", { withTimezone: true, mode: "string" }),
@@ -166,6 +171,78 @@ export const pendingTraceErasure = pgTable(
     // The drain orders by least-recently-attempted (NULLS FIRST = never attempted).
     index("pending_trace_erasure_attempt_idx").on(t.lastAttemptAt),
   ],
+);
+
+// Admin prompt-playground test runs — one row per test execution of a (template,
+// model) pair from /admin/prompts/[task]. Doubles as the ACTIVATION GATE's
+// evidence: a version may only go live when a row with the same template hash +
+// model passed the task's output contract. Keyed by template SHA-256, not
+// prompt id, because tests run BEFORE the draft is saved. Platform-paid spend
+// (dedicated test API key); its usage_event twin carries task='prompt_playground'.
+export const llmPromptTestRun = pgTable(
+  "llm_prompt_test_run",
+  {
+    id: uuid().primaryKey().defaultRandom().notNull(),
+    task: text().notNull(),
+    // sha256 hex of the exact template text tested (trimmed, as saved).
+    templateSha256: text("template_sha256").notNull(),
+    // Branded catalog model id the test ran against.
+    model: text().notNull(),
+    // The variables the test executed with (canned sample / replayed run / hand-edited).
+    variables: jsonb().$type<Record<string, unknown>>().notNull(),
+    output: text(),
+    // Output satisfied the task's output contract (the activation gate's predicate).
+    passed: boolean().default(false).notNull(),
+    failureDetail: text("failure_detail"),
+    costMicro: bigint("cost_micro", { mode: "number" }),
+    durationMs: integer("duration_ms"),
+    // The backend that actually served: provider id + real upstream model id.
+    provider: text(),
+    servedModel: text("served_model"),
+    // Admin who ran the test — verified session only.
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    // The activation gate's lookup: passed test for (task, template hash, model).
+    index("llm_prompt_test_run_gate_idx").on(t.task, t.templateSha256, t.model),
+    index("llm_prompt_test_run_created_idx").on(t.createdAt),
+  ],
+);
+
+// Flow-playground runs (slice 2) — one row per multi-stage test run from
+// /admin/prompts/flows. The row IS the job (portrait-batch pattern, minus
+// lease/retry — a detached in-process kick executes it; a row stuck 'running'
+// past the staleness cutoff reads as failed in views). `arms` accumulates
+// per-arm per-stage results as they land, so a polling client sees progress.
+// Stage executions ALSO write ordinary llm_prompt_test_run rows via
+// runPlaygroundTest — that, not this row, is the activation gate's evidence.
+// Rendered test images ride INSIDE `arms` as data-URLs — never generated_image
+// or R2, so flow tests can't pollute the library/provenance.
+// ponytail: results jsonb can reach a few MB with a rendered image; fine for an
+// admin tool — move bytes to R2 keyed off this row if runs ever multiply.
+export const llmFlowRun = pgTable(
+  "llm_flow_run",
+  {
+    id: uuid().primaryKey().defaultRandom().notNull(),
+    // 'creator_build' | 'image_chain' | 'studio_conversation' (closed set in
+    // flow-playground.ts; app-only writer, no CHECK — the `task` reasoning).
+    flow: text().notNull(),
+    inputs: jsonb().$type<Record<string, unknown>>().notNull(),
+    status: text({ enum: ["running", "done", "failed"] }).notNull().default("running"),
+    arms: jsonb().$type<unknown[]>().default([]).notNull(),
+    failure: text(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [index("llm_flow_run_creator_idx").on(t.createdBy, t.createdAt)],
 );
 
 // Prompt-operation + raw-content-access audit trail (R16 + R15). Append-only, in
