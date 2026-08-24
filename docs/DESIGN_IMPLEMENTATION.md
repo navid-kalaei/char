@@ -5430,3 +5430,79 @@ banner) rather than nagging from the nav.
 
 Guard: `src/components/nav-wallet.test.tsx` (two-decimal format, labelled link
 to `BILLING_PATH`, no figure while unknown, rail tooltip).
+
+## Sidebar: engagement-first order + icons that say what the row IS (2026-08-24)
+
+**The reorder.** The primary run interleaved two mental categories — browse
+(Discover, Gallery, Favorites) and the daily loop (Chats, My characters,
+Studio, My images) — with Favorites landing between two creation surfaces.
+Desktop now ranks by frequency × value: **Discover / Chats / My characters /
+Studio / My images / Gallery (gated) / Favorites**. The top slots go to the
+habit surfaces; the browse extras close the run instead of spending prime
+real estate (Discover at `/` is already the browse front door). Studio now
+sits directly above My images, its output tray. Implementation: `PRIMARY`
+itself is untouched (the chat rail and mobile `TABS` derive from it) — the
+old `primaryItems` interleave is gone and `browseItems` renders after the
+My images row instead.
+
+**The icon pass.** Three rows swapped so every icon names what the row is:
+
+- **Studio: Palette → Sparkles.** ✨ is the app-wide "AI generates something"
+  mark (composer wand, Generate more) — it belongs on the generation door.
+- **My images: Sparkles → Images.** It is literally the image library.
+- **Gallery: Images → LayoutGrid.** The community browse grid, freeing
+  `Images` for the row that owns it.
+- **My characters: User → VenetianMask.** A character is the OTHER party you
+  talk to; two near-identical person glyphs (User vs Personas' UserCog) were
+  the most confusable pair in the nav.
+
+**My images un-violeted.** The row was permanently `text-remix` + semibold — a
+library row outshouting Studio, the action above it. It is a standard row now;
+violet survives only in the unseen dot + NEW label, so the colour signals
+STATE (something finished rendering) rather than existence. The
+teach-then-collapse ladder is unchanged.
+
+Mobile (tabs, More sheet) inherits the icon swaps but keeps its layout — a
+separate mobile redesign round is planned.
+
+## One sidebar system: the rail unified + overlay expand (2026-08-24)
+
+**The problem.** Immersive pages (chat room, image viewers, studio, lightbox)
+forced a visually DISTINCT 52px rail — different width, spacing and brand row
+from the 64px rail users get by collapsing the sidebar themselves — and it
+could not be opened at all. Against the platforms users live in
+(Claude/Midjourney/Notion expand their rails over content; Discord's rail is
+ever-present) an inert rail is the nonstandard behavior, and it dead-ended
+people away from the money surfaces (Wallet, My images, Gallery). The code
+mirrored the inconsistency: `studio/layout.tsx` hand-copied RailShell,
+`PublicShell` hand-copied AppShell (and had drifted: sequential awaits, no
+DiscordInviteModal), and `app-nav.tsx` held a three-mode ternary forest.
+
+**The fix — one system, three moves.**
+
+1. **One shell definition.** `AppShell` gained `variant`; `RailShell` is now a
+   one-liner beside it. `rail-shell.tsx` deleted; studio and PublicShell mount
+   the shells instead of copying them (PublicShell's signed-in branch is
+   literally `<AppShell>`). A static guard
+   (`src/components/app-shell-mounts.test.ts`) fails any direct
+   `AppNav`/`AppThemeShell` import outside `app-shell.tsx` — the recurrence is
+   now structurally impossible, and the live parity suite
+   (`community-share-tests.mjs` §D) asserts both variants at four doors
+   including `/studio`.
+2. **One sidebar column.** Every desktop rendering — expanded, user-collapsed,
+   forced rail, overlay — is ONE `sidebarColumn` helper with knobs
+   (`collapsed`, `reduced`, toggle wiring). The 52px special case is gone: the
+   rail is the collapsed sidebar's exact visual system, reduced to the PRIMARY
+   loop + account. Behavior change for signed-in public pages: they now get
+   the (self-gating, frequency-capped) Discord invite ask like every app page.
+3. **Overlay expand.** On rail pages the brand mark — the same hover-morph
+   affordance the collapsed sidebar already had — opens the FULL sidebar
+   floating over the content (w-56, shadow, no scrim): wallet, My images,
+   Gallery, bell, Your-latest, account. Closes on navigate / outside click /
+   Escape; transient state that never touches the stored collapse preference;
+   the covered rail goes `inert`. Rail pages still pay zero wallet/images
+   fetches until the overlay first opens.
+
+Rationale trail: the "why two sidebars at all?" audit and the platform-
+convention comparison live in the session log; the doc of record is
+`docs/architecture/app-shell-and-navigation.md`.

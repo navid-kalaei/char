@@ -802,7 +802,7 @@ async function run(pool) {
     );
     const publicPage = await html(await reader.fetch(`/t/${TAG_MAIN_KEY}`));
     check(
-      "…and so does the PublicShell mount (the shell has three)",
+      "…and so does the PublicShell mount (same ONE shell)",
       /href="\/i"/.test(publicPage),
       "nav entry missing on the public shell",
     );

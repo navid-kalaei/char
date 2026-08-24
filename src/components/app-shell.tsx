@@ -8,26 +8,42 @@ import { AppThemeShell } from "@/components/app-theme-shell";
 import { DiscordInviteModal } from "@/components/discord-invite-modal";
 
 /**
- * THE standard app shell — `AppThemeShell` + `AppNav` (sidebar + mobile chrome)
- * + the Discord invite modal, with the per-request shell data (Discord count,
- * unread badge, gallery nav flag) read here. ONE definition, the twin of
- * `RailShell`: it is mounted by `(app)/layout.tsx`, `chats/(index)/layout.tsx`
- * and `images/(index)/layout.tsx`, and before this file each of those was a
- * hand-copy of the same 15 lines — the drift the app-shell doc warns about
- * (docs/architecture/app-shell-and-navigation.md).
+ * THE app shell — `AppThemeShell` + `AppNav` (sidebar + mobile chrome) with the
+ * per-request shell data (Discord count, unread badge, gallery nav flag) read
+ * here. ONE definition for BOTH chrome variants:
+ *
+ * - `AppShell` (default, `variant="full"`): the standard sidebar + mobile
+ *   chrome + the Discord invite modal. Mounted by `(app)/layout.tsx`,
+ *   `chats/(index)/layout.tsx`, `images/(index)/layout.tsx` and `PublicShell`'s
+ *   signed-in branch.
+ * - `RailShell` (`variant="rail"`): the forced icon rail for full-height
+ *   viewers that own the viewport (the chat room, the image viewers, the
+ *   studio, the signed-in lightbox) — the ONE sidebar system forced collapsed,
+ *   reduced to the primary destinations, expandable as an overlay. No mobile
+ *   chrome. The shell data is fetched here too: the overlay renders the full
+ *   sidebar (bell badge, Discord count, Gallery entry), and all three reads
+ *   are designed-cheap (5-min fetch Data Cache / one index count / an
+ *   `OFFSET 23 LIMIT 1` probe).
+ *
+ * Before this file each mount was a hand-copy of the same 15 lines — the drift
+ * the app-shell doc warns about (docs/architecture/app-shell-and-navigation.md),
+ * and the rail copies HAD drifted (missing invite modal, sequential awaits).
  *
  * Carries NO gates: the calling layout owns those. `getSession()` is re-read
  * rather than threaded in — it is not React-cached on purpose (current-user.ts
  * explains why), and Better Auth's cookie cache makes the second read cheap.
  */
-export async function AppShell({ children }: { children: React.ReactNode }) {
+export async function AppShell({
+  variant = "full",
+  children,
+}: {
+  variant?: "full" | "rail";
+  children: React.ReactNode;
+}) {
   const session = await getSession();
   // isActiveAdmin (admin AND 2FA-satisfied), never a raw role check — auth.md
   // §12 rule 4. Accepts null/undefined, so the optional session needs no guard.
   const isAdmin = isActiveAdmin(session?.user);
-  // Discord count rides the fetch Data Cache (5 min) and is bounded by its own
-  // timeout; the unread badge is one index-only count. Parallel so neither
-  // waits on the other.
   const [discordOnline, unreadNotifications, showGallery] = await Promise.all([
     getDiscordOnlineCount(),
     session?.user?.id ? countUnread(session.user.id) : Promise.resolve(0),
@@ -39,6 +55,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <AppThemeShell initialThemeClass={genderThemeClass(session?.user?.gender)} isAdmin={isAdmin}>
       <AppNav
+        variant={variant}
         isAdmin={isAdmin}
         userName={session?.user?.name ?? ""}
         userEmail={session?.user?.email ?? ""}
@@ -48,7 +65,15 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
       >
         {children}
       </AppNav>
-      <DiscordInviteModal />
+      {/* Full chrome only: the invite ask's own doc wants re-asks landing when
+          the user is DONE chatting — never over a room, canvas or viewer. */}
+      {variant === "full" ? <DiscordInviteModal /> : null}
     </AppThemeShell>
   );
+}
+
+/** The forced icon rail — see `AppShell` above. A named door, not a variant
+ *  prop at call sites, so a layout reads as `<RailShell>` at a glance. */
+export function RailShell({ children }: { children: React.ReactNode }) {
+  return <AppShell variant="rail">{children}</AppShell>;
 }

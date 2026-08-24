@@ -32,10 +32,16 @@ desktop (≥ lg)                          mobile (< lg)
 
 ## The one thing to know first
 
-> **`AppNav` is the shell, not a bar — and it is rendered in SIX places.**
+> **`AppNav` is the shell, not a bar — and while SIX places mount it, they all
+> go through ONE definition: `src/components/app-shell.tsx`.**
 
 `src/components/app-nav.tsx` takes `children` and renders a flex row: the
-sidebar, then the content column. It is mounted by:
+sidebar, then the content column. Since the 2026-08-24 consolidation the ONLY
+component that mounts it is `AppShell` (which also exports `RailShell`, the
+`variant="rail"` door) — a static guard,
+`src/components/app-shell-mounts.test.ts`, fails any other import of
+`AppNav`/`AppThemeShell`, because every previous hand-copy had drifted (the
+studio's rail copy, `PublicShell`'s signed-in copy). The mounts:
 
 | File | Covers | Variant |
 | --- | --- | --- |
@@ -46,14 +52,14 @@ sidebar, then the content column. It is mounted by:
 | `src/app/images/[ref]/layout.tsx` (via `RailShell`) | `/images/[ref]` — the private image viewer; same posture as the signed-in `/i/[id]` (in flow beside the rail on desktop, full-bleed on phones, `AppFooter` skips it via `isMyImagePage`) | `rail` (forced) |
 | `src/app/chats/[id]/layout.tsx` (via `RailShell`) | `/chats/[id]` (+ `/[chatId]`) | `rail` (forced) |
 | `src/app/(public)/i/[id]/page.tsx` (via `RailShell`, signed-in branch only) | `/i/[id]` — the image lightbox; logged out it stays a bare `fixed inset-0` overlay under `PublicHeader`-less chrome. Desktop only in effect: the rail has no mobile chrome, and the lightbox is full-bleed on phones | `rail` (forced) |
-| `src/app/studio/layout.tsx` | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/roadmap/studio/architecture.md); a copy of the chat layout, same gate order, same prop list | `rail` (forced) |
+| `src/app/studio/layout.tsx` (via `RailShell`) | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/roadmap/studio/architecture.md); carries its own gates (18+ → onboarding), same order as the chat tree | `rail` (forced) |
 
 **Public pages mount the shell through ONE component** (community slice 1b):
-`PublicShell` owns the dual-state wrap — signed-in → `AppThemeShell` + `AppNav`,
-logged-out → `PublicHeader` (`src/components/public-header.tsx`, the light
-Sign-in/Create-account bar). Discover's previously-inlined copy moved there, so
-a new public page wraps its body in `<PublicShell>` instead of becoming a
-fourth hand-copied mount.
+`PublicShell` owns the dual-state wrap — signed-in → `<AppShell>`, logged-out →
+`PublicHeader` (`src/components/public-header.tsx`, the light
+Sign-in/Create-account bar). It only picks WHICH chrome; it never
+re-implements it — its previous hand-copy of AppShell's body had drifted twice
+(sequential awaits, no `DiscordInviteModal`).
 
 **Discover lives in the `(public)` route group, not `(app)`** — it is reachable
 logged-out and is also the default post-auth landing. So the `(app)` layout does
@@ -69,14 +75,22 @@ see auth.md §13.)
 `/chats/*` sits outside both groups. Since the 2026-08-21 URL cutover its GATES
 live once in `src/app/chats/layout.tsx` and the two child layouts carry only the
 shell — `(index)` the full one, `[id]` the rail. `/chats/[id]` mounts it with
-**`variant="rail"`** — a forced 64px icon rail on desktop (the collapse
-preference is not consulted, there is no expand toggle, and the brand mark is a
-plain link home) and **no mobile chrome at all** (no top header, no tab bar, no
-More sheet — the chat page's own art header owns the mobile viewport). The rail
-variant's root is `h-dvh` rather than `min-h-screen`: chat owns the viewport,
-and `min-h-screen` would exceed `100dvh` under a mobile dynamic URL bar and hand
-mobile chat a body scrollbar. A shell change now has to be checked against all
-**three** mounts.
+**`variant="rail"`**. **There is ONE sidebar system** (2026-08-24): the rail is
+that same sidebar forced collapsed — identical 64px width, row style, spacing
+and brand row as the user-collapsed state — reduced to the PRIMARY loop
+(Discover/Chats/My characters/Studio + account), with **no mobile chrome at
+all** (no top header, no tab bar, no More sheet — the chat page's own art
+header owns the mobile viewport). The collapse preference is not consulted
+(it's `localStorage`, which SSR can't read — the forced prop is what keeps
+first paint correct). The brand mark is the **overlay expand**: clicking it
+floats the FULL sidebar (`w-56`, wallet, My images, Gallery, bell — the works)
+over the content, closing on navigate, outside click or Escape — the
+Claude/Midjourney/Notion pattern, so immersive pages never dead-end users away
+from the money surfaces. The overlay is transient client state and never
+touches the stored preference; the covered rail goes `inert` while it's up.
+The rail variant's root is `h-dvh` rather than `min-h-screen`: chat owns the
+viewport, and `min-h-screen` would exceed `100dvh` under a mobile dynamic URL
+bar and hand mobile chat a body scrollbar.
 
 ### Why a `children` shell instead of a fixed bar plus padding
 
@@ -92,10 +106,13 @@ container.
 
 ## Desktop sidebar
 
-224px, `bg-sidebar` with a `border-sidebar-border` right edge. Order is by daily
-use: **Discover / (Gallery, when gated on) / Chats / My characters / Favorites**, then a `WORKSHOP` header over
-**Personas / Lorebooks / Import**, then a `flex-1` spacer that pins the bottom
-cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
+224px, `bg-sidebar` with a `border-sidebar-border` right edge. Order is by
+frequency × value of the loop — top slots to the habit surfaces, browse extras
+closing the run (2026-08-24 reorder, logged in `docs/DESIGN_IMPLEMENTATION.md`):
+**Discover / Chats / My characters / Studio / My images / (Gallery, when gated
+on) / Favorites**, then a `WORKSHOP` header over **Personas / Lorebooks /
+Import**, then a `flex-1` spacer that pins the bottom cluster:
+**Notifications**, **Discord**, **Wallet**, **Admin** (only when `isAdmin`),
 **Settings**, and the account card.
 
 - **Active state** is a pathname prefix match (`isActive`), exact for `/`.
@@ -106,9 +123,9 @@ cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
 - **The one badge is the bell** (`BellRow`, community slice 6b): unread inbox
   count, capped at `9+`, absent at zero, collapsing to a corner dot on the rail
   exactly like Discord's online dot. It is a **prop**, not a poll —
-  `unreadNotifications`, derived server-side by `countUnread()` at each of the
-  THREE mounts (`(app)/layout.tsx`, `PublicShell`, `chat/layout.tsx`). Adding it
-  to only one mount is the classic divergence this doc exists to prevent.
+  `unreadNotifications`, derived server-side by `countUnread()` in the ONE
+  `AppShell` (both variants — the rail's overlay renders the bell too), so no
+  mount can forget it.
   Its link sets `prefetch={false}`: opening `/inbox` marks everything read, so a
   hover-prefetch that rendered the page would silently clear the badge.
   Consequence to know, MEASURED: the badge is only as fresh as the last render of
@@ -118,10 +135,12 @@ cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
   marks rows read — otherwise the bell keeps claiming unread items the user just
   read. A notification ARRIVING mid-session still won't light the bell until the
   next full render; that is polling/push (architecture §11.5, post-program).
-- **The one CONDITIONAL item is Gallery** (community slice 6c), sitting directly
-  after Discover — both are "browse what exists". Like the bell it is a **prop**
-  (`showGallery`), resolved server-side by `galleryNavVisible()` at each of the
-  THREE mounts, and it needs BOTH the `CHAR_GALLERY` launch flag and 24 live
+- **The one CONDITIONAL item is Gallery** (community slice 6c), sitting after
+  My images with the other browse extra, Favorites — Discover at `/` is already
+  the browse front door, so the second browse surface does not spend a top
+  slot. Like the bell it is a **prop**
+  (`showGallery`), resolved server-side by `galleryNavVisible()` in the ONE
+  `AppShell`, and it needs BOTH the `CHAR_GALLERY` launch flag and 24 live
   published images: a permanent nav slot leading to four images teaches the
   visitor the surface is empty. The probe is an `OFFSET 23 LIMIT 1` index walk,
   not a `count(*)`, precisely because it runs in the shell on nearly every page —
@@ -130,10 +149,11 @@ cluster: **Notifications**, **Discord**, **Admin** (only when `isAdmin`),
   three destination tabs are fixed and reshuffling them is a product call slice 8
   deliberately did not make. Without the sheet entry the whole surface would be
   unreachable from the phone chrome.
-- **Favorites** (community slice 6a's page, nav entry slice 8) closes the primary
-  list. Unconditional, unlike Gallery: `/favorites` teaches the ☆ in its own
+- **Favorites** (community slice 6a's page, nav entry slice 8) closes the
+  primary list, beside Gallery. Unconditional, unlike Gallery: `/favorites`
+  teaches the ☆ in its own
   empty state, so the entry is the feature's introduction rather than a dead end.
-  It needs no prop, so all three mounts get it for free.
+  It needs no prop, so every mount gets it for free.
 - **Gallery and Favorites are ONE array, `browseItems`** — read by the sidebar,
   by the More sheet, and by `moreActive`. That last one is why the array exists:
   6c inlined Gallery into the sheet but never added it to `moreActive`, so
@@ -155,6 +175,12 @@ icons, a thin divider in place of the `WORKSHOP` label, `title` tooltips, a
 corner dot on Discord instead of the online count, and an avatar-only account
 button. Collapsed, hovering the logo swaps it to the expand icon. Both brand
 rows are the same height so the toggle never moves between states.
+
+The FORCED rail (`variant="rail"`) is this exact collapsed rendering — same
+width, row classes and brand affordance, one `sidebarColumn` helper in
+`app-nav.tsx` renders every state — reduced to the PRIMARY loop. Its brand
+button opens the full-sidebar OVERLAY instead of expanding in place (see the
+`/chats/[id]` section above).
 
 The preference is stored in `localStorage` under `char:sidebar-collapsed` and
 read through **`useSyncExternalStore`**, not an effect. SSR and hydration use the
@@ -256,13 +282,13 @@ inherits the same vars. Two rules keep that honest:
 
 | Concern | File |
 | --- | --- |
-| The shell: sidebar, mobile header, tab bar, More sheet, account menu, rail variant | `src/components/app-nav.tsx` |
-| The standard shell (`AppThemeShell` + `AppNav` + `DiscordInviteModal`, with the per-request shell data), ONE definition shared by `(app)`, `chats/(index)` and `images/(index)` | `src/components/app-shell.tsx` |
-| Mount for every authenticated page except `/`, `/u/*`, `/chats/*` and `/images/*` | `src/app/(app)/layout.tsx` |
-| Mount for public pages (dual-state: signed-in shell / logged-out header) | `src/components/public-shell.tsx` |
+| The shell: sidebar (one column, every state), mobile header, tab bar, More sheet, account menu, the rail's overlay expand | `src/components/app-nav.tsx` |
+| THE shell definition — `AppShell` (full: + `DiscordInviteModal`) and `RailShell` (= `AppShell variant="rail"`), with the per-request shell data. The ONLY module allowed to import `AppNav`/`AppThemeShell` (guard: `src/components/app-shell-mounts.test.ts`) | `src/components/app-shell.tsx` |
+| Mount for every authenticated page except `/`, `/u/*`, `/chats/*`, `/images/*` and `/studio/*` | `src/app/(app)/layout.tsx` |
+| Mount for public pages (dual-state: signed-in `AppShell` / logged-out header) | `src/components/public-shell.tsx` |
 | The logged-out light bar public pages share | `src/components/public-header.tsx` |
-| The forced rail shell (`AppThemeShell` + `AppNav variant="rail"`), ONE definition shared by the chat room and the image lightbox | `src/components/rail-shell.tsx` |
 | Mount for `/chats/[id]` (forced `variant="rail"`, no mobile chrome) | `src/app/chats/[id]/layout.tsx` |
+| Mount for `/studio` tree (rail; carries its own gates) | `src/app/studio/layout.tsx` |
 | Mount for `/i/[id]` signed-in (same rail; `AppFooter` skips the page so the in-flow `h-dvh` main doesn't scroll) | `src/app/(public)/i/[id]/page.tsx` |
 | Mount for `/chats` + `/chats/import` (full shell) | `src/app/chats/(index)/layout.tsx` |
 | Mount for `/images` (full shell) / `/images/[ref]` (rail) — gates once in `src/app/images/layout.tsx` | `src/app/images/(index)/layout.tsx` · `src/app/images/[ref]/layout.tsx` |

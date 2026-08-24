@@ -1,4 +1,4 @@
-import { RailShell } from "@/components/rail-shell";
+import { RailShell } from "@/components/app-shell";
 
 // The private image VIEWER's shell: the forced icon rail (see RailShell) — the
 // same chrome the chat room and the signed-in `/i/<id>` lightbox keep beside

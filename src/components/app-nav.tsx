@@ -10,18 +10,18 @@ import {
   Compass,
   Download,
   Images,
+  LayoutGrid,
   LogOut,
   MessagesSquare,
   MoreHorizontal,
-  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
   Shield,
   Sparkles,
   Star,
-  User,
   UserCog,
+  VenetianMask,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -61,24 +61,29 @@ const PRIMARY: NavItem[] = [
   // url-guard-ok: IDEAS_PATH is the constant; `also` takes a path PREFIX, and
   // the builder exports the index as a function (creatorIdeasUrl) because every
   // other idea URL hangs off it.
-  { href: CHARACTERS_PATH, label: "My characters", icon: User, also: [creatorIdeasUrl()] },
+  // The mask, not a person icon: a character is the OTHER party you talk to,
+  // and a second person-glyph here was one UserCog away from Personas.
+  { href: CHARACTERS_PATH, label: "My characters", icon: VenetianMask, also: [creatorIdeasUrl()] },
   // The chat-driven image studio (docs/roadmap/studio/architecture.md).
-  { href: "/studio", label: "Studio", icon: Palette },
+  // ✨ is the app-wide "AI generates something" mark (composer wand, Generate
+  // more) — it lives on the generation DOOR, not on the library of results.
+  { href: "/studio", label: "Studio", icon: Sparkles },
 ];
 
 /**
  * The global image gallery (slice 6c). NOT in PRIMARY: it is the one nav entry
  * that is conditional — `galleryNavVisible()` requires both the CHAR_GALLERY
  * launch flag and 24 live published images, so an empty surface never takes a
- * permanent slot. Each of the THREE AppNav mounts resolves that server-side and
- * passes it, the same way the bell's unread count arrives.
+ * permanent slot. The shell (`AppShell`) resolves that server-side and passes
+ * it, the same way the bell's unread count arrives.
  */
 // "Gallery" — owner ruling on open question 26 (2026-07-30): Nav Hi-Fi's name
 // wins over the retention doc's "Stills". Since the URL redesign the LABEL is
 // the only place the word survives; the path is `/i`, the image namespace's
 // index (§15.14). `underPath` is segment-safe, so `/i` never lights on
-// `/images`.
-const GALLERY_ITEM: NavItem = { href: GALLERY_PATH, label: "Gallery", icon: Images };
+// `/images`. The grid, not `Images`: that icon belongs to My images (the
+// viewer's own library) — this is the community browse grid.
+const GALLERY_ITEM: NavItem = { href: GALLERY_PATH, label: "Gallery", icon: LayoutGrid };
 
 /**
  * Saved content (community slice 6a, nav entry slice 8). Unconditional, unlike
@@ -101,9 +106,10 @@ const TABS: NavItem[] = PRIMARY.map((item) =>
   item.href === CHARACTERS_PATH ? { ...item, label: "Characters" } : item
 );
 
-/** The mobile sheet's form of the ✨ My images row (the sidebar renders the
- *  violet row with its dot; the sheet is a plain destination). */
-const MY_IMAGES_ITEM: NavItem = { href: MY_IMAGES_PATH, label: "My images", icon: Sparkles };
+/** The mobile sheet's form of the My images row (the sidebar renders the row
+ *  with its unseen dot; the sheet is a plain destination). Same icon as
+ *  `MyImagesRow` — it IS the image library, ✨ belongs to Studio. */
+const MY_IMAGES_ITEM: NavItem = { href: MY_IMAGES_PATH, label: "My images", icon: Images };
 
 const SETTINGS_ITEM: NavItem = { href: "/settings", label: "Settings", icon: Settings };
 const ADMIN_ITEM: NavItem = { href: "/admin", label: "Admin", icon: Shield };
@@ -214,9 +220,9 @@ function SidebarLink({
 /**
  * The inbox bell (community slice 6b, retention wireframe §3a) — a labelled row
  * in the sidebar's bottom cluster on desktop, an icon in the mobile header.
- * Because AppNav is the shell, defining it here covers all THREE mounts at once
- * (app layout, PublicShell, chat's rail) — see
- * docs/architecture/app-shell-and-navigation.md.
+ * Because AppNav is the ONE shell (mounted only through `AppShell`/`RailShell`/
+ * `PublicShell` — see docs/architecture/app-shell-and-navigation.md), defining
+ * it here covers every surface at once.
  *
  * The badge shows the unread COUNT, caps at 9+, and disappears at zero. It is
  * server-derived (a prop, not a poll), so it refreshes with the page.
@@ -336,12 +342,20 @@ function AccountMenu({
  * are one flex row — rendering it in the layout keeps the chrome mounted across
  * navigations, so only the body below swaps.
  *
+ * There is ONE sidebar system. `variant="rail"` (viewport-owning surfaces: the
+ * chat room, the image viewers, the studio, the lightbox) is that same sidebar
+ * FORCED collapsed and reduced to the PRIMARY loop — plus an overlay expand:
+ * the brand mark opens the full sidebar floating over the content, so Wallet /
+ * My images / Gallery stay one click away without leaving the page (the
+ * Claude/Midjourney/Notion pattern; 2026-08-24, docs/DESIGN_IMPLEMENTATION.md).
+ *
  * DESIGN-DEVIATION (Nav Hi-Fi 2a/2b): the mock's sidebar holds seven entries.
  * Four more ship here — Gallery, Favorites, Notifications and Admin — because
  * they are live surfaces (community slices 6a-6c, 8) drawn in the OTHER hi-fi
- * docs, and the nav frame predates them. They sit in the group the design's
- * ordering implies (browse next to Discover, chrome in the bottom cluster)
- * rather than starting a fourth group.
+ * docs, and the nav frame predates them. Chrome (bell, Admin) joins the bottom
+ * cluster; the browse extras (Gallery, Favorites) CLOSE the primary run rather
+ * than interleaving into it — the top slots belong to the daily loop
+ * (2026-08-24 reorder, logged in docs/DESIGN_IMPLEMENTATION.md).
  */
 export function AppNav({
   isAdmin,
@@ -361,12 +375,12 @@ export function AppNav({
   /** Unread inbox rows (slice 6b), server-derived per mount — 0 hides the badge. */
   unreadNotifications?: number;
   /** Whether the Gallery entry is offered (slice 6c) — `galleryNavVisible()`,
-   *  resolved per mount. False hides it from the sidebar AND the More sheet. */
+   *  resolved server-side. False hides it from the sidebar AND the More sheet. */
   showGallery?: boolean;
-  /** "rail" = the chat rail (Nav Hi-Fi 4a): a 52px, five-item rail (brand ·
-   *  Discover · Chats · Characters · account) — deliberately NOT the collapsed
-   *  64px sidebar. No mobile chrome, no expand toggle, the stored collapse
-   *  preference is not consulted. Default "full". */
+  /** "rail" = the ONE sidebar forced collapsed and reduced to the PRIMARY
+   *  destinations, with an overlay expand — the stored collapse preference is
+   *  not consulted, and there is no mobile chrome (the page owns the mobile
+   *  viewport). Default "full". */
   variant?: "full" | "rail";
   children: React.ReactNode;
 }) {
@@ -375,19 +389,32 @@ export function AppNav({
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  // The rail's overlay expand — the FULL sidebar floated over the content.
+  // Transient client state: it never touches the stored collapse preference,
+  // so using it on a chat page doesn't re-expand the sidebar elsewhere.
+  const [overlayOpen, setOverlayOpen] = useState(false);
   const storedCollapsed = useSyncExternalStore(
     subscribeCollapsed,
     readCollapsed,
     readCollapsedOnServer
   );
+  const isRail = variant === "rail";
   // Rail mode is a server-known constant, so SSR and hydration agree on the
   // collapsed rendering — no expanded flash, no width animation on load.
-  const collapsed = variant === "rail" || storedCollapsed;
+  const collapsed = isRail || storedCollapsed;
   const toggleCollapsed = () => writeCollapsed(!collapsed);
-  // Entry point 1a. The chat rail carries the three PRIMARY destinations only,
-  // so it neither renders these nor pays for their reads.
-  const navImages = useNavImages(variant !== "rail");
-  const walletBalance = useWalletBalance(variant !== "rail");
+  const openOverlay = () => {
+    setMenuOpen(false);
+    setOverlayOpen(true);
+  };
+  const closeOverlay = () => {
+    setMenuOpen(false);
+    setOverlayOpen(false);
+  };
+  // Entry point 1a. The static rail renders none of these rows, so a rail page
+  // pays for the reads only once the overlay (the full sidebar) first opens.
+  const navImages = useNavImages(!isRail || overlayOpen);
+  const walletBalance = useWalletBalance(!isRail || overlayOpen);
 
   // Navigating anywhere closes the transient surfaces. Adjusted during render
   // (the alternative to a sync effect) so it never sets state inside one.
@@ -396,6 +423,7 @@ export function AppNav({
     setPrevPath(pathname);
     setMoreOpen(false);
     setMenuOpen(false);
+    setOverlayOpen(false);
   }
 
   // Close the account menu on outside click or Escape. Matched by attribute
@@ -428,6 +456,27 @@ export function AppNav({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [moreOpen]);
+
+  // Close the rail's overlay on outside click or Escape — the account-menu
+  // pattern above. The overlay covers the static rail, so its own toggle can't
+  // be re-hit while open.
+  useEffect(() => {
+    if (!overlayOpen) return;
+    function onClick(e: MouseEvent) {
+      const target = e.target;
+      if (target instanceof Element && target.closest("[data-nav-overlay]")) return;
+      setOverlayOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOverlayOpen(false);
+    }
+    document.addEventListener("pointerdown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [overlayOpen]);
 
   async function handleSignOut() {
     if (signingOut) return;
@@ -475,13 +524,11 @@ export function AppNav({
 
   const tailItems = isAdmin ? [ADMIN_ITEM, SETTINGS_ITEM] : [SETTINGS_ITEM];
 
-  // Gallery sits directly after Discover — both are "browse what exists", and
-  // the wireframe's sidebar puts them adjacent. Built with slice(), not an
-  // index, so noUncheckedIndexedAccess has nothing to complain about.
+  // The browse extras close the primary run (after My images), ordered below
+  // the daily loop rather than interleaved into it: the top slots go to the
+  // habit surfaces (Chats, Studio), and Discover already IS the browse front
+  // door at `/`. One array feeds the sidebar, the More sheet and `moreActive`.
   const browseItems: NavItem[] = showGallery ? [GALLERY_ITEM, FAVORITES_ITEM] : [FAVORITES_ITEM];
-  const primaryItems: NavItem[] = showGallery
-    ? [...PRIMARY.slice(0, 1), GALLERY_ITEM, ...PRIMARY.slice(1), FAVORITES_ITEM]
-    : [...PRIMARY, FAVORITES_ITEM];
 
   // Everything reachable only through the "More" sheet. The tab reads active
   // while you're on one of those routes, so the bar never shows a state where
@@ -494,269 +541,318 @@ export function AppNav({
       isActive(item),
     );
 
-  return (
-    // Rail mode is h-dvh, not min-h-screen: chat owns the viewport, and
-    // min-h-screen (100vh) exceeds 100dvh under a mobile dynamic URL bar,
-    // which would hand mobile chat a body scrollbar it doesn't have today.
-    <div className={variant === "rail" ? "flex h-dvh" : "flex min-h-screen"}>
-      {/* ── Desktop sidebar ─────────────────────────────────────────────── */}
-      <aside
+  /**
+   * THE desktop sidebar column — brand row, nav rows, freshness card, account
+   * card. Every rendering (expanded, user-collapsed, forced rail, the rail's
+   * overlay) is this ONE function with different knobs, so there is no second
+   * sidebar markup to drift. `reduced` (the rail) keeps only the PRIMARY loop —
+   * immersion surfaces stay quiet; everything else lives in the overlay.
+   * Called as a plain function (factored JSX), not mounted as a component, so
+   * it closes over the nav state without prop-threading or identity churn.
+   */
+  const sidebarColumn = (opts: {
+    collapsed: boolean;
+    reduced: boolean;
+    toggle: { onClick: () => void; label: string; expanded: boolean };
+  }) => (
+    <>
+      {/* Brand row. Both states share height and baseline, so toggling never
+          makes the control jump. Collapsed: the mark morphs into the
+          open-panel icon on hover — on the rail it opens the OVERLAY, on the
+          user-collapsed sidebar it expands in place. Same affordance, the
+          contextually right result. */}
+      {opts.collapsed ? (
+        <div className="mb-4 flex h-10 items-center justify-center">
+          <button
+            type="button"
+            onClick={opts.toggle.onClick}
+            title={opts.toggle.label}
+            aria-label={opts.toggle.label}
+            aria-expanded={opts.toggle.expanded}
+            className="group relative grid h-8 w-8 place-items-center"
+          >
+            <BrandMark className="h-[26px] w-[26px] text-[14px] transition-opacity group-hover:opacity-0" />
+            <span className="absolute inset-0 grid place-items-center rounded-sm bg-secondary text-foreground opacity-0 transition-opacity group-hover:opacity-100">
+              <PanelLeftOpen className="h-4 w-4" />
+            </span>
+          </button>
+        </div>
+      ) : (
+        <div className="mb-4 flex h-10 items-center gap-2.5 pl-3 pr-1">
+          <Link
+            href="/"
+            className="flex min-w-0 items-center gap-2.5 text-foreground transition-opacity hover:opacity-80"
+          >
+            <BrandMark className="h-[26px] w-[26px] text-[14px]" />
+            <span className="text-[15.5px] font-semibold -tracking-[0.01em]">Char</span>
+          </Link>
+          <button
+            type="button"
+            onClick={opts.toggle.onClick}
+            title={opts.toggle.label}
+            aria-label={opts.toggle.label}
+            aria-expanded={opts.toggle.expanded}
+            className="ml-auto rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <PanelLeftClose className="h-[15px] w-[15px]" />
+          </button>
+        </div>
+      )}
+
+      <nav
+        aria-label="Primary"
         className={cn(
-          "sticky top-0 hidden h-screen shrink-0 flex-col self-start border-r border-sidebar-border bg-sidebar pb-3 pt-3.5 lg:flex",
-          // ponytail: a collapse-preferring user sees one 200ms shut animation
-          // per hard page load (SSR renders expanded). The shell survives soft
-          // navigations, so it's once per session — an inline pre-paint script
-          // like the theme ones is the fix if that ever grates.
-          variant === "full" && "transition-[width] duration-200 ease-out",
-          // The chat rail is frame 4a's deliberately REDUCED rail — 52px, five
-          // items — not the collapsed sidebar (64px). Settled in step 2.5;
-          // adopted in step 3.
-          collapsed
-            ? variant === "rail"
-              ? "w-[52px] items-center px-0"
-              : "w-16 items-center px-0"
-            : "w-56 px-2.5"
+          "flex min-h-0 flex-1 flex-col",
+          // One collapsed metric system: 4px between icon rows (design 2a).
+          // Expanded rows sit flush, so the gap is collapsed-only.
+          opts.collapsed ? "items-center gap-1" : "w-full"
         )}
       >
-        {/* Brand row. Both states are the same height with the toggle on the
-            same baseline, so switching never makes the control jump. Rail mode
-            has no toggle at all — the mark is a plain link home. */}
-        {variant === "rail" ? (
-          <div className="mb-4 flex h-10 items-center justify-center">
-            <Link
-              href="/"
-              aria-label="Char — home"
-              className="grid h-8 w-8 place-items-center transition-opacity hover:opacity-80"
-            >
-              <BrandMark className="h-[26px] w-[26px] text-[14px]" />
-            </Link>
-          </div>
-        ) : collapsed ? (
-          <div className="mb-4 flex h-10 items-center justify-center">
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              title="Expand sidebar"
-              aria-label="Expand sidebar"
-              aria-expanded={false}
-              className="group relative grid h-8 w-8 place-items-center"
-            >
-              <BrandMark className="h-[26px] w-[26px] text-[14px] transition-opacity group-hover:opacity-0" />
-              <span className="absolute inset-0 grid place-items-center rounded-sm bg-secondary text-foreground opacity-0 transition-opacity group-hover:opacity-100">
-                <PanelLeftOpen className="h-4 w-4" />
-              </span>
-            </button>
-          </div>
-        ) : (
-          <div className="mb-4 flex h-10 items-center gap-2.5 pl-3 pr-1">
-            <Link
-              href="/"
-              className="flex min-w-0 items-center gap-2.5 text-foreground transition-opacity hover:opacity-80"
-            >
-              <BrandMark className="h-[26px] w-[26px] text-[14px]" />
-              <span className="text-[15.5px] font-semibold -tracking-[0.01em]">Char</span>
-            </Link>
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
-              aria-expanded
-              className="ml-auto rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-            >
-              <PanelLeftClose className="h-[15px] w-[15px]" />
-            </button>
-          </div>
-        )}
+        {/* Both variants open with the PRIMARY loop; the rail carries ONLY
+            these — no browse extras, no WORKSHOP, no chrome cluster. */}
+        {PRIMARY.map((item) => (
+          <SidebarLink
+            key={item.href}
+            item={item}
+            active={isActive(item)}
+            collapsed={opts.collapsed}
+          />
+        ))}
 
-        <nav
-          aria-label="Primary"
-          className={cn(
-            "flex min-h-0 flex-1 flex-col",
-            // The rail breathes: 4px between icon rows (design 2a), 6px on the
-            // chat rail (4a). Expanded rows sit flush, so the gap is
-            // collapsed-only.
-            collapsed
-              ? variant === "rail"
-                ? "items-center gap-1.5"
-                : "items-center gap-1"
-              : "w-full"
-          )}
-        >
-          {/* Frame 4a: the chat rail carries the three PRIMARY destinations
-              only — no browse extras, no WORKSHOP, no chrome cluster. Chat is
-              an immersion surface; everything else is one hop away. */}
-          {(variant === "rail" ? PRIMARY : primaryItems).map((item) => (
-            <SidebarLink
-              key={item.href}
-              item={item}
-              active={isActive(item)}
-              collapsed={collapsed}
-            />
-          ))}
-
-          {/* ✨ My images (1a) — the viewer's own cross-character library, which
-              is a different thing from the community Gallery above it. */}
-          {variant !== "rail" ? (
+        {!opts.reduced ? (
+          <>
+            {/* My images (1a) — the viewer's own cross-character library, which
+                is a different thing from the community Gallery below it. */}
             <MyImagesRow
               active={isActive(MY_IMAGES_PATH)}
-              collapsed={collapsed}
+              collapsed={opts.collapsed}
               unseen={navImages.unseen}
               rowClass={ROW}
               railClass={RAIL_ROW}
               idleClass={ROW_IDLE}
               activeClass={ROW_ACTIVE}
             />
-          ) : null}
 
-          {variant !== "rail" ? (
-            <>
-              {collapsed ? (
-                <div className="my-2 h-px w-7 bg-secondary" aria-hidden />
-              ) : (
-                <p className="px-3 pb-[5px] pt-3.5 text-[10.5px] font-semibold tracking-[0.09em] text-muted-foreground/70">
-                  WORKSHOP
-                </p>
-              )}
+            {browseItems.map((item) => (
+              <SidebarLink
+                key={item.href}
+                item={item}
+                active={isActive(item)}
+                collapsed={opts.collapsed}
+              />
+            ))}
 
-              {WORKSHOP.map((item) => (
-                <SidebarLink
-                  key={item.href}
-                  item={item}
-                  active={isActive(item)}
-                  collapsed={collapsed}
-                />
-              ))}
-            </>
-          ) : null}
-
-          {/* Pins the community + account cluster to the bottom. */}
-          <div className="flex-1" />
-
-          {variant !== "rail" ? (
-          <>
-          <BellRow
-            active={isActive(INBOX_PATH)}
-            collapsed={collapsed}
-            unread={unreadNotifications}
-          />
-
-          <SocialIconLink
-            platform="discord"
-            location="nav"
-            label={discordTitle}
-            className={cn(
-              collapsed ? `${RAIL_ROW} relative` : ROW,
-              "text-discord hover:bg-secondary hover:text-discord"
-            )}
-          >
-            <span title={collapsed ? discordTitle : undefined} className="flex items-center">
-              <DiscordIcon className={collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"} />
-            </span>
-            {collapsed ? (
-              discordOnline == null ? null : (
-                // Corner badge — the rail has no room for the count, but the dot
-                // still says "people are in there right now".
-                <span
-                  aria-hidden
-                  className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-online ring-[1.5px] ring-sidebar"
-                />
-              )
+            {opts.collapsed ? (
+              <div className="my-2 h-px w-7 bg-secondary" aria-hidden />
             ) : (
-              <>
-                Discord
-                {discordOnline == null ? null : (
-                  <span className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-online" />
-                    {discordOnline.toLocaleString()}
-                  </span>
-                )}
-              </>
+              <p className="px-3 pb-[5px] pt-3.5 text-[10.5px] font-semibold tracking-[0.09em] text-muted-foreground/70">
+                WORKSHOP
+              </p>
             )}
-          </SocialIconLink>
 
-          {/* Wallet — the balance's home. Beside Settings, not beside
-              "Generate more": a labelled row in the account cluster is what
-              keeps the figure from reading as a price. */}
-          <WalletRow
-            active={isActive(WALLET_ITEM)}
-            collapsed={collapsed}
-            balance={walletBalance}
-            rowClass={ROW}
-            railClass={RAIL_ROW}
-            idleClass={ROW_IDLE}
-            activeClass={ROW_ACTIVE}
-          />
-
-          {tailItems.map((item) => (
-            <SidebarLink
-              key={item.href}
-              item={item}
-              active={isActive(item)}
-              collapsed={collapsed}
-            />
-          ))}
+            {WORKSHOP.map((item) => (
+              <SidebarLink
+                key={item.href}
+                item={item}
+                active={isActive(item)}
+                collapsed={opts.collapsed}
+              />
+            ))}
           </>
-          ) : null}
-        </nav>
-
-        {/* "Your latest" (1a): freshness above the profile row. The collapsed
-            rail deliberately has none — a floating content thumb beside the
-            account avatar read as a second account. */}
-        {variant === "full" && !collapsed ? (
-          <YourLatestCard images={navImages.images} inflight={navImages.inflight} />
         ) : null}
 
-        {/* Account card — the only place Sign out lives on desktop. */}
-        <div
-          data-account-menu
-          className={cn("relative mt-2", collapsed ? "" : "w-full")}
-        >
-          {menuOpen ? (
-            <AccountMenu
-              userName={userName}
-              userEmail={userEmail}
-              signingOut={signingOut}
-              onSignOut={handleSignOut}
-              className={collapsed ? "bottom-full left-0 mb-2 w-56" : "inset-x-0 bottom-full mb-2"}
+        {/* Pins the community + account cluster to the bottom. */}
+        <div className="flex-1" />
+
+        {!opts.reduced ? (
+          <>
+            <BellRow
+              active={isActive(INBOX_PATH)}
+              collapsed={opts.collapsed}
+              unread={unreadNotifications}
             />
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setMenuOpen((o) => !o)}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-label="Account menu"
-            title={collapsed ? userName || userEmail : undefined}
-            className={cn(
-              "flex items-center transition-colors",
-              collapsed
-                ? "rounded-full"
-                : "w-full gap-2.5 rounded-9 border border-sidebar-border bg-card px-2.5 py-[9px] text-left hover:bg-secondary"
-            )}
-          >
-            {/* 28px on the rail (design 2a), 26px inside the account card. */}
-            <Avatar className={collapsed ? "h-7 w-7" : "h-[26px] w-[26px]"}>
-              <AvatarFallback className="bg-primary/25 text-[10.5px] font-semibold text-primary">
-                {initials}
-              </AvatarFallback>
-            </Avatar>
-            {collapsed ? null : (
-              <>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] font-medium leading-tight">
-                    {userName || "Account"}
-                  </span>
-                  <span className="block truncate text-[10.5px] text-muted-foreground">
-                    {userEmail}
-                  </span>
+
+            <SocialIconLink
+              platform="discord"
+              location="nav"
+              label={discordTitle}
+              className={cn(
+                opts.collapsed ? `${RAIL_ROW} relative` : ROW,
+                "text-discord hover:bg-secondary hover:text-discord"
+              )}
+            >
+              <span
+                title={opts.collapsed ? discordTitle : undefined}
+                className="flex items-center"
+              >
+                <DiscordIcon className={opts.collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"} />
+              </span>
+              {opts.collapsed ? (
+                discordOnline == null ? null : (
+                  // Corner badge — the rail has no room for the count, but the
+                  // dot still says "people are in there right now".
+                  <span
+                    aria-hidden
+                    className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-online ring-[1.5px] ring-sidebar"
+                  />
+                )
+              ) : (
+                <>
+                  Discord
+                  {discordOnline == null ? null : (
+                    <span className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-online" />
+                      {discordOnline.toLocaleString()}
+                    </span>
+                  )}
+                </>
+              )}
+            </SocialIconLink>
+
+            {/* Wallet — the balance's home. Beside Settings, not beside
+                "Generate more": a labelled row in the account cluster is what
+                keeps the figure from reading as a price. */}
+            <WalletRow
+              active={isActive(WALLET_ITEM)}
+              collapsed={opts.collapsed}
+              balance={walletBalance}
+              rowClass={ROW}
+              railClass={RAIL_ROW}
+              idleClass={ROW_IDLE}
+              activeClass={ROW_ACTIVE}
+            />
+
+            {tailItems.map((item) => (
+              <SidebarLink
+                key={item.href}
+                item={item}
+                active={isActive(item)}
+                collapsed={opts.collapsed}
+              />
+            ))}
+          </>
+        ) : null}
+      </nav>
+
+      {/* "Your latest" (1a): freshness above the profile row. The collapsed
+          states deliberately have none — a floating content thumb beside the
+          account avatar read as a second account. */}
+      {!opts.collapsed && !opts.reduced ? (
+        <YourLatestCard images={navImages.images} inflight={navImages.inflight} />
+      ) : null}
+
+      {/* Account card — the only place Sign out lives on desktop. */}
+      <div
+        data-account-menu
+        className={cn("relative mt-2", opts.collapsed ? "" : "w-full")}
+      >
+        {menuOpen ? (
+          <AccountMenu
+            userName={userName}
+            userEmail={userEmail}
+            signingOut={signingOut}
+            onSignOut={handleSignOut}
+            className={
+              opts.collapsed ? "bottom-full left-0 mb-2 w-56" : "inset-x-0 bottom-full mb-2"
+            }
+          />
+        ) : null}
+        <button
+          type="button"
+          onClick={() => setMenuOpen((o) => !o)}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-label="Account menu"
+          title={opts.collapsed ? userName || userEmail : undefined}
+          className={cn(
+            "flex items-center transition-colors",
+            opts.collapsed
+              ? "rounded-full"
+              : "w-full gap-2.5 rounded-9 border border-sidebar-border bg-card px-2.5 py-[9px] text-left hover:bg-secondary"
+          )}
+        >
+          {/* 28px on the rail (design 2a), 26px inside the account card. */}
+          <Avatar className={opts.collapsed ? "h-7 w-7" : "h-[26px] w-[26px]"}>
+            <AvatarFallback className="bg-primary/25 text-[10.5px] font-semibold text-primary">
+              {initials}
+            </AvatarFallback>
+          </Avatar>
+          {opts.collapsed ? null : (
+            <>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12.5px] font-medium leading-tight">
+                  {userName || "Account"}
                 </span>
-                <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              </>
-            )}
-          </button>
-        </div>
+                <span className="block truncate text-[10.5px] text-muted-foreground">
+                  {userEmail}
+                </span>
+              </span>
+              <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            </>
+          )}
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    // Rail mode is h-dvh, not min-h-screen: chat owns the viewport, and
+    // min-h-screen (100vh) exceeds 100dvh under a mobile dynamic URL bar,
+    // which would hand mobile chat a body scrollbar it doesn't have today.
+    <div className={isRail ? "flex h-dvh" : "flex min-h-screen"}>
+      {/* ── Desktop sidebar ─────────────────────────────────────────────── */}
+      <aside
+        // While the overlay is up it fully covers this rail — `inert` keeps
+        // the covered copy out of the tab order and the accessibility tree.
+        inert={isRail && overlayOpen}
+        className={cn(
+          "sticky top-0 hidden h-screen shrink-0 flex-col self-start border-r border-sidebar-border bg-sidebar pb-3 pt-3.5 lg:flex",
+          // ponytail: a collapse-preferring user sees one 200ms shut animation
+          // per hard page load (SSR renders expanded). The shell survives soft
+          // navigations, so it's once per session — an inline pre-paint script
+          // like the theme ones is the fix if that ever grates.
+          !isRail && "transition-[width] duration-200 ease-out",
+          collapsed ? "w-16 items-center px-0" : "w-56 px-2.5"
+        )}
+      >
+        {isRail
+          ? sidebarColumn({
+              collapsed: true,
+              reduced: true,
+              toggle: {
+                onClick: openOverlay,
+                label: "Open navigation",
+                expanded: overlayOpen,
+              },
+            })
+          : sidebarColumn({
+              collapsed,
+              reduced: false,
+              toggle: {
+                onClick: toggleCollapsed,
+                label: collapsed ? "Expand sidebar" : "Collapse sidebar",
+                expanded: !collapsed,
+              },
+            })}
       </aside>
+
+      {/* ── Rail overlay: the FULL sidebar floating over the content ────── */}
+      {isRail && overlayOpen ? (
+        <aside
+          data-nav-overlay
+          className="fixed inset-y-0 left-0 z-50 hidden w-56 flex-col border-r border-sidebar-border bg-sidebar px-2.5 pb-3 pt-3.5 shadow-2xl shadow-black/40 lg:flex"
+        >
+          {sidebarColumn({
+            collapsed: false,
+            reduced: false,
+            toggle: {
+              onClick: closeOverlay,
+              label: "Close navigation",
+              expanded: true,
+            },
+          })}
+        </aside>
+      ) : null}
 
       {/* ── Content column ──────────────────────────────────────────────── */}
       <div className="flex min-w-0 flex-1 flex-col">

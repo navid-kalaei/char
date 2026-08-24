@@ -13,8 +13,8 @@
 //   - share URLs are the CANONICAL slugged URLs: `og:image` and
 //     `<link rel=canonical>` on all five surfaces, and the share affordance
 //     itself mounted on each;
-//   - nav parity across all THREE AppNav mounts (the (app) layout, PublicShell,
-//     and chat's forced rail) — the shell trap
+//   - nav parity across the shell mounts (full: the (app) layout + PublicShell;
+//     rail: the chat room + the studio) — the shell trap
 //     docs/architecture/app-shell-and-navigation.md exists to prevent;
 //   - the sitemap: live pages in, tombstones/archived out, flag-gated /gallery
 //     out, signed-in surfaces out, and reachable with no cookie.
@@ -779,8 +779,13 @@ async function run(pool) {
   check("a tombstone page emits NO og:image override",
     !(meta(deadHtml, "og:image") ?? "").includes("/og/c/"), meta(deadHtml, "og:image"));
 
-  // ── D. Nav parity across the THREE AppNav mounts ──────────────────────────
-  console.log("\n— nav parity (three AppNav mounts) —");
+  // ── D. Nav parity across the shell mounts ─────────────────────────────────
+  // Since the 2026-08-24 consolidation the chrome has ONE definition
+  // (components/app-shell.tsx: AppShell full / RailShell rail) — a static
+  // guard (app-shell-mounts.test.ts) forbids direct AppNav mounts. This block
+  // asserts the two VARIANTS render right at their live doors, full (the (app)
+  // layout, PublicShell) and rail (the chat room, the studio).
+  console.log("\n— nav parity (shell variants at their mounts) —");
   const navHas = (html, href) =>
     html.includes(`href="${href}"`) || html.includes(`href="${href}?`);
 
@@ -792,10 +797,13 @@ async function run(pool) {
   // retired) — mount via the seeded lineage's alias.
   const railMount = await creator.page(`/chats/${encodeURIComponent(await lineageRef(heroSafe.lineageId))}`);
   const railHtml = railMount.status === 200 ? await railMount.text() : "";
+  const studioMount = await creator.page("/studio");
+  const studioHtml = studioMount.status === 200 ? await studioMount.text() : "";
 
   check("(app) layout mount renders the shell", appHtml.includes("Primary"), `status ${appMount.status}`);
   check("PublicShell mount renders the shell", publicHtml.includes("Primary"), `status ${publicMount.status}`);
   check("chat rail mount renders the shell", railHtml.includes("Primary"), `status ${railMount.status}`);
+  check("studio rail mount renders the shell", studioHtml.includes("Primary"), `status ${studioMount.status}`);
 
   for (const [label, html] of [
     ["(app) layout", appHtml],
@@ -804,11 +812,17 @@ async function run(pool) {
     check(`${label}: Favorites entry present`, navHas(html, urls.FAVORITES_PATH));
     check(`${label}: inbox bell present`, navHas(html, urls.INBOX_PATH));
   }
-  // The chat rail deliberately carries NEITHER (frame 4a, 2026-07-29 redesign:
-  // "the chat rail carries the three PRIMARY destinations only — no browse
-  // extras, no chrome cluster"). Assert the design, not the old expectation.
-  check("chat rail: Favorites deliberately absent (frame 4a)", !navHas(railHtml, urls.FAVORITES_PATH));
-  check("chat rail: inbox bell deliberately absent (frame 4a)", !navHas(railHtml, urls.INBOX_PATH));
+  // The static rail deliberately carries NEITHER — it is the one sidebar
+  // forced collapsed and reduced to the PRIMARY loop; the full set lives in
+  // its client-side overlay expand, which never appears in SSR HTML. Assert
+  // the design, not the old expectation.
+  for (const [label, html] of [
+    ["chat rail", railHtml],
+    ["studio rail", studioHtml],
+  ]) {
+    check(`${label}: Favorites deliberately absent (reduced rail)`, !navHas(html, urls.FAVORITES_PATH));
+    check(`${label}: inbox bell deliberately absent (reduced rail)`, !navHas(html, urls.INBOX_PATH));
+  }
 
   const loggedOut = await anon.fetch("/");
   const loggedOutHtml = loggedOut.status === 200 ? await loggedOut.text() : "";

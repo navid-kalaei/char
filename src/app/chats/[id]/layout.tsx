@@ -1,4 +1,4 @@
-import { RailShell } from "@/components/rail-shell";
+import { RailShell } from "@/components/app-shell";
 
 // The chat ROOM's shell: the forced icon rail (see RailShell) — on phones the
 // chat's own art header owns the viewport (no tab bar on chat routes, by design).

@@ -34,7 +34,7 @@ import { displayTags } from "@/lib/community/tags";
 import { formatRelativeTime } from "@/lib/relative-time";
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { PublicShell } from "@/components/public-shell";
-import { RailShell } from "@/components/rail-shell";
+import { RailShell } from "@/components/app-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 import {
   AttributionChip,
