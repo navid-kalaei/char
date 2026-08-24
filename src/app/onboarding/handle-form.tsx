@@ -117,7 +117,7 @@ function StatusLine({
       // we just couldn't ask. Confirm stays enabled (see the Status doc comment).
       return (
         <p className="text-muted-foreground">
-          {status.error} You can still confirm — we&apos;ll tell you if it&apos;s gone.
+          {status.error} You can still confirm — we’ll tell you if it’s gone.
         </p>
       );
     default:
@@ -350,7 +350,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
           className="h-11 rounded-9"
         />
         <p className="text-xs text-muted-foreground">
-          Spaces &amp; emoji allowed · change it any time in settings
+          Spaces & emoji allowed · change it any time in settings
         </p>
       </div>
 
@@ -368,7 +368,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
         <span>
           Choose carefully. Your{" "}
           <span className="font-semibold text-foreground">@handle can never be changed</span>{" "}
-          once set. Your display name isn&apos;t permanent — you can edit that whenever you like.
+          once set. Your display name isn’t permanent — you can edit that whenever you like.
         </span>
       </div>
 

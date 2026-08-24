@@ -135,6 +135,13 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
     `sql` template into n placeholders). Raw-SQL fragments are only verified by
     execution.
 
+16. **No named HTML entities in JSX text** — `&rsquo;`, `&apos;`, `&ldquo;`… Next/SWC
+    drops the LEADING whitespace of any JSX text node that contains one
+    (`{name} in the Studio&rsquo;s` rendered "Vossin the"), and uncommon ones
+    (`&hairsp;`) render literally. tsc, eslint and vitest (esbuild) all pass; only
+    the real build shows it. Use the real character (`’ “ ” … —`), `{">"}` or a
+    bare `&`. *(guard: `npm run test:jsx-entities`, in `test:guards`.)*
+
 Full rationale + the enforcement/prevention analysis:
 `docs/archive/code-quality/code-fragility-audit.md`.
 

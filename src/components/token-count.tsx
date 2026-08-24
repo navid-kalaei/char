@@ -252,7 +252,7 @@ export function ContextInfoButton({
               </dl>
             ) : failed ? (
               <p role="alert" className="text-muted-foreground">
-                Couldn&apos;t load the context breakdown.
+                Couldn’t load the context breakdown.
               </p>
             ) : (
               <p className="text-muted-foreground">Counting…</p>

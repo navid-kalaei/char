@@ -92,7 +92,7 @@ export default async function InboxPage() {
             <Bell className="size-5" />
           </span>
           <div className="space-y-2">
-            <p className="text-[15px] font-semibold">You&rsquo;re all caught up</p>
+            <p className="text-[15px] font-semibold">You’re all caught up</p>
             <p className="mx-auto max-w-[220px] text-xs leading-relaxed text-muted-foreground">
               Reactions, comments, forks, and remixes of your work will show up here.
             </p>

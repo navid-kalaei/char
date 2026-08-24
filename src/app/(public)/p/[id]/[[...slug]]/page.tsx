@@ -460,7 +460,7 @@ export default async function PersonaPage(props: PageProps) {
               <div className="flex flex-col items-center gap-1">
                 <p className="text-sm font-semibold text-muted-foreground">No published chats yet</p>
                 <p className="max-w-xs text-xs leading-relaxed text-muted-foreground/70">
-                  When someone publishes a chat that features this persona, it&apos;ll show up here.
+                  When someone publishes a chat that features this persona, it’ll show up here.
                 </p>
               </div>
             </div>

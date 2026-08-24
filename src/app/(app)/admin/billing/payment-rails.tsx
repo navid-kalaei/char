@@ -50,13 +50,13 @@ export function PaymentRails() {
         <h2 className="text-lg font-semibold">Payment rails</h2>
         <p className="text-sm text-muted-foreground">
           Per-rail health: webhook liveness, snapshot exports, and drift between
-          our books and the provider&rsquo;s records. Any drift is an incident.
+          our books and the provider’s records. Any drift is an incident.
         </p>
       </div>
 
       {error ? (
         <p className="text-sm text-destructive" role="alert">
-          Couldn&rsquo;t load rail health.
+          Couldn’t load rail health.
         </p>
       ) : !data ? (
         <p className="text-sm text-muted-foreground">Loading…</p>

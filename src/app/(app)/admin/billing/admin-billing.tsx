@@ -258,7 +258,7 @@ function LedgerIntegrity({ users }: { users: AdminUserOption[] }) {
     >
       {loadError ? (
         <p className="text-sm text-destructive" role="alert">
-          Couldn&apos;t run the integrity check — this is NOT a clean result. Retry, and if it keeps
+          Couldn’t run the integrity check — this is NOT a clean result. Retry, and if it keeps
           failing check the database.
         </p>
       ) : !data && isLoading ? (
@@ -439,7 +439,7 @@ export function AdminBilling({
               <>
                 <strong>{usd(detail.balanceUsd - detail.availableUsd)}</strong> is
                 reserved for in-flight turns. <strong>Available</strong> = balance
-                minus that hold; it&apos;s released when the turn finishes.
+                minus that hold; it’s released when the turn finishes.
               </>
             ) : (
               <>

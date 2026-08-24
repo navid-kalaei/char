@@ -160,7 +160,7 @@ export function StudioThread({
                   "border-transparent bg-linear-135 from-[hsl(258_65%_56%)] to-[hsl(217_91%_56%)] font-bold text-white shadow-[0_8px_22px_hsl(258_65%_56%/0.3)] hover:opacity-90",
                 )}
               >
-                ✦ Make {characterName}&rsquo;s portrait — free
+                ✦ Make {characterName}’s portrait — free
               </button>
             ) : (
               <button
@@ -183,7 +183,7 @@ export function StudioThread({
               onClick={() => onChip(`A scene from ${characterName}'s story`)}
               className={cn(CHIP, "text-muted-foreground hover:bg-accent hover:text-foreground")}
             >
-              A scene from {characterName}&rsquo;s story
+              A scene from {characterName}’s story
             </button>
           </div>
         </>
@@ -204,15 +204,15 @@ export function StudioThread({
             {turn.status === "queued" ? (
               <>
                 <div className={ASSISTANT_BUBBLE}>
-                  Got it — I&rsquo;m ready to make this one, but your balance ran out. Top up
-                  and I&rsquo;ll generate it right away.
+                  Got it — I’m ready to make this one, but your balance ran out. Top up
+                  and I’ll generate it right away.
                   <div className="mt-2">
                     <button
                       type="button"
                       onClick={onTopUp}
                       className={cn(CHIP, "border-primary/50 bg-primary/10 text-primary hover:bg-primary/20")}
                     >
-                      ✦ Top up &amp; generate
+                      ✦ Top up & generate
                     </button>
                   </div>
                 </div>
@@ -263,7 +263,7 @@ export function StudioThread({
                         onClick={() => onChip(turn.userText)}
                         className={cn(CHIP, "border-remix/40 text-remix hover:bg-remix/10")}
                       >
-                        <Sparkles className="h-3 w-3" aria-hidden /> Rephrase &amp; retry
+                        <Sparkles className="h-3 w-3" aria-hidden /> Rephrase & retry
                       </button>
                     )}
                   </div>

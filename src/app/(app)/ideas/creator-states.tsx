@@ -139,7 +139,7 @@ export function CreatorNoticeView({
           className="flex flex-wrap items-center gap-2.5 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2.5 text-xs text-warning"
         >
           <span className="min-w-40 flex-1 leading-relaxed">
-            That&rsquo;s a lot of characters at once — try again in{" "}
+            That’s a lot of characters at once — try again in{" "}
             <strong className="font-mono font-bold">{waitLabel(notice.retryAfterSec)}</strong>.
             Nothing was charged.
           </span>

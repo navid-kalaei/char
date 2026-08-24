@@ -43,7 +43,7 @@ export function BackupCodesPanel({ codes }: { codes: string[] }) {
       <p className="text-sm font-medium">Save your backup codes</p>
       <p className="text-xs text-muted-foreground">
         Each code works once if you lose access to your authenticator and email.
-        Store them somewhere safe — they won&apos;t be shown again.
+        Store them somewhere safe — they won’t be shown again.
       </p>
       <ul className="grid grid-cols-2 gap-1 font-mono text-sm">
         {codes.map((c) => (

@@ -63,7 +63,7 @@ export function ChatTruncationNotice({
     >
       <span>
         {sentence} {verb} shortened to fit{" "}
-        <span className="font-medium">{notice.model}</span>&rsquo;s context window.
+        <span className="font-medium">{notice.model}</span>’s context window.
         {messageTrimmed ? " Your full message is saved in the chat." : ""}
       </span>
       {/* Blue, not amber: the one next-step action reads as a link (Nav Hi-Fi 4b). */}

@@ -120,7 +120,7 @@ export function LightboxMenu({
           ) : null}
           {hidden && (isPublisher || isCharacterCreator) ? (
             <p className="max-w-56 whitespace-normal px-2.5 pb-1.5 pt-1 text-[11px] leading-relaxed text-muted-foreground/70">
-              Hidden from this character&rsquo;s page — still on the publisher&rsquo;s profile.
+              Hidden from this character’s page — still on the publisher’s profile.
             </p>
           ) : null}
         </div>

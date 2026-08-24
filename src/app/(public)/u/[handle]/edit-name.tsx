@@ -118,7 +118,7 @@ export function EditNameButton({ currentName }: { currentName: string }) {
               disabled={saving}
             />
             <p className="text-xs text-muted-foreground">
-              Spaces &amp; emoji allowed · your @handle never changes.
+              Spaces & emoji allowed · your @handle never changes.
             </p>
           </div>
           {error ? (

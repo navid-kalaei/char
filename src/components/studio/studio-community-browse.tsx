@@ -191,7 +191,7 @@ function BrowseBody({
         // Failed load ≠ empty (rule 13): say it broke, don't pretend nobody
         // opted in.
         <p role="alert" className="py-6 text-center text-sm text-muted-foreground">
-          Couldn&rsquo;t load community characters — try again in a moment.
+          Couldn’t load community characters — try again in a moment.
         </p>
       ) : items.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">

@@ -182,7 +182,7 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
       <p className="text-xs text-muted-foreground">
         In SillyTavern: open a chat → <span className="font-medium">Manage chat files</span> →{" "}
         <span className="font-medium">Export</span> → <span className="font-medium">JSONL</span>. Group chats and
-        plain-text exports aren&apos;t supported. Images and reasoning blocks aren&apos;t imported.
+        plain-text exports aren’t supported. Images and reasoning blocks aren’t imported.
       </p>
     </div>
   );
@@ -342,7 +342,7 @@ function ReviewTable({
       {skipped.length > 0 ? (
         <div className="space-y-2 rounded-xl border bg-muted/40 p-4">
           <h3 className="text-sm font-medium">
-            {skipped.length} file{skipped.length === 1 ? "" : "s"} can&apos;t be imported
+            {skipped.length} file{skipped.length === 1 ? "" : "s"} can’t be imported
           </h3>
           <ul className="space-y-1.5">
             {skipped.map((f) => (
@@ -356,7 +356,7 @@ function ReviewTable({
 
       {anyDropped ? (
         <p className="text-xs text-muted-foreground" role="status">
-          Note: images, reasoning blocks and model metadata (SillyTavern&apos;s <code>extra</code> fields) are not
+          Note: images, reasoning blocks and model metadata (SillyTavern’s <code>extra</code> fields) are not
           imported. The conversation itself — including swipes and hidden messages — comes over intact.
         </p>
       ) : null}

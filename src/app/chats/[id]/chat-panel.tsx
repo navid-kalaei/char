@@ -832,7 +832,7 @@ export function ChatPanel({
             <span className="text-muted-foreground">
               {pinnedVersion != null ? (
                 <>
-                  You&rsquo;re on{" "}
+                  You’re on{" "}
                   <span className="font-medium text-foreground">
                     {versionText(pinnedVersion.version, pinnedVersion.label)}
                   </span>

@@ -86,7 +86,7 @@ function ResetPasswordForm() {
             </span>
             <p className="text-sm text-muted-foreground">
               Reset links expire after 1 hour for your security. Request a fresh
-              one and we&apos;ll email it right over.
+              one and we’ll email it right over.
             </p>
             <div className="w-full space-y-3">
               <Button className="w-full" onClick={() => router.push("/forgot-password")}>
@@ -129,7 +129,7 @@ function ResetPasswordForm() {
               )}
               {mismatch && (
                 <p className="text-xs text-muted-foreground">
-                  Passwords don&apos;t match yet.
+                  Passwords don’t match yet.
                 </p>
               )}
             </div>

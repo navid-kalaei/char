@@ -152,7 +152,7 @@ export function UpstreamOffer({
             // Amber, and only here: an edited copy is an unresolved conflict —
             // the one "pending" moment on this surface.
             <span className="hidden shrink-0 rounded border border-warning/35 bg-warning/10 px-1.5 py-0.5 text-[9px] font-medium text-warning sm:block">
-              you&apos;ve edited this copy
+              you’ve edited this copy
             </span>
           ) : undefined
         }
@@ -208,8 +208,8 @@ export function UpstreamOffer({
           {showChoices ? (
             <>
               <p className="text-[12.5px] leading-relaxed text-muted-foreground">
-                You&apos;ve changed your copy since v{basedOnSeq}. Choose how to bring in the
-                creator&apos;s v{currentSeq} — nothing happens without your pick.
+                You’ve changed your copy since v{basedOnSeq}. Choose how to bring in the
+                creator’s v{currentSeq} — nothing happens without your pick.
               </p>
               <fieldset className="flex flex-col gap-2">
                 <legend className="sr-only">How to apply the update</legend>
@@ -249,7 +249,7 @@ export function UpstreamOffer({
               <p className="text-[12.5px] leading-relaxed text-muted-foreground">
                 The creator published{" "}
                 <strong className="font-semibold text-foreground/90">v{currentSeq}</strong>. You
-                haven&apos;t changed your copy, so it can update cleanly — chats keep using it
+                haven’t changed your copy, so it can update cleanly — chats keep using it
                 exactly as before.
               </p>
               {/* §04's "what changes": the creator's edit, before → after, so
@@ -269,12 +269,12 @@ export function UpstreamOffer({
                       <p key={c.field} className="text-[11.5px] leading-relaxed">
                         <span className="text-muted-foreground">{c.field}: </span>
                         <span className="text-destructive line-through">
-                          &ldquo;{clip(c.from)}&rdquo;
+                          “{clip(c.from)}”
                         </span>{" "}
                         <span aria-hidden className="text-muted-foreground/60">
                           →
                         </span>{" "}
-                        <span className="text-success">&ldquo;{clip(c.to)}&rdquo;</span>
+                        <span className="text-success">“{clip(c.to)}”</span>
                       </p>
                     ))
                   )}

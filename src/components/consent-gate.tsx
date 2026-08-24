@@ -93,13 +93,13 @@ export function ConsentGate({ open, helplineText, helplineUrl, safeExitUrl }: Co
             </span>
           </li>
           <li>
-            <strong className="text-foreground">I&apos;ll step away if I need to.</strong>
+            <strong className="text-foreground">I’ll step away if I need to.</strong>
             <span>
               {" If I'm in emotional distress, at risk of harming myself, or not in the right headspace, I will leave the platform."}
             </span>
           </li>
           <li>
-            <strong className="text-foreground">If I need help, I&apos;ll reach out.</strong>
+            <strong className="text-foreground">If I need help, I’ll reach out.</strong>
             <span> Support is available at </span>
             <a
               href={helplineUrl}
@@ -118,7 +118,7 @@ export function ConsentGate({ open, helplineText, helplineUrl, safeExitUrl }: Co
             </span>
           </li>
           <li>
-            <strong className="text-foreground">I&apos;ll follow the law.</strong>
+            <strong className="text-foreground">I’ll follow the law.</strong>
             <span>
               {" I will comply with the laws of my jurisdiction. Char operates in respect of applicable law — illegal content and conduct are prohibited here."}
             </span>
@@ -129,7 +129,7 @@ export function ConsentGate({ open, helplineText, helplineUrl, safeExitUrl }: Co
             Leave
           </Button>
           <Button type="button" onClick={accept} autoFocus>
-            I&apos;m 18+ — Enter
+            I’m 18+ — Enter
           </Button>
         </div>
         <p className="mt-4 text-center text-xs text-muted-foreground">

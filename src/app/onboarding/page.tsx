@@ -73,7 +73,7 @@ export default async function OnboardingPage(
             <CardTitle className="text-2xl">Choose your handle</CardTitle>
             <CardDescription>
               Your permanent identity on Char — it becomes your profile URL and how
-              you&apos;re credited everywhere.
+              you’re credited everywhere.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -98,7 +98,7 @@ export default async function OnboardingPage(
           <CardTitle className="text-2xl">Confirm your date of birth</CardTitle>
           <CardDescription>
             Char is available to adults 18 and older. Your date of birth is used only to
-            verify this — we don&apos;t show it to anyone.
+            verify this — we don’t show it to anyone.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -106,11 +106,11 @@ export default async function OnboardingPage(
           <p className="mt-5 border-t pt-4 text-xs text-muted-foreground">
             {adminNeedsEnroll ? (
               // Admin accounts MUST enroll — tell them what happens next.
-              <>Next: set up two-factor authentication. It&apos;s required for admin accounts.</>
+              <>Next: set up two-factor authentication. It’s required for admin accounts.</>
             ) : (
               // Normal users: a nudge, not a requirement.
               <>
-                Tip: once you&apos;re in, secure your account with two-factor
+                Tip: once you’re in, secure your account with two-factor
                 authentication in{" "}
                 <Link
                   href="/settings/account"

@@ -184,7 +184,7 @@ export function AvatarGenerationModal({
 
         {pickOnly ? (
           <p className="font-mono text-[10px] text-muted-foreground">
-            from images you&rsquo;ve generated
+            from images you’ve generated
           </p>
         ) : (
           <div role="tablist" className="-mx-5 flex gap-4.5 border-b px-5">
@@ -228,7 +228,7 @@ export function AvatarGenerationModal({
           <div className="flex flex-col gap-3">
             {listError ? (
               <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
-                <span className="flex-1">Couldn&rsquo;t load your images.</span>
+                <span className="flex-1">Couldn’t load your images.</span>
                 <Button type="button" variant="outline" size="sm" onClick={() => void refreshList()}>
                   Retry
                 </Button>

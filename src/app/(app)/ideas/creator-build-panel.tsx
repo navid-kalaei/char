@@ -77,7 +77,7 @@ export function CreatorBuildPanel({
   if (!detail) {
     return sheet.detailError ? (
       <p role="alert" className="text-sm text-muted-foreground">
-        Couldn&rsquo;t load this sheet — the build is still running on the server.{" "}
+        Couldn’t load this sheet — the build is still running on the server.{" "}
         <Link href={creatorIdeaCastUrl(ideaRef)} className="text-primary hover:underline">
           Back to the cast
         </Link>
@@ -111,8 +111,8 @@ export function CreatorBuildPanel({
           ← the cast
         </Link>
         <span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground">
-          {c.name || "New character"}&rsquo;s sheet · your idea: &laquo;
-          {detail.ideaText || "pure inspiration"}&raquo;
+          {c.name || "New character"}’s sheet · your idea: «
+          {detail.ideaText || "pure inspiration"}»
         </span>
       </div>
 

@@ -286,7 +286,7 @@ export function CampaignDetail({
         </div>
         {!parsedConfig.success ? (
           <p className="text-sm text-destructive" role="alert">
-            This campaign&rsquo;s stored configuration no longer parses — a bug or
+            This campaign’s stored configuration no longer parses — a bug or
             tamper signal. Redemptions fail closed; fix the stored config in the
             database before editing here.
           </p>

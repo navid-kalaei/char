@@ -201,7 +201,7 @@ export function DeleteImageConfirm({
           page keeps a short record saying you removed it, so any comments underneath it still
           make sense.
         </p>
-        <p>Publishing it again isn&rsquo;t possible — that&rsquo;s what permanent meant.</p>
+        <p>Publishing it again isn’t possible — that’s what permanent meant.</p>
         {error ? (
           <p role="alert" className="text-destructive">
             {error}

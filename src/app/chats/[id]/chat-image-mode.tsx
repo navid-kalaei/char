@@ -639,12 +639,12 @@ function ImageModeBar({
     <div className="flex flex-col gap-2.5">
       {rosterError ? (
         <p role="alert" className="text-xs text-destructive">
-          Couldn&rsquo;t load the image models. Try again in a moment.
+          Couldn’t load the image models. Try again in a moment.
         </p>
       ) : null}
       {!rosterError && !rosterLoading && models.length === 0 ? (
         <p role="status" className="text-xs text-muted-foreground">
-          Image generation isn&rsquo;t available on this instance yet.
+          Image generation isn’t available on this instance yet.
         </p>
       ) : null}
       {notice === "failed" ? (

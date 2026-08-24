@@ -121,7 +121,7 @@ export function EnrollCard({
         ) : null}
         {secret ? (
           <p className="text-xs text-muted-foreground">
-            Can&apos;t scan? Enter this key manually:{" "}
+            Can’t scan? Enter this key manually:{" "}
             <span className="font-mono break-all text-foreground">{secret}</span>
           </p>
         ) : null}
@@ -269,7 +269,7 @@ export function EnrolledCard({
           </span>
         </h2>
         <p className="text-sm text-muted-foreground">
-          You&apos;ll enter a code from your authenticator app (or email) when you sign in.
+          You’ll enter a code from your authenticator app (or email) when you sign in.
         </p>
       </header>
 

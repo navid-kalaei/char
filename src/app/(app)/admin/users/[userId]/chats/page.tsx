@@ -70,7 +70,7 @@ export default async function AdminUserChatsPage(
         </h1>
         <p className="text-sm text-muted-foreground">
           {doc.chatCount} chat{doc.chatCount === 1 ? "" : "s"}, read-only. Includes archived and
-          deleted chats (flagged). This is another user&apos;s private data — handle accordingly.
+          deleted chats (flagged). This is another user’s private data — handle accordingly.
         </p>
       </header>
 

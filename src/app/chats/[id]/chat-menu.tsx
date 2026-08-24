@@ -221,7 +221,7 @@ export function ChatMenu({
                   }}
                   disabled={busy}
                 >
-                  <span className="min-w-0 flex-1">Connection &amp; model…</span>
+                  <span className="min-w-0 flex-1">Connection & model…</span>
                   <span className="max-w-[45%] truncate text-xs text-muted-foreground">
                     {currentModel}
                   </span>
@@ -286,7 +286,7 @@ export function ChatMenu({
                   </>
                 ) : (
                   <p className="px-3 py-2 text-xs text-muted-foreground">
-                    This chat&rsquo;s published story was removed; it can&rsquo;t be republished.
+                    This chat’s published story was removed; it can’t be republished.
                   </p>
                 )}
                 {error ? (

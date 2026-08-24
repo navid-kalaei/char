@@ -290,7 +290,7 @@ function PromptEditor({
           short answer can take a minute or more. Its budget is stretched to match (never past{" "}
           {Math.round(TASK_CHAIN_BUDGET_MS / 1000)}s for the whole chain), but a user-facing wand pinned
           to one will feel slow, and a run that outlives the budget is recorded as a{" "}
-          <code>timeout</code> failure below. Check this version&rsquo;s p95 in Analytics → Prompts
+          <code>timeout</code> failure below. Check this version’s p95 in Analytics → Prompts
           before activating.
         </p>
       )}

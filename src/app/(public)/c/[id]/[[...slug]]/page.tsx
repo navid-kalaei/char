@@ -343,7 +343,7 @@ export default async function CharacterPage(props: PageProps) {
         {!viewerId ? (
           <div className="-mx-4 -mt-4 mb-4 flex items-center gap-3 border-b border-primary/25 bg-primary/10 px-4 py-2.5 sm:mx-0 sm:mt-0 sm:mb-6 sm:rounded-xl sm:border lg:mx-0">
             <p className="flex-1 text-xs text-foreground/85">
-              You&rsquo;re browsing as a guest — the page is fully readable.
+              You’re browsing as a guest — the page is fully readable.
             </p>
             {/* A quiet LINK, not a filled button — owner ruling on open
                 question 16: with the PublicHeader's Sign in and the blue Start
@@ -798,7 +798,7 @@ export default async function CharacterPage(props: PageProps) {
                       <span className="font-mono text-[10px] leading-tight text-muted-foreground">
                         generate
                         <br />
-                        &amp; publish
+                        & publish
                       </span>
                     </Link>
                   </li>
@@ -1038,7 +1038,7 @@ export default async function CharacterPage(props: PageProps) {
                         </Link>
                       ) : versions.length > 1 ? (
                         <span className="rounded-lg border border-dashed border-border px-2.5 py-1 text-[11px] text-muted-foreground/70">
-                          Chatting this version — it&rsquo;s the latest
+                          Chatting this version — it’s the latest
                         </span>
                       ) : null}
                     </div>
@@ -1052,13 +1052,13 @@ export default async function CharacterPage(props: PageProps) {
             // timeline is absent.
             <div className="mb-3 rounded-lg border border-dashed border-border bg-card/50 px-3.5 py-2.5">
               <p className="font-mono text-[11px] leading-relaxed text-muted-foreground">
-                Only one version so far. The timeline appears once there&rsquo;s a second.
+                Only one version so far. The timeline appears once there’s a second.
               </p>
             </div>
           ) : null}
           <p className="text-[11px] leading-relaxed text-muted-foreground/60">
             Published {DATE_FORMAT.format(new Date(row.publishedAt))}. Every published version stays
-            frozen and chattable — updating a character never changes anyone&apos;s existing chats.
+            frozen and chattable — updating a character never changes anyone’s existing chats.
           </p>
         </section>
 
@@ -1069,7 +1069,7 @@ export default async function CharacterPage(props: PageProps) {
         {remixOf || remixes.length > 0 ? (
           <section className="mt-10 border-t pt-6">
             <div className="mb-4 flex flex-wrap items-baseline gap-2.5">
-              <h2 className="text-sm font-semibold">Lineage &amp; remixes</h2>
+              <h2 className="text-sm font-semibold">Lineage & remixes</h2>
             </div>
 
             {remixOf ? (

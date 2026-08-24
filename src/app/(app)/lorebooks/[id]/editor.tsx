@@ -147,7 +147,7 @@ function EntriesSection({ book }: { book: Lorebook }) {
         <div>
           <h2 className="text-xl font-semibold">Entries</h2>
           <p className="text-sm text-muted-foreground">
-            Each entry is a thing the story remembers. It&apos;s fed to the model when its
+            Each entry is a thing the story remembers. It’s fed to the model when its
             keywords come up in chat — or every message, if you mark it “Always include”.
           </p>
         </div>
@@ -327,7 +327,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
               imported books keep every knob; first-timers never see them. */}
           <details className="rounded-lg border bg-muted/20 px-3 py-2">
             <summary className="cursor-pointer text-sm font-medium text-muted-foreground">
-              Advanced — matching, position &amp; priority
+              Advanced — matching, position & priority
             </summary>
             <div className="mt-3 space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

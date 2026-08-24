@@ -96,7 +96,7 @@ export function ChatActions({
       onConfirm={doDelete}
       description={
         <>
-          This permanently removes the conversation and can&apos;t be undone.
+          This permanently removes the conversation and can’t be undone.
           {error ? <span className="mt-2 block text-destructive">{error}</span> : null}
         </>
       }

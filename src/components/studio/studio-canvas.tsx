@@ -282,7 +282,7 @@ export function StudioCanvas({
           />
           {loadError ? (
             <p className="max-w-[260px] text-sm text-white/60">
-              Couldn&rsquo;t load the library — check your connection and try again.
+              Couldn’t load the library — check your connection and try again.
             </p>
           ) : (
             <>

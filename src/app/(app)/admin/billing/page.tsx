@@ -66,7 +66,7 @@ export default async function AdminBillingPage(props: {
       <header className="mb-8 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">Billing</h1>
         <p className="text-sm text-muted-foreground">
-          Inspect a user&apos;s prepaid wallet and grant or correct credit. Every
+          Inspect a user’s prepaid wallet and grant or correct credit. Every
           adjustment is an immutable ledger entry.
         </p>
       </header>

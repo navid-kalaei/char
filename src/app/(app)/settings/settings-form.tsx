@@ -331,9 +331,9 @@ export function SettingsForm({
             />
             <span className="text-xs text-muted-foreground">
               Hard ceiling for the assembled prompt (system + summary + history).
-              Keeps the request inside the model&apos;s real context window so the
-              persona and &ldquo;story so far&rdquo; are never dropped. Set at or
-              below your model&apos;s context size.
+              Keeps the request inside the model’s real context window so the
+              persona and “story so far” are never dropped. Set at or
+              below your model’s context size.
             </span>
           </Field>
         ) : null}
@@ -346,12 +346,12 @@ export function SettingsForm({
               onChange={(v) => update("managedInferenceEnabled", v)}
             />
             <span className="text-xs text-muted-foreground">
-              When on, every chat runs on char&apos;s own managed credentials and
-              debits the user&apos;s wallet per token (with a pre-flight credit
-              check), using the Char catalog&apos;s default branded model. Requires
+              When on, every chat runs on char’s own managed credentials and
+              debits the user’s wallet per token (with a pre-flight credit
+              check), using the Char catalog’s default branded model. Requires
               a configured catalog (data/char-models.yaml) — otherwise this has no
               effect and users stay on their own keys (BYOK). Leave off to let
-              users pick the &ldquo;Char&rdquo; provider individually.
+              users pick the “Char” provider individually.
             </span>
           </Field>
         ) : null}
@@ -366,7 +366,7 @@ export function SettingsForm({
               onChange={(e) => update("commissionPercent", Number(e.target.value))}
             />
             <span className="text-xs text-muted-foreground">
-              Markup added on top of the provider&apos;s cost for metered
+              Markup added on top of the provider’s cost for metered
               (managed) inference. 0% = users pay exactly the provider rate. This
               is the single place the markup lives — every wallet charge reads it.
             </span>
@@ -405,7 +405,7 @@ export function SettingsForm({
               placeholder="https://www.google.com"
             />
             <span className="text-xs text-muted-foreground">
-              Where the consent modal&apos;s &ldquo;Leave&rdquo; button and the 18+
+              Where the consent modal’s “Leave” button and the 18+
               exit page send people.
             </span>
           </Field>
@@ -479,8 +479,8 @@ export function SettingsForm({
             <span className="text-xs text-muted-foreground">
               After this many consecutive extractor failures on a chat, background
               memory updates pause for that chat until a success or a message edit —
-              a cost guard against a stuck extractor. A user&apos;s manual &ldquo;Update
-              memory now&rdquo; always overrides it.
+              a cost guard against a stuck extractor. A user’s manual “Update
+              memory now” always overrides it.
             </span>
           </Field>
         ) : null}

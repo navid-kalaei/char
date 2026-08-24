@@ -151,7 +151,7 @@ export function OnboardingForm({ next }: { next: string }) {
           </Select>
         </div>
         <p className="text-xs text-muted-foreground">
-          Char is 18+ only — this confirms you&apos;re old enough. Stays private.
+          Char is 18+ only — this confirms you’re old enough. Stays private.
         </p>
       </div>
 

@@ -110,7 +110,7 @@ export function CreatorCast({
     // "Couldn't load" is its own state, never an empty cast (fragility rule 13).
     return error ? (
       <p role="alert" className="text-sm text-muted-foreground">
-        Couldn&rsquo;t load this cast — nothing was lost.{" "}
+        Couldn’t load this cast — nothing was lost.{" "}
         <Link href={IDEA_NEW_PATH} className="text-primary hover:underline">
           New idea
         </Link>
@@ -149,7 +149,7 @@ export function CreatorCast({
               className="line-clamp-2 text-pretty text-sm leading-relaxed text-muted-foreground"
             >
               {data.idea.text ? (
-                <>from &ldquo;{data.idea.text}&rdquo;</>
+                <>from “{data.idea.text}”</>
               ) : (
                 <em>from pure inspiration — no words</em>
               )}
@@ -206,7 +206,7 @@ function CastMemberCard({
       <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
         {sheet.detailError ? (
           <p role="alert" className="text-sm text-muted-foreground">
-            Couldn&rsquo;t load this member —{" "}
+            Couldn’t load this member —{" "}
             <Link href={sheetHref} className="text-primary hover:underline">
               open their sheet directly
             </Link>

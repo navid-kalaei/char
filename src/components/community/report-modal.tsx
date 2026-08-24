@@ -224,7 +224,7 @@ function ReportModalOpen({
             ✓
           </span>
           <span>
-            Thanks — our team will review this. You won&apos;t hear back on individual
+            Thanks — our team will review this. You won’t hear back on individual
             reports, but every one is read.
           </span>
         </p>
@@ -293,7 +293,7 @@ function ReportModalOpen({
         {reason === "other" ? (
           <div className="flex flex-col gap-1.5">
             <label htmlFor="report-note" className="text-xs font-medium text-muted-foreground">
-              What&apos;s wrong with it?
+              What’s wrong with it?
             </label>
             <Textarea
               id="report-note"

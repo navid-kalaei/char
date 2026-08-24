@@ -62,7 +62,7 @@ export function ForkCta(props: ForkButtonProps) {
           )}
         >
           <GitBranch className="mr-1.5 h-4 w-4" aria-hidden />
-          Fork &amp; continue
+          Fork & continue
         </Button>
       )}
     />
@@ -158,7 +158,7 @@ function ForkModal({
           >
             Sign in
           </Link>{" "}
-          to continue this story. You&rsquo;ll get a private copy of the transcript up to
+          to continue this story. You’ll get a private copy of the transcript up to
           this point and write the rest yourself — the original stays exactly as it is.
         </p>
       </Modal>
@@ -228,11 +228,11 @@ function ForkModal({
         <p className="text-sm text-muted-foreground">
           {seq === undefined ? (
             <>
-              You&rsquo;ll continue this story{" "}
+              You’ll continue this story{" "}
               <span className="font-medium text-foreground">privately, as yourself</span>. A copy of
               the transcript opens in a new chat — the{" "}
               <span className="font-medium text-foreground">persona and model are yours</span>, not
-              the original author&rsquo;s.
+              the original author’s.
             </>
           ) : (
             <>
@@ -266,7 +266,7 @@ function ForkModal({
             </span>
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t pt-2.5">
-            <span className="text-[10.5px] text-muted-foreground">you&rsquo;ll speak as</span>
+            <span className="text-[10.5px] text-muted-foreground">you’ll speak as</span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-[3px] text-[10.5px] font-medium">
               {personaName ?? "yourself"}
             </span>

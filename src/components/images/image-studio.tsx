@@ -261,14 +261,14 @@ export function ImageStudio({
         role="alert"
         className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
       >
-        Couldn&rsquo;t load the image models. Reload to try again.
+        Couldn’t load the image models. Reload to try again.
       </div>
     );
   }
   if (models.length === 0) {
     return (
       <div role="status" className="rounded-xl border bg-muted/30 p-4 text-sm text-muted-foreground">
-        Image generation isn&rsquo;t available on this instance yet.
+        Image generation isn’t available on this instance yet.
       </div>
     );
   }

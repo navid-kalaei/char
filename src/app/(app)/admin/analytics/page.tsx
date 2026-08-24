@@ -723,7 +723,7 @@ export default async function AdminAnalyticsPage(
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-3xl font-semibold tracking-tight">Analytics</h1>
-          <p className="text-sm text-muted-foreground">Usage &amp; behavior across the platform.</p>
+          <p className="text-sm text-muted-foreground">Usage & behavior across the platform.</p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border p-1">
           {RANGES.map((r) => (

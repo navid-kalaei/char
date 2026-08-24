@@ -102,7 +102,7 @@ export function InsufficientBalance({
             — you have <strong className="font-mono font-bold">{usdFromMicro(Math.max(0, availableMicro))}</strong>.
           </>
         ) : (
-          <> — you don&rsquo;t have enough credit.</>
+          <> — you don’t have enough credit.</>
         )}{" "}
         Nothing was charged.
       </span>
@@ -183,7 +183,7 @@ export function SafetyRefused({
       <div className="flex items-start gap-2.5 rounded-md border border-warning/35 bg-warning/[0.07] px-3 py-3 text-sm">
         <CardGlyph tone="warning">◒</CardGlyph>
         <span className="min-w-0 flex-1 leading-relaxed">
-          This image couldn&rsquo;t be created. <NotCharged /> Adjust the prompt and try again.
+          This image couldn’t be created. <NotCharged /> Adjust the prompt and try again.
           {reason ? <span className="mt-1 block text-muted-foreground">{reason}</span> : null}
         </span>
       </div>

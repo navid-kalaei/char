@@ -221,7 +221,7 @@ export function CharModelsView({
               </Button>
             )}
             <p className="mt-2 text-xs text-muted-foreground">
-              API keys and proxy passwords are write-only — they&apos;re encrypted at rest and never shown again. Leave a key blank when editing to keep the current one.
+              API keys and proxy passwords are write-only — they’re encrypted at rest and never shown again. Leave a key blank when editing to keep the current one.
             </p>
           </section>
 
@@ -234,7 +234,7 @@ export function CharModelsView({
             <p className="mb-3 text-xs text-muted-foreground">
               The dedicated model that runs self-writing memory extraction. Choose an enabled
               catalog model (typically an internal, hidden one) or <em>None</em> to reuse each
-              chat&apos;s turn model — which is usually pricier.
+              chat’s turn model — which is usually pricier.
             </p>
             <label className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Extraction model</span>

@@ -86,7 +86,7 @@ export async function UserActivitySection({
     <div className="space-y-4">
       {noBehavior && (
         <p className="rounded-lg border border-dashed bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
-          No behavioral events for this user yet (visits/pages accrue from here). Chat &amp; model
+          No behavioral events for this user yet (visits/pages accrue from here). Chat & model
           activity below is from the inference log.
         </p>
       )}

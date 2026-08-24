@@ -182,7 +182,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
           Who do you want to meet?
         </h1>
         <p className="text-sm text-muted-foreground">
-          One rough sentence is enough — we&rsquo;ll write the rest, and you can change anything.
+          One rough sentence is enough — we’ll write the rest, and you can change anything.
         </p>
       </div>
 
@@ -313,7 +313,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         // "Couldn't load" is its own state (rule 13): the priced button stays
         // disabled without the estimate, so say why rather than sitting dumb.
         <p role="status" className="font-mono text-[10px] text-muted-foreground">
-          Couldn&rsquo;t load your creator settings — reload to try again.
+          Couldn’t load your creator settings — reload to try again.
         </p>
       ) : null}
     </div>
@@ -339,7 +339,7 @@ function NomineeModelPicker({ onChanged }: { onChanged: () => void }) {
   if (!data && error) {
     return (
       <p role="status" className="font-mono text-[10px] text-muted-foreground">
-        model options couldn&rsquo;t load — dealing still works, with your saved choice
+        model options couldn’t load — dealing still works, with your saved choice
       </p>
     );
   }

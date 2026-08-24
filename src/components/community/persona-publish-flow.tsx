@@ -134,7 +134,7 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
                 {/* Explicit {" — "}: JSX was eating the space after </strong>,
                     so this read "version 1— future edits". */}
                 This becomes <strong>version {nextSeq}</strong>{" — "}future edits publish as new
-                versions; every version stays frozen &amp; public.
+                versions; every version stays frozen & public.
               </>
             ),
           },
@@ -170,7 +170,7 @@ function Flow({ persona, publisher, nextSeq, onClose, onPublished }: PersonaPubl
       >
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Public avatars must be generated on Char — uploaded images can&rsquo;t be published.
+            Public avatars must be generated on Char — uploaded images can’t be published.
             Generate an avatar for <span className="font-medium text-foreground">{persona.name}</span>,
             or publish without one (the page shows a neutral avatar).
           </p>

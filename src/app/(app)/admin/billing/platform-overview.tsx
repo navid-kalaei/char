@@ -283,7 +283,7 @@ export function PlatformOverview({ users }: { users: AdminUserOption[] }) {
       </header>
 
       {error ? (
-        <p className="text-sm text-destructive">Couldn&apos;t load stats.</p>
+        <p className="text-sm text-destructive">Couldn’t load stats.</p>
       ) : !stats ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (

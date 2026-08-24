@@ -91,7 +91,7 @@ function IdeaRows({ ideas }: { ideas: CreatorIdeaWire[] }) {
             >
               <span className="min-w-40 flex-1 text-[12.5px] text-foreground/85">
                 {idea.text ? (
-                  <>&ldquo;{idea.text}&rdquo;</>
+                  <>“{idea.text}”</>
                 ) : (
                   <span className="italic text-muted-foreground">pure inspiration — no words</span>
                 )}

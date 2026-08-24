@@ -167,7 +167,7 @@ export function CharacterSheet({
         </div>
 
         <footer className="mt-auto flex items-center gap-2 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-xs text-muted-foreground">
-          Full details &amp; prompt fields
+          Full details & prompt fields
           <Link
             href={data.editHref}
             className="ml-auto font-medium text-primary hover:underline"

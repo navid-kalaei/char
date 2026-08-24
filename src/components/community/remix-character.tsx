@@ -84,7 +84,7 @@ function RemixModal({
           >
             Sign in
           </Link>{" "}
-          to make your own version. You&rsquo;ll get a private, editable copy — the original
+          to make your own version. You’ll get a private, editable copy — the original
           stays exactly as it is.
         </p>
       </Modal>
@@ -154,7 +154,7 @@ function RemixModal({
             </span>
             If you publish it, it keeps a permanent{" "}
             <span className="font-medium text-foreground">
-              &ldquo;remix of {characterName}&rdquo;
+              “remix of {characterName}”
             </span>{" "}
             credit — and has to be tellable apart by name or portrait.
           </li>

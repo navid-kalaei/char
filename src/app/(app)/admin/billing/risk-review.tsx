@@ -94,7 +94,7 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
     <section className="rounded-xl border bg-card p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Risk &amp; chargebacks</h2>
+          <h2 className="text-lg font-semibold">Risk & chargebacks</h2>
           <p className="text-sm text-muted-foreground">
             Negative-balance users (debt from refunds/chargebacks on already-spent credit) and a
             refund/chargeback review queue. Suspending blocks access but does not erase the debt.

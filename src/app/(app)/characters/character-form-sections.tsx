@@ -119,9 +119,9 @@ export function SamplingSection({
 
   return (
     <section className="space-y-4 rounded-xl border bg-card p-6">
-      <h2 className="text-lg font-semibold">Creativity &amp; style</h2>
+      <h2 className="text-lg font-semibold">Creativity & style</h2>
       <p className="text-sm text-muted-foreground">
-        How predictable or wild this character&apos;s replies feel. Leave this off to use your own
+        How predictable or wild this character’s replies feel. Leave this off to use your own
         default settings for every character.
       </p>
 

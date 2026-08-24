@@ -227,7 +227,7 @@ export function CharacterActions({
       onConfirm={doDelete}
       description={
         <>
-          This permanently removes the character card and can&apos;t be undone.
+          This permanently removes the character card and can’t be undone.
           {error ? <span className="mt-2 block text-destructive">{error}</span> : null}
         </>
       }
@@ -454,7 +454,7 @@ export function CharacterActions({
             href={publishedUrl}
             className="mt-1 block truncate text-primary underline underline-offset-4"
           >
-            View {name}&rsquo;s public page →
+            View {name}’s public page →
           </a>
         </div>
       ) : null}

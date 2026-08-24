@@ -92,7 +92,7 @@ export function IdeasIndex() {
   if (!data) {
     return error ? (
       <p role="status" className="font-mono text-[10.5px] text-muted-foreground">
-        Couldn&rsquo;t load your ideas — they&rsquo;re still there. Reload to try again.
+        Couldn’t load your ideas — they’re still there. Reload to try again.
       </p>
     ) : (
       <p className="text-sm text-muted-foreground">Loading…</p>
@@ -105,7 +105,7 @@ export function IdeasIndex() {
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-bold tracking-tight">Your ideas</h1>
           <span className="font-mono text-[11px] text-muted-foreground">
-            every sentence you&rsquo;ve typed, newest first — an idea is a shelf you can grow
+            every sentence you’ve typed, newest first — an idea is a shelf you can grow
             forever
           </span>
         </div>
@@ -141,7 +141,7 @@ export function IdeasIndex() {
                   className="min-w-40 flex-1 text-[12.5px] text-foreground/85 hover:text-foreground"
                 >
                   {idea.text ? (
-                    <>&ldquo;{idea.text}&rdquo;</>
+                    <>“{idea.text}”</>
                   ) : (
                     <span className="italic text-muted-foreground">
                       pure inspiration — no words

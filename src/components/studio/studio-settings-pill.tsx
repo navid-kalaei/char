@@ -123,7 +123,7 @@ export function StudioSettingsPill({
             <p className="mt-3 border-t pt-2.5 text-[11px] text-muted-foreground">
               cost per image depends on quality ·{" "}
               <Link href="/settings/billing" className="text-primary hover:underline">
-                wallet &amp; top up
+                wallet & top up
               </Link>
             </p>
           </div>

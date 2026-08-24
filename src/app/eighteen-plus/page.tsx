@@ -32,15 +32,15 @@ export default async function EighteenPlusPage() {
         <CardHeader>
           <CardTitle className="text-2xl">Char is for adults only</CardTitle>
           <CardDescription>
-            Char is an 18+ platform, and our records indicate you don&apos;t meet that
+            Char is an 18+ platform, and our records indicate you don’t meet that
             requirement yet.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-3 text-sm text-muted-foreground">
             <p>
-              We can&apos;t offer you access — this isn&apos;t personal, and your account
-              data hasn&apos;t been shared or changed.
+              We can’t offer you access — this isn’t personal, and your account
+              data hasn’t been shared or changed.
             </p>
             {HAS_DISCORD && (
               <p>
@@ -57,7 +57,7 @@ export default async function EighteenPlusPage() {
               </p>
             )}
             <p>
-              If you&apos;re going through a hard time, please talk to someone:{" "}
+              If you’re going through a hard time, please talk to someone:{" "}
               <a
                 href={settings.helplineUrl}
                 target="_blank"

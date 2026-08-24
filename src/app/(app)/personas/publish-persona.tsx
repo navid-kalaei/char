@@ -48,7 +48,7 @@ export function PublishPersonaSection({
       <section className="space-y-2 rounded-xl border bg-card p-6">
         <h2 className="text-lg font-semibold">Community</h2>
         <p className="text-sm text-muted-foreground">
-          This persona&rsquo;s public page was removed. It can&rsquo;t be republished.
+          This persona’s public page was removed. It can’t be republished.
         </p>
       </section>
     );
@@ -70,7 +70,7 @@ export function PublishPersonaSection({
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Publishing puts this persona on a public page anyone can view. It&rsquo;s permanent.
+          Publishing puts this persona on a public page anyone can view. It’s permanent.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
@@ -126,7 +126,7 @@ export function PublishPersonaSection({
               ) : (
                 <>
                   Version {done.seq} is now the public version. Older versions stay visible in the
-                  page&rsquo;s history.
+                  page’s history.
                 </>
               )}
             </p>

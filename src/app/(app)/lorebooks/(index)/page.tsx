@@ -92,7 +92,7 @@ export default async function LorebooksPage() {
                             </Chip>
                           ) : null}
                           {!book.globallyEnabled && !charNames.length && !personaNames.length ? (
-                            <Chip tone="muted">Unlinked · won&apos;t inject until attached</Chip>
+                            <Chip tone="muted">Unlinked · won’t inject until attached</Chip>
                           ) : null}
                         </div>
                         <p className="text-xs text-muted-foreground">

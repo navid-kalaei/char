@@ -32,8 +32,8 @@ export function LorebookBindingPaths({ className }: { className?: string }) {
         </li>
       </ul>
       <p className="mt-3 text-xs text-muted-foreground">
-        In every case, a book&apos;s entries only enter the prompt when their keywords come up in the
-        conversation (or if the entry is marked &ldquo;always include&rdquo;).
+        In every case, a book’s entries only enter the prompt when their keywords come up in the
+        conversation (or if the entry is marked “always include”).
       </p>
     </details>
   );

@@ -242,7 +242,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   if (!data) {
     return error ? (
       <p role="alert" className="text-sm text-muted-foreground">
-        Couldn&rsquo;t load this idea — nothing was lost.{" "}
+        Couldn’t load this idea — nothing was lost.{" "}
         <Link href={creatorIdeasUrl()} className="text-primary hover:underline">
           Back to your ideas
         </Link>
@@ -260,7 +260,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
             Suggestions for your idea — pick the ones you want
           </h1>
           <span className="font-mono text-[11px] text-muted-foreground">
-            {idea?.text ? <>&ldquo;{idea.text}&rdquo;</> : <em>pure inspiration — no words</em>}{" "}
+            {idea?.text ? <>“{idea.text}”</> : <em>pure inspiration — no words</em>}{" "}
             <Link
               href={creatorIdeaSparkUrl(ideaRef)}
               className="underline decoration-border underline-offset-[3px] hover:text-foreground"

@@ -160,7 +160,7 @@ export function ReviewFields({
         <div className="space-y-3 rounded-lg border bg-background/40 p-4">
           <div>
             <span className="flex items-baseline justify-between gap-2">
-              <Label>Character&apos;s Note (depth prompt)</Label>
+              <Label>Character’s Note (depth prompt)</Label>
               <TokenBadge tokens={tok(advancedAt + 2)} exact={exact} />
             </span>
             <p className="mt-0.5 text-xs text-muted-foreground">

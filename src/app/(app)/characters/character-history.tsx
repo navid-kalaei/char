@@ -144,7 +144,7 @@ export function CharacterHistory({
         >
           ▸
         </span>
-        <span className="text-sm font-semibold">History &amp; versions</span>
+        <span className="text-sm font-semibold">History & versions</span>
         <span className="text-xs text-muted-foreground">
           name, restore, or chat with any version
         </span>

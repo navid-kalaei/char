@@ -164,7 +164,7 @@ export function TwoFactorChallenge({ next }: { next: string }) {
         </Button>
       </form>
 
-      <OrDivider>Can&apos;t use your app?</OrDivider>
+      <OrDivider>Can’t use your app?</OrDivider>
 
       <div className="flex flex-col gap-2 text-center text-sm">
         {mode !== "totp" ? (

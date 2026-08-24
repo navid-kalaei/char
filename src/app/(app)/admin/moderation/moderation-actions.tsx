@@ -154,7 +154,7 @@ const REMOVAL_BLAST: Record<
 function personaDepthLines(depth: PersonaRemovalDepth, c: CascadeCounts): Line[] {
   return depth === "scrub"
     ? [
-        { tone: "remove", text: <>Persona’s <b>avatar &amp; description</b> deleted</> },
+        { tone: "remove", text: <>Persona’s <b>avatar & description</b> deleted</> },
         { tone: "change", text: <>Its chip in stories <b>flattens to a neutral “User”</b></> },
         { tone: "keep", text: <><b>Stories stand</b> — nothing else removed</> },
       ]

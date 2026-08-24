@@ -22,7 +22,7 @@ export default async function AdminPromptsPage() {
         <h1 className="text-3xl font-semibold tracking-tight">Prompts</h1>
         <p className="text-sm text-muted-foreground">
           Managed LLM task prompts — edit, version, and roll back live, no deploy.
-          Each task&apos;s active version drives the feature within seconds of a change.
+          Each task’s active version drives the feature within seconds of a change.
         </p>
       </header>
 
@@ -87,8 +87,8 @@ export default async function AdminPromptsPage() {
         </div>
       )}
       <p className="mt-4 text-xs text-muted-foreground">
-        Acceptance is the active version&apos;s accepted-outcome rate; &ldquo;—&rdquo; means no scored
-        runs yet. Full per-version stats and the raw run log live on each task&apos;s page.
+        Acceptance is the active version’s accepted-outcome rate; “—” means no scored
+        runs yet. Full per-version stats and the raw run log live on each task’s page.
       </p>
     </main>
   );

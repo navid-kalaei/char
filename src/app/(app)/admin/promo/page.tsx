@@ -15,7 +15,7 @@ export default async function AdminPromoPage() {
         <h1 className="text-3xl font-semibold tracking-tight">Promo</h1>
         <p className="text-sm text-muted-foreground">
           Redemption-code and top-up-bonus campaigns. Every grant lands in the
-          wallet ledger with source &ldquo;promo&rdquo;; every admin action is
+          wallet ledger with source “promo”; every admin action is
           audited.
         </p>
       </header>

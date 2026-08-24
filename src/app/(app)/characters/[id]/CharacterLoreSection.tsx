@@ -231,7 +231,7 @@ export function CharacterLoreSection({
             disabled={busy}
             className="font-medium text-primary hover:underline disabled:opacity-50"
           >
-            Create &amp; attach “{worldName}”
+            Create & attach “{worldName}”
           </button>
         </div>
       ) : null}

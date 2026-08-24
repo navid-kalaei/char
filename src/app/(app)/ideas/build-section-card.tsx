@@ -126,7 +126,7 @@ export function SectionChrome({
 export function SectionFailed({ onRetry, busy }: { onRetry: () => void; busy: boolean }) {
   return (
     <p role="alert" className="flex items-center gap-2 text-[12.5px] text-destructive">
-      couldn&rsquo;t write this —{" "}
+      couldn’t write this —{" "}
       <button
         type="button"
         disabled={busy}
