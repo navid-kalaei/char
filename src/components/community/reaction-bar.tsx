@@ -26,7 +26,11 @@ import Link from "next/link";
 import { useIsClient } from "usehooks-ts";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ReactionStateSchema } from "@/lib/community/validators";
-import { REACTION_EMOJI, type ReactionEmoji, type ReactionTargetKind } from "@/lib/community/types";
+import {
+  REACTION_EMOJI,
+  type ReactionEmoji,
+  type ReactionTargetKind,
+} from "@/lib/community/types";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
@@ -65,6 +69,9 @@ export interface ReactionBarProps {
    *  for mounts where the bare dashed circle would float in space (the
    *  lightbox rail). Disappears live once any pill exists. */
   emptyHint?: string;
+  /** Compact tile mode: exactly these glyphs are ready-to-tap pills; a pill
+   *  shows its count only once it has one; the rest stay behind "+". */
+  pinned?: readonly ReactionEmoji[];
   className?: string;
 }
 
@@ -78,6 +85,7 @@ export function ReactionBar({
   signedIn,
   returnTo,
   emptyHint,
+  pinned,
   className,
 }: ReactionBarProps) {
   const [counts, setCounts] = React.useState(initialCounts);
@@ -109,7 +117,10 @@ export function ReactionBar({
     const had = mine.includes(emoji);
     const prevCounts = counts;
     const prevMine = mine;
-    setCounts({ ...counts, [emoji]: Math.max(0, (counts[emoji] ?? 0) + (had ? -1 : 1)) });
+    setCounts({
+      ...counts,
+      [emoji]: Math.max(0, (counts[emoji] ?? 0) + (had ? -1 : 1)),
+    });
     setMine(had ? mine.filter((e) => e !== emoji) : [...mine, emoji]);
     setBusy(emoji);
     setPrompt(null);
@@ -131,13 +142,18 @@ export function ReactionBar({
       if (ctrl.signal.aborted) return;
       setCounts(prevCounts);
       setMine(prevMine);
-      if (err instanceof ApiError && err.status === 401) setPrompt({ kind: "signin" });
+      if (err instanceof ApiError && err.status === 401)
+        setPrompt({ kind: "signin" });
       else if (err instanceof ApiError && err.code === "email_unverified") {
-        setPrompt({ kind: "message", text: "Verify your email address to react." });
+        setPrompt({
+          kind: "message",
+          text: "Verify your email address to react.",
+        });
       } else {
         setPrompt({
           kind: "message",
-          text: err instanceof Error ? err.message : "Couldn't save your reaction.",
+          text:
+            err instanceof Error ? err.message : "Couldn't save your reaction.",
         });
       }
     } finally {
@@ -147,16 +163,27 @@ export function ReactionBar({
 
   // Resting state shows only reacted emoji (wireframe: "zero-count ones live
   // behind +"), in the palette's pinned order so the bar never reshuffles.
-  const shown = REACTION_EMOJI.filter((e) => (counts[e] ?? 0) > 0);
+  // Compact (tile) mode shows ONLY the pinned glyphs so the row has a known
+  // width and never crowds the name; a non-pinned reaction is still toggled
+  // (and shown as yours) through "+", and counted on the image page.
+  const shown = pinned ?? REACTION_EMOJI.filter((e) => (counts[e] ?? 0) > 0);
+  const compact = pinned !== undefined;
 
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-2", className)}>
       <div className="flex items-center gap-1.5">
         {/* The pills scroll horizontally where width is tight (mobile) and the
             "+" stays pinned outside the scroller, so the way to react never
             scrolls out of reach. `min-w-0` is what lets the row shrink instead
             of pushing "+" off the surface. */}
-        <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div
+          className={cn(
+            "flex min-w-0 items-center",
+            compact ? "gap-1" : "gap-1.5",
+            "overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            !compact && "pb-0.5",
+          )}
+        >
           {shown.map((emoji) => {
             const isMine = mine.includes(emoji);
             const meta = REACTION_META[emoji];
@@ -168,7 +195,11 @@ export function ReactionBar({
                 aria-pressed={isMine}
                 aria-label={`${meta.label} — ${counts[emoji] ?? 0} reactions${isMine ? ", you reacted" : ""}`}
                 className={cn(
-                  "flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                  "flex shrink-0 items-center gap-1 rounded-full border text-[13px]",
+                  compact
+                    ? "h-7 min-w-7 justify-center px-1.5 transition-transform hover:scale-110 active:scale-95"
+                    : "gap-1.5 px-2.5 py-1",
+                  " transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                   isMine
                     ? "border-primary/55 bg-primary/15 font-semibold text-primary"
                     : "border-border bg-card text-foreground/85 hover:bg-secondary",
@@ -178,49 +209,63 @@ export function ReactionBar({
                   busy === emoji && "opacity-60",
                 )}
               >
-                <span aria-hidden>{emoji}</span>
-                <span className="font-mono text-xs tabular-nums">{counts[emoji] ?? 0}</span>
+                <span
+                  aria-hidden
+                  className={cn(compact && !isMine && meta.color)}
+                >
+                  {emoji}
+                </span>
+                {compact && !(counts[emoji] ?? 0) ? null : (
+                  <span className="font-mono text-xs tabular-nums">
+                    {counts[emoji] ?? 0}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
 
-        <div ref={pickerRef} className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setPicking((p) => !p)}
-            aria-expanded={picking}
-            aria-haspopup="menu"
-            aria-label="Add a reaction"
-            className={cn(
-              // Dashed, quiet: it is an affordance, not one of the counts.
-              "flex h-8 w-[34px] items-center justify-center rounded-full border border-dashed text-base transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-              picking
-                ? "border-solid border-primary/55 text-primary"
-                : "border-muted-foreground/30 bg-card text-muted-foreground hover:bg-secondary",
-              !signedIn && !picking && "opacity-50",
-            )}
-          >
-            +
-          </button>
-          {picking && !coarse ? (
-            <div
-              role="menu"
-              className="absolute bottom-full left-0 z-30 mb-2 flex gap-1.5 rounded-xl border border-accent bg-card p-2 text-card-foreground shadow-lg"
+        {/* Nothing left behind "+" once every glyph is already a pill. */}
+        {shown.length < REACTION_EMOJI.length ? (
+          <div ref={pickerRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setPicking((p) => !p)}
+              aria-expanded={picking}
+              aria-haspopup="menu"
+              aria-label="Add a reaction"
+              className={cn(
+                // Dashed, quiet: it is an affordance, not one of the counts.
+                "flex items-center justify-center rounded-full border border-dashed text-base",
+                compact ? "h-7 w-7" : "h-8 w-[34px]",
+                " transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                picking
+                  ? "border-solid border-primary/55 text-primary"
+                  : "border-muted-foreground/30 bg-card text-muted-foreground hover:bg-secondary",
+                !signedIn && !picking && "opacity-50",
+              )}
             >
-              {REACTION_EMOJI.map((emoji) => (
-                <PickerGlyph
-                  key={emoji}
-                  emoji={emoji}
-                  mine={mine.includes(emoji)}
-                  onPick={() => void toggle(emoji)}
-                  role="menuitem"
-                  className="h-8 w-8"
-                />
-              ))}
-            </div>
-          ) : null}
-        </div>
+              +
+            </button>
+            {picking && !coarse ? (
+              <div
+                role="menu"
+                className="absolute bottom-full left-0 z-30 mb-2 flex gap-1.5 rounded-xl border border-accent bg-card p-2 text-card-foreground shadow-lg"
+              >
+                {REACTION_EMOJI.map((emoji) => (
+                  <PickerGlyph
+                    key={emoji}
+                    emoji={emoji}
+                    mine={mine.includes(emoji)}
+                    onPick={() => void toggle(emoji)}
+                    role="menuitem"
+                    className="h-8 w-8"
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {emptyHint && shown.length === 0 ? (
           <span className="min-w-0 truncate text-[10px] text-muted-foreground/60">
@@ -230,7 +275,11 @@ export function ReactionBar({
       </div>
 
       {picking && coarse ? (
-        <PickerSheet mine={mine} onClose={closePicker} onPick={(e) => void toggle(e)} />
+        <PickerSheet
+          mine={mine}
+          onClose={closePicker}
+          onPick={(e) => void toggle(e)}
+        />
       ) : null}
 
       {prompt ? (
@@ -327,7 +376,10 @@ function PickerSheet({
         style={{ paddingBottom: "max(1.125rem, env(safe-area-inset-bottom))" }}
         className="w-full rounded-t-2xl border border-b-0 border-border bg-card animate-in slide-in-from-bottom duration-150 sm:max-w-sm"
       >
-        <div aria-hidden className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-accent" />
+        <div
+          aria-hidden
+          className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-accent"
+        />
         <p className="pb-2.5 pt-1 text-center font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
           React
         </p>

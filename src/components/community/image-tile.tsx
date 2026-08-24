@@ -1,13 +1,16 @@
 import Link from "next/link";
-import { ReactionBar, type ReactionBarProps } from "@/components/community/reaction-bar";
+import {
+  ReactionBar,
+  type ReactionBarProps,
+} from "@/components/community/reaction-bar";
 import { publishedImageUrl } from "@/lib/community/urls";
-import type { ImageOrigin } from "@/lib/community/types";
+import type { ImageOrigin, ReactionEmoji } from "@/lib/community/types";
 import type { GalleryTile } from "@/lib/community/gallery";
 
 /**
  * ONE published-image tile — the cell of `/i`'s masonry and of
- * `/t/[tag]`'s mixed grid. Both render the same thing (art, the 18+ badge, a
- * hover-revealed character name, a link to the image page `/i/<id>`), so both
+ * `/t/[tag]`'s mixed grid. Both render the same thing (art, a hover-revealed
+ * character name, a link to the image page `/i/<id>`), so both
  * render THIS
  * (rule 3).
  *
@@ -18,8 +21,8 @@ import type { GalleryTile } from "@/lib/community/gallery";
  *  - **Quick-react** (`/i`): the wireframe-§2a concern — a react tap must
  *    never be confusable with the navigate tap — is answered STRUCTURALLY: the
  *    `<Link>` wraps only the art, and the `ReactionBar` is a *sibling* footer
- *    below it. No pointer-events tricks, no button-inside-anchor, and on touch
- *    (no hover) the bar is simply always visible. The passive ♥ pill is dropped
+ *    below it (name left, three pinned pills + "+" right — always visible).
+ *    No button-inside-anchor. The passive ♥ pill is dropped
  *    here because the bar's per-glyph pills ARE the counts. The private ☆ still
  *    never appears on any grid.
  *
@@ -30,6 +33,10 @@ import type { GalleryTile } from "@/lib/community/gallery";
  * No `"use client"` — the tile holds no state (ReactionBar is its own client
  * island), so the client masonry and the server tag page can each render it.
  */
+/** The three glyphs a gallery tile always offers; the rest live behind "+".
+ *  Three fits beside a truncated name even in a 2-column mobile grid. */
+const PINNED_REACTIONS: readonly ReactionEmoji[] = ["♥", "✧", "★"];
+
 export function ImageTile({
   tile,
   name,
@@ -69,23 +76,20 @@ export function ImageTile({
           (touch has neither — the image page names the character there). Right-
           padded so it never collides with the passive ♥ pill bottom-right. */}
       {name ? (
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent pb-1.5 pl-2 pr-16 pt-6 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+        <span
+          className={`pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent pl-2 pr-16 pt-6 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 pb-1.5`}
+        >
           <span className="block truncate">{name}</span>
         </span>
       ) : null}
-      {/* §1a: the ♥ count is a passive overlay pinned bottom-RIGHT; the 18+ flag
-          takes the opposite corner so neither ever covers the other. On quick-
-          react tiles the bar's own pills replace the ♥ total. */}
+      {/* §1a: the ♥ count is a passive overlay pinned bottom-RIGHT. On quick-
+          react tiles the bar's own pills replace the ♥ total. No 18+ badge: the
+          platform is 18+ by construction. */}
       {!quickReact && tile.reactionCount > 0 ? (
         // One text node, not "♥ " + {count}: React splits an interpolation with
         // comment markers, which a screen reader reads as two fragments.
         <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-full border border-border/60 bg-background/80 px-2.5 py-[3px] text-[10.5px] tabular-nums text-foreground/90 backdrop-blur">
           {`♥ ${tile.reactionCount}`}
-        </span>
-      ) : null}
-      {tile.explicit ? (
-        <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-full border border-border/60 bg-background/80 px-2 py-[3px] text-[10px] font-semibold backdrop-blur">
-          18+
         </span>
       ) : null}
     </Link>
@@ -98,15 +102,21 @@ export function ImageTile({
   return (
     <div className="mb-3 break-inside-avoid">
       {art}
-      <ReactionBar
-        targetKind="image"
-        targetId={tile.publicId}
-        counts={quickReact.counts}
-        mine={quickReact.mine}
-        signedIn={quickReact.signedIn}
-        returnTo={quickReact.returnTo}
-        className="mt-1.5"
-      />
+      {/* The familiar card footer (Pinterest / ArtStation): always visible,
+          just a short fixed row of reaction pills; the name stays a hover
+          reveal over the art, as on every other grid. A sibling of the
+          link, never inside it, so a react tap is never a navigate tap. */}
+      <div className="mt-2">
+        <ReactionBar
+          targetKind="image"
+          targetId={tile.publicId}
+          counts={quickReact.counts}
+          mine={quickReact.mine}
+          signedIn={quickReact.signedIn}
+          returnTo={quickReact.returnTo}
+          pinned={PINNED_REACTIONS}
+        />
+      </div>
     </div>
   );
 }
