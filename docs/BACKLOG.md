@@ -32,7 +32,7 @@ Detail for every row is in the sections below (same order).
 | 6 | SSRF migration to `request-filtering-agent` | P1 | S | Engineering |
 | 7 | Image-COGS price feed | P1 | M | Engineering |
 | 8 | Real-provider billing ship gate re-run + Tier-2/3 test stragglers | P1 | M | Engineering |
-| 9 | Staging redeploy (~106 commits behind) | P1 | S | Ops |
+| 9 | ~~Staging redeploy~~ — done 2026-08-24 | P1 | S | Ops |
 | 10 | Testing gaps: Playwright, heavy components, USER-FLOWS, nightly seeds, k6 | P2 | L | Engineering |
 | 11 | Prompt-management residue (R17 boot check, 5 unbuilt tasks, E1–E8) | P2 | M | Engineering |
 | 12 | Billing observability polish (O4 labels, C6, C9, C11, O3, C8) | P2 | M | Engineering |
@@ -126,8 +126,36 @@ Detail for every row is in the sections below (same order).
       re-run of the real-provider ship gate (B2).
       [`operations/margin-integrity-remaining-work.md`](operations/margin-integrity-remaining-work.md) ·
       [`operations/billing-open-gaps.md`](operations/billing-open-gaps.md)
-- [ ] **Staging drift** — staging was deployed 2026-08-18 and is already ~106
-      commits behind `main` again.
+- [x] **Staging drift** — staging was deployed 2026-08-18 and fell ~106 commits
+      behind `main`; redeployed 2026-08-24 (staging = `main` @ `73ec3ec6c`).
+      Surfaced a live bug while redeploying: `scripts/stripe-preflight.mjs` was
+      missing the `readFileSync` import dropped by `2155a52fb` (2026-08-22),
+      crashing the deploy's Stripe preflight step outright — fixed in
+      `73ec3ec6c`. Worth a beat: this is the SECOND time staging has drifted
+      ~100+ commits before a redeploy caught a real regression; consider
+      whether the auto-deploy-on-push-to-staging pointer needs a cadence habit
+      (see `operations/operator-backlog.md`) rather than relying on someone
+      noticing.
+- [ ] **Thin-margin warnings from the 2026-08-24 staging deploy** — the
+      catalog margin-band check (`scripts/check-catalog.mjs`, doesn't fail the
+      build, just warns) flagged two models under the 2× house warn band, worth
+      a look though neither is a launch blocker (still profitable; the band
+      catches price CREEP, not a single jump):
+      - `char-screen` on `qwen/qwen2.5-vl-72b-instruct` (OpenRouter in $0.80/M,
+        out $1/M → 1.00×, break-even) — checked: this is the SAME already-open
+        gap as
+        [`operations/char-screen-margin-2026-08-17.md`](operations/char-screen-margin-2026-08-17.md)
+        (identical numbers), still awaiting the operator repricing decision
+        recorded there — not a new incident, just a reminder it's still live.
+      - `char-concept` on `z-ai/glm-5.2` (declared cost in $0.77/M, out
+        $2.56/M → 1.95×) — the numbers differ from the glm-5.2 incident in
+        [`operations/price-drift.md`](operations/price-drift.md) (in $1.19/M,
+        out $3.74/M there), so either the catalog was repriced since or this is
+        a different task binding on the same backend model. Needs a fresh
+        look: confirm current OpenRouter pricing for glm-5.2 against the
+        catalog entry, and check whether `price-drift.md`'s open item ("decide
+        whether glm-5.2 is still the right pin for `creator_deal`") already
+        covers this or is a separate task.
 
 ## 4. Product roadmap (open items mirrored from `roadmap/roadmap.md`)
 
