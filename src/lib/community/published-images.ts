@@ -358,13 +358,18 @@ export async function publishedImageIdsFor(
 /** The profile's images tab — live publications, hidden ones INCLUDED: a hide is
  *  the character creator's page curation and must never reach into the
  *  publisher's own profile (decision 19). */
-export async function listPublishedImagesForUser(userId: string): Promise<GalleryImage[]> {
+export async function listPublishedImagesForUser(
+  userId: string,
+  // The `mine` shelf passes the private library's own cap (IMAGE_LIST_LIMIT), so
+  // every published image My images can show is a member of its own shelf.
+  limit: number = GALLERY_LIMIT,
+): Promise<GalleryImage[]> {
   const rows = await db
     .select()
     .from(publishedImage)
     .where(and(eq(publishedImage.publisherUserId, userId), liveOnly()))
     .orderBy(desc(publishedImage.publishedAt))
-    .limit(GALLERY_LIMIT);
+    .limit(limit);
   return rows.map(toGalleryImage);
 }
 

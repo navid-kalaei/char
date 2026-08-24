@@ -180,7 +180,7 @@ export function CharacterImageLibrary({
             they already have. */}
         {error ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
-            <span className="flex-1">Couldn&rsquo;t load your images.</span>
+            <span className="flex-1">Couldn’t load your images.</span>
             <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>
               Retry
             </Button>
@@ -411,6 +411,7 @@ function SelectableThumb({
   current = false,
   selected,
   anySelected,
+  href,
   onOpen,
   onToggleSelect,
   onReference,
@@ -421,7 +422,11 @@ function SelectableThumb({
   selected: boolean;
   /** Once a selection exists, every tap toggles instead of opening. */
   anySelected: boolean;
-  onOpen: () => void;
+  /** A real LINK tile (My images → `/images/<ref>`): middle-click, right-click,
+   *  back button all work. Mutually exclusive with `onToggleSelect` — a link
+   *  has no selection mode, so no checkbox and no long-press. */
+  href?: string;
+  onOpen?: () => void;
   /** Absent = this mount has no selection mode (My images): no checkbox, no
    *  long-press — a control that can't do anything must not be offered. */
   onToggleSelect?: () => void;
@@ -441,59 +446,75 @@ function SelectableThumb({
     [],
   );
 
+  const label = `Image generated from: ${image.prompt.slice(0, 80)}`;
+  const tileClass = cn(
+    "relative block aspect-[3/4] w-full overflow-hidden rounded-9 border bg-muted/30 transition-shadow",
+    current && "border-2 border-primary ring-2 ring-primary/25",
+    selected && "border-2 border-primary",
+    !current && !selected && "opacity-90 hover:opacity-100",
+  );
+  const art = (
+    <>
+      {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is
+          an authorizing route, not an optimizable static asset. */}
+      <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+      {image.published ? (
+        // The badge carries the publication's live tallies so the private
+        // library answers "how is it doing?" at a glance — the thread itself
+        // stays on the public page (never a second mount of the social UI).
+        <span
+          title={`Published · ${image.published.reactions} reactions · ${image.published.comments} comments`}
+          className="absolute bottom-0.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/55 px-1 font-mono text-[9px] leading-relaxed text-white backdrop-blur-xs"
+        >
+          ✓
+          {image.published.reactions + image.published.comments > 0
+            ? ` ${image.published.reactions + image.published.comments}`
+            : ""}
+        </span>
+      ) : null}
+    </>
+  );
+
   return (
     <span className="group relative block w-full">
-      <button
-        type="button"
-        aria-label={`Image generated from: ${image.prompt.slice(0, 80)}`}
-        aria-pressed={selected}
-        onClick={() => {
-          if (longPressedRef.current) {
+      {href ? (
+        // The viewer page has no loading boundary, so prefetch buys nothing and
+        // would cost one request per tile entering the viewport (200 of them).
+        <Link href={href} prefetch={false} aria-label={label} className={tileClass}>
+          {art}
+        </Link>
+      ) : (
+        <button
+          type="button"
+          aria-label={label}
+          aria-pressed={selected}
+          onClick={() => {
+            if (longPressedRef.current) {
+              longPressedRef.current = false;
+              return; // the long-press already toggled — don't also open
+            }
+            if (anySelected && onToggleSelect) onToggleSelect();
+            else onOpen?.();
+          }}
+          onTouchStart={() => {
+            if (!onToggleSelect) return;
             longPressedRef.current = false;
-            return; // the long-press already toggled — don't also open
-          }
-          if (anySelected && onToggleSelect) onToggleSelect();
-          else onOpen();
-        }}
-        onTouchStart={() => {
-          if (!onToggleSelect) return;
-          longPressedRef.current = false;
-          pressRef.current = setTimeout(() => {
-            longPressedRef.current = true;
-            onToggleSelect();
-          }, LONG_PRESS_MS);
-        }}
-        onTouchEnd={() => {
-          if (pressRef.current) clearTimeout(pressRef.current);
-        }}
-        onTouchMove={() => {
-          if (pressRef.current) clearTimeout(pressRef.current);
-        }}
-        className={cn(
-          "relative block aspect-[3/4] w-full overflow-hidden rounded-9 border bg-muted/30 transition-shadow",
-          current && "border-2 border-primary ring-2 ring-primary/25",
-          selected && "border-2 border-primary",
-          !current && !selected && "opacity-90 hover:opacity-100",
-        )}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is
-            an authorizing route, not an optimizable static asset. */}
-        <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
-        {image.published ? (
-          // The badge carries the publication's live tallies so the private
-          // library answers "how is it doing?" at a glance — the thread itself
-          // stays on the public page (never a second mount of the social UI).
-          <span
-            title={`Published · ${image.published.reactions} reactions · ${image.published.comments} comments`}
-            className="absolute bottom-0.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/55 px-1 font-mono text-[9px] leading-relaxed text-white backdrop-blur-xs"
-          >
-            ✓
-            {image.published.reactions + image.published.comments > 0
-              ? ` ${image.published.reactions + image.published.comments}`
-              : ""}
-          </span>
-        ) : null}
-      </button>
+            pressRef.current = setTimeout(() => {
+              longPressedRef.current = true;
+              onToggleSelect();
+            }, LONG_PRESS_MS);
+          }}
+          onTouchEnd={() => {
+            if (pressRef.current) clearTimeout(pressRef.current);
+          }}
+          onTouchMove={() => {
+            if (pressRef.current) clearTimeout(pressRef.current);
+          }}
+          className={tileClass}
+        >
+          {art}
+        </button>
+      )}
       {/* The implicit-select checkbox: hidden until hover/focus, always visible
           once checked. A sibling of the tile button, not a child — nested
           interactive elements are invalid and unreachable to assistive tech. */}
@@ -712,6 +733,7 @@ export function ImageGridView({
   pending = 0,
   selected,
   onToggleSelect,
+  href,
   onOpen,
   onBack,
   onReference,
@@ -722,13 +744,18 @@ export function ImageGridView({
    *  there, so the thumbs offer no checkbox at all. */
   selected?: ReadonlySet<string>;
   onToggleSelect?: (id: string) => void;
-  onOpen: (image: GeneratedImageView) => void;
+  /** My images: every tile is a real link to its own page (`/images/<ref>`) —
+   *  given INSTEAD of `onOpen`/`onToggleSelect` (see SelectableThumb). */
+  href?: (image: GeneratedImageView) => string;
+  onOpen?: (image: GeneratedImageView) => void;
   /** Absent on a standalone library page (My images) — there is no viewer band
    *  behind it to go back to, and a dead "← Viewer" button is worse than none. */
   onBack?: () => void;
   /** Studio ↪ Ref (hover-revealed per thumb). */
   onReference?: (image: GeneratedImageView) => void;
 }) {
+  // A const, so the narrowing survives into the per-tile closure below.
+  const open = onOpen;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2.5 border-b px-4 py-2.5">
@@ -752,7 +779,8 @@ export function ImageGridView({
             image={img}
             selected={selected?.has(img.id) ?? false}
             anySelected={(selected?.size ?? 0) > 0}
-            onOpen={() => onOpen(img)}
+            href={href?.(img)}
+            onOpen={open ? () => open(img) : undefined}
             onToggleSelect={onToggleSelect ? () => onToggleSelect(img.id) : undefined}
             onReference={onReference}
           />

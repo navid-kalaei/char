@@ -45,9 +45,13 @@ import { ReactionBar } from "@/components/community/reaction-bar";
 import { FavoriteStar } from "@/components/community/favorite-star";
 import { ShareSheet } from "@/components/community/share-sheet";
 import { Comments } from "@/components/community/comments";
-import { TagChip } from "@/components/community/tag-chip";
-import { LightboxClose } from "@/components/community/lightbox-close";
 import { LightboxKeys } from "@/components/community/lightbox-keys";
+import {
+  LightboxDesktopControls,
+  LightboxFilmstrip,
+  LightboxFunnelHeader,
+  LightboxScrim,
+} from "@/components/community/lightbox-stage";
 import { LightboxMenu } from "@/components/community/lightbox-menu";
 import { LightboxRail } from "@/components/community/lightbox-rail";
 import { LightboxTouch } from "@/components/community/lightbox-touch";
@@ -334,17 +338,7 @@ export default async function PublishedImagePage(props: PageProps) {
                 the mock drawing only ☆ ⋯. No 18+ badge: the platform is 18+ by
                 invariant, so it marks nothing (owner call 2026-08-22) — the
                 grids keep theirs, where a mixed shelf makes it a real signal. */}
-            <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 bg-linear-to-b from-sidebar/80 to-transparent p-3 pb-8 lg:hidden">
-              <LightboxClose
-                closeHref={closeHref}
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card/85 text-sm text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11"
-              />
-              {index >= 0 ? (
-                <span className="mt-1.5 rounded-full bg-background/70 px-2.5 py-1 font-mono text-[10px] tabular-nums text-foreground/90 backdrop-blur">
-                  {`${index + 1} / ${siblings.length}`}
-                </span>
-              ) : null}
-              <div className="flex items-center gap-1.5">
+            <LightboxScrim closeHref={closeHref} index={index} count={siblings.length}>
                 <FavoriteStar
                   targetKind="image"
                   targetId={image.publicId}
@@ -372,12 +366,7 @@ export default async function PublishedImagePage(props: PageProps) {
                   returnTo={imagePath}
                   placement="down"
                 />
-              </div>
-            </div>
-            <LightboxClose
-              closeHref={closeHref}
-              className="absolute left-4 top-3.5 hidden h-8 w-8 items-center justify-center rounded-lg border border-border bg-card/90 text-sm text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
-            />
+            </LightboxScrim>
             {/* §3a: the stage footer became the filmstrip, so the actions it
                 used to hold float on the art opposite ✕ — the private ☆ still
                 lives HERE and the public ♥ in the rail (retention §2a: never
@@ -421,26 +410,11 @@ export default async function PublishedImagePage(props: PageProps) {
                 {`${NUMBER_FORMAT.format(image.viewCount)} ${image.viewCount === 1 ? "view" : "views"}`}
               </span>
             ) : null}
-            {prevHref ? (
-              <Link
-                replace
-                href={prevHref}
-                aria-label="Previous image"
-                className="absolute left-4 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card/85 text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
-              >
-                ‹
-              </Link>
-            ) : null}
-            {nextHref ? (
-              <Link
-                replace
-                href={nextHref}
-                aria-label="Next image"
-                className="absolute right-4 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card/85 text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
-              >
-                ›
-              </Link>
-            ) : null}
+            <LightboxDesktopControls
+              prevHref={prevHref}
+              nextHref={nextHref}
+              closeHref={closeHref}
+            />
           </div>
 
           {/* §3a: the stage footer is the GALLERY FILMSTRIP — the shelf this
@@ -449,42 +423,16 @@ export default async function PublishedImagePage(props: PageProps) {
               gone from desktop (the mobile scrim still carries it: no filmstrip
               there). Same rows the ‹ › arrows page through, so the two agree by
               construction — the creator's hidden images included, for them.
-              `replace` matches the arrows: paging must not stack history.
-              ponytail: no scroll-into-view for the active thumb — 24 thumbs
-              (GALLERY_LIMIT) fit a 1440px stage; add one if the cap rises. */}
-          {siblings.length > 1 ? (
-            <div className="hidden h-[68px] shrink-0 items-center justify-center border-t border-border/60 px-4 lg:flex">
-              <ul className="flex max-w-full items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {siblings.map((s) => {
-                  const current = s.publicId === image.publicId;
-                  return (
-                    <li key={s.publicId} className="shrink-0">
-                      <Link
-                        replace
-                        href={hrefFor(s.publicId)}
-                        aria-label={`Image of ${character.name}`}
-                        aria-current={current ? "true" : undefined}
-                        className="block"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={s.url}
-                          alt=""
-                          width={36}
-                          height={48}
-                          className={
-                            current
-                              ? "h-12 w-9 rounded-md object-cover object-top outline-2 outline-offset-1 outline-primary"
-                              : "h-12 w-9 rounded-md border border-border object-cover object-top opacity-55 transition-opacity hover:opacity-100"
-                          }
-                        />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
+              Shared with the private viewer (`/images/<ref>`): lightbox-stage.tsx. */}
+          <LightboxFilmstrip
+            items={siblings.map((s) => ({
+              key: s.publicId,
+              href: hrefFor(s.publicId),
+              url: s.url,
+              current: s.publicId === image.publicId,
+            }))}
+            alt={`Image of ${character.name}`}
+          />
         </div>
 
         {/* The info rail (1b) / mobile bottom sheet (2a/2b): every image is a
@@ -495,63 +443,24 @@ export default async function PublishedImagePage(props: PageProps) {
         <LightboxRail
           pinned={
             <>
-              <div className="flex flex-none flex-col gap-2.5 border-b border-border/60 p-3.5">
-                <div className="flex items-center gap-2.5">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={publicAvatarApi(character.cardId)}
-                    alt=""
-                    width={36}
-                    height={44}
-                    className="h-11 w-9 shrink-0 rounded-lg border border-border object-cover object-top"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <Link
-                      href={canonicalPath}
-                      className="block truncate text-sm font-semibold hover:underline"
-                    >
-                      {character.name}
-                    </Link>
-                    {/* Tags demoted to the subtitle line (1b): the shared chip in
-                  quiet clothes — bare mono text, no pill. */}
-                    {character.tags.length ? (
-                      <ul className="flex gap-1.5 overflow-hidden whitespace-nowrap">
-                        {character.tags.slice(0, 3).map((t) => (
-                          <li key={t} className="shrink-0">
-                            <TagChip
-                              tag={t}
-                              className="border-0 bg-transparent p-0 text-[10px] leading-4 text-primary/70 hover:bg-transparent hover:text-primary"
-                            />
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                </div>
-                {/* §2a/§3a: the CTA PAIR. Both doors this image opens, side by
-                side — chat primary, the studio (where this image came from)
-                secondary. Studio generation is rooted in an OWNED lineage, so
-                it takes the same `/start` entry Discover's "✨ Generate images"
-                uses (`?to=images`): one place that re-runs auth/18+/onboarding
-                and reuses an existing clone rather than a second copy. */}
-                <div className="flex gap-2">
-                  <Link
-                    href={startChatUrl(character.publicId)}
-                    className="flex flex-1 items-center justify-center rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 pointer-coarse:min-h-11"
-                  >
-                    Start chat
-                  </Link>
-                  <Link
-                    href={startUrl(character.publicId, { to: "images" })}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary pointer-coarse:min-h-11"
-                  >
-                    <span aria-hidden className="text-[11px] text-primary">
-                      ✦
-                    </span>
-                    Open in Studio
-                  </Link>
-                </div>
-              </div>
+              {/* §2a/§3a: the subject + the CTA PAIR — chat primary, the studio
+                  (where this image came from) secondary. Studio generation is
+                  rooted in an OWNED lineage, so it takes the same `/start` entry
+                  Discover's "✨ Generate images" uses (`?to=images`): one place
+                  that re-runs auth/18+/onboarding and reuses an existing clone
+                  rather than a second copy. Shared with the private viewer. */}
+              <LightboxFunnelHeader
+                avatarUrl={publicAvatarApi(character.cardId)}
+                name={character.name}
+                href={canonicalPath}
+                tags={character.tags}
+                primary={{ href: startChatUrl(character.publicId), label: "Start chat" }}
+                secondary={{
+                  href: startUrl(character.publicId, { to: "images" }),
+                  label: "Open in Studio",
+                  studio: true,
+                }}
+              />
 
               <div className="flex flex-none flex-col gap-2 border-b border-border/60 px-3.5 py-2.5">
                 <div className="flex flex-wrap items-center gap-2">

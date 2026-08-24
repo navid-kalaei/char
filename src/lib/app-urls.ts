@@ -60,6 +60,19 @@ export const CHARACTERS_PATH = "/characters";
  *  path belongs here anyway (this file's whole job). */
 export const MY_IMAGES_PATH = "/images";
 
+/** One of your own images — the private viewer, `/images/<ref>`. `ref` is
+ *  `generated_image.short_id`, which is already the client-visible
+ *  `GeneratedImageView.id`. Owner-scoped: anyone else's ref 404s. */
+export function myImageUrl(ref: string): string {
+  return `${MY_IMAGES_PATH}/${encodeURIComponent(ref)}`;
+}
+
+/** `/images/<ref>` (the viewer, in flow inside the rail shell) as opposed to the
+ *  `/images` index — the footer skips it exactly as it skips `/i/<id>`. */
+export function isMyImagePage(pathname: string | null | undefined): boolean {
+  return !!pathname && pathname.startsWith(`${MY_IMAGES_PATH}/`);
+}
+
 /** The blank-card creator — the flow that directly creates a character, so it
  *  takes the collection's `new` (§13). The AI pipeline starts at `/ideas/new`. */
 export const CHARACTER_NEW_PATH = "/characters/new";

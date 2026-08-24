@@ -59,13 +59,13 @@ const ALLOW = new Set([
 /** `/c/${…}` — a dynamic public OR private app path assembled by hand. The
  *  private half tracks the post-redesign namespaces: `chats` (index, import and
  *  rooms in one tree), `ideas` (the creator, no longer under `/characters`). */
-const DYNAMIC = /["'`]\/(c|s|p|u|t|i|img|start|chats|characters|ideas|personas|lorebooks|studio)\/\$\{/;
+const DYNAMIC = /["'`]\/(c|s|p|u|t|i|img|start|chats|characters|ideas|images|personas|lorebooks|studio)\/\$\{/;
 /** A fixed route with a named constant in urls.ts / app-urls.ts. `/i` is the
  *  image namespace root (GALLERY_PATH); `/gallery`, `/library`, `/import` and
  *  `/connection` are RETIRED spellings, kept here so a stale link fails loudly
  *  with the same "import the builder" advice rather than 404ing in production. */
 const LITERAL =
-  /["'`]\/(i|gallery|favorites|inbox|chats|characters|characters\/new|ideas|library|import|connection)["'`]/;
+  /["'`]\/(i|gallery|favorites|inbox|chats|characters|characters\/new|ideas|images|library|import|connection)["'`]/;
 
 /**
  * Any `/api/…` path spelled outside `lib/api-urls.ts` (the API URL redesign,

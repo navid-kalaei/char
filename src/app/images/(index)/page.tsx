@@ -22,7 +22,7 @@ export default async function MyImagesPage() {
       <header className="pb-4">
         <h1 className="text-2xl font-semibold -tracking-[0.02em]">My images</h1>
         <p className="mt-0.5 text-[13.5px] text-muted-foreground">
-          Everything you&rsquo;ve generated, newest first.
+          Everything you’ve generated, newest first.
         </p>
       </header>
       <MyImages />

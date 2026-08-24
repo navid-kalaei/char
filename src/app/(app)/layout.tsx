@@ -1,23 +1,19 @@
 import { redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
-import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
-import { genderThemeClass, isMinor, needsOnboarding } from "@/lib/auth/demographics";
-import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
-import { countUnread } from "@/lib/community/notifications";
-import { galleryNavVisible } from "@/lib/community/gallery";
-import { AppNav } from "@/components/app-nav";
-import { AppThemeShell } from "@/components/app-theme-shell";
-import { DiscordInviteModal } from "@/components/discord-invite-modal";
+import { getSession } from "@/lib/auth/current-user";
+import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
+import { AppShell } from "@/components/app-shell";
 
-// Shared shell for the authenticated app. AppNav is the shell itself (sidebar +
-// mobile chrome wrapped around the page body), rendered here instead of
-// per-page so it stays mounted across navigations: only the body inside swaps,
-// so moving between Characters/Chats/Personas/etc. is an instant soft
-// transition rather than a full teardown-and-rebuild of the chrome.
+// The gate layout for the authenticated app, then the standard shell.
 //
-// Discover (`/`) lives in the (public) group, NOT here — it renders the same
-// AppNav shell itself for signed-in viewers. Any change to the shell contract
-// has to land in both places.
+// The shell (`AppShell`: sidebar + mobile chrome wrapped around the page body)
+// is rendered here instead of per-page so it stays mounted across navigations:
+// only the body inside swaps, so moving between Characters/Personas/etc. is an
+// instant soft transition rather than a full teardown-and-rebuild of the chrome.
+//
+// Discover (`/`), `/chats/*` and `/images/*` live OUTSIDE this route group and
+// mount the same shell themselves — the gates below are therefore repeated in
+// their own layouts (auth.md §13). Any gate change has to land in all of them.
 export default async function AppLayout({
   children,
 }: {
@@ -38,39 +34,5 @@ export default async function AppLayout({
   // /onboarding sits outside this route group, so the redirect can't loop.
   if (needsOnboarding(session.user)) redirect("/onboarding");
 
-  // isActiveAdmin (admin AND 2FA-satisfied), never a raw role check — auth.md
-  // §12 rule 4. A raw check would light up the admin nav for an admin who has
-  // not enrolled, i.e. exactly the cohort the 2FA requirement exists to stop.
-  const isAdmin = isActiveAdmin(session.user);
-  // Discord count rides the fetch Data Cache (5 min) and is bounded by its own
-  // timeout, so it never stalls the shell.
-  // Both are per-request shell data; the unread badge is one index-only count
-  // (slice 6b). Parallel so neither waits on the other.
-  const [discordOnline, unreadNotifications, showGallery] = await Promise.all([
-    getDiscordOnlineCount(),
-    countUnread(session.user.id),
-    galleryNavVisible(),
-  ]);
-
-  // Accent theme derived from the user's gender. AppThemeShell carries the
-  // CSS-variable scope (display:contents — no layout box) and, for admins only,
-  // adds a live switcher to preview each theme without touching stored gender.
-  // An empty class (male/undisclosed) is a harmless no-op and keeps the house blue.
-  const themeClass = genderThemeClass(session.user.gender);
-
-  return (
-    <AppThemeShell initialThemeClass={themeClass} isAdmin={isAdmin}>
-      <AppNav
-        isAdmin={isAdmin}
-        userName={session.user.name ?? ""}
-        userEmail={session.user.email ?? ""}
-        discordOnline={discordOnline}
-        unreadNotifications={unreadNotifications}
-        showGallery={showGallery}
-      >
-        {children}
-      </AppNav>
-      <DiscordInviteModal />
-    </AppThemeShell>
-  );
+  return <AppShell>{children}</AppShell>;
 }

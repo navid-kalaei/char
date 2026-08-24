@@ -31,6 +31,8 @@ import path from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
+import { MY_IMAGES_PATH, chatUrl, myImageUrl, studioUrl } from "../src/lib/app-urls.ts";
+import { withParam } from "../src/lib/url-params.ts";
 import { seedLineage, shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl(); // also loads the secret-box keys (encrypt-at-rest catalog creds)
@@ -547,6 +549,94 @@ async function testServing(
   check(
     "🔓 logged-out 404 is indistinguishable from the authorized-but-forbidden one",
     anonUnknown.status === anonRes.status
+  );
+}
+
+// ── B2. /images/<ref> — the private image VIEWER page ───────────────────────
+// A tile on My images is a real link to its own page. Owner-scoped like every
+// other read of a generated image: a foreign ref, an unknown ref and a refused
+// image are the same 404, and the filmstrip is the OWNER's library only.
+async function testMyImagePage(
+  owner: ReturnType<typeof client>,
+  other: ReturnType<typeof client>,
+  minor: ReturnType<typeof client>,
+  ownerId: string,
+  otherId: string,
+  owned: Seeded,
+  refused: Seeded
+): Promise<void> {
+  console.log("\n/images/<ref> — the private image viewer\n");
+  // Pages (unlike the API) sit behind the onboarding gate, which also wants a
+  // HANDLE — the API-only fixtures above never claimed one.
+  for (const [c, tag] of [[owner, "o"], [other, "x"]] as const) {
+    const handle = `img${tag}${String(RUN).slice(-10)}`;
+    const r = await c.fetch("/api/community/handle", json({ handle }));
+    if (r.status !== 200) throw new Error(`handle claim failed (${handle}): ${r.status}`);
+  }
+  // A second image of the owner's (the sibling the strip and ‹ › must show)
+  // and one of another user's (which must never leak into the owner's page).
+  const sibling = await seedImage(ownerId, png(21));
+  const foreign = await seedImage(otherId, png(22));
+
+  const res = await owner.fetch(myImageUrl(owned.ref));
+  check("owner gets 200", res.status === 200, `status ${res.status}`);
+  const html = await res.text();
+  check("the page shows the image's own bytes URL", html.includes(imagePath(owned.hash)));
+  check(
+    "‹ › / filmstrip link the owner's OTHER image by its /images/<ref>",
+    html.includes(`href="${myImageUrl(sibling.ref)}"`)
+  );
+  check("the filmstrip draws the sibling's thumb", html.includes(imagePath(sibling.hash)));
+  check("✕ links back to My images", html.includes(`href="${MY_IMAGES_PATH}"`));
+  check("🔒 another user's ref never appears in the owner's page", !html.includes(foreign.ref));
+  check("🔒 another user's bytes URL never appears in the owner's page", !html.includes(foreign.hash));
+  check(
+    "an unpublished image has no 'view on page' link (no /i/… ?from=m)",
+    !html.includes("?from=m")
+  );
+  // The OWNER's rail: the subject's CTA pair goes straight to the owned studio
+  // and chat (no /start clone hop), the prompt is shown, and an unpublished
+  // image gets the Publish door — never a comment thread.
+  check("the rail's Studio door is the OWNED studio", html.includes(`href="${studioUrl(LINEAGE_REF)}"`));
+  check("the rail's Chat door is the OWNED chat", html.includes(`href="${chatUrl(LINEAGE_REF)}"`));
+  check("the rail shows the source prompt", html.includes("a test portrait"));
+  check("…and a reuse-prompt link into the studio", html.includes(`href="${withParam(studioUrl(LINEAGE_REF), "prompt", "a test portrait")}"`));
+  check("an unpublished image offers Publish", html.includes(">Publish<") || html.includes("Publish</button>"));
+  check("an unpublished image mounts NO comment thread", !html.includes('id="comments"'));
+
+  const foreignView = await other.fetch(myImageUrl(owned.ref));
+  check("🔒 another user opening the owner's ref gets 404", foreignView.status === 404, `status ${foreignView.status}`);
+  const unknown = await owner.fetch(myImageUrl("nope-not-a-ref"));
+  check("unknown ref → 404", unknown.status === 404, `status ${unknown.status}`);
+  check("🔒 foreign and unknown are the same answer", foreignView.status === unknown.status);
+  const ref = await owner.fetch(myImageUrl(refused.ref));
+  check("🔒 owner's REFUSED image → 404 (never delivered)", ref.status === 404, `status ${ref.status}`);
+  const uuid = await owner.fetch(myImageUrl(owned.id));
+  check("the internal UUID does NOT resolve (humane refs only)", uuid.status === 404, `status ${uuid.status}`);
+  const garbage = await owner.fetch(`${MY_IMAGES_PATH}/%E0%A4%A`);
+  // Next rejects an undecodable path before routing (400); the page's own
+  // try/catch is the second line for anything that gets through.
+  check("malformed percent-encoding → 400/404, not a 500", garbage.status === 400 || garbage.status === 404, `status ${garbage.status}`);
+
+  // Gates: the tree lives outside `(app)`, so its own layout must carry them.
+  const anon = await client().fetch(myImageUrl(owned.ref));
+  check(
+    "🔒 logged out → redirected to /login (proxy + layout)",
+    anon.status === 307 && (anon.headers.get("location") ?? "").includes("/login"),
+    `status ${anon.status} loc ${anon.headers.get("location") ?? "-"}`
+  );
+  const min = await minor.fetch(myImageUrl(owned.ref));
+  check(
+    "🔒 stored minor → redirected to the 18+ exit (layout gate)",
+    min.status === 307 && (min.headers.get("location") ?? "").includes("/eighteen-plus"),
+    `status ${min.status} loc ${min.headers.get("location") ?? "-"}`
+  );
+  const index = await owner.fetch(MY_IMAGES_PATH);
+  check("the My images index still renders after the route move", index.status === 200, `status ${index.status}`);
+  const indexHtml = await index.text();
+  check(
+    "…and the index page is the one that clears the dot (client grid mounted)",
+    indexHtml.includes("My images")
   );
 }
 
@@ -1268,6 +1358,7 @@ async function main(): Promise<void> {
     await testProvenance(ownerId, otherId, owned, refused);
     await testPurge(owned.hash);
     await testServing(owner, other, minor, owned, refused, ghost);
+    await testMyImagePage(owner, other, minor, ownerId, otherId, owned, refused);
     await testImageCatalog();
     await testPromptTasks(owner);
     await testGeneration(owner, other, minor, poor, ownerId, otherId, poorId);

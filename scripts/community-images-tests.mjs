@@ -654,6 +654,26 @@ async function run(pool) {
     );
   }
   {
+    // The private viewer (`/images/<ref>`) is where a My images tile lands; a
+    // PUBLISHED image links out from there to its public page with `?from=m`,
+    // so ‹ › on the public page pages the creator's own publications and ✕
+    // returns to My images.
+    const res = await creator.fetch(`/images/${encodeURIComponent(imgA.ref)}`);
+    check("the private viewer renders the creator's published image", res.status === 200, `got ${res.status}`);
+    const html = await text(res);
+    check(
+      "…with the 'Published ✓ … view on page' pill → /i/<id>?from=m",
+      html.includes(`href="/i/${encodeURIComponent(imageAPublicId)}?from=m"`),
+    );
+    check(
+      "…mounting the REAL comment thread (the comment posted on the public page renders here)",
+      html.includes('id="comments"') && html.includes(`lightbox comment ${RUN}`),
+    );
+    check("…and the live reaction state (the ♥ from the public page)", html.includes("♥"));
+    const foreign = await holder.fetch(`/images/${encodeURIComponent(imgA.ref)}`);
+    check("🔒 the holder cannot open the creator's private image page", foreign.status === 404, `got ${foreign.status}`);
+  }
+  {
     // The HOLDER's copy published to the creator's page: the URL is the image's
     // own `/i/<id>`, same as the publish response returned.
     const res = await holder.fetch("/api/images");

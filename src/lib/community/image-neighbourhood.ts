@@ -44,6 +44,7 @@ import {
   type GalleryTile,
 } from "@/lib/community/gallery";
 import { MY_IMAGES_PATH } from "@/lib/app-urls";
+import { IMAGE_LIST_LIMIT } from "@/lib/images/library";
 import { withParam } from "@/lib/url-params";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
@@ -150,7 +151,13 @@ async function readShelf(
       }
       case "mine": {
         if (!ctx.viewerId) return null;
-        const images = await listPublishedImagesForUser(ctx.viewerId);
+        // My images lists up to IMAGE_LIST_LIMIT rows, so its published subset
+        // needs the same cap — at GALLERY_LIMIT the 25th publication failed the
+        // membership check and silently fell back to the character gallery.
+        // ponytail: this shelf is "my PUBLISHED images, newest published first",
+        // not the library itself (mostly unpublished rows with no /i page) — the
+        // private viewer at /images/<ref> is the faithful shelf for the library.
+        const images = await listPublishedImagesForUser(ctx.viewerId, IMAGE_LIST_LIMIT);
         return { origin, items: images.map(toNeighbour), closeHref: MY_IMAGES_PATH };
       }
       default:

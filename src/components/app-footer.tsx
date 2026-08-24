@@ -17,6 +17,7 @@ import {
   CHATS_PATH,
   CHAT_IMPORT_PATH,
   isChatRoom,
+  isMyImagePage,
 } from "@/lib/app-urls";
 import { isPublishedImagePage } from "@/lib/community/urls";
 
@@ -157,6 +158,8 @@ export function AppFooter({
   if (pathname?.startsWith("/studio")) return null;
   // Signed-in image lightbox (`/i/<id>`) sits in flow inside the rail shell.
   if (signedIn && isPublishedImagePage(pathname)) return null;
+  // Same for the private viewer (`/images/<ref>`) — the same rail, in flow.
+  if (signedIn && isMyImagePage(pathname)) return null;
 
   // Signed-in: a single legal micro-row. The mobile tab-bar clearance stays on
   // this footer element (root-layout sibling of the shell — see full variant).
