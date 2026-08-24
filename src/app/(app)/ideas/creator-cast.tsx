@@ -25,7 +25,7 @@ import { ArrowLeft, Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
-import { castMemberUrl, creatorIdeaUrl } from "@/lib/app-urls";
+import { IDEA_NEW_PATH, castMemberUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
   buildHasWorkPending,
@@ -111,8 +111,8 @@ export function CreatorCast({
     return error ? (
       <p role="alert" className="text-sm text-muted-foreground">
         Couldn&rsquo;t load this cast — nothing was lost.{" "}
-        <Link href={creatorIdeaUrl(ideaRef)} className="text-primary hover:underline">
-          Back to the idea
+        <Link href={IDEA_NEW_PATH} className="text-primary hover:underline">
+          New idea
         </Link>
       </p>
     ) : (
@@ -127,14 +127,14 @@ export function CreatorCast({
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-2">
         <Link
-          href={creatorIdeaUrl(ideaRef)}
+          href={IDEA_NEW_PATH}
           className="group -ml-1 inline-flex items-center gap-1.5 self-start rounded-md px-1 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground pointer-coarse:min-h-11"
         >
           <ArrowLeft
             className="size-3.5 transition-transform group-hover:-translate-x-0.5"
             aria-hidden
           />
-          Back to the idea
+          New idea
         </Link>
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
           <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
