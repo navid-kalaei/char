@@ -2,7 +2,7 @@
 
 // The sidebar's image surfaces — entry point 1a. Lives beside AppNav rather
 // than inside it because AppNav is the SHELL (three mounts, ~900 lines) and this
-// is one self-contained concern: the ✨ My images row with its unseen dot, and
+// is one self-contained concern: the My images row with its unseen dot, and
 // the "Your latest" strip above the profile row.
 //
 // Freshness, not ads (the frame's own words): the strip shows what you last
@@ -12,7 +12,7 @@
 import * as React from "react";
 import { studioUrl } from "@/lib/app-urls";
 import Link from "next/link";
-import { Sparkles } from "lucide-react";
+import { Images, Sparkles } from "lucide-react";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { imageListKey } from "@/components/images/image-library";
 import { useImagesInFlight } from "@/lib/images/generation-activity";
@@ -51,10 +51,12 @@ export function useNavImages(enabled: boolean): {
 }
 
 /**
- * The ✨ My images row. Violet, because generation has one identity everywhere;
- * the dot follows the same teach-then-collapse ladder as the composer's ✨ —
- * a tiny NEW label rides beside it until the user has followed it twice, then
- * the bare dot carries the meaning on its own.
+ * The My images row. A standard nav row — the violet generation identity lives
+ * in the unseen DOT, not the row: violet signals state ("something finished
+ * rendering"), and an always-violet row outshouted Studio, the action above it.
+ * The dot follows the same teach-then-collapse ladder as the composer's ✨ — a
+ * tiny NEW label rides beside it until the user has followed it twice, then the
+ * bare dot carries the meaning on its own.
  */
 export function MyImagesRow({
   active,
@@ -89,11 +91,9 @@ export function MyImagesRow({
       className={cn(
         collapsed ? `${railClass} relative` : rowClass,
         active ? activeClass : idleClass,
-        // Violet is this row's resting colour, not a hover state.
-        !active && "text-remix hover:text-remix",
       )}
     >
-      <Sparkles className={collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"} strokeWidth={2} />
+      <Images className={collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"} strokeWidth={2} />
       {collapsed ? (
         unseen > 0 ? (
           // The rail has no room for a label — the dot alone says "something
@@ -105,7 +105,7 @@ export function MyImagesRow({
         ) : null
       ) : (
         <>
-          <span className="truncate font-semibold">My images</span>
+          <span className="truncate">My images</span>
           {unseen > 0 ? (
             <span className="ml-auto flex items-center gap-1.5">
               {showNewLabel ? (
