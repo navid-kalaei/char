@@ -213,6 +213,71 @@ screens, card-import moderation.
 > `scripts/smoke-release.mjs` FAILS the deploy when it is non-empty: an
 > environment can no longer silently serve with an unseeded prompt store.
 
+### Playground + activation gate (2026-08-24)
+
+The `/admin/prompts/[task]` editor carries a **playground**: run the DRAFT
+template + model against sample variables BEFORE saving, through the task's real
+contracts — variables validated by the registry `variables` schema, the same
+fence/clamp render as production, the output judged by the task's `output`
+contract (the two screens run provider structured output with an image part,
+mirroring their production call shape). Each result card shows pass/fail with
+the zod issues, cost, latency, provider + served backend model, and token
+counts; selecting extra models fires one test per model for side-by-side
+comparison. Server side: `src/lib/prompts/playground.ts`, route
+`POST /api/admin/prompts/[task]/test` (withAdmin), rate-limited via the shared
+`llm_task` bucket.
+
+- **Money rule:** playground calls run ONLY on the dedicated
+  **`CHAR_PROMPT_TEST_API_KEY`** env credential — never the catalog production
+  key; unset ⇒ the run fails loud (`no_test_key`). Spend is platform-paid,
+  recorded as `usage_event` `task='prompt_playground'` (kind `task`, no
+  dedupKey, so `platform-cogs-watch` still counts it) and broken out as
+  "prompt-test cost" on `/admin/analytics`.
+- **Activation gate (server-enforced in `activateVersion`):** an
+  admin-authored, never-live version activates only if an
+  `llm_prompt_test_run` row with `passed = true` matches its exact
+  `sha256(template)` + model. Exempt: any version with a prior
+  activate/rollback audit entry (an incident rollback is never blocked) and
+  the code-shipped seed (`created_by IS NULL`).
+- **Sample data:** canned per-task fixtures
+  (`src/lib/prompts/playground-samples.ts`, drift-guarded by
+  `playground-samples.test.ts`), hand-editing, or replaying a real run —
+  `llm_task_run.variables` (jsonb, written by `runTask` since 2026-08-24)
+  rides the R15 audit-logged runs reveal. `image_screen` tests take an image:
+  a recent `generated_image` (picker `GET /api/admin/prompts/images`, logged
+  as a `view_runs` access) or an upload.
+
+Suites: `test:playground` (gate + recording + refusals), `test:prompt-admin`
+(gate wired into the activate flow).
+
+**Flow playground (slice 2, 2026-08-24).** `/admin/prompts/flows` runs a whole
+multi-stage pipeline end-to-end on SAVED prompt versions, twice with the same
+inputs — a **baseline** arm on each task's ACTIVE version and an **edited** arm
+on its LATEST version — so an edit to one stage's prompt shows its effect on
+every stage after it (per-stage side-by-side cards + line diffs + cost/latency
+deltas; a fixed stochasticity note reminds that generation is sampled). Three
+flows: **creator build** (blueprint → the 5 parallel expansions, with
+`blueprintDriftWarnings` as a cross-stage consistency judge), **image chain**
+(prompt-derivation → optional REAL render → `image_screen` on the rendered
+bytes), **studio conversation** (scripted `studio_turn` sequence threading its
+own history/strikes). Server: `src/lib/prompts/flow-playground.ts` — every LLM
+stage goes through `runPlaygroundTest` (test key, `prompt_playground` usage
+marking, traces nested under one `flowId`, AND the `llm_prompt_test_run` gate
+evidence — one passing flow run unlocks activation for every stage it
+exercised). The run row (`llm_flow_run`) IS the job: the POST kicks a detached
+executor, the client polls `GET /api/admin/prompts/flows/[id]`; a row
+`running` past 15 min reads as failed-stale (no lease/retry — admin tool). One
+run at a time per admin; one rate-limit charge per run. **Image renders are
+the one call with no test-key seam**: they spend the real image-catalog
+credential (`renderImage`, bytes only — never a `generated_image` row, the
+test image rides the run row as a data-URL), are opt-in per run with the cost
+shown, and are recorded under the same `prompt_playground` usage marker.
+Production orchestrators are deliberately not reused (they entangle
+wallet/lease/session state); the flow sequencing is re-implemented (~30 lines
+per flow) and the fake seams (`CHAR_FAKE_INFERENCE` + canned per-task JSON
+outputs in `playground.ts`, `CHAR_FAKE_IMAGE`) cover dev/CI. Suite:
+`test:flow-playground`.
+
 ### Tuning workflow — local edits → staging/prod via CI/CD
 
 **Code (`TASK_DEFS`) is the source of truth.** `/admin/prompts` edits are

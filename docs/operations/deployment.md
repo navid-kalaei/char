@@ -1348,6 +1348,23 @@ Setup:
      `CHAR_IMAGE_RATE_PER_DAY` (200), `CHAR_IMAGE_MODELS_RELOAD_TTL_MS` (5000),
      and the kill switch `CHAR_IMAGE_GENERATION=off` (blank = on).
 
+6. **Prompt playground test key.** `CHAR_PROMPT_TEST_API_KEY` is the DEDICATED
+   credential the `/admin/prompts` playground runs on — playground calls never
+   touch the catalog production key. Unset means the playground is disabled AND
+   new prompt versions cannot pass the activation gate (a version needs one
+   passing test of its exact template+model before it goes live; rollbacks and
+   already-live versions are exempt), so prompt tuning is effectively frozen —
+   `check:env` WARNs. The key must be valid for the provider the tested model's
+   backend routes through (today: OpenRouter). No static preflight can verify
+   it (which provider it must fit is per-model), so the documented
+   **post-deploy check** is: open `/admin/prompts/<any task>` → Edit → run one
+   playground test and see a result card (a bad key surfaces the provider's
+   401 loudly; spend lands as "prompt-test cost" on `/admin/analytics`).
+   The flow playground (`/admin/prompts/flows`) runs on the same key; note its
+   optional image render spends the REAL image-catalog credential (no test-key
+   seam exists for the image provider) — the render toggle shows the per-image
+   cost and that spend is also marked as prompt-test cost.
+
 Notes:
 
 - Nothing to back up separately — see `docs/operations/backups.md`; R2 durability
