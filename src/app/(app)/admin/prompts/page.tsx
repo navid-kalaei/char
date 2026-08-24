@@ -19,7 +19,14 @@ export default async function AdminPromptsPage() {
   return (
     <main className="container mx-auto max-w-list py-10">
       <header className="mb-8 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">Prompts</h1>
+        <div className="flex items-center justify-between">
+          <h1 className="text-3xl font-semibold tracking-tight">Prompts</h1>
+          <Link href="/admin/prompts/flows">
+            <Button variant="outline" size="sm">
+              Flow playground →
+            </Button>
+          </Link>
+        </div>
         <p className="text-sm text-muted-foreground">
           Managed LLM task prompts — edit, version, and roll back live, no deploy.
           Each task’s active version drives the feature within seconds of a change.
