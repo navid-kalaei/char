@@ -136,7 +136,13 @@ async function OverviewTab({ range }: { range: Range }) {
         <StatCard
           label="Inference cost (est.)"
           value={fmtUsd(ov.costUsd)}
-          sub="all traffic: managed COGS + BYOK — not char revenue, see Billing"
+          sub={
+            // Test spend is marked, not hidden: it is INSIDE the total (real
+            // platform spend), and this line names how much of it was tests.
+            ov.testRuns > 0
+              ? `incl. ${fmtUsd(ov.testCostUsd)} prompt-test cost (${fmtNum(ov.testRuns)} playground runs)`
+              : "all traffic: managed COGS + BYOK — not char revenue, see Billing"
+          }
         />
       </div>
       <Grid>

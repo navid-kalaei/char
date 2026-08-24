@@ -557,6 +557,21 @@ if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
     );
   else OK(`CHAR_IMAGE_SCREEN is on — apparent-minor block armed on every generation`);
 }
+// The admin prompt playground's DEDICATED test credential. Playground runs
+// refuse to touch the catalog production key by design — unset means admins
+// cannot test prompt edits, and activating a NEW prompt version requires a
+// passing playground test, so an unset key effectively freezes prompt edits.
+// Advisory (the app runs fine without it); a placeholder is fatal like any key.
+{
+  const testKey = (env.CHAR_PROMPT_TEST_API_KEY ?? "").trim();
+  if (!testKey)
+    W(
+      `CHAR_PROMPT_TEST_API_KEY is unset — the /admin/prompts playground is disabled, and NEW prompt versions cannot pass the activation gate (rollbacks and already-live versions still work)`,
+    );
+  else if (/CHANGE_ME|REPLACE/i.test(testKey) || /\s/.test(testKey))
+    E(`CHAR_PROMPT_TEST_API_KEY looks like a placeholder or contains whitespace — paste the real test credential`);
+  else OK(`CHAR_PROMPT_TEST_API_KEY set — prompt playground armed on a dedicated test credential`);
+}
 // The slice-6c LAUNCH gate, and the mirror image of the two above: `/i`
 // ships OFF, so its notable state is being ON. Informational either way — it is
 // a product decision, not a safety one — but a deploy log that never mentions

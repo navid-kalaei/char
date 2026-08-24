@@ -319,6 +319,10 @@ services:
       # LLM-tasks kill switch — ON unless explicitly off/0/false/no. Forwarded so
       # the feature family can be turned off in prod WITHOUT a deploy.
       CHAR_LLM_TASKS: ${CHAR_LLM_TASKS:-}
+      # Dedicated /admin/prompts playground credential — playground test runs use
+      # ONLY this key, never the catalog production key. Unset = playground off
+      # and new prompt versions can't pass the activation gate.
+      CHAR_PROMPT_TEST_API_KEY: ${CHAR_PROMPT_TEST_API_KEY:-}
       # Card-import moderation kill switch — ON unless explicitly off; check:env
       # fails a prod env file that turns it off.
       CHAR_IMPORT_MODERATION: ${CHAR_IMPORT_MODERATION:-}

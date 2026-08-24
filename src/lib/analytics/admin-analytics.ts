@@ -9,6 +9,7 @@ import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { chat as chatTable, db, usageEvent } from "@/db/index";
 import { asNumOr0 as num, asStrArray, reqNum } from "@/db/coerce";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
+import { PLAYGROUND_USAGE_TASK } from "@/lib/prompts/playground";
 import {
   IMAGE_LEDGER_META_KIND,
   IMAGE_RESERVE_MODEL_PREFIX,
@@ -57,6 +58,11 @@ export interface Overview {
   tokensIn: number;
   tokensOut: number;
   costUsd: number;
+  /** Admin prompt-playground spend (usage_event.task = 'prompt_playground') —
+   *  INCLUDED in costUsd/requests (it is real platform spend), broken out here
+   *  so test cost is visibly marked rather than hidden inside the totals. */
+  testRuns: number;
+  testCostUsd: number;
 }
 
 export async function getOverview(r: Range): Promise<Overview> {
@@ -74,12 +80,16 @@ export async function getOverview(r: Range): Promise<Overview> {
       tin: string;
       tout: string;
       cost: string;
+      test_runs: string;
+      test_cost: string;
     }>(
       sql`SELECT count(DISTINCT user_id) AS active,
                  count(*) AS requests,
                  coalesce(sum(prompt_tokens),0) AS tin,
                  coalesce(sum(completion_tokens),0) AS tout,
-                 coalesce(sum(cost_usd),0) AS cost
+                 coalesce(sum(cost_usd),0) AS cost,
+                 count(*) FILTER (WHERE task = ${PLAYGROUND_USAGE_TASK}) AS test_runs,
+                 coalesce(sum(cost_usd) FILTER (WHERE task = ${PLAYGROUND_USAGE_TASK}), 0) AS test_cost
             FROM usage_event WHERE ${where}`
     ),
   ]);
@@ -94,6 +104,8 @@ export async function getOverview(r: Range): Promise<Overview> {
     tokensIn: num(e?.tin),
     tokensOut: num(e?.tout),
     costUsd: num(e?.cost),
+    testRuns: num(e?.test_runs),
+    testCostUsd: num(e?.test_cost),
   };
 }
 
