@@ -104,6 +104,7 @@
     "test:prompt-admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-admin-tests.ts",
     "test:prompt-lifecycle": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-lifecycle-tests.ts",
     "test:playground": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-playground-tests.ts",
+    "test:flow-playground": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-flow-tests.ts",
     "test:langfuse": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/langfuse-tests.ts",
     "test:langfuse:e2e": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/langfuse-e2e.ts",
     "test:langfuse:retention": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/langfuse-retention-tests.ts",

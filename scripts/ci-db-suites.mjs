@@ -38,6 +38,8 @@ const SUITES = [
   ["test:prompt-lifecycle", {}],
   // Prompt playground + the activation gate (a version needs a passed test).
   ["test:playground", {}],
+  // Flow playground: multi-stage baseline-vs-edited runs over the playground.
+  ["test:flow-playground", {}],
   // LangfusePlatform adapter — live portion SKIPS cleanly when LANGFUSE_HOST is unset.
   ["test:langfuse", {}],
   // Dynamic memory tier — extraction eval harness (scenarios A–R).

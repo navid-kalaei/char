@@ -268,6 +268,11 @@ export async function wipeTestFootprint(pool, opts) {
       `DELETE FROM llm_prompt_test_run WHERE created_by = ANY($1)`,
       [idArr],
     );
+    await del(
+      "llm_flow_run",
+      `DELETE FROM llm_flow_run WHERE created_by = ANY($1)`,
+      [idArr],
+    );
   }
 
   // ── The plain user-keyed tables.
