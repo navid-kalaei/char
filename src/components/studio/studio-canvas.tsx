@@ -1,21 +1,15 @@
 "use client";
 
-// The canvas stage — the selected image full-bleed on a near-black band, with
-// the action pills floating ON the artwork (always visible, dimmed at rest —
-// Hi-Fi rule: dim, never hide). Delete is red, last, and separated from the
-// constructive cluster. ←/→ walk the library; ⛶ opens the lightbox.
+// The canvas stage (design 5a, "converged studio — no header"): the selected
+// image framed on a near-black band, ← back floating top-left, the action
+// pills top-right (always visible, dimmed at rest — Hi-Fi rule: dim, never
+// hide). Delete is the quiet last glyph, red only on hover. ←/→ keys walk the
+// library; ⛶ opens the lightbox. No counter anywhere (owner call 2026-08-23).
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Maximize2,
-  Sparkles,
-  Trash2,
-  UserSquare,
-} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Download, Maximize2, Trash2, UserSquare } from "lucide-react";
 import { GLASS_PILL } from "@/components/images/image-studio";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
@@ -62,6 +56,7 @@ export function StudioCanvas({
   const shownIndex = selectedId ? images.findIndex((i) => i.id === selectedId) : 0;
   const index = shownIndex >= 0 ? shownIndex : 0;
   const shown = images[index];
+  const router = useRouter();
   const [zoomed, setZoomed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -128,41 +123,33 @@ export function StudioCanvas({
   }, [shown, onDeleted]);
 
   return (
-    <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black/90">
+    <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black/90 px-16 py-6">
+      {/* 5a: no page header — ← is the stage's own, top-left. A cold open
+          (pasted link, fresh tab) has nothing to go back to — send those home
+          (the chat header's rule). */}
+      <button
+        type="button"
+        onClick={() => {
+          if (window.history.length > 1) router.back();
+          else router.push("/");
+        }}
+        aria-label="Back"
+        className={cn(GLASS_PILL, "absolute left-3 top-3 w-8 justify-center !px-0")}
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+      </button>
       {shown ? (
         <>
           {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
           <img
             src={shown.url}
             alt={`Image of ${characterName}`}
-            className="max-h-full max-w-full object-contain"
+            className="max-h-full max-w-full rounded-md object-contain shadow-2xl shadow-black/60"
           />
 
-          {images.length > 1 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => step(-1)}
-                aria-label="Previous image"
-                className={cn(GLASS_PILL, "absolute left-3 top-1/2 -translate-y-1/2 !p-2")}
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden />
-              </button>
-              <button
-                type="button"
-                onClick={() => step(1)}
-                aria-label="Next image"
-                className={cn(GLASS_PILL, "absolute right-3 top-1/2 -translate-y-1/2 !p-2")}
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden />
-              </button>
-            </>
-          ) : null}
-
-          {/* ONE aligned row (hi-fi v3 §01): the CONSTRUCTIVE cluster only —
-              Delete is exiled to the bottom-left corner (owner call
-              2026-08-13: a red pill in the action row reads as an invitation;
-              destructive never sits beside constructive). */}
+          {/* ONE aligned row (hi-fi v3 §01 → 5a): Set avatar · Publish · ↓ · ⌫.
+              Delete is last and quiet (neutral glyph, red only on hover); the
+              ConfirmDialog below is the real gate. */}
           <div className="absolute right-3 top-3 flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
@@ -194,18 +181,6 @@ export function StudioCanvas({
                 className={GLASS_PILL}
               />
             )}
-            {/* The core-loop driver, remix violet on glass (remix-deep = the
-                on-artwork backdrop) — outcome wording, not mechanism ("Ref"):
-                the pill exists to invite the next generation. */}
-            <button
-              type="button"
-              onClick={() => onReference({ id: shown.id, url: shown.url })}
-              aria-label="Generate more like this image"
-              className={cn(GLASS_PILL, "border-remix/50 !bg-remix-deep/80 hover:!bg-remix-deep")}
-            >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden />
-              More like this
-            </button>
             <a
               href={shown.url}
               download={imageDownloadName(characterName, shown.hash)}
@@ -217,25 +192,20 @@ export function StudioCanvas({
                   icon reads as a speck on the artwork. */}
               <Download className="h-4 w-4" aria-hidden />
             </a>
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              disabled={busy}
+              aria-label="Delete image"
+              title="Delete"
+              className={cn(
+                GLASS_PILL,
+                "w-8 justify-center !px-0 text-white/60 hover:text-red-300 focus-visible:text-red-300",
+              )}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden />
+            </button>
           </div>
-
-          {/* Delete: alone in the bottom-left — diagonal from the constructive
-              cluster, away from ⛶. Quiet neutral glyph at rest, red only at
-              the destructive moment (the image-library grid's rule); the
-              ConfirmDialog below is the real gate. */}
-          <button
-            type="button"
-            onClick={() => setConfirmDelete(true)}
-            disabled={busy}
-            aria-label="Delete image"
-            title="Delete"
-            className={cn(
-              GLASS_PILL,
-              "absolute bottom-3 left-3 w-8 justify-center !px-0 opacity-50 hover:text-red-300 focus-visible:text-red-300",
-            )}
-          >
-            <Trash2 className="h-4 w-4" aria-hidden />
-          </button>
 
           <ConfirmDialog
             open={confirmDelete}
@@ -252,9 +222,6 @@ export function StudioCanvas({
             onCancel={() => setConfirmDelete(false)}
           />
 
-          <span className={cn(GLASS_PILL, "absolute bottom-3 left-1/2 -translate-x-1/2")}>
-            {index + 1} / {images.length}
-          </span>
           <button
             type="button"
             onClick={() => setZoomed(true)}

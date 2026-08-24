@@ -1,9 +1,11 @@
 "use client";
 
-// The studio room — the single client boundary under the RSC pages. Desktop:
-// canvas stage + filmstrip on the left, the 350px chat rail on the right.
-// Mobile: one column — header, pinned recents strip, thread, composer; the
-// canvas actions live in the lightbox instead. NO balance figure anywhere:
+// The studio room — the single client boundary under the RSC pages (design
+// 5a, "converged studio"): NO page header. Desktop: canvas stage (← floats on
+// it) + filmstrip on the left, the 350px rail on the right — the rail OWNS
+// identity (avatar + name ▾, session caption, ⚙, "Continue chat →"). Mobile:
+// one column — rail header (with its own ←), pinned recents strip, thread,
+// composer; the canvas actions live in the lightbox instead. NO balance figure anywhere:
 // money speaks only through the amber ⚙ tint, the one dashed aside, and the
 // send button's ✦ TOP UP morph.
 
@@ -172,63 +174,46 @@ export function StudioRoom(props: StudioRoomData) {
   const pendingTotal = Object.values(thread.pendingByTurn).reduce((a, b) => a + b, 0);
   const shownMobile = images.find((i) => i.id === mobileViewerId) ?? null;
 
-  // Hi-fi v3 header anatomy: ← back, then the identity (avatar + name ▾)
-  // with the "· Image studio" surface label; the session/⚙ pills live in the
-  // RAIL's own header row, not here.
-  const header = (
-    <header className="flex flex-none items-center gap-2 border-b px-3 py-2">
-      <button
-        type="button"
-        onClick={() => {
-          // A cold open (pasted link, fresh tab) has nothing to go back to —
-          // send those home instead (the chat header's rule).
-          if (window.history.length > 1) router.back();
-          else router.push("/");
-        }}
-        aria-label="Back"
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden />
-      </button>
-      <div className="min-w-0 shrink-0 max-w-[55%]">
-        <StudioCharacterPicker
-          current={{ name: character.name, avatarPath: character.avatarPath }}
-          characters={props.pickerCharacters}
-          community={props.communityCharacters}
-        />
-      </div>
-      <span className="truncate text-xs text-muted-foreground">· Image studio</span>
-      {/* Surface switch — character-level, so it lives in the identity header
-          (rail header is session-level, canvas pills are image-level).
-          chatUrl(ref) resumes the character's active chat, the /chat door. */}
-      <Link
-        href={chatUrl(character.ref)}
-        className="ml-auto flex min-h-9 flex-none items-center gap-1.5 rounded-lg border bg-card px-3 text-[13px] font-medium transition-colors hover:bg-accent pointer-coarse:min-h-11"
-      >
-        <MessagesSquare className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-        Chat
-      </Link>
-    </header>
-  );
-
   const rail = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[350px] lg:flex-none lg:border-l">
-      {/* min-w-0 so a long session title truncates instead of overflowing the
-          rail (the old header's 375px regression, same fix). */}
-      <div className="flex flex-none items-center gap-2 border-b px-3 py-2">
-        <div className="min-w-0">
-          <SessionPill
-            characterRef={character.ref}
-            sessions={sessions}
-            currentRef={props.session.id}
-            currentTitle={thread.session.title}
-            onChanged={() => {
-              void mutateSessions();
-              router.refresh();
+      {/* 5a rail header: identity row (avatar + name ▾ over the mono session
+          caption, ⚙ at the end), then the full-width chat door. min-w-0 so a
+          long name/title truncates instead of overflowing the rail. */}
+      <div className="flex flex-none flex-col gap-2.5 border-b p-3">
+        <div className="flex items-center gap-2">
+          {/* The canvas (and its ←) is desktop-only — mobile keeps ← here. */}
+          <button
+            type="button"
+            onClick={() => {
+              if (window.history.length > 1) router.back();
+              else router.push("/");
             }}
-          />
-        </div>
-        <div className="ml-auto flex-none">
+            aria-label="Back"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11 lg:hidden"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+          </button>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <StudioCharacterPicker
+              bare
+              current={{ name: character.name, avatarPath: character.avatarPath }}
+              characters={props.pickerCharacters}
+              community={props.communityCharacters}
+            />
+            <div className="min-w-0 pl-[46px]">
+              <SessionPill
+                bare
+                characterRef={character.ref}
+                sessions={sessions}
+                currentRef={props.session.id}
+                currentTitle={thread.session.title}
+                onChanged={() => {
+                  void mutateSessions();
+                  router.refresh();
+                }}
+              />
+            </div>
+          </div>
           <StudioSettingsPill
             quality={quality}
             imagesPerTurn={imagesPerTurn}
@@ -239,6 +224,28 @@ export function StudioRoom(props: StudioRoomData) {
             }}
           />
         </div>
+        {/* Surface switch — character-level. chatUrl(ref) resumes the
+            character's active chat, the /chat door. */}
+        <Link
+          href={chatUrl(character.ref)}
+          className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border bg-card text-[13px] font-semibold transition-colors hover:bg-accent pointer-coarse:min-h-11"
+        >
+          <MessagesSquare className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+          Continue chat →
+        </Link>
+      </div>
+      {/* Mobile: pinned recents strip above the thread. */}
+      <div className="flex-none lg:hidden">
+        <ImageFilmstrip
+          images={images}
+          pending={pendingTotal}
+          currentId={null}
+          selected={new Set()}
+          onToggleSelect={() => setLibraryOpen(true)}
+          onOpen={(img) => setMobileViewerId(img.id)}
+          onOpenGrid={() => setLibraryOpen(true)}
+          onReference={pickReference}
+        />
       </div>
       <StudioThread
         characterName={character.name}
@@ -284,7 +291,6 @@ export function StudioRoom(props: StudioRoomData) {
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col lg:h-dvh lg:overflow-hidden">
-      {header}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Desktop: canvas + filmstrip. Hidden below lg (the strip stands in). */}
         <div className="hidden min-h-0 min-w-0 flex-1 flex-col lg:flex">
@@ -317,20 +323,7 @@ export function StudioRoom(props: StudioRoomData) {
             onOpen={(img) => selectImage(img.id)}
             onOpenGrid={() => setLibraryOpen(true)}
             onReference={pickReference}
-          />
-        </div>
-
-        {/* Mobile: pinned recents strip above the thread. */}
-        <div className="flex-none lg:hidden">
-          <ImageFilmstrip
-            images={images}
-            pending={pendingTotal}
-            currentId={null}
-            selected={new Set()}
-            onToggleSelect={() => setLibraryOpen(true)}
-            onOpen={(img) => setMobileViewerId(img.id)}
-            onOpenGrid={() => setLibraryOpen(true)}
-            onReference={pickReference}
+            trailing={null}
           />
         </div>
 

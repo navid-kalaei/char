@@ -25,7 +25,10 @@ export function SessionPill({
   currentRef,
   currentTitle,
   onChanged,
+  bare = false,
 }: {
+  /** Rail caption (5a): mono title ▾ under the character name, no chrome. */
+  bare?: boolean;
   characterRef: string;
   sessions: StudioSessionListItem[];
   /** The open session's short ref — §10 A2's one id. */
@@ -96,9 +99,14 @@ export function SessionPill({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={`Sessions — current: ${title}`}
-        className="flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-[13px] font-medium transition-colors hover:bg-accent pointer-coarse:min-h-11"
+        className={cn(
+          "flex max-w-full min-w-0 items-center gap-1.5 transition-colors",
+          bare
+            ? "font-mono text-[10px] text-muted-foreground hover:text-foreground"
+            : "min-h-9 rounded-lg border bg-card px-3 py-1.5 text-[13px] font-medium hover:bg-accent pointer-coarse:min-h-11",
+        )}
       >
-        <span aria-hidden>≡</span>
+        {bare ? null : <span aria-hidden>≡</span>}
         <span className="truncate">{title}</span>
         <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
       </button>

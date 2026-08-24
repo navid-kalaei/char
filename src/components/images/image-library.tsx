@@ -585,8 +585,11 @@ export function ImageFilmstrip({
   onOpen,
   onOpenGrid,
   onReference,
+  trailing,
 }: {
   images: GeneratedImageView[];
+  /** Replaces the › grid button (studio 5a: null drops it — "+N" opens the grid). */
+  trailing?: React.ReactNode;
   /** In-flight generations — one spinner tile each, at the strip head. */
   pending?: number;
   currentId?: string | null;
@@ -684,14 +687,18 @@ export function ImageFilmstrip({
           </button>
         ) : null}
       </div>
-      <button
-        type="button"
-        onClick={onOpenGrid}
-        aria-label="Open library grid"
-        className="ml-auto flex h-8 w-8 flex-none items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
-      >
-        <ChevronRight className="size-4" />
-      </button>
+      {trailing !== undefined ? (
+        trailing
+      ) : (
+        <button
+          type="button"
+          onClick={onOpenGrid}
+          aria-label="Open library grid"
+          className="ml-auto flex h-8 w-8 flex-none items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
+        >
+          <ChevronRight className="size-4" />
+        </button>
+      )}
     </div>
   );
 }
