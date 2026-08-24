@@ -313,6 +313,9 @@ services:
       CHAR_CREATOR_BUILD_RATE_PER_MIN: ${CHAR_CREATOR_BUILD_RATE_PER_MIN:-6}
       CHAR_CREATOR_BUILD_RATE_PER_DAY: ${CHAR_CREATOR_BUILD_RATE_PER_DAY:-150}
       CHAR_CREATOR_BUILD_MAX_CONCURRENT: ${CHAR_CREATOR_BUILD_MAX_CONCURRENT:-3}
+      # Per-process ceiling on a build's FIRST portrait renders in flight (the burst
+      # brake, 2026-08-23); 0 disables. Mirrors .env.production.example.
+      CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT: ${CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT:-2}
       # LLM-tasks kill switch — ON unless explicitly off/0/false/no. Forwarded so
       # the feature family can be turned off in prod WITHOUT a deploy.
       CHAR_LLM_TASKS: ${CHAR_LLM_TASKS:-}
