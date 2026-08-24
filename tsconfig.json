@@ -104,7 +104,9 @@
     ".next-canon/types/**/*.ts",
     ".next-canon/dev/types/**/*.ts",
     ".next-obsgate/types/**/*.ts",
-    ".next-obsgate/dev/types/**/*.ts"
+    ".next-obsgate/dev/types/**/*.ts",
+    ".next-playground/types/**/*.ts",
+    ".next-playground/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
