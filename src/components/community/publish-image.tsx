@@ -19,10 +19,31 @@ import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
+import {
+  CharacterPublishFlow,
+  type CharacterPublishTarget,
+} from "@/components/community/character-publish-flow";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ImagePublishedSchema } from "@/lib/community/validators";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_IMAGES_API } from "@/lib/api-urls";
+import { CHARACTERS_PATH } from "@/lib/app-urls";
+
+/**
+ * Everything the CHARACTER publish flow needs, when the image's character isn't
+ * public yet — the same shape the library's ⋯ menu hands `CharacterPublishFlow`
+ * (`communityPublish` in character-actions.tsx). A mount that has it gets ONE
+ * combined confirm — character + image, one "I understand", one button, one
+ * wait — instead of a wall. A mount that doesn't (the studio's batch modal
+ * today) links to the library — never a dead end.
+ */
+export interface PublishCharacterProps {
+  ref: string;
+  nextSeq: number;
+  allowImageGeneration: boolean;
+  publisher: { name: string; handle: string | null };
+  target: Omit<CharacterPublishTarget, "ref">;
+}
 
 export interface PublishImageProps {
   /** The PRIVATE generated image's id — the only thing the route takes. */
@@ -41,9 +62,48 @@ export interface PublishImageProps {
   imagesAllowed: boolean;
   /** Where the character's public page lives, when it has one. */
   characterUrl?: string;
+  /** Lets the wall publish the character IN PLACE (see PublishCharacterProps). */
+  publishCharacter?: PublishCharacterProps;
   className?: string;
   /** Called after a successful publish, before the refresh. */
   onPublished?: (publicId: string) => void;
+}
+
+/**
+ * The "character isn't public yet" wall, for a mount that CAN'T publish the
+ * character from here (no `publishCharacter`). It used to end in "then come
+ * back" with nowhere to go; now it at least links the way forward. Mounts that
+ * can resolve the gate never show this — they open the combined confirm.
+ */
+function CharacterNotPublicModal({
+  title,
+  characterName,
+  plural,
+  onClose,
+}: {
+  title: string;
+  characterName: string;
+  plural: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Modal open title={title} onClose={onClose} className="sm:max-w-md">
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">
+          Gallery images live on a character’s public page, so{" "}
+          <span className="font-medium text-foreground">{characterName}</span> has to be published
+          first. Publish the character from your library, then come back —{" "}
+          {plural ? "the images are" : "the image is"} saved and waiting.
+        </p>
+        <Link
+          href={CHARACTERS_PATH}
+          className="self-start text-sm font-medium text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11 pointer-coarse:leading-[44px]"
+        >
+          Open your library →
+        </Link>
+      </div>
+    </Modal>
+  );
 }
 
 export function PublishImageButton(props: PublishImageProps) {
@@ -96,14 +156,15 @@ export function PublishImagesModal({
 
   if (!characterPublic) {
     return (
-      <Modal open title="Publish these images" onClose={onClose} className="sm:max-w-md">
-        <p className="text-sm text-muted-foreground">
-          Gallery images live on a character&rsquo;s public page, so{" "}
-          <span className="font-medium text-foreground">{characterName}</span> has to be published
-          first. Publish the character from your library, then come back — the images are saved and
-          waiting.
-        </p>
-      </Modal>
+      <CharacterNotPublicModal
+        title="Publish these images"
+        characterName={characterName}
+        plural
+        onClose={onClose}
+        // ponytail: the studio's batch modal has no character target yet, so
+        // this is the library link; thread `publishCharacter` through the
+        // studio's `publish` prop when the studio wants the combined confirm.
+      />
     );
   }
 
@@ -197,7 +258,7 @@ export function PublishImagesModal({
           icon: "◌",
           text: (
             <>
-              {characterName}&rsquo;s creator can hide them from{" "}
+              {characterName}’s creator can hide them from{" "}
               {characterUrl ? (
                 <Link href={characterUrl} className="underline underline-offset-4">
                   their page
@@ -225,6 +286,7 @@ function PublishImageModal({
   characterPublic,
   imagesAllowed,
   characterUrl,
+  publishCharacter,
   onPublished,
   onClose,
 }: PublishImageProps & { onClose: () => void }) {
@@ -232,19 +294,35 @@ function PublishImageModal({
   const ctrlRef = React.useRef<AbortController | null>(null);
   React.useEffect(() => () => ctrlRef.current?.abort(), []);
 
-  // The gate the user can actually resolve — say so instead of failing at
-  // confirm time, and point at the fix (the same posture as the §10.2 avatar
-  // gate in the character publish flow).
+  // The gate the user can actually resolve — resolve it as ONE decision: the
+  // character publish flow with this image chained on (one preview of both,
+  // one "I understand", one button, one wait). A mount that can't publish the
+  // character from here at least points at the fix; never fail at confirm time.
   if (!characterPublic) {
+    if (publishCharacter) {
+      return (
+        <CharacterPublishFlow
+          active
+          character={{ ...publishCharacter.target, ref: publishCharacter.ref }}
+          publisher={publishCharacter.publisher}
+          nextSeq={publishCharacter.nextSeq}
+          allowImageGeneration={publishCharacter.allowImageGeneration}
+          alsoPublishImage={{ id: imageId, url, explicit }}
+          onClose={onClose}
+          onPublished={(_character, image) => {
+            if (image) onPublished?.(image.publicId);
+            onClose();
+          }}
+        />
+      );
+    }
     return (
-      <Modal open title="Publish this image" onClose={onClose} className="sm:max-w-md">
-        <p className="text-sm text-muted-foreground">
-          Gallery images live on a character&rsquo;s public page, so{" "}
-          <span className="font-medium text-foreground">{characterName}</span> has to be published
-          first. Publish the character from your library, then come back — the image is saved and
-          waiting.
-        </p>
-      </Modal>
+      <CharacterNotPublicModal
+        title="Publish this image"
+        characterName={characterName}
+        plural={false}
+        onClose={onClose}
+      />
     );
   }
   // A gate the user CANNOT resolve — the creator opted out of community image
@@ -253,8 +331,8 @@ function PublishImageModal({
     return (
       <Modal open title="Publish this image" onClose={onClose} className="sm:max-w-md">
         <p className="text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">{characterName}</span>&rsquo;s creator
-          hasn&rsquo;t enabled community image publishing, so images can&rsquo;t be added to their
+          <span className="font-medium text-foreground">{characterName}</span>’s creator
+          hasn’t enabled community image publishing, so images can’t be added to their
           public gallery. Your images stay in your private library.
         </p>
       </Modal>
@@ -336,7 +414,7 @@ function PublishImageModal({
           icon: "◌",
           text: (
             <>
-              {characterName}&rsquo;s creator can hide it from{" "}
+              {characterName}’s creator can hide it from{" "}
               {characterUrl ? (
                 <Link href={characterUrl} className="underline underline-offset-4">
                   their page

@@ -29,6 +29,7 @@ import {
   CharacterPublishedSchema,
   CharacterRenamedSchema,
   DistinctnessRefusalSchema,
+  ImagePublishedSchema,
   type CharacterPublished,
   type DistinctnessHit,
 } from "@/lib/community/validators";
@@ -38,10 +39,15 @@ import { IrreversibilityModal } from "@/components/community/irreversibility-mod
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import {
   ADMIN_COMMUNITY_CHARACTERS_API,
+  COMMUNITY_IMAGES_API,
   characterApi,
   communityCharacterPublishApi,
   imageAvatarApi,
 } from "@/lib/api-urls";
+
+/** What `POST /api/community/images` hands back — the second half of a
+ *  combined character + image publish. */
+export type ImagePublished = { publicId: string; url: string };
 
 /** What the flow needs to know about the character being published. */
 export interface CharacterPublishTarget {
@@ -79,8 +85,18 @@ export interface CharacterPublishFlowProps {
    * moment it is needed rather than as a second look-alike door.
    */
   adminBypass?: boolean;
+  /**
+   * Publish THIS image right after the character, as one decision (the image
+   * page's "publish the character first" case): the confirm step previews both,
+   * lists both sets of consequences, and the button says so. The character call
+   * is permanent the moment it succeeds, so a failed image half is reported as
+   * exactly that and a retry redoes only the image. The §10.2 / H2 gates are
+   * unchanged — they only appear when the server refuses the character.
+   */
+  alsoPublishImage?: { id: string; url: string; explicit: boolean };
   onClose: () => void;
-  onPublished: (res: CharacterPublished) => void;
+  /** `image` is present only for a combined publish (`alsoPublishImage`). */
+  onPublished: (res: CharacterPublished, image?: ImagePublished) => void;
 }
 
 export function CharacterPublishFlow(props: CharacterPublishFlowProps) {
@@ -100,9 +116,13 @@ function Flow({
   onClose,
   onPublished,
   adminBypass = false,
+  alsoPublishImage,
 }: CharacterPublishFlowProps) {
   const router = useRouter();
   const [step, setStep] = React.useState<Step>("confirm");
+  // A combined publish that got the character through but not the image: the
+  // character is public now (permanent), so a retry must not POST it again.
+  const characterDone = React.useRef<CharacterPublished | null>(null);
   // The studio opt-in (slice 4). Seeded with the live value so a republish
   // keeps the creator's earlier choice unless they flip it here.
   // FIRST publish: pre-checked — the creator is looking straight at the
@@ -133,14 +153,41 @@ function Flow({
    *  and is shown in place. */
   const publish = React.useCallback(async (): Promise<boolean> => {
     try {
-      const res = await apiSend(
-        "POST",
-        communityCharacterPublishApi,
-        { characterRef: character.ref, allowImageGeneration: allowGen },
-        CharacterPublishedSchema,
-      );
+      const res =
+        characterDone.current ??
+        (await apiSend(
+          "POST",
+          communityCharacterPublishApi,
+          { characterRef: character.ref, allowImageGeneration: allowGen },
+          CharacterPublishedSchema,
+        ));
+      characterDone.current = res;
+      let image: ImagePublished | undefined;
+      if (alsoPublishImage) {
+        try {
+          image = await apiSend(
+            "POST",
+            COMMUNITY_IMAGES_API,
+            { imageRef: alsoPublishImage.id },
+            ImagePublishedSchema,
+          );
+        } catch (err) {
+          // Honest partial progress: the character IS published. Refresh so the
+          // page shows that, and say what is left — a retry redoes only the image.
+          router.refresh();
+          const base =
+            err instanceof ApiError && err.code === "email_unverified"
+              ? "verify your email address to publish images."
+              : err instanceof Error && err.message
+                ? err.message
+                : "couldn't publish the image.";
+          throw new Error(
+            `${name} is published. The image didn't go through — ${base} Try again to publish just the image.`,
+          );
+        }
+      }
       router.refresh();
-      onPublished(res);
+      onPublished(res, image);
       return true;
     } catch (err) {
       // The H2 gate is a fork in the flow, not an error to display — but only
@@ -156,7 +203,7 @@ function Flow({
       }
       throw err;
     }
-  }, [character.ref, allowGen, router, onPublished]);
+  }, [character.ref, allowGen, router, onPublished, alsoPublishImage, name]);
 
   /**
    * The admin curation waiver: publish through the admin door, which runs the
@@ -227,15 +274,55 @@ function Flow({
             Let anyone generate images of {name} in the Studio
           </span>
           <span className="block text-xs leading-relaxed text-muted-foreground">
-            Lists {name} in the Studio&rsquo;s community browse; people generate from their own
+            Lists {name} in the Studio’s community browse; people generate from their own
             copy — your character is never changed. Turn it off anytime by publishing again:
             {" "}{name} leaves the browse instantly and others can no longer publish new images
             to the gallery (their private copies keep working).
           </span>
         </span>
       </label>
+      {alsoPublishImage ? (
+        // The second thing this one decision publishes — the image, in the
+        // same shape the image-only confirm previews it.
+        <div className="mt-3 flex items-center gap-3.5 rounded-lg border bg-muted/40 p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route. */}
+          <img
+            src={alsoPublishImage.url}
+            alt=""
+            width={54}
+            height={72}
+            className="h-[72px] w-[54px] shrink-0 rounded-lg border border-border object-cover"
+          />
+          <div className="flex min-w-0 flex-col gap-1.5 text-sm">
+            <span className="truncate font-medium">and this image of {name}</span>
+            <span className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+              appears in:
+              <span className="rounded border border-border px-1.5 py-px text-foreground/85">
+                gallery
+              </span>
+              <span className="rounded border border-border px-1.5 py-px text-foreground/85">
+                your profile
+              </span>
+            </span>
+            {alsoPublishImage.explicit ? (
+              <span className="w-fit rounded border border-border px-1.5 py-px font-mono text-[10px] text-foreground/85">
+                flagged 18+ at generation
+              </span>
+            ) : (
+              <span className="w-fit rounded border border-success/40 bg-success/10 px-1.5 py-px font-mono text-[10px] text-success">
+                flagged safe at generation
+              </span>
+            )}
+          </div>
+        </div>
+      ) : null}
     </>
   );
+  const confirmLabel = alsoPublishImage
+    ? "Publish both"
+    : isRepublish
+      ? `Publish v${nextSeq}`
+      : "Publish character";
 
   return (
     <>
@@ -243,7 +330,11 @@ function Flow({
         open={step === "confirm"}
         onClose={onClose}
         title={
-          isRepublish ? "Publish an update — permanently" : "Publish this character — permanently"
+          alsoPublishImage
+            ? `Publish ${character.name} and this image — permanently`
+            : isRepublish
+              ? "Publish an update — permanently"
+              : "Publish this character — permanently"
         }
         preview={preview}
         consequences={[
@@ -253,7 +344,7 @@ function Flow({
             text: (
               <>
                 <strong>Anyone can remix it</strong> — make their own version, keeping a permanent
-                &ldquo;remixed from {character.name}&rdquo; credit back to you.
+                “remixed from {character.name}” credit back to you.
               </>
             ),
           },
@@ -264,13 +355,21 @@ function Flow({
               <>
                 This becomes <strong>version {nextSeq}</strong> — future edits publish as new
                 versions. Every version stays public and chattable, and updating never changes
-                anyone&rsquo;s existing chats.
+                anyone’s existing chats.
               </>
             ),
           },
+          ...(alsoPublishImage
+            ? [
+                {
+                  icon: "◱",
+                  text: "The image is public and attributed to you; it can't be unpublished, and deleting it later leaves an attributed record.",
+                },
+              ]
+            : []),
         ]}
         agreeLabel="I understand publishing is permanent."
-        confirmLabel={isRepublish ? `Publish v${nextSeq}` : "Publish character"}
+        confirmLabel={confirmLabel}
         onConfirm={async () => {
           try {
             await publish();
@@ -297,7 +396,7 @@ function Flow({
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
             Public character art has to be generated on Char — uploaded or imported images
-            can&rsquo;t be published. Generate one of{" "}
+            can’t be published. Generate one of{" "}
             <span className="font-medium text-foreground">{character.name}</span>, or pick one you
             already made.
           </p>
@@ -360,7 +459,7 @@ function Flow({
           }}
           characterRef={character.ref}
           onPublish={publish}
-          confirmLabel={isRepublish ? `Publish v${nextSeq}` : "Publish character"}
+          confirmLabel={confirmLabel}
         />
       ) : null}
 
