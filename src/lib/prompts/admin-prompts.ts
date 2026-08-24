@@ -25,6 +25,7 @@ import {
   type PromptAuditAction,
 } from "@/lib/prompts/tasks";
 import { reloadPrompts } from "@/lib/prompts/prompt-store";
+import { hasPassingTestRun } from "@/lib/prompts/playground";
 import { loadCharConfig } from "@/lib/billing/char-catalog";
 
 const DEFAULT_VARIANT = "default";
@@ -266,6 +267,9 @@ export interface PromptRun {
   version: number | null;
   model: string;
   input: string;
+  /** The validated render variables (playground replay); NULL on rows predating
+   *  the column. Raw user content — same R15 reveal gate as input/output. */
+  variables: Record<string, unknown> | null;
   output: string | null;
   outcome: TaskOutcome | null;
   finalText: string | null;
@@ -294,6 +298,7 @@ export async function getPromptRuns(task: LlmTask, limit = 25): Promise<PromptRu
       version: llmPrompt.version,
       model: llmTaskRun.model,
       input: llmTaskRun.input,
+      variables: llmTaskRun.variables,
       output: llmTaskRun.output,
       outcome: llmTaskRun.outcome,
       finalText: llmTaskRun.finalText,
@@ -414,6 +419,25 @@ export async function activateVersion(args: {
           .map((u) => `{{${u}}}`)
           .join(", ")} (the task's variables schema changed).`,
       );
+
+    // Playground gate: a NEVER-live admin-authored version needs one PASSED test
+    // of this exact template+model before it can go live. Two exemptions, both
+    // deliberate: a version with a prior activate/rollback audit entry was live
+    // before (an incident rollback must never be blocked), and the code-shipped
+    // seed (createdBy NULL) is vetted in the repo and is also the row that
+    // predates the playground.
+    const wasLive = await db
+      .select({ id: llmPromptAudit.id })
+      .from(llmPromptAudit)
+      .where(eq(llmPromptAudit.promptId, target.id))
+      .limit(1);
+    if (target.createdBy !== null && wasLive.length === 0) {
+      const tested = await hasPassingTestRun(args.task, target.template, target.model);
+      if (!tested)
+        throw new Error(
+          "Cannot activate an untested version: run this template and model in the playground until the output passes validation, then activate.",
+        );
+    }
 
     const kind = current && target.version < current.version ? "rollback" : "activate";
 
