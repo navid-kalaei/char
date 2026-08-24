@@ -511,6 +511,89 @@ export const PromptDetailViewSchema: z.ZodType<PromptDetailView> = z.object({
  *  fresh detail view; failures are non-2xx ApiErrors. */
 export const PromptDetailResponseSchema = z.object({ view: PromptDetailViewSchema });
 
+/** POST /api/admin/prompts/[task]/test — one playground run's verdict + metrics
+ *  (the client-safe half of playground.ts's PlaygroundResult — rule 11). */
+export const PlaygroundTestResponseSchema = z.object({
+  result: z.object({
+    passed: z.boolean(),
+    issues: z.array(z.string()),
+    output: z.string().nullable(),
+    costMicro: z.number().nullable(),
+    durationMs: z.number().nullable(),
+    provider: z.string(),
+    servedModel: z.string(),
+    promptTokens: z.number().nullable(),
+    completionTokens: z.number().nullable(),
+  }),
+});
+export type PlaygroundTestResult = z.infer<typeof PlaygroundTestResponseSchema>["result"];
+
+/** Flow playground (slice 2): the ONE declaration of a flow run's wire shape —
+ *  the server (flow-playground.ts) parses its own jsonb readback with these,
+ *  the client renders them; rule 11. */
+export const FLOW_KINDS = ["creator_build", "image_chain", "studio_conversation"] as const;
+export const flowKindSchema = z.enum(FLOW_KINDS);
+export type FlowKind = z.infer<typeof flowKindSchema>;
+
+export const FlowStageSchema = z.object({
+  task: z.string(),
+  promptId: z.string().nullable(),
+  version: z.number().nullable(),
+  model: z.string().nullable(),
+  passed: z.boolean(),
+  issues: z.array(z.string()),
+  output: z.string().nullable(),
+  costMicro: z.number().nullable(),
+  durationMs: z.number().nullable(),
+  provider: z.string().nullable(),
+  servedModel: z.string().nullable(),
+  promptTokens: z.number().nullable(),
+  completionTokens: z.number().nullable(),
+  skipped: z.string().nullable(),
+  imageDataUrl: z.string().nullable(),
+});
+export type FlowStage = z.infer<typeof FlowStageSchema>;
+
+export const FlowArmSchema = z.object({
+  arm: z.enum(["baseline", "edited"]),
+  stages: z.array(FlowStageSchema),
+  driftWarnings: z.array(z.string()),
+});
+export type FlowArm = z.infer<typeof FlowArmSchema>;
+
+export const FlowRunViewSchema = z.object({
+  id: z.string(),
+  flow: flowKindSchema,
+  inputs: z.record(z.string(), z.unknown()),
+  status: z.enum(["running", "done", "failed"]),
+  arms: z.array(FlowArmSchema),
+  failure: z.string().nullable(),
+  createdBy: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type FlowRunView = z.infer<typeof FlowRunViewSchema>;
+
+/** POST /api/admin/prompts/flows → the started run's id. */
+export const FlowStartResponseSchema = z.object({ runId: z.string() });
+/** GET /api/admin/prompts/flows/[id] → the run (poll while running). */
+export const FlowRunResponseSchema = z.object({ run: FlowRunViewSchema });
+/** GET /api/admin/prompts/flows → recent runs, newest first. */
+export const FlowRunsResponseSchema = z.object({ runs: z.array(FlowRunViewSchema) });
+
+/** GET /api/admin/prompts/images — the playground's image picker rows. */
+export const PlaygroundImagesResponseSchema = z.object({
+  images: z.array(
+    z.object({
+      ref: z.string(),
+      prompt: z.string(),
+      previewUrl: z.string(),
+      createdAt: z.number(),
+    }),
+  ),
+});
+export type PlaygroundImageRow = z.infer<typeof PlaygroundImagesResponseSchema>["images"][number];
+
 /** POST /api/admin/promo/campaigns — the created campaign's id (201). */
 export const AdminPromoCampaignCreatedSchema = z.object({ id: z.string() });
 

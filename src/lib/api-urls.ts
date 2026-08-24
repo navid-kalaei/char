@@ -541,6 +541,22 @@ export function adminPromptRunsApi(task: string, limit?: number): string {
   return limit === undefined ? base : `${base}?limit=${encodeURIComponent(String(limit))}`;
 }
 
+/** Playground: POST one test run of a draft template+model for that task. */
+export function adminPromptTestApi(task: string): string {
+  return `${adminPromptApi(task)}/test`;
+}
+
+/** Playground image picker (image_screen tests): recent generated images. */
+export const ADMIN_PROMPT_IMAGES_API = "/api/admin/prompts/images";
+
+/** Flow playground: POST starts a run; GET lists recent runs. */
+export const ADMIN_PROMPT_FLOWS_API = "/api/admin/prompts/flows";
+
+/** One flow run — polled while running. */
+export function adminPromptFlowRunApi(id: string): string {
+  return `${ADMIN_PROMPT_FLOWS_API}/${encodeURIComponent(id)}`;
+}
+
 export const ADMIN_PROMO_CAMPAIGNS_API = "/api/admin/promo/campaigns";
 
 export function adminPromoCampaignApi(id: string): string {

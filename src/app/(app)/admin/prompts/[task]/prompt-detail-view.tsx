@@ -25,6 +25,8 @@ import { lineDiff } from "@/lib/prompts/line-diff";
 import { TASK_CHAIN_BUDGET_MS } from "@/lib/prompts/task-timing";
 import { adminPromptApi, adminPromptRunsApi } from "@/lib/api-urls";
 import { PromptDetailResponseSchema } from "@/lib/validators";
+import { PlaygroundPanel } from "./playground-panel";
+import type { LlmTask } from "@/lib/prompts/tasks";
 import type {
   PromptDetailView as DetailView,
   PromptVersion,
@@ -174,6 +176,7 @@ export function PromptDetailView({ initial, models }: { initial: DetailView; mod
 
 /** Draft editor — controlled inputs; on save the parent POSTs `saveVersion`. */
 function PromptEditor({
+  task,
   base,
   models,
   variables,
@@ -182,7 +185,7 @@ function PromptEditor({
   onSave,
   onCancel,
 }: {
-  task: string;
+  task: LlmTask;
   base: PromptVersion | null;
   models: ModelChoice[];
   variables: { key: string; optional: boolean }[];
@@ -294,6 +297,10 @@ function PromptEditor({
           before activating.
         </p>
       )}
+
+      {/* Test BEFORE saving: activation requires a passing playground run of this
+          exact template+model (server-enforced). */}
+      <PlaygroundPanel task={task} template={template} model={model} models={models} variables={variables} />
 
       <div className="space-y-1">
         <Label className="text-xs text-muted-foreground">Change note</Label>
