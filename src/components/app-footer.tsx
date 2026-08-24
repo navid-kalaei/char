@@ -9,12 +9,16 @@ import {
   RedditIcon,
   XIcon,
 } from "@/components/brand-icons";
-import {
-  SocialIconLink,
-  type SocialPlatform,
-} from "@/components/social-links";
+import { SocialIconLink, type SocialPlatform } from "@/components/social-links";
 import { cn } from "@/lib/utils";
-import { CHARACTERS_PATH, IDEA_NEW_PATH, CHATS_PATH, CHAT_IMPORT_PATH, isChatRoom } from "@/lib/app-urls";
+import {
+  CHARACTERS_PATH,
+  IDEA_NEW_PATH,
+  CHATS_PATH,
+  CHAT_IMPORT_PATH,
+  isChatRoom,
+} from "@/lib/app-urls";
+import { isPublishedImagePage } from "@/lib/community/urls";
 
 // Build-time inlined (static property access only) — gates the Community
 // column and the contact strip, which are all Discord-backed. Without it
@@ -37,8 +41,8 @@ const SOCIALS: {
 
 const HAS_OTHER_SOCIALS = Boolean(
   process.env.NEXT_PUBLIC_SOCIAL_X_URL ||
-    process.env.NEXT_PUBLIC_SOCIAL_REDDIT_URL ||
-    process.env.NEXT_PUBLIC_SOCIAL_GITHUB_URL
+  process.env.NEXT_PUBLIC_SOCIAL_REDDIT_URL ||
+  process.env.NEXT_PUBLIC_SOCIAL_GITHUB_URL,
 );
 
 const EXPLORE_LINKS = [
@@ -103,7 +107,8 @@ export function FooterLegalLine({
       )}
     >
       <span className="whitespace-nowrap">
-        <span className="font-semibold text-foreground/80">18+</span> · AI-generated fiction
+        <span className="font-semibold text-foreground/80">18+</span> ·
+        AI-generated fiction
       </span>
       <Link href="/terms" className="transition-colors hover:text-foreground">
         Terms
@@ -150,6 +155,8 @@ export function AppFooter({
   if (isChatRoom(pathname)) return null;
   // The studio is a full-height surface like chat.
   if (pathname?.startsWith("/studio")) return null;
+  // Signed-in image lightbox (`/i/<id>`) sits in flow inside the rail shell.
+  if (signedIn && isPublishedImagePage(pathname)) return null;
 
   // Signed-in: a single legal micro-row. The mobile tab-bar clearance stays on
   // this footer element (root-layout sibling of the shell — see full variant).
@@ -160,7 +167,10 @@ export function AppFooter({
   if (signedIn) {
     return (
       <footer className="max-lg:pb-[calc(72px+env(safe-area-inset-bottom))]">
-        <FooterLegalLine helplineText={helplineText} helplineUrl={helplineUrl} />
+        <FooterLegalLine
+          helplineText={helplineText}
+          helplineUrl={helplineUrl}
+        />
       </footer>
     );
   }
@@ -185,8 +195,8 @@ export function AppFooter({
               <span className="text-sm font-semibold tracking-tight">Char</span>
             </Link>
             <p className="mt-3 text-sm text-muted-foreground">
-              Chat with characters you love — or create your own and share
-              them with the community.
+              Chat with characters you love — or create your own and share them
+              with the community.
             </p>
             {HAS_OTHER_SOCIALS && (
               <div className="mt-5 flex items-center gap-1">
@@ -265,9 +275,9 @@ export function AppFooter({
         <div className="mt-10 border-t border-border/60 pt-6 text-xs text-muted-foreground">
           <p>
             <span className="font-semibold text-foreground">18+ only.</span> All
-            characters and conversations on Char are AI-generated fiction — not real
-            people, and not a substitute for professional advice or human relationships.
-            Need support?{" "}
+            characters and conversations on Char are AI-generated fiction — not
+            real people, and not a substitute for professional advice or human
+            relationships. Need support?{" "}
             <a
               href={helplineUrl}
               target="_blank"
@@ -283,7 +293,10 @@ export function AppFooter({
         <div className="mt-6 flex flex-col gap-2 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <span>
             © 2026 Char ·{" "}
-            <Link href="/terms" className="underline underline-offset-4 hover:text-foreground">
+            <Link
+              href="/terms"
+              className="underline underline-offset-4 hover:text-foreground"
+            >
               Terms
             </Link>
           </span>

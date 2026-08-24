@@ -61,8 +61,13 @@ export function characterUrl(publicId: string, name?: string): string {
  *
  * No slug: an image has no name to decorate one with.
  */
-export function publishedImageUrl(imagePublicId: string, origin?: ImageOrigin): string {
-  const query = buildSearchParams([{ key: "from" }], { from: imageOriginParam(origin) });
+export function publishedImageUrl(
+  imagePublicId: string,
+  origin?: ImageOrigin,
+): string {
+  const query = buildSearchParams([{ key: "from" }], {
+    from: imageOriginParam(origin),
+  });
   return `/i/${encodeURIComponent(imagePublicId)}${query ? `?${query}` : ""}`;
 }
 
@@ -76,7 +81,9 @@ export function publishedImageUrl(imagePublicId: string, origin?: ImageOrigin): 
  * is a private wire format, not a stored value — nothing persists a `from`, so
  * both halves can change in one commit.
  */
-export function imageOriginParam(origin: ImageOrigin | undefined): string | undefined {
+export function imageOriginParam(
+  origin: ImageOrigin | undefined,
+): string | undefined {
   if (!origin) return undefined;
   switch (origin.kind) {
     case "character":
@@ -116,10 +123,13 @@ export function startUrl(
   opts?: { version?: number | undefined; to?: StartDestination },
 ): string {
   const base = `/start/${encodeURIComponent(publicId)}`;
-  const query = buildSearchParams([{ key: "version" }, { key: "to", default: "chat" }], {
-    version: opts?.version,
-    to: opts?.to,
-  });
+  const query = buildSearchParams(
+    [{ key: "version" }, { key: "to", default: "chat" }],
+    {
+      version: opts?.version,
+      to: opts?.to,
+    },
+  );
   return query ? `${base}?${query}` : base;
 }
 
@@ -135,6 +145,13 @@ export function publishedChatUrl(publicId: string, title?: string): string {
  * survives as the nav label, never as a path (§15.14).
  */
 export const GALLERY_PATH = "/i";
+
+/** `/i/<id>` — an image page, as opposed to the `/i` gallery index. */
+export function isPublishedImagePage(
+  pathname: string | null | undefined,
+): boolean {
+  return !!pathname && pathname.startsWith(`${GALLERY_PATH}/`);
+}
 
 /** The private saved-content page (§7, slice 6a; nav entry slice 8). */
 export const FAVORITES_PATH = "/favorites";

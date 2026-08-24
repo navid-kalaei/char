@@ -226,13 +226,15 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   modal exemption?) and wire them.
 > - **The app SHELL has the same multi-places problem as the gates.** `AppNav` is
 >   the shell (sidebar + mobile chrome wrapped around the page body) and is
->   mounted in **FOUR** places: `(app)/layout.tsx`, `PublicShell`
+>   mounted in **SIX** places: `(app)/layout.tsx`, `PublicShell`
 >   (`src/components/public-shell.tsx` — the dual-state wrap every public page
 >   uses: signed-in shell / logged-out `PublicHeader`; Discover (`/`), `/u/[handle]`,
 >   `/c`, `/s`, `/p`, `/i`, `/t` all mount it), `chats/(index)/layout.tsx`
 >   (the full shell for `/chats` + `/chats/import`), and `chats/[id]/layout.tsx`
 >   (forced `variant="rail"`: 64px icon rail, no mobile chrome — chat's art
->   header owns the mobile viewport). Same for `AppThemeShell`. A shell change
+>   header owns the mobile viewport), `studio/layout.tsx`, and the signed-in
+>   image lightbox `(public)/i/[id]/page.tsx` — the chat room and the lightbox
+>   share the ONE `src/components/rail-shell.tsx`. Same for `AppThemeShell`. A shell change
 >   made in only one place makes the others silently diverge. See
 >   `docs/architecture/app-shell-and-navigation.md`.
 > - **`/chats` is the worked example of splitting gates from shells.** Its rooms

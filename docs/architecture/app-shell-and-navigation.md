@@ -32,7 +32,7 @@ desktop (≥ lg)                          mobile (< lg)
 
 ## The one thing to know first
 
-> **`AppNav` is the shell, not a bar — and it is rendered in FOUR places.**
+> **`AppNav` is the shell, not a bar — and it is rendered in SIX places.**
 
 `src/components/app-nav.tsx` takes `children` and renders a flex row: the
 sidebar, then the content column. It is mounted by:
@@ -42,7 +42,8 @@ sidebar, then the content column. It is mounted by:
 | `src/app/(app)/layout.tsx` | every authenticated page except `/`, `/u/*`, `/chats/*` and `/studio/*` | `full` |
 | `src/components/public-shell.tsx` (`PublicShell`) | every public page's signed-in branch — `/` (Discover) and `/u/[handle]` today, later community pages as they ship | `full` |
 | `src/app/chats/(index)/layout.tsx` | `/chats`, `/chats/import` | `full` |
-| `src/app/chats/[id]/layout.tsx` | `/chats/[id]` (+ `/[chatId]`) | `rail` (forced) |
+| `src/app/chats/[id]/layout.tsx` (via `RailShell`) | `/chats/[id]` (+ `/[chatId]`) | `rail` (forced) |
+| `src/app/(public)/i/[id]/page.tsx` (via `RailShell`, signed-in branch only) | `/i/[id]` — the image lightbox; logged out it stays a bare `fixed inset-0` overlay under `PublicHeader`-less chrome. Desktop only in effect: the rail has no mobile chrome, and the lightbox is full-bleed on phones | `rail` (forced) |
 | `src/app/studio/layout.tsx` | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/roadmap/studio/architecture.md); a copy of the chat layout, same gate order, same prop list | `rail` (forced) |
 
 **Public pages mount the shell through ONE component** (community slice 1b):
@@ -257,7 +258,9 @@ inherits the same vars. Two rules keep that honest:
 | Mount for every authenticated page except `/`, `/u/*` and `/chats/*` | `src/app/(app)/layout.tsx` |
 | Mount for public pages (dual-state: signed-in shell / logged-out header) | `src/components/public-shell.tsx` |
 | The logged-out light bar public pages share | `src/components/public-header.tsx` |
+| The forced rail shell (`AppThemeShell` + `AppNav variant="rail"`), ONE definition shared by the chat room and the image lightbox | `src/components/rail-shell.tsx` |
 | Mount for `/chats/[id]` (forced `variant="rail"`, no mobile chrome) | `src/app/chats/[id]/layout.tsx` |
+| Mount for `/i/[id]` signed-in (same rail; `AppFooter` skips the page so the in-flow `h-dvh` main doesn't scroll) | `src/app/(public)/i/[id]/page.tsx` |
 | Mount for `/chats` + `/chats/import` (full shell) | `src/app/chats/(index)/layout.tsx` |
 | Tab-bar clearance + global footer | `src/components/app-footer.tsx` |
 | Accent class + `<html>` mirror | `src/components/app-theme-shell.tsx` |
