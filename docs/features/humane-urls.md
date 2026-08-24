@@ -32,7 +32,9 @@ a ref that doesn't exist. There is no redirect layer.
 - **The UUID PK stays the internal key everywhere** — FKs, advisory locks,
   doc-store keys, API params, and client→API calls are untouched. The humane id
   is a `short_id text NOT NULL UNIQUE` column on `character_lineage`, `chat`,
-  `persona` and `lorebook` (migration `0041`, DO-loop backfill). Only the PAGE
+  `persona` and `lorebook` (migration `0041`, DO-loop backfill) — and on
+  `generated_image`, whose short id is what `/api/images/<ref>` takes and what
+  the private viewer `/images/<ref>` resolves (`myImageUrl`). Only the PAGE
   URL layer speaks short ids.
 - **One generator.** `src/lib/short-id.ts` (moved from `community/public-id.ts`)
   mints for both the published_* PKs and the private refs: 32-char alphabet

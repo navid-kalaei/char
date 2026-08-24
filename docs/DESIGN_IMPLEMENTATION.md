@@ -2924,8 +2924,10 @@ Opens from the card's dots pill and from the menu's View gallery.
 **`✨ My images`** (`nav-images.tsx`, mounted by `app-nav.tsx`) — violet row under
 the primary destinations, → `/images`, the viewer's cross-character library. New
 page `(app)/images/` (inside the route group, so it inherits auth / 18+ /
-onboarding — the route-group trap) rendering the studio's own `ImageGridView`
-plus the shared lightbox; `ImageGridView.onBack` became optional so the
+onboarding — the route-group trap; moved to `src/app/images/(index)/` with its
+own gate layout on 2026-08-23 when the private viewer `/images/<ref>` landed —
+see "My images → /images/<ref>" below) rendering the studio's own
+`ImageGridView` plus the shared lightbox (since replaced by the link tile); `ImageGridView.onBack` became optional so the
 standalone page doesn't grow a dead "← Viewer" button. Named to sit beside the
 community `/gallery` without collision: Gallery = everyone's published images,
 My images = yours.
@@ -5233,3 +5235,158 @@ Live verification used the QA accounts on an isolated dev server (port 3006,
 own dist dir, since torn down): `nav-qa-step2`'s character got a real avatar
 apply (a new card version) and Hester Vane a whitespace edit — both QA-owned
 test characters.
+
+## My images → `/images/<ref>` — a tile is a link, the filmstrip is your library (2026-08-23)
+
+A tile on My images opened an in-page modal (`ImageLightbox`, React state, no
+URL): no address for an image, no back button, and the only URL-bearing image
+page — `/i/<id>` — exists for PUBLISHED images alone, while the library is
+mostly unpublished rows. Owner decision: every tile becomes a real link to a
+new **private viewer**, `/images/<ref>` (`ref` = `generated_image.short_id`,
+already the client-visible `GeneratedImageView.id` — `myImageUrl()` in
+`app-urls.ts`).
+
+**The shelf is the grid.** The viewer runs the SAME `listUserImages` read as
+My images, in the same order, so ‹ › / the filmstrip / the grid cannot disagree
+(image-neighbourhood.ts rule 1, without a `?from=`: this page has exactly one
+shelf). The `mine` shelf on the public page now takes the library's cap
+(`IMAGE_LIST_LIMIT`, was `GALLERY_LIMIT`=24, so a 25th publication silently fell
+back to the character gallery). A deep link to an image past the 200-row cap
+still renders, as a shelf of one.
+
+**The rail is the owner's twin of the public rail** (owner decision after a
+first cut that shipped the stage alone): the same `LightboxRail`, the same
+`LightboxFunnelHeader` (shared with `/i/[id]` — Studio door first here, Chat
+second, both straight to the OWNED lineage with no `/start` clone hop; a
+persona-rooted image gets Studio + Edit persona), then the "made with" zone
+(prompt as a native `<details>`, model · price · when, "Reuse this prompt in
+Studio →" via the composer's `?prompt=` seed), then the PUBLICATION zone: a
+published image mounts the REAL `ReactionBar` + `Comments` against its public
+id — one thread, seen and answered from either page — plus Share (of the public
+URL only, publish wall) and "View public page →" (`?from=m`); an unpublished one
+shows the `PublishImageButton` with the studio's explain-don't-hide posture
+(`publicCharacterForLineage` decides `characterPublic` / `imagesAllowed`). This
+is the library's job — a creation-centric detail view — where the gallery's is
+consumption; a "mine" filter on `/i` was rejected because the public feed can
+only ever hold PUBLISHED rows.
+
+**Route split, the `/chats` shape.** `src/app/images/layout.tsx` carries the
+three gates once; `(index)/layout.tsx` mounts the full shell, `[ref]/layout.tsx`
+the rail — so the viewer keeps the platform's rail beside it exactly as the
+signed-in `/i/<id>` does (full-bleed on phones, `AppFooter` skips it via
+`isMyImagePage`). The full shell body was extracted into `AppShell`
+(`src/components/app-shell.tsx`, the twin of `RailShell`) rather than becoming
+a third hand-copy; `(app)/layout.tsx` and `chats/(index)/layout.tsx` now call
+it. The stage chrome shared by both viewers — mobile scrim, desktop ✕ + ‹ ›,
+the filmstrip — moved out of `/i/[id]/page.tsx` into `lightbox-stage.tsx`;
+the filmstrip now lazy-loads thumbs and scrolls the current one into view
+(200 thumbs no longer fit a stage).
+
+**History contract** (identical on both viewers): open = push; ‹ › / keys /
+swipe / filmstrip = `replace`; ✕ / Esc / swipe-down = `closeLightbox` → back()
+when reached client-side, else push(closeHref). The cold-visit check in
+`lightbox-close.tsx` was still keyed on the retired `?img=` param and diffed
+whole URLs, so a cold load + one ‹ › (which now changes the PATH) sent ✕
+`back()` out of the site; it is now `isColdVisit(loadedPathname, herePathname)`
+— cold iff the document was loaded inside the viewer's own namespace (`/i/`,
+`/images/`) — unit-tested in `lightbox-close.test.ts`.
+
+**The publish wall is a door now (same day, owner report).** Tapping Publish on
+an image of an unpublished character showed "…has to be published first. Publish
+the character from your library, then come back" — correct (publish wall,
+`publicCharacterForLineage` said null; the character genuinely had no
+publication) but a dead end with nowhere to go, from every mount. Fixed at the
+root in `publish-image.tsx`: `PublishImageProps.publishCharacter` carries the
+same props the library's ⋯ menu hands `CharacterPublishFlow`, and the wall
+mounts that flow IN PLACE (confirm → §10.2 avatar gate → distinctness gate);
+A mount without the props (the studio's batch modal) links to the library
+instead. `/images/<ref>` supplies the props from `getCharacterById` + the
+session (`nextSeq` 1 — nothing live exists; the server's upsert owns the real
+seq).
+
+**…and then ONE confirm, not three (owner: "three modals with waits between
+them is awful").** The door version still cost five taps and two round-trips:
+wall → character irreversibility modal → refresh → image irreversibility modal
+→ refresh. Now `CharacterPublishFlow` takes `alsoPublishImage`: the confirm
+step previews BOTH (character card + the image thumb with its screen verdict),
+keeps the one setting that needs a decision (the Studio opt-in), lists one
+deduplicated consequences list, one "I understand", one button — **Publish
+both** — and `publish()` chains the image POST after the character POST with a
+single refresh at the end. Two taps, one wait. The §10.2 avatar and H2
+distinctness gates are untouched (server refusals, resolved in place as
+before). Partial failure is honest and retry-safe: if the image half fails the
+error says "<name> is published. The image didn't go through — …" and a retry
+skips the character call (`characterDone` ref). Pinned by
+`publish-image.test.tsx`: combined confirm, no-props → link, both POSTs in
+order, and the retry-only-the-image path. Seen in the combined modal's screenshot and fixed on the way: "Lists Elara
+Vossin the Studio's" — Next/SWC drops the LEADING whitespace of a JSX text node
+that contains a named entity (`&rsquo;`); the fix is a real `’`, applied to the
+three other lines in `src/` with the same `{expr} word … &apos;` shape (admin
+models editor, chat import panel, onboarding handle form). Then the second face of the same bug in the same modal — "Anyone can remix
+it— make their own" (the node after `</strong>` contains `&ldquo;` further
+on) — showed the shape is "any JSX text node with a named entity, after an
+element or an expression, across lines", which no line grep catches. So: a
+repo sweep (182 entities in 76 files → real characters; `&amp;` → bare `&`,
+`&gt;` → `{">"}`) and a static guard, `scripts/jsx-entity-guard.mjs`
+(`test:jsx-entities`, in `test:guards`), CLAUDE.md hygiene rule 16.
+
+**Also:** `SelectableThumb`/`ImageGridView` take an optional `href` (a real
+`<Link prefetch={false}>`; the studio keeps the button + long-press path); the
+sidebar's "Your latest" thumbs open the image itself, and a `MarkImagesSeen`
+leaf clears the unseen dot from the viewer too. Not on the rail (yet): Delete /
+Set as avatar — the studio viewer still owns those. Docs: `ui-url-inventory.md`
+gained the `/images/<ref>` rows and — overdue since the neighbourhood commit —
+`from` back in the R7 param table.
+
+**Verified:** `test:images` (owner 200 · foreign/unknown/refused/UUID/garbage
+ref 404 · no cross-user ref or hash in the HTML · sibling links + strip thumb ·
+✕ → `/images` · logged-out → `/login` · minor → `/eighteen-plus`),
+`test:community-images` (the pill → `/i/<id>?from=m` with live tallies, holder
+404), `lightbox-close.test.ts`, `test:guards`, lint, typecheck, and a `/browse`
+pass (signed-in QA account, 45 images): grid → tile → ‹ › ×2 → ✕ lands on
+`/images` with scroll restored and no console errors; cold load → → pages,
+✕ pushes `/images`; the public `/i/<id>` cold ✕ pushes `/i`; foreign ref → 404;
+desktop = rail beside the stage, 45-thumb strip, no footer; mobile = full-bleed
+with the `1 / 45` pill. NOT browser-driven: the pill → public page → ✕ hop (the
+QA account has no publication — the pill href is HTTP-verified and the ✕ is the
+same `closeLightbox` path the warm case exercised) and a past-cap deep link
+(no account with > 200 images). Browse gotcha for next time: after a cold
+`goto`, `press` before React's `__reactContainer` marker exists is a no-op, and
+a `router.push` to a route the dev server hasn't compiled takes ~1.7 s — poll
+the pathname rather than reading it straight after `wait --load`. The round "N"
+bubble bottom-left in every mobile dev screenshot is `<nextjs-portal>` — the
+Next dev indicator, not the rail shell; it does not ship.
+
+## Chat publishing: the checklist moves INTO the confirm, and the character gets a door (2026-08-23)
+
+Same pain as the image publish, verified: `/chats/<c>/<t>` ⋯ → Publish opened a
+"step 1 of 2" gate screen with two rows. The persona row had an inline "Publish
+it" (the persona flow, then BACK to the gate, then "Continue →", then the chat
+confirm — three modals, two taps of pure ceremony); the character row had **no
+action at all** ("isn't in the public catalog, so this chat can't be published
+yet") and "Continue →" stayed disabled — a chat on a never-published character
+was unpublishable from the room.
+
+**Now:** Publish opens the chat confirm directly. When something is private,
+the confirm's preview starts with a "Before it goes live" checklist — the same
+two rows, each carrying its door (`PersonaPublishFlow`, and now
+`CharacterPublishFlow` via the new `ChatPublishInfo.characterPublish`), each
+flipping ✓ in place when its flow returns; the CTA stays muted
+(`IrreversibilityModal.confirmDisabled`) until both are ✓ and lights with no
+"Continue" tap. Persona case: 3 modals → 2, five taps → four. Character case:
+impossible → 2 modals.
+
+**The door is only offered when it would actually open.** The B1 gate is on the
+chat's PINNED card, and publishing the lineage makes its CURRENT card the
+published version — so `chat-room.tsx` hands the flow props only while the
+chat is on the current snapshot; an older snapshot ("switch it to the latest
+version — the banner above") and a deleted character get a plain reason and no
+button. `nextSeq`/`allowImageGeneration` come from `livePublishedByLineage`, so a
+character that is live but edited past its published version republishes as
+v(N+1), which is exactly what unlocks the chat.
+
+Pinned by `publish-chat.test.tsx`: no checklist when all public; private
+character → door → flow → ✓ → CTA; blocked reason → no door; private persona
+door on the same screen. Not done (ceiling): merging the persona/character
+consents into the chat's one modal the way the image publish did — three
+permanent publishes in one checkbox is a bigger decision than one extra POST.

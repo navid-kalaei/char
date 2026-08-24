@@ -39,9 +39,11 @@ sidebar, then the content column. It is mounted by:
 
 | File | Covers | Variant |
 | --- | --- | --- |
-| `src/app/(app)/layout.tsx` | every authenticated page except `/`, `/u/*`, `/chats/*` and `/studio/*` | `full` |
+| `src/app/(app)/layout.tsx` (via `AppShell`) | every authenticated page except `/`, `/u/*`, `/chats/*`, `/images/*` and `/studio/*` | `full` |
 | `src/components/public-shell.tsx` (`PublicShell`) | every public page's signed-in branch — `/` (Discover) and `/u/[handle]` today, later community pages as they ship | `full` |
-| `src/app/chats/(index)/layout.tsx` | `/chats`, `/chats/import` | `full` |
+| `src/app/chats/(index)/layout.tsx` (via `AppShell`) | `/chats`, `/chats/import` | `full` |
+| `src/app/images/(index)/layout.tsx` (via `AppShell`) | `/images` (My images) | `full` |
+| `src/app/images/[ref]/layout.tsx` (via `RailShell`) | `/images/[ref]` — the private image viewer; same posture as the signed-in `/i/[id]` (in flow beside the rail on desktop, full-bleed on phones, `AppFooter` skips it via `isMyImagePage`) | `rail` (forced) |
 | `src/app/chats/[id]/layout.tsx` (via `RailShell`) | `/chats/[id]` (+ `/[chatId]`) | `rail` (forced) |
 | `src/app/(public)/i/[id]/page.tsx` (via `RailShell`, signed-in branch only) | `/i/[id]` — the image lightbox; logged out it stays a bare `fixed inset-0` overlay under `PublicHeader`-less chrome. Desktop only in effect: the rail has no mobile chrome, and the lightbox is full-bleed on phones | `rail` (forced) |
 | `src/app/studio/layout.tsx` | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/roadmap/studio/architecture.md); a copy of the chat layout, same gate order, same prop list | `rail` (forced) |
@@ -255,13 +257,15 @@ inherits the same vars. Two rules keep that honest:
 | Concern | File |
 | --- | --- |
 | The shell: sidebar, mobile header, tab bar, More sheet, account menu, rail variant | `src/components/app-nav.tsx` |
-| Mount for every authenticated page except `/`, `/u/*` and `/chats/*` | `src/app/(app)/layout.tsx` |
+| The standard shell (`AppThemeShell` + `AppNav` + `DiscordInviteModal`, with the per-request shell data), ONE definition shared by `(app)`, `chats/(index)` and `images/(index)` | `src/components/app-shell.tsx` |
+| Mount for every authenticated page except `/`, `/u/*`, `/chats/*` and `/images/*` | `src/app/(app)/layout.tsx` |
 | Mount for public pages (dual-state: signed-in shell / logged-out header) | `src/components/public-shell.tsx` |
 | The logged-out light bar public pages share | `src/components/public-header.tsx` |
 | The forced rail shell (`AppThemeShell` + `AppNav variant="rail"`), ONE definition shared by the chat room and the image lightbox | `src/components/rail-shell.tsx` |
 | Mount for `/chats/[id]` (forced `variant="rail"`, no mobile chrome) | `src/app/chats/[id]/layout.tsx` |
 | Mount for `/i/[id]` signed-in (same rail; `AppFooter` skips the page so the in-flow `h-dvh` main doesn't scroll) | `src/app/(public)/i/[id]/page.tsx` |
 | Mount for `/chats` + `/chats/import` (full shell) | `src/app/chats/(index)/layout.tsx` |
+| Mount for `/images` (full shell) / `/images/[ref]` (rail) — gates once in `src/app/images/layout.tsx` | `src/app/images/(index)/layout.tsx` · `src/app/images/[ref]/layout.tsx` |
 | Tab-bar clearance + global footer | `src/components/app-footer.tsx` |
 | Accent class + `<html>` mirror | `src/components/app-theme-shell.tsx` |
 | Surface/brand tokens | `src/app/globals.css` |

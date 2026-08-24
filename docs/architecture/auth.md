@@ -573,10 +573,12 @@ anywhere, including admin. Two independent mechanisms, both structural:
   respected). Discover withholds NSFW cards from the SSR payload only until
   the per-visit consent cookie is present.
 
-### The 18+/onboarding gate is enforced in FOUR places
+### The 18+/onboarding gate is enforced in FIVE places
 
-`(app)/layout.tsx`, `(public)/layout.tsx`, `chat/layout.tsx`, and
-`start/[id]/page.tsx` — via the predicates `isMinor(user)` then
+`(app)/layout.tsx`, `(public)/layout.tsx`, `chats/layout.tsx`,
+`images/layout.tsx` (the `/images` tree — My images + the private image
+viewer — lives outside `(app)` because the viewer needs the rail shell; the
+`/chats` shape), and `start/[id]/page.tsx` — via the predicates `isMinor(user)` then
 `needsOnboarding(user)` in `src/lib/auth/demographics.ts`. There is **no single
 choke point** for pages, so:
 

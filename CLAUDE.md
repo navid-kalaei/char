@@ -225,7 +225,7 @@ ignores these rules opens a hole**. Full detail + rationale:
 > this hole in three routes at once (`/`, `/chat`, `/start`). There is no single
 > choke point for pages; the 18+ lockout (`isMinor` → `/eighteen-plus`, checked
 > FIRST) and the onboarding gate (`needsOnboarding` → `/onboarding`) are enforced
-> in FOUR places: `(app)/layout.tsx`, `(public)/layout.tsx`, `chats/layout.tsx`,
+> in FIVE places: `(app)/layout.tsx`, `(public)/layout.tsx`, `chats/layout.tsx`, `images/layout.tsx`,
 > and `start/[id]/page.tsx`. APIs enforce the 18+ lockout centrally
 > (`withUser`/`withAdmin` → 403 `age_restricted`). Therefore:
 > - **Adding a new route group or top-level route is the dangerous moment.**
@@ -233,14 +233,17 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   modal exemption?) and wire them.
 > - **The app SHELL has the same multi-places problem as the gates.** `AppNav` is
 >   the shell (sidebar + mobile chrome wrapped around the page body) and is
->   mounted in **SIX** places: `(app)/layout.tsx`, `PublicShell`
+>   mounted in **EIGHT** places (through TWO definitions — `src/components/app-shell.tsx`
+>   for the full shell, `src/components/rail-shell.tsx` for the rail): `(app)/layout.tsx`, `PublicShell`
 >   (`src/components/public-shell.tsx` — the dual-state wrap every public page
 >   uses: signed-in shell / logged-out `PublicHeader`; Discover (`/`), `/u/[handle]`,
 >   `/c`, `/s`, `/p`, `/i`, `/t` all mount it), `chats/(index)/layout.tsx`
->   (the full shell for `/chats` + `/chats/import`), and `chats/[id]/layout.tsx`
+>   (the full shell for `/chats` + `/chats/import`) and `images/(index)/layout.tsx`
+>   (My images) — both via `AppShell` — then the rail mounts: `chats/[id]/layout.tsx`
 >   (forced `variant="rail"`: 64px icon rail, no mobile chrome — chat's art
->   header owns the mobile viewport), `studio/layout.tsx`, and the signed-in
->   image lightbox `(public)/i/[id]/page.tsx` — the chat room and the lightbox
+>   header owns the mobile viewport), `images/[ref]/layout.tsx` (the private image
+>   viewer), `studio/layout.tsx`, and the signed-in image lightbox
+>   `(public)/i/[id]/page.tsx` — the chat room, both viewers and the lightbox
 >   share the ONE `src/components/rail-shell.tsx`. Same for `AppThemeShell`. A shell change
 >   made in only one place makes the others silently diverge. See
 >   `docs/architecture/app-shell-and-navigation.md`.

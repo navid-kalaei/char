@@ -66,7 +66,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 | `/c` | 308 → `/` (namespace root, §11.2) | — |
 | `/c/<short>[/<slug>]` | Character page (public share anchor) | `?stories=top\|viewed\|new` `?comments=top\|new` `?highlights=reacted\|viewed` |
 | `/i` | Global image gallery — the `i` namespace index | `?sort=trending\|new\|top\|viewed\|chatted\|commented` |
-| `/i/<short>` | Published-image page (no slug — images have no name) | `?comments=top\|new` |
+| `/i/<short>` | Published-image page (no slug — images have no name) | `?comments=top\|new` `?from=<shelf>` |
 | `/p/<short>[/<slug>]` | Published persona | `?version=<seq>` `?chats=top\|viewed\|new` |
 | `/s/<short>[/<slug>]` | Story (published chat) | `?comments=top\|new` |
 | `/t` | 308 → `/` (namespace root) | — |
@@ -119,6 +119,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 | `/ideas/<short>/cast` | Cast list | — |
 | `/ideas/<short>/cast/<short>` | Build / Ready screen | — |
 | `/images` | My images | — |
+| `/images/<short>` | One of your images — the private viewer (owner-only) | — |
 | `/favorites` | Saved content | `?tab=characters\|chats\|images` |
 | `/inbox` | Notifications (marks read on visit) | — |
 | `/personas` | Persona list | — |
@@ -179,7 +180,7 @@ Every canonical redirect below is the ONE helper, `redirectToCanonical()`
 | `/c` | **Namespace root** | — | — | 308 → `/`; Discover IS the character index (§11.2) |
 | `/c/[id]/[[...slug]]` | **Character page** — the public share anchor (art hero, Start chat, stories shelf, highlights, gallery, comments, reactions, remix) | `[id]` = short · `[[...slug]]` = decorative | `stories` = `top\|viewed\|new` (def `top`) · `comments` = `top\|new` (def `top`) · `highlights` = `reacted\|viewed` (def `reacted`) | wrong/absent slug → 308 to canonical carrying the whole query · owner sees Edit · removed → tombstone stub (noindex) · archived → 404 |
 | `/i` | **Global image gallery** — every published image, masonry, six sorts | — | `sort` (def `trending`; chip links) | `CHAR_GALLERY` off → plain **404**, and the OG override is withheld too |
-| `/i/[id]` | **Published-image page** — full image, prev/next within its character's gallery, the funnel back to `/c`, reactions, comments | `[id]` = short | `comments` = `top\|new` | unknown id → 404 · removed → tombstone stub · its character resolved server-side from the image row; a missing/archived character → 404 |
+| `/i/[id]` | **Published-image page** — full image, prev/next + filmstrip within the SHELF it was opened from (`?from=`; default = its character's gallery), the funnel back to `/c`, reactions, comments | `[id]` = short | `comments` = `top\|new` · `from` = `g:<sort>\|t:<tagKey>\|u:<handle>:<sort>\|m` (the shelf; absent = character gallery; server-read; junk or a shelf that doesn't contain the image FALLS BACK to the character gallery, never 404s — `image-neighbourhood.ts`) | unknown id → 404 · removed → tombstone stub · its character resolved server-side from the image row; a missing/archived character → 404 |
 | `/p/[id]/[[...slug]]` | **Published persona** — current card, version timeline, Use-persona CTA, chats-using-it shelf | `[id]` = short · slug decorative | `version` = seq, 1–6 digits (def = current) · `chats` = `top\|viewed\|new` | `version` > current or garbage → **404** · removed → tombstone stub |
 | `/s/[id]/[[...slug]]` | **Story page** — a frozen published chat, read end to end, fork CTA | `[id]` = short · slug decorative | `comments` = `top\|new` | removed → tombstone stub |
 | `/t` | **Namespace root** | — | — | 308 → `/`; a tag has no index of its own |
@@ -226,14 +227,18 @@ its own copy of the gates while `/chats` and `/import` inherited `(app)`'s.
 ## 6. Signed-in app pages
 
 All at `src/app/(app)<URL>/page.tsx` — the group layout carries auth +
-18+/onboarding + the `AppNav` shell. Path refs are **short** ids.
+18+/onboarding + the `AppNav` shell — except the two trees whose members need
+a different shell and therefore carry the same gates in their own root layout
+(§14): `/chats/*` (`src/app/chats/`) and `/images/*` (`src/app/images/`).
+Path refs are **short** ids.
 
 **Your content**
 
 | URL | page | path params | query params | conditional behavior |
 |---|---|---|---|---|
 | `/characters` | **Your characters** — grid + chat/edit/publish/archive actions, plus creator idea rows | — | `sort` = `az\|newest\|chatted` (def `az`) · `status` = `active\|archived` (def `active`) | `status=archived` renders the same collection filtered to its archived members, with restore/delete row actions — a filter, not a sibling page (§15.4) |
-| `/images` | **My images** — full-page library of your generated images | — | none | — |
+| `/images` | **My images** — full-page library of your generated images; every tile is a link to `/images/<ref>` | — | none | — |
+| `/images/[ref]` | **Private image viewer** — the `/i/[id]` stage + rail with the OWNER's content: the subject + CTA pair (Open in Studio · Chat, straight to the owned lineage), the "made with" prompt/model/price + Reuse-in-Studio, then the publication zone — a PUBLISHED image mounts the real reactions + comments (one thread with the public page), Share (of the public URL) and "View public page" → `/i/<id>?from=m`; an unpublished one gets the Publish door. ‹ › + filmstrip over ALL your images in My-images order, ✕ → `/images` | `[ref]` = generated_image short | none | owner-scoped: foreign / unknown / refused ref → **404** (never a redirect) · an image past the 200-row library cap renders as a shelf of one · rail shell, no footer |
 | `/favorites` | **Saved content** | — | `tab` = `characters\|chats\|images` (def `characters`) | all three lists always load so the tab counts are real; the URL value is the PLURAL noun, derived from the kind union |
 | `/inbox` | **Notifications** | — | none | **side effect: visiting marks the inbox read** |
 
@@ -457,6 +462,7 @@ Each rule is falsifiable: point at a URL and check it.
    | `version` | persona version seq (identity-bearing) | int seq |
    | `next` | post-auth destination | `safeNextPath` only |
    | `to` | `/start` landing | `chat\|images` |
+   | `from` | the SHELF `/i/<id>` was opened from — its ‹ ›, filmstrip and ✕ answer from it | `g:<sort>` · `t:<tagKey>` · `u:<handle>:<sort>` · `m` (absent = the character's gallery; `imageOriginParam` / `parseImageOrigin`) |
    | `enroll` | settings/account prompt | `2fa` |
    | `stories` `comments` `highlights` `chats` | per-section sort on multi-list pages | per-section enum |
    | `token` `code` `error` `topup` `prompt` | one-shot handoffs (rule 10) | — |
@@ -464,8 +470,9 @@ Each rule is falsifiable: point at a URL and check it.
    A page with ONE sortable list uses `sort`; a page with several names each
    sort after its section. No single-letter params. One name never has two
    meanings (hence `since`/`until`, not `from`/`to`, for dates — `to` is
-   `/start`'s and `from` is retired). Retired names: `t c h v img show window
-   type userId from copied` and the bare `chats=1`.
+   `/start`'s and `from` is `/i/<id>`'s shelf, never a date and never the old
+   `/characters/new?from=<idea>` identity). Retired names: `t c h v img show
+   window type userId copied` and the bare `chats=1`.
 8. **Value dialect:** `tab` values are plural collection nouns
    (`characters|chats|images|stories|personas|all`); `kind`/filter values are
    the singular union constants, spelled exactly as the code union spells them
@@ -602,6 +609,7 @@ shell, the rooms keep the rail variant. `studio/layout.tsx` unchanged.
 | `/ideas/<short>/cast` | Cast list | — |
 | `/ideas/<short>/cast/<short>` | Build / Ready screen | — |
 | `/images` | My images | — |
+| `/images/<short>` | Private image viewer | — |
 | `/favorites` | Saved content | `?tab=characters\|chats\|images` |
 | `/inbox` | Notifications | — |
 | `/personas` | Persona list | — |
@@ -689,7 +697,7 @@ smells (S).
 | `/library` | `/characters` | rename | R1/R3 — the collection index must share its members' namespace (`/characters/<id>` are its children) |
 | `/chats` | `/chats` | keep | URL right; the page moves into the `chats/` layout tree (§16) so index + rooms share gates |
 | `/characters/archived` | `/characters?status=archived` | merge | R1 — archived is a lifecycle filter of one collection, not a sibling resource |
-| `/images` | `/images` | keep | R3 — plural word, private root; the public gallery is `/i` (R16 — the two sides of the wall no longer share a vocabulary) |
+| `/images` | `/images` | keep | R3 — plural word, private root; the public gallery is `/i` (R16 — the two sides of the wall no longer share a vocabulary). Its members `/images/<short>` (the private viewer, 2026-08-23) live in the same tree, `src/app/images/`, outside `(app)` — the `/chats` shape |
 | `/favorites` | `/favorites` | param rename | URL keeps; R8 — tab values pluralize (`character`→`characters`, …) |
 | `/inbox` | `/inbox` | keep | R1/R3 — correct as-is |
 | `/characters/new` | `/ideas/new` + `/ideas/<short>/spark` | split | R1 — the spark creates an *idea*, not a character; R1/S8 — `?from=<idea>` was identity in a query, becomes the `/spark` child |
@@ -741,6 +749,7 @@ smells (S).
 | URL | renders | group / gates |
 |---|---|---|
 | `/i/<short>` | The published-image page — the lightbox promoted: full image, prev/next within its character's gallery (context resolved server-side via `published-images.ts`'s one image→character resolver), link up to `/c/<id>`, own canonical + the existing OG kind `i`. No slug — images have no name | `(public)` — 18+/onboarding + `PublicShell`; **new `/i/` prefix in `proxy.ts`**; root consent gate applies as everywhere |
+| `/images/<short>` | The private image viewer (2026-08-23): one of your images full-size, ‹ › + filmstrip over your whole library, ✕ back to `/images`; the published pill links out to `/i/<id>?from=m` | `src/app/images/layout.tsx` — auth + 18+/onboarding for the whole `/images` tree (the `/chats` shape); `(index)/layout.tsx` = `AppShell`, `[ref]/layout.tsx` = `RailShell`; owner-scoped 404 |
 | `/ideas/new` | The Spark screen (one-sentence idea; today `/characters/new`) | `(app)` — auth + 18+/onboarding + `AppNav` |
 | `/ideas/<short>/spark` | The Spark screen re-opened on an existing idea's sentence (today `/characters/new?from=`) | `(app)` — same |
 | `/admin/users` | The user table (today rendered at `/admin`) | `(app)` + `requireAdmin()` |
