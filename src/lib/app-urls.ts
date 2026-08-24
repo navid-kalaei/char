@@ -148,6 +148,10 @@ export function lorebookEditorUrl(ref: string): string {
  *  OpenRouter PKCE `callback_url`: changing it means changing the OpenRouter
  *  dashboard too (docs/operations/deployment.md). */
 export const CONNECTION_PATH = "/settings/connection";
+/** The wallet — balance, top-ups, ledger. Account SETTINGS by the same §13
+ *  reasoning, so it lives under `/settings`. Linked from the sidebar's Wallet
+ *  row and the settings tab strip. */
+export const BILLING_PATH = "/settings/billing";
 
 // ── Admin ───────────────────────────────────────────────────────────────────
 // The admin surfaces are private twice over (the (app) gates + requireAdmin),

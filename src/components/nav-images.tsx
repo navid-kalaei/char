@@ -15,18 +15,12 @@ import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { imageListKey } from "@/components/images/image-library";
-import { usdFromMicro } from "@/components/images/price";
 import { useImagesInFlight } from "@/lib/images/generation-activity";
 import { recordNewLabelFollowed, useImagesSeenAt, useShowNewLabel } from "@/lib/images/unseen";
-import {
-  BalanceResponseSchema,
-  ImageListResponseSchema,
-  type GeneratedImageView,
-} from "@/lib/validators";
+import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { CHARACTERS_PATH, MY_IMAGES_PATH, myImageUrl } from "@/lib/app-urls";
-import { BILLING_BALANCE_API } from "@/lib/api-urls";
 
 /** Always the tooltip, at every rung of the dot's teach-then-collapse ladder. */
 const DOT_TOOLTIP = "New images since your last visit";
@@ -38,16 +32,10 @@ export function useNavImages(enabled: boolean): {
   images: GeneratedImageView[];
   unseen: number;
   inflight: number;
-  balanceMicro: number | null;
 } {
   const { data } = useApiQuery(
     enabled ? imageListKey({ kind: "all" }) : null,
     ImageListResponseSchema,
-    { revalidateOnFocus: false },
-  );
-  const { data: balance } = useApiQuery(
-    enabled ? BILLING_BALANCE_API : null,
-    BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
   const seenAt = useImagesSeenAt();
@@ -59,7 +47,6 @@ export function useNavImages(enabled: boolean): {
     // hint, and inventing a dot from an outage would send the user nowhere.
     unseen: images.filter((i) => i.createdAt > seenAt).length,
     inflight: useImagesInFlight(),
-    balanceMicro: balance?.availableMicro ?? null,
   };
 }
 
@@ -137,8 +124,10 @@ export function MyImagesRow({
 
 /**
  * "Your latest" — the newest two thumbs plus a live spinner slot while a batch
- * renders, the ✨ Generate more door, and the quiet green wallet balance (one of
- * exactly two places money speaks in this product).
+ * renders, and the ✨ Generate more door. Content freshness ONLY: the wallet
+ * balance used to share the footer line with Generate more, and a bare figure
+ * beside a generate action is the studio's price idiom — it read as the cost of
+ * an image. Money now lives in the account cluster's Wallet row (nav-wallet.tsx).
  *
  * Renders nothing at all when there is nothing to show: an empty strip above the
  * profile row is chrome, and the nav item above already teaches the surface.
@@ -146,11 +135,9 @@ export function MyImagesRow({
 export function YourLatestCard({
   images,
   inflight,
-  balanceMicro,
 }: {
   images: GeneratedImageView[];
   inflight: number;
-  balanceMicro: number | null;
 }) {
   const thumbs = images.slice(0, STRIP_THUMBS);
   if (thumbs.length === 0 && inflight === 0) return null;
@@ -210,20 +197,13 @@ export function YourLatestCard({
           </span>
         ) : null}
       </div>
-      <div className="flex items-center gap-1.5">
-        <Link
-          href={generateHref}
-          className="flex items-center gap-1 text-[11.5px] font-semibold text-remix transition-opacity hover:opacity-80"
-        >
-          <Sparkles className="size-3" aria-hidden />
-          Generate more
-        </Link>
-        {balanceMicro != null ? (
-          <span className="ml-auto font-mono text-[9.5px] text-success">
-            {usdFromMicro(balanceMicro)}
-          </span>
-        ) : null}
-      </div>
+      <Link
+        href={generateHref}
+        className="flex items-center gap-1 self-start text-[11.5px] font-semibold text-remix transition-opacity hover:opacity-80"
+      >
+        <Sparkles className="size-3" aria-hidden />
+        Generate more
+      </Link>
     </div>
   );
 }

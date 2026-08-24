@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { CONNECTION_PATH } from "@/lib/app-urls";
+import { BILLING_PATH, CONNECTION_PATH } from "@/lib/app-urls";
 
 const TABS = [
   { href: "/settings", label: "Prompt" },
@@ -13,7 +13,7 @@ const TABS = [
   // a settings tab like every sibling.
   { href: CONNECTION_PATH, label: "Connection" },
   { href: "/settings/account", label: "Account" },
-  { href: "/settings/billing", label: "Billing" },
+  { href: BILLING_PATH, label: "Billing" },
   { href: "/settings/usage", label: "Usage" },
 ];
 

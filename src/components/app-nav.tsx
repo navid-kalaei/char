@@ -22,6 +22,7 @@ import {
   Star,
   User,
   UserCog,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
@@ -30,8 +31,10 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
 import { MyImagesRow, useNavImages, YourLatestCard } from "@/components/nav-images";
+import { useWalletBalance, WalletRow } from "@/components/nav-wallet";
 import { cn, initialsFrom } from "@/lib/utils";
 import {
+  BILLING_PATH,
   CHARACTERS_PATH,
   CHAT_IMPORT_PATH,
   CHATS_PATH,
@@ -104,6 +107,9 @@ const MY_IMAGES_ITEM: NavItem = { href: MY_IMAGES_PATH, label: "My images", icon
 
 const SETTINGS_ITEM: NavItem = { href: "/settings", label: "Settings", icon: Settings };
 const ADMIN_ITEM: NavItem = { href: "/admin", label: "Admin", icon: Shield };
+/** Rendered by `WalletRow` (it carries the balance); listed here so the
+ *  most-specific-wins match lights Wallet, not Settings, on `/settings/billing`. */
+const WALLET_ITEM: NavItem = { href: BILLING_PATH, label: "Wallet", icon: Wallet };
 
 /** Every destination the nav can light, for the most-specific-wins match below.
  *  Built from the same tables the nav renders, so a new entry can't be forgotten
@@ -114,6 +120,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   FAVORITES_ITEM,
   MY_IMAGES_ITEM,
   ...WORKSHOP,
+  WALLET_ITEM,
   SETTINGS_ITEM,
   ADMIN_ITEM,
 ];
@@ -380,6 +387,7 @@ export function AppNav({
   // Entry point 1a. The chat rail carries the three PRIMARY destinations only,
   // so it neither renders these nor pays for their reads.
   const navImages = useNavImages(variant !== "rail");
+  const walletBalance = useWalletBalance(variant !== "rail");
 
   // Navigating anywhere closes the transient surfaces. Adjusted during render
   // (the alternative to a sync effect) so it never sets state inside one.
@@ -482,7 +490,9 @@ export function AppNav({
   // standing on the gallery lit no tab at all.
   const moreActive =
     moreOpen ||
-    [...browseItems, MY_IMAGES_ITEM, ...WORKSHOP, ...tailItems].some((item) => isActive(item));
+    [...browseItems, MY_IMAGES_ITEM, ...WORKSHOP, WALLET_ITEM, ...tailItems].some((item) =>
+      isActive(item),
+    );
 
   return (
     // Rail mode is h-dvh, not min-h-screen: chat owns the viewport, and
@@ -665,6 +675,19 @@ export function AppNav({
             )}
           </SocialIconLink>
 
+          {/* Wallet — the balance's home. Beside Settings, not beside
+              "Generate more": a labelled row in the account cluster is what
+              keeps the figure from reading as a price. */}
+          <WalletRow
+            active={isActive(WALLET_ITEM)}
+            collapsed={collapsed}
+            balance={walletBalance}
+            rowClass={ROW}
+            railClass={RAIL_ROW}
+            idleClass={ROW_IDLE}
+            activeClass={ROW_ACTIVE}
+          />
+
           {tailItems.map((item) => (
             <SidebarLink
               key={item.href}
@@ -681,11 +704,7 @@ export function AppNav({
             rail deliberately has none — a floating content thumb beside the
             account avatar read as a second account. */}
         {variant === "full" && !collapsed ? (
-          <YourLatestCard
-            images={navImages.images}
-            inflight={navImages.inflight}
-            balanceMicro={navImages.balanceMicro}
-          />
+          <YourLatestCard images={navImages.images} inflight={navImages.inflight} />
         ) : null}
 
         {/* Account card — the only place Sign out lives on desktop. */}
@@ -926,6 +945,17 @@ export function AppNav({
                 </span>
               )}
             </SocialIconLink>
+
+            <WalletRow
+              active={isActive(WALLET_ITEM)}
+              collapsed={false}
+              balance={walletBalance}
+              rowClass={SHEET_ROW}
+              railClass={RAIL_ROW}
+              idleClass={ROW_IDLE}
+              activeClass={ROW_ACTIVE}
+              onNavigate={() => setMoreOpen(false)}
+            />
 
             {tailItems.map((item) => (
               <SheetLink
