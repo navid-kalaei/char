@@ -187,8 +187,10 @@ const BUILD_RATE_PER_DAY = numEnv(process.env.CHAR_CREATOR_BUILD_RATE_PER_DAY, 1
  *  runner drains the queue (`runDueCreatorBuilds` loops) and the 5s worker tick
  *  is the backstop. Bounds platform COGS exposure per user; measured 2026-08-18
  *  (benchmark §7.3) GLM does NOT throttle at 5-way fan-out, so this is a spend
- *  brake, not a latency fix. */
-const BUILD_MAX_CONCURRENT = numEnv(process.env.CHAR_CREATOR_BUILD_MAX_CONCURRENT, 3);
+ *  brake, not a latency fix. Raised 3→8 on 2026-08-23: every build is
+ *  prepaid, and 8 is the largest hand (cap 4|6|8), so a full pick lands in
+ *  one wave instead of the 4th+ waiting on a sibling. */
+const BUILD_MAX_CONCURRENT = numEnv(process.env.CHAR_CREATOR_BUILD_MAX_CONCURRENT, 8);
 
 // ── First-portrait resilience (2026-08-23 incident: 4 builds kicked 4 portraits
 // in one burst; Novita served 2 in 43 s and the other 2 missed the 90 s wall —

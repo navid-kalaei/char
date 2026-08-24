@@ -45,6 +45,9 @@ ensureDatabaseUrl();
 const FAKE_BASE = "cost=0.0005";
 process.env.CHAR_FAKE_INFERENCE = FAKE_BASE;
 process.env.CHAR_FAKE_IMAGE = "1";
+// The §cap checks are written against a 3-slot lease (4th pick queues, 5-pick
+// drains); the shipped default is 8 (largest hand) — pin the knob, not the test.
+process.env.CHAR_CREATOR_BUILD_MAX_CONCURRENT = "3";
 
 // A throwaway image roster with a KNOWN price/cost and no credentials (the
 // fake render never needs a key) — the image-tests pattern: written + exported

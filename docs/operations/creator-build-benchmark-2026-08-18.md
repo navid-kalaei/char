@@ -581,3 +581,10 @@ characters sat as avatar-less drafts. Shipped in `creator-build.ts`:
 
 Suite: `test:creator-build` §4c–4e (`FAKE_IMAGE_TIMEOUT_ONCE` marker in
 `images/render.ts`; the burst check fails at cap 5 — peak 3 — so it is live).
+
+**2026-08-23 — cap raised 3→8.** A 4-pick left the 4th build waiting on a
+sibling (~one build's wall time). Builds are prepaid per character, so the cap
+is a provider-load brake, not a margin guard; 8 matches the largest hand.
+Set explicitly in `.env.local`, `.env.staging.enc`, `.env.production.enc`
+(previously absent — all ran on the default). Watch for provider 429s
+(`stalled`/failed sections in GlitchTip) after the next deploy.
