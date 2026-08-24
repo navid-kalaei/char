@@ -10,9 +10,10 @@
 //     voice spec + calibration line, look, scenario seed, opening angles),
 //     persisted on the build row; then profile ∥ opening ∥ voice ∥ lore all
 //     expand from it in ONE parallel wave, and the FIRST PORTRAIT auto-renders
-//     the moment the blueprint's look line lands. READY = the FULL card,
-//     avatar included (owner ruling — no early-chat gate): the status flips
-//     draft→ready only when every section AND the portrait are done.
+//     the moment the blueprint's look line lands. READY = the FULL card: the
+//     status flips draft→ready when every text section is done and the
+//     portrait has SETTLED (done or failed — a failed portrait keeps its retry
+//     on the Ready card; it never strands a finished character as a draft).
 //  2. EVERY SECTION PERSISTS THE MOMENT IT LANDS. Card fields write through
 //     `updateCharacterCard` (content-addressed CAS — every landing is a lineage
 //     snapshot, so History & revert work day one), and section states merge
@@ -117,6 +118,7 @@ import { notify } from "@/lib/community/notifications";
 import { characterUrl } from "@/lib/community/urls";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { numEnv } from "@/lib/env-flags";
+import { makeSlotPool } from "@/lib/slot-pool";
 import { readSettings } from "@/lib/settings/settings";
 import { reportError } from "@/lib/report-error";
 import { nowMs } from "@/lib/now";
@@ -187,6 +189,42 @@ const BUILD_RATE_PER_DAY = numEnv(process.env.CHAR_CREATOR_BUILD_RATE_PER_DAY, 1
  *  (benchmark §7.3) GLM does NOT throttle at 5-way fan-out, so this is a spend
  *  brake, not a latency fix. */
 const BUILD_MAX_CONCURRENT = numEnv(process.env.CHAR_CREATOR_BUILD_MAX_CONCURRENT, 3);
+
+// ── First-portrait resilience (2026-08-23 incident: 4 builds kicked 4 portraits
+// in one burst; Novita served 2 in 43 s and the other 2 missed the 90 s wall —
+// the same model answered in 8 s a minute later). Three brakes, each cheap:
+/** Provider budget for the build's first portrait. The build is a detached
+ *  queue runner with a 15-min lease, so it can wait longer than an
+ *  interactive studio turn (GENERATION_TIMEOUT_MS = 90 s). Still far inside
+ *  RESERVE_TTL_MIN (10 min). */
+const PORTRAIT_TIMEOUT_MS = 150_000;
+/** One free retry when the FIRST attempt timed out (the hold was released, a
+ *  retry costs nothing extra; the seed is frozen so the result is faithful). */
+const PORTRAIT_TIMEOUT_RETRIES = 1;
+/** Per-process cap on first-portrait renders IN FLIGHT — the burst brake. A
+ *  4-way fan-out is what stalled the provider queue; two at a time keeps every
+ *  render inside its budget. Excess kicks wait (poll), they are not refused.
+ *  `=0` disables. */
+const portraitGate = makeSlotPool(() =>
+  numEnv(process.env.CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT, 2),
+);
+const PORTRAIT_GATE_POLL_MS = 500;
+async function withPortraitSlot<T>(fn: () => Promise<T>): Promise<T> {
+  let release = portraitGate.acquire();
+  while (!release) {
+    await new Promise((r) => setTimeout(r, PORTRAIT_GATE_POLL_MS));
+    release = portraitGate.acquire();
+  }
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+/** Test/observability seam. */
+export function portraitRendersInFlight(): number {
+  return portraitGate.inFlight();
+}
 
 const BATCH_LEASE_MS = 5 * 60_000;
 const BATCH_STALE_MS = 30 * 60_000;
@@ -1604,11 +1642,17 @@ export async function runBuild(build: BuildRow): Promise<void> {
 
     await Promise.all(pendingWork);
 
-    // READY = the FULL card, avatar included (owner ruling — no early-chat
-    // gate): every section, portrait among them, must be done. Also covers the
-    // resume case where everything landed on an earlier pass but the flip was
-    // lost with the runner — idempotent, the UPDATE is guarded on 'draft'.
-    if (CREATOR_BUILD_SECTIONS.every((s) => sections[s]?.state === "done")) {
+    // READY = the full card: every text section done, and the portrait
+    // SETTLED — done, or failed (owner ruling 2026-08-23, reversing the
+    // avatar-included gate: a provider timeout must not strand a finished
+    // character as a draft; the Ready card shows the failed portrait with its
+    // own retry, and retryBuildSection re-runs it on a ready member). Also
+    // covers the resume case where everything landed on an earlier pass but
+    // the flip was lost with the runner — idempotent, the UPDATE is guarded
+    // on 'draft'.
+    const portraitSettled =
+      sections.portrait?.state === "done" || sections.portrait?.state === "failed";
+    if (TEXT_SECTIONS.every((s) => sections[s]?.state === "done") && portraitSettled) {
       await flipReadyAndNotify(userId, memberId, lineageId);
     }
     await settleOrRelease(userId, build, money, sections);
@@ -1767,17 +1811,23 @@ async function runFirstPortrait(
       .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, build.id)));
   }
   const character = await getCharacterById(userId, build.lineageId);
-  const result = await generateImage(userId, {
-    modelId: build.portraitModelId,
-    characterLineageId: build.lineageId,
-    sessionId: `build:${build.id}`,
-    flowId: build.id,
-    flowName: "creator_build",
-    prompt: portraitPrompt(character?.name ?? "", build.look ?? ""),
-    seed: build.portraitSeed,
-    orientation: "portrait",
-    platformPaid: true,
-  });
+  const render = () =>
+    generateImage(userId, {
+      modelId: build.portraitModelId ?? "",
+      characterLineageId: build.lineageId,
+      sessionId: `build:${build.id}`,
+      flowId: build.id,
+      flowName: "creator_build",
+      prompt: portraitPrompt(character?.name ?? "", build.look ?? ""),
+      seed: build.portraitSeed ?? undefined,
+      orientation: "portrait",
+      platformPaid: true,
+      timeoutMs: PORTRAIT_TIMEOUT_MS,
+    });
+  let result = await withPortraitSlot(render);
+  for (let i = 0; i < PORTRAIT_TIMEOUT_RETRIES && !result.ok && result.timedOut; i++) {
+    result = await withPortraitSlot(render);
+  }
   if (!result.ok) {
     await mark("portrait", "failed", result.code);
     return;

@@ -99,6 +99,9 @@ export type GenerateImageResult =
       ok: false;
       code: GenerateImageErrorCode;
       message: string;
+      /** generation_failed because the provider missed its deadline — the one
+       *  failure a caller may sensibly retry (the hold was released). */
+      timedOut?: boolean;
       retryAfterSec?: number;
       requiredMicro?: number;
       availableMicro?: number;
@@ -141,6 +144,11 @@ export interface GenerateImageInput {
    * own settle meta. Server-internal only — never reachable from a route body.
    */
   platformPaid?: boolean;
+  /** Provider wall-clock budget override (default GENERATION_TIMEOUT_MS).
+   *  SERVER-INTERNAL: a detached queue runner (creator build) can afford a
+   *  longer wait than an interactive request; must stay far inside
+   *  RESERVE_TTL_MIN. Never parsed from a route body. */
+  timeoutMs?: number;
 }
 
 /** The catalog dims are authored portrait-first; orientation reframes them.
@@ -317,7 +325,7 @@ export async function generateImage(
       sampler: model.backend.params.sampler,
       seed,
       ...(init ? { init } : {}),
-    });
+    }, input.timeoutMs);
 
     // 6. Content-addressed store (idempotent: same bytes → same key).
     stage = "store";
@@ -537,6 +545,7 @@ export async function generateImage(
     return {
       ok: false,
       code: "generation_failed",
+      timedOut,
       // See the refusal branch: the "not charged" line is the UI's, in green.
       // A timeout is the one failure the user can act on (retry costs them
       // nothing, and a busy model often answers on the second try).

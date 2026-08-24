@@ -213,9 +213,9 @@ describe("the sheet is ALWAYS the workbench — page = f(URL), never f(status)",
   });
 
   it("ready means READY — a running portrait keeps the sheet draft-gated upstream, but a ready wire enables chat", () => {
-    // The owner ruling: `ready` flips only when every section AND the avatar
-    // landed. The sheet renders the WIRE's status, so a ready detail with a
-    // late-running portrait section still enables the button.
+    // `ready` flips when every text section is done and the portrait has
+    // settled (done or failed). The sheet renders the WIRE's status, so a ready
+    // detail with a late-running portrait section still enables the button.
     wire(detailWire({ sections: { ...allDone(), portrait: sec("running") } }));
     renderSheet();
     expect(screen.getByRole("button", { name: /start chat/i })).toBeEnabled();

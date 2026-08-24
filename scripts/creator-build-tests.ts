@@ -640,7 +640,9 @@ async function main() {
     );
   }
 
-  // --- 4c. READY gates on the FULL card, portrait included (owner ruling) ------
+  // --- 4c. READY needs the portrait SETTLED, not landed (owner ruling 2026-08-23):
+  // a failed portrait never strands a finished character as a draft; its retry
+  // still works on the ready member and lands the avatar. ---------------------
   {
     failEnv("identity"); // first pass lands nothing → look column stays NULL...
     const ideaP = (await store.createOrReopenIdea(USER_A, "a build whose portrait breaks")).idea;
@@ -663,18 +665,73 @@ async function main() {
       JSON.stringify(sP.portrait),
     );
     check(
-      "portrait-gate: NOT ready without the avatar (full-card gate)",
-      (await store.getMember(USER_A, bP.id))?.status === "draft",
+      "portrait-gate: READY despite the failed portrait (settled, not landed)",
+      (await store.getMember(USER_A, bP.id))?.status === "ready",
+    );
+    check(
+      "portrait-gate: no avatar yet",
+      !(await chars.getCharacterById(USER_A, bP.lineageId))?.avatarHash,
     );
     await builder.updateBuildLook(USER_A, bP.id, "a fixed look line");
     const retriedPP = await builder.retryBuildSection(USER_A, bP.id, "portrait");
-    check("portrait-gate: portrait retry accepted", retriedPP.ok === true);
+    check("portrait-gate: portrait retry accepted on a READY member", retriedPP.ok === true);
     await drain();
     check(
-      "portrait-gate: ready once the portrait lands",
-      (await store.getMember(USER_A, bP.id))?.status === "ready",
+      "portrait-gate: portrait lands on retry",
+      (await store.getMember(USER_A, bP.id))?.sections.portrait?.state === "done",
       JSON.stringify((await store.getMember(USER_A, bP.id))?.sections.portrait),
     );
+    check(
+      "portrait-gate: avatar applied by the retried render",
+      Boolean((await chars.getCharacterById(USER_A, bP.lineageId))?.avatarHash),
+    );
+  }
+
+  // --- 4d. Provider TIMEOUT → one free retry inside the same pass -------------
+  // The 2026-08-23 incident shape: the fake times out ONCE per prompt, then
+  // answers — the build must land the portrait with no human tap.
+  {
+    failEnv("identity");
+    const ideaT = (await store.createOrReopenIdea(USER_A, "a build whose portrait is slow")).idea;
+    const kickedT = await builder.enqueueBuilds(USER_A, ideaT.id, { asWritten: true });
+    const bT = await memberOf(USER_A, kickedT.ok ? kickedT.members[0]?.memberRef : undefined);
+    if (!bT) throw new Error("timeout build failed to enqueue");
+    await drain();
+    await builder.updateBuildLook(USER_A, bT.id, "FAKE_IMAGE_TIMEOUT_ONCE slow look");
+    failEnv("");
+    check("timeout: retry accepted", (await builder.retryBuildSection(USER_A, bT.id, "identity")).ok === true);
+    await drain();
+    const mT = await store.getMember(USER_A, bT.id);
+    check("timeout: portrait done after the in-pass retry", mT?.sections.portrait?.state === "done", JSON.stringify(mT?.sections.portrait));
+    check("timeout: ready", mT?.status === "ready");
+    const imagesT = await imageLib.listUserImages(USER_A, { kind: "character", characterLineageId: bT.lineageId });
+    check("timeout: exactly one render delivered (the timed-out attempt left no row)", imagesT.length === 1);
+    const failedEv = await pgPool.query<{ n: string }>(
+      `SELECT count(*) AS n FROM analytics_event WHERE user_id = $1 AND name = 'image_generation_failed' AND props->>'code' = 'timeout'`,
+      [USER_A],
+    );
+    check("timeout: the timed-out attempt was recorded for the failure watch", Number(failedEv.rows[0]?.n) === 1, failedEv.rows[0]?.n);
+  }
+
+  // --- 4e. Burst brake: first portraits render at most 2 at a time ------------
+  {
+    process.env.CHAR_FAKE_IMAGE_DELAY_MS = "150";
+    // Three builds leased by three concurrent runners (BUILD_MAX_CONCURRENT=3),
+    // so without the gate three portraits would overlap.
+    for (const n of ["one", "two", "three"]) {
+      const ideaB = (await store.createOrReopenIdea(USER_A, `burst idea ${n}`)).idea;
+      const kickedB = await builder.enqueueBuilds(USER_A, ideaB.id, { asWritten: true });
+      check(`burst: enqueued ${n}`, kickedB.ok === true, JSON.stringify(kickedB));
+    }
+    let peak = 0;
+    const sampler = setInterval(() => {
+      peak = Math.max(peak, builder.portraitRendersInFlight());
+    }, 10);
+    await Promise.all([drain(), drain(), drain()]);
+    clearInterval(sampler);
+    delete process.env.CHAR_FAKE_IMAGE_DELAY_MS;
+    check("burst: a render actually went through the gate", peak >= 1, String(peak));
+    check("burst: never more than 2 first portraits in flight", peak <= 2, String(peak));
   }
 
   // --- 5. TOTAL failure → refunded; retry re-charges ---------------------------

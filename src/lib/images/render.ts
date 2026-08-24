@@ -82,6 +82,11 @@ export function isFakeImageEnabled(): boolean {
 
 /** Prompt marker that makes the FAKE provider fail (refund-path testing). */
 export const FAKE_IMAGE_FAIL_MARKER = "FAKE_IMAGE_FAIL";
+/** Prompt marker that makes the FAKE provider time out ONCE per distinct
+ *  prompt (retry-on-timeout testing): the first render throws a
+ *  TimeoutError-shaped error, the same prompt then renders normally. */
+export const FAKE_IMAGE_TIMEOUT_ONCE_MARKER = "FAKE_IMAGE_TIMEOUT_ONCE";
+const fakeTimedOut = new Set<string>();
 
 // A minimal valid 1x1 PNG; unique trailing bytes per call so every fake
 // generation gets a distinct content hash (hash = the R2 key + provenance id —
@@ -95,6 +100,12 @@ function fakeRender(r: ImageRenderRequest): Uint8Array {
   console.warn("⚠ FAKE IMAGE PROVIDER ACTIVE — no real provider call, unique synthetic PNG bytes.");
   if (r.prompt.includes(FAKE_IMAGE_FAIL_MARKER)) {
     throw new Error("fake image provider failure (FAKE_IMAGE_FAIL)");
+  }
+  if (r.prompt.includes(FAKE_IMAGE_TIMEOUT_ONCE_MARKER) && !fakeTimedOut.has(r.prompt)) {
+    fakeTimedOut.add(r.prompt);
+    const err = new Error("fake image provider timeout (FAKE_IMAGE_TIMEOUT_ONCE)");
+    err.name = "TimeoutError";
+    throw err;
   }
   const targetBytes = numEnv(process.env.CHAR_FAKE_IMAGE_BYTES, 0);
   const unique = Buffer.concat([PNG_1X1, Buffer.from(`char-fake-${randomUUID()}`)]);
@@ -111,6 +122,7 @@ export async function renderImage(
   provider: ImageProvider,
   apiKey: string,
   r: ImageRenderRequest,
+  timeoutMs: number = GENERATION_TIMEOUT_MS,
 ): Promise<Uint8Array> {
   if (isFakeImageEnabled()) {
     // Load-test knobs (concurrency-and-memory.md §5): the default 1×1 fake is
@@ -123,7 +135,7 @@ export async function renderImage(
   }
 
   if (!apiKey) throw new Error("image provider credential is not configured");
-  const deadline = Date.now() + GENERATION_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
 
   switch (provider) {
     case "novita":

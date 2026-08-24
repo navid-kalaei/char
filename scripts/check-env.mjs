@@ -244,6 +244,13 @@ if (set("CHAR_CREATOR_BUILD_MAX_CONCURRENT")) {
   if (!/^\d+$/.test(v) || Number(v) < 1)
     E(`CHAR_CREATOR_BUILD_MAX_CONCURRENT=${v} must be an integer >= 1 — 0 would stall EVERY creator build (nothing can lease)`);
 }
+// The portrait burst brake: 0 disables (legitimate), a non-integer is a paste
+// artifact numEnv would silently turn into the default.
+if (set("CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT")) {
+  const v = env.CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT;
+  if (!/^\d+$/.test(v))
+    E(`CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT=${v} must be an integer >= 0 (0 = uncapped)`);
+}
 
 // ── Error monitoring (GlitchTip / Sentry; REQUIRED) ──────────────────────────
 // SENTRY_DSN is boot-REQUIRED in every environment (owner call 2026-08-22 —

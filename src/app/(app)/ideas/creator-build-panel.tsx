@@ -277,10 +277,10 @@ export function CreatorBuildPanel({
           </div>
         </div>
 
-        {/* Bottom bar — Start chat gates on the FULL card, portrait included
-            (owner ruling: `ready` flips only when every section AND the avatar
-            landed — in practice the portrait finishes inside the text window,
-            so this costs ~0s). The finish line is the CAST PAGE, one click
+        {/* Bottom bar — Start chat gates on the FULL card (`ready` flips when
+            every text section is done and the portrait has SETTLED — done or
+            failed; a failed portrait keeps its retry on the Ready card, owner
+            ruling 2026-08-23). The finish line is the CAST PAGE, one click
             away — landing never swaps this layout out from under the user.
             §07: sticky on a phone (the sheet is tall and this is the exit),
             parked above AppNav's mobile tab bar and safe-area aware; ordinary
@@ -304,7 +304,7 @@ export function CreatorBuildPanel({
             </Link>
           ) : (
             <span className="font-mono text-[10px] text-muted-foreground">
-              enables when the whole card — portrait included — is ready
+              enables when the whole card is ready
             </span>
           )}
           {/* The full editor is a CHARACTER page — it only exists once the

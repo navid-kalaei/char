@@ -557,3 +557,27 @@ money, refund, reroll, restore-lore, brake, cap, and isolation sections
 unchanged and green.
 
 Phase 4 spend: $0.3612 wallet (QA), ≈ $0.062 platform LLM COGS.
+
+## 9. First-portrait resilience (2026-08-23 incident)
+
+Four builds on one idea kicked four portraits inside ~30 s; Novita served two
+in 43 s and the other two missed the 90 s wall (`image_generation_failed`
+`code=timeout`, GlitchTip `upstream:images.generate status=timeout`), while the
+same `quick` model answered a batch in 8 s a minute later — provider queue
+latency under a burst, and the runner had no retry, so two finished
+characters sat as avatar-less drafts. Shipped in `creator-build.ts`:
+
+- **Retry once on timeout** (`PORTRAIT_TIMEOUT_RETRIES=1`): `generateImage`
+  now reports `timedOut` on a `generation_failed`; the hold was released, the
+  seed is frozen, so the retry is free and faithful.
+- **150 s budget for the build's portrait** (`PORTRAIT_TIMEOUT_MS`, via the
+  server-internal `GenerateImageInput.timeoutMs`) — the runner is detached
+  with a 15-min lease; interactive studio renders keep 90 s.
+- **Burst brake** `CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT` (default 2, per
+  process): first portraits queue on a slot pool; excess kicks wait.
+- **`ready` needs the portrait SETTLED, not landed** — done OR failed. A failed
+  portrait keeps its retry on the Ready card (`retryBuildSection` works on a
+  ready member; the lease never filtered on `draft`).
+
+Suite: `test:creator-build` §4c–4e (`FAKE_IMAGE_TIMEOUT_ONCE` marker in
+`images/render.ts`; the burst check fails at cap 5 — peak 3 — so it is live).
