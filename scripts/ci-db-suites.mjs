@@ -36,6 +36,8 @@ const SUITES = [
   ["test:task-outcome", {}],
   ["test:prompt-admin", {}],
   ["test:prompt-lifecycle", {}],
+  // Prompt playground + the activation gate (a version needs a passed test).
+  ["test:playground", {}],
   // LangfusePlatform adapter — live portion SKIPS cleanly when LANGFUSE_HOST is unset.
   ["test:langfuse", {}],
   // Dynamic memory tier — extraction eval harness (scenarios A–R).

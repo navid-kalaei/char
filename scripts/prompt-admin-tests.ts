@@ -68,6 +68,7 @@ async function main() {
   }
 
   const admin = await import("../src/lib/prompts/admin-prompts.ts");
+  const playground = await import("../src/lib/prompts/playground.ts");
   const store = await import("../src/lib/prompts/prompt-store.ts");
   const catalog = await import("../src/lib/billing/char-catalog.ts");
   const { lineDiff } = await import("../src/lib/prompts/line-diff.ts");
@@ -90,6 +91,7 @@ async function main() {
   async function wipe(): Promise<void> {
     await pgPool.query(`DELETE FROM llm_prompt_audit WHERE task = $1`, [TASK]);
     await pgPool.query(`DELETE FROM llm_task_run WHERE task = $1`, [TASK]);
+    await pgPool.query(`DELETE FROM llm_prompt_test_run WHERE task = $1`, [TASK]);
     await pgPool.query(`DELETE FROM llm_prompt WHERE task = $1`, [TASK]);
     store.reloadPrompts();
     // Re-seed v1 (active) so every block starts from a known baseline.
@@ -176,6 +178,17 @@ async function main() {
   // ── Activate + audit + reload ───────────────────────────────────────────
   console.log("\n  activate + audit + reload:");
   const v2 = (await versionRows()).find((v) => v.version === 2);
+  // Playground gate: an admin-authored, never-live version needs one PASSED
+  // test of its exact template+model first (full coverage: prompt-playground-tests).
+  check(
+    "activating an UNTESTED admin version is refused (playground gate)",
+    await throws(() => admin.activateVersion({ task: TASK, promptId: v2?.id ?? "", actorUserId: ACTOR })),
+  );
+  await pgPool.query(
+    `INSERT INTO llm_prompt_test_run (task, template_sha256, model, variables, passed, created_by)
+     VALUES ($1, $2, $3, '{}'::jsonb, true, $4)`,
+    [TASK, playground.templateSha256(DECLARED_TEMPLATE), PRIMARY, ACTOR],
+  );
   await admin.activateVersion({ task: TASK, promptId: v2?.id ?? "", actorUserId: ACTOR });
   const afterActivate = await versionRows();
   const activeRows = afterActivate.filter((v) => v.active);

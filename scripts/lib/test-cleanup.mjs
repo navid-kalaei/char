@@ -262,6 +262,12 @@ export async function wipeTestFootprint(pool, opts) {
       `DELETE FROM llm_prompt_audit WHERE actor_user_id = ANY($1)`,
       [idArr],
     );
+    // Playground test runs are keyed by the ADMIN who ran them (created_by).
+    await del(
+      "llm_prompt_test_run",
+      `DELETE FROM llm_prompt_test_run WHERE created_by = ANY($1)`,
+      [idArr],
+    );
   }
 
   // ── The plain user-keyed tables.
