@@ -50,6 +50,10 @@ export interface IrreversibilityModalProps {
    * Default `warning` = the amber permanence family.
    */
   tone?: "warning" | "destructive";
+  /** Keep the CTA off even when agreed — for a confirm whose preview carries
+   *  unmet prerequisites (the chat publish checklist): the rows say what's
+   *  left, the button stays muted until they're ✓. */
+  confirmDisabled?: boolean;
   /** Perform the irreversible action. Throwing keeps the modal open and shows
    *  the message inline (inputs are never lost); resolving is the caller's cue
    *  to move on (it usually closes this modal for a success step). */
@@ -76,6 +80,7 @@ function IrreversibilityModalOpen({
   busyLabel = "Publishing…",
   cancelLabel = "Cancel",
   tone = "warning",
+  confirmDisabled = false,
   onConfirm,
 }: IrreversibilityModalProps) {
   const destructive = tone === "destructive";
@@ -139,7 +144,7 @@ function IrreversibilityModalOpen({
           <Button
             type="button"
             onClick={() => void confirm()}
-            disabled={!agreed || busy}
+            disabled={!agreed || busy || confirmDisabled}
             // Muted, not just translucent, while the agree box is unchecked:
             // a disabled blue button still reads as "the thing to press".
             // Destructive stays muted-RED rather than muted-grey (§04): the

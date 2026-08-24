@@ -1,10 +1,17 @@
 "use client";
 
 // Chat publishing (community slice 4a, chat-publishing wireframe §01/§04):
-// the publish flow from the chat header ⋯, the persona gate that resolves
-// in place (never a dead-end), the anonymous toggle in the shared
+// the publish flow from the chat header ⋯, the anonymous toggle in the shared
 // IrreversibilityModal's footer `options` slot, and the owner-side manage/
 // delete modals. The server re-derives every gate — everything here is UX.
+//
+// The prerequisites (a public character, a published persona) are a CHECKLIST
+// AT THE TOP OF THE CONFIRM, not a separate "step 1 of 2" screen: each unmet
+// row carries the door that resolves it in place (the persona flow, the
+// character flow), the row flips ✓ when that flow returns, and the CTA lights
+// the moment both are ✓ — no "Continue →", no extra modal. The earlier gate
+// screen had no door for the character at all, which made a chat on a
+// never-published character impossible to publish from here.
 
 import * as React from "react";
 import Link from "next/link";
@@ -18,6 +25,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { PersonaPublishFlow } from "@/components/community/persona-publish-flow";
+import {
+  CharacterPublishFlow,
+  type CharacterPublishTarget,
+} from "@/components/community/character-publish-flow";
 import { COMMUNITY_CHATS_API, communityChatApi } from "@/lib/api-urls";
 
 /** Server-derived publish state, computed in chat-room.tsx (RSC) and refreshed
@@ -33,6 +44,20 @@ export interface ChatPublishInfo {
   visibleMessageCount: number;
   /** B1: the chat's pinned card is live in the public catalog. */
   characterPublic: boolean;
+  /** When it isn't: how that gate can be resolved from here — the character
+   *  publish flow's props (the chat is pinned to the lineage's current card, so
+   *  publishing it is what unlocks this chat), or the plain reason it can't be
+   *  (an older snapshot, a deleted character). Null when already public. */
+  characterPublish:
+    | {
+        kind: "flow";
+        ref: string;
+        nextSeq: number;
+        allowImageGeneration: boolean;
+        target: Omit<CharacterPublishTarget, "ref">;
+      }
+    | { kind: "blocked"; reason: string }
+    | null;
   /** The ACTIVE persona — what the publish pins. Null = none selected. */
   persona: {
     /** The persona's humane SHORT ref — §10 A2's one id, and what the publish
@@ -58,7 +83,14 @@ export interface ChatPublishInfo {
   } | null;
 }
 
-type Step = null | "gate" | "personaFlow" | "confirm" | "done" | "manage" | "deleteConfirm";
+type Step =
+  | null
+  | "personaFlow"
+  | "characterFlow"
+  | "confirm"
+  | "done"
+  | "manage"
+  | "deleteConfirm";
 
 export function ChatPublishModals({
   info,
@@ -91,15 +123,16 @@ function Flows({
   onClose: () => void;
 }) {
   const router = useRouter();
-  // The gate only appears when something is private (wireframe §01); the
-  // persona check flips ✓ in place when the inline flow publishes it.
+  // The two checks flip ✓ in place when their inline flow publishes; the
+  // checklist only renders when something was private at open (wireframe §01)
+  // and then stays, so the user sees the ✓ land.
   const [personaPublished, setPersonaPublished] = React.useState(
     info.persona !== null && info.persona.publishedSeq !== null && !info.persona.publishedRemoved,
   );
-  const gateNeeded = !info.characterPublic || !personaPublished;
-  const [step, setStep] = React.useState<Step>(
-    mode === "manage" ? "manage" : gateNeeded ? "gate" : "confirm",
-  );
+  const [characterPublished, setCharacterPublished] = React.useState(info.characterPublic);
+  const [checklist] = React.useState(!info.characterPublic || !personaPublished);
+  const ready = characterPublished && personaPublished;
+  const [step, setStep] = React.useState<Step>(mode === "manage" ? "manage" : "confirm");
 
   // Publish inputs live at this level so the gate → confirm transition and an
   // in-modal error never lose them.
@@ -118,82 +151,73 @@ function Flows({
 
   const personaName = info.persona?.name ?? "your persona";
 
-  // ── Persona gate (§01 "step 1 of 2") ───────────────────────────────────────
+  // ── The checklist (§01's two checks), rendered INSIDE the confirm ─────────
   // Not an error screen: each unmet row carries the action that resolves it in
-  // place, and Continue only lights when both are ✓.
-  const gate = (
-    <Modal
-      open={step === "gate"}
-      onClose={onClose}
-      title={
-        <span className="flex flex-1 items-center gap-2.5">
-          <span
-            aria-hidden
-            className="flex size-5.5 shrink-0 items-center justify-center rounded-md border border-warning/40 bg-warning/15 text-xs font-semibold text-warning"
-          >
-            !
-          </span>
-          <span className="min-w-0 flex-1">Publish this chat</span>
-          <span className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-            step 1 of 2
-          </span>
-        </span>
-      }
-      className="sm:max-w-md"
-      footer={
-        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-          <Button type="button" variant="outline" onClick={onClose} className="w-full sm:w-auto">
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={!info.characterPublic || !personaPublished}
-            onClick={() => setStep("confirm")}
-            className="w-full disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 sm:w-auto"
-          >
-            Continue →
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-3">
-        <p className="text-[13px] leading-relaxed text-muted-foreground">
-          A chat can only be published once its pieces are public. Two quick checks:
-        </p>
+  // place, and the CTA lights when both are ✓.
+  const characterDoor = info.characterPublish;
+  const checklistRows = checklist ? (
+    <div className="space-y-2">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
+        Before it goes live
+      </p>
+      <GateRow
+        ok={characterPublished}
+        title={characterPublished ? "Character is public" : "Character isn't public"}
+        detail={
+          characterPublished
+            ? `${info.characterName} · published`
+            : characterDoor?.kind === "blocked"
+              ? characterDoor.reason
+              : `${info.characterName} is still private — stories live on its public page.`
+        }
+        action={
+          !characterPublished && characterDoor?.kind === "flow" ? (
+            <Button type="button" size="sm" onClick={() => setStep("characterFlow")}>
+              Publish it
+            </Button>
+          ) : null
+        }
+      />
+      <GateRow
+        ok={personaPublished}
+        title={personaPublished ? "Persona is published" : "Persona isn't published"}
+        detail={
+          info.persona === null
+            ? "Pick a persona in the chat header first — the story shows who you spoke as."
+            : info.persona.publishedRemoved
+              ? `${personaName}'s public page was removed — switch to another persona to publish.`
+              : personaPublished
+                ? `${personaName} has a public page`
+                : `${personaName} is still private`
+        }
+        action={
+          info.persona !== null && !personaPublished && !info.persona.publishedRemoved ? (
+            <Button type="button" size="sm" onClick={() => setStep("personaFlow")}>
+              Publish it
+            </Button>
+          ) : null
+        }
+      />
+    </div>
+  ) : null;
 
-        <GateRow
-          ok={info.characterPublic}
-          title={info.characterPublic ? "Character is public" : "Character isn't public"}
-          detail={
-            info.characterPublic
-              ? `${info.characterName} · already published`
-              : `${info.characterName} isn't in the public catalog, so this chat can't be published yet.`
-          }
-        />
-
-        <GateRow
-          ok={personaPublished}
-          title={personaPublished ? "Persona is published" : "Persona isn't published"}
-          detail={
-            info.persona === null
-              ? "Pick a persona in the chat header first — the story shows who you spoke as."
-              : info.persona.publishedRemoved
-                ? `${personaName}'s public page was removed — switch to another persona to publish.`
-                : personaPublished
-                  ? `${personaName} has a public page`
-                  : `${personaName} is still private`
-          }
-          action={
-            info.persona !== null && !personaPublished && !info.persona.publishedRemoved ? (
-              <Button type="button" size="sm" onClick={() => setStep("personaFlow")}>
-                Publish it
-              </Button>
-            ) : null
-          }
-        />
-      </div>
-    </Modal>
-  );
+  // ── The inline character publish (a door on the checklist) ────────────────
+  const characterFlow =
+    characterDoor?.kind === "flow" ? (
+      <CharacterPublishFlow
+        active={step === "characterFlow"}
+        character={{ ...characterDoor.target, ref: characterDoor.ref }}
+        publisher={info.publisher}
+        nextSeq={characterDoor.nextSeq}
+        allowImageGeneration={characterDoor.allowImageGeneration}
+        onClose={() => setStep("confirm")}
+        onPublished={() => {
+          // Back to the confirm with the check flipped ✓ — never a dead-end.
+          setCharacterPublished(true);
+          setStep("confirm");
+        }}
+      />
+    ) : null;
 
   // ── The inline persona publish (layered over the gate, wireframe §01) ──────
   const personaFlow =
@@ -208,11 +232,11 @@ function Flows({
         publisher={info.publisher}
         nextSeq={1}
         active={step === "personaFlow"}
-        onClose={() => setStep("gate")}
+        onClose={() => setStep("confirm")}
         onPublished={() => {
-          // Back to the gate with the check flipped ✓ — never a dead-end.
+          // Back to the confirm with the check flipped ✓ — never a dead-end.
           setPersonaPublished(true);
-          setStep("gate");
+          setStep("confirm");
         }}
       />
     ) : null;
@@ -248,6 +272,7 @@ function Flows({
 
   const publishPreview = (
     <div className="space-y-3.5">
+      {checklistRows}
       <div className="space-y-1.5">
         <label htmlFor="publish-title" className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
           Title
@@ -276,7 +301,7 @@ function Flows({
           placeholder="A line about where this one goes…"
         />
         <p className="text-[10.5px] text-muted-foreground/70">
-          ✎ Title &amp; description stay editable after publishing — the transcript does not.
+          ✎ Title & description stay editable after publishing — the transcript does not.
         </p>
       </div>
 
@@ -360,7 +385,7 @@ function Flows({
               <span>
                 The persona shows as an{" "}
                 <strong className="font-medium text-foreground">unlinked snapshot</strong> — its name
-                and avatar appear, but it doesn&rsquo;t link back to your persona page. A live link
+                and avatar appear, but it doesn’t link back to your persona page. A live link
                 would reveal who you are.
               </span>
             </p>
@@ -401,6 +426,7 @@ function Flows({
       ]}
       agreeLabel="I understand publishing is permanent."
       confirmLabel="Publish"
+      confirmDisabled={!ready}
       options={
         // §01 draws the anonymous option as a switch, and its label goes from
         // muted to foreground when it's on — the state has to read at a glance
@@ -570,7 +596,7 @@ function Flows({
           <span aria-hidden className="shrink-0">🔒</span>
           <span>
             The <strong className="font-medium text-foreground">transcript is frozen</strong> — it
-            can&rsquo;t be edited or added to. Only the title &amp; description above change.
+            can’t be edited or added to. Only the title & description above change.
           </span>
         </p>
         {manageError ? (
@@ -605,7 +631,7 @@ function Flows({
               ? "The record stays anonymous — you're still not named."
               : `${info.publisher.name}${info.publisher.handle ? ` · @${info.publisher.handle}` : ""}`}
           </p>
-          <p className="text-[9.5px] text-muted-foreground/70">forks &amp; lineage keep their trail</p>
+          <p className="text-[9.5px] text-muted-foreground/70">forks & lineage keep their trail</p>
         </div>
       }
       consequences={[
@@ -626,7 +652,7 @@ function Flows({
 
   return (
     <>
-      {gate}
+      {characterFlow}
       {personaFlow}
       {confirm}
       {doneModal}

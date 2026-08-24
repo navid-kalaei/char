@@ -30,6 +30,7 @@ import { getProvider } from "@/lib/connection/providers";
 import { resolveChatCreditGate } from "@/lib/billing/chat-billing";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { upstreamCharacterUpdate } from "@/lib/community/published-characters";
+import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { ChatPanel } from "./[id]/chat-panel";
 import { TrackCharacterOpen } from "@/components/track-character-open";
 
@@ -165,6 +166,40 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
       forkProvenanceForChat(userId, chat.id),
     ]);
   const visibleMessages = chat.messages.filter((m) => !m.hidden);
+  // How the B1 character gate can be resolved FROM the publish modal when the
+  // pinned card isn't public. Publishing the lineage makes its CURRENT card a
+  // published version, so that unlocks this chat only while the chat is pinned
+  // to that card; an older snapshot has to be brought forward first (the
+  // version banner), and a deleted character can't be published at all — both
+  // are said plainly rather than offered as a door that wouldn't open.
+  const liveCharacter = characterPublic
+    ? null
+    : ((await livePublishedByLineage(userId)).get(lineageId) ?? null);
+  const characterPublish = characterPublic
+    ? null
+    : characterDeleted
+      ? {
+          kind: "blocked" as const,
+          reason: `${character.name} was deleted, so this chat can't be published.`,
+        }
+      : newerSnapshotAvailable
+        ? {
+            kind: "blocked" as const,
+            reason: `This chat is pinned to an older version of ${character.name}. Switch it to the latest version (the banner above), then publish from here.`,
+          }
+        : {
+            kind: "flow" as const,
+            ref: current.id,
+            nextSeq: (liveCharacter?.currentSeq ?? 0) + 1,
+            allowImageGeneration: liveCharacter?.allowImageGeneration ?? false,
+            target: {
+              name: current.name,
+              description: current.description,
+              personality: current.personality ?? "",
+              tags: current.tags,
+              avatarPath: current.avatarPath,
+            },
+          };
   const publishInfo = {
     chatId: chat.id,
     characterName: character.name,
@@ -178,6 +213,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
     })),
     visibleMessageCount: visibleMessages.length,
     characterPublic,
+    characterPublish,
     persona: activePersona
       ? {
           ref: activePersona.id,
