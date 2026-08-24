@@ -23,6 +23,7 @@
 // Usage: node scripts/stripe-preflight.mjs [envfile]   (default .env.production;
 // a *.enc path is decrypted via sops). Run by deploy.sh right after check:env.
 
+import { readFileSync } from "node:fs";
 import { readEnvFile } from "./lib/env-file.mjs";
 
 const path = process.argv[2] ?? ".env.production";
