@@ -759,7 +759,16 @@ const publishedChatCardCols = {
   characterPublicId: publishedChat.characterPublicId,
   messageCount: publishedChat.messageCount,
   publishedAt: publishedChat.publishedAt,
-  publisherUserId: publishedChat.publisherUserId,
+  // Decision 1 IN THE QUERY, not the caller: an anonymous row's publisher id
+  // never leaves the database, so no shelf can resolve it to a handle. (The
+  // identity shelves additionally exclude anonymous rows in their WHERE; on
+  // the content shelves — character page, `/s` index — this CASE is what makes
+  // the row render "Anonymous".)
+  publisherUserId: sql<
+    string | null
+  >`case when ${publishedChat.anonymous} then null else ${publishedChat.publisherUserId} end`.as(
+    "publisher_user_id",
+  ),
   viewCount: publishedChat.viewCount,
   forkCount: publishedChat.forkCount,
 };
