@@ -178,6 +178,11 @@ function bootServer({ port, distDir, gallery }) {
       CHAR_FAKE_INFERENCE: "prompt=1;completion=1;cost=0;reply=test",
       // The launch flag under test. Unset = the production default (off).
       ...(gallery ? { CHAR_GALLERY: gallery } : { CHAR_GALLERY: "" }),
+      // PIN the nav threshold: `next dev` loads the repo's .env.local, where a
+      // dev machine may set CHAR_GALLERY_NAV_MIN=1 — which would show the nav
+      // entry "below the threshold" and fail that check locally while CI (no
+      // .env.local) passes. Explicit process env beats .env.local in Next.
+      CHAR_GALLERY_NAV_MIN: "24",
       CHAR_CHARACTER_PUBLISH_RATE_PER_MIN: "1000",
       CHAR_CHARACTER_PUBLISH_RATE_PER_DAY: "10000",
       CHAR_IMAGE_PUBLISH_RATE_PER_MIN: "1000",
