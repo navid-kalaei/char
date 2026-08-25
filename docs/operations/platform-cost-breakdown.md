@@ -18,14 +18,29 @@ tokens, in / out:
 
 | Model | We pay | We charge |
 |---|---|---|
-| char-deep | $1.30 / $2.60 | $3.90 / $7.80 |
+| char-deep-0813 **(default)** | $0.66 / $1.98 | $2.00 / $6.00 |
+| char-deep (0423) | $1.30 / $2.60 | $3.90 / $7.80 |
+| char-flash (0423) | $0.13 / $0.28 | $0.40 / $0.90 |
+| char-flash-0731 | $0.14 / $0.28 | $0.50 / $0.90 |
+| char-v32 | $0.29 / $0.43 | $0.90 / $1.30 |
+| char-glm | $0.75 / $3.15 | $2.30 / $9.50 |
+| char-minimax | $0.30 / $1.20 | $0.90 / $3.60 |
+| char-mimo | $0.14 / $0.28 | $0.50 / $0.90 |
+| char-mimo-pro | $0.435 / $0.87 | $1.40 / $2.70 |
+| char-magnum | $3.00 / $5.00 | $9.00 / $15.00 |
 | char-prime, char-rp | ~$0.80 / $1.60 | $2.40 / $4.80 |
+| char-aion3 | $3.00 / $6.00 | $9.00 / $18.00 |
+| char-aion3-mini | $0.70 / $1.40 | $2.10 / $4.20 |
 | char-saga | ~$0.67 / $0.77 | $2.00 / $2.30 |
 | char-cydonia | ~$0.30 / $0.50 | $0.90 / $1.50 |
 | char-hermes | ~$0.13 / $0.40 | $0.40 / $1.20 |
 | char-extract (memory) | $0.05 / $0.08 | $0.20 / $0.30 |
 | char-concept (creator) | $0.77 / $2.56 | $1.50 / $9.50 |
 | char-screen (vision critic) | **$0.80** / $1.00 | $0.80 / $2.30 |
+
+*"We pay" is the UNDISCOUNTED list rate of the worst host each model is pinned
+to (2026-08-25) — not the discounted rate, because discounts lapse and a price
+has to hold for weeks (`margin-policy.ts`).*
 
 - A typical char-prime turn measures ≈ **$0.007 charged** (~$0.0023 cost) —
   `creator-build-benchmark-2026-08-18.md`.
@@ -35,6 +50,15 @@ tokens, in / out:
 - ⚠ char-screen's input leg is at **1.00× break-even** since OpenRouter's
   2026-08-14 price jump, and screens are platform-paid (bucket 3) — open
   decision in `char-screen-margin-2026-08-17.md`.
+- ⚠ char-deep-0813 (the default since 2026-08-25) keeps `allow_fallbacks` on so
+  the default model cannot go down, and its hosts are bimodal: the two preferred
+  hosts cost $0.66/$1.98, the other thirteen $1.32–$1.45 / $3.96–$4.36. A turn
+  served off that wall during an outage of both preferred hosts earns ~**1.38×**
+  — profitable, but under the warn band. `check:catalog` cannot see this (it
+  compares against the single declared `cost`, not the reachable host set) and
+  the per-debit negative-margin anomaly will not fire at 1.38×; the **daily
+  realized-margin sweep** is the thing that would surface it. Remedy if it does:
+  reprice to $4.00 / $11.90.
 - Refresh: `npm run catalog:reprice -- <catalog> ` previews against live
   OpenRouter list; `scripts/check-catalog.mjs` warns under `MARGIN_WARN` (2×)
   on every deploy.
