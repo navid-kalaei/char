@@ -11,7 +11,6 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.scripts.json",
-
     "test": "vitest run",
     "test:watch": "vitest",
     "test:lorebooks": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-tests.ts",
@@ -212,6 +211,7 @@
     "next": "^16.2.9",
     "pg": "^8.21.0",
     "posthog-js": "^1.376.6",
+    "posthog-node": "^5.51.1",
     "qrcode": "^1.5.4",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",

@@ -16,6 +16,8 @@ import { reportError } from "@/lib/report-error";
 // timestamp column is `ts`, so every call passes it explicitly.
 import { rangeSql, type Range } from "@/lib/analytics/admin-analytics";
 import { PROMPT_FUNNEL_EVENTS } from "@/lib/analytics/prompt-funnel-events";
+import { JOB_LIFECYCLE_EVENTS, jobEventProps } from "@/lib/analytics/job-events";
+import { DISCOVER_SEARCH_EVENT, normalizeSearchTerm } from "@/lib/analytics/search-events";
 import { IMAGE_SCREEN_VERDICTS } from "@/lib/community/types";
 
 /** Allowlisted event names — the client POST endpoint rejects anything else. */
@@ -35,6 +37,12 @@ export const CLIENT_EVENTS = new Set([
   // Names derive from ONE source (prompt-funnel-events.ts) so the allowlist, the
   // emitter, and the dashboard query can't drift apart (fragility rule 5).
   ...PROMPT_FUNNEL_EVENTS,
+  // The ONE client-emittable job-lifecycle event: an explicit user cancel
+  // (import panel etc.). The other four job_* phases are server-emitted only
+  // (job-lifecycle.ts) and deliberately NOT client-forgeable.
+  "job_canceled",
+  // Discover search (rollup-only in PG — see recordEvent's branch).
+  DISCOVER_SEARCH_EVENT,
 ]);
 
 // Per-event props schemas, dispatched by event name (a discriminated union over
@@ -42,7 +50,8 @@ export const CLIENT_EVENTS = new Set([
 // tolerates extra keys; unknown event names have no schema and store props
 // as-is. Validation is LENIENT (parseLenient) — telemetry must never throw on a
 // hot path, so a malformed prop is logged and stored rather than dropped.
-const EVENT_PROPS: Record<string, z.ZodType> = {
+// Exported for the drift-guard test (every job_* name must have a schema).
+export const EVENT_PROPS: Record<string, z.ZodType> = {
   page_view: z.looseObject({}),
   app_heartbeat: z.looseObject({}),
   character_opened: z.looseObject({
@@ -86,6 +95,13 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
   ...Object.fromEntries(
     PROMPT_FUNNEL_EVENTS.map((n) => [n, z.looseObject({ task: z.string().optional() })])
   ),
+  // Discover search — the deliberate user-content exception (public search box
+  // only). Raw rows never land in analytics_event; see the recordEvent branch.
+  [DISCOVER_SEARCH_EVENT]: z.looseObject({ term: z.string() }),
+  // Job lifecycle (Layer 3) — five names, ONE shared props shape, all declared
+  // in job-events.ts (kind/reason are closed enums there). Server-emitted via
+  // emitJobEvent (job-lifecycle.ts); only job_canceled is client-allowlisted.
+  ...Object.fromEntries(JOB_LIFECYCLE_EVENTS.map((n) => [n, jobEventProps])),
   // Concern 6 / gap-8 — one row per memory-extraction ATTEMPT, emitted server-side
   // from entity-extraction.ts (never client-facing, so NOT in CLIENT_EVENTS). This
   // is where structured-adoption % and content_filter rate live, because a detected
@@ -125,6 +141,11 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
     verdict: z.enum(IMAGE_SCREEN_VERDICTS).optional(),
     explicit: z.boolean().optional(),
     latency_ms: z.number().optional(),
+    // Join keys (Layer 3): tie an image row to its parent flow/subject so the
+    // abandonment inference can join client + server events on the same ids.
+    character_id: z.string().optional(),
+    session_id: z.string().optional(),
+    flow: z.string().optional(),
   }),
   // The other half of image_generated: a generation that delivered NOTHING.
   // Images have no run log of their own (unlike llm_task_run), so this row is
@@ -136,6 +157,10 @@ const EVENT_PROPS: Record<string, z.ZodType> = {
     stage: z.enum(["generate", "store", "screen", "record"]).optional(),
     code: z.enum(["timeout", "failed"]).optional(),
     latency_ms: z.number().optional(),
+    // Join keys — same trio as image_generated.
+    character_id: z.string().optional(),
+    session_id: z.string().optional(),
+    flow: z.string().optional(),
   }),
 };
 
@@ -168,6 +193,22 @@ export function shouldReportSinkFailure(now: number): boolean {
 /** Record one behavioral event. Best-effort, never throws. */
 export async function recordEvent(e: EventInput): Promise<void> {
   try {
+    // Discover search takes the AGGREGATE path: an atomic upsert into the
+    // daily rollup (O(distinct terms/day) storage), never a raw event row —
+    // the storage-design decision that lets search capture run unbounded.
+    // PostHog still receives the raw event via the client's track().
+    if (e.name === DISCOVER_SEARCH_EVENT) {
+      const term = normalizeSearchTerm(e.props?.term);
+      if (term) {
+        await db.execute(
+          sql`INSERT INTO search_term_daily (day, term, searches)
+              VALUES (CURRENT_DATE, ${term}, 1)
+              ON CONFLICT (day, term)
+              DO UPDATE SET searches = search_term_daily.searches + 1`
+        );
+      }
+      return;
+    }
     // Validate props against the event's schema (lenient — log + store on miss).
     const schema = EVENT_PROPS[e.name];
     const props = e.props && schema ? parseLenient(schema, e.props, `event:${e.name}`) : e.props;
@@ -437,6 +478,24 @@ export async function sessionize(
     activeDays: days.size,
     lastAt: new Date(times[times.length - 1] ?? prev).toISOString(),
   };
+}
+
+/**
+ * Top normalized search terms over the last `days` (from the daily rollup —
+ * exact counts, tiny scan). The admin-dashboard reader for "what are users
+ * looking for"; per-user slicing is deliberately impossible here (no user_id).
+ */
+export async function topSearchTerms(
+  days: number,
+  limit = 20
+): Promise<{ term: string; searches: number }[]> {
+  const { rows } = await db.execute(
+    sql`SELECT term, sum(searches) AS searches
+          FROM search_term_daily
+         WHERE day >= CURRENT_DATE - ${days}::int
+         GROUP BY term ORDER BY searches DESC, term LIMIT ${limit}`
+  );
+  return rows.map((x) => ({ term: String(x.term), searches: num(x.searches) }));
 }
 
 export async function visitorsPerDay(r: Range): Promise<{ day: string; visitors: number }[]> {

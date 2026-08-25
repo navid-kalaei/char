@@ -5,7 +5,13 @@ import { usePathname, useSearchParams } from "next/navigation";
 import posthog from "posthog-js";
 import { PostHogProvider as PHProvider } from "posthog-js/react";
 import { useSession } from "@/lib/auth/client";
-import { identifyUser, resetAnalytics } from "@/lib/analytics/analytics-client";
+import { disabledEnv } from "@/lib/env-flags";
+import {
+  identifyUser,
+  resetAnalytics,
+  setActivity,
+  REPLAY_SAMPLE_RATE,
+} from "@/lib/analytics/analytics-client";
 
 /**
  * Client-side PostHog bootstrap, mounted once in the root layout.
@@ -25,6 +31,9 @@ const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
 // Cloud default (US). EU is https://eu.i.posthog.com; a self-hosted instance is
 // just its own URL — switching is this one env var, nothing in code.
 const POSTHOG_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com";
+// Autocapture is default-ON when a key is present; NEXT_PUBLIC_POSTHOG_AUTOCAPTURE=off
+// kills it without a deploy (disabledEnv: only an explicit off-token disables).
+const AUTOCAPTURE_ON = !disabledEnv(process.env.NEXT_PUBLIC_POSTHOG_AUTOCAPTURE);
 
 export function PostHogProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -43,7 +52,34 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       // identify() promotes a visitor to a full person profile when they log
       // in. Flip to "always" if you want anonymous person profiles too.
       person_profiles: "identified_only",
+      // Layer 1 — every click/submit/change on product chrome, retroactively
+      // queryable. Bounded: only those three DOM events, and anything inside a
+      // `ph-no-capture` element (chat transcript, editors, studio) is excluded
+      // so user content never rides an $el_text.
+      autocapture: AUTOCAPTURE_ON ? { dom_event_allowlist: ["click", "submit", "change"] } : false,
+      // Layer 2 — session replay, MASKED BY DEFAULT. 18+ platform: every input
+      // and ALL text is masked and image/video/canvas pixels are blocked, so a
+      // replay shows layout + interaction, never chat/persona/prompt text or
+      // generated images. posthog-js has no unmask-text selector, so the
+      // blanket mask is the only fail-safe posture; readable labels come from
+      // autocapture data-attrs instead. Recording starts below (sampled), not
+      // at init.
+      disable_session_recording: true,
+      session_recording: {
+        maskAllInputs: true,
+        maskTextSelector: "*",
+        blockSelector: "img, video, canvas",
+      },
     });
+    // Cost control: record a fraction of sessions (NEXT_PUBLIC_POSTHOG_REPLAY_SAMPLE,
+    // 0 disables). Error events force-start recording for unsampled sessions —
+    // see track() in analytics-client.ts.
+    if (REPLAY_SAMPLE_RATE > 0 && Math.random() < REPLAY_SAMPLE_RATE) {
+      posthog.startSessionRecording();
+    }
+    // A page (re)load means no client-held work is in flight — drop any
+    // activity super-property a closed tab left in session storage.
+    setActivity(null);
   }, []);
 
   if (!POSTHOG_KEY) return <>{children}</>;
