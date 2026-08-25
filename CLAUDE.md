@@ -366,6 +366,14 @@ without touching its own import lines.
   shipped once. `npm run test:body-ceiling` (in `test:guards`) now fails on both
   halves — value drift against `MAX_REQUEST_BODY_CONFIG`, and a key Next would drop
   (validated against **Next's own config schema**, so a future rename trips it too).
+- **Analytics/replay (18+ masking invariant):** PostHog autocapture + masked
+  session replay are on (`docs/features/behavior-tracking.md`). Any NEW surface
+  rendering chat/persona/prompt text or generated images gets `ph-no-capture`
+  on its container — and note that `createPortal` ESCAPES a parent's block, and
+  rrweb masks text but never attributes (no user content in `aria-label`/`alt`
+  on unblocked elements). Long-running flows: emit `job_*` via
+  `emitJobEvent` (`lib/analytics/job-lifecycle.ts`) and set/clear the client
+  `activity` super-property (`setActivity`); event props stay metadata-only.
 - **Errors/observability:** report failures via `src/lib/report-error.ts`
   (Sentry → self-hosted GlitchTip); never leak raw provider/ST errors to the
   client — classify with `src/lib/upstream-error.ts`, scrub with

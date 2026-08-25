@@ -116,6 +116,7 @@ auto-triggered by the `/feature` Claude Code skill.
 ## features/ — how shipped product features work *(current truth)*
 - [character-editing.md](features/character-editing.md) — user-editable characters (v1 / Tier 1, shipped): per-user lineage identity, edit/revert/clone-to-edit, per-chat snapshot pinning
 - [analytics-dashboard.md](features/analytics-dashboard.md) — `/admin/analytics` dashboard (Phase 0 live; Phase 1 behavioral events pending)
+- [behavior-tracking.md](features/behavior-tracking.md) — PostHog layers: autocapture, masked session replay (18+ rules), server job-lifecycle events, the `activity` exit-state super-property
 - [discover-page.md](features/discover-page.md) — the `/` layout: one ranked grid, spotlight as a grid cell, sections-as-chips, "Jump back in"
 - [publish-to-discover.md](features/publish-to-discover.md) — admin publish/unpublish of characters to Discover (self-contained `published_character` catalog; no shared account)
 - [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, modal, nudges, showcase)

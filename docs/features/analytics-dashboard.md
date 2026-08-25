@@ -4,6 +4,11 @@
 > metrics) is live at `/admin/analytics`; the broad Phase-1 behavioral event set
 > is partly landed (activation funnel) and partly pending — see below.
 
+> **See also:** `docs/features/behavior-tracking.md` — the PostHog capture
+> layers shipped 2026-08-24 (autocapture, masked session replay, `job_*`
+> lifecycle events dual-written into `analytics_event`, and the `activity`
+> exit-state super-property).
+
 A self-serve admin analytics dashboard, **rendered entirely inside `/admin`**
 (charts, tables, summaries). Postgres is the primary source of truth; PostHog is
 used only where it's clearly the better engine (clickstream), and its data is
