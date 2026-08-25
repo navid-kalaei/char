@@ -18,13 +18,16 @@ import { COMMUNITY_TARGET_KINDS } from "@/lib/community/types";
  * targets:
  *
  *  - `profile` — its reportable UGC facet is the `bio` target kind;
- *  - `gallery` — the one global browse surface (slice 6c); `entity_id` is the
+ *  - `gallery` — the global image browse surface (slice 6c); `entity_id` is the
  *    active sort, so the funnel can tell "Top" traffic from "New" traffic;
+ *  - `stories` — the global stories index (`/s`), same sort-as-id convention.
+ *    Distinct from the `chat` target kind: that is one story's page, this is
+ *    the browse surface;
  *  - `tag` — `entity_id` is the normalized tag key (`tagKey()`), which is what
  *    makes "which tags do people actually browse" answerable. Tag pages are the
  *    long tail: nothing else in the program says which doorways get used.
  */
-export const ENTITY_KINDS = ["profile", "gallery", "tag", ...COMMUNITY_TARGET_KINDS] as const;
+export const ENTITY_KINDS = ["profile", "gallery", "stories", "tag", ...COMMUNITY_TARGET_KINDS] as const;
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 
 export interface EntityViewProps {

@@ -44,7 +44,6 @@ import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reacti
 import {
   characterUrl,
   ogImageUrl,
-  publishedChatUrl,
   publishedImageUrl,
   slugify,
   startChatUrl,
@@ -69,6 +68,7 @@ import { ReportMenu } from "@/components/community/report-modal";
 import { Comments } from "@/components/community/comments";
 import { TagChip } from "@/components/community/tag-chip";
 import { SortSwitch } from "@/components/community/sort-switch";
+import { StoryRows } from "@/components/community/story-rows";
 import { MessageContent } from "@/components/message-content";
 import { displayTags } from "@/lib/community/tags";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -857,51 +857,25 @@ export default async function CharacterPage(props: PageProps) {
               </Link>
             </div>
           ) : (
-            <ul className="flex flex-col gap-2.5">
-              {chats.map((c) => {
+            <StoryRows
+              rows={chats.map((c) => {
                 const publisher = c.publisherUserId
                   ? chatPublishers.get(c.publisherUserId)
                   : undefined;
-                const by =
-                  publisher && !publisher.banned && publisher.handle
-                    ? `@${publisher.handle}`
-                    : "Anonymous";
-                return (
-                  <li key={c.publicId}>
-                    <Link
-                      href={publishedChatUrl(c.publicId, c.title)}
-                      className="flex items-center gap-3.5 rounded-xl border border-border bg-card/60 px-3.5 py-3 transition-colors hover:bg-secondary/40"
-                    >
-                      {/* §01: every story row leads with the character art. */}
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={publicAvatarApi(row.cardId)}
-                        alt=""
-                        width={40}
-                        height={50}
-                        className="h-[50px] w-10 shrink-0 rounded-lg border border-border/60 object-cover object-top"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">{c.title}</p>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                          {by}
-                          {` · ${c.messageCount} ${c.messageCount === 1 ? "message" : "messages"}`}
-                          {c.forkCount > 0
-                            ? ` · ⑂ ${c.forkCount} ${c.forkCount === 1 ? "fork" : "forks"}`
-                            : ""}
-                        </p>
-                      </div>
-                      <span className="flex shrink-0 items-center gap-3.5 text-[11px] tabular-nums text-muted-foreground">
-                        {c.viewCount > 0 ? <span>◔ {NUMBER_FORMAT.format(c.viewCount)}</span> : null}
-                        <span aria-hidden className="text-muted-foreground/50">
-                          ›
-                        </span>
-                      </span>
-                    </Link>
-                  </li>
-                );
+                return {
+                  publicId: c.publicId,
+                  title: c.title,
+                  by:
+                    publisher && !publisher.banned && publisher.handle
+                      ? `@${publisher.handle}`
+                      : "Anonymous",
+                  messageCount: c.messageCount,
+                  forkCount: c.forkCount,
+                  viewCount: c.viewCount,
+                  artCardId: row.cardId,
+                };
               })}
-            </ul>
+            />
           )}
         </section>
 

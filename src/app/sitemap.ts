@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { absoluteUrl } from "@/lib/community/og";
 import { sitemapEntries } from "@/lib/community/sitemap";
 import { galleryEnabled } from "@/lib/community/gallery";
-import { GALLERY_PATH } from "@/lib/community/urls";
+import { GALLERY_PATH, STORIES_PATH } from "@/lib/community/urls";
 
 /**
  * `/sitemap.xml` — the public pages, for crawlers (§8.1: index every legal
@@ -34,7 +34,9 @@ export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const entries = await sitemapEntries();
-  const staticPaths = ["/", "/terms", ...(galleryEnabled() ? [GALLERY_PATH] : [])];
+  // `/s` (the stories index) is unconditional: it has no launch flag and never
+  // 404s — an empty index still renders its empty state.
+  const staticPaths = ["/", "/terms", STORIES_PATH, ...(galleryEnabled() ? [GALLERY_PATH] : [])];
   return [
     ...staticPaths.map((path) => ({ url: absoluteUrl(path), lastModified: new Date() })),
     ...entries.map((e) => ({ url: absoluteUrl(e.path), lastModified: e.lastModified })),

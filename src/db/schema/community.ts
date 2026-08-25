@@ -180,6 +180,23 @@ export const publishedChat = pgTable(
     index("published_chat_fork_idx")
       .on(table.forkOfPublishedChatId)
       .where(sql`fork_of_published_chat_id IS NOT NULL AND removed_at IS NULL`),
+    // The /s stories index (stories discovery). Two partial indexes over the
+    // live set, the gallery's `published_image_live_recent_idx` posture:
+    // recency serves the "new" chip AND the shell's storiesNavVisible probe
+    // (which runs on nearly every navigation); the fork/length/recency triple
+    // is the DEFAULT "top" sort. EXPLAIN'd at 200k rows: top-N heapsort
+    // 34 ms seq scan → ordered index scan. "viewed" deliberately has no index —
+    // a secondary chip riding a 240-cap top-N is fine until view counts carry
+    // real weight.
+    // <!-- ponytail: no view_count index; add (view_count DESC, published_at
+    //      DESC) WHERE removed_at IS NULL if /s?sort=viewed ever shows up in
+    //      slow-query logs -->
+    index("published_chat_live_recent_idx")
+      .on(table.publishedAt.desc())
+      .where(sql`removed_at IS NULL`),
+    index("published_chat_live_top_idx")
+      .on(table.forkCount.desc(), table.messageCount.desc(), table.publishedAt.desc())
+      .where(sql`removed_at IS NULL`),
     check("published_chat_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
     check("published_chat_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
     check("published_chat_verdict", sql.raw(`screen_verdict IN (${STORED_VERDICTS})`)),

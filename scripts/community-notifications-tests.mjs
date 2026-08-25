@@ -685,6 +685,43 @@ async function run(pool) {
     );
   }
 
+  // ── story_published: the holder fan-out on chat publish ────────────────────
+  console.log("\n— story_published (holder fan-out) —");
+  {
+    // The fork publishes above already exercised it: the author (a holder of
+    // their own character) heard about the actor's continuation and then the
+    // anonymous one — ONE row aggregated on the CHARACTER, count 2, and the
+    // anonymous publish left the newest actor NULL.
+    const authors = await rowsFor(pool, authorId, "story_published");
+    check(
+      "story publishes aggregate on the CHARACTER (count 2, anonymous actor unstored)",
+      authors.length === 1 &&
+        authors[0].target_id === charId &&
+        authors[0].count === 2 &&
+        authors[0].last_actor_user_id === null,
+      JSON.stringify(authors.map((r) => [r.target_id, r.count, r.last_actor_user_id])),
+    );
+    // A fresh publish by the author reaches the other holders, never themselves.
+    const chat2 = await seedChat(pool, authorId, hero.cardId, `Second story ${RUN}`);
+    const res = await author.fetch(
+      "/api/community/chats",
+      json({ chatId: chat2, title: `Second story ${RUN}`, description: "", anonymous: false }),
+    );
+    check("the author publishes another story", res.status === 200, `got ${res.status}`);
+    const held = await rowsFor(pool, holderId, "story_published");
+    check(
+      "the HOLDER is notified, pointing at the character, naming the publisher",
+      held.length === 1 && held[0].target_id === charId && held[0].last_actor_user_id === authorId,
+      JSON.stringify(held.map((r) => [r.target_id, r.last_actor_user_id])),
+    );
+    const authorsAfter = await rowsFor(pool, authorId, "story_published");
+    check(
+      "the publisher does not notify themselves",
+      authorsAfter.length === 1 && authorsAfter[0].count === 2,
+      JSON.stringify(authorsAfter.map((r) => [r.count])),
+    );
+  }
+
   // ── isolation + the page ───────────────────────────────────────────────────
   console.log("\n— /inbox —");
   {
@@ -748,11 +785,12 @@ async function run(pool) {
     );
     const mine = await rowsFor(pool, actorId);
     check(
-      // The one row they legitimately have: forking gave them an unedited clone
-      // of v1, which makes them a HOLDER under §10.4 — the same rule the holder
-      // account exercises. Nothing they did to the author's work is in here.
-      "the DB agrees: the actor's only rows are §10.4 version updates for what they hold",
-      mine.every((r) => r.kind === "character_updated"),
+      // The rows they legitimately have: forking gave them an unedited clone
+      // of v1, which makes them a HOLDER under §10.4 — version updates and new
+      // stories for what they hold. Nothing they did to the author's work is
+      // in here.
+      "the DB agrees: the actor's only rows are §10.4 holder fan-outs for what they hold",
+      mine.every((r) => r.kind === "character_updated" || r.kind === "story_published"),
       JSON.stringify(mine.map((r) => r.kind)),
     );
     const fresh = await bystander.html("/inbox");

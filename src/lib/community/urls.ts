@@ -136,8 +136,15 @@ export function startUrl(
 /** Canonical published-chat ("story", §7) page path — slug from the title. */
 export function publishedChatUrl(publicId: string, title?: string): string {
   const slug = title ? slugify(title) : "";
-  return slug ? `/s/${publicId}/${slug}` : `/s/${publicId}`;
+  return slug ? `${STORIES_PATH}/${publicId}/${slug}` : `${STORIES_PATH}/${publicId}`;
 }
+
+/**
+ * The global stories index — the `s` namespace's INDEX, the `/i`↔`/i/<id>`
+ * shape applied to stories. "Stories" survives as the nav label, never as a
+ * path (§15.14).
+ */
+export const STORIES_PATH = "/s";
 
 /**
  * The global image gallery (§7, slice 6c) — the `i` namespace's INDEX (§11.2),
@@ -187,9 +194,11 @@ export function tagUrl(rawTag: string): string {
  *    a member need different cards.
  *
  * (`t` is a real page prefix; its id is the normalized `tagKey()`, exactly as
- * `/t/[tag]` resolves.)
+ * `/t/[tag]` resolves. `st` is the stories INDEX — `/s` itself, the `g`↔`i`
+ * split again: its id is the SORT, and it stays distinct from `s` because the
+ * index and a member need different cards.)
  */
-export const OG_KINDS = ["c", "s", "p", "u", "i", "g", "t"] as const;
+export const OG_KINDS = ["c", "s", "p", "u", "i", "g", "t", "st"] as const;
 export type OgKind = (typeof OG_KINDS)[number];
 
 /** Prefix kept beside the builders so `proxy.ts`'s allowlist, the route, the

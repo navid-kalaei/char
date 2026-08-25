@@ -32,12 +32,16 @@ import { fetchPublicAvatar, listPublicCharacters } from "@/lib/characters/public
 import { getBlob } from "@/lib/images/blobs";
 import { isExplicitGeneratedHash } from "@/lib/images/provenance";
 import { attributionUsers, getPublicProfile } from "@/lib/community/profiles";
-import { getPublishedChat, listPublishedChatsForUser } from "@/lib/community/published-chats";
+import {
+  getPublishedChat,
+  listPublishedChats,
+  listPublishedChatsForUser,
+} from "@/lib/community/published-chats";
 import { getPublishedImage } from "@/lib/community/published-images";
 import { galleryEnabled, listGallery, listGalleryForCharacters } from "@/lib/community/gallery";
 import { hasTagKey, tagLabel } from "@/lib/community/tags";
-import { tagKey, type GallerySort } from "@/lib/community/types";
-import { parseGallerySort } from "@/lib/community/validators";
+import { tagKey, type GallerySort, type PublishedChatSort } from "@/lib/community/types";
+import { parseGallerySort, parsePublishedChatSort } from "@/lib/community/validators";
 import {
   getPublishedPersona,
   getVersionContent,
@@ -318,6 +322,42 @@ async function galleryCard(sort: string): Promise<OgCard | null> {
   };
 }
 
+/** One subtitle per sort — exhaustive, the `GALLERY_SUBTITLES` rule. */
+const STORIES_SUBTITLES: Record<PublishedChatSort, string> = {
+  top: "The most-forked stories",
+  viewed: "The most-read stories",
+  new: "The newest stories",
+};
+
+/**
+ * The stories index (`/s`). `id` is the SORT, the `galleryCard` convention —
+ * but no launch flag: the page is always live. Lead art is a SAFE character
+ * portrait probed exactly as `tagCard` does; an empty feed gets no card.
+ */
+async function storiesIndexCard(sort: string): Promise<OgCard | null> {
+  const parsed = parsePublishedChatSort(sort);
+  const rows = await listPublishedChats(parsed);
+  if (rows.length === 0) return null;
+  let art: string | null = null;
+  let explicit = false;
+  for (const row of rows.slice(0, LEAD_PROBE)) {
+    const resolved = await leadCharacterArt(row.characterPublicId);
+    art = resolved.art;
+    explicit = resolved.explicit;
+    if (resolved.art && !resolved.explicit) break;
+  }
+  return {
+    eyebrow: "CHAR · STORIES",
+    title: "Stories",
+    subtitle: STORIES_SUBTITLES[parsed],
+    stat: stat(rows.length, "story"),
+    art,
+    round: false,
+    full: true,
+    explicit,
+  };
+}
+
 /**
  * A tag page (`/t/[tag]`). `id` is the normalized `tagKey()`, exactly as the
  * page resolves it — so one tag is one card as well as one URL (§7.1). A tag
@@ -380,6 +420,8 @@ export async function resolveOgCard(kind: OgKind, id: string): Promise<OgCard | 
       return galleryCard(id);
     case "t":
       return tagCard(id);
+    case "st":
+      return storiesIndexCard(id);
     default:
       return assertNever(kind);
   }

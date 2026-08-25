@@ -722,6 +722,14 @@ This asymmetry is intentional; don't "fix" it.
   since the fan-out asks by CARD across all users (EXPLAIN'd at 200k rows,
   11.7 ms seq scan → 0.03 ms). Note a FORKER becomes a holder — the fork's
   entitlement lineage is an unedited clone — which is correct and intended.*
+  *Extended (stories discovery, 2026-08-25): `publishChat` reuses the same
+  holder fan-out for **`story_published`** — every holder of ANY published
+  version of the pinned character (current included, unlike
+  `character_updated`), aggregated on the CHARACTER target so repeat publishes
+  fold into one "N new stories" row. Recipients are holders, deliberately NOT
+  favoriters: "who favorited X" is the query Epic G's favorite schema
+  structurally forbids (owner decision 2026-08-25), and holders are the
+  stronger interaction signal anyway.*
 - **Moderation SLA (decided)**: `underage` + `nonconsensual` reports → human
   review within **24 h**, immediate admin email on report creation + queue
   priority sort. The email hook ships with the **first public UGC** (plan

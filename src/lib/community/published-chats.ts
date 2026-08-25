@@ -19,15 +19,21 @@
 //                        (refuse blocks, any flag is stored as the queue trail)
 //   6. insert          — public id mint + parent/message rows in one tx
 
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql, type AnyColumn } from "drizzle-orm";
 import {
   db,
   chat as chatTable,
   chatMessage,
+  characterLineage,
   publishedChat,
   publishedChatMessage,
+  publishedCharacter,
 } from "@/db/index";
-import { publishedCharacterForCard } from "@/lib/characters/published-catalog";
+import {
+  listCharacterVersions,
+  liveOnly as liveCharacter,
+  publishedCharacterForCard,
+} from "@/lib/characters/published-catalog";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { assertNever } from "@/lib/utils";
 import { applyTemplating } from "@/lib/prompts/templating";
@@ -36,7 +42,7 @@ import { reportError } from "@/lib/report-error";
 import { numEnv } from "@/lib/env-flags";
 import { getCard } from "@/lib/characters/character-store";
 import { getActivePersona } from "@/lib/personas/personas";
-import { notify } from "@/lib/community/notifications";
+import { notify, notifyMany } from "@/lib/community/notifications";
 import { publishedStateForPersona } from "@/lib/community/published-personas";
 import { targetOwner } from "@/lib/community/targets";
 import { screenPublishText } from "@/lib/community/publish-screen";
@@ -358,6 +364,33 @@ export async function publishChat(
           });
         }
       }
+      // §10.4 fan-out (the `character_updated` holder shape, published-characters
+      // `notifyPublish`): everyone whose lineage sits on ANY published version of
+      // this character hears about the new story. Aggregated on the CHARACTER
+      // target — three publishes fold into one "3 new stories" row, and the row
+      // opens the character page's stories shelf, not one story. Recipients are
+      // HOLDERS, deliberately not favoriters: "who favorited X" is a query the
+      // favorites schema structurally forbids (Epic G). `notifyMany` swallows its
+      // own errors and drops the publisher; anonymity rides `anonymousActor`.
+      const versionCards = (await listCharacterVersions(catalog.publicId)).map((v) => v.cardId);
+      if (versionCards.length > 0) {
+        const holders = await db
+          .selectDistinct({ userId: characterLineage.userId })
+          .from(characterLineage)
+          // ONE array param via sql.param — a bare `${arr}` renders n
+          // placeholders and compiles to invalid SQL inside ANY() (rule 15).
+          .where(sql`${characterLineage.currentCardId} = ANY(${sql.param(versionCards)}::text[])`);
+        await notifyMany(
+          holders.map((h) => h.userId),
+          {
+            kind: "story_published",
+            targetKind: "character",
+            targetId: catalog.publicId,
+            actorUserId: userId,
+            anonymousActor: input.anonymous,
+          },
+        );
+      }
       return { ok: true, publicId, title: input.title };
     } catch (err) {
       if (isUniqueViolation(err)) {
@@ -666,14 +699,25 @@ export interface PublishedChatCard {
  * `published_at` breaks its ties — the chip is present and honest rather than
  * hidden and then bolted on.
  */
+// `desc nulls last`, not drizzle's `desc()`: the /s index's partial indexes are
+// built `DESC NULLS LAST` (drizzle-kit's spelling), and the planner refuses a
+// NULLS LAST index for a bare-`DESC` (= NULLS FIRST) ordering even on NOT NULL
+// columns — the mismatch cost a 23 ms top-N heapsort at 200k rows in EXPLAIN.
+// All three columns are NOT NULL, so the results are identical either way.
+const descNullsLast = (col: AnyColumn) => sql`${col} desc nulls last`;
+
 function chatShelfOrder(sort: PublishedChatSort) {
   switch (sort) {
     case "top":
-      return [desc(publishedChat.forkCount), desc(publishedChat.messageCount), desc(publishedChat.publishedAt)];
+      return [
+        descNullsLast(publishedChat.forkCount),
+        descNullsLast(publishedChat.messageCount),
+        descNullsLast(publishedChat.publishedAt),
+      ];
     case "viewed":
-      return [desc(publishedChat.viewCount), desc(publishedChat.publishedAt)];
+      return [descNullsLast(publishedChat.viewCount), descNullsLast(publishedChat.publishedAt)];
     case "new":
-      return [desc(publishedChat.publishedAt)];
+      return [descNullsLast(publishedChat.publishedAt)];
     default:
       return assertNever(sort);
   }
@@ -792,4 +836,66 @@ export async function listPublishedChatsForCharacter(
     .where(characterShelfWhere(characterPublicId))
     .orderBy(...chatShelfOrder(sort))
     .limit(limit);
+}
+
+/* ── The `/s` stories index (the `/i` gallery shape applied to stories) ────── */
+
+/** Flat cap, no cursor — gallery parity (`GALLERY_FEED_CAP`). */
+export const STORIES_FEED_CAP = 240;
+
+/** An index row: the shelf card plus the PINNED card id, so a shelf spanning
+ *  many characters can resolve each row's art without a per-row lookup. */
+export interface StoryIndexRow extends PublishedChatCard {
+  characterCardId: string;
+}
+
+/**
+ * The global stories feed. A content shelf like the character shelf, so
+ * ANONYMOUS ROWS ARE INCLUDED (they render "Anonymous"; the filter posture is
+ * documented on {@link listPublishedChatsForCharacter}). The INNER JOIN on the
+ * live catalog is the gallery's posture: a story whose character was archived
+ * or removed stays readable at `/s/<id>` but stops headlining the browse
+ * surface — and it guarantees every row's pinned-card art still resolves
+ * through the public-avatar gate.
+ */
+export async function listPublishedChats(
+  sort: PublishedChatSort,
+  limit = STORIES_FEED_CAP,
+): Promise<StoryIndexRow[]> {
+  return db
+    .select({ ...publishedChatCardCols, characterCardId: publishedChat.characterCardId })
+    .from(publishedChat)
+    .innerJoin(
+      publishedCharacter,
+      and(eq(publishedCharacter.publicId, publishedChat.characterPublicId), liveCharacter()),
+    )
+    .where(liveOnly())
+    .orderBy(...chatShelfOrder(sort))
+    .limit(limit);
+}
+
+/** Nav threshold: the sidebar offers Stories once this many live stories exist. */
+const STORIES_NAV_MIN = Math.max(1, numEnv(process.env.CHAR_STORIES_NAV_MIN, 5));
+
+/**
+ * Whether the sidebar offers Stories. The `galleryNavVisible()` shape minus the
+ * launch flag (decision: the page is always live — its content is already
+ * public via `/c` shelves — only the nav slot is volume-gated): an
+ * `OFFSET n-1 LIMIT 1` existence probe, never a `count(*)`, because the shell
+ * runs this on nearly every navigation. False on any failure — a nav entry for
+ * an optional surface must not take the shell down (the gallery's documented
+ * rule-7 exception).
+ */
+export async function storiesNavVisible(): Promise<boolean> {
+  try {
+    const rows = await db
+      .select({ one: sql`1` })
+      .from(publishedChat)
+      .where(liveOnly())
+      .limit(1)
+      .offset(STORIES_NAV_MIN - 1);
+    return rows.length > 0;
+  } catch {
+    return false;
+  }
 }

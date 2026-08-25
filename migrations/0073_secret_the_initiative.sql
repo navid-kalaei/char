@@ -1,0 +1,2 @@
+CREATE INDEX "published_chat_live_recent_idx" ON "published_chat" USING btree ("published_at" DESC NULLS LAST) WHERE removed_at IS NULL;--> statement-breakpoint
+CREATE INDEX "published_chat_live_top_idx" ON "published_chat" USING btree ("fork_count" DESC NULLS LAST,"message_count" DESC NULLS LAST,"published_at" DESC NULLS LAST) WHERE removed_at IS NULL;
