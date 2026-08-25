@@ -5,7 +5,11 @@ import { useRouter } from "next/navigation";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { useNsfwGate } from "@/lib/hooks/use-nsfw-gate";
 import { useDiscoverFilters } from "@/lib/hooks/use-discover-filters";
-import { sortComparator, type RankableCard } from "@/lib/discover/discover-rank";
+import {
+  DEFAULT_DISCOVER_SORT,
+  sortComparator,
+  type RankableCard,
+} from "@/lib/discover/discover-rank";
 import { type DiscoverCardData } from "./discover-card";
 import { DiscoverFilterContext } from "./discover-filter-context";
 import { DiscoverFeed } from "./discover-feed";
@@ -45,6 +49,9 @@ interface Props {
   initialTag?: string | null;
   /** Initial search from the URL (?q=). */
   initialQuery?: string;
+  /** Parsed from `?sort=` by the page — the grid's order is URL state too, so a
+   *  ranked view can be linked to and survives a reload. */
+  initialSort?: SortKey;
   /** "Jump back in" — the viewer's resumable chats, shown above the toolbar in
    *  the unfiltered browse view only. Null/absent when logged out or brand new. */
   resumeRow?: React.ReactNode;
@@ -69,14 +76,26 @@ export function DiscoverBrowser({
   suggestions,
   initialTag = null,
   initialQuery = "",
+  initialSort = DEFAULT_DISCOVER_SORT,
   resumeRow = null,
   spotlightId = null,
 }: Props) {
   const router = useRouter();
   const coarse = useCoarsePointer();
-  const { query, activeTag, filtering, commit, toggleTag, pickTag, clearText, clear } =
-    useDiscoverFilters({ initialTag, initialQuery });
-  const [sort, setSort] = React.useState<SortKey>("recommended");
+  // Sort comes from the SAME hook as the tag and the query: one owner for all
+  // three means a tag toggle can't rebuild the URL without the sort on it.
+  const {
+    query,
+    activeTag,
+    sort,
+    setSort,
+    filtering,
+    commit,
+    toggleTag,
+    pickTag,
+    clearText,
+    clear,
+  } = useDiscoverFilters({ initialTag, initialQuery, initialSort });
 
   // After Dark preference. `hasNsfw` is the server's permission signal: the
   // page strips every NSFW card from the payload until the per-visit consent

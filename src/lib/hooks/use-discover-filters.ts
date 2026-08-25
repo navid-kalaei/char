@@ -1,12 +1,24 @@
 "use client";
 
 import * as React from "react";
+import {
+  DEFAULT_DISCOVER_SORT,
+  parseDiscoverSort,
+  type SortKey,
+} from "@/lib/discover/discover-rank";
 
-/** The catalog URL for a given filter state — "/" when nothing is active. */
-function urlFor(tag: string | null, query: string): string {
+/**
+ * The catalog URL for a given view state — "/" when nothing is active.
+ *
+ * All THREE fields go through here. `sort` was the one that used to live only in
+ * component state, which meant every tag toggle rebuilt the URL without it —
+ * so it has to be a parameter, not an afterthought appended at the call site.
+ */
+function urlFor(tag: string | null, query: string, sort: SortKey): string {
   const sp = new URLSearchParams();
   if (tag) sp.set("tag", tag);
   if (query.trim()) sp.set("q", query.trim());
+  if (sort !== DEFAULT_DISCOVER_SORT) sp.set("sort", sort);
   const s = sp.toString();
   return s ? `/?${s}` : "/";
 }
@@ -14,6 +26,10 @@ function urlFor(tag: string | null, query: string): string {
 export interface DiscoverFilters {
   query: string;
   activeTag: string | null;
+  /** The grid's ordering — URL state like the other two, but NOT a filter: it
+   *  never flips `filtering` and never pushes a history entry. */
+  sort: SortKey;
+  setSort: (next: SortKey) => void;
   /** True when any tag or non-empty query is active (browse → results switch). */
   filtering: boolean;
   /** Apply an arbitrary tag + query, steering history (push/replace/pop). */
@@ -39,17 +55,23 @@ export interface DiscoverFilters {
 export function useDiscoverFilters({
   initialTag,
   initialQuery,
+  initialSort = DEFAULT_DISCOVER_SORT,
 }: {
   initialTag: string | null;
   initialQuery: string;
+  /** Parsed from `?sort=` by the server page, so a deep-linked order renders
+   *  right in the SSR pass instead of flashing the default and re-sorting. */
+  initialSort?: SortKey;
 }): DiscoverFilters {
   const [query, setQuery] = React.useState(initialQuery);
   const [activeTag, setActiveTag] = React.useState<string | null>(initialTag);
+  const [sort, setSortState] = React.useState<SortKey>(initialSort);
 
   // Refs mirror the live filter so the history-aware handlers read current
   // values (never a stale closure) and can decide push-vs-replace correctly.
   const activeTagRef = React.useRef(activeTag);
   const queryRef = React.useRef(query);
+  const sortRef = React.useRef(sort);
   const filteringRef = React.useRef(Boolean(initialTag || initialQuery.trim()));
   // Did *we* push a filter entry this session? Governs whether clearing pops it.
   const pushedRef = React.useRef(false);
@@ -71,18 +93,34 @@ export function useDiscoverFilters({
 
     if (typeof window === "undefined") return;
     if (willFilter && !wasFiltering) {
-      window.history.pushState(null, "", urlFor(nextTag, nextQuery));
+      window.history.pushState(null, "", urlFor(nextTag, nextQuery, sortRef.current));
       pushedRef.current = true;
     } else if (willFilter) {
-      window.history.replaceState(null, "", urlFor(nextTag, nextQuery));
+      window.history.replaceState(null, "", urlFor(nextTag, nextQuery, sortRef.current));
     } else if (pushedRef.current) {
       // We own the pushed entry — pop it so Back and Clear both land on the same
       // clean browse view (the popstate handler restores browse state).
       pushedRef.current = false;
       window.history.back();
     } else {
-      window.history.replaceState(null, "", "/");
+      // Clearing the FILTERS keeps the reading order: sort is a preference, not
+      // part of the browse-vs-results switch this branch is unwinding.
+      window.history.replaceState(null, "", urlFor(null, "", sortRef.current));
     }
+  }, []);
+
+  // Sort always REPLACES: reordering the same grid is not the browse → results
+  // step that earns a history entry, and Back after six sort clicks should leave
+  // the page, not walk the orderings.
+  const setSort = React.useCallback((next: SortKey) => {
+    setSortState(next);
+    sortRef.current = next;
+    if (typeof window === "undefined") return;
+    window.history.replaceState(
+      null,
+      "",
+      urlFor(activeTagRef.current, queryRef.current, next),
+    );
   }, []);
 
   const toggleTag = React.useCallback(
@@ -108,10 +146,13 @@ export function useDiscoverFilters({
       const sp = new URLSearchParams(window.location.search);
       const t = sp.get("tag");
       const q = sp.get("q") ?? "";
+      const nextSort = parseDiscoverSort(sp.get("sort"));
       setActiveTag(t);
       setQuery(q);
+      setSortState(nextSort);
       activeTagRef.current = t;
       queryRef.current = q;
+      sortRef.current = nextSort;
       const nowFiltering = Boolean(t || q.trim());
       filteringRef.current = nowFiltering;
       if (!nowFiltering) pushedRef.current = false;
@@ -122,5 +163,16 @@ export function useDiscoverFilters({
 
   const filtering = query.trim().length > 0 || activeTag !== null;
 
-  return { query, activeTag, filtering, commit, toggleTag, pickTag, clearText, clear };
+  return {
+    query,
+    activeTag,
+    sort,
+    setSort,
+    filtering,
+    commit,
+    toggleTag,
+    pickTag,
+    clearText,
+    clear,
+  };
 }

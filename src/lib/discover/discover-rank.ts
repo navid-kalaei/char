@@ -150,6 +150,18 @@ export const DISCOVER_SORTS = [
 ] as const;
 export type SortKey = (typeof DISCOVER_SORTS)[number];
 
+/** The order a bare `/` renders in — so the default view keeps a param-less URL. */
+export const DEFAULT_DISCOVER_SORT: SortKey = "recommended";
+
+/**
+ * `?sort=` → a sort, falling back to the default for anything unknown. A stale
+ * or hand-typed value must reorder nothing rather than render an unexplainable
+ * grid. Pure, so the server page and the client hook parse it identically.
+ */
+export function parseDiscoverSort(raw: string | null | undefined): SortKey {
+  return DISCOVER_SORTS.find((s) => s === raw) ?? DEFAULT_DISCOVER_SORT;
+}
+
 export function sortLabel(key: SortKey): string {
   switch (key) {
     case "recommended":

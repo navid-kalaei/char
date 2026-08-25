@@ -27,6 +27,7 @@ import { DISCOVER_PRIVACY_MIN_USERS, DISCOVER_SHELF_SIZE } from "@/lib/discover/
 import {
   DISCOVER_VIEWS,
   NEW_VIEW_SIZE,
+  parseDiscoverSort,
   VIEW_ENGAGING,
   VIEW_LOVED,
   VIEW_NEW,
@@ -95,16 +96,24 @@ const buildPopularTags = (items: DiscoverItem[]): string[] =>
 // on /characters.
 export default async function Home(
   props: {
-    searchParams: Promise<{ tag?: string | string[]; q?: string | string[] }>;
+    searchParams: Promise<{
+      tag?: string | string[];
+      q?: string | string[];
+      sort?: string | string[];
+    }>;
   }
 ) {
   const searchParams = await props.searchParams;
-  // A shared/refreshed link can carry a filter (?tag=, ?q=) so the page renders
-  // already filtered; the client browser keeps it in sync from there.
+  // A shared/refreshed link can carry a filter (?tag=, ?q=) AND an order
+  // (?sort=) so the page renders already filtered and already sorted; the client
+  // browser keeps all three in sync from there. Parsing `sort` HERE, not just in
+  // the client, is what stops a deep-linked order from flashing the default
+  // ranking through the SSR pass before hydration re-sorts it.
   const firstParam = (v: string | string[] | undefined) =>
     (Array.isArray(v) ? v[0] : v)?.trim() || "";
   const initialTag = firstParam(searchParams.tag) || null;
   const initialQuery = firstParam(searchParams.q);
+  const initialSort = parseDiscoverSort(firstParam(searchParams.sort));
 
   // `/` is public: the (app) layout's auth gate doesn't apply here, so resolve
   // the session ourselves and treat "logged out" as a first-class state.
@@ -525,6 +534,7 @@ export default async function Home(
             suggestions={suggestions}
             initialTag={initialTag}
             initialQuery={initialQuery}
+            initialSort={initialSort}
             spotlightId={spotlightId}
             // key: server-created JSX crossing the client boundary reconciles as
             // a list child in DiscoverBrowser — keyless, React warns.
