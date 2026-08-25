@@ -386,6 +386,18 @@ function nameMatchesUpstream(shown, upstream) {
 }
 
 /**
+ * The full string a user READS for a catalog model: its `name` plus the
+ * `version` build-tag chip the pickers render beside it (CharModel.version).
+ * That whole string is the claim, so it — not `name` alone — is what
+ * {@link nameMatchesUpstream} must be given.
+ */
+function displayedName(model) {
+  const name = typeof model?.name === "string" ? model.name : "";
+  const version = typeof model?.version === "string" ? model.version.trim() : "";
+  return version ? `${name} ${version}` : name;
+}
+
+/**
  * Which hosts may serve this backend. Only an EXPLICIT `allowFallbacks: false`
  * narrows the set to the pinned `order` — buildModel sends `allow_fallbacks:
  * providerPrefs.allowFallbacks ?? true`, and the global MANAGED_PROVIDER_ORDER
@@ -491,15 +503,28 @@ async function main() {
       const cred = credentials[primary.credential];
       const upstream =
         cred?.provider === "openrouter" && or.ok ? (or.map.get(primary.model)?.name ?? null) : null;
-      const shown = typeof model?.name === "string" ? model.name : "";
+      // What a user READS is the name plus the `version` chip rendered beside it
+      // (CharModel.version), so the claim to check is the two joined — checking
+      // `name` alone would let a wrong chip make a false statement unexamined.
+      // Folding it in also makes this STRICTER wherever a version is set: the
+      // trailing-build-tag tolerance below can no longer absorb the tag, so
+      // "DeepSeek: DeepSeek V4 Flash" + "0731" must equal the upstream name
+      // EXACTLY. That is what stops the two V4 Flash builds — which share a
+      // `name` by design and differ only by chip — from both claiming to be the
+      // same release.
+      const shownName = typeof model?.name === "string" ? model.name : "";
+      const shownVersion = typeof model?.version === "string" ? model.version.trim() : "";
+      const shown = displayedName(model);
       if (upstream && !nameMatchesUpstream(shown, upstream)) {
         warns.push(
-          `"${id}" displays the name "${shown}" but its primary backend ${primary.model} is really called "${upstream}" (OpenRouter). The display name is what a user reads and what makes a claim — set name to the upstream name verbatim, or repin the backend.`
+          `"${id}" displays the name "${shown}"${
+            shownVersion ? ` (name "${shownName}" + version chip "${shownVersion}")` : ""
+          } but its primary backend ${primary.model} is really called "${upstream}" (OpenRouter). The display name is what a user reads and what makes a claim — set name to the upstream name verbatim, or repin the backend.`
         );
       } else if (upstream) {
         oks.push(
           `"${id}" — display name matches the real model name upstream ("${upstream}"${
-            shown !== upstream ? `, build tag dropped` : ""
+            shownVersion ? `, build tag shown as a version chip` : shown !== upstream ? `, build tag dropped` : ""
           }).`
         );
       }
@@ -817,7 +842,7 @@ async function main() {
 // Exported PURE so the pin logic has a unit test that needs no network
 // (scripts/check-catalog-tests.mjs). It decides which hosts a declared
 // contextWindow must clear, so a silent change here silently weakens the gate.
-export { servingHosts, nameMatchesUpstream };
+export { servingHosts, nameMatchesUpstream, displayedName };
 
 // Run only when invoked as the script, so importing it for the test above does
 // not execute a whole catalog check (and call process.exit).

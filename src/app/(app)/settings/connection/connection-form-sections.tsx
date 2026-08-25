@@ -235,7 +235,14 @@ export function CharModelPicker({
                 )}
               >
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="font-medium">{m.name}</span>
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="truncate font-medium">{m.name}</span>
+                    {m.version ? (
+                      <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                        {m.version}
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                     ${m.inputPerMillion.toFixed(2)} in / ${m.outputPerMillion.toFixed(2)} out per 1M
                   </span>

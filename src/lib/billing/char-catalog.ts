@@ -83,6 +83,12 @@ export interface CharBackend {
 export interface CharModel {
   id: string;
   name: string;
+  /** OPTIONAL release/variant tag rendered as a dim chip BESIDE the name in the
+   * pickers (e.g. "0423" for DeepSeek V4 Pro 0423). Kept out of `name` on
+   * purpose: the picker row is one truncating line, so a version baked into the
+   * string is the first thing cut — and two variants of one model then read as
+   * the same entry. Display only; the id and the backend `model` are what route. */
+  version?: string;
   description: string;
   enabled: boolean;
   /** Whether it appears in the user picker (still routable when false). */
@@ -302,6 +308,7 @@ function validateConfig(parsed: unknown): CharConfig {
     return {
       id,
       name: asString(o.name, `catalog "${id}".name`),
+      version: typeof o.version === "string" && o.version.trim() ? o.version.trim() : undefined,
       description: typeof o.description === "string" ? o.description : "",
       enabled: o.enabled !== false, // default true
       showToUsers: o.showToUsers !== false, // default true
@@ -794,6 +801,7 @@ export async function getPublicCatalog(): Promise<PublicCharModel[]> {
     .map((m) => ({
       id: m.id,
       name: m.name,
+      version: m.version,
       description: m.description,
       inputPerMillion: m.price.inputPerMillion,
       outputPerMillion: m.price.outputPerMillion,

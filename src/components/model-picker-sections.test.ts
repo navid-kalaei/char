@@ -34,6 +34,69 @@ describe("buildSections", () => {
     expect(sections[0]?.rows[0]?.name).toBe("OR One");
   });
 
+  it("carries the version chip onto catalog, favorite and recent rows alike", () => {
+    // Favorites/recents are stored as bare (source, model) refs and rebuild their
+    // display fields from the loaded catalog. Resolving only the NAME there — as
+    // this did before `version` existed — silently drops the chip on exactly the
+    // two sections a returning user looks at first, so both are asserted.
+    const withVersion: Record<string, SourceState> = {
+      char: {
+        models: [
+          { id: "char-flash", name: "DeepSeek: DeepSeek V4 Flash", version: "0423" },
+          { id: "char-flash-0731", name: "DeepSeek: DeepSeek V4 Flash", version: "0731" },
+        ],
+        loading: false,
+        error: false,
+      },
+    };
+    const sections = buildSections({
+      query: "",
+      bySource: withVersion,
+      favorites: [{ source: "char", model: "char-flash-0731" }],
+      recents: [{ source: "char", model: "char-flash" }],
+      profiles: [],
+    });
+    const versionOf = (key: string) =>
+      sections
+        .find((s) => s.key === key)
+        ?.rows.map((r) => (r.kind === "model" ? r.version : undefined));
+    expect(versionOf("favorites")).toEqual(["0731"]);
+    expect(versionOf("recent")).toEqual(["0423"]);
+    expect(versionOf("char")).toEqual(["0423", "0731"]);
+  });
+
+  it("matches a query against the version, the only thing telling siblings apart", () => {
+    const sections = buildSections({
+      query: "0731",
+      bySource: {
+        char: {
+          models: [
+            { id: "char-flash", name: "DeepSeek: DeepSeek V4 Flash", version: "0423" },
+            { id: "char-flash-0731", name: "DeepSeek: DeepSeek V4 Flash", version: "0731" },
+          ],
+          loading: false,
+          error: false,
+        },
+      },
+      favorites: [],
+      recents: [],
+      profiles: [],
+    });
+    expect(sections[0]?.rows.map((r) => r.model)).toEqual(["char-flash-0731"]);
+  });
+
+  it("leaves the version undefined for a BYOK model that has none", () => {
+    const sections = buildSections({
+      query: "",
+      bySource,
+      favorites: [{ source: "openrouter", model: "or-1" }],
+      recents: [],
+      profiles: [],
+    });
+    const row = sections[0]?.rows[0];
+    expect(row?.kind === "model" && row.version).toBeUndefined();
+  });
+
   it("drops a recent that is also a favorite", () => {
     const sections = buildSections({
       query: "",

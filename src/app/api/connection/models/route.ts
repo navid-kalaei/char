@@ -34,7 +34,7 @@ export const GET = withUser(async (req, _ctx, userId) => {
   if (provider.managed) {
     try {
       const catalog = await getPublicCatalog();
-      const models = catalog.map((m) => ({ id: m.id, name: m.name }));
+      const models = catalog.map((m) => ({ id: m.id, name: m.name, version: m.version }));
       return NextResponse.json({ source: sourceId, models, listed: true });
     } catch (err) {
       logUpstreamError("connection/models-catalog", null, err);
