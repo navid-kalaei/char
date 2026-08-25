@@ -16,6 +16,7 @@ import {
   FAVORITE_TARGET_KINDS,
   GALLERY_SORTS,
   PERSONA_REMOVAL_DEPTHS,
+  DEFAULT_PROFILE_IMAGE_SORT,
   PROFILE_IMAGE_SORTS,
   PUBLISHED_CHAT_SORTS,
   REACTION_EMOJI,
@@ -582,12 +583,11 @@ export function parseImageOrigin(raw: string | undefined): ImageOrigin {
   }
 }
 
-/** The profile images tab's Top | New. Default `top` — the tab's own initial
- *  state, so a link built before the reader touched the switch still matches. */
+/** The profile's `?sort=` — Top | New, shared by the page's own URL and by the
+ *  `origin` a tapped image carries, so both sides read one vocabulary. Junk
+ *  falls back to the default rather than 404ing a public page (§11.11). */
 export function parseProfileImageSort(raw: string | undefined): ProfileImageSort {
-  return (PROFILE_IMAGE_SORTS as readonly string[]).includes(raw ?? "")
-    ? (raw as ProfileImageSort)
-    : "top";
+  return PROFILE_IMAGE_SORTS.find((s) => s === raw) ?? DEFAULT_PROFILE_IMAGE_SORT;
 }
 
 /** `/t/[tag]?tab=` — the All | Characters | Images segment (§11.8: tab values

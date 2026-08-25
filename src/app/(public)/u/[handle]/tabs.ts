@@ -14,6 +14,8 @@
  */
 
 import { CHARACTERS_PATH, CHATS_PATH } from "@/lib/app-urls";
+import { DEFAULT_PROFILE_IMAGE_SORT, type ProfileImageSort } from "@/lib/community/types";
+import { withParam } from "@/lib/url-params";
 
 export const PROFILE_TABS = [
   {
@@ -58,4 +60,41 @@ export const DEFAULT_PROFILE_TAB: ProfileTab = "characters";
 /** `?tab=` on a profile — junk falls back to the default, never a 404 (§11.11). */
 export function parseProfileTab(raw: string | undefined): ProfileTab {
   return PROFILE_TABS.find((t) => t.key === raw)?.key ?? DEFAULT_PROFILE_TAB;
+}
+
+/**
+ * The Top | New switch's labels. The VALUES are not redeclared here: they are
+ * `PROFILE_IMAGE_SORTS` in `@/lib/community/types`, which is also what a tapped
+ * image's `origin` param carries. This file used to hold a second `["top",
+ * "new"] as const` beside that one — two hand-maintained copies of one closed
+ * set (fragility rule 5), where adding a third sort to either side would have
+ * left the other silently rejecting it.
+ */
+export const PROFILE_SORT_LABELS: Record<ProfileImageSort, string> = {
+  top: "Top",
+  new: "New",
+};
+
+/**
+ * The ONE builder for a profile's view URLs — every tab link and every sort link
+ * comes out of here, carrying BOTH params.
+ *
+ * That is the whole point. `basePath` is the bare `/u/<handle>`, so a tab link
+ * built as `withParam(basePath, "tab", …)` silently dropped `?sort=` the moment
+ * the sort moved into the URL — the same bug Discover had, where `urlFor`
+ * rebuilt the query from a subset of the state. A view is (tab, sort); anything
+ * that emits a link to a view emits both halves or neither.
+ *
+ * Defaults are omitted, so a bare `/u/<handle>` stays the canonical URL.
+ */
+export function profileViewUrl(
+  basePath: string,
+  tab: ProfileTab,
+  sort: ProfileImageSort,
+): string {
+  return withParam(
+    withParam(basePath, "tab", tab === DEFAULT_PROFILE_TAB ? null : tab),
+    "sort",
+    sort === DEFAULT_PROFILE_IMAGE_SORT ? null : sort,
+  );
 }

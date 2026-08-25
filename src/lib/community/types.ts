@@ -369,6 +369,10 @@ export type ImageOriginKind = (typeof IMAGE_ORIGIN_KINDS)[number];
  *  the whole bug this param exists to fix. */
 export const PROFILE_IMAGE_SORTS = ["top", "new"] as const;
 export type ProfileImageSort = (typeof PROFILE_IMAGE_SORTS)[number];
+/** The order a profile opens in — also the `?sort=` value omitted from the URL,
+ *  so a bare `/u/<handle>` stays the canonical link. `parseProfileImageSort`
+ *  falls back to it, and the image `origin` param assumes it. */
+export const DEFAULT_PROFILE_IMAGE_SORT: ProfileImageSort = "top";
 
 export type ImageOrigin =
   | { kind: "character" }

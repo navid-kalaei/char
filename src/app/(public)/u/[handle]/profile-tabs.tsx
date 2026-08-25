@@ -12,8 +12,13 @@ import type { PublishedChatCard } from "@/lib/community/published-chats";
 import type { PublishedCharacterCard } from "@/lib/characters/published-cards";
 import type { GalleryImage } from "@/lib/community/published-images";
 import { personaUrl, publishedChatUrl } from "@/lib/community/urls";
-import { withParam } from "@/lib/url-params";
-import { DEFAULT_PROFILE_TAB, PROFILE_TABS as TABS, type ProfileTab } from "./tabs";
+import { PROFILE_IMAGE_SORTS, type ProfileImageSort } from "@/lib/community/types";
+import {
+  profileViewUrl,
+  PROFILE_SORT_LABELS,
+  PROFILE_TABS as TABS,
+  type ProfileTab,
+} from "./tabs";
 import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
 
 /**
@@ -23,29 +28,21 @@ import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
  * and back-button-able exactly like `/favorites`'s. It used to be `useState`,
  * which made a profile's most-linkable views unlinkable (§8.5/§8.6).
  *
- * The tab table itself lives in `./tabs` so the server page can parse `?tab=`
- * with the same list.
+ * The Top | New sort is `?sort=` for the same reason (it was the last piece of
+ * this page's view state left in `useState`). Both vocabularies live in
+ * `./tabs` so the server page parses them from the same lists.
  */
-
-/**
- * §03's Top / New switch — "the same sort vocabulary as the rest of the
- * community layer". Client-side on purpose: every panel is already in the SSR
- * HTML in full, so the sort is an array reorder rather than a round trip, and
- * the tab state it lives beside is client state too.
- */
-const SORTS = ["top", "new"] as const;
-type Sort = (typeof SORTS)[number];
-const SORT_LABELS: Record<Sort, string> = { top: "Top", new: "New" };
 
 /** Reorder by a popularity key, or leave the list as the query returned it —
  *  every list read is already newest-first, so "New" is a no-op, not a re-sort
  *  that could disagree with the server's ordering. */
-function ranked<T>(items: T[], sort: Sort, score: (t: T) => number): T[] {
+function ranked<T>(items: T[], sort: ProfileImageSort, score: (t: T) => number): T[] {
   return sort === "new" ? items : [...items].sort((a, b) => score(b) - score(a));
 }
 
 export function ProfileTabs({
   active,
+  sort,
   basePath,
   handle,
   displayName,
@@ -59,6 +56,11 @@ export function ProfileTabs({
 }: {
   /** The `?tab=` the server resolved — this component no longer owns tab state. */
   active: ProfileTab;
+  /** The `?sort=` the server resolved. Owned by the URL for the same reason the
+   *  tab is: it is one of a profile's linkable views, and it already had to be
+   *  URL-serializable — a tapped image carries it in its `origin` so the image
+   *  page pages the order the reader saw. */
+  sort: ProfileImageSort;
   /** The profile's canonical path; the tab links hang `?tab=` off it. */
   basePath: string;
   /** The normalized handle — the images tab's `origin`, so an image opened from
@@ -81,9 +83,8 @@ export function ProfileTabs({
 }) {
   // ONE preference across the tabs: "show me the best of it" is a reading mode,
   // not a per-tab setting, and a switch that reset on every tab change would
-  // read as broken. Still client state — a sort is a reorder of already-rendered
-  // rows, not an identity, so it earns no URL (§11.1's line).
-  const [sort, setSort] = React.useState<Sort>("top");
+  // read as broken. `profileViewUrl` is what guarantees it: every link on this
+  // page emits BOTH params, so switching either one keeps the other.
   const tabRefs = React.useRef<(HTMLAnchorElement | null)[]>([]);
 
   // Roving tabindex + arrow keys move FOCUS; Enter/Space follows the link. This
@@ -116,7 +117,7 @@ export function ProfileTabs({
               ref={(el) => {
                 tabRefs.current[i] = el;
               }}
-              href={withParam(basePath, "tab", tab.key === DEFAULT_PROFILE_TAB ? null : tab.key)}
+              href={profileViewUrl(basePath, tab.key, sort)}
               scroll={false}
               role="tab"
               id={`profile-tab-${tab.key}`}
@@ -156,10 +157,10 @@ export function ProfileTabs({
             <div className="flex w-fit pt-3">
               <SortSwitch
                 ariaLabel={`Sort ${tab.noun}`}
-                options={SORTS}
-                labels={SORT_LABELS}
+                options={PROFILE_IMAGE_SORTS}
+                labels={PROFILE_SORT_LABELS}
                 current={sort}
-                onSelect={setSort}
+                hrefFor={(s) => profileViewUrl(basePath, tab.key, s)}
               />
             </div>
           ) : null}
@@ -231,9 +232,8 @@ export function ProfileTabs({
                 <ImageTile
                   key={img.publicId}
                   // The shelf: THIS profile, in the order the switch is showing.
-                  // The sort is client state here (§11.1 — a reorder earns no
-                  // URL), but the image page must still page the same order the
-                  // reader just tapped, so it rides the link instead.
+                  // Same value as the page's own `?sort=` now — the origin was
+                  // already carrying it before the profile URL did.
                   origin={{ kind: "user", handle, sort }}
                   tile={{
                     publicId: img.publicId,

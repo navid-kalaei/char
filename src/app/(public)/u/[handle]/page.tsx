@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prefetchSession } from "@/lib/auth/current-user";
-import { checkHandle } from "@/lib/community/validators";
+import { checkHandle, parseProfileImageSort } from "@/lib/community/validators";
 import { getPublicProfile, profileCounts, type PublicProfile } from "@/lib/community/profiles";
 import { listPublishedForUser } from "@/lib/community/published-personas";
 import { listPublishedChatsForUser } from "@/lib/community/published-chats";
@@ -128,7 +128,12 @@ export default async function ProfilePage(props: PageProps) {
   // §11.12: which tab is open is URL state, so a profile's most-linkable views
   // are linkable. Junk falls back to the first tab — never a 404 on a public
   // browse surface (§11.11).
-  const activeTab = parseProfileTab(firstValue((await props.searchParams).tab));
+  const sp = await props.searchParams;
+  const activeTab = parseProfileTab(firstValue(sp.tab));
+  // §11.12 again, for the Top | New switch: the ranked view of a profile is as
+  // linkable as the tab it sits in. Parsed with the SAME function the image
+  // `origin` param uses, so the page and the link it emits can't disagree.
+  const activeSort = parseProfileImageSort(firstValue(sp.sort));
 
   const session = await sessionPending;
   const isOwn = session?.user?.id === profile.id;
@@ -344,6 +349,7 @@ export default async function ProfilePage(props: PageProps) {
             images (5c) (wireframe §03) ── */}
         <ProfileTabs
           active={activeTab}
+          sort={activeSort}
           basePath={profileUrl(profile.handle)}
           handle={profile.handle}
           displayName={profile.name}
