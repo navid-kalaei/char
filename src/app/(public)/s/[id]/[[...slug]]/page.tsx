@@ -10,6 +10,7 @@ import { prefetchSession } from "@/lib/auth/current-user";
 import {
   getPublishedChat,
   listPublishedChatMessages,
+  listPublishedChatsForCharacter,
   type PublishedChatRow,
 } from "@/lib/community/published-chats";
 import { getPublishedPersona, getVersionContent } from "@/lib/community/published-personas";
@@ -18,7 +19,14 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reactions";
 import { isFavorited } from "@/lib/community/favorites";
 import { recordView, viewContext } from "@/lib/community/views";
-import { ogImageUrl, publishedChatUrl, personaUrl, characterUrl, slugify } from "@/lib/community/urls";
+import {
+  ogImageUrl,
+  publishedChatUrl,
+  personaUrl,
+  characterUrl,
+  slugify,
+  startChatUrl,
+} from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { ShareSheet } from "@/components/community/share-sheet";
@@ -34,6 +42,7 @@ import { ReactionBar } from "@/components/community/reaction-bar";
 import { FavoriteStar } from "@/components/community/favorite-star";
 import { ReportMenu } from "@/components/community/report-modal";
 import { BranchFromHere, ForkCta } from "@/components/community/fork-chat";
+import { StoryRows } from "@/components/community/story-rows";
 import { Comments } from "@/components/community/comments";
 import { MessageContent } from "@/components/message-content";
 import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
@@ -92,6 +101,9 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   };
 }
 
+/** Rows the "more stories" rail shows after this story filters itself out. */
+const MORE_STORIES_LIMIT = 5;
+
 const DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
@@ -124,7 +136,7 @@ export default async function PublishedChatPage(props: PageProps) {
     redirectToCanonical(publishedChatUrl(chat.publicId, chat.title), searchParams);
   }
 
-  const [messages, session, personaParent, personaVersion, catalogRows, continuations] = await Promise.all([
+  const [messages, session, personaParent, personaVersion, catalogRows, continuations, moreStories] = await Promise.all([
     listPublishedChatMessages(chat.publicId),
     sessionPending,
     getPublishedPersona(chat.personaPublicId),
@@ -145,6 +157,9 @@ export default async function PublishedChatPage(props: PageProps) {
     // The Continuations shelf: PUBLISHED forks only. Private forks are counted
     // (`chat.forkCount`) but never listed — they are someone's private chat.
     listContinuations(chat.publicId),
+    // The "more stories" rail: the character shelf's own query, over-fetched by
+    // one so the rail still shows 5 after this story filters itself out.
+    listPublishedChatsForCharacter(chat.characterPublicId, "top", MORE_STORIES_LIMIT + 1),
   ]);
 
   const viewerId = session?.user?.id ?? null;
@@ -204,6 +219,32 @@ export default async function PublishedChatPage(props: PageProps) {
     (sum, state) => sum + Object.values(state.counts).reduce((a, b) => a + b, 0),
     0,
   );
+
+  // The "more stories" rail: this story filtered out, publishers resolved in
+  // one batch (an anonymous row's publisher id arrives null — masked in the
+  // query). Row art rides the LIVE catalog card like the character chip; the
+  // frozen pinned card is the fallback when the character left the catalog.
+  const railStories = moreStories
+    .filter((c) => c.publicId !== chat.publicId)
+    .slice(0, MORE_STORIES_LIMIT);
+  const railPublishers = await attributionUsers(
+    railStories.map((c) => c.publisherUserId).filter((id): id is string => id !== null),
+  );
+  const railRows = railStories.map((c) => {
+    const publisher = c.publisherUserId ? railPublishers.get(c.publisherUserId) : undefined;
+    return {
+      publicId: c.publicId,
+      title: c.title,
+      by:
+        publisher && !publisher.banned && publisher.handle
+          ? `@${publisher.handle}`
+          : "Anonymous",
+      messageCount: c.messageCount,
+      forkCount: c.forkCount,
+      viewCount: c.viewCount,
+      artCardId: catalogRows[0]?.cardId ?? chat.characterCardId,
+    };
+  });
 
   // The §9 entity contract, hoisted so TrackEntityView and ShareSheet aggregate
   // on ONE key rather than two hand-built objects (rule 11).
@@ -495,6 +536,19 @@ export default async function PublishedChatPage(props: PageProps) {
             returnTo={canonicalPath}
             className="w-full shrink-0 sm:w-auto"
           />
+          {/* The reader→chatter conversion: a FRESH chat with this character,
+              beside the fork. Only while the character is live in the catalog
+              (the same gate as the chip's link); /start/[id] self-gates
+              login/age/onboarding, so a plain link is the whole feature. */}
+          {catalogRows[0] ? (
+            <Link
+              href={startChatUrl(chat.characterPublicId)}
+              data-attr="story:start-chat"
+              className="w-full shrink-0 rounded-lg border border-border px-3.5 py-2 text-center text-xs font-semibold transition-colors hover:bg-secondary sm:w-auto"
+            >
+              Start your own chat
+            </Link>
+          ) : null}
         </section>
 
         {/* ── Continuations: the PUBLISHED forks (§02) ── */}
@@ -548,6 +602,17 @@ export default async function PublishedChatPage(props: PageProps) {
                 </li>
               ))}
             </ul>
+          </section>
+        ) : null}
+
+        {/* ── More stories with this character: the §01 shelf as a rail, so a
+            finished reader has somewhere to go besides the back button. ── */}
+        {railRows.length > 0 ? (
+          <section aria-label="More stories" className="mt-8 border-t pt-5">
+            <h2 className="text-sm font-semibold">{`More stories with ${chat.characterName}`}</h2>
+            <div className="mt-3">
+              <StoryRows rows={railRows} />
+            </div>
           </section>
         ) : null}
 

@@ -297,6 +297,14 @@ async function publishPersona(c, personaRef) {
 /** Seed a content-addressed card + (optionally) its live catalog entry — the
  *  B1 character gate's subject. Row-level: catalog publishing is admin
  *  tooling, out of scope here. */
+/** 12 chars from the short-id alphabet — what `isPublicId()` accepts. */
+function fakePublicId() {
+  const alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
+  let id = "";
+  for (let i = 0; i < 12; i++) id += alphabet[crypto.randomInt(alphabet.length)];
+  return id;
+}
+
 async function seedCharacter(pool, { name, inCatalog = true, tag }) {
   const cardId = `chatpub${RUN}${tag}`;
   await pool.query(
@@ -305,7 +313,12 @@ async function seedCharacter(pool, { name, inCatalog = true, tag }) {
   );
   let catalogId = null;
   if (inCatalog) {
-    catalogId = `cat${RUN}${tag}`;
+    // A REAL-format public id (12 chars, the short-id alphabet): the character
+    // shelf and rail queries guard on `isPublicId()` in-process, so a synthetic
+    // `cat<epoch>` id would make them return [] and the page checks would test
+    // an empty shelf. Cleanup reaches these rows via `lineageIdLike`, not the
+    // public id, so the format is free to be honest.
+    catalogId = fakePublicId();
     await pool.query(
       `INSERT INTO published_character
          (public_id, card_id, source_user_id, source_lineage_id, tags_override, archived_at, published_at, current_seq)
@@ -622,7 +635,11 @@ async function run(pool) {
   const malformed = await fetch(`${BASE}/s/%e0%a4%a`, { redirect: "manual" });
   check("🔒 malformed percent-encoding → 4xx, not 500", malformed.status === 400 || malformed.status === 404, `status ${malformed.status}`);
   const bareS = await fetch(`${BASE}/s`, { redirect: "manual" });
-  check("bare /s → 404 (not a login bounce)", bareS.status === 404, `status ${bareS.status}`);
+  check(
+    "bare /s is the stories index (200, no login bounce)",
+    bareS.status === 200,
+    `status ${bareS.status}`,
+  );
 
   // ── Gate matrix (auth.md §13) for /s ───────────────────────────────────────
   const freshRes = await fresh.fetch(canonical);
@@ -828,7 +845,14 @@ async function run(pool) {
   const anonPage = await fetch(`${BASE}${anonPub.body.url}`, { redirect: "manual" });
   const anonHtml = anonPage.status === 200 ? await anonPage.text() : "";
   check("anonymous page renders Anonymous", anonHtml.includes("Anonymous"), `status ${anonPage.status}`);
-  check("🔒 anonymous page never names the publisher", !anonHtml.includes(`@${PUBLISHER_HANDLE}`) && !anonHtml.includes("Yuki Chattest"));
+  // Scoped to everything ABOVE the "More stories" rail: the rail legitimately
+  // lists the publisher's ATTRIBUTED stories with their handle — the anonymity
+  // rule is about the anonymous story's own header/chips/transcript/CTA.
+  const anonAboveRail = anonHtml.split("More stories with")[0] ?? anonHtml;
+  check(
+    "🔒 anonymous page never names the publisher (above the rail)",
+    !anonAboveRail.includes(`@${PUBLISHER_HANDLE}`) && !anonAboveRail.includes("Yuki Chattest"),
+  );
   check(
     "🔒 persona chip is an UNLINKED snapshot (name shown, no /p link)",
     anonHtml.includes(PERSONA_NAME) && !anonHtml.includes(`href="/p/${personaPublic.publicId}"`),
@@ -846,6 +870,68 @@ async function run(pool) {
     /published/i.test(chatsListHtml) && /anon/i.test(chatsListHtml),
     "badges missing",
   );
+
+  // ── The /s stories index (stories discovery) ───────────────────────────────
+  // Row-scoped window: the page legitimately names the ATTRIBUTED story's
+  // publisher elsewhere, so anonymity is asserted on the anonymous row's own
+  // slice of the HTML (title → the by-line that follows it), never page-wide.
+  const rowAfter = (html, needle, span = 600) => {
+    const i = html.indexOf(needle);
+    return i === -1 ? "" : html.slice(i, i + span);
+  };
+  {
+    const idx = await fetch(`${BASE}/s`, { redirect: "manual" });
+    const idxHtml = idx.status === 200 ? await idx.text() : "";
+    check("logged-out /s index renders", idx.status === 200, `status ${idx.status}`);
+    check("index lists the attributed story", idxHtml.includes(`href="/s/${publicIdA}/`), "row missing");
+    check("index lists the anonymous story", idxHtml.includes(ANON_TITLE), "anon row missing");
+    const anonRow = rowAfter(idxHtml, ANON_TITLE);
+    check(
+      "🔒 the anonymous index row renders Anonymous, never the handle",
+      anonRow.includes("Anonymous") && !anonRow.includes(`@${PUBLISHER_HANDLE}`),
+      anonRow ? "handle leaked or label missing" : "row not found",
+    );
+    const attributedRow = rowAfter(idxHtml, TITLE_A);
+    check(
+      "the attributed index row credits the publisher",
+      attributedRow.includes(`@${PUBLISHER_HANDLE}`),
+      "handle missing from the attributed row",
+    );
+    const badSort = await fetch(`${BASE}/s?sort=garbage`, { redirect: "manual" });
+    check("bad ?sort= falls back instead of erroring", badSort.status === 200, `status ${badSort.status}`);
+  }
+  {
+    // The same anonymity rule on the CHARACTER page's shelf (a content shelf —
+    // anonymous rows are listed, handle-less). This is the regression test for
+    // the shared-projection CASE: the publisher id of an anonymous row must
+    // never leave the query.
+    const charHtml = await fetch(`${BASE}/c/${pubChar.catalogId}`).then((r) => r.text());
+    const anonShelfRow = rowAfter(charHtml, ANON_TITLE);
+    check(
+      "🔒 the /c shelf's anonymous row renders Anonymous, never the handle",
+      anonShelfRow.includes("Anonymous") && !anonShelfRow.includes(`@${PUBLISHER_HANDLE}`),
+      anonShelfRow ? "handle leaked or label missing" : "row not found",
+    );
+  }
+  {
+    // Reader→chatter CTA + the "more stories" rail on /s/[id] (the anon page's
+    // HTML is already in hand; its character is live in the catalog).
+    check(
+      "story page offers Start your own chat → /start/<character>",
+      anonHtml.includes(`href="/start/${pubChar.catalogId}"`) && anonHtml.includes("Start your own chat"),
+      "CTA missing",
+    );
+    check(
+      "story page rails More stories with this character",
+      anonHtml.includes("More stories with") && anonHtml.includes(`href="/s/${publicIdA}/`),
+      "rail missing",
+    );
+    check(
+      "🔒 the rail excludes the story being read",
+      !rowAfter(anonHtml, "More stories with", 2000).includes(`href="/s/${anonId}/`),
+      "self-link in rail",
+    );
+  }
 
   // ── Meta edits (decision 20) ───────────────────────────────────────────────
   const patch = (id, body) =>
@@ -909,6 +995,10 @@ async function run(pool) {
   check("tombstone shows no transcript", !tombHtml.includes("anon opener"));
   check("🔒 anonymous tombstone stays anonymous", !tombHtml.includes(`@${PUBLISHER_HANDLE}`));
   check("tombstone is noindexed (§8.1 thin content)", /noindex/.test(tombHtml));
+  {
+    const idxHtml = await fetch(`${BASE}/s`).then((r) => r.text());
+    check("🔒 the tombstoned story left the /s index", !idxHtml.includes(ANON_TITLE), "still listed");
+  }
   const tombReact = await other.fetch(
     "/api/community/reactions",
     json({ targetKind: "chat_message", targetId: `${anonId}:1`, emoji: "✦" }),
