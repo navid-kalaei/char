@@ -19,6 +19,8 @@
 //    silently disappears.
 
 import { randomUUID } from "crypto";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
+import type { JobReason } from "@/lib/analytics/job-events";
 import { and, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
@@ -64,7 +66,7 @@ export async function enqueueMemoryJob(
   kind: MemoryJobKind
 ): Promise<void> {
   const now = Date.now();
-  await db
+  const rows = await db
     .insert(chatMemoryJob)
     .values({
       id: randomUUID(),
@@ -77,7 +79,20 @@ export async function enqueueMemoryJob(
       createdAt: now,
       updatedAt: now,
     })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ id: chatMemoryJob.id });
+  // Lifecycle: only a REAL insert is an enqueue — the idempotent no-op isn't.
+  // (No job_started for memory jobs: they run as many requeued slices, so the
+  // enqueue→terminal pair is the honest lifecycle.)
+  const inserted = rows[0];
+  if (inserted) {
+    emitJobEvent(userId, "job_enqueued", {
+      kind: "memory_job",
+      job_id: inserted.id,
+      chat_id: chatId,
+      task: kind,
+    });
+  }
 }
 
 /**
@@ -198,7 +213,12 @@ export async function completeJob(jobId: string): Promise<void> {
  * The slice threw. Back off and retry, or park it as failed once we've tried enough.
  * `reason` must already be sanitized — it is shown to the user.
  */
-export async function failJob(job: MemoryJob, reason: string, terminal = false): Promise<void> {
+export async function failJob(
+  job: MemoryJob,
+  reason: string,
+  terminal = false,
+  failureReason?: JobReason,
+): Promise<void> {
   const now = Date.now();
   const attempts = job.attempts + 1;
   const giveUp = terminal || attempts >= MAX_ATTEMPTS;
@@ -212,6 +232,19 @@ export async function failJob(job: MemoryJob, reason: string, terminal = false):
       updatedAt: now,
     })
     .where(eq(chatMemoryJob.id, job.id));
+  // Lifecycle: only the terminal park is a job_failed — a backoff retry is
+  // queue-internal. Attempts exhausted without a classified cause = stalled.
+  if (giveUp) {
+    emitJobEvent(job.userId, "job_failed", {
+      kind: "memory_job",
+      job_id: job.id,
+      chat_id: job.chatId,
+      task: job.kind,
+      attempts,
+      reason: failureReason ?? (terminal ? "provider_error" : "stalled"),
+      duration_ms: now - job.createdAt,
+    });
+  }
 }
 
 export interface MemoryJobView {

@@ -56,6 +56,7 @@ import {
 import { imagePath } from "@/lib/images/urls";
 import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
 import { recordEvent } from "@/lib/analytics/analytics-events";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { nowMs } from "@/lib/now";
 import { assertNever } from "@/lib/utils";
 // Type-only (erased): the ONE orientation union lives in the pure studio schema.
@@ -407,8 +408,28 @@ export async function generateImage(
         // img2img adoption signal (slice 3) — provenance lives in params;
         // this makes it visible to /admin/analytics without SQL on jsonb.
         reference: Boolean(reference),
+        // Join keys (Layer 3) — tie the image to its parent flow/subject.
+        character_id: input.characterLineageId,
+        session_id: input.sessionId,
+        flow: input.flowName,
       },
     });
+    // PostHog mirror (pg:false — this PG row above IS the durable copy). A
+    // refusal is the screen doing its job → job_failed/screen_blocked.
+    emitJobEvent(
+      userId,
+      screen.verdict === "refuse" ? "job_failed" : "job_succeeded",
+      {
+        kind: "image",
+        job_id: flowId,
+        model: model.id,
+        character_id: input.characterLineageId,
+        session_id: input.sessionId,
+        duration_ms: Date.now() - started,
+        ...(screen.verdict === "refuse" ? { reason: "screen_blocked" as const } : {}),
+      },
+      { pg: false },
+    );
 
     if (screen.verdict === "refuse") {
       // Refund + purge, KEEP the row (hash + prompt + verdict = the abuse
@@ -523,8 +544,27 @@ export async function generateImage(
         code: timedOut ? "timeout" : "failed",
         latency_ms: durationMs,
         reference: Boolean(reference),
+        // Join keys — same trio as image_generated.
+        character_id: input.characterLineageId,
+        session_id: input.sessionId,
+        flow: input.flowName,
       },
     });
+    emitJobEvent(
+      userId,
+      "job_failed",
+      {
+        kind: "image",
+        job_id: flowId,
+        model: model.id,
+        character_id: input.characterLineageId,
+        session_id: input.sessionId,
+        reason: timedOut ? "timeout" : "provider_error",
+        code: stage,
+        duration_ms: durationMs,
+      },
+      { pg: false },
+    );
     // A provider/screen/storage failure may still have spent provider money —
     // mirror it as an ERROR trace so it's visible beside the successes.
     traceGeneration({

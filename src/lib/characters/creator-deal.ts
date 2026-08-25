@@ -53,6 +53,7 @@ import { numEnv } from "@/lib/env-flags";
 import { readSettings } from "@/lib/settings/settings";
 import { reportError } from "@/lib/report-error";
 import { nowMs } from "@/lib/now";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import {
   creatorSuggestionConceptSchema,
   SUGGESTION_PRICE_MICRO,
@@ -554,6 +555,7 @@ export async function enqueueDeal(
   if (!row) {
     return { ok: false, code: "already_dealing", message: "This idea is already dealing." };
   }
+  emitJobEvent(userId, "job_enqueued", { kind: "creator_deal", job_id: row.id });
   return { ok: true, dealId: row.id, cap };
 }
 
@@ -650,6 +652,19 @@ async function finishDeal(
       updatedAt: nowMs(),
     })
     .where(and(eq(creatorDeal.userId, deal.userId), eq(creatorDeal.id, deal.id)));
+  emitJobEvent(deal.userId, set.status === "done" ? "job_succeeded" : "job_failed", {
+    kind: "creator_deal",
+    job_id: deal.id,
+    ...(set.status === "failed"
+      ? {
+          reason:
+            set.failure === "insufficient_balance"
+              ? ("zero_balance" as const)
+              : ("provider_error" as const),
+          code: set.failure ?? undefined,
+        }
+      : {}),
+  });
 }
 
 type CardOutcome = "dealt" | "dropped" | "failed";
@@ -841,6 +856,15 @@ export async function expireStaleDeals(): Promise<number> {
   const res = await db
     .update(creatorDeal)
     .set({ status: "failed", failure: "stale", nextAttemptAt: null, updatedAt: now })
-    .where(and(eq(creatorDeal.status, "queued"), lt(creatorDeal.createdAt, now - STALE_MS)));
-  return res.rowCount ?? 0;
+    .where(and(eq(creatorDeal.status, "queued"), lt(creatorDeal.createdAt, now - STALE_MS)))
+    .returning({ userId: creatorDeal.userId, id: creatorDeal.id });
+  for (const row of res) {
+    emitJobEvent(row.userId, "job_canceled", {
+      kind: "creator_deal",
+      job_id: row.id,
+      reason: "timeout",
+      code: "stale",
+    });
+  }
+  return res.length;
 }

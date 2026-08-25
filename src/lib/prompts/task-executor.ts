@@ -62,6 +62,8 @@ import {
 import { cogsFromQuote, recordSettleInputs, releaseReserve, reserveForTurn, settleTurn } from "@/lib/billing/wallet";
 import { MICRO_PER_USD, quoteBaseCostMicro, quoteFromTokensPriceMicro, quoteMaxFromPriceMicro } from "@/lib/billing/usage-pricing";
 import { recordUsage } from "@/lib/billing/usage-log";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
+import { taskFailureToReason } from "@/lib/analytics/job-events";
 import { MANAGED_SOURCE, getProvider } from "@/lib/connection/providers";
 import { readSecretValue } from "@/lib/connection/secrets";
 import {
@@ -316,6 +318,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       if (ent.reason === "byok") {
         return { ok: false, code: "tier_restricted", message: "Update your tier to use this feature." };
       }
+      emitJobEvent(userId, "job_failed", { kind: "task", task, reason: "zero_balance" });
       return {
         ok: false,
         code: "insufficient_balance",
@@ -328,6 +331,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   // 4. Rate limit (R12).
   const rate = await checkTaskRateLimit(userId);
   if (!rate.ok) {
+    emitJobEvent(userId, "job_failed", { kind: "task", task, reason: "rate_limited" });
     return {
       ok: false,
       code: "rate_limited",
@@ -426,6 +430,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       model: primaryModel.id,
     });
     if (!reservation.ok) {
+      emitJobEvent(userId, "job_failed", { kind: "task", task, reason: "zero_balance" });
       return {
         ok: false,
         code: "insufficient_balance",
@@ -473,6 +478,17 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       message: "A generation for this field is already in progress.",
     };
   }
+
+  // Lifecycle (Layer 3): the claim is the true "started" — one seam covers
+  // every runTask caller (studio derive, creator sections, deals, wand).
+  emitJobEvent(userId, "job_started", {
+    kind: "task",
+    job_id: runRef,
+    task,
+    model: claimModel,
+    attempts: attempt,
+    session_id: args.sessionId,
+  });
 
   // 9. Provider call, ordered fallback chain (R8) — each model tried ONCE; advance
   // on a hard error or an empty answer. fake-inference keeps this zero-spend.
@@ -620,6 +636,16 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
         flowName: args.flowName,
       })
       .catch(() => {});
+    emitJobEvent(userId, "job_failed", {
+      kind: "task",
+      job_id: runRef,
+      task,
+      model: claimModel,
+      reason: taskFailureToReason(failureCode),
+      code: failureCode,
+      duration_ms: durationMs,
+      session_id: args.sessionId,
+    });
     return {
       ok: false,
       code: failureCode === "timeout" ? "generation_timeout" : "generation_failed",
@@ -764,6 +790,15 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       flowName: args.flowName,
     })
     .catch(() => {});
+
+  emitJobEvent(userId, "job_succeeded", {
+    kind: "task",
+    job_id: runRef,
+    task,
+    model: served.modelId,
+    duration_ms: durationMs,
+    session_id: args.sessionId,
+  });
 
   return { ok: true, runRef, groupId, attempt, model: served.modelId, output };
 }

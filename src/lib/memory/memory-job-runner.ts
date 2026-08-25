@@ -19,6 +19,7 @@ import {
 } from "@/lib/memory/memory-jobs";
 import { publicErrorMessage, type UpstreamErrorCode } from "@/lib/inference/upstream-error";
 import { recordEvent } from "@/lib/analytics/analytics-events";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { reportError } from "@/lib/report-error";
 
 /** A slice failure that carries the extraction pass's CLASSIFIED upstream code,
@@ -55,6 +56,14 @@ export async function runMemoryJob(job: MemoryJob): Promise<void> {
     const outcome = await runSlice(job);
     if (outcome.done) {
       await completeJob(job.id);
+      emitJobEvent(job.userId, "job_succeeded", {
+        kind: "memory_job",
+        job_id: job.id,
+        chat_id: job.chatId,
+        task: job.kind,
+        attempts: job.attempts,
+        duration_ms: Date.now() - job.createdAt,
+      });
       // Admin observability: one row per finished backfill with its whole-job
       // wall time (enqueue → done, spanning every lease + backoff). Best-effort.
       if (job.kind === "memory_backfill") {
@@ -85,7 +94,15 @@ export async function runMemoryJob(job: MemoryJob): Promise<void> {
       code === "no_key" ||
       /insufficient|no funds|balance|payment required/i.test(raw);
     reportError("memory-job", err, { kind: job.kind, chatId: job.chatId });
-    await failJob(job, publicErrorMessage(err, "Memory backfill failed."), terminal);
+    // Reason for the lifecycle event when this park is terminal: an empty
+    // wallet / provider-quota class is the user-actionable "zero_balance";
+    // auth/no_key is the provider-config class.
+    const failureReason = terminal
+      ? code === "quota" || /insufficient|no funds|balance|payment required/i.test(raw)
+        ? ("zero_balance" as const)
+        : ("provider_error" as const)
+      : undefined;
+    await failJob(job, publicErrorMessage(err, "Memory backfill failed."), terminal, failureReason);
   }
 }
 

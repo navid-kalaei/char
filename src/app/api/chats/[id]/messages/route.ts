@@ -36,6 +36,7 @@ import { resolveUpstream } from "@/lib/inference/chat-inference";
 import { acquireChatSlot, CHAT_BUSY_RETRY_AFTER_SEC } from "@/lib/inference/chat-concurrency";
 import { reserveTurn, settleMeteredTurn } from "@/lib/billing/chat-billing";
 import { pumpTurn, type PumpResult } from "@/lib/inference/pump";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { encodeNotice, type TrimSource } from "@/lib/inference/protocol";
 import { buildStopStrings, cleanResponse } from "@/lib/inference/response-cleaner";
 import { applyTemplating } from "@/lib/prompts/templating";
@@ -398,6 +399,13 @@ async function runTurn(
     chatId: chat.id,
   });
   if (!reservation.ok) {
+    emitJobEvent(userId, "job_failed", {
+      kind: "chat_reply",
+      job_id: turnFlowId,
+      chat_id: chat.id,
+      character_id: characterId,
+      reason: "zero_balance",
+    });
     return NextResponse.json(
       {
         error:
@@ -449,6 +457,14 @@ async function runTurn(
       code: "backend_unreachable",
       status: 502,
     };
+    emitJobEvent(userId, "job_failed", {
+      kind: "chat_reply",
+      job_id: turnFlowId,
+      chat_id: chat.id,
+      character_id: characterId,
+      reason: "provider_error",
+      code: e.code,
+    });
     return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
   }
   const upstream: Response = upstreamResp;
@@ -463,7 +479,14 @@ async function runTurn(
   async function settleBilling(
     args: Pick<
       PumpResult,
-      "assembled" | "cleaned" | "providerUsage" | "messageId" | "swipeId" | "ttftMs" | "durationMs"
+      | "assembled"
+      | "cleaned"
+      | "providerUsage"
+      | "messageId"
+      | "swipeId"
+      | "ttftMs"
+      | "durationMs"
+      | "clientGone"
     >,
   ): Promise<void> {
     if (args.cleaned) {
@@ -555,6 +578,13 @@ async function runTurn(
         chatId: chatIdForPersist,
         characterId,
       });
+      emitJobEvent(userId, "job_succeeded", {
+        kind: "chat_reply",
+        job_id: turnFlowId,
+        chat_id: chatIdForPersist,
+        character_id: characterId,
+        duration_ms: args.durationMs,
+      });
     } else {
       // A provider call WAS made (resolveUpstream returned a streamable 200) but
       // nothing billable came back — that turn must be visible to prompt work too.
@@ -593,6 +623,21 @@ async function runTurn(
         chatId: chatIdForPersist,
         characterId,
       });
+      // Lifecycle: a client disconnect before any text is the user walking
+      // away (canceled); anything else here is the provider delivering nothing.
+      emitJobEvent(
+        userId,
+        args.clientGone ? "job_canceled" : "job_failed",
+        {
+          kind: "chat_reply",
+          job_id: turnFlowId,
+          chat_id: chatIdForPersist,
+          character_id: characterId,
+          reason: args.clientGone ? "client_disconnected" : "provider_error",
+          code: "empty_or_aborted_stream",
+          duration_ms: args.durationMs,
+        },
+      );
     }
   }
 
@@ -724,7 +769,7 @@ async function runTurn(
     // never awaits this). Ordering is load-bearing — the memory pass only starts
     // once settlement has resolved, and only for a billable reply, so a failed
     // settle takes the memory work with it.
-    async meterTurn({ assembled, cleaned, providerUsage, messageId, swipeId, ttftMs, durationMs }) {
+    async meterTurn({ assembled, cleaned, providerUsage, messageId, swipeId, ttftMs, durationMs, clientGone }) {
       await settleBilling({
         assembled,
         cleaned,
@@ -733,10 +778,20 @@ async function runTurn(
         swipeId,
         ttftMs,
         durationMs,
+        clientGone,
       });
       if (cleaned) scheduleMemoryMaintenance();
     },
   }, { notice: truncationNotice, onStreamEnd: releaseSlot });
+
+  // Lifecycle: the stream is live — the reply "job" has started. Terminal
+  // events come from settleBilling (succeeded / failed / canceled-by-leave).
+  emitJobEvent(userId, "job_started", {
+    kind: "chat_reply",
+    job_id: turnFlowId,
+    chat_id: chatIdForPersist,
+    character_id: characterId,
+  });
 
   return new Response(stream, {
     headers: {

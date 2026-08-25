@@ -68,6 +68,7 @@ import type { ActivePrompt } from "@/lib/prompts/platform";
 import { renderTemplate, runTask } from "@/lib/prompts/task-executor";
 import { TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 import { generateImage } from "@/lib/images/generate";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { applyImageAsAvatar } from "@/lib/images/library";
 import { resolveImageModel, type ImageModel } from "@/lib/images/image-catalog";
 import { pickStudioModel } from "@/lib/studio/models";
@@ -1160,6 +1161,11 @@ export async function enqueueBuilds(
         updatedAt: now,
       })
       .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, member.id)));
+    emitJobEvent(userId, "job_enqueued", {
+      kind: "creator_build",
+      job_id: member.id,
+      character_id: created.lineageId,
+    });
     members.push({ memberRef: member.shortId });
   }
   return { ok: true, members };
@@ -1251,6 +1257,13 @@ export async function runBuild(build: BuildRow): Promise<void> {
   const lineageId = build.lineageId;
   // Rides every stage trace's metadata so Langfuse can filter builds by idea/character.
   const stageMeta = { ideaId: build.ideaId, lineageId };
+  // Lifecycle: one "started" per runner pass (attempts distinguishes retries).
+  emitJobEvent(userId, "job_started", {
+    kind: "creator_build",
+    job_id: memberId,
+    character_id: lineageId,
+    attempts: build.attempts,
+  });
   const money: PassMoney = {
     charge: build.charge,
     reserveId: build.reserveId,
@@ -1305,6 +1318,12 @@ export async function runBuild(build: BuildRow): Promise<void> {
         await setCharge(userId, memberId, "refunded", money.reserveId);
       }
       await quiesce(userId, memberId);
+      emitJobEvent(userId, "job_canceled", {
+        kind: "creator_build",
+        job_id: memberId,
+        character_id: lineageId,
+        reason: "user_canceled",
+      });
       return;
     }
 
@@ -1317,6 +1336,13 @@ export async function runBuild(build: BuildRow): Promise<void> {
       }
       await settleOrRelease(userId, build, money, sections);
       await quiesce(userId, memberId);
+      emitJobEvent(userId, "job_failed", {
+        kind: "creator_build",
+        job_id: memberId,
+        character_id: lineageId,
+        reason: "stalled",
+        attempts: build.attempts,
+      });
       return;
     }
 
@@ -1344,6 +1370,12 @@ export async function runBuild(build: BuildRow): Promise<void> {
         const blocking = TEXT_SECTIONS.find((s) => sections[s]?.state === "pending");
         if (blocking) await mark(blocking, "failed", "insufficient_balance");
         await quiesce(userId, lineageId);
+        emitJobEvent(userId, "job_failed", {
+          kind: "creator_build",
+          job_id: memberId,
+          character_id: lineageId,
+          reason: "zero_balance",
+        });
         return;
       }
       money.charge = "held";
@@ -1761,6 +1793,13 @@ async function flipReadyAndNotify(userId: string, memberId: string, lineageId: s
     .returning({ watchedAt: creatorCastMember.watchedAt });
   const flipped = rows[0];
   if (!flipped) return;
+  // Lifecycle: the flip is the ONE "this build is done" moment (guarded, so it
+  // fires exactly once per member).
+  emitJobEvent(userId, "job_succeeded", {
+    kind: "creator_build",
+    job_id: memberId,
+    character_id: lineageId,
+  });
   const watched = flipped.watchedAt !== null && nowMs() - flipped.watchedAt < WATCH_WINDOW_MS;
   if (watched) return;
   const lineage = await getLineage(userId, lineageId);
@@ -2254,6 +2293,7 @@ export async function enqueuePortraitBatch(
   if (!row) {
     return { ok: false, code: "batch_in_flight", message: "A batch is already rendering." };
   }
+  emitJobEvent(userId, "job_enqueued", { kind: "portrait_batch", job_id: row.id });
   return { ok: true, batchId: row.id, priceMicro };
 }
 
@@ -2291,6 +2331,21 @@ async function finishBatch(
     .update(creatorPortraitBatch)
     .set({ status, failure: failure ?? null, nextAttemptAt: null, updatedAt: nowMs() })
     .where(eq(creatorPortraitBatch.id, batch.id));
+  emitJobEvent(batch.userId, status === "done" ? "job_succeeded" : "job_failed", {
+    kind: "portrait_batch",
+    job_id: batch.id,
+    attempts: batch.attempts,
+    duration_ms: nowMs() - batch.createdAt,
+    ...(status === "failed"
+      ? {
+          reason:
+            failure === "stalled" ? ("stalled" as const)
+            : failure === "stale" ? ("timeout" as const)
+            : ("provider_error" as const),
+          code: failure ?? undefined,
+        }
+      : {}),
+  });
 }
 
 /** Run one leased batch: render the remaining candidates in PARALLEL (the rail
@@ -2398,8 +2453,17 @@ export async function expireStalePortraitBatches(): Promise<number> {
         eq(creatorPortraitBatch.status, "queued"),
         lt(creatorPortraitBatch.createdAt, now - BATCH_STALE_MS),
       ),
-    );
-  return res.rowCount ?? 0;
+    )
+    .returning({ userId: creatorPortraitBatch.userId, id: creatorPortraitBatch.id });
+  for (const row of res) {
+    emitJobEvent(row.userId, "job_canceled", {
+      kind: "portrait_batch",
+      job_id: row.id,
+      reason: "timeout",
+      code: "stale",
+    });
+  }
+  return res.length;
 }
 
 // ── The sheet's poll read ────────────────────────────────────────────────────

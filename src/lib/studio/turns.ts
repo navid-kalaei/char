@@ -35,6 +35,7 @@ import {
   type StudioTurnWire,
 } from "@/lib/studio/studio-schema";
 import { nowMs } from "@/lib/now";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { reportError } from "@/lib/report-error";
 
 /** How many recent turns the assistant sees (formatted, then token-clamped by
@@ -351,6 +352,13 @@ export async function createStudioTurn(
       failure: null,
       nextAttemptAt: nowMs() + QUEUE_FIRST_WAKE_MS,
     });
+    emitJobEvent(userId, "job_enqueued", {
+      kind: "studio_turn",
+      job_id: turnId,
+      session_id: session.id,
+      character_id: session.characterLineageId,
+      reason: "zero_balance",
+    });
     return { ok: true, turn: turnToWire(row, refMap), queued: true };
   }
 
@@ -383,6 +391,13 @@ export async function createStudioTurn(
         imagesRequested: imagesPerTurn,
         failure: null,
         nextAttemptAt: nowMs() + QUEUE_FIRST_WAKE_MS,
+      });
+      emitJobEvent(userId, "job_enqueued", {
+        kind: "studio_turn",
+        job_id: turnId,
+        session_id: session.id,
+        character_id: session.characterLineageId,
+        reason: "zero_balance",
       });
       return { ok: true, turn: turnToWire(row, refMap), queued: true };
     }

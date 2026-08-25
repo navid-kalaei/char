@@ -16,6 +16,7 @@ import { studioSession, studioTurn } from "@/db/schema/studio";
 import { getBalance } from "@/lib/billing/wallet";
 import { readSettings } from "@/lib/settings/settings";
 import { reportError } from "@/lib/report-error";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { nowMs } from "@/lib/now";
 import { tierPriceMicro } from "@/lib/studio/models";
 import { toTurnRow, studioLockKey, type StudioSessionRow, type StudioTurnRow } from "@/lib/studio/sessions";
@@ -111,6 +112,14 @@ async function failTurn(turn: StudioTurnRow, code: "assistant_failed" | "payment
     nextAttemptAt: null,
     failures: [...turn.failures, { code, at: nowMs() }].slice(-10),
   });
+  emitJobEvent(turn.userId, "job_failed", {
+    kind: "studio_turn",
+    job_id: turn.id,
+    session_id: turn.sessionId,
+    reason: code === "payment_timeout" ? "timeout" : "provider_error",
+    code,
+    attempts: turn.attempts,
+  });
 }
 
 /**
@@ -180,6 +189,26 @@ export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
       nextAttemptAt: null,
       ...(derived.failure ? { failures: [...turn.failures, { code: derived.failure, at: nowMs() }] } : {}),
     });
+    // Lifecycle: the queued turn reached a terminal status. `declined` is the
+    // assistant refusing the request (screen-blocked class); `failed` is a
+    // derive-level failure the update above just recorded.
+    const lifecycleBase = {
+      kind: "studio_turn" as const,
+      job_id: turn.id,
+      session_id: turn.sessionId,
+      character_id: session.characterLineageId,
+      attempts: attempt,
+      duration_ms: nowMs() - turn.createdAt,
+    };
+    if (derived.status === "ready") {
+      emitJobEvent(turn.userId, "job_succeeded", lifecycleBase);
+    } else {
+      emitJobEvent(turn.userId, "job_failed", {
+        ...lifecycleBase,
+        reason: derived.status === "declined" ? "screen_blocked" : "provider_error",
+        code: derived.failure ?? undefined,
+      });
+    }
     if (derived.status !== "ready" || derived.imagesRequested === 0) return;
 
     // ↪ Reference pre-check: a reference deleted (or otherwise dead) while the
@@ -226,11 +255,21 @@ export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
 /** The reaper: queued turns that never saw credit fail as payment_timeout. */
 export async function expireStaleStudioTurns(): Promise<number> {
   const cutoff = nowMs() - STALE_MS;
-  const res = await db.execute(sql`
+  const res = await db.execute<{ user_id: string; id: string; session_id: string }>(sql`
     UPDATE ${studioTurn}
     SET status = 'failed', next_attempt_at = NULL,
         failures = failures || jsonb_build_array(jsonb_build_object('code', 'payment_timeout', 'at', ${nowMs()}::bigint))
     WHERE status = 'queued' AND created_at < ${cutoff}
+    RETURNING user_id, id, session_id
   `);
+  for (const row of res.rows) {
+    emitJobEvent(String(row.user_id), "job_canceled", {
+      kind: "studio_turn",
+      job_id: String(row.id),
+      session_id: String(row.session_id),
+      reason: "timeout",
+      code: "payment_timeout",
+    });
+  }
   return res.rowCount ?? 0;
 }

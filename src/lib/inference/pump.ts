@@ -33,6 +33,10 @@ export interface PumpResult {
   ttftMs: number | null;
   /** Total wall time reading the model's response body (ms). */
   durationMs: number;
+  /** True when the CLIENT disconnected mid-stream (the reply may still have
+   * persisted) — lets the route's lifecycle event tell "user left" apart from
+   * "provider produced nothing". */
+  clientGone: boolean;
 }
 
 export interface PumpHooks {
@@ -119,6 +123,7 @@ export function pumpTurn(
           swipeId: null,
           ttftMs: null,
           durationMs: 0,
+          clientGone: false,
         });
         return;
       }
@@ -235,6 +240,7 @@ export function pumpTurn(
           swipeId,
           ttftMs: firstTokenAt !== null ? firstTokenAt - streamStart : null,
           durationMs,
+          clientGone,
         });
       }
     },

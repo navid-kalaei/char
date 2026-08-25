@@ -16,6 +16,7 @@ import { generatedImage } from "@/db/schema/images";
 import { withChatTx, lockKey, type Tx } from "@/lib/chat/chat-locks";
 import { newPublicId } from "@/lib/short-id";
 import { nowMs } from "@/lib/now";
+import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { imagePath } from "@/lib/images/urls";
 import { findUserImage } from "@/lib/images/library";
 import {
@@ -461,6 +462,18 @@ export async function deleteStudioSession(
   userId: string,
   session: StudioSessionRow,
 ): Promise<void> {
+  // Lifecycle: queued turns die with the session — that IS the user's cancel,
+  // so read them before the cascade erases the evidence. Emitted post-commit.
+  const queued = await db
+    .select({ id: studioTurn.id })
+    .from(studioTurn)
+    .where(
+      and(
+        eq(studioTurn.userId, userId),
+        eq(studioTurn.sessionId, session.id),
+        eq(studioTurn.status, "queued"),
+      ),
+    );
   await withChatTx(lockKey(userId, STUDIO_POINTERS_KEY), async (tx) => {
     await tx
       .delete(studioSession)
@@ -469,4 +482,12 @@ export async function deleteStudioSession(
       .delete(studioActive)
       .where(and(eq(studioActive.userId, userId), eq(studioActive.sessionId, session.id)));
   });
+  for (const t of queued) {
+    emitJobEvent(userId, "job_canceled", {
+      kind: "studio_turn",
+      job_id: t.id,
+      session_id: session.id,
+      reason: "user_canceled",
+    });
+  }
 }
