@@ -53,7 +53,26 @@ extractionModelId: char-extract
 # first; the rest are fallbacks on a failover-worthy error).
 catalog:
   - id: char-fast
+    # `name` must be the upstream model name VERBATIM — it is the claim a user
+    # reads about what they are talking to (legal ask). `npm run check:catalog`
+    # compares it to OpenRouter's own name and warns on a mismatch, which is what
+    # catches a repin that leaves the old name lying.
     name: "OpenAI: GPT-4o-mini"
+    # OPTIONAL. The upstream release/BUILD TAG, when the model has same-family
+    # siblings that differ in context window and price ("DeepSeek V4 Flash 0423"
+    # vs "…0731"). Rendered as a dim chip BESIDE the name in the pickers, so two
+    # variants share one `name` and are told apart by the chip.
+    #
+    # Do NOT bake the tag into `name` instead: the picker row is one truncating
+    # line, so an appended tag is the first thing cut — and the two variants then
+    # render as two identical rows. Set it and the name check gets STRICTER:
+    # `name` + chip must equal the upstream name EXACTLY (the trailing-build-tag
+    # tolerance no longer applies), so a chip left stale by a repin is caught.
+    # Omit it for a model with no sibling — an empty chip renders nothing.
+    #
+    # Display only: routing is by catalog `id` and the backend `model`, so adding,
+    # changing or clearing this never moves a turn to a different backend.
+    # version: "0423"
     description: Quick, snappy replies for everyday chat.
     enabled: true
     showToUsers: true

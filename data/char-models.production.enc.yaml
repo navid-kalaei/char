@@ -1,12 +1,48 @@
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:2MlAmh6sipZr8A==,iv:pdUkT9LMwIxOTbg8TCKELAPSh/MZUsKuba4qnaeKFq4=,tag:tM3NHZC9wpcaG7MMrO2AIw==,type:str]
-        apiKey: ENC[AES256_GCM,data:isf+rOZOepNRp0WYAHiiIuaLD/IEjvQoYBdEdjiDgoWffFom/f4rulT5iqPwUN+awPjc5zfQTQIK9WhnZ/pl7wIMDcJPm+KP2Q==,iv:pk1zP/rq5XjiF22/dMKziLwtkanVUBRwb9s53ZPXzqQ=,tag:WTq6StEb0iIvOHl2Jn3WFQ==,type:str]
+        provider: ENC[AES256_GCM,data:BC0O81cHyCwC3w==,iv:5MfbPgnr582LGGidld+MCgtDV3A8SPnSH6dPLptoFJ4=,tag:Tmv0ZxamlyBQJ/Q7TZnM0w==,type:str]
+        apiKey: ENC[AES256_GCM,data:4GiYFMcULrXpCHiXTiZC13OglEx+PMtsGn1vP3cwz3JwG3Y5XEa+iJQQO3veW8mK2d50m8mwnCvQC5LAYOOmXbT+FQ38FedNjA==,iv:XhXRPYvtUNtPW8zRs5ECz8pBZi/r/kJIibc5Azj+EoM=,tag:Kv8gMUp0Xj+R6z+gPqgZaA==,type:str]
 defaultModelId: char-deep
 extractionModelId: char-extract
 catalog:
+    # ── Serving-host policy, stated once ────────────────────────────────────────
+    # char-deep (the DEFAULT model) uses a DENYLIST + allow_fallbacks, because a
+    # default must stay up: see its note below. Every ALTERNATE below it instead
+    # pins an `order` allowlist with `allowFallbacks: false`. That is a deliberate
+    # inversion of the house preference (providers.ts prefers a denylist), for
+    # reasons that only hold for an alternate:
+    #   • A model's hosts on OpenRouter span 3–5x in list rate. With fallbacks on,
+    #     ANY host can serve, so holding MARGIN_TARGET means either pricing off the
+    #     expensive tail (overcharging every user for a host they rarely touch) or
+    #     denylisting 10–20 providers per model. Measured 2026-08-25: holding the
+    #     2x MARGIN_WARN floor on glm-5.2 with a denylist needs 21 of 38 hosts
+    #     ignored. A 21-entry denylist also rots OPEN — a host OpenRouter adds
+    #     tomorrow is allowed by default, and may be short-window or above our
+    #     price. An allowlist rots CLOSED, which is the safe direction.
+    #   • The availability cost that rules out an allowlist for char-deep does not
+    #     apply here: if one alternate's pinned hosts are down, the user still has
+    #     char-deep and seven other alternates. `npm run check:catalog` + the
+    #     health check are what surface a pinned host disappearing.
+    # `cost` on each backend is the WORST list rate among that model's pinned
+    # hosts, so the declared margin holds whichever of them serves the turn — and
+    # it is the UNDISCOUNTED list rate (margin-policy.ts: discounts are the most
+    # volatile input; several hosts here run 50–68% off and would bake a promo
+    # into our sell price).
+    #
+    # Declared `contextWindow` is capped so a SATURATED chat (raw history takes the
+    # balance of the input budget and is resent every turn — see char-deep's note)
+    # costs at most ~$0.5 of input per turn on any alternate. Where that cap is
+    # BELOW what the pinned hosts serve it is called out; a declared window under a
+    # host's real limit is always safe, one above it is a 502 (§11.18).
     - id: char-deep
       name: 'DeepSeek: DeepSeek V4 Pro'
+      # Two DeepSeek V4 Pro releases exist upstream and three V4 variants ship
+      # here, so the release tag is load-bearing, not decoration. It rides in
+      # `version` (a dim chip beside the name) rather than inside `name`: the
+      # picker row is ONE truncating line, so a tag appended to the name is the
+      # first thing cut — and "DeepSeek: V4 Flash" 0423 vs 0731 would then render
+      # as two identical rows.
+      version: "0423"
       description: Runs on deepseek/deepseek-v4-pro.
       enabled: true
       showToUsers: true
@@ -57,6 +93,317 @@ catalog:
           cost:
             inputPerMillion: 1.3
             outputPerMillion: 2.6
+    - id: char-deep-0813
+      name: 'DeepSeek: DeepSeek V4 Pro'
+      version: "0813"
+      description: Runs on deepseek/deepseek-v4-pro-0813.
+      enabled: true
+      showToUsers: true
+      # 3x the worst PINNED host's list rate (deepseek $0.66/$1.98) — so the NEWER
+      # V4 Pro build sells for roughly HALF what char-deep (0423) does, on the same
+      # 1M-class window. That is a host-distribution artifact, not a quality
+      # statement: see the pin note below.
+      price:
+        inputPerMillion: 2
+        outputPerMillion: 6
+      # 1000000, set by Alibaba — the 48576 tokens given up against char-deep's
+      # 1048576 are worth the second host. Same saturated-turn warning as char-deep
+      # (raw history is resent every turn): ~$2.00 of input per turn here, against
+      # ~$4.09 on 0423.
+      contextWindow: 1000000
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: deepseek/deepseek-v4-pro-0813
+          priority: 1
+          # ponytail: only TWO pinned hosts, and that is the whole reason this entry
+          # is affordable. 0813's 15 hosts are BIMODAL — DeepSeek first-party at
+          # $0.66/$1.98 and Alibaba at $0.58/$1.74, then a wall of eleven hosts at
+          # $1.32/$3.96 with nothing in between. Pinning a conventional third host
+          # would set the price off that wall: $4.00/$11.90, i.e. MORE than char-deep
+          # (0423) charges for the older build. Both pinned hosts measured 100%
+          # uptime over 1d on 2026-08-25 and one of them is DeepSeek itself, but this
+          # is thin failover — if it bites, the upgrade path is to accept the wall
+          # (add together/novita and reprice to $4.00/$11.90), not to quietly widen
+          # the pin and sell under cost.
+          providerPrefs:
+            order:
+                - deepseek
+                - alibaba
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 0.66
+            outputPerMillion: 1.98
+    - id: char-flash
+      name: 'DeepSeek: DeepSeek V4 Flash'
+      version: "0423"
+      description: Runs on deepseek/deepseek-v4-flash.
+      enabled: true
+      showToUsers: true
+      # 3x the worst PINNED host's list rate (siliconflow $0.13/$0.28).
+      price:
+        inputPerMillion: 0.4
+        outputPerMillion: 0.9
+      # The full 1M window is affordable HERE in a way it is not on char-deep: a
+      # saturated turn resends ~1.03M input tokens, which is ~$0.42 at this price
+      # against ~$4.09 on char-deep. All three pinned hosts serve 1048576.
+      contextWindow: 1048576
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: deepseek/deepseek-v4-flash
+          priority: 1
+          providerPrefs:
+            order:
+                - digitalocean
+                - deepinfra
+                - siliconflow
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 0.13
+            outputPerMillion: 0.28
+    - id: char-flash-0731
+      name: 'DeepSeek: DeepSeek V4 Flash'
+      version: "0731"
+      description: Runs on deepseek/deepseek-v4-flash-0731.
+      enabled: true
+      showToUsers: true
+      # 3x the worst PINNED host's list rate (baidu $0.14/$0.28). Note this is the
+      # NEWER release yet prices a dime above char-flash: 0731's cheap tail runs on
+      # fp4 hosts we don't pin, so the pinned floor sits slightly higher.
+      price:
+        inputPerMillion: 0.5
+        outputPerMillion: 0.9
+      contextWindow: 1048576
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: deepseek/deepseek-v4-flash-0731
+          priority: 1
+          # 29 hosts serve this model — the widest roster in the catalog, and the
+          # strongest case for an allowlist: 9 of them are under 1M (AkashML at
+          # 131072) and the top of the range is 5.5x the bottom.
+          providerPrefs:
+            order:
+                - deepinfra
+                - digitalocean
+                - baidu
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 0.14
+            outputPerMillion: 0.28
+    - id: char-v32
+      name: 'DeepSeek: DeepSeek V3.2'
+      description: Runs on deepseek/deepseek-v3.2.
+      enabled: true
+      showToUsers: true
+      # 3x the worst PINNED host's list rate (gmicloud $0.29/$0.43).
+      price:
+        inputPerMillion: 0.9
+        outputPerMillion: 1.3
+      # V3.2 is a 163840-context generation — NOT one of the 1M V4 models. All
+      # three pinned hosts serve exactly 163840; the 5 hosts below it (SambaNova
+      # 32768, StreamLake 128000, Baidu/Alibaba 131072, Venice 160000) are outside
+      # the allowlist, so nothing can be handed a prompt it cannot take.
+      contextWindow: 163840
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: deepseek/deepseek-v3.2
+          priority: 1
+          providerPrefs:
+            order:
+                - atlas-cloud
+                - novita
+                - gmicloud
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 0.29
+            outputPerMillion: 0.43
+    - id: char-glm
+      name: 'Z.ai: GLM 5.2'
+      description: Runs on z-ai/glm-5.2.
+      enabled: true
+      showToUsers: true
+      # 3x the worst PINNED host per LEG — deepinfra sets input ($0.75),
+      # sail-research sets output ($3.15).
+      price:
+        inputPerMillion: 2.3
+        outputPerMillion: 9.5
+      # 202752, matching char-concept (the internal, hidden GLM entry) — two of the
+      # three pinned hosts serve 1048576, but at $2.30/M input a saturated 1M chat
+      # would cost ~$2.41 of input per turn. Same model, same window, different
+      # role: char-concept is the platform-paid creator-suggestion pin and stays
+      # showToUsers:false. They are NOT redundant — flipping char-concept visible
+      # would put its two-host, allowFallbacks:false internal pin in front of users.
+      contextWindow: 202752
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: z-ai/glm-5.2
+          priority: 1
+          providerPrefs:
+            order:
+                - sail-research
+                - deepinfra
+                - ambient
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 0.75
+            outputPerMillion: 3.15
+    - id: char-minimax
+      name: 'MiniMax: MiniMax M3'
+      description: Runs on minimax/minimax-m3.
+      enabled: true
+      showToUsers: true
+      # 3x the worst PINNED host's list rate (atlas-cloud/parasail $0.30/$1.20).
+      price:
+        inputPerMillion: 0.9
+        outputPerMillion: 3.6
+      # 524288, not the 1048576 the model advertises: only 4 of 13 hosts serve
+      # beyond 512k and they are the expensive end (SambaNova/GMICloud at 2x,
+      # ModelRun at 2.5x). Half the window on the cheap hosts beats the full window
+      # at 2.5x the price for an alternate.
+      contextWindow: 524288
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: minimax/minimax-m3
+          priority: 1
+          providerPrefs:
+            order:
+                - deepinfra
+                - atlas-cloud
+                - parasail
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 0.3
+            outputPerMillion: 1.2
+    - id: char-mimo
+      name: 'Xiaomi: MiMo-V2.5'
+      description: Runs on xiaomi/mimo-v2.5.
+      enabled: true
+      showToUsers: true
+      # 3x the worst PINNED host's list rate (both at $0.14/$0.28).
+      price:
+        inputPerMillion: 0.5
+        outputPerMillion: 0.9
+      contextWindow: 1048576
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        # ponytail: only TWO pinned hosts — this model has 5 on OpenRouter and the
+        # other three are excluded for cause: DeepInfra serves it bf16 at 262144
+        # for $0.40/$2.00 (a 2.9x/7.1x outlier that would also silently shrink the
+        # window), GMICloud and Novita sit above the pinned pair. Thinner failover
+        # than the rest of the roster; if users feel it, Novita ($0.168/$0.336) is
+        # the next host to add — which costs a reprice to $0.6/$1.1.
+        - credential: or-primary
+          model: xiaomi/mimo-v2.5
+          priority: 1
+          providerPrefs:
+            order:
+                - xiaomi
+                - parasail
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 0.14
+            outputPerMillion: 0.28
+    - id: char-mimo-pro
+      name: 'Xiaomi: MiMo-V2.5-Pro'
+      description: Runs on xiaomi/mimo-v2.5-pro.
+      enabled: true
+      showToUsers: true
+      # 3x the worst PINNED host's list rate (all three at $0.435/$0.87).
+      price:
+        inputPerMillion: 1.4
+        outputPerMillion: 2.7
+      # A deliberate CAP, not a host limit: every pinned host serves >= 1024000,
+      # but at $1.40/M input a saturated 1M chat is ~$1.43 of input per turn. 262144
+      # holds it to ~$0.37, in line with every other alternate. Raise this if users
+      # ask for the long window and accept the per-turn cost.
+      contextWindow: 262144
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: xiaomi/mimo-v2.5-pro
+          priority: 1
+          providerPrefs:
+            order:
+                - gmicloud
+                - xiaomi
+                - atlas-cloud
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 0.435
+            outputPerMillion: 0.87
+    - id: char-magnum
+      name: Magnum v4 72B
+      description: Runs on anthracite-org/magnum-v4-72b. Built with Qwen.
+      enabled: true
+      showToUsers: true
+      # 3x Mancer's list rate ($3.00/$5.00) — the most expensive entry in the
+      # roster by ~2x, because its single host is. Priced by the same rule as
+      # everything else; it is the COST that is the outlier, not the margin.
+      price:
+        inputPerMillion: 9
+        outputPerMillion: 15
+      # 32768 is the model's real limit on its only host, not a cap we chose.
+      contextWindow: 32768
+      # NOT a reasoning model (OpenRouter reports no "reasoning" in
+      # supported_parameters), so no flag/multiplier pair — unlike every other
+      # entry added here.
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        # ponytail: ONE host (Mancer 2) — the same no-failover ceiling char-cydonia
+        # carries, and here there is not even a second host to promote: Mancer is
+        # the only provider serving this model on OpenRouter at all. A 429 or an
+        # outage takes the model down with nowhere to fail over to. `order` is
+        # written out rather than left implicit so the pin is visible and so
+        # check:catalog has something to verify against.
+        - credential: or-primary
+          model: anthracite-org/magnum-v4-72b
+          priority: 1
+          providerPrefs:
+            order:
+                - mancer
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 3
+            outputPerMillion: 5
     - id: char-prime
       name: 'AionLabs: Aion-2.0'
       description: Runs on aion-labs/aion-2.0.
@@ -75,6 +422,67 @@ catalog:
         - credential: or-primary
           model: aion-labs/aion-2.0
           priority: 1
+    - id: char-aion3
+      name: 'AionLabs: Aion-3.0'
+      description: Runs on aion-labs/aion-3.0.
+      enabled: true
+      showToUsers: true
+      # 3x AionLabs' list rate ($3.00/$6.00). AionLabs is the SOLE host, so this is
+      # the real rate, not the cheap end of a spread — the priciest per-token entry
+      # in the roster alongside char-magnum.
+      price:
+        inputPerMillion: 9
+        outputPerMillion: 18
+      contextWindow: 131072
+      # Same family as char-prime (aion-2.0): mandatory reasoning — it REJECTS the
+      # disable knob — so the flag + multiplier pair is required.
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        # ponytail: ONE host, like char-prime and char-rp beside it — AionLabs
+        # publishes these models nowhere else, so there is no failover to lose.
+        # `order` is explicit (char-prime leaves it implicit) so check:catalog
+        # verifies the window and margin against exactly the host that serves.
+        - credential: or-primary
+          model: aion-labs/aion-3.0
+          priority: 1
+          providerPrefs:
+            order:
+                - aion-labs
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 3
+            outputPerMillion: 6
+    - id: char-aion3-mini
+      name: 'AionLabs: Aion-3.0-Mini'
+      description: Runs on aion-labs/aion-3.0-mini.
+      enabled: true
+      showToUsers: true
+      # 3x AionLabs' list rate ($0.70/$1.40) — a shade UNDER char-prime (aion-2.0,
+      # $2.40/$4.80) despite being the newer generation.
+      price:
+        inputPerMillion: 2.1
+        outputPerMillion: 4.2
+      contextWindow: 131072
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: aion-labs/aion-3.0-mini
+          priority: 1
+          providerPrefs:
+            order:
+                - aion-labs
+            allowFallbacks: false
+          cost:
+            inputPerMillion: 0.7
+            outputPerMillion: 1.4
     - id: char-rp
       name: 'AionLabs: Aion-RP 1.0 (8B)'
       description: Runs on aion-labs/aion-rp-llama-3.1-8b. Built with Llama.
@@ -163,6 +571,9 @@ catalog:
       description: Runs on qwen/qwen2.5-vl-72b-instruct.
       enabled: true
       showToUsers: false
+      # Priced at ~2× backend cost (house rule, cf. image-model-pricing.md).
+      # Backend real cost 2026-08-05 (OpenRouter): in $0.25/M, out $0.75/M — the
+      # old 0.3/0.3 sat BELOW output cost (audit F2's first live catch).
       price:
         inputPerMillion: 0.8
         outputPerMillion: 2.3
@@ -175,6 +586,10 @@ catalog:
       structuredOutput: true
       vision: true
       backends:
+        # Qwen-VL-class critic (the image-director pipeline's vision model family).
+        # The screen call is PLATFORM-paid (never metered to a user) — the price
+        # above only bounds internal accounting. Screen calls are structured-output
+        # + image-part; a model swap here is an /admin/prompts repin away.
         - credential: or-primary
           model: qwen/qwen2.5-vl-72b-instruct
           priority: 1
@@ -186,12 +601,20 @@ catalog:
       price:
         inputPerMillion: 0.2
         outputPerMillion: 0.3
+      # Mistral Small 3 (2501) is a 32k-context model (nemo was 128k). Extraction
+      # windows are input-budgeted + chunked (Concern 9), so the smaller window just
+      # means slightly smaller chunks on huge backlogs.
       contextWindow: 32768
       structuredOutput: true
       backends:
+        # Scene-evolve + explicit-NSFW validated (probe:presence 9/9,
+        # probe:structured-nsfw PASS, 2026-07-17 — docs/architecture/memory.md §6).
+        # Replaces mistral-nemo, which echoed the fenced current_scene back
+        # unchanged instead of evolving it (stale `present` → wrong presence gate).
         - credential: or-primary
           model: mistralai/mistral-small-24b-instruct-2501
           priority: 1
+          # Real backend COGS (Item 11 seam) — OpenRouter list price 2026-07-17.
           cost:
             inputPerMillion: 0.05
             outputPerMillion: 0.08
@@ -200,17 +623,31 @@ catalog:
       description: Runs on z-ai/glm-5.2.
       enabled: true
       showToUsers: false
+      # Priced at ~2× backend cost (house rule, cf. image-model-pricing.md).
+      # Backend real cost 2026-08-12 (OpenRouter list): in $0.50/M, out $3.15/M.
       price:
         inputPerMillion: 1.5
         outputPerMillion: 9.5
       contextWindow: 202752
       structuredOutput: true
+      # GLM-5.2 IS a reasoning backend, so the flag + multiplier are set even though
+      # the creator's suggestion task calls it with OpenRouter reasoning DISABLED
+      # (creator-deal.ts — measured 2026-08-12: thinking on burned 900+ completion
+      # tokens and truncated 2 of 3 cards mid-JSON; off, 3 of 3 in ~125 tokens at
+      # better quality). Declaring the capability costs this task nothing — it
+      # reserves a FLAT per-card price, not a token estimate — and keeps any future
+      # per-token caller's hold covered. `npm run check:catalog` is authoritative
+      # here (OpenRouter supported_parameters) and fails without it.
       reasoning: true
       reasoningReserveMultiplier: 3
       backends:
+        # Deliberately decoupled from the chat catalog: dealing suggestions is
+        # platform-paid batch work whose model can be repinned from /admin/prompts
+        # without touching what users chat with.
         - credential: or-primary
           model: z-ai/glm-5.2
           priority: 1
+          # Real backend COGS (Item 11 seam) — OpenRouter list price 2026-08-12.
           cost:
             inputPerMillion: 0.77
             outputPerMillion: 2.56
@@ -220,22 +657,17 @@ catalog:
                 - decart
             allowFallbacks: false
 sops:
-    kms: []
-    gcp_kms: []
-    azure_kv: []
-    hc_vault: []
     age:
-        - recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
-          enc: |
+        - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBDSkdVczRrK3VxYVVpdWVG
-            eHh5clZDVkpkaDFIQlV1OXdLeDRXaVo0QkVrClk0Z1o0MlRzc3Zsb0dsUXA2anFr
-            V3BFelcwTTlRNHROYWFXU3ErMTRHMDAKLS0tIGFJbXZSK0dnSFhYeGJORzAxVk1N
-            elBJVjFyOGZaVHIvZ2pwZ29nUHcvZkEKzZfs9hQYHXHjpquz8DSVPhVs62UqnGs4
-            4ookZHJVEAnukbmpRIe1mKTTvw87Gn+RSUNC5GZt3czKlc7gTiw0cA==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBJSE16cnR0M2pYL29YRlZq
+            TWZIVS9seWgvSXRCN0dZVFZTamFzNkRUNlhFCk9NVk1CRGhHK3l4WkgwSG5EdjZU
+            b0d4bHMyNU1UcVc4bk9MUUhmSHMrTTQKLS0tICs3WVVmek1JNEk3TEVvNkk1c2p6
+            RXFkZHlZTWpyTUFxQUNiWXNYSmJVVTQKbCX55PVhyAGyoNMZCH13fHwjwHAbdqRs
+            sbXBtvWZOd02PQlRZofXwegI52fJfVOImcsxgCpCKxPhV79b0SiYSg==
             -----END AGE ENCRYPTED FILE-----
-    lastmodified: "2026-08-23T20:20:03Z"
-    mac: ENC[AES256_GCM,data:r47La6I4wnk/7WmvY9VX89hi5SKC2AfINrMMdnL2UCKGdXaxLQz3ToH3NG+ctwJmotazLP0MYXGUfsmhjlV6auOzi7LGIsLb5M3oFaXpSXj4FtDgT+T0H2ai8C1PZ3utDTeo/8DlTuslYXk07aUJY6wFyYoZxqeF19d9nBAtuBs=,iv:Ymc9XI+Jrd9GqkzRE0t3yaB5lw7uk2ohGqzIlBsnDvk=,tag:NTDjK6yrI14jf0Qoz6qUxg==,type:str]
-    pgp: []
+          recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
+    lastmodified: "2026-08-25T22:50:38Z"
+    mac: ENC[AES256_GCM,data:qt5D0fRC5d7OIqpvO/Njl/FThKJP2yLRngGvE5gZGkxvq6DChMniKOzEjsRRdDoSKWdbEeJLPJ/YE+QanQqBMsmKF2Qupu41FyntKF0cmozZ6HwhHtkxRBSzSN/fJqeRhs2OpHx55WBBDMGuZhOPf+GhrneR9IsSfUocfa38dbc=,iv:NLztKUn2S7wJyTiH5saKMjp3FKHLIFPAU0rArqGc8Dk=,tag:Su3rrCBPAkSg87fQ3xNz8Q==,type:str]
     version: 3.13.3
