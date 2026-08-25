@@ -6,7 +6,7 @@
 // declaration on deepseek-v4-pro passed the OLD gate while Together served it
 // at 512000). Pure + offline, so it runs anywhere.
 import assert from "node:assert/strict";
-import { servingHosts, nameMatchesUpstream } from "./check-catalog.mjs";
+import { servingHosts, nameMatchesUpstream, displayedName } from "./check-catalog.mjs";
 
 const EPS = [
   { slug: "deepinfra", name: "DeepInfra", contextLength: 1048576 },
@@ -86,6 +86,34 @@ check("only a TRAILING 4-digit tag is dropped, not a parameter count", () => {
 
 check("a mid-name number is not a build tag", () => {
   assert.ok(!nameMatchesUpstream("AionLabs: Aion", "AionLabs: Aion-2.0"));
+});
+
+// --- the version chip is PART of the claim (CharModel.version) ---
+
+check("the version chip is folded into the displayed name", () => {
+  assert.equal(
+    displayedName({ name: "DeepSeek: DeepSeek V4 Flash", version: "0731" }),
+    "DeepSeek: DeepSeek V4 Flash 0731"
+  );
+});
+
+check("no version, blank version, and a non-string are the name alone", () => {
+  assert.equal(displayedName({ name: "MiniMax: MiniMax M3" }), "MiniMax: MiniMax M3");
+  assert.equal(displayedName({ name: "MiniMax: MiniMax M3", version: "   " }), "MiniMax: MiniMax M3");
+  assert.equal(displayedName({ name: "MiniMax: MiniMax M3", version: 731 }), "MiniMax: MiniMax M3");
+  assert.equal(displayedName({}), "");
+});
+
+check("name + chip must match the upstream build EXACTLY", () => {
+  // The two V4 Flash builds share a `name` by design and are told apart only by
+  // the chip, so the chip is the whole claim. Dropping the tag is no longer a
+  // way out once a version is set.
+  const flash0731 = { name: "DeepSeek: DeepSeek V4 Flash", version: "0731" };
+  assert.ok(nameMatchesUpstream(displayedName(flash0731), "DeepSeek: DeepSeek V4 Flash 0731"));
+  // A STALE chip on a repinned backend is the bug this catches — `name` alone
+  // would have passed here via the trailing-build-tag tolerance.
+  assert.ok(!nameMatchesUpstream(displayedName(flash0731), "DeepSeek: DeepSeek V4 Flash 0423"));
+  assert.ok(nameMatchesUpstream(flash0731.name, "DeepSeek: DeepSeek V4 Flash 0423"));
 });
 
 console.log(`\n\x1b[32m=== ${pass} passed, 0 failed ===\x1b[0m`);
