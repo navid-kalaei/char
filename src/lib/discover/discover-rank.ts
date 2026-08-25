@@ -15,6 +15,7 @@ export const VIEW_NEW = "New";
 export const VIEW_LOVED = "Most loved";
 export const VIEW_STAFF_PICKS = "Staff picks";
 export const VIEW_ENGAGING = "Where the hours go";
+export const VIEW_STORIES = "Has stories";
 
 export const DISCOVER_VIEWS = [
   VIEW_TRENDING,
@@ -22,6 +23,7 @@ export const DISCOVER_VIEWS = [
   VIEW_LOVED,
   VIEW_STAFF_PICKS,
   VIEW_ENGAGING,
+  VIEW_STORIES,
 ] as const;
 
 /** How many of the newest characters the ✨ New chip covers. Matches the cap the

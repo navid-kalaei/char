@@ -23,6 +23,7 @@ import { getTrendingRanking } from "@/lib/discover/discover-trending";
 import { getEngagingRanking } from "@/lib/discover/discover-engaging";
 import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
 import { getCharacterReactionMap } from "@/lib/discover/discover-reactions";
+import { getCharacterStoryCountMap } from "@/lib/discover/discover-stories";
 import { DISCOVER_PRIVACY_MIN_USERS, DISCOVER_SHELF_SIZE } from "@/lib/discover/discover-constants";
 import {
   DISCOVER_VIEWS,
@@ -32,6 +33,7 @@ import {
   VIEW_LOVED,
   VIEW_NEW,
   VIEW_STAFF_PICKS,
+  VIEW_STORIES,
   VIEW_TRENDING,
 } from "@/lib/discover/discover-rank";
 import { listPersonas } from "@/lib/personas/personas";
@@ -136,6 +138,7 @@ export default async function Home(
     engagingRanking,
     popularityMap,
     reactionMap,
+    storyCountMap,
     catalogEntries,
   ] = await Promise.all([
     listPublicCharacters(),
@@ -150,6 +153,7 @@ export default async function Home(
     getEngagingRanking(),
     getCharacterPopularityMap(),
     getCharacterReactionMap(),
+    getCharacterStoryCountMap(),
     // Creator attribution rides OUTSIDE the cached public-characters payload:
     // a per-request live-rows scan (small, indexed) + a PK batch lookup below,
     // so a display-name edit shows immediately instead of going stale for
@@ -272,6 +276,7 @@ export default async function Home(
           : startUrl(c.id, { to: "images" }),
         favorited: favoritedIds.has(c.id),
         attribution: attributionFor(c.id),
+        stories: storyCountMap[c.id] ?? 0,
         ...remixBadgeFor(c.id),
       },
     };
@@ -364,6 +369,9 @@ export default async function Home(
   addView(trendingRanking, VIEW_TRENDING);
   addView(engagingRanking, VIEW_ENGAGING);
   addView(featuredIds, VIEW_STAFF_PICKS);
+  // Characters with at least one live published story. No floor: story counts
+  // are public content (`/c/[id]` shows the true total), not usage telemetry.
+  addView(Object.keys(storyCountMap), VIEW_STORIES);
   addView(
     // The most-reacted characters. Floored at DISCOVER_PRIVACY_MIN_USERS — the
     // same k-anonymity/quality floor the usage rankings use, and it applies just

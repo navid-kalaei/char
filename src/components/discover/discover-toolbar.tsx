@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Clock, Flame, Heart, Moon, Search, Shuffle, Sparkles, Star, X } from "lucide-react";
+import { Clock, Flame, Heart, Moon, ScrollText, Search, Shuffle, Sparkles, Star, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import {
   VIEW_LOVED,
   VIEW_NEW,
   VIEW_STAFF_PICKS,
+  VIEW_STORIES,
   VIEW_TRENDING,
   sortLabel,
   type SortKey,
@@ -28,6 +29,7 @@ const VIEW_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
   [VIEW_LOVED.toLowerCase()]: Heart,
   [VIEW_STAFF_PICKS.toLowerCase()]: Star,
   [VIEW_ENGAGING.toLowerCase()]: Clock,
+  [VIEW_STORIES.toLowerCase()]: ScrollText,
 };
 
 // The After Dark gradient fill — shared by the toggle button and the nsfw chip

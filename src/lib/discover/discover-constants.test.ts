@@ -150,6 +150,7 @@ describe("shared revalidate window (#13)", () => {
     "lib/discover/discover-popularity.ts",
     "lib/discover/discover-engaging.ts",
     "lib/discover/discover-segments.ts",
+    "lib/discover/discover-stories.ts",
     "lib/characters/public-library.ts",
   ]) {
     it(`${file} uses DISCOVER_REVALIDATE_SEC, not a numeric literal`, () => {

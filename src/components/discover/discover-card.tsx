@@ -20,7 +20,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Check } from "lucide-react";
+import { Check, ScrollText } from "lucide-react";
 import { cn, initialsFrom } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
 import { profileUrl } from "@/lib/community/urls";
@@ -63,6 +63,8 @@ export interface DiscoverCardData {
   generateHref: string;
   /** In the viewer's private favorites already (the menu's Save for later). */
   favorited?: boolean;
+  /** Live published stories with this character — 0 (or absent) hides the badge. */
+  stories?: number;
   /** Creator credit (community §3.1); null/absent → no byline (e.g. a stale
    *  cache entry that just left the live catalog). */
   attribution?: Attribution | null;
@@ -82,6 +84,7 @@ export function DiscoverCard({
   gallery,
   generateHref,
   favorited = false,
+  stories = 0,
   attribution,
   remixOf,
   spotlight = false,
@@ -247,6 +250,19 @@ export function DiscoverCard({
               {gallery.total}
             </span>
           </button>
+        ) : null}
+
+        {/* Published-story count, bottom-right (clear of the centered gallery
+            pill). Display-only — the card's links already lead to the /c page,
+            whose stories shelf is the real destination. */}
+        {stories > 0 ? (
+          <span
+            aria-label={`${stories} published ${stories === 1 ? "story" : "stories"} with ${name}`}
+            className="absolute bottom-2 right-2 z-20 inline-flex items-center gap-1 rounded-full bg-background/55 px-2 py-1 text-[8.5px] font-semibold tabular-nums text-white/85 backdrop-blur-xs"
+          >
+            <ScrollText aria-hidden className="h-3 w-3" />
+            {stories}
+          </span>
         ) : null}
       </div>
 
