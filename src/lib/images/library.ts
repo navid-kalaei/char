@@ -13,7 +13,8 @@
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
-import { characterLineage } from "@/db/schema/character";
+import { characterCard, characterLineage } from "@/db/schema/character";
+import { persona } from "@/db/schema/persona";
 import { characterAvatarUrl } from "@/lib/api-urls";
 import { getBlob } from "@/lib/images/blobs";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
@@ -88,17 +89,39 @@ export async function listUserImages(
     readReactionsForTargets("image", publicIds, null),
     countCommentsForTargets("image", publicIds),
   ]);
-  // Humane URL refs for the subject lineages — one batched lookup.
+  // Humane URL refs + display names for the subject lineages — one batched
+  // lookup. The name rides along because the library's A→Z sort and its filter
+  // chips group by subject, and the client has nothing else to group on.
   const lineageIds = [
     ...new Set(rows.map((r) => r.characterLineageId).filter((v): v is string => v !== null)),
   ];
   const shortRows = lineageIds.length
     ? await db
-        .select({ id: characterLineage.id, shortId: characterLineage.shortId })
+        .select({
+          id: characterLineage.id,
+          shortId: characterLineage.shortId,
+          name: sql<string | null>`${characterCard.card}->>'name'`,
+        })
         .from(characterLineage)
+        .innerJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId))
         .where(and(eq(characterLineage.userId, userId), inArray(characterLineage.id, lineageIds)))
     : [];
   const shortByLineage = new Map(shortRows.map((r) => [r.id, r.shortId]));
+  const nameByLineage = new Map(shortRows.map((r) => [r.id, r.name]));
+
+  // The persona-rooted images (§10.2 avatars) need the same name, from the other
+  // table — otherwise they'd be the one group the chips can't reach.
+  const personaIds = [
+    ...new Set(rows.map((r) => r.personaId).filter((v): v is string => v !== null)),
+  ];
+  const personaRows = personaIds.length
+    ? await db
+        .select({ id: persona.id, shortId: persona.shortId, name: persona.name })
+        .from(persona)
+        .where(and(eq(persona.userId, userId), inArray(persona.id, personaIds)))
+    : [];
+  const nameByPersona = new Map(personaRows.map((r) => [r.id, r.name]));
+  const shortByPersona = new Map(personaRows.map((r) => [r.id, r.shortId]));
 
   return rows.map((r) => {
     const model = byId.get(r.modelId);
@@ -122,6 +145,16 @@ export async function listUserImages(
       characterRef: r.characterLineageId
         ? (shortByLineage.get(r.characterLineageId) ?? null)
         : null,
+      // The (key, label) pair the `/images?subject=` filter runs on. Both halves
+      // resolve from whichever of the two subject tables owns this row.
+      subjectRef:
+        (r.characterLineageId ? shortByLineage.get(r.characterLineageId) : null) ??
+        (r.personaId ? shortByPersona.get(r.personaId) : null) ??
+        null,
+      subjectName:
+        (r.characterLineageId ? nameByLineage.get(r.characterLineageId) : null) ??
+        (r.personaId ? nameByPersona.get(r.personaId) : null) ??
+        null,
       createdAt: r.createdAt,
       published: publication
         ? {

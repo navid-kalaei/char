@@ -50,6 +50,8 @@ const IMG: GeneratedImageView = {
   explicit: false,
   published: null,
   characterRef: "lin1short2345",
+  subjectRef: "lin1short2345",
+  subjectName: "Vossin",
   createdAt: Date.UTC(2026, 6, 26),
 };
 

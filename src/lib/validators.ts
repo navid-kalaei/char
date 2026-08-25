@@ -280,6 +280,15 @@ export const GeneratedImageViewSchema = z.object({
    *  beside it are gone: no client read them, and §10 A2 keeps internal PKs off
    *  the wire. */
   characterRef: z.string().nullable(),
+  /** The subject's humane ref — `characterRef` for a character-rooted image, the
+   *  PERSONA's ref otherwise. It is the filter KEY behind `/images?subject=`
+   *  (and why `characterRef` alone won't do: a persona-rooted image has none,
+   *  and it would be the one group the filter could never reach). */
+  subjectRef: z.string().nullable(),
+  /** The subject's display name — the character's card name, or the persona's.
+   *  Null when the subject was deleted out from under the image. The LABEL half
+   *  of the pair: `subjectRef` keys, this sorts A→Z and names the option. */
+  subjectName: z.string().nullable(),
   createdAt: z.number(),
   /** The image's live GALLERY publication, or null (slice 5c). Non-null means
    *  the library shows "Published ✓" and a link instead of the Publish action —

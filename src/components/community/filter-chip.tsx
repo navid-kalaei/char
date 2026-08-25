@@ -11,6 +11,21 @@ import Link from "next/link";
  * primary fill both pages had grown independently. A solid fill would also
  * spend the surface's one primary action on a sort control.
  */
+/**
+ * The chip's look, without the `<Link>`. My images filters CLIENT state (its
+ * whole library is already in the browser — see `lib/images/arrange.ts`), so its
+ * chips are `<button>`s; they still have to be the same pill, and one copied
+ * class string is how two surfaces start disagreeing about what "active" looks
+ * like.
+ */
+export function filterChipClass(active: boolean, dim = false): string {
+  return active
+    ? "inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-primary/45 bg-primary/15 px-[11px] py-[5px] text-xs font-medium text-primary pointer-coarse:min-h-11 pointer-coarse:px-4"
+    : `inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-[11px] py-[5px] text-xs text-foreground/85 transition-colors hover:bg-secondary hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-4 ${
+        dim ? "opacity-45" : ""
+      }`;
+}
+
 export function FilterChip({
   href,
   active,
@@ -28,13 +43,7 @@ export function FilterChip({
     <Link
       href={href}
       aria-current={active ? "true" : undefined}
-      className={
-        active
-          ? "inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-primary/45 bg-primary/15 px-[11px] py-[5px] text-xs font-medium text-primary pointer-coarse:min-h-11 pointer-coarse:px-4"
-          : `inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-[11px] py-[5px] text-xs text-foreground/85 transition-colors hover:bg-secondary hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-4 ${
-              dim ? "opacity-45" : ""
-            }`
-      }
+      className={filterChipClass(active, dim)}
     >
       {children}
     </Link>

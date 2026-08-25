@@ -1010,13 +1010,39 @@ async function testStudioRoutes(
   check("🔒 anonymous roster request is not 200", anonRoster.status !== 200, `status ${anonRoster.status}`);
 
   // ── Listing (GET /api/images) ──
-  type ListBody = { images?: { id: string; url: string; hash: string; prompt: string }[] };
+  type ListBody = {
+    images?: {
+      id: string;
+      url: string;
+      hash: string;
+      prompt: string;
+      subjectRef: string | null;
+      subjectName: string | null;
+    }[];
+  };
   const listOwn = await owner.fetch(`/api/characters/${LINEAGE_REF}/images`);
   const listOwnBody = (await listOwn.json()) as ListBody;
   check("GET /api/images (own character) is 200", listOwn.status === 200);
   const ownImages = listOwnBody.images ?? [];
   check("…returns the owner's images for that subject", ownImages.length > 0);
   check("…every url is the /img/<hash> contract", ownImages.every((i) => i.url === `/img/${i.hash}`));
+  // The subject's display NAME rides the listing (My images sorts A→Z and filters
+  // by it). It is lifted out of the card JSONB in SQL, which typecheck can't see
+  // — this assertion is what proves the fragment actually resolves.
+  // The subject's (ref, name) pair rides the listing — the ref is the key behind
+  // `/images?subject=`, the name is its label. The name is lifted out of the card
+  // JSONB in SQL, which typecheck can't see, so this is what proves the fragment
+  // resolves; the ref must be the LINEAGE's humane ref, never its uuid.
+  check(
+    "…every row carries its subject's name, read out of the card JSONB",
+    ownImages.length > 0 && ownImages.every((i) => i.subjectName === "Fixture character"),
+    ownImages.map((i) => String(i.subjectName)).join(", ")
+  );
+  check(
+    "…and its subject REF is the humane lineage ref (the ?subject= filter key)",
+    ownImages.every((i) => i.subjectRef === LINEAGE_REF),
+    `expected ${LINEAGE_REF}, got ${[...new Set(ownImages.map((i) => String(i.subjectRef)))].join(", ")}`
+  );
 
   const refusedIds = (
     await pgPool.query<{ id: string }>(
@@ -1060,6 +1086,18 @@ async function testStudioRoutes(
       "a bare GET /api/images returns ALL of the caller's own images",
       bare.status === 200 && (bareBody.images ?? []).length >= ownImages.length,
       `status ${bare.status} n=${(bareBody.images ?? []).length}`
+    );
+    // Cross-subject listing: the PERSONA-rooted rows must carry the pair too,
+    // from the other table. Miss that half and personas become the one group My
+    // images' `?subject=` filter can never reach.
+    const named = bareBody.images ?? [];
+    const bad = named.filter(
+      (i) => typeof i.subjectName !== "string" || !i.subjectName || !i.subjectRef
+    );
+    check(
+      "…and every one carries a (ref, name) subject — persona-rooted rows included",
+      named.length > 0 && bad.length === 0,
+      `${bad.length} incomplete of ${named.length}`
     );
   }
   check("🔒 anonymous listing is not 200", (await client().fetch("/api/images")).status !== 200);

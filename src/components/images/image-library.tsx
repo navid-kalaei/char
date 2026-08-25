@@ -737,9 +737,14 @@ export function ImageGridView({
   onOpen,
   onBack,
   onReference,
+  orderLabel = "newest first",
 }: {
   images: GeneratedImageView[];
   pending?: number;
+  /** What the header says about the order. The studio's library is always
+   *  newest-first; My images lets the viewer change it, and a caption that kept
+   *  claiming "newest first" over an A→Z grid is worse than no caption. */
+  orderLabel?: string;
   /** Absent together on a standalone library page (My images): no batch bar
    *  there, so the thumbs offer no checkbox at all. */
   selected?: ReadonlySet<string>;
@@ -767,7 +772,7 @@ export function ImageGridView({
         <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
           Library · {images.length}
         </span>
-        <span className="ml-auto font-mono text-xs text-muted-foreground">newest first</span>
+        <span className="ml-auto font-mono text-xs text-muted-foreground">{orderLabel}</span>
       </div>
       <div className="grid flex-1 grid-cols-3 content-start gap-2.5 overflow-y-auto p-3.5 sm:grid-cols-4">
         {Array.from({ length: pending }, (_, i) => (

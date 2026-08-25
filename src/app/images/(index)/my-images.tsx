@@ -11,13 +11,73 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { filterChipClass } from "@/components/community/filter-chip";
 import { imageListKey, ImageGridView } from "@/components/images/image-library";
 import { MarkImagesSeen } from "@/components/images/mark-images-seen";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { useImagesInFlight } from "@/lib/images/generation-activity";
+import {
+  arrangeImages,
+  imageSubjects,
+  parseImageSort,
+  parsePublishedFilter,
+  DEFAULT_IMAGE_SORT,
+  DEFAULT_PUBLISHED_FILTER,
+  IMAGE_SORTS,
+  IMAGE_SORT_CAPTIONS,
+  IMAGE_SORT_LABELS,
+  IMAGE_SORT_PARAM,
+  IMAGE_STATUS_PARAM,
+  IMAGE_SUBJECT_PARAM,
+  PUBLISHED_FILTERS,
+  type ImageSort,
+  type PublishedFilter,
+} from "@/lib/images/arrange";
+import { withParam } from "@/lib/url-params";
 import { ImageListResponseSchema } from "@/lib/validators";
 import { CHARACTERS_PATH, myImageUrl } from "@/lib/app-urls";
+
+const PUBLISHED_LABELS: Record<PublishedFilter, string> = {
+  all: "All",
+  published: "Published",
+  unpublished: "Not published",
+};
+
+/** One row of chips with its own label. The toolbar is three of these. */
+function ChipRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="mr-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+function Chip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={active} className={filterChipClass(active)}>
+      {children}
+    </button>
+  );
+}
 
 export function MyImages() {
   const { data, error, mutate } = useApiQuery(
@@ -26,6 +86,60 @@ export function MyImages() {
   );
   const images = React.useMemo(() => data?.images ?? [], [data]);
   const inflight = useImagesInFlight();
+
+  // The view state lives in the URL (`?sort=`/`?subject=`/`?status=`), the same
+  // as /characters' `?sort=`, so it survives a reload and can be linked into.
+  // The params SEED component state rather than being read every render: the
+  // writer below is `history.replaceState`, and treating the query as the render
+  // source would make every chip depend on Next re-publishing a manual history
+  // entry. Seed once, write both.
+  const params = useSearchParams();
+  const [sort, setSort] = React.useState<ImageSort>(() =>
+    parseImageSort(params.get(IMAGE_SORT_PARAM)),
+  );
+  const [subject, setSubject] = React.useState<string | null>(
+    () => params.get(IMAGE_SUBJECT_PARAM),
+  );
+  const [published, setPublished] = React.useState<PublishedFilter>(() =>
+    parsePublishedFilter(params.get(IMAGE_STATUS_PARAM)),
+  );
+
+  const subjects = React.useMemo(() => imageSubjects(images), [images]);
+  // A filter whose subject is gone (deleted character, an unknown ref typed into
+  // the URL, or its last image just deleted) falls back to "All" — DERIVED
+  // during render, not repaired by an effect, so there is never a frame showing
+  // an active filter that selects nothing.
+  const activeSubject =
+    subject !== null && subjects.some((s) => s.ref === subject) ? subject : null;
+  const shown = React.useMemo(
+    () => arrangeImages(images, sort, { subject: activeSubject, published }),
+    [images, sort, activeSubject, published],
+  );
+
+  // ONE writer for all three params. `replaceState` over `router.replace`: the
+  // page is force-dynamic, so a real navigation would re-run the server render
+  // to hand back a list the browser already holds. It also keeps Back meaning
+  // "leave the page" instead of unwinding six chip clicks.
+  const write = React.useCallback((key: string, value: string | null) => {
+    const here = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, "", withParam(here, key, value));
+  }, []);
+  const pickSort = (next: ImageSort) => {
+    setSort(next);
+    write(IMAGE_SORT_PARAM, next === DEFAULT_IMAGE_SORT ? null : next);
+  };
+  const pickSubject = (next: string | null) => {
+    setSubject(next);
+    write(IMAGE_SUBJECT_PARAM, next);
+  };
+  const pickPublished = (next: PublishedFilter) => {
+    setPublished(next);
+    write(IMAGE_STATUS_PARAM, next === DEFAULT_PUBLISHED_FILTER ? null : next);
+  };
+  const clearFilters = () => {
+    pickSubject(null);
+    pickPublished(DEFAULT_PUBLISHED_FILTER);
+  };
 
   if (error) {
     // Rule 13: a failed load is its own state — never "you have no images",
@@ -69,11 +183,78 @@ export function MyImages() {
           keyed to the newest image so a render that finishes WHILE you read
           stays unseen. */}
       <MarkImagesSeen at={images[0]?.createdAt ?? 0} />
-      {/* Selection is the STUDIO's batch-action mode (publish, set avatar,
-          delete against one subject). This page is a library view — no batch
-          bar here, so no `selected`/`onToggleSelect`: the thumbs render as
-          plain links, and a tap opens the image's page. */}
-      <ImageGridView images={images} pending={inflight} href={(img) => myImageUrl(img.id)} />
+
+      {/* Nothing to arrange while the first generation is still in flight. */}
+      <div className={images.length === 0 ? "hidden" : "flex flex-col gap-2 pb-3.5"}>
+        <ChipRow label="Sort">
+          {IMAGE_SORTS.map((option) => (
+            <Chip key={option} active={sort === option} onClick={() => pickSort(option)}>
+              {IMAGE_SORT_LABELS[option]}
+            </Chip>
+          ))}
+        </ChipRow>
+        {/* A SELECT, not chips: the browse pass hit an account with 37
+            characters, and 37 pills is a wall, not a filter. A native select is
+            the one control that works at two subjects and at forty — and it
+            comes with keyboard nav and a searchable list for free. Hidden at one
+            subject, where it could only ever say "everything". */}
+        {subjects.length > 1 ? (
+          <ChipRow label="Character">
+            <select
+              value={activeSubject ?? ""}
+              onChange={(e) => pickSubject(e.target.value === "" ? null : e.target.value)}
+              aria-label="Filter by character"
+              className="min-h-9 rounded-full border border-border bg-card px-3 py-[5px] text-xs text-foreground/85 transition-colors hover:bg-secondary pointer-coarse:min-h-11"
+            >
+              <option value="">All characters</option>
+              {/* Value is the REF, label is the name: two characters can share a
+                  name, and it is the ref that goes in the URL. */}
+              {subjects.map((s) => (
+                <option key={s.ref} value={s.ref}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </ChipRow>
+        ) : null}
+        <ChipRow label="Status">
+          {PUBLISHED_FILTERS.map((option) => (
+            <Chip key={option} active={published === option} onClick={() => pickPublished(option)}>
+              {PUBLISHED_LABELS[option]}
+            </Chip>
+          ))}
+        </ChipRow>
+      </div>
+
+      {/* Filtered down to nothing is NOT the "no images yet" state above — that
+          one sells a generation the viewer has already paid for. */}
+      {shown.length === 0 && images.length > 0 ? (
+        <div className="flex flex-col items-center gap-2.5 py-16 text-center">
+          <p className="text-sm font-bold">Nothing matches these filters</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={clearFilters}
+          >
+            Clear filters
+          </Button>
+        </div>
+      ) : (
+        /* Selection is the STUDIO's batch-action mode (publish, set avatar,
+           delete against one subject). This page is a library view — no batch
+           bar here, so no `selected`/`onToggleSelect`: the thumbs render as
+           plain links, and a tap opens the image's page. */
+        <ImageGridView
+          images={shown}
+          /* A skeleton tile leads the grid, so it only tells the truth in the
+             default view — under a filter or another order, the arriving image
+             may not land there at all. */
+          pending={sort === "newest" && activeSubject === null && published === "all" ? inflight : 0}
+          orderLabel={IMAGE_SORT_CAPTIONS[sort]}
+          href={(img) => myImageUrl(img.id)}
+        />
+      )}
     </>
   );
 }

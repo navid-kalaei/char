@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { requireUserId } from "@/lib/auth/current-user";
 import { MyImages } from "./my-images";
 
@@ -22,10 +23,16 @@ export default async function MyImagesPage() {
       <header className="pb-4">
         <h1 className="text-2xl font-semibold -tracking-[0.02em]">My images</h1>
         <p className="mt-0.5 text-[13.5px] text-muted-foreground">
-          Everything you’ve generated, newest first.
+          Everything you’ve generated, across every character and persona.
         </p>
       </header>
-      <MyImages />
+      {/* MyImages seeds its sort/filter state from `useSearchParams()`. The page
+          is force-dynamic so nothing prerenders, but the boundary keeps that a
+          local fact rather than something a future `dynamic` edit silently
+          breaks at BUILD time. */}
+      <Suspense fallback={null}>
+        <MyImages />
+      </Suspense>
     </main>
   );
 }
