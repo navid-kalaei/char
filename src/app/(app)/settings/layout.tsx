@@ -19,7 +19,9 @@ const SOCIAL_LINK_CLASS =
 // /settings/account, …) rendered below.
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
-    <main className="container mx-auto max-w-form py-10">
+    // max-w-3xl (was max-w-form): the billing dashboard's chart + record
+    // tables need the width; the form pages are stacked cards and tolerate it.
+    <main className="container mx-auto max-w-3xl py-10">
       <header className="mb-4">
         <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
       </header>

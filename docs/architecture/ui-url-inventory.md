@@ -131,6 +131,8 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 | `/settings` | App defaults | — |
 | `/settings/account` | Account & security | `?enroll=2fa` |
 | `/settings/billing` | Wallet & top-ups | `?topup=success\|cancelled`ᶜ |
+| `/settings/billing/payments` | Payments record (money in + receipts) | — (client-side paging) |
+| `/settings/billing/usage` | Spending record (day×category) | `?days=30\|90` |
 | `/settings/connection` | Provider connection / BYOK | `?code=<oauth>`ᶜ |
 | `/settings/usage` | Your usage log | `?q` `?provider` `?model` `?range` `?since` `?until` `?page` |
 
@@ -275,7 +277,9 @@ page renders a `<section>` under it.
 | `/settings` | **App defaults** (author's-note default, memory model, …) | none | — |
 | `/settings/connection` | **Provider connection / BYOK** — keys, provider+model picker, saved profiles | `code` (OAuth) | the OpenRouter **PKCE return target** (`CONNECTION_PATH`, so the code and the route can't drift): read via `window.location.search`, exchanged server-side, then scrubbed with `history.replaceState` so a refresh can't replay it. **Moving this path means editing the OpenRouter dashboard too** |
 | `/settings/account` | **Account & security** (email, password, 2FA, delete) | `enroll` | `enroll=2fa` → the prominent forced-enrollment prompt. This URL is the constant `ENROLL_2FA_PATH` — where un-enrolled admins get bounced |
-| `/settings/billing` | **Wallet & top-ups** (balance, ledger, promo redeem, payment methods) | `topup` = `success\|cancelled` | read **client-side** · `success` (Stripe/NOWPayments return) polls balance+ledger 5× · `cancelled` shows "no charge was made" · anything else ignored |
+| `/settings/billing` | **Wallet & top-ups** (balance, spend overview, ledger, promo redeem, payment methods) | `topup` = `success\|cancelled` | read **client-side** · `success` (Stripe/NOWPayments return) polls balance+ledger 5× · `cancelled` shows "no charge was made" · anything else ignored |
+| `/settings/billing/payments` | **Payments record** — non-debit ledger rows (top-ups/promo/refunds) + unfinished-attempt strip + Stripe receipt links | — | pagination is client state (offset), not yet a URL param |
+| `/settings/billing/usage` | **Spending record** — wallet debits by day×category with per-charge drill-down | `days` = `30\|90` | server-parsed for first render; mirrored with `history.replaceState` |
 | `/settings/usage` | **Your usage log** | `q` `provider` `model` `range` `since` `until` `page` | the server parses them (`components/usage/usage-filters.ts`) and seeds the table; the client mirrors every change back with `history.replaceState`, so a filtered view is a link |
 
 ## 7. Admin pages

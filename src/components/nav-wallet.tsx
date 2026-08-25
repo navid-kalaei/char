@@ -15,6 +15,7 @@ import { Wallet } from "lucide-react";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { BalanceResponseSchema } from "@/lib/validators";
 import { BILLING_PATH } from "@/lib/app-urls";
+import { LOW_BALANCE_USD } from "@/lib/billing/timing";
 import { BILLING_BALANCE_API } from "@/lib/api-urls";
 import { cn } from "@/lib/utils";
 
@@ -27,17 +28,30 @@ export function formatBalance(availableUsd: number): string {
   return usd.format(availableUsd);
 }
 
+export interface WalletBalanceView {
+  formatted: string;
+  /** Below the ONE low-balance threshold (billing/timing.ts — the same figure
+   *  that triggers the low-balance email). */
+  low: boolean;
+}
+
 /**
  * The formatted balance, or `null` while unknown — first paint, a network
  * failure, an outage. The row still renders without a figure in that case:
- * "couldn't load" must never read as "$0.00" (rule 13). Same SWR key + schema
- * as the studio and the billing page, so a top-up there updates this row.
+ * "couldn't load" must never read as "$0.00" (rule 13) — and an unknown
+ * balance is never `low` (a fetch failure must not paint a warning). Same SWR
+ * key + schema as the studio and the billing page, so a top-up there updates
+ * this row.
  */
-export function useWalletBalance(enabled: boolean): string | null {
+export function useWalletBalance(enabled: boolean): WalletBalanceView | null {
   const { data } = useApiQuery(enabled ? BILLING_BALANCE_API : null, BalanceResponseSchema, {
     revalidateOnFocus: false,
   });
-  return data?.availableUsd != null ? formatBalance(data.availableUsd) : null;
+  if (data?.availableUsd == null) return null;
+  return {
+    formatted: formatBalance(data.availableUsd),
+    low: data.availableUsd < LOW_BALANCE_USD,
+  };
 }
 
 /**
@@ -57,19 +71,23 @@ export function WalletRow({
 }: {
   active: boolean;
   collapsed: boolean;
-  balance: string | null;
+  balance: WalletBalanceView | null;
   rowClass: string;
   railClass: string;
   idleClass: string;
   activeClass: string;
   onNavigate?: () => void;
 }) {
-  const title = balance == null ? "Wallet" : `Wallet · ${balance}`;
+  const title = balance == null ? "Wallet" : `Wallet · ${balance.formatted}`;
   return (
     <Link
       href={BILLING_PATH}
       aria-current={active ? "page" : undefined}
-      aria-label={balance == null ? "Wallet" : `Wallet — balance ${balance}`}
+      aria-label={
+        balance == null
+          ? "Wallet"
+          : `Wallet — balance ${balance.formatted}${balance.low ? " (low)" : ""}`
+      }
       title={collapsed ? title : undefined}
       onClick={onNavigate}
       className={cn(collapsed ? railClass : rowClass, active ? activeClass : idleClass)}
@@ -79,7 +97,14 @@ export function WalletRow({
         <>
           <span className="truncate">Wallet</span>
           {balance == null ? null : (
-            <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">{balance}</span>
+            <span
+              className={cn(
+                "ml-auto text-[11px] tabular-nums",
+                balance.low ? "font-medium text-warning" : "text-muted-foreground"
+              )}
+            >
+              {balance.formatted}
+            </span>
           )}
         </>
       )}

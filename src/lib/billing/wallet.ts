@@ -29,6 +29,7 @@ import { parseOrThrow } from "@/lib/validation";
 // TTL string, the grace/abandon defaults, and the ordering clamp all derive from
 // shared minute constants there, so `RESERVE_TTL < grace <= abandon` can't drift.
 import { RESERVE_TTL_INTERVAL, resolveReconcileWindow } from "@/lib/billing/timing";
+import { debitCategory } from "@/lib/billing/spend-categories";
 // The ONE meta key margin analytics filter on (margin-sql.ts) — the negative-
 // margin guard below must read the same key or it guards a different figure.
 // PROMO_SOURCE: the ledger source for all promo money movement; promo grants
@@ -246,6 +247,14 @@ async function applyLedger(
       refId: opts.refId ?? null,
       // jsonb column — Drizzle serializes the object (no manual JSON.stringify).
       meta: opts.meta ? parseOrThrow(LedgerMetaSchema, opts.meta, "wallet_ledger.meta") : null,
+      // Typed spend attribution, stamped HERE (the one insert every debit
+      // passes through — settle, plain debit, reconcile) from the ONE
+      // classifier in spend-categories.ts. Dashboard rollups GROUP BY this
+      // column; queries never parse meta. CHECK-constrained to the closed set.
+      spendCategory:
+        kind === LEDGER_KIND.DEBIT
+          ? debitCategory({ source: opts.source ?? null, meta: opts.meta ?? null })
+          : null,
     })
     // Partial-arbiter idempotency: ON CONFLICT (source, ref_id) WHERE ref_id IS NOT NULL.
     .onConflictDoNothing({
@@ -379,6 +388,15 @@ export async function getLedger(
       createdAt: r.createdAt,
     })
   );
+}
+
+/** Total ledger rows for one user — pagination metadata for getLedger pages. */
+export async function getLedgerCount(userId: string): Promise<number> {
+  const rows = await db
+    .select({ count: sql<string>`COUNT(*)` })
+    .from(walletLedger)
+    .where(eq(walletLedger.userId, userId));
+  return Number(rows[0]?.count ?? 0);
 }
 
 export interface LedgerStats {

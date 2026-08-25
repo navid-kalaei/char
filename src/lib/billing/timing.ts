@@ -115,3 +115,10 @@ type _GraceExceedsTtl = AssertTrue<LessThan<typeof RESERVE_TTL_MIN, typeof DEFAU
 type _AbandonExceedsGrace = AssertTrue<
   LessThan<typeof DEFAULT_GRACE_MIN, typeof DEFAULT_ABANDON_MIN>
 >;
+
+// ── Low-balance threshold (shared client/server) ────────────────────────────
+// One threshold for BOTH the low-balance email (billing/notify.ts) and the
+// sidebar wallet row's warning tint (components/nav-wallet.tsx). Expressed in
+// USD here (this module is pure and client-safe; µUSD conversion happens at
+// the server call site) — $1.00.
+export const LOW_BALANCE_USD = 1;

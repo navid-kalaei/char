@@ -377,6 +377,31 @@ export async function handleStripeEvent(
   return dispatchStripeEvent(event);
 }
 
+/** Best-effort: fetch the settled charge's hosted receipt link and store it on
+ * the topup row (payments-history "Receipt" link). Never throws and never
+ * blocks the credit — a receipt link is UX, not money. Idempotent (plain
+ * column write), so webhook redeliveries just re-store the same URL. */
+async function captureReceiptUrl(
+  providerRef: string,
+  paymentIntent: string | null | undefined
+): Promise<void> {
+  if (!paymentIntent) return;
+  try {
+    const pi = await getStripe().paymentIntents.retrieve(paymentIntent, {
+      expand: ["latest_charge"],
+    });
+    const charge = typeof pi.latest_charge === "string" ? null : pi.latest_charge;
+    const url = charge?.receipt_url;
+    if (!url) return;
+    await db
+      .update(paymentTopup)
+      .set({ receiptUrl: url, updatedAt: sql`now()` })
+      .where(and(eq(paymentTopup.provider, PROVIDER), eq(paymentTopup.providerRef, providerRef)));
+  } catch {
+    // Best-effort by contract; the emailed receipt still exists.
+  }
+}
+
 /**
  * Credit a Checkout Session's settled funds — shared by `checkout.session.completed`
  * (sync payment methods: cards) and `checkout.session.async_payment_succeeded`
@@ -436,6 +461,7 @@ async function creditCheckoutSession(
   // payment_intent rides along so a refund/dispute can find the bonus to claw.
   const paymentIntent =
     typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
+  void captureReceiptUrl(session.id, paymentIntent);
   await applyTopupBonus({
     userId,
     provider: PROVIDER,
@@ -544,6 +570,7 @@ async function creditPaymentIntent(
   if (res.applied) {
     void sendReceipt(userId, amountMicro, res.balanceMicro, pi.id);
   }
+  void captureReceiptUrl(pi.id, pi.id);
   // Same follow-ups as the Checkout credit, same discipline (idempotent, never
   // throw): the top-up bonus, then wake this user's queued studio turns.
   await applyTopupBonus({

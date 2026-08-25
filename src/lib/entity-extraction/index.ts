@@ -1006,6 +1006,8 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
           : estimateCost(modelId, res.promptTokens, res.completionTokens);
       const tasks: Promise<unknown>[] = [
         recordUsage({
+          // Metered to the user alongside the chat turn (co-gated spend).
+          metered: true,
           userId,
           kind: "extraction",
           provider: usedModel ? MANAGED_SOURCE : settings.connection.source,

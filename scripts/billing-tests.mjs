@@ -438,11 +438,46 @@ async function runTests() {
     check("POST /api/billing/topups/intent without session → 401", i.status === 401);
     const pm = await fetch(`${CHAR}/api/billing/payment-methods`);
     check("GET /api/billing/payment-methods without session → 401", pm.status === 401);
+    const sp = await fetch(`${CHAR}/api/billing/spend`);
+    check("GET /api/billing/spend without session → 401", sp.status === 401);
+    const se = await fetch(`${CHAR}/api/billing/spend/events?day=2026-01-01&category=chat`);
+    check("GET /api/billing/spend/events without session → 401", se.status === 401);
+    const ph = await fetch(`${CHAR}/api/billing/payments`);
+    check("GET /api/billing/payments without session → 401", ph.status === 401);
     const a = await fetch(`${CHAR}/api/admin/users/zzzzzzzzzzzz/billing`);
     check("GET /api/admin/users/[id]/billing without session → 401", a.status === 401);
   }
 
   const f = await signIn(EMAIL, PASSWORD, "billing-test");
+
+  // TEST 0b — param hardening: garbage query params are a 400, never a NaN
+  // page or an unclamped read (the ledger route used to Number() blindly).
+  console.log("\nTEST 0b — query-param validation");
+  {
+    const bad = await f("/api/billing/ledger?limit=abc");
+    check("ledger ?limit=abc → 400", bad.status === 400);
+    const led = await f("/api/billing/ledger?limit=5");
+    const ledBody = await led.json();
+    check("ledger returns entries + total", Array.isArray(ledBody.entries) && typeof ledBody.total === "number");
+    const badDays = await f("/api/billing/spend?days=7");
+    check("spend ?days=7 (not 30|90) → 400", badDays.status === 400);
+    const spend = await f("/api/billing/spend");
+    const spendBody = await spend.json();
+    check(
+      "spend returns daily + categories + cells",
+      Array.isArray(spendBody.daily) && Array.isArray(spendBody.categories) && Array.isArray(spendBody.cells)
+    );
+    const badCat = await f("/api/billing/spend/events?day=2026-01-01&category=nope");
+    check("spend/events bad category → 400", badCat.status === 400);
+    const badDay = await f("/api/billing/spend/events?day=Jan-1&category=chat");
+    check("spend/events bad day → 400", badDay.status === 400);
+    const pay = await f("/api/billing/payments");
+    const payBody = await pay.json();
+    check(
+      "payments returns entries + total + attempts",
+      Array.isArray(payBody.entries) && typeof payBody.total === "number" && Array.isArray(payBody.attempts)
+    );
+  }
   const userId = await getUserId(f);
   check("resolved a session userId", typeof userId === "string" && userId.length > 0);
   // §10 A2: admin routes address an account by `user.short_id`, not the uuid.

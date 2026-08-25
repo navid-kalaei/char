@@ -35,6 +35,12 @@ export const BILLING_LEDGER_API = "/api/billing/ledger";
  *  path), and the in-sheet Payment Element variant is its own sub-resource. */
 export const BILLING_TOPUPS_API = "/api/billing/topups";
 export const BILLING_TOPUP_INTENT_API = "/api/billing/topups/intent";
+/** Per-user spend rollup (daily series + category breakdown) and its per-day
+ *  drill-down; money-in history (credits/refunds + recent top-up attempts).
+ *  Filters (`days`, `day`, `category`, paging) stay at the call site (§10 A6). */
+export const BILLING_SPEND_API = "/api/billing/spend";
+export const BILLING_SPEND_EVENTS_API = "/api/billing/spend/events";
+export const BILLING_PAYMENTS_API = "/api/billing/payments";
 export const USAGE_API = "/api/usage";
 export const PROMO_OFFERS_API = "/api/promo/offers";
 /** The caller's own promo grants — a plural noun, not a possessive (§10 A3);
@@ -479,6 +485,18 @@ export function adminUserApi(userRef: string): string {
  *  a required `?userId=` query. */
 export function adminUserBillingApi(userRef: string): string {
   return `${adminUserApi(userRef)}/billing`;
+}
+
+/** That account's spend rollup — the admin twin of BILLING_SPEND_API, serving
+ *  the same SpendSummaryResponseSchema shape. */
+export function adminUserSpendApi(userRef: string): string {
+  return `${adminUserApi(userRef)}/spend`;
+}
+
+/** That account's money-in history — the admin twin of BILLING_PAYMENTS_API
+ *  (PaymentsResponseSchema: non-debit rows + the attempts strip). */
+export function adminUserPaymentsApi(userRef: string): string {
+  return `${adminUserApi(userRef)}/payments`;
 }
 
 /** Export that account's chats — same graduation as the ledger above. */

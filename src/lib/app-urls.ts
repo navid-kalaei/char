@@ -152,6 +152,13 @@ export const CONNECTION_PATH = "/settings/connection";
  *  reasoning, so it lives under `/settings`. Linked from the sidebar's Wallet
  *  row and the settings tab strip. */
 export const BILLING_PATH = "/settings/billing";
+/** The two billing record pages under the overview: money-in (top-ups,
+ *  refunds, promo credits + receipts) and money-out (day×category spend). */
+export const BILLING_PAYMENTS_PATH = "/settings/billing/payments";
+export const BILLING_USAGE_PATH = "/settings/billing/usage";
+/** The token/activity log (usage_event) — a separate surface from the money
+ *  pages above: tokens/latency/BYOK activity, never wallet charges. */
+export const USAGE_PATH = "/settings/usage";
 
 // ── Admin ───────────────────────────────────────────────────────────────────
 // The admin surfaces are private twice over (the (app) gates + requireAdmin),

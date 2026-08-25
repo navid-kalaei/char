@@ -12,6 +12,7 @@ import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { getBalance } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { LOW_BALANCE_USD } from "@/lib/billing/timing";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { sendEmail } from "@/lib/email/send";
 import { lowBalanceNoticeEmail, topupReceiptEmail } from "@/lib/email/templates";
@@ -52,8 +53,9 @@ export async function sendReceipt(
   }
 }
 
-/** Notify when available balance drops below this (µUSD). $1.00. */
-const LOW_BALANCE_MICRO = 1 * MICRO_PER_USD;
+/** Notify when available balance drops below this (µUSD) — the ONE threshold
+ * in billing/timing.ts, shared with the sidebar wallet row's warning tint. */
+const LOW_BALANCE_MICRO = LOW_BALANCE_USD * MICRO_PER_USD;
 /** Don't re-notify the same user within this window. */
 const DEBOUNCE_MS = 24 * 60 * 60 * 1000;
 

@@ -183,6 +183,9 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
         completionTokens: args.completionTokens,
       });
       const settleMeta = {
+        // Spend category tag (spend-categories.ts). Historical chat debits
+        // predate it, so category SQL still COALESCEs a missing kind to "chat".
+        kind: "chat",
         model: charModel.id,
         realModel,
         // Omitted entirely when the provider didn't name a host, so an OpenRouter

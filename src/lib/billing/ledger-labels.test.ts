@@ -27,3 +27,28 @@ describe("ledgerEntryLabel", () => {
     expect(ledgerEntryLabel({ kind: "mystery", source: null })).toBe("Mystery");
   });
 });
+
+describe("ledgerEntryLabel — spend-category producers", () => {
+  it("labels product debits by meta.kind", () => {
+    expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { kind: "image_generation" } })).toBe("Image");
+    expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { kind: "creator_suggestion" } })).toBe("Character suggestion");
+    expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { kind: "creator_build" } })).toBe("Character build");
+  });
+
+  it("labels memory debits by SOURCE (summary/extraction)", () => {
+    expect(ledgerEntryLabel({ kind: "debit", source: "summary", meta: { kind: "summary" } })).toBe("Memory summary");
+    expect(ledgerEntryLabel({ kind: "debit", source: "extraction", meta: { kind: "extraction" } })).toBe("Memory extraction");
+  });
+
+  it("labels llm_task debits from meta.task, humanizing unknowns", () => {
+    expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { kind: "llm_task", task: "studio_turn" } })).toBe("Studio reply");
+    expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { kind: "llm_task", task: "image_prompt_from_scene" } })).toBe("Image prompt");
+    expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { kind: "llm_task", task: "enhance_description" } })).toBe("Enhance description");
+    expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { kind: "llm_task" } })).toBe("Inference");
+  });
+
+  it("tagged chat debits read as Chat reply; legacy untagged ones stay Inference", () => {
+    expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { kind: "chat", model: "m" } })).toBe("Chat reply");
+    expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { model: "m" } })).toBe("Inference");
+  });
+});

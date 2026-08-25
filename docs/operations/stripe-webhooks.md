@@ -79,6 +79,13 @@ the post-deploy check below.
 - Prod: make a small real top-up, watch
   `docker compose … logs char | grep -E "payment-anomaly|webhook"`, confirm the
   ledger credit; Dashboard → Webhooks shows the delivery 200.
+- **Receipt link**: `npm run test:billing:idempotency` (live-fire, test-mode
+  Stripe) proves the whole chain pre-deploy — real charge → webhook credit →
+  Stripe's hosted `receipt_url` stored on `payment_topup` → replay-safe. In
+  prod, the same small real top-up above should leave `receipt_url` on the row
+  and a "View receipt" link on `/settings/billing/payments`. Missing link +
+  settled credit ⇒ the best-effort `captureReceiptUrl` fetch failed (it never
+  blocks the money); Stripe's emailed receipt still went out.
 
 ## Not Stripe
 

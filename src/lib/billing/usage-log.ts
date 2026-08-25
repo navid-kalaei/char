@@ -77,6 +77,13 @@ export interface UsageEvent {
   costUsd: number;
   /** False when the model wasn't in the price table (UNKNOWN fallback). */
   priceKnown: boolean;
+  /** REQUIRED billing fact: TRUE when this run was user-initiated spend — a
+   * wallet-metered managed run OR the user's own BYOK key (their money either
+   * way). FALSE for platform-paid internal runs (screens, opener, build
+   * stages, playground, probes). The user activity log shows only metered
+   * rows; forcing the declaration here (not defaulting it) is what keeps a new
+   * producer from silently mis-shelving its rows. */
+  metered: boolean;
   /** Idempotency key for RE-processable windowed inferences (the extractor passes
    * `extraction:<chatId>[:b<epoch>]:<total>` — the same key its wallet debit dedups on). When
    * set, a second insert with the same key is a no-op, so a re-run over the same
@@ -127,6 +134,7 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
         // numeric column → string in Drizzle.
         costUsd: String(e.costUsd),
         priceKnown: e.priceKnown,
+        metered: e.metered,
         dedupKey: e.dedupKey ?? null,
       })
       // A re-processed window (same dedupKey) is a no-op — matches the wallet
@@ -197,6 +205,8 @@ export function recordInternalTaskUsage(args: {
   });
   void recordUsage({
     userId: args.userId,
+    // Platform-paid by construction — never the user's spend.
+    metered: false,
     kind: args.kind,
     provider: MANAGED_SOURCE,
     model: args.model,
@@ -216,6 +226,11 @@ export interface UsageQuery {
   /** When set, scope strictly to this user. The user route ALWAYS sets it from
    * the session; the admin route sets it only when filtering by a user. */
   userId?: string;
+  /** Include platform-paid internal rows (screens, flat-settled task stages,
+   * playground/probe runs). Default FALSE: those rows land under the user's id
+   * with a non-zero COGS cost_usd the user was never charged, so the user
+   * activity log must hide them (phantom charges). The admin route passes true. */
+  includeInternal?: boolean;
   /** Inclusive lower bound (ISO date/datetime string). */
   from?: string;
   /** Exclusive upper bound (ISO date/datetime string). */
@@ -345,6 +360,14 @@ export async function queryUsage(query: UsageQuery): Promise<UsageResult> {
 
   const conds: SQL[] = [];
   if (query.userId) conds.push(sql`user_id = ${query.userId}`);
+  if (!query.includeInternal) {
+    // User mode: only rows that were the user's own spend (row-level `metered`
+    // fact, declared by every producer). Platform-paid internal rows land
+    // under the user's id with a non-zero COGS cost_usd the user was never
+    // charged — showing them reads as phantom charges. Rows predating the
+    // column are FALSE (accepted data loss, no backfill).
+    conds.push(sql`metered = true`);
+  }
   if (query.from) conds.push(sql`created_at >= ${query.from}`);
   if (query.to) conds.push(sql`created_at < ${query.to}`);
   if (query.provider) conds.push(sql`provider = ${query.provider}`);

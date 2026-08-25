@@ -182,6 +182,8 @@ export async function moderateCardText(args: ModerateArgs): Promise<ModerationVe
     const est = estimateCost(args.connection.model, promptTokens, completionTokens);
     void recordUsage({
       userId: args.userId,
+      // Runs on the user's own connection/key — their spend (BYOK semantics).
+      metered: true,
       kind: "screen",
       provider: args.connection.source,
       model: args.connection.model,

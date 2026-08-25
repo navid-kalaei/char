@@ -503,6 +503,8 @@ async function runTurn(
           ? { costUsd: args.providerUsage.costUsd, priceKnown: true }
           : estimateCost(model, promptTokens, completionTokens);
       void recordUsage({
+        // User spend: wallet-metered when managed, their own key on BYOK.
+        metered: true,
         userId,
         kind: "chat",
         // A catalog turn logs the BRANDED model under provider "char" so admin

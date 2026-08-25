@@ -708,6 +708,9 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     // the response path beyond this fire-and-forget.
     void recordUsage({
       userId,
+      // runTask is the user-metered spine (wallet when managed, their key on
+      // BYOK) — either way it is the user's own spend.
+      metered: true,
       kind: "task",
       provider: MANAGED_SOURCE,
       model: served.modelId,
@@ -733,6 +736,9 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     // because there is no ledger debit to pair them with).
     void recordUsage({
       userId,
+      // runTask is the user-metered spine (wallet when managed, their key on
+      // BYOK) — either way it is the user's own spend.
+      metered: true,
       kind: "task",
       provider: exec.ref.source,
       model: exec.ref.model,

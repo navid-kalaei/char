@@ -25,6 +25,7 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
   // cross-user read, so it resolves to a filter that matches nothing.
   const ref = url.searchParams.get("user")?.trim();
   const userId = ref ? ((await resolveUserRef(ref)) ?? NO_SUCH_USER) : undefined;
-  const result = await queryUsage({ ...params, userId });
+  // Admins see the full log, platform-paid internal rows included.
+  const result = await queryUsage({ ...params, userId, includeInternal: true });
   return NextResponse.json(result);
 });

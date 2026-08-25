@@ -9,13 +9,17 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { track } from "@/lib/analytics/analytics-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
-import { BalanceResponseSchema, TopupCheckoutResponseSchema } from "@/lib/validators";
+import { BalanceResponseSchema, LedgerResponseSchema, TopupCheckoutResponseSchema } from "@/lib/validators";
 import { ledgerEntryLabel } from "@/lib/billing/ledger-labels";
 import {
   PAYMENT_PROVIDERS,
   type PaymentProviderId,
 } from "@/lib/billing/payment-providers";
+import Link from "next/link";
+import { BILLING_PAYMENTS_PATH, BILLING_USAGE_PATH } from "@/lib/app-urls";
 import { RedeemCard } from "./redeem-card";
+import { Section, SignedAmount, usd } from "./billing-ui";
+import { SpendOverview } from "./spend-overview";
 import { TopupOffers } from "./topup-offers";
 import type { PromoMineResponse } from "@/app/api/promo/grants/route";
 import { BILLING_BALANCE_API, BILLING_LEDGER_API, BILLING_TOPUPS_API, PROMO_GRANTS_API } from "@/lib/api-urls";
@@ -28,16 +32,6 @@ import { BILLING_BALANCE_API, BILLING_LEDGER_API, BILLING_TOPUPS_API, PROMO_GRAN
  * trusting the redirect.
  */
 
-interface LedgerEntry {
-  id: string;
-  kind: string;
-  amountUsd: number;
-  balanceAfterUsd: string | number;
-  source: string | null;
-  meta: Record<string, unknown> | null;
-  createdAt: string;
-}
-
 const PRESETS = [10, 25, 50, 100];
 // Limits derive from the ONE declaration (the payment-provider registry, pure
 // and client-safe) — the server re-validates; these only shape the UX. Card
@@ -46,32 +40,6 @@ const PRESETS = [10, 25, 50, 100];
 const MIN_TOPUP = PAYMENT_PROVIDERS.stripe.minTopupMicro / MICRO_PER_USD;
 const MAX_TOPUP = PAYMENT_PROVIDERS.stripe.maxTopupMicro / MICRO_PER_USD;
 const CRYPTO_MIN = PAYMENT_PROVIDERS.nowpayments.minTopupMicro / MICRO_PER_USD;
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-3 rounded-xl border bg-card p-6">
-      <header className="space-y-1">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {description ? (
-          <p className="text-sm text-muted-foreground">{description}</p>
-        ) : null}
-      </header>
-      <div className="space-y-3">{children}</div>
-    </section>
-  );
-}
-
-function usd(n: number): string {
-  return `$${n.toFixed(2)}`;
-}
 
 export function BillingForm({
   email,
@@ -89,9 +57,9 @@ export function BillingForm({
     BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
-  const { data: ledgerData, mutate: mutateLedger } = useApiQuery<{ entries: LedgerEntry[] }>(
-    `${BILLING_LEDGER_API}?limit=20`,
-    undefined,
+  const { data: ledgerData, mutate: mutateLedger } = useApiQuery(
+    `${BILLING_LEDGER_API}?limit=10`,
+    LedgerResponseSchema,
     { revalidateOnFocus: false },
   );
   const { data: promo, mutate: mutatePromo } = useApiQuery<PromoMineResponse>(
@@ -220,6 +188,8 @@ export function BillingForm({
         ) : null}
       </Section>
 
+      <SpendOverview />
+
       <Section
         title="Add funds"
         description={`Minimum ${usd(MIN_TOPUP)}${cryptoEnabled ? ` (${usd(CRYPTO_MIN)} for crypto)` : ""}, maximum ${usd(MAX_TOPUP)} per top-up.`}
@@ -243,7 +213,7 @@ export function BillingForm({
                 </Button>
               ))}
             </div>
-            <div className="flex items-end gap-3">
+            <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">
                 <Label htmlFor="topup-amount">Custom amount (USD)</Label>
                 <Input
@@ -291,7 +261,14 @@ export function BillingForm({
         />
       </Section>
 
-      <Section title="Recent activity">
+      <Section
+        title="Recent activity"
+        action={
+          <Link href={BILLING_PAYMENTS_PATH} className="text-sm text-primary hover:underline">
+            Payments
+          </Link>
+        }
+      >
         {ledger.length === 0 ? (
           <p className="text-sm text-muted-foreground">No transactions yet.</p>
         ) : (
@@ -302,16 +279,21 @@ export function BillingForm({
                   {new Date(e.createdAt).toLocaleString()} ·{" "}
                   <span>{ledgerEntryLabel(e)}</span>
                 </span>
-                <span
-                  className={`tabular-nums ${e.amountUsd >= 0 ? "text-success" : "text-foreground"}`}
-                >
-                  {e.amountUsd >= 0 ? "+" : "−"}
-                  {usd(Math.abs(e.amountUsd))}
-                </span>
+                <SignedAmount amountUsd={e.amountUsd} />
               </li>
             ))}
           </ul>
         )}
+        <p className="text-xs text-muted-foreground">
+          Full records:{" "}
+          <Link href={BILLING_PAYMENTS_PATH} className="text-primary hover:underline">
+            payments
+          </Link>{" "}
+          ·{" "}
+          <Link href={BILLING_USAGE_PATH} className="text-primary hover:underline">
+            spending
+          </Link>
+        </p>
       </Section>
     </div>
   );

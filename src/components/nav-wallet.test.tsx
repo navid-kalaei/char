@@ -19,7 +19,7 @@ describe("formatBalance", () => {
 
 describe("WalletRow", () => {
   it("is a labelled door to the wallet page with the figure beside the label", () => {
-    render(<WalletRow active={false} collapsed={false} balance="$4.24" {...classes} />);
+    render(<WalletRow active={false} collapsed={false} balance={{ formatted: "$4.24", low: false }} {...classes} />);
     const link = screen.getByRole("link", { name: "Wallet — balance $4.24" });
     expect(link).toHaveAttribute("href", BILLING_PATH);
     expect(link).toHaveTextContent("Wallet");
@@ -34,7 +34,7 @@ describe("WalletRow", () => {
   });
 
   it("collapsed: icon only, the balance rides in the tooltip", () => {
-    render(<WalletRow active collapsed balance="$4.24" {...classes} />);
+    render(<WalletRow active collapsed balance={{ formatted: "$4.24", low: false }} {...classes} />);
     const link = screen.getByRole("link", { name: "Wallet — balance $4.24" });
     expect(link).toHaveAttribute("title", "Wallet · $4.24");
     expect(link).toHaveAttribute("aria-current", "page");

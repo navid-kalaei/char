@@ -461,6 +461,12 @@ export async function generateImage(
         kind: IMAGE_LEDGER_META_KIND,
         imageId: id,
         modelId: model.id,
+        // Spend attribution (spend-categories.ts): a sessionId marks this as a
+        // Studio image; characterId feeds drill-down labels. Omitted when absent
+        // (same idiom as servedHost in chat-billing) — historical rows have
+        // neither and categorize as plain "images".
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        ...(input.characterLineageId ? { characterId: input.characterLineageId } : {}),
       };
       // Plan R4: this used to be a conditional SPREAD — a null `costMicroPerImage`
       // dropped the whole spend out of both margin legs silently, on the one

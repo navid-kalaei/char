@@ -1799,9 +1799,9 @@ async function main() {
     // Delta over a live rollup (other scenarios wrote extraction rows), so the
     // assertions are robust to what's already in usage_event.
     const before = await memoryMaintenance({ from: null, to: null });
-    await recordUsage({ userId: userA, kind: "chat", provider: "char", model: "r1/turn", chatId: "r1", promptTokens: 10, completionTokens: 10, tokenSource: "estimated", costUsd: 0.01, priceKnown: true });
-    await recordUsage({ userId: userA, kind: "summary", provider: "char", model: "r1/sum", chatId: "r1", promptTokens: 5, completionTokens: 5, tokenSource: "estimated", costUsd: 0.004, priceKnown: true, dedupKey: "r1-summary" });
-    await recordUsage({ userId: userA, kind: "extraction", provider: "char", model: "r1/ext", chatId: "r1", promptTokens: 5, completionTokens: 5, tokenSource: "estimated", costUsd: 0.002, priceKnown: true, dedupKey: "r1-extraction" });
+    await recordUsage({ metered: true, userId: userA, kind: "chat", provider: "char", model: "r1/turn", chatId: "r1", promptTokens: 10, completionTokens: 10, tokenSource: "estimated", costUsd: 0.01, priceKnown: true });
+    await recordUsage({ metered: true, userId: userA, kind: "summary", provider: "char", model: "r1/sum", chatId: "r1", promptTokens: 5, completionTokens: 5, tokenSource: "estimated", costUsd: 0.004, priceKnown: true, dedupKey: "r1-summary" });
+    await recordUsage({ metered: true, userId: userA, kind: "extraction", provider: "char", model: "r1/ext", chatId: "r1", promptTokens: 5, completionTokens: 5, tokenSource: "estimated", costUsd: 0.002, priceKnown: true, dedupKey: "r1-extraction" });
     const after = await memoryMaintenance({ from: null, to: null });
     check("R.1 METER: one chat turn counted", after.turns - before.turns === 1);
     check("R.1 METER: summary cost rolled up (+0.004)", approx(after.summaryCostUsd - before.summaryCostUsd, 0.004));
@@ -1809,7 +1809,7 @@ async function main() {
     check("R.1 METER: memory cost = summary + extraction (+0.006)", approx(after.memoryCostUsd - before.memoryCostUsd, 0.006));
     check("R.1 METER: cost-per-turn is memoryCost / turns (one visible number)", approx(after.costPerTurn, after.memoryCostUsd / Math.max(after.turns, 1)));
     // Re-recording the SAME window (same dedupKey) must not double-count.
-    await recordUsage({ userId: userA, kind: "extraction", provider: "char", model: "r1/ext", chatId: "r1", promptTokens: 5, completionTokens: 5, tokenSource: "estimated", costUsd: 0.002, priceKnown: true, dedupKey: "r1-extraction" });
+    await recordUsage({ metered: true, userId: userA, kind: "extraction", provider: "char", model: "r1/ext", chatId: "r1", promptTokens: 5, completionTokens: 5, tokenSource: "estimated", costUsd: 0.002, priceKnown: true, dedupKey: "r1-extraction" });
     const afterDup = await memoryMaintenance({ from: null, to: null });
     check("R.1 METER: re-processed window (same dedupKey) doesn't inflate the figure", approx(afterDup.extractionCostUsd, after.extractionCostUsd));
 

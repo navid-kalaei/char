@@ -71,7 +71,7 @@ if (!KEY.startsWith("sk_test_") && !KEY.startsWith("rk_test_")) bail("no test-mo
 if (!process.env.DATABASE_URL) bail("DATABASE_URL is not set");
 
 // Imported AFTER env load — the db client reads DATABASE_URL at module init.
-const { createTopupPaymentIntent } = await import("@/lib/billing/stripe");
+const { createTopupPaymentIntent, handleStripeEvent } = await import("@/lib/billing/stripe");
 const stripe = new Stripe(KEY, { apiVersion: "2026-05-27.dahlia" });
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
 
@@ -85,11 +85,15 @@ const rows = async () =>
   (await pool.query(`SELECT provider_ref, status FROM payment_topup WHERE user_id = $1`, [USER])).rows;
 
 let code = 0;
+let settledPiId = null; // set by test 4 (the PI whose card charge went through)
 try {
+  // short_id went NOT NULL after this script was written — mint one the way
+  // the app does (src/lib/short-id).
+  const { newPublicId } = await import("@/lib/short-id");
   await pool.query(
-    `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
-     VALUES ($1,$2,$3,true,now(),now())`,
-    [USER, "S1 live-fire", EMAIL],
+    `INSERT INTO "user" (id, name, email, "emailVerified", short_id, "createdAt", "updatedAt")
+     VALUES ($1,$2,$3,true,$4,now(),now())`,
+    [USER, "S1 live-fire", EMAIL, newPublicId()],
   );
 
   console.log("\n1. Double-tap with ONE attempt key (new-card path)");
@@ -143,6 +147,7 @@ try {
     };
     const first = await createTopupPaymentIntent(args);
     check("first tap charges the card", first.status === "succeeded", first.status);
+    settledPiId = intentId(first);
 
     let thrown = null;
     let retry = null;
@@ -158,6 +163,44 @@ try {
     check("🔒 the card was charged EXACTLY ONCE", charges.data.length === 1, `${charges.data.length} charges`);
     const row = (await rows()).find((r) => r.provider_ref === charges.data[0]?.payment_intent);
     check("🔒 …and a succeeded top-up was not marked failed", row?.status !== "failed", JSON.stringify(row));
+  }
+
+  console.log("\n5. Settled webhook credits the wallet AND captures the hosted receipt");
+  {
+    // Test 4 left a REAL succeeded PaymentIntent with a real charge — feed its
+    // real payment_intent.succeeded shape through the handler (the route only
+    // adds signature verification on top of handleStripeEvent). This exercises
+    // creditPaymentIntent + captureReceiptUrl against live test-mode Stripe:
+    // the receipt_url on the row is Stripe's own hosted receipt, not a fixture.
+    // The row's status stays "created" until the WEBHOOK flips it — exactly
+    // what this test exercises — so the settled intent is named by test 4,
+    // not read from the table.
+    const succeeded = settledPiId ? { provider_ref: settledPiId } : null;
+    check("test 4 produced a settled intent to feed the webhook", Boolean(succeeded), String(settledPiId));
+    if (succeeded) {
+      const pi = await stripe.paymentIntents.retrieve(succeeded.provider_ref);
+      const evt = { id: `evt_s1lf_${RUN}`, type: "payment_intent.succeeded", data: { object: pi } };
+      const res = await handleStripeEvent(evt);
+      check("handler credits the settled intent", res.handled === true && res.applied === true, JSON.stringify(res));
+      const rowNow = (await rows()).find((r) => r.provider_ref === succeeded.provider_ref);
+      check("…and flips the topup row to succeeded", rowNow?.status === "succeeded", JSON.stringify(rowNow));
+      const bal = await pool.query(`SELECT balance_micro FROM wallet WHERE user_id = $1`, [USER]);
+      check("🔒 wallet balance carries the credit", Number(bal.rows[0]?.balance_micro ?? 0) === 5_000_000,
+        String(bal.rows[0]?.balance_micro));
+      // captureReceiptUrl is deliberately fire-and-forget — poll briefly.
+      let receipt = null;
+      for (let i = 0; i < 20 && !receipt; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        const row = await pool.query(
+          `SELECT receipt_url FROM payment_topup WHERE provider_ref = $1`, [succeeded.provider_ref]);
+        receipt = row.rows[0]?.receipt_url ?? null;
+      }
+      check("🔒 Stripe's hosted receipt_url is captured on the topup row",
+        typeof receipt === "string" && receipt.startsWith("https://"), String(receipt));
+      // Replay: the same event id must not double-credit (ledger idempotency).
+      const replay = await handleStripeEvent(evt);
+      check("replayed event id does not re-credit", replay.applied === false, JSON.stringify(replay));
+    }
   }
 
   console.log(`\n${pass} passed, ${fail} failed\n`);

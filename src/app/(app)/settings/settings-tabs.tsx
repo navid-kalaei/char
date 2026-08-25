@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { BILLING_PATH, CONNECTION_PATH } from "@/lib/app-urls";
+import { BILLING_PATH, CONNECTION_PATH, USAGE_PATH } from "@/lib/app-urls";
 
 const TABS = [
   { href: "/settings", label: "Prompt" },
@@ -14,15 +14,19 @@ const TABS = [
   { href: CONNECTION_PATH, label: "Connection" },
   { href: "/settings/account", label: "Account" },
   { href: BILLING_PATH, label: "Billing" },
-  { href: "/settings/usage", label: "Usage" },
+  { href: USAGE_PATH, label: "Usage" },
 ];
 
 export function SettingsTabs() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Settings sections" className="mb-8 flex gap-1 border-b">
+    <nav aria-label="Settings sections" className="mb-8 flex gap-1 overflow-x-auto border-b">
       {TABS.map((tab) => {
-        const active = pathname === tab.href;
+        // Prefix match so nested pages (/settings/billing/payments) light
+        // their parent tab; "/settings" itself stays exact or it matches all.
+        const active =
+          pathname === tab.href ||
+          (tab.href !== "/settings" && pathname.startsWith(`${tab.href}/`));
         return (
           <Link
             key={tab.href}

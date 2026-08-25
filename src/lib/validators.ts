@@ -12,6 +12,7 @@
 
 import { z } from "zod";
 import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
+import { SPEND_CATEGORIES } from "@/lib/billing/spend-categories";
 // A pure leaf (imports nothing) — safe in the client bundle, and the shared
 // source for the entity vocabulary the memory store validates server-side.
 import { ENTITY_TYPES } from "@/lib/memory/entity-types";
@@ -195,6 +196,88 @@ export const TopupIntentResponseSchema = z.object({
 });
 export type TopupIntentResponse = z.infer<typeof TopupIntentResponseSchema>;
 
+/** One wallet-ledger row as GET /api/billing/ledger and its siblings serve it
+ *  (USD floats at the edge; µUSD never crosses this wire). ONE declaration —
+ *  billing-form's local interface and the payments page both derive from here
+ *  (fragility rule 11). */
+export const LedgerEntrySchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  amountUsd: z.number(),
+  balanceAfterUsd: z.number(),
+  source: z.string().nullable(),
+  createdAt: z.string(),
+  meta: z.record(z.string(), z.unknown()).nullable(),
+});
+export type LedgerEntryWire = z.infer<typeof LedgerEntrySchema>;
+
+/** GET /api/billing/ledger — a page of ledger rows + the total row count. */
+export const LedgerResponseSchema = z.object({
+  entries: z.array(LedgerEntrySchema),
+  total: z.number(),
+});
+
+/** The spend dashboard's window options — a closed set, not a free integer, so
+ *  the rollup can't be asked for arbitrary ranges. ONE list for the user and
+ *  admin spend routes and their window toggles. */
+export const SPEND_WINDOWS = [30, 90] as const;
+export type SpendWindow = (typeof SPEND_WINDOWS)[number];
+/** `?days=` — absent defaults to 30, anything outside the set is a 400. */
+export const SpendWindowSchema = z.coerce
+  .number()
+  .pipe(z.union([z.literal(30), z.literal(90)]))
+  .default(30);
+
+/** GET /api/billing/spend — the dashboard rollup: daily spend/top-up series and
+ *  the spend-by-category breakdown (categories from spend-categories.ts). */
+export const SpendSummaryResponseSchema = z.object({
+  sinceDays: z.number(),
+  daily: z.array(z.object({ day: z.string(), spentUsd: z.number(), addedUsd: z.number() })),
+  categories: z.array(
+    z.object({
+      category: z.enum(SPEND_CATEGORIES),
+      spentUsd: z.number(),
+      events: z.number(),
+    })
+  ),
+  cells: z.array(
+    z.object({
+      day: z.string(),
+      category: z.enum(SPEND_CATEGORIES),
+      spentUsd: z.number(),
+      events: z.number(),
+    })
+  ),
+});
+export type SpendSummaryResponse = z.infer<typeof SpendSummaryResponseSchema>;
+
+/** GET /api/billing/spend/events — the day×category drill-down page. */
+export const SpendEventsResponseSchema = z.object({
+  entries: z.array(LedgerEntrySchema),
+  total: z.number(),
+});
+
+/** GET /api/billing/payments — money-in record: non-debit ledger rows plus a
+ *  strip of recent unfinished/failed top-up attempts (succeeded attempts ARE
+ *  the ledger credits). `receiptUrl` arrives with the receipt-capture slice;
+ *  nullable-forever for NOWPayments and historical rows. */
+export const PaymentsResponseSchema = z.object({
+  entries: z.array(
+    LedgerEntrySchema.extend({ receiptUrl: z.string().nullable().optional() })
+  ),
+  total: z.number(),
+  attempts: z.array(
+    z.object({
+      id: z.string(),
+      provider: z.string(),
+      amountUsd: z.number(),
+      status: z.enum(["pending", "failed", "expired"]),
+      createdAt: z.string(),
+    })
+  ),
+});
+export type PaymentsResponse = z.infer<typeof PaymentsResponseSchema>;
+
 /** POST /api/promo/redeem — the success body (every failure mode is a non-2xx
  *  with a machine `code`, handled off ApiError). */
 export const PromoRedeemResponseSchema = z.object({
@@ -203,6 +286,23 @@ export const PromoRedeemResponseSchema = z.object({
   balanceUsd: z.number(),
 });
 export type PromoRedeemResponse = z.infer<typeof PromoRedeemResponseSchema>;
+
+/** GET /api/admin/users/[id]/billing — the admin per-user detail: balance +
+ *  lifetime stats + a ledger page. Entries are the shared ledger wire shape
+ *  plus `receiptUrl` (same join the user payments page gets — receiptUrlsFor). */
+export const AdminUserBillingResponseSchema = z.object({
+  balanceUsd: z.number(),
+  availableUsd: z.number(),
+  stats: z.object({
+    addedUsd: z.number(),
+    spentUsd: z.number(),
+    clawedBackUsd: z.number(),
+    count: z.number(),
+    lastAt: z.string().nullable(),
+  }),
+  entries: z.array(LedgerEntrySchema.extend({ receiptUrl: z.string().nullable() })),
+});
+export type AdminUserBillingResponse = z.infer<typeof AdminUserBillingResponseSchema>;
 
 /** POST /api/admin/users/[id]/billing — signed adjustment result. `ok: false`
  *  rides a 200: the ledger declined the entry without it being an HTTP error. */

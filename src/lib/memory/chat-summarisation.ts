@@ -219,6 +219,8 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
         ? { costUsd: summary.costUsd, priceKnown: true }
         : estimateCost(sumModel, summary.promptTokens, summary.completionTokens);
     void recordUsage({
+      // Metered to the user alongside the chat turn (co-gated spend).
+      metered: true,
       userId,
       kind: "summary",
       provider: charModel ? MANAGED_SOURCE : settings.connection.source,

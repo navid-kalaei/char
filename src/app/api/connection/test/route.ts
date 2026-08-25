@@ -142,6 +142,8 @@ export const POST = withUser(async (req, _ctx, userId) => {
     // (spend-tracking invariant). BYOK semantics: their spend, costUsd 0/unknown.
     void recordUsage({
       userId,
+      // A real 1-token generation on the user's own key — their spend.
+      metered: true,
       kind: "task",
       task: "connection_probe",
       provider: conn.source,
