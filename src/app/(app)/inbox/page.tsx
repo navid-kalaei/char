@@ -5,6 +5,7 @@ import {
   GitFork,
   Heart,
   MessageSquare,
+  ScrollText,
   ShieldAlert,
   Sparkles,
   Shuffle,
@@ -56,6 +57,7 @@ const ICONS: Record<NotificationKind, LucideIcon> = {
   remix_published: Shuffle,
   content_removed: ShieldAlert,
   character_updated: Sparkles,
+  story_published: ScrollText,
   build_ready: Sparkles,
 };
 
@@ -94,7 +96,8 @@ export default async function InboxPage() {
           <div className="space-y-2">
             <p className="text-[15px] font-semibold">You’re all caught up</p>
             <p className="mx-auto max-w-[220px] text-xs leading-relaxed text-muted-foreground">
-              Reactions, comments, forks, and remixes of your work will show up here.
+              Reactions, comments, forks, and remixes of your work — and new stories with
+              characters you chat with — will show up here.
             </p>
           </div>
         </div>

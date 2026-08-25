@@ -100,6 +100,7 @@ export const NOTIFICATION_KINDS = [
   "remix_published",
   "content_removed",
   "character_updated",
+  "story_published",
   "build_ready",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -119,6 +120,7 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
   remix_published: "published remix",
   content_removed: "moderation",
   character_updated: "new version",
+  story_published: "new story",
   build_ready: "ready",
 };
 

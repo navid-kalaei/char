@@ -516,6 +516,19 @@ function sentence(
         lead: who,
         rest: `published a new version of ${label ? named : "a character you use"}`,
       };
+    case "story_published":
+      // The recipient HOLDS this character (§10.4, the `character_updated`
+      // posture) — the target is the character, so the row opens its stories
+      // shelf. An anonymous publisher stores no actor → "Someone".
+      return count === 1
+        ? {
+            lead: who,
+            rest: `published a story with ${label ? named : "a character you chat with"}`,
+          }
+        : {
+            lead: `${count} new stories`,
+            rest: `with ${label ? named : "a character you chat with"}`,
+          };
     case "build_ready":
       // A system event about the recipient's OWN character (creator v2 §05b:
       // "«name» is ready · Chat →") — no actor to name, ever; the "Chat →"

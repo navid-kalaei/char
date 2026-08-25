@@ -74,6 +74,7 @@ second caller inherits the behaviour (`src/lib/community/`):
 | `remixed` | `remixCharacter` | the original's creator | their character |
 | `remix_published` | the publish core, first publish of a remix | the original's creator | the **remix's** page |
 | `character_updated` | the publish core, seq > 1 | every holder of an older published version | the character |
+| `story_published` | `publishChat`, after the insert tx | every holder of any published version of the pinned character (deliberately NOT favoriters — "who favorited X" is structurally forbidden, Epic G) | the character (so repeat publishes aggregate to "N new stories") |
 | `content_removed` | *nobody yet* — slice 7 calls `notify()` | the author | whatever was removed |
 
 Two ownership questions had to be answered once, not seven times:
