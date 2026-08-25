@@ -69,6 +69,13 @@ export const usageEvent = pgTable(
     generationDurationMs: integer("generation_duration_ms"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull(),
     priceKnown: boolean("price_known").default(true).notNull(),
+    // Row-level billing fact: TRUE when this run was user-initiated spend (wallet-
+    // metered or the user's own BYOK key), FALSE for platform-paid internal runs
+    // (screens, opener, build stages, playground, probes). REQUIRED at the writer
+    // (usage-log.ts UsageEvent) so every producer declares it — the user activity
+    // log filters on this, never on a task-name list. Rows predating the column
+    // default FALSE (accepted data loss, no backfill — decision 2026-08-25).
+    metered: boolean().default(false).notNull(),
     // Idempotency key for windowed inferences that can be RE-processed (the
     // entity extractor, keyed `extraction:<chatId>[:b<epoch>]:<total>`). NULL for ordinary
     // chat generations — each is a distinct billable event, never deduped. The

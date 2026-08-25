@@ -1,0 +1,1 @@
+ALTER TABLE "payment_topup" ADD COLUMN "receipt_url" text;

@@ -15,6 +15,8 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+// Pure leaf (its only import is type-only) — safe for drizzle-kit's schema load.
+import { SPEND_CATEGORIES } from "@/lib/billing/spend-categories";
 
 // Billing domain — wallet + ledger + reserves + payments + webhook idempotency.
 // Raw-SQL features preserved in the query layer: FOR UPDATE row lock, partial-
@@ -62,6 +64,13 @@ export const walletLedger = pgTable(
     source: text(),
     refId: text("ref_id"),
     meta: jsonb().$type<Record<string, unknown>>(),
+    // First-class spend attribution for the user billing dashboard — the typed
+    // column the rollups GROUP BY (never the jsonb meta). Stamped for every
+    // DEBIT at the ONE write chokepoint (applyLedger → debitCategory); NULL on
+    // credits/refunds and on debits predating the column (accepted data loss —
+    // the dashboard reads only categorized rows, no backfill by decision
+    // 2026-08-25). Closed set = SPEND_CATEGORIES (spend-categories.ts).
+    spendCategory: text("spend_category", { enum: SPEND_CATEGORIES }),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
   },
   (table) => [
@@ -83,6 +92,10 @@ export const walletLedger = pgTable(
     // DB-level enforcement of the closed set (the column's `enum` is TS-only) —
     // same LEDGER_KINDS list the column uses.
     check("wallet_ledger_kind_chk", inList("kind", LEDGER_KINDS)),
+    check(
+      "wallet_ledger_spend_category_chk",
+      sql`(spend_category IS NULL) OR ${inList("spend_category", SPEND_CATEGORIES)}`,
+    ),
   ],
 );
 
@@ -130,6 +143,10 @@ export const paymentTopup = pgTable(
     providerRef: text("provider_ref").notNull(),
     amountMicro: bigint("amount_micro", { mode: "number" }).notNull(),
     status: text().default("created").notNull(),
+    // Stripe's hosted receipt link, captured best-effort on the settled
+    // webhook. NULL forever for NOWPayments (no receipt concept) and for rows
+    // predating the capture — the payments page simply omits the link.
+    receiptUrl: text("receipt_url"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
   },
