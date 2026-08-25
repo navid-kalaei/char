@@ -1,16 +1,19 @@
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:BC0O81cHyCwC3w==,iv:5MfbPgnr582LGGidld+MCgtDV3A8SPnSH6dPLptoFJ4=,tag:Tmv0ZxamlyBQJ/Q7TZnM0w==,type:str]
-        apiKey: ENC[AES256_GCM,data:4GiYFMcULrXpCHiXTiZC13OglEx+PMtsGn1vP3cwz3JwG3Y5XEa+iJQQO3veW8mK2d50m8mwnCvQC5LAYOOmXbT+FQ38FedNjA==,iv:XhXRPYvtUNtPW8zRs5ECz8pBZi/r/kJIibc5Azj+EoM=,tag:Kv8gMUp0Xj+R6z+gPqgZaA==,type:str]
-defaultModelId: char-deep
+        provider: ENC[AES256_GCM,data:xgejVX5/L0KfrQ==,iv:y3iAoWBKBHJ7AP9VD6EzNUvlzYWBRC2DM/qOKaQKnEA=,tag:UwMfhY/WqVNjRsTumVwb9Q==,type:str]
+        apiKey: ENC[AES256_GCM,data:q9fObz52jj460n6XXAarUE7CZksT9vfS1CvgzN6gqjHt0zUoMrTRP0T+8mgxZgCJ5MtJh6UOK7+vIAV+4F9aqdpYgw3JWUyfjg==,iv:YQaF16aNLC9bGKnl/yJoGvKlQy3b9FgvmSy9FMVh5jA=,tag:k4WpnziKEwb46+ewY+7fiw==,type:str]
+defaultModelId: char-deep-0813
 extractionModelId: char-extract
 catalog:
     # ── Serving-host policy, stated once ────────────────────────────────────────
-    # char-deep (the DEFAULT model) uses a DENYLIST + allow_fallbacks, because a
-    # default must stay up: see its note below. Every ALTERNATE below it instead
-    # pins an `order` allowlist with `allowFallbacks: false`. That is a deliberate
-    # inversion of the house preference (providers.ts prefers a denylist), for
-    # reasons that only hold for an alternate:
+    # The two V4 Pro entries keep allow_fallbacks ON, because a model users fall
+    # back to must stay up: char-deep-0813 (the DEFAULT since 2026-08-25) needs no
+    # host filter at all — every one of its 15 hosts serves its declared window —
+    # and char-deep (0423) uses a DENYLIST to drop only the hosts that are too
+    # short. Every ALTERNATE below them instead pins an `order` allowlist with
+    # `allowFallbacks: false`. That is a deliberate inversion of the house
+    # preference (providers.ts prefers a denylist), for reasons that only hold for
+    # an alternate:
     #   • A model's hosts on OpenRouter span 3–5x in list rate. With fallbacks on,
     #     ANY host can serve, so holding MARGIN_TARGET means either pricing off the
     #     expensive tail (overcharging every user for a host they rarely touch) or
@@ -19,10 +22,10 @@ catalog:
     #     ignored. A 21-entry denylist also rots OPEN — a host OpenRouter adds
     #     tomorrow is allowed by default, and may be short-window or above our
     #     price. An allowlist rots CLOSED, which is the safe direction.
-    #   • The availability cost that rules out an allowlist for char-deep does not
-    #     apply here: if one alternate's pinned hosts are down, the user still has
-    #     char-deep and seven other alternates. `npm run check:catalog` + the
-    #     health check are what surface a pinned host disappearing.
+    #   • The availability cost that rules out an allowlist for the V4 Pro pair does
+    #     not apply here: if one alternate's pinned hosts are down, the user still
+    #     has the default and a dozen other alternates. `npm run check:catalog` +
+    #     the health check are what surface a pinned host disappearing.
     # `cost` on each backend is the WORST list rate among that model's pinned
     # hosts, so the declared margin holds whichever of them serves the turn — and
     # it is the UNDISCOUNTED list rate (margin-policy.ts: discounts are the most
@@ -74,8 +77,8 @@ catalog:
           # of them would 502 a full prompt. `ignore` is a DENYLIST, so it drops exactly
           # those four and leaves the other 14 as failover with allow_fallbacks still
           # on — an `order` allowlist with allowFallbacks:false would buy the same
-          # guarantee by turning a two-host outage into a total one, on the DEFAULT
-          # chat model. `npm run check:catalog` recomputes the min across the surviving
+          # guarantee by turning a two-host outage into a total one, on a model the
+          # roster leans on. `npm run check:catalog` recomputes the min across the surviving
           # hosts, so a new short-window host is a failed deploy, not a 502 in prod.
           providerPrefs:
             ignore:
@@ -120,21 +123,42 @@ catalog:
         - credential: or-primary
           model: deepseek/deepseek-v4-pro-0813
           priority: 1
-          # ponytail: only TWO pinned hosts, and that is the whole reason this entry
-          # is affordable. 0813's 15 hosts are BIMODAL — DeepSeek first-party at
-          # $0.66/$1.98 and Alibaba at $0.58/$1.74, then a wall of eleven hosts at
-          # $1.32/$3.96 with nothing in between. Pinning a conventional third host
-          # would set the price off that wall: $4.00/$11.90, i.e. MORE than char-deep
-          # (0423) charges for the older build. Both pinned hosts measured 100%
-          # uptime over 1d on 2026-08-25 and one of them is DeepSeek itself, but this
-          # is thin failover — if it bites, the upgrade path is to accept the wall
-          # (add together/novita and reprice to $4.00/$11.90), not to quietly widen
-          # the pin and sell under cost.
+          # `order` is a PREFERENCE here, not an allowlist — allow_fallbacks stays
+          # ON (the default), so all 15 hosts remain reachable. Two facts make that
+          # safe and make it the right shape for the DEFAULT model:
+          #   • EVERY one of the 15 hosts serves >= 1000000, so the declared window
+          #     cannot 502 on any of them. This model needs no window denylist at
+          #     all — the reason the alternates below use closed allowlists simply
+          #     does not arise here. (check:catalog recomputes this min every
+          #     deploy, so a new short-window host fails the build.)
+          #   • A default that can go down is a worse failure than a thin margin.
+          #     A closed two-host pin would make a DeepSeek+Alibaba outage a total
+          #     outage of what every new user talks to.
+          # The cost: 0813's hosts are BIMODAL — DeepSeek first-party at $0.66/$1.98
+          # and Alibaba at $0.58/$1.74, then a wall of twelve hosts at $1.32/$3.96
+          # up to Phala at $1.45/$4.36, with nothing in between. Price is 3x the
+          # PREFERRED host per the house rule, so a turn served off the wall during
+          # an outage of both preferred hosts earns ~1.38x — under the 2x
+          # MARGIN_WARN band, still ABOVE cost. Pricing the wall instead would mean
+          # $4.00/$11.90 (dearer than the 0423 build) on the ~100% of turns that
+          # never touch it. Both preferred hosts measured 100% uptime over 1d on
+          # 2026-08-25.
+          #
+          # KNOW WHAT DOES NOT CATCH THIS: check:catalog compares the price against
+          # the ONE `cost` declared below (or, absent that, the model-level list
+          # price) — it does not enumerate reachable hosts, so a fallback-only
+          # margin dip is INVISIBLE to it and this entry reports a clean 3.03x.
+          # The `negative-margin` per-debit anomaly (billing/wallet.ts applyLedger)
+          # will not fire either, because 1.38x is profitable. What surfaces it is
+          # the DAILY realized-margin sweep (billing/realized-margin-watch.ts),
+          # which reads actual ledger rows and so sees the real served cost. If
+          # that sweep starts flagging this model, the cause is an outage pushing
+          # traffic onto the wall — the fix is to reprice to $4.00/$11.90, not to
+          # widen the preference.
           providerPrefs:
             order:
                 - deepseek
                 - alibaba
-            allowFallbacks: false
           cost:
             inputPerMillion: 0.66
             outputPerMillion: 1.98
@@ -660,14 +684,14 @@ sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBJSE16cnR0M2pYL29YRlZq
-            TWZIVS9seWgvSXRCN0dZVFZTamFzNkRUNlhFCk9NVk1CRGhHK3l4WkgwSG5EdjZU
-            b0d4bHMyNU1UcVc4bk9MUUhmSHMrTTQKLS0tICs3WVVmek1JNEk3TEVvNkk1c2p6
-            RXFkZHlZTWpyTUFxQUNiWXNYSmJVVTQKbCX55PVhyAGyoNMZCH13fHwjwHAbdqRs
-            sbXBtvWZOd02PQlRZofXwegI52fJfVOImcsxgCpCKxPhV79b0SiYSg==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBOVWlaTFM2YldtZ0FuakVx
+            cE4xNWhQczhNNlVrM093bFQ2Zmo3UTdvWW44CmVvVU9majNBazBwdXFJUFc2UFJZ
+            Z2pQUkdTV2hQYVpERDZSUkNweDQzUmsKLS0tIDdvams3Y2h6RTEzNjdraDhMMDRa
+            bTNuUzNmNGtmb2dYV2w4dWEzRzZtdXcKW/mfXW5Yxy2b0jb71r7COvd6YNpn3Gac
+            5mm6Uge1HUHuI21Jxt/R4lHyUJCRsXrzFb40xUPk3Ao6jiyHf8vPqw==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-25T22:50:38Z"
-    mac: ENC[AES256_GCM,data:qt5D0fRC5d7OIqpvO/Njl/FThKJP2yLRngGvE5gZGkxvq6DChMniKOzEjsRRdDoSKWdbEeJLPJ/YE+QanQqBMsmKF2Qupu41FyntKF0cmozZ6HwhHtkxRBSzSN/fJqeRhs2OpHx55WBBDMGuZhOPf+GhrneR9IsSfUocfa38dbc=,iv:NLztKUn2S7wJyTiH5saKMjp3FKHLIFPAU0rArqGc8Dk=,tag:Su3rrCBPAkSg87fQ3xNz8Q==,type:str]
+    lastmodified: "2026-08-25T23:07:20Z"
+    mac: ENC[AES256_GCM,data:f8jv1Ky9ujBpyPFHhLHiTwMo/geJoekzYjo77k3hrJDi/DZJb08juVN1e17gN9kYXBCii6THNdw9ysg8IZTuyZU3ulIzYcESqChPwUZBLuDfChSr7Z5iXx5/7FL/kv8W9+YT0OlpoN1yLpYlW/XsYybOrgrWSLoqp9YNBiD/yIY=,iv:tWsgHZLoMRXmZ4Y2+YyvYXy9/JBPJqsylsUvL7Syi6w=,tag:1Fk0eMtFNcylU8+rsbtK1w==,type:str]
     version: 3.13.3
