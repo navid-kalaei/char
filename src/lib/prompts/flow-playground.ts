@@ -34,6 +34,7 @@ import { renderImage, GENERATION_TIMEOUT_MS } from "@/lib/images/render";
 import { renderDims } from "@/lib/images/generate";
 import { acquireImageSlot } from "@/lib/images/concurrency";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { redactSecrets } from "@/lib/inference/upstream-error";
 import { reportError } from "@/lib/report-error";
 import type { CharModel } from "@/lib/billing/char-catalog";
@@ -500,7 +501,7 @@ async function runImageArm(
     promptTokens: 0,
     completionTokens: 0,
     hasProviderUsage: false,
-    costUsd: rendered.costMicro > 0 ? rendered.costMicro / 1_000_000 : null,
+    costUsd: rendered.costMicro > 0 ? rendered.costMicro / MICRO_PER_USD : null,
   });
 
   const screen = await runStage(
