@@ -5,11 +5,17 @@ import { withAdmin } from "@/lib/auth/current-user";
 import { resolveUserRef } from "@/lib/auth/user-refs";
 import { readJsonBody } from "@/lib/validation";
 import { getBalance, getLedger, getLedgerStats, adjust } from "@/lib/billing/wallet";
+import { ledgerEntryToWire, receiptUrlsFor } from "@/lib/billing/spend-summary";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
-import type { AdminAdjustResponse } from "@/lib/validators";
+import type { AdminAdjustResponse, AdminUserBillingResponse } from "@/lib/validators";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const GetParamsSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
+});
 
 const PostSchema = z.object({
   // The target is the `[id]` path segment now — a body `userId` beside it would
@@ -37,14 +43,22 @@ export const GET = withAdmin(async (req, ctx: Ctx, _userId) => {
   if (!userId) {
     return NextResponse.json({ error: "User not found." }, { status: 404 });
   }
-  const url = new URL(req.url);
-  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 100)));
-  const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0));
+  const p = new URL(req.url).searchParams;
+  const parsed = GetParamsSchema.safeParse({
+    limit: p.get("limit") ?? undefined,
+    offset: p.get("offset") ?? undefined,
+  });
+  if (!parsed.success) {
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  }
   const [balance, ledger, stats] = await Promise.all([
     getBalance(userId),
-    getLedger(userId, { limit, offset }),
+    getLedger(userId, parsed.data),
     getLedgerStats(userId),
   ]);
+  // Same receipt join the user payments page gets (spend-summary.ts) — the
+  // admin ledger must never resolve receipts differently.
+  const receipts = await receiptUrlsFor(userId, ledger);
   return NextResponse.json({
     balanceUsd: balance.balanceMicro / MICRO_PER_USD,
     availableUsd: balance.availableMicro / MICRO_PER_USD,
@@ -56,15 +70,10 @@ export const GET = withAdmin(async (req, ctx: Ctx, _userId) => {
       lastAt: stats.lastAt,
     },
     entries: ledger.map((e) => ({
-      id: e.id,
-      kind: e.kind,
-      amountUsd: e.amountMicro / MICRO_PER_USD,
-      balanceAfterUsd: e.balanceAfterMicro / MICRO_PER_USD,
-      source: e.source,
-      createdAt: e.createdAt,
-      meta: e.meta,
+      ...ledgerEntryToWire(e),
+      receiptUrl: receipts.get(e.id) ?? null,
     })),
-  });
+  } satisfies AdminUserBillingResponse);
 });
 
 // POST { amountUsd, note } — signed adjustment (grant or correction).

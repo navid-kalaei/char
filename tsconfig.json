@@ -108,7 +108,11 @@
     ".next-playground/types/**/*.ts",
     ".next-playground/dev/types/**/*.ts",
     ".next-analytics/types/**/*.ts",
-    ".next-analytics/dev/types/**/*.ts"
+    ".next-analytics/dev/types/**/*.ts",
+    ".next-billing-ui/types/**/*.ts",
+    ".next-billing-ui/dev/types/**/*.ts",
+    ".next-adminqa/types/**/*.ts",
+    ".next-adminqa/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

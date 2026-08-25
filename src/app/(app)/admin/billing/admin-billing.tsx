@@ -6,34 +6,30 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { ledgerEntryLabel } from "@/lib/billing/ledger-labels";
+import { ledgerDetailRows, ledgerEntryLabel } from "@/lib/billing/ledger-labels";
 import type { AdminUserOption } from "./page";
 import type { DriftRow, IntegrityResponse } from "@/app/api/admin/billing/integrity/route";
-import { ADMIN_BILLING_INTEGRITY_API, adminUserBillingApi } from "@/lib/api-urls";
-import { AdminAdjustResponseSchema } from "@/lib/validators";
+import {
+  ADMIN_BILLING_INTEGRITY_API,
+  adminUserBillingApi,
+  adminUserPaymentsApi,
+  adminUserSpendApi,
+} from "@/lib/api-urls";
+import {
+  AdminAdjustResponseSchema,
+  AdminUserBillingResponseSchema,
+  PaymentsResponseSchema,
+  SPEND_WINDOWS,
+  SpendSummaryResponseSchema,
+  type AdminUserBillingResponse,
+  type SpendSummaryResponse,
+  type SpendWindow,
+} from "@/lib/validators";
+import { SPEND_CATEGORY_LABEL } from "@/lib/billing/spend-categories";
+import { BarList, LineChart, fmtUsd } from "@/components/charts/charts";
 
-interface Entry {
-  id: string;
-  kind: string;
-  amountUsd: number;
-  balanceAfterUsd: number;
-  source: string | null;
-  createdAt: string;
-  meta: Record<string, unknown> | null;
-}
-interface Stats {
-  addedUsd: number;
-  spentUsd: number;
-  clawedBackUsd: number;
-  count: number;
-  lastAt: string | null;
-}
-interface Detail {
-  balanceUsd: number;
-  availableUsd: number;
-  stats: Stats;
-  entries: Entry[];
-}
+// Wire shapes come from the shared schemas (rule 11) — no hand-typed copies.
+type Detail = AdminUserBillingResponse;
 
 function usd(n: number): string {
   const sign = n < 0 ? "−" : "";
@@ -50,23 +46,6 @@ function usdFine(n: number): string {
 
 const QUICK = [5, 10, 25, 50];
 
-/** Turn a ledger row's meta JSON into labelled detail lines. */
-function detailRows(e: Entry): Array<[string, string]> {
-  const m = e.meta ?? {};
-  const out: Array<[string, string]> = [];
-  const str = (v: unknown) => (v == null ? "" : String(v));
-  if (m.kind === "summary") out.push(["Type", "Auto-summary"]);
-  if (m.model) out.push(["Model", str(m.model)]);
-  if (m.chatId) out.push(["Chat", str(m.chatId)]);
-  if (m.note) out.push(["Note", str(m.note)]);
-  if (m.sessionId) out.push(["Stripe session", str(m.sessionId)]);
-  if (m.chargeId) out.push(["Stripe charge", str(m.chargeId)]);
-  if (m.disputeId) out.push(["Stripe dispute", str(m.disputeId)]);
-  if (m.campaignId) out.push(["Promo campaign", str(m.campaignId)]);
-  if (m.redemptionId) out.push(["Promo redemption", str(m.redemptionId)]);
-  if (m.needsReview) out.push(["Needs review", "yes"]);
-  return out;
-}
 
 /** Type-to-filter user picker — a raw <select> is unusable past a handful of
  * accounts. Filters by email, name, or id; click to choose. */
@@ -325,6 +304,242 @@ function LedgerIntegrity({ users }: { users: AdminUserOption[] }) {
   );
 }
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** The rollup skips empty days; the chart needs the full window or a quiet
+ *  week visually collapses. Days are UTC (the server buckets in UTC). Same
+ *  fill as the user dashboard's SpendOverview, parameterized by window. */
+function fillDays(
+  daily: SpendSummaryResponse["daily"],
+  windowDays: number
+): { label: string; value: number }[] {
+  const byDay = new Map(daily.map((d) => [d.day, d.spentUsd]));
+  const out: { label: string; value: number }[] = [];
+  const today = new Date();
+  for (let i = windowDays - 1; i >= 0; i--) {
+    const d = new Date(today.getTime() - i * MS_PER_DAY);
+    const key = d.toISOString().slice(0, 10);
+    out.push({
+      label: d.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }),
+      value: byDay.get(key) ?? 0,
+    });
+  }
+  return out;
+}
+
+/** The selected account's spend picture — the admin twin of the user
+ *  dashboard's SpendOverview, fed by /api/admin/users/[id]/spend. */
+function AdminSpend({ userRef }: { userRef: string }) {
+  const [days, setDays] = React.useState<SpendWindow>(30);
+  const { data, error, mutate } = useApiQuery(
+    `${adminUserSpendApi(userRef)}?days=${days}`,
+    SpendSummaryResponseSchema,
+    { revalidateOnFocus: false }
+  );
+  const toggle = (
+    <div className="flex gap-1">
+      {SPEND_WINDOWS.map((w) => (
+        <Button
+          key={w}
+          type="button"
+          size="sm"
+          variant={days === w ? "default" : "outline"}
+          onClick={() => setDays(w)}
+        >
+          {w}d
+        </Button>
+      ))}
+    </div>
+  );
+  // Rule 13: a failed load is its own state — never an empty "$0.00" chart.
+  if (error) {
+    return (
+      <Section title="Spending" action={toggle}>
+        <p className="text-sm text-destructive">Couldn’t load this account’s spending summary.</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>
+          Retry
+        </Button>
+      </Section>
+    );
+  }
+  if (!data) {
+    return (
+      <Section title="Spending" action={toggle}>
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      </Section>
+    );
+  }
+  const totalUsd = data.categories.reduce((sum, c) => sum + c.spentUsd, 0);
+  return (
+    <Section
+      title="Spending"
+      description={`What this account was charged, last ${data.sinceDays} days — the same picture the user sees.`}
+      action={toggle}
+    >
+      {totalUsd === 0 ? (
+        <p className="text-sm text-muted-foreground">No categorized spending in this period.</p>
+      ) : (
+        <>
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-semibold tabular-nums">{usd(totalUsd)}</span>
+            <span className="text-sm text-muted-foreground">spent</span>
+          </div>
+          <LineChart points={fillDays(data.daily, data.sinceDays)} fmt={fmtUsd} height={120} />
+          <BarList
+            items={data.categories.map((c) => ({
+              label: SPEND_CATEGORY_LABEL[c.category],
+              value: c.spentUsd,
+              display: fmtUsd(c.spentUsd),
+              note: `${c.events} ${c.events === 1 ? "charge" : "charges"}`,
+            }))}
+          />
+        </>
+      )}
+    </Section>
+  );
+}
+
+const ATTEMPT_LABEL: Record<"pending" | "failed" | "expired", string> = {
+  pending: "Pending",
+  failed: "Failed",
+  expired: "Expired",
+};
+
+// ponytail: most-recent 50 payments, no pager — the paginated full record is
+// the Transactions list below; add paging here if an account outgrows it.
+const PAYMENTS_LIMIT = 50;
+
+/** The selected account's money-in record — the admin twin of the user
+ *  payments page: non-debit rows with receipt links + the attempts strip. */
+function AdminPayments({ userRef }: { userRef: string }) {
+  const [expanded, setExpanded] = React.useState<string | null>(null);
+  const { data, error, mutate } = useApiQuery(
+    `${adminUserPaymentsApi(userRef)}?limit=${PAYMENTS_LIMIT}`,
+    PaymentsResponseSchema,
+    { revalidateOnFocus: false }
+  );
+  // Rule 13: a failed load is its own state, never "no payments".
+  if (error) {
+    return (
+      <Section title="Payments">
+        <p className="text-sm text-destructive">Couldn’t load this account’s payment history.</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>
+          Retry
+        </Button>
+      </Section>
+    );
+  }
+  if (!data) {
+    return (
+      <Section title="Payments">
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      </Section>
+    );
+  }
+  return (
+    <Section
+      title="Payments"
+      description={
+        data.total > data.entries.length
+          ? `Money in and corrections — most recent ${data.entries.length} of ${data.total}.`
+          : "Money in and corrections. Click a row for details."
+      }
+    >
+      {data.attempts.length > 0 ? (
+        <div className="rounded-lg border p-4">
+          <h3 className="text-sm font-medium">Recent attempts</h3>
+          <p className="mb-2 text-xs text-muted-foreground">
+            Started but not completed — a finished payment appears in the list below.
+          </p>
+          <ul className="divide-y text-sm">
+            {data.attempts.map((a) => (
+              <li key={a.id} className="flex items-center justify-between gap-3 py-2">
+                <span className="text-muted-foreground">
+                  {new Date(a.createdAt).toLocaleString()} · {a.provider}
+                </span>
+                <span className="flex items-center gap-3">
+                  <span className="tabular-nums">{usd(a.amountUsd)}</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-xs ${
+                      a.status === "failed" ? "text-destructive" : "text-muted-foreground"
+                    }`}
+                  >
+                    {ATTEMPT_LABEL[a.status]}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {data.entries.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No payments yet.</p>
+      ) : (
+        <ul className="divide-y text-sm">
+          {data.entries.map((e) => {
+            const isOpen = expanded === e.id;
+            const details = ledgerDetailRows(e);
+            return (
+              <li key={e.id}>
+                <button
+                  type="button"
+                  onClick={() => setExpanded(isOpen ? null : e.id)}
+                  aria-expanded={isOpen}
+                  className="flex w-full items-center justify-between gap-4 py-2.5 text-left hover:opacity-80"
+                >
+                  <span className="text-muted-foreground">
+                    {new Date(e.createdAt).toLocaleString()} ·{" "}
+                    <span className="text-foreground">{ledgerEntryLabel(e)}</span>
+                  </span>
+                  <span className="flex items-center gap-3">
+                    <span
+                      className={`tabular-nums ${e.amountUsd >= 0 ? "text-success" : "text-foreground"}`}
+                    >
+                      {e.amountUsd >= 0 ? "+" : ""}
+                      {usdFine(e.amountUsd)}
+                    </span>
+                    <span className="text-xs text-muted-foreground">{usd(e.balanceAfterUsd)}</span>
+                  </span>
+                </button>
+                {isOpen ? (
+                  <dl className="mb-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md bg-muted/40 px-3 py-2 text-xs">
+                    {details.length === 0 ? (
+                      <dd className="col-span-2 text-muted-foreground">No further detail.</dd>
+                    ) : (
+                      details.map(([k, v]) => (
+                        <React.Fragment key={k + v}>
+                          <dt className="text-muted-foreground">{k}</dt>
+                          <dd className="truncate tabular-nums">{v}</dd>
+                        </React.Fragment>
+                      ))
+                    )}
+                    {e.receiptUrl ? (
+                      <>
+                        <dt className="text-muted-foreground">Receipt</dt>
+                        <dd>
+                          <a
+                            href={e.receiptUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-primary hover:underline"
+                          >
+                            View receipt
+                          </a>
+                        </dd>
+                      </>
+                    ) : null}
+                  </dl>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 export function AdminBilling({
   users,
   linkedUserId,
@@ -350,9 +565,9 @@ export function AdminBilling({
 
   // SWR keys on the selected user, so switching swaps the detail automatically;
   // `mutate()` refreshes it after an adjustment.
-  const { data: detail, mutate } = useApiQuery<Detail>(
+  const { data: detail, error: detailError, mutate } = useApiQuery<Detail>(
     userId ? adminUserBillingApi(userId) : null,
-    undefined,
+    AdminUserBillingResponseSchema,
     { revalidateOnFocus: false },
   );
 
@@ -521,11 +736,23 @@ export function AdminBilling({
         </Section>
       ) : null}
 
+      {userId ? <AdminSpend userRef={userId} /> : null}
+      {userId ? <AdminPayments userRef={userId} /> : null}
+
       <Section
         title="Transactions"
         description="Click a row to see its details. Newest first."
       >
-        {!detail ? (
+        {detailError ? (
+          <div className="space-y-3">
+            <p className="text-sm text-destructive">
+              Couldn’t load this account’s ledger — not the same as “no transactions”.
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>
+              Retry
+            </Button>
+          </div>
+        ) : !detail ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : detail.entries.length === 0 ? (
           <p className="text-sm text-muted-foreground">No transactions.</p>
@@ -533,7 +760,7 @@ export function AdminBilling({
           <ul className="divide-y text-sm">
             {detail.entries.map((e) => {
               const isOpen = expanded === e.id;
-              const details = detailRows(e);
+              const details = ledgerDetailRows(e);
               return (
                 <li key={e.id}>
                   <button
@@ -584,6 +811,21 @@ export function AdminBilling({
                           <dd className="break-all font-mono">{v}</dd>
                         </React.Fragment>
                       ))}
+                      {e.receiptUrl ? (
+                        <>
+                          <dt className="text-muted-foreground">Receipt</dt>
+                          <dd>
+                            <a
+                              href={e.receiptUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-primary hover:underline"
+                            >
+                              View receipt
+                            </a>
+                          </dd>
+                        </>
+                      ) : null}
                       <dt className="text-muted-foreground">Ledger id</dt>
                       <dd className="break-all font-mono">{e.id}</dd>
                     </dl>
