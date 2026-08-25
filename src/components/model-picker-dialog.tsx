@@ -339,6 +339,11 @@ function PickerRow({
       >
         <Check className={cn("h-4 w-4 shrink-0", active ? "opacity-100 text-primary" : "opacity-0")} aria-hidden />
         <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
+        {row.kind === "model" && row.version ? (
+          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+            {row.version}
+          </span>
+        ) : null}
         <span className="shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
           {providerLabel}
         </span>

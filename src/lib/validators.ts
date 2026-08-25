@@ -59,7 +59,14 @@ export const ConnectionKeysSchema = z.object({
 export type KeyState = Record<string, SecretState[] | null>;
 
 /** A model id (+ optional display name) offered in the BYOK model picker. */
-export const ModelInfoSchema = z.object({ id: z.string(), name: z.string().optional() });
+// `version` is the managed catalog's release/variant tag (CharModel.version),
+// carried on the generic model shape so the picker can chip it beside the name.
+// BYOK providers never set it — the chip simply doesn't render.
+export const ModelInfoSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  version: z.string().optional(),
+});
 export type ModelInfo = z.infer<typeof ModelInfoSchema>;
 
 /** GET /api/connection/models?source=… — the listable models for one source. */
@@ -94,6 +101,8 @@ export const OAuthExchangeSchema = z.object({
 export const PublicCharModelSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** Release/variant tag shown as a dim chip beside the name (see CharModel.version). */
+  version: z.string().optional(),
   description: z.string(),
   inputPerMillion: z.number(),
   outputPerMillion: z.number(),

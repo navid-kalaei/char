@@ -26,7 +26,7 @@ export interface SourceState {
 
 /** A keyboard-navigable result row. Either a saved profile or a (source, model) pick. */
 export type Row =
-  | { kind: "model"; key: string; source: string; model: string; name: string }
+  | { kind: "model"; key: string; source: string; model: string; name: string; version?: string }
   | { kind: "profile"; key: string; profileId: string; source: string; model: string; name: string };
 
 export interface Section {
@@ -57,8 +57,11 @@ export function buildSections({
   const q = query.trim().toLowerCase();
 
   const isFavorite = (ref: ModelRef) => favorites.some((f) => sameModelRef(f, ref));
-  const nameFor = (source: string, model: string) =>
-    bySource[source]?.models.find((m) => m.id === model)?.name || model;
+  // Favorites/recents are stored as bare (source, model) refs, so their display
+  // fields come from the loaded catalog. Look the WHOLE ModelInfo up, not just
+  // the name — a per-field lookup drops `version` on exactly those two sections.
+  const infoFor = (source: string, model: string): ModelInfo =>
+    bySource[source]?.models.find((m) => m.id === model) ?? { id: model };
 
   const modelRow = (source: string, m: ModelInfo): Row => ({
     kind: "model",
@@ -66,6 +69,7 @@ export function buildSections({
     source,
     model: m.id,
     name: m.name || m.id,
+    version: m.version,
   });
 
   if (q) {
@@ -78,7 +82,9 @@ export function buildSections({
     for (const [source, state] of Object.entries(bySource)) {
       const label = getProvider(source)?.label ?? source;
       for (const m of state.models) {
-        if (!matchText(`${m.id} ${m.name ?? ""}`, label)) continue;
+        // `version` joins the haystack so searching "0731" finds the variant it
+        // distinguishes — it's the only thing telling two sibling models apart.
+        if (!matchText(`${m.id} ${m.name ?? ""} ${m.version ?? ""}`, label)) continue;
         const fav = isFavorite({ source, model: m.id });
         const rank = (fav ? 0 : 2) + (isManagedSource(source) ? 0 : 1);
         matches.push({ row: modelRow(source, m), rank });
@@ -115,7 +121,7 @@ export function buildSections({
     out.push({
       key: "favorites",
       label: "Favorites",
-      rows: favorites.map((f) => modelRow(f.source, { id: f.model, name: nameFor(f.source, f.model) })),
+      rows: favorites.map((f) => modelRow(f.source, infoFor(f.source, f.model))),
     });
   }
 
@@ -124,7 +130,7 @@ export function buildSections({
     out.push({
       key: "recent",
       label: "Recent",
-      rows: freshRecents.map((r) => modelRow(r.source, { id: r.model, name: nameFor(r.source, r.model) })),
+      rows: freshRecents.map((r) => modelRow(r.source, infoFor(r.source, r.model))),
     });
   }
 
