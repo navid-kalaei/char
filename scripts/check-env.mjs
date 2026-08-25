@@ -252,6 +252,24 @@ if (set("CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT")) {
     E(`CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT=${v} must be an integer >= 0 (0 = uncapped)`);
 }
 
+// ── PostHog analytics (optional) ─────────────────────────────────────────────
+// A project key is `phc_` + base64ish chars — full-string check so a paste
+// artifact (trailing space, wrapped quote, doubled prefix) fails the deploy
+// instead of shipping an analytics-blind build. The same key drives the server
+// side (posthog-node reads it at runtime), so one bad value kills both halves.
+if (set("NEXT_PUBLIC_POSTHOG_KEY") && !/^phc_[A-Za-z0-9]+$/.test(env.NEXT_PUBLIC_POSTHOG_KEY))
+  E(`NEXT_PUBLIC_POSTHOG_KEY doesn't look like a PostHog project key (phc_<alphanumeric>) — paste artifact?`);
+if (set("NEXT_PUBLIC_POSTHOG_REPLAY_SAMPLE")) {
+  const sample = Number(env.NEXT_PUBLIC_POSTHOG_REPLAY_SAMPLE);
+  if (!Number.isFinite(sample) || sample < 0 || sample > 1)
+    E(`NEXT_PUBLIC_POSTHOG_REPLAY_SAMPLE (${env.NEXT_PUBLIC_POSTHOG_REPLAY_SAMPLE}) must be a number in 0..1 (fraction of sessions recorded; 0 = replay off)`);
+}
+if (
+  !set("NEXT_PUBLIC_POSTHOG_KEY") &&
+  (set("NEXT_PUBLIC_POSTHOG_AUTOCAPTURE") || set("NEXT_PUBLIC_POSTHOG_REPLAY_SAMPLE"))
+)
+  W(`PostHog tuning vars are set but NEXT_PUBLIC_POSTHOG_KEY is blank — analytics is off entirely`);
+
 // ── Error monitoring (GlitchTip / Sentry; REQUIRED) ──────────────────────────
 // SENTRY_DSN is boot-REQUIRED in every environment (owner call 2026-08-22 —
 // src/lib/observability-gate.ts refuses to start without a live, valid DSN), so
