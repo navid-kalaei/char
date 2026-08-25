@@ -3,14 +3,25 @@
 import { useEffect, type ReactNode } from "react";
 import { useLocalStorage } from "usehooks-ts";
 
+import { GENDER_THEMING_ENABLED } from "@/lib/auth/demographics";
+
 /**
  * Carries the accent-theme scope for the authenticated app, and — for admins
  * only — exposes a live theme switcher.
  *
- * The server renders this with the gender-derived class (genderThemeClass). An
- * admin can temporarily override the accent for THEIR browser session to preview
- * each theme on the real app; the override lives in localStorage so it survives
- * navigation, never touches the stored gender, and is invisible to non-admins.
+ * The server renders this with `genderThemeClass(...)`, which is currently
+ * PARKED (`GENDER_THEMING_ENABLED`, lib/auth/demographics.ts) and returns "" for
+ * everyone: every user gets the house blue, and the `.theme-*` blocks in
+ * globals.css are dormant — kept so reactivation is a flag flip, not a rewrite.
+ *
+ * The admin swatch picker rides the SAME flag and is therefore hidden today:
+ * with nobody themable there is nothing to preview, and it was only occupying
+ * the bottom-left corner. When enabled, an admin can temporarily override the
+ * accent for THEIR browser session to preview each theme on the real app; the
+ * override lives in localStorage so it survives navigation, never touches the
+ * stored gender, and is invisible to non-admins. The override machinery below
+ * stays wired (a stale stored key is simply never applied while hidden), so
+ * bringing it back is the same one-line flip.
  *
  * display:contents keeps the variable scope without a layout box, so the dvh/flex
  * chat layouts inherited from <body> are untouched.
@@ -25,6 +36,8 @@ import { useLocalStorage } from "usehooks-ts";
 
 const STORAGE_KEY = "char.admin.themeOverride";
 
+// The parenthetical is the gender this accent maps to IF gender theming is ever
+// un-parked (genderThemeClass) — today it drives nothing but this preview.
 const THEME_OPTIONS = [
   { key: "default", label: "Blue (default)", cls: "", swatch: "217 91% 60%" },
   { key: "rose", label: "Rose (female)", cls: "theme-rose", swatch: "344 85% 59%" },
@@ -32,7 +45,7 @@ const THEME_OPTIONS = [
   { key: "teal", label: "Teal (other)", cls: "theme-teal", swatch: "176 82% 41%" },
 ] as const;
 
-// Every gender/override theme class — used to clear stale ones off <html> before
+// Every override theme class — used to clear stale ones off <html> before
 // applying the active one, so switching themes never leaves two classes stacked.
 const ALL_THEME_CLASSES = THEME_OPTIONS.map((t) => t.cls).filter(Boolean);
 
@@ -45,8 +58,9 @@ export function AppThemeShell({
   isAdmin: boolean;
   children: ReactNode;
 }) {
-  // "" = no override (use the server/gender class). A string key = admin
-  // override, persisted in localStorage so it survives navigation. Backed by
+  // "" = no override (use the server class — the house default while gender
+  // theming is parked). A string key = admin override, persisted in
+  // localStorage so it survives navigation. Backed by
   // usehooks-ts useLocalStorage with `initializeWithValue: false`, so server +
   // first client render see "" (no hydration mismatch), then the stored value is
   // read after hydration. Identity (de)serializers keep the raw key string.
@@ -56,7 +70,7 @@ export function AppThemeShell({
     deserializer: (v) => v,
     initializeWithValue: false,
   });
-  const overrideKey = isAdmin && stored ? stored : null;
+  const overrideKey = GENDER_THEMING_ENABLED && isAdmin && stored ? stored : null;
 
   const overrideCls =
     overrideKey != null
@@ -92,7 +106,7 @@ export function AppThemeShell({
   return (
     <div className={themeClass} style={{ display: "contents" }}>
       {children}
-      {isAdmin && (
+      {GENDER_THEMING_ENABLED && isAdmin && (
         <AdminThemeSwitcher activeKey={overrideKey} onChoose={choose} onReset={reset} />
       )}
     </div>
@@ -131,7 +145,7 @@ function AdminThemeSwitcher({
         type="button"
         onClick={onReset}
         className="ml-1 text-xs text-muted-foreground transition hover:text-foreground"
-        title="Clear override — fall back to your gender's theme"
+        title="Clear override — back to the default theme"
       >
         Reset
       </button>

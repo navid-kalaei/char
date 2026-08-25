@@ -118,7 +118,8 @@ Jump back in                          See all →     ← signed-in + has chats 
   them up produces silently empty views.
 - **`/` is in the `(public)` route group, not `(app)`.** It serves logged-out
   visitors *and* is the default post-auth landing, so it mounts the app shell
-  (`AppNav`) and the accent theme (`AppThemeShell`) **itself** — the `(app)`
+  (`AppNav`) and the accent theme (`AppThemeShell`, parked to the house blue —
+  see `architecture/app-shell-and-navigation.md`) **itself** — the `(app)`
   layout does not cover it. A shell or gate change made only in
   `(app)/layout.tsx` will silently skip Discover. See
   `architecture/app-shell-and-navigation.md`.

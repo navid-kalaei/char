@@ -164,7 +164,7 @@ emit; `stop`/`length`/`tool_calls` per provider, `content_filter` opt-in only vi
 ### 3.1 Stack
 
 - **Next.js 16.2.9** (App Router), **React 19.2.7**, TypeScript 5.6.3, standalone output, React Compiler enabled.
-- **Tailwind CSS 4.3.1** (no CSS modules), HSL design tokens, light/dark + gender themes (`.theme-rose/.theme-amethyst/.theme-teal`), chat-specific tokens.
+- **Tailwind CSS 4.3.1** (no CSS modules), HSL design tokens, light/dark + parked accent themes (`.theme-rose/.theme-amethyst/.theme-teal` — no longer gender-mapped; admin-preview only), chat-specific tokens.
 - **Zod 4** for validation (no react-hook-form; validation is ad-hoc / in custom hooks).
 - **Drizzle ORM** + `node-postgres` over Postgres (pgvector); 36 tables; JSONB for settings/health/active-pointers and card data.
 - **Better Auth** (sessions + Discord OAuth), **Stripe** (top-ups), **PostHog** (analytics), AI SDK for inference, Sentry/GlitchTip error tracking.

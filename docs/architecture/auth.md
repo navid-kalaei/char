@@ -503,7 +503,7 @@ probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 | Layer | File | Enforces | Notes |
 | --- | --- | --- | --- |
 | Edge | `src/proxy.ts` | session-cookie **presence**; CSRF (same-origin on mutations) | Cookie presence only — NOT validity, NOT onboarding. `PUBLIC_PATHS` bypass it entirely. |
-| Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + gender theme | Covers all `(app)/*` routes — including `/favorites` (slice 6a) and `/inbox` (slice 6b), which is why those pages needed no gate of their own. |
+| Group layout | `(app)/layout.tsx` | auth (redirect /login) + 18+ lockout + onboarding + accent theme (gender mapping parked — house blue for all) | Covers all `(app)/*` routes — including `/favorites` (slice 6a) and `/inbox` (slice 6b), which is why those pages needed no gate of their own. |
 | Group layout | `(public)/layout.tsx` | 18+ lockout + onboarding (logged-in only) | `/` (Discover), `/u/[handle]` (public profile, slice 1b), `/p/[id]` (persona page, slice 3a), `/s/[id]` (published chat, slice 4a) AND `/c/[id]` (character page, slice 5a) are public for logged-out, gated for un-onboarded logged-in. New public community pages join this group — never a fifth gate mount. |
 | Group layout | `chat/layout.tsx` | 18+ lockout + onboarding | Auth itself is enforced downstream by `ChatRoom` (`requireUserId`) + proxy. |
 | Page (self-gate) | `start/[id]/page.tsx` | auth + 18+ lockout + onboarding | `/start` is in `PUBLIC_PATHS`, so it MUST self-gate. |

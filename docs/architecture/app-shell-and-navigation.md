@@ -262,7 +262,17 @@ The nav introduced four tokens in `globals.css` (defined for both `:root` and
 
 ## Accent theming across the group boundary
 
-`AppThemeShell` mirrors the gender accent class onto `<html>` so portaled UI
+> **Gender theming is PARKED** (2026-08-25). `genderThemeClass` returns `""` for
+> every user, so the whole app — signed-in or out — renders the house blue. The
+> mechanism is intact and revivable with ONE flag
+> (`GENDER_THEMING_ENABLED` in `lib/auth/demographics.ts`), which governs both
+> halves: the gender→class mapping AND the admin theme switcher, which is hidden
+> while parked (nothing to preview when nobody is themable). The `.theme-*` token
+> blocks and the two rules below stay in place, and
+> `lib/auth/demographics.test.ts` fails if any of that is deleted. The rest of
+> this section describes the mechanism as it behaves when enabled.
+
+`AppThemeShell` mirrors the accent class onto `<html>` so portaled UI
 (dialogs, the peek popup, the lightbox — all `createPortal`'d to `<body>`)
 inherits the same vars. Two rules keep that honest:
 

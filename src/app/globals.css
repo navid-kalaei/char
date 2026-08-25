@@ -421,12 +421,20 @@
     --ad-to: 300 80% 62%;
   }
 
-  /* Per-gender accent themes (applied to the authenticated-app subtree in
-     (app)/layout.tsx via genderThemeClass). Only --primary/--ring shift — the
-     dark base supplies everything else — so the app re-themes cohesively without
-     tinting hover surfaces. Lightness matches .dark's --primary (~60) so button
-     text stays white-on-mid-tone and passes contrast. Male + undisclosed get no
-     class and keep the .dark default blue. */
+  /* Accent themes, applied to the app subtree by AppThemeShell.
+
+     PARKED, and currently DORMANT: the per-gender mapping (genderThemeClass) is
+     switched off and the admin preview switcher is hidden behind the same flag,
+     so nothing renders these today — every account keeps the .dark default blue.
+     They stay so re-enabling is a one-line flag flip rather than a re-derivation
+     of four tuned hues; demographics.test.ts fails if these blocks are removed.
+     Don't garbage-collect them, and don't trust them on sight either: nothing
+     exercises them now, so re-check contrast when the flag flips back.
+
+     Only --primary/--ring shift — the dark base supplies everything else — so
+     the app re-themes cohesively without tinting hover surfaces. Lightness
+     matches .dark's --primary (~60) so button text stays white-on-mid-tone and
+     passes contrast. When enabled, male + undisclosed get no class. */
   /* Accents are tuned to be perceptual SIBLINGS of the default blue (217 91% 60%)
      — same visual "energy" — rather than a flat saturation/lightness applied
      across hues (HSL is not perceptually uniform, so equal numbers look vivid in

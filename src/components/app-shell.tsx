@@ -50,8 +50,9 @@ export async function AppShell({
     galleryNavVisible(),
   ]);
 
-  // Accent theme derived from the user's gender; an empty class (male /
-  // undisclosed) is a harmless no-op and keeps the house blue.
+  // Accent theme: genderThemeClass is PARKED (lib/auth/demographics.ts), so this
+  // is "" for everyone and the whole app keeps the house blue. The call stays —
+  // it is the one seam that revives per-gender theming when the flag flips.
   return (
     <AppThemeShell initialThemeClass={genderThemeClass(session?.user?.gender)} isAdmin={isAdmin}>
       <AppNav

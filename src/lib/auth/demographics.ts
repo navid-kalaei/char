@@ -31,14 +31,36 @@ export function isValidGender(value: unknown): value is Gender {
 }
 
 /**
- * Map a user's gender to an accent-theme class (defined in globals.css). Only the
- * accent hue shifts — backgrounds/text stay on the shared dark base — so the app
- * stays cohesive and readable. Male and undisclosed both fall through to "" (the
- * house blue): undisclosed gives no signal, so we infer none. The returned class
- * is applied to the authenticated-app subtree in (app)/layout.tsx; public pages
- * keep the default blue.
+ * Gender theming is PARKED — `GENDER_THEMING_ENABLED` is false, so EVERY user
+ * (and every page) gets the house blue. Flip the flag to true to bring it back;
+ * nothing else has to move, because this function is the only producer of a
+ * `theme-*` class in the whole app and `app-shell.tsx` is its only caller.
+ *
+ * Deliberately parked rather than deleted: the map below and the `.theme-*`
+ * blocks in globals.css stay, so reactivation is a one-line flip rather than a
+ * rewrite. `demographics.test.ts` guards both halves — that this returns ""
+ * today, and that the parked map + token blocks still exist.
+ *
+ * The flag is EXPORTED because it governs the whole feature, not just this
+ * function: app-theme-shell.tsx hides the admin theme picker behind it too
+ * (nothing to preview while no user can be themed). One flip brings back both.
+ *
+ * A code const, not an env flag, on purpose: this is a product decision, not a
+ * per-deploy one, and a `NEXT_PUBLIC_*` would drag in a Dockerfile ARG, a
+ * compose build arg and a check:env rule for nothing.
+ *
+ * When enabled, it maps a user's gender to an accent-theme class defined in
+ * globals.css. Only the accent hue shifts — backgrounds/text stay on the shared
+ * dark base — so the app stays cohesive and readable. Male and undisclosed both
+ * fall through to "" (the house blue): undisclosed gives no signal, so we infer
+ * none. The returned class is applied to the authenticated-app subtree by the
+ * app shell; public pages keep the default blue.
  */
+// ponytail: parked, not deleted — see the doc comment above.
+export const GENDER_THEMING_ENABLED = false;
+
 export function genderThemeClass(gender: string | null | undefined): string {
+  if (!GENDER_THEMING_ENABLED) return "";
   switch (gender) {
     case "female":
       return "theme-rose";
