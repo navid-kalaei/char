@@ -62,7 +62,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 
 | URL | page | accepts |
 |---|---|---|
-| `/` | Discover (the ranked grid) | `?tag=<tagKey>` `?q=<text>` |
+| `/` | Discover (the ranked grid) | `?tag=<tagKey>` `?q=<text>` `?sort=<key>` |
 | `/c` | 308 → `/` (namespace root, §11.2) | — |
 | `/c/<short>[/<slug>]` | Character page (public share anchor) | `?stories=top\|viewed\|new` `?comments=top\|new` `?highlights=reacted\|viewed` |
 | `/i` | Global image gallery — the `i` namespace index | `?sort=trending\|new\|top\|viewed\|chatted\|commented` |
@@ -71,7 +71,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 | `/s/<short>[/<slug>]` | Story (published chat) | `?comments=top\|new` |
 | `/t` | 308 → `/` (namespace root) | — |
 | `/t/<tagKey>` | Tag browse | `?tab=all\|characters\|images` |
-| `/u/<handle>` | Public profile | `?tab=characters\|stories\|images\|personas` |
+| `/u/<handle>` | Public profile | `?tab=characters\|stories\|images\|personas` `?sort=top\|new` |
 | `/terms` | Terms of Service | — |
 | `/eighteen-plus` | 18+ lockout exit | — |
 
@@ -118,7 +118,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 | `/ideas/<short>/spark` | Re-edit the idea's sentence | — |
 | `/ideas/<short>/cast` | Cast list | — |
 | `/ideas/<short>/cast/<short>` | Build / Ready screen | — |
-| `/images` | My images | — |
+| `/images` | My images | `?sort=newest\|oldest\|az` · `?subject=<ref>` · `?status=all\|published\|unpublished` |
 | `/images/<short>` | One of your images — the private viewer (owner-only) | — |
 | `/favorites` | Saved content | `?tab=characters\|chats\|images` |
 | `/inbox` | Notifications (marks read on visit) | — |
@@ -176,7 +176,7 @@ Every canonical redirect below is the ONE helper, `redirectToCanonical()`
 
 | URL | page | path params | query params | conditional behavior |
 |---|---|---|---|---|
-| `/` | **Discover** — the one ranked grid + filter chips + spotlight + "Jump back in" | — | `tag` = tagKey (activates a chip) · `q` = free text (seeds search) | client mirrors both into `history.replaceState` so back/forward restores filters |
+| `/` | **Discover** — the one ranked grid + filter chips + spotlight + "Jump back in" | — | `tag` = tagKey (activates a chip) · `q` = free text (seeds search) · `sort` = a `DISCOVER_SORTS` key (def `recommended`) | client mirrors all three into `history.replaceState` so back/forward restores the view. `tag`/`q` are FILTERS — the first browse → filtering step PUSHES one entry; `sort` is not, so it always replaces (Back after six sort clicks leaves the page rather than walking orderings) and it survives a tag toggle and a Clear. All three are parsed server-side too, so a deep link renders sorted in the SSR pass |
 | `/c` | **Namespace root** | — | — | 308 → `/`; Discover IS the character index (§11.2) |
 | `/c/[id]/[[...slug]]` | **Character page** — the public share anchor (art hero, Start chat, stories shelf, highlights, gallery, comments, reactions, remix) | `[id]` = short · `[[...slug]]` = decorative | `stories` = `top\|viewed\|new` (def `top`) · `comments` = `top\|new` (def `top`) · `highlights` = `reacted\|viewed` (def `reacted`) | wrong/absent slug → 308 to canonical carrying the whole query · owner sees Edit · removed → tombstone stub (noindex) · archived → 404 |
 | `/i` | **Global image gallery** — every published image, masonry, six sorts | — | `sort` (def `trending`; chip links) | `CHAR_GALLERY` off → plain **404**, and the OG override is withheld too |
@@ -185,7 +185,7 @@ Every canonical redirect below is the ONE helper, `redirectToCanonical()`
 | `/s/[id]/[[...slug]]` | **Story page** — a frozen published chat, read end to end, fork CTA | `[id]` = short · slug decorative | `comments` = `top\|new` | removed → tombstone stub |
 | `/t` | **Namespace root** | — | — | 308 → `/`; a tag has no index of its own |
 | `/t/[tag]` | **Tag browse** — everything carrying one tag | `[tag]` = tagKey | `tab` = `all\|characters\|images` (def `all`) | any non-canonical spelling → 308 to the normalized key, carrying the query |
-| `/u/[handle]` | **Public profile** — avatar, bio, tabs of published characters/stories/images/personas | `[handle]` = handle | `tab` = `characters\|stories\|images\|personas` (def `characters`) | own profile → inline edit controls. All four panels are in the SSR HTML; `tab` decides which is visible |
+| `/u/[handle]` | **Public profile** — avatar, bio, tabs of published characters/stories/images/personas | `[handle]` = handle | `tab` = `characters\|stories\|images\|personas` (def `characters`) · `sort` = `top\|new` (def `top`) | own profile → inline edit controls. All four panels are in the SSR HTML; `tab` decides which is visible. `sort` is ONE reading mode across the tabs, and both params are emitted by the single builder `profileViewUrl()` — a tab link carries the sort and a sort link carries the tab, so neither can drop the other. Its values are `PROFILE_IMAGE_SORTS`, the same union a tapped image's `origin` carries, parsed by the same `parseProfileImageSort` |
 | `/terms` | **Terms of Service** — consent-modal-exempt so it's readable before accepting | — | none | top-level route, self-gating |
 | `/eighteen-plus` | **18+ lockout exit** — renders no user data, offers the configured safe exit | — | none | top-level; where every gate sends a stored minor |
 
@@ -237,7 +237,7 @@ Path refs are **short** ids.
 | URL | page | path params | query params | conditional behavior |
 |---|---|---|---|---|
 | `/characters` | **Your characters** — grid + chat/edit/publish/archive actions, plus creator idea rows | — | `sort` = `az\|newest\|chatted` (def `az`) · `status` = `active\|archived` (def `active`) | `status=archived` renders the same collection filtered to its archived members, with restore/delete row actions — a filter, not a sibling page (§15.4) |
-| `/images` | **My images** — full-page library of your generated images; every tile is a link to `/images/<ref>` | — | none | — |
+| `/images` | **My images** — full-page library of your generated images; every tile is a link to `/images/<ref>` | — | `sort` = `newest\|oldest\|az` (def `newest`) · `subject` = a subject ref · `status` = `all\|published\|unpublished` (def `all`) | the arranging is CLIENT-side (`lib/images/arrange.ts`) — the whole library arrives in one payload (`IMAGE_LIST_LIMIT`, no pagination) — but the state is still URL state, written with **`history.replaceState`**, so a view survives a reload and can be linked into without a `force-dynamic` round-trip per chip. Back therefore leaves the page rather than unwinding chip clicks. `subject` is the subject's **ref**, never its name (a name would put the viewer's own content in browser history) and covers personas as well as characters. Unknown/stale values fall back to the default instead of rendering an empty grid |
 | `/images/[ref]` | **Private image viewer** — the `/i/[id]` stage + rail with the OWNER's content: the subject + CTA pair (Open in Studio · Chat, straight to the owned lineage), the "made with" prompt/model/price + Reuse-in-Studio, then the publication zone — a PUBLISHED image mounts the real reactions + comments (one thread with the public page), Share (of the public URL) and "View public page" → `/i/<id>?from=m`; an unpublished one gets the Publish door. ‹ › + filmstrip over ALL your images in My-images order, ✕ → `/images` | `[ref]` = generated_image short | none | owner-scoped: foreign / unknown / refused ref → **404** (never a redirect) · an image past the 200-row library cap renders as a shelf of one · rail shell, no footer |
 | `/favorites` | **Saved content** | — | `tab` = `characters\|chats\|images` (def `characters`) | all three lists always load so the tab counts are real; the URL value is the PLURAL noun, derived from the kind union |
 | `/inbox` | **Notifications** | — | none | **side effect: visiting marks the inbox read** |
@@ -554,13 +554,13 @@ Same grouping and columns as §2. **ᶜ** = client-read one-shot (rule 10).
 
 | URL | page | accepts |
 |---|---|---|
-| `/` | Discover | `?tag=<tagKey>` `?q=<text>` |
+| `/` | Discover | `?tag=<tagKey>` `?q=<text>` `?sort=<key>` |
 | `/c/<short>[/<slug>]` | Character page | `?stories=top\|viewed\|new` `?comments=top\|new` `?highlights=reacted\|viewed` |
 | `/i/<short>` | **Published-image page** (the extracted lightbox; no slug — images have no name) | — |
 | `/p/<short>[/<slug>]` | Published persona | `?version=<seq>` `?chats=top\|viewed\|new` |
 | `/s/<short>[/<slug>]` | Story | `?comments=top\|new` |
 | `/t/<tagKey>` | Tag browse | `?tab=all\|characters\|images` |
-| `/u/<handle>` | Public profile | `?tab=characters\|stories\|images\|personas` |
+| `/u/<handle>` | Public profile | `?tab=characters\|stories\|images\|personas` `?sort=top\|new` |
 | `/i` | Global image gallery — the `i` namespace index (was `/gallery`) | `?sort=top\|new` |
 | `/terms` | Terms of Service (consent-exempt) | — |
 | `/eighteen-plus` | 18+ lockout exit (consent-exempt) | — |
@@ -608,7 +608,7 @@ shell, the rooms keep the rail variant. `studio/layout.tsx` unchanged.
 | `/ideas/<short>/spark` | Re-edit the idea's sentence (was `?from=`) | — |
 | `/ideas/<short>/cast` | Cast list | — |
 | `/ideas/<short>/cast/<short>` | Build / Ready screen | — |
-| `/images` | My images | — |
+| `/images` | My images | `?sort=newest\|oldest\|az` · `?subject=<ref>` · `?status=all\|published\|unpublished` |
 | `/images/<short>` | Private image viewer | — |
 | `/favorites` | Saved content | `?tab=characters\|chats\|images` |
 | `/inbox` | Notifications | — |
