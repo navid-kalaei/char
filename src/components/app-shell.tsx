@@ -3,6 +3,7 @@ import { genderThemeClass } from "@/lib/auth/demographics";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { countUnread } from "@/lib/community/notifications";
 import { galleryNavVisible } from "@/lib/community/gallery";
+import { storiesNavVisible } from "@/lib/community/published-chats";
 import { AppNav } from "@/components/app-nav";
 import { AppThemeShell } from "@/components/app-theme-shell";
 import { DiscordInviteModal } from "@/components/discord-invite-modal";
@@ -44,10 +45,11 @@ export async function AppShell({
   // isActiveAdmin (admin AND 2FA-satisfied), never a raw role check — auth.md
   // §12 rule 4. Accepts null/undefined, so the optional session needs no guard.
   const isAdmin = isActiveAdmin(session?.user);
-  const [discordOnline, unreadNotifications, showGallery] = await Promise.all([
+  const [discordOnline, unreadNotifications, showGallery, showStories] = await Promise.all([
     getDiscordOnlineCount(),
     session?.user?.id ? countUnread(session.user.id) : Promise.resolve(0),
     galleryNavVisible(),
+    storiesNavVisible(),
   ]);
 
   // Accent theme: genderThemeClass is PARKED (lib/auth/demographics.ts), so this
@@ -63,6 +65,7 @@ export async function AppShell({
         discordOnline={discordOnline}
         unreadNotifications={unreadNotifications}
         showGallery={showGallery}
+        showStories={showStories}
       >
         {children}
       </AppNav>

@@ -16,6 +16,7 @@ import {
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  ScrollText,
   Settings,
   Shield,
   Sparkles,
@@ -26,7 +27,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
-import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH } from "@/lib/community/urls";
+import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH, STORIES_PATH } from "@/lib/community/urls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
@@ -86,6 +87,14 @@ const PRIMARY: NavItem[] = [
 const GALLERY_ITEM: NavItem = { href: GALLERY_PATH, label: "Gallery", icon: LayoutGrid };
 
 /**
+ * The global stories index (`/s`). Conditional like Gallery — but only on
+ * VOLUME (`storiesNavVisible()`, no launch flag: the page is always live).
+ * `underPath` is segment-safe, so `/s` lights on `/s/<id>` and never on
+ * `/settings` or `/studio`.
+ */
+const STORIES_ITEM: NavItem = { href: STORIES_PATH, label: "Stories", icon: ScrollText };
+
+/**
  * Saved content (community slice 6a, nav entry slice 8). Unconditional, unlike
  * Gallery: the page teaches the ☆ in its own empty state, so an entry leading to
  * "nothing saved yet" is the feature's introduction rather than a dead end.
@@ -123,6 +132,7 @@ const WALLET_ITEM: NavItem = { href: BILLING_PATH, label: "Wallet", icon: Wallet
 const ALL_NAV_ITEMS: NavItem[] = [
   ...PRIMARY,
   GALLERY_ITEM,
+  STORIES_ITEM,
   FAVORITES_ITEM,
   MY_IMAGES_ITEM,
   ...WORKSHOP,
@@ -368,6 +378,7 @@ export function AppNav({
   discordOnline = null,
   unreadNotifications = 0,
   showGallery = false,
+  showStories = false,
   variant = "full",
   children,
 }: {
@@ -381,6 +392,9 @@ export function AppNav({
   /** Whether the Gallery entry is offered (slice 6c) — `galleryNavVisible()`,
    *  resolved server-side. False hides it from the sidebar AND the More sheet. */
   showGallery?: boolean;
+  /** Whether the Stories entry is offered — `storiesNavVisible()` (volume-only
+   *  gate), resolved server-side exactly like `showGallery`. */
+  showStories?: boolean;
   /** "rail" = the ONE sidebar forced collapsed and reduced to the PRIMARY
    *  destinations, with an overlay expand — the stored collapse preference is
    *  not consulted, and there is no mobile chrome (the page owns the mobile
@@ -532,7 +546,11 @@ export function AppNav({
   // the daily loop rather than interleaved into it: the top slots go to the
   // habit surfaces (Chats, Studio), and Discover already IS the browse front
   // door at `/`. One array feeds the sidebar, the More sheet and `moreActive`.
-  const browseItems: NavItem[] = showGallery ? [GALLERY_ITEM, FAVORITES_ITEM] : [FAVORITES_ITEM];
+  const browseItems: NavItem[] = [
+    ...(showGallery ? [GALLERY_ITEM] : []),
+    ...(showStories ? [STORIES_ITEM] : []),
+    FAVORITES_ITEM,
+  ];
 
   // Everything reachable only through the "More" sheet. The tab reads active
   // while you're on one of those routes, so the bar never shows a state where

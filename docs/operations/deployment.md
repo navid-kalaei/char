@@ -980,6 +980,11 @@ character, send a chat message (requires connecting a provider key in settings).
   (a flag would turn those into dead links); and the sidebar ENTRY, which
   additionally needs 24 live published images — so turning the flag on makes the
   page shareable and indexable without immediately putting it in the nav.
+- **The `/s` stories index ships ON — no launch flag.** Its rows are already
+  public via the `/c/[id]` shelves, so the index reveals nothing new; only the
+  sidebar ENTRY is gated, on 5 live published stories (override with
+  `CHAR_STORIES_NAV_MIN`, floor 1 — see `.env.production.example`). Nothing to
+  set at deploy time; the nav entry appears on its own as stories accumulate.
 - **Character publishing (community slice 5a) needs the `char-screen` catalog
   entry** — the same pin `publish_screen` and `image_screen` already use, so a
   deployment that has been running slice 2b/3a onwards already has it. Without
