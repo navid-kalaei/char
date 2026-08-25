@@ -372,6 +372,7 @@ export function useGenerateWand({
               size="sm"
               className="h-7 px-2 text-xs text-muted-foreground"
               onClick={cancelLoading}
+              data-attr="wand:cancel"
             >
               Cancel
             </Button>
@@ -389,6 +390,7 @@ export function useGenerateWand({
               // tech announces WHY (the visual tooltip isn't programmatically linked).
               aria-label={disabled ? `${triggerLabel}: ${tip}` : triggerLabel}
               aria-disabled={disabled || phase === "loading"}
+              data-attr="wand:trigger"
               onFocus={() => setShowTip(true)}
               onBlur={() => setShowTip(false)}
               onClick={() => {
@@ -498,7 +500,7 @@ export function useGenerateWand({
               <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
               Suggestion
             </span>
-            <IconButton variant="muted" aria-label="Discard suggestion" onClick={dismiss}>
+            <IconButton variant="muted" aria-label="Discard suggestion" onClick={dismiss} data-attr="wand:dismiss">
               <X className="h-4 w-4" />
             </IconButton>
           </div>
@@ -511,12 +513,12 @@ export function useGenerateWand({
               aria-label="Edit the suggestion before accepting"
             />
           ) : (
-            <p className="whitespace-pre-wrap text-foreground">{proposal}</p>
+            <p className="ph-no-capture whitespace-pre-wrap text-foreground">{proposal}</p>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
             {editing ? (
               <>
-                <Button type="button" size="sm" onClick={acceptEdited}>
+                <Button type="button" size="sm" onClick={acceptEdited} data-attr="wand:accept-edited">
                   Use this
                 </Button>
                 <Button
@@ -532,10 +534,10 @@ export function useGenerateWand({
               // The design labels these ✓ Accept / ↻ Regenerate / ✎ Edit. Same three
               // controls, same outcome enum — only the glyphs and density are new.
               <>
-                <Button type="button" size="sm" onClick={accept}>
+                <Button type="button" size="sm" onClick={accept} data-attr="wand:accept">
                   {inline ? "✓ Accept" : "Accept"}
                 </Button>
-                <Button type="button" variant="outline" size="sm" onClick={regenerate}>
+                <Button type="button" variant="outline" size="sm" onClick={regenerate} data-attr="wand:regenerate">
                   {inline ? "↻ Regenerate" : "Regenerate"}
                 </Button>
                 <Button

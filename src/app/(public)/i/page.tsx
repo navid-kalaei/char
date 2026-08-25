@@ -126,6 +126,7 @@ export default async function GalleryPage(props: PageProps) {
                 visitors ride the proxy's /login?next=/studio bounce. */}
             <Link
               href={studioUrl()}
+              data-attr="gallery:create"
               className={`rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90${
                 live.length > 0 ? "" : " ml-auto"
               }`}

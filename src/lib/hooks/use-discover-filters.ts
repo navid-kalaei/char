@@ -6,6 +6,9 @@ import {
   parseDiscoverSort,
   type SortKey,
 } from "@/lib/discover/discover-rank";
+import { track } from "@/lib/analytics/analytics-client";
+import { recordEvent } from "@/lib/analytics/analytics-events-client";
+import { DISCOVER_SEARCH_EVENT, SEARCH_SETTLE_MS } from "@/lib/analytics/search-events";
 
 /**
  * The catalog URL for a given view state — "/" when nothing is active.
@@ -75,6 +78,23 @@ export function useDiscoverFilters({
   const filteringRef = React.useRef(Boolean(initialTag || initialQuery.trim()));
   // Did *we* push a filter entry this session? Governs whether clearing pops it.
   const pushedRef = React.useRef(false);
+
+  // Search capture: a query that sits unchanged for SEARCH_SETTLE_MS is "a
+  // search" — one event per settled term (never per keystroke), raw to PostHog
+  // and rolled up daily in Postgres (search-events.ts has the design note).
+  // Seeded with the initial query so a deep-linked ?q= arrival doesn't count
+  // as the user searching. Timer torn down on change/unmount (rule 12).
+  const lastSearchRef = React.useRef(initialQuery.trim());
+  React.useEffect(() => {
+    const term = query.trim();
+    if (!term || term === lastSearchRef.current) return;
+    const t = setTimeout(() => {
+      lastSearchRef.current = term;
+      track(DISCOVER_SEARCH_EVENT, { term });
+      recordEvent(DISCOVER_SEARCH_EVENT, { term });
+    }, SEARCH_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [query]);
 
   // Commit a filter change: update state, mirror it into the URL, and steer
   // history so Back behaves. The first step from browse → filtering PUSHES one

@@ -183,7 +183,8 @@ function ActionSheet({
     fn();
   };
   return createPortal(
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions">
+    // ph-no-capture: portals past the chat room's replay block and shows message text.
+    <div className="ph-no-capture fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Message actions">
       {/* stopPropagation: a portal escapes the DOM tree but not the React tree,
           so a backdrop click still bubbles to the message row that rendered it. */}
       <div

@@ -42,6 +42,7 @@ export function SortSwitch<S extends string>({
           href={hrefFor(s)}
           scroll={false}
           aria-current={s === current ? "true" : undefined}
+          data-attr={`gallery:sort:${s}`}
           className={
             s === current
               ? "flex items-center rounded-md bg-accent px-3 py-1 text-[11.5px] font-medium text-foreground transition-colors pointer-coarse:min-h-11"

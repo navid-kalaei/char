@@ -137,6 +137,7 @@ function IrreversibilityModalOpen({
             variant="outline"
             onClick={onClose}
             disabled={busy}
+            data-attr="confirm-modal:cancel"
             className="w-full sm:w-auto"
           >
             {cancelLabel}
@@ -145,6 +146,7 @@ function IrreversibilityModalOpen({
             type="button"
             onClick={() => void confirm()}
             disabled={!agreed || busy || confirmDisabled}
+            data-attr="confirm-modal:confirm"
             // Muted, not just translucent, while the agree box is unchecked:
             // a disabled blue button still reads as "the thing to press".
             // Destructive stays muted-RED rather than muted-grey (§04): the

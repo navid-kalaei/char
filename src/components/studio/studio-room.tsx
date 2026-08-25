@@ -290,7 +290,9 @@ export function StudioRoom(props: StudioRoomData) {
   );
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col lg:h-dvh lg:overflow-hidden">
+    // ph-no-capture: same rationale as the chat room — prompts, titles, and
+    // generated art ride this whole surface (attributes are never masked).
+    <div className="ph-no-capture flex h-full min-h-0 w-full flex-col lg:h-dvh lg:overflow-hidden">
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Desktop: canvas + filmstrip. Hidden below lg (the strip stands in). */}
         <div className="hidden min-h-0 min-w-0 flex-1 flex-col lg:flex">

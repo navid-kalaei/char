@@ -202,7 +202,7 @@ export function DiscoverCard({
             users already have the labelled link below. Sits UNDER the z-20
             dots pill / remix glyph; a carousel swipe moves past the tap slop,
             so it never fires a click. */}
-        <Link href={href} aria-hidden tabIndex={-1} className="absolute inset-0 z-10" />
+        <Link href={href} aria-hidden tabIndex={-1} data-attr="discover:card-portrait" className="absolute inset-0 z-10" />
 
         {/* Saved state, top-right (the common unsaved case shows nothing). */}
         {saved ? (
@@ -230,6 +230,7 @@ export function DiscoverCard({
               setPeekOpen(true);
             }}
             aria-label={`${gallery.total} ${gallery.total === 1 ? "image" : "images"} of ${name} — view gallery`}
+            data-attr="discover:card-gallery-peek"
             className="absolute bottom-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-background/55 px-2 py-1 backdrop-blur-xs transition-colors hover:bg-background/80 pointer-coarse:min-h-11 pointer-coarse:px-3"
           >
             {Array.from({ length: dots }, (_, i) => (
@@ -256,6 +257,7 @@ export function DiscoverCard({
         <Link
           href={href}
           aria-label={`${saved ? "Continue chatting with" : "Start chatting with"} ${name}`}
+          data-attr="discover:card-chat"
           className="absolute inset-0 z-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         />
 
@@ -265,6 +267,7 @@ export function DiscoverCard({
           <Link
             href={characterHref}
             onClick={(e) => e.stopPropagation()}
+            data-attr="discover:card-name"
             className={cn(
               "min-w-0 truncate text-[12.5px] font-semibold leading-tight text-foreground transition-colors",
               "group-hover:text-primary group-hover:underline group-hover:decoration-primary/50 group-hover:underline-offset-[3px]",
@@ -285,6 +288,7 @@ export function DiscoverCard({
           <Link
             href={href}
             onClick={(e) => e.stopPropagation()}
+            data-attr="discover:card-chat-pill"
             className={cn(
               "ml-auto flex h-[26px] flex-none items-center rounded-7 bg-primary px-3 text-[11px] font-semibold text-primary-foreground",
               "opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100",
@@ -315,6 +319,7 @@ export function DiscoverCard({
           <button
             type="button"
             aria-expanded={variantsExpanded}
+            data-attr="discover:card-variants"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -389,6 +394,7 @@ function CreatorByline({ attribution }: { attribution: Attribution }) {
     <Link
       href={profileUrl(attribution.handle)}
       onClick={(e) => e.stopPropagation()}
+      data-attr="discover:card-byline"
       className="relative z-10 mt-1.5 flex w-fit max-w-full items-center gap-1.5 text-[10.5px] text-muted-foreground pointer-coarse:min-h-11"
     >
       {face}

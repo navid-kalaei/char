@@ -14,6 +14,7 @@
 // not something this sidebar should claim to be watching.
 
 import { useSyncExternalStore } from "react";
+import { setActivity } from "@/lib/analytics/analytics-client";
 
 let inflight = 0;
 const listeners = new Set<() => void>();
@@ -25,6 +26,11 @@ function notify() {
 /** Called by the generation engine around every request. */
 export function beginImageGeneration(): void {
   inflight += 1;
+  // Layer-4 exit state: this counter is the ONE choke point every image render
+  // (studio, chat image mode, avatar modal) passes through, so the "rendering"
+  // activity super-property lives here — a $pageleave while it's set IS the
+  // "abandoned mid-render" fact.
+  if (inflight === 1) setActivity({ name: "image", status: "rendering" });
   notify();
 }
 
@@ -32,6 +38,7 @@ export function endImageGeneration(): void {
   // Floored: an abort teardown can outlive its begin in exotic unmount orders,
   // and a negative counter would latch the spinner off forever.
   inflight = Math.max(0, inflight - 1);
+  if (inflight === 0) setActivity(null);
   notify();
 }
 

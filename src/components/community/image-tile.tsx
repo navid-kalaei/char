@@ -62,6 +62,7 @@ export function ImageTile({
   const art = (
     <Link
       href={publishedImageUrl(tile.publicId, origin)}
+      data-attr="gallery:image-tile"
       className="group relative block overflow-hidden rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       {/* Content-addressed bytes — immutable, so no cache-buster. */}

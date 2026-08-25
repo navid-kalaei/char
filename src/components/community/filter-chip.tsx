@@ -43,6 +43,7 @@ export function FilterChip({
     <Link
       href={href}
       aria-current={active ? "true" : undefined}
+      data-attr="gallery:filter-chip"
       className={filterChipClass(active, dim)}
     >
       {children}

@@ -624,7 +624,12 @@ export function ChatPanel({
   );
 
   return (
-    <div className="flex h-full min-h-0 w-full">
+    // ph-no-capture on the WHOLE room: rrweb masks text but NOT attributes, and
+    // the header/history/gallery chrome carries character names + chat titles
+    // in aria-labels/alt. On an 18+ platform the room is wall-to-wall user
+    // content — block it from replay entirely (exit state still comes from the
+    // activity super-property + $pageleave, not pixels).
+    <div className="ph-no-capture flex h-full min-h-0 w-full">
       {/* Desktop portrait panel — the portrait opens the character sheet; the
           ▤ count chip (10a) opens the gallery without stealing that tap. */}
       <PortraitPanel
@@ -871,7 +876,7 @@ export function ChatPanel({
           </div>
         ) : null}
         {summary ? (
-          <details className="border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+          <details className="ph-no-capture border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
             <summary className="cursor-pointer font-medium">
               Story so far (auto-summary)
             </summary>
@@ -883,7 +888,9 @@ export function ChatPanel({
           <div
             ref={scrollRef}
             onScroll={onScroll}
-            className="flex-1 overflow-y-auto px-4 py-5 lg:px-6"
+            // 18+ content guard: chat text must never ride an autocaptured
+            // $el_text or render in a session replay (the class does both).
+            className="ph-no-capture flex-1 overflow-y-auto px-4 py-5 lg:px-6"
           >
             {/* Line-length cap: full-width text on a wide monitor is unreadable.
                 Invisible at the mock's width (the column is narrower than the

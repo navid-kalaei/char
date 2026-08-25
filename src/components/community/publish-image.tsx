@@ -115,6 +115,7 @@ export function PublishImageButton(props: PublishImageProps) {
         variant="outline"
         size="sm"
         onClick={() => setOpen(true)}
+        data-attr="publish:image-entry"
         className={cn(props.className)}
       >
         <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden />

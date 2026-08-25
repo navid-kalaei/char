@@ -103,6 +103,7 @@ export function DiscoverToolbar({
                 : `Search ${searchCount} characters — try “detective”, “space”, “cozy”…`
             }
             aria-label="Search characters"
+            data-attr="discover:search"
             className="pl-9 pr-9"
           />
           {query ? (
@@ -110,6 +111,7 @@ export function DiscoverToolbar({
               type="button"
               onClick={onClearText}
               aria-label="Clear search text"
+              data-attr="discover:clear-search"
               className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
             >
               <X className="h-4 w-4" />
@@ -123,6 +125,7 @@ export function DiscoverToolbar({
             value={sort}
             onChange={(e) => onSortChange(e.target.value as SortKey)}
             aria-label="Sort characters"
+            data-attr="discover:sort"
             className="h-10 min-w-0 flex-1 sm:w-auto sm:flex-none sm:min-w-[150px]"
           >
             {DISCOVER_SORTS.map((key) => (
@@ -135,6 +138,7 @@ export function DiscoverToolbar({
             type="button"
             variant="outline"
             onClick={onSurprise}
+            data-attr="discover:surprise-me"
             className="group/surprise h-10 gap-2"
             title="Open a random character"
           >
@@ -147,6 +151,7 @@ export function DiscoverToolbar({
               variant="outline"
               onClick={onToggleNsfw}
               aria-pressed={showNsfw}
+              data-attr="discover:after-dark"
               className={cn(
                 "group/dark h-10 gap-2 transition-all",
                 showNsfw
@@ -182,6 +187,7 @@ export function DiscoverToolbar({
                 type="button"
                 aria-pressed={on}
                 onClick={() => onToggleTag(s)}
+                data-attr={`discover:chip:${s.toLowerCase()}`}
                 className={cn(
                   "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                   isNsfwChip
@@ -213,6 +219,7 @@ export function DiscoverToolbar({
             <button
               type="button"
               onClick={onClear}
+              data-attr="discover:clear-filters"
               className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
             >
               <X className="h-3 w-3" />

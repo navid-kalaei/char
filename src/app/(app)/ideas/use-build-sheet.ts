@@ -18,6 +18,7 @@
 //    and a one-field payload would wipe every field the sheet doesn't show.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { setActivity } from "@/lib/analytics/analytics-client";
 import { z } from "zod";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -173,6 +174,19 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
         : 0;
     },
   });
+
+  // Layer-4 exit state: while the build (or its portrait batch) has work
+  // pending, every analytics event — crucially $pageleave — carries the
+  // "building" activity, so leaving mid-build is a queryable fact. The effect
+  // destructor clears it on completion AND on unmount (rule 12).
+  const building = detail
+    ? buildHasWorkPending(detail.sections, detail.charge) || detail.portraitBatch?.status === "queued"
+    : false;
+  useEffect(() => {
+    if (!building) return;
+    setActivity({ name: "creator_build", status: "building", job_id: memberRef });
+    return () => setActivity(null);
+  }, [building, memberRef]);
 
   // Latest detail for commit-time reads: a blur handler must build its payload
   // from the freshest cardId/cardInput, not from its render closure.

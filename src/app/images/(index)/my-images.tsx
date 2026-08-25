@@ -73,7 +73,7 @@ function Chip({
   children: React.ReactNode;
 }) {
   return (
-    <button type="button" onClick={onClick} aria-pressed={active} className={filterChipClass(active)}>
+    <button type="button" onClick={onClick} aria-pressed={active} data-attr="my-images:chip" className={filterChipClass(active)}>
       {children}
     </button>
   );
@@ -204,6 +204,7 @@ export function MyImages() {
               value={activeSubject ?? ""}
               onChange={(e) => pickSubject(e.target.value === "" ? null : e.target.value)}
               aria-label="Filter by character"
+              data-attr="my-images:subject"
               className="min-h-9 rounded-full border border-border bg-card px-3 py-[5px] text-xs text-foreground/85 transition-colors hover:bg-secondary pointer-coarse:min-h-11"
             >
               <option value="">All characters</option>
@@ -236,6 +237,7 @@ export function MyImages() {
             variant="outline"
             size="sm"
             onClick={clearFilters}
+            data-attr="my-images:clear-filters"
           >
             Clear filters
           </Button>

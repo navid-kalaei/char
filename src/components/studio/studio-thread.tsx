@@ -129,7 +129,7 @@ export function StudioThread({
   }, [growthKey]);
 
   return (
-    <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+    <div ref={scrollRef} className="ph-no-capture flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       {turns.length === 0 && !sendingText ? (
         <>
           <div className={ASSISTANT_BUBBLE}>

@@ -19,6 +19,7 @@ export function TagChip({ tag, className }: { tag: string; className?: string })
   return (
     <Link
       href={tagUrl(tag)}
+      data-attr="gallery:tag-chip"
       // The hi-fi pack's quiet tag chip (character §01, retention §4): mono
       // blue text on the card plane with a neutral border — a doorway, not a
       // highlight — and the ＃ mark the tag pages lead with.

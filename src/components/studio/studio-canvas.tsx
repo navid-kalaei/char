@@ -155,6 +155,7 @@ export function StudioCanvas({
               type="button"
               onClick={() => void setAvatar()}
               disabled={busy || isAvatar}
+              data-attr="studio:set-avatar"
               className={GLASS_PILL}
             >
               <UserSquare className="h-3.5 w-3.5" aria-hidden />
@@ -197,6 +198,7 @@ export function StudioCanvas({
               onClick={() => setConfirmDelete(true)}
               disabled={busy}
               aria-label="Delete image"
+              data-attr="studio:delete"
               title="Delete"
               className={cn(
                 GLASS_PILL,
@@ -226,6 +228,7 @@ export function StudioCanvas({
             type="button"
             onClick={() => setZoomed(true)}
             aria-label="Fullscreen"
+            data-attr="studio:zoom"
             className={cn(GLASS_PILL, "absolute bottom-3 right-3 !p-2")}
           >
             <Maximize2 className="h-4 w-4" aria-hidden />

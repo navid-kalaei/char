@@ -1,11 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { apiSend, ApiError } from "@/lib/api-client";
+import { setActivity, track } from "@/lib/analytics/analytics-client";
+import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import { cn } from "@/lib/utils";
 import { CHAT_IMPORT_ANALYZE_API, CHAT_IMPORT_COMMIT_API } from "@/lib/api-urls";
 import { ChatImportAnalysisSchema, ChatImportCommitResponseSchema } from "@/lib/validators";
@@ -54,6 +56,14 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
   // The actual File objects, held so COMMIT can re-send the very same bytes. Index
   // aligns with the analyzed rows (the server preserves upload order).
   const filesRef = useRef<File[]>([]);
+
+  // Layer-4 exit state: a $pageleave during analyze/commit = abandoned import.
+  // The destructor clears it on phase change and unmount (rule 12).
+  useEffect(() => {
+    if (phase.kind !== "analyzing" && phase.kind !== "committing") return;
+    setActivity({ name: "chat_import", status: phase.kind });
+    return () => setActivity(null);
+  }, [phase.kind]);
 
   async function analyze(list: File[]) {
     if (list.length === 0) return;
@@ -130,6 +140,15 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
     setPhase({ kind: "idle" });
   }
 
+  /** The explicit user cancel out of the review step — the one client "cancel
+   *  with a reason" this flow has (metadata only, per the analytics invariant). */
+  function cancelImport() {
+    const props = { kind: "chat_import", reason: "user_canceled" };
+    track("job_canceled", props);
+    recordEvent("job_canceled", props);
+    reset();
+  }
+
   // ── Review table ──────────────────────────────────────────────────────────
   if (phase.kind === "review" || phase.kind === "committing") {
     const result = phase.kind === "review" ? phase.result : null;
@@ -145,7 +164,7 @@ export function ChatImportPanel({ onGoToCharacters }: { onGoToCharacters: () => 
         result={result}
         choices={choices}
         onChoose={(sha, characterRef) => setChoices((c) => ({ ...c, [sha]: characterRef }))}
-        onCancel={reset}
+        onCancel={cancelImport}
         onConfirm={() => void commit(result)}
         onGoToCharacters={onGoToCharacters}
       />
@@ -276,7 +295,7 @@ function ReviewTable({
         </p>
         <div className="flex gap-2">
           <Button onClick={onGoToCharacters}>Import a character card</Button>
-          <Button variant="ghost" onClick={onCancel}>
+          <Button variant="ghost" onClick={onCancel} data-attr="import:cancel">
             Back
           </Button>
         </div>
@@ -367,7 +386,7 @@ function ReviewTable({
             ? "Pick a character to continue"
             : `Import ${readyCount} chat${readyCount === 1 ? "" : "s"}`}
         </Button>
-        <Button variant="ghost" onClick={onCancel}>
+        <Button variant="ghost" onClick={onCancel} data-attr="import:cancel">
           Cancel
         </Button>
       </div>

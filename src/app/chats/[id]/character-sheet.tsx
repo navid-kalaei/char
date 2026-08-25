@@ -69,6 +69,9 @@ export function CharacterSheet({
         aria-label={`${data.name} — character sheet`}
         aria-hidden={!open}
         className={cn(
+          // ph-no-capture: this PORTALS to <body>, escaping the chat room's
+          // replay block — and its aria-labels carry the character's name.
+          "ph-no-capture",
           // Mobile: bottom sheet. Desktop (lg+): right-side drawer.
           "fixed z-50 flex flex-col overflow-hidden bg-card shadow-xl transition-transform duration-200",
           "max-lg:inset-x-0 max-lg:bottom-0 max-lg:max-h-[85dvh] max-lg:rounded-t-2xl max-lg:border-t",

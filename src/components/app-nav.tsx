@@ -186,6 +186,7 @@ function SheetLink({
       href={item.href}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
+      data-attr={`nav:${item.label.toLowerCase()}`}
       className={cn(SHEET_ROW, active ? ROW_ACTIVE : ROW_IDLE)}
     >
       <Icon className="h-4 w-4" strokeWidth={2} />
@@ -208,6 +209,7 @@ function SidebarLink({
     <Link
       href={item.href}
       aria-current={active ? "page" : undefined}
+      data-attr={`nav:${item.label.toLowerCase()}`}
       title={collapsed ? item.label : undefined}
       className={cn(collapsed ? RAIL_ROW : ROW, active ? ROW_ACTIVE : ROW_IDLE)}
     >
@@ -251,6 +253,7 @@ function BellRow({
       href={INBOX_PATH}
       prefetch={false}
       aria-current={active ? "page" : undefined}
+      data-attr="nav:inbox"
       aria-label={label}
       title={collapsed ? label : undefined}
       className={cn(
@@ -325,6 +328,7 @@ function AccountMenu({
           role="menuitem"
           onClick={onSignOut}
           disabled={signingOut}
+          data-attr="nav:sign-out"
           className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground transition-colors hover:bg-accent disabled:opacity-60"
         >
           <LogOut className="h-4 w-4" />
@@ -763,6 +767,7 @@ export function AppNav({
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           aria-label="Account menu"
+          data-attr="nav:account"
           title={opts.collapsed ? userName || userEmail : undefined}
           className={cn(
             "flex items-center transition-colors",
@@ -898,6 +903,7 @@ export function AppNav({
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               aria-label="Account menu"
+              data-attr="nav:account"
               // 44px hit area around the 28px avatar — the mock draws the avatar,
               // the ≥44px touch-target rule sizes the button around it.
               className="flex h-11 w-11 items-center justify-center rounded-full transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -949,6 +955,7 @@ export function AppNav({
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
+              data-attr={`nav:${item.label.toLowerCase()}`}
               className={cn(
                 "flex min-h-11 flex-1 flex-col items-center justify-center gap-[3px] pb-1 pt-2 text-[10.5px] font-medium transition-colors",
                 active ? "text-primary" : "text-muted-foreground"
@@ -964,6 +971,7 @@ export function AppNav({
           onClick={() => setMoreOpen(true)}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
+          data-attr="nav:more"
           className={cn(
             "flex min-h-11 flex-1 flex-col items-center justify-center gap-[3px] pb-1 pt-2 text-[10.5px] font-medium transition-colors",
             moreActive ? "text-primary" : "text-muted-foreground"
@@ -1066,6 +1074,7 @@ export function AppNav({
               type="button"
               onClick={handleSignOut}
               disabled={signingOut}
+              data-attr="nav:sign-out"
               className={cn(SHEET_ROW, ROW_IDLE, "disabled:opacity-60")}
             >
               <LogOut className="h-4 w-4" strokeWidth={2} />

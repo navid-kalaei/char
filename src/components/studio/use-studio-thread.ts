@@ -13,6 +13,7 @@ import { decodeError, decodeLiveText } from "@/lib/inference/protocol";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { imageListKey } from "@/components/images/image-library";
 import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
+import { setActivity } from "@/lib/analytics/analytics-client";
 import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
 import {
   StudioOpenerResponseSchema,
@@ -276,6 +277,9 @@ export function useStudioThread(args: {
       if (!text) return { ok: false, message: "" };
       setSendingText(text);
       setSendingRef(reference ?? null);
+      // Exit state: a $pageleave while this is set = left during the studio
+      // assistant turn (image renders then take over via generation-activity).
+      setActivity({ name: "studio_turn", status: "rendering", job_id: sessionRef });
       // Rule 12: the stream read aborts with the component.
       const controller = new AbortController();
       abortsRef.current.add(controller);
@@ -360,6 +364,7 @@ export function useStudioThread(args: {
         setSendingText(null);
         setSendingRef(null);
         setStreamingReply(null);
+        setActivity(null);
       }
     },
     [sessionRef, mutate, runTurnImages],

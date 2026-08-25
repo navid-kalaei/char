@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { useRouter } from "next/navigation";
-import { track } from "@/lib/analytics/analytics-client";
+import { setActivity, track } from "@/lib/analytics/analytics-client";
 import { parseApiErrorBody } from "@/lib/api-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import { decodeLiveText, decodeError, decodeNotice, type TruncationNotice } from "@/lib/inference/protocol";
@@ -118,6 +118,11 @@ export function useMessageStreaming({
         isContinue ? withLastContent(m, base) : isSwipe ? settleSwipe(m) : m.slice(0, -1),
       );
     setPending(true);
+    // Layer-4 exit state: while this rides every event, a $pageleave mid-turn
+    // IS the "left during a streaming reply" fact. Cleared in the finally —
+    // the fetch (deliberately un-aborted) outlives navigation, so the flag
+    // clears even when the user has already left the room.
+    setActivity({ name: "chat_reply", status: "streaming", job_id: chatId });
     // Per-turn: clear last turn's notice up front so a turn that trims nothing
     // (e.g. after switching to a larger-window model) leaves no stale chip.
     setNotice(null);
@@ -227,6 +232,7 @@ export function useMessageStreaming({
       });
       return !plainSendRolledBack;
     } finally {
+      setActivity(null);
       setPending(false);
       // Re-fetch the server components (history rail, sibling list) so the
       // chat's new activity bumps it to the top in the correct order. The

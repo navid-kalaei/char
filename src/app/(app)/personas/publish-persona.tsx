@@ -74,7 +74,7 @@ export function PublishPersonaSection({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" onClick={() => setFlowActive(true)} disabled={dirty}>
+        <Button type="button" onClick={() => setFlowActive(true)} disabled={dirty} data-attr="publish:persona-entry">
           {isRepublish ? `Publish update (v${nextSeq})` : "Publish persona →"}
         </Button>
         {dirty ? (

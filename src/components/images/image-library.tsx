@@ -52,7 +52,11 @@ function ImageTile({
       type="button"
       onClick={onClick}
       aria-label={`Image generated from: ${image.prompt.slice(0, 80)}`}
+      data-attr="images:tile"
       className={cn(
+        // ph-no-capture: the aria-label above carries prompt text — keep the
+        // whole element out of autocapture attrs and replay snapshots.
+        "ph-no-capture",
         // `w-full` is load-bearing: a <button> is inline-block, so `aspect-[3/4]`
         // with no width collapses the tile to the intrinsic image size instead of
         // filling its track. The parent (strip cell or grid column) sets the width.
@@ -346,6 +350,7 @@ export function ImageViewer({
               className="min-h-11 max-sm:flex-1"
               disabled={busy}
               onClick={() => void run(() => onSetAsAvatar(image))}
+              data-attr="images:set-avatar"
             >
               {busy ? "Applying…" : "Set as avatar"}
             </Button>
@@ -385,6 +390,7 @@ export function ImageViewer({
               type="button"
               disabled={busy}
               onClick={() => void run(() => onDelete(image))}
+              data-attr="images:delete"
               className="ml-auto font-mono text-[11px] text-destructive underline-offset-4 hover:underline disabled:opacity-50 pointer-coarse:min-h-11"
             >
               Delete

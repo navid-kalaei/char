@@ -149,7 +149,7 @@ export function CreatorBuildPanel({
           {/* The sheet — its own scroll container (autoscroll target). */}
           <div
             ref={scrollRef}
-            className="relative flex flex-col gap-4 p-5 sm:p-6 md:max-h-[calc(100dvh-280px)] md:min-h-[420px] md:overflow-y-auto"
+            className="ph-no-capture relative flex flex-col gap-4 p-5 sm:p-6 md:max-h-[calc(100dvh-280px)] md:min-h-[420px] md:overflow-y-auto"
           >
             {detail.charge === "refunded" ? (
               <div

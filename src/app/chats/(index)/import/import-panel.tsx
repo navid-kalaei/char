@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { ApiError, apiSend } from "@/lib/api-client";
+import { setActivity } from "@/lib/analytics/analytics-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { DiscordNudge } from "@/components/discord-nudge";
@@ -29,6 +30,13 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
   const [url, setUrl] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pending = status.kind === "uploading";
+
+  // Layer-4 exit state: $pageleave while uploading = abandoned import upload.
+  useEffect(() => {
+    if (status.kind !== "uploading") return;
+    setActivity({ name: "chat_import", status: "uploading" });
+    return () => setActivity(null);
+  }, [status.kind]);
 
   async function uploadFile(file: File) {
     setStatus({ kind: "uploading", label: `Uploading ${file.name}…` });
