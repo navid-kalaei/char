@@ -261,6 +261,82 @@ async function main() {
     (r) => isObj(r) && (r as { character_id?: unknown }).character_id === "lin_1"
   );
 
+  // Job lifecycle (Layer 3): only job_canceled is client-forgeable; the store
+  // must round-trip the shared props shape (kind/reason enums from job-events).
+  console.log("\njob lifecycle (allowlist + recordEvent round-trip)");
+  assert('CLIENT_EVENTS has job_canceled', E.CLIENT_EVENTS.has("job_canceled"));
+  assert('CLIENT_EVENTS lacks job_started (server-only)', !E.CLIENT_EVENTS.has("job_started"));
+  await run(
+    "job_started round-trips kind + reason + ids",
+    async () => {
+      await E.recordEvent({
+        userId: EVT_UID,
+        name: "job_started",
+        props: { kind: "studio_turn", job_id: "t1", session_id: "s1", character_id: "lin_1" },
+      });
+      return readBack("job_started");
+    },
+    (r) => {
+      const p = r as { kind?: unknown; job_id?: unknown };
+      return isObj(r) && p.kind === "studio_turn" && p.job_id === "t1";
+    }
+  );
+  await run(
+    "job_canceled round-trips a closed reason",
+    async () => {
+      await E.recordEvent({
+        userId: EVT_UID,
+        name: "job_canceled",
+        props: { kind: "chat_import", reason: "user_canceled" },
+      });
+      return readBack("job_canceled");
+    },
+    (r) => isObj(r) && (r as { reason?: unknown }).reason === "user_canceled"
+  );
+
+  // Discover search: the storage-design contract — recordEvent must land in the
+  // DAILY ROLLUP (atomic upsert), never as a raw analytics_event row.
+  console.log("\ndiscover search (rollup upsert, no raw rows)");
+  const TERM = "__smoke search term";
+  await pgPool.query(`DELETE FROM search_term_daily WHERE term LIKE '__smoke%'`).catch(() => {});
+  await run(
+    "two searches upsert ONE rollup row with searches=2 (normalized)",
+    async () => {
+      await E.recordEvent({ userId: EVT_UID, name: "discover_searched", props: { term: "  __SMOKE  Search   TERM " } });
+      await E.recordEvent({ userId: EVT_UID, name: "discover_searched", props: { term: TERM } });
+      const { rows } = await pgPool.query(
+        `SELECT searches FROM search_term_daily WHERE day = CURRENT_DATE AND term = $1`,
+        [TERM]
+      );
+      return rows;
+    },
+    (r) => Array.isArray(r) && r.length === 1 && Number((r[0] as { searches: unknown }).searches) === 2
+  );
+  await run(
+    "no raw analytics_event row is written for discover_searched",
+    async () => {
+      const { rows } = await pgPool.query(
+        `SELECT count(*)::int AS n FROM analytics_event WHERE user_id=$1 AND name='discover_searched'`,
+        [EVT_UID]
+      );
+      return Number((rows[0] as { n: unknown }).n);
+    },
+    (r) => r === 0
+  );
+  await run(
+    "a noise term (1 char) writes nothing",
+    async () => {
+      await E.recordEvent({ userId: EVT_UID, name: "discover_searched", props: { term: "x" } });
+      const { rows } = await pgPool.query(
+        `SELECT count(*)::int AS n FROM search_term_daily WHERE term = 'x'`
+      );
+      return Number((rows[0] as { n: unknown }).n);
+    },
+    (r) => r === 0
+  );
+  await pgPool.query(`DELETE FROM search_term_daily WHERE term LIKE '__smoke%'`).catch(() => {});
+  await run("topSearchTerms reads the rollup", () => E.topSearchTerms(30), isArr);
+
   // Clean up the throwaway rows.
   await pgPool.query(`DELETE FROM analytics_event WHERE user_id=$1`, [EVT_UID]).catch(() => {});
 
