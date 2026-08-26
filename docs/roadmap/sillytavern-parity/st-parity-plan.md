@@ -34,13 +34,29 @@ in the transcript. So every prompt below has:
 3. **Constraints** — what must not change, plus repo-specific rules.
 4. **A turn bound** — so a stuck goal can't loop forever.
 
+> ⚠️ **The `test:context` harness no longer exists (verified 2026-08-26).**
+> `scripts/context-tests.mjs` and the `npm run test:context` script were removed in
+> `55c25bd16` ("remove dev/migration scripts"). Every phase below still writes its
+> acceptance criteria against them, so **a phase cannot be executed as written** —
+> whoever picks one up must first retarget its checks onto the suites that replaced
+> it (see the standard verification below). `CHAR_PROMPT_INSPECTOR` itself is still
+> live (`src/lib/chat/prepare-chat-turn.ts`), so the dry-run seam those tests used
+> is intact; only the harness is gone.
+
 Standard verification used in every phase:
 
-- `npx tsc --noEmit` clean (never `next build` — it clobbers the running dev server's `.next`)
+- `npm run typecheck` clean — **not** `npx tsc --noEmit`, which silently skips the
+  ~90 files in `tsconfig.scripts.json`. Never `next build`: it clobbers the running
+  dev server's `.next`.
 - `npm run lint` clean
-- `npm run test:context` green, run against a **separate server on port 3100** started with
-  `CHAR_PROMPT_INSPECTOR=1` and a blank `TURNSTILE_SECRET_KEY` (the suite self-provisions
-  its Mrs/Mira fixtures). Never touch or kill the user's running `next dev`.
+- The prompt-composition checks. The old `npm run test:context` server-backed suite is
+  **gone**; today `compose()` is covered by three pure (no server, no DB) suites —
+  `npm run test:context-budget` (`scripts/context-budget-tests.ts` — budget allocation
+  and the degradation order), `npm run test:composer-degradation`
+  (`scripts/prompt-composer-degradation-tests.ts` — depth-injection overflow and the
+  degradation invariants), and `npm run test:context-budget:e2e`. A phase that needs a
+  composition assertion should add it to one of those rather than resurrect the old
+  server harness. Never touch or kill the user's running `next dev`.
 
 Usage: paste the block after `/goal ` in a session, or run
 `claude -p "/goal <block>"` non-interactively.

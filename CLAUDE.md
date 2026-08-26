@@ -233,8 +233,9 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   modal exemption?) and wire them.
 > - **The app SHELL has the same multi-places problem as the gates.** `AppNav` is
 >   the shell (sidebar + mobile chrome wrapped around the page body) and is
->   mounted in **EIGHT** places (through TWO definitions — `src/components/app-shell.tsx`
->   for the full shell, `src/components/rail-shell.tsx` for the rail): `(app)/layout.tsx`, `PublicShell`
+>   mounted in **EIGHT** places, all through ONE definition —
+>   `src/components/app-shell.tsx`, which exports `AppShell` (full) and
+>   `RailShell` (= `AppShell variant="rail"`): `(app)/layout.tsx`, `PublicShell`
 >   (`src/components/public-shell.tsx` — the named door every public page uses;
 >   since 2026-08-26 it just mounts `AppShell`, which renders the full sidebar
 >   signed-in or the GUEST sidebar logged-out (public destinations + teasers +
@@ -246,8 +247,10 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   header owns the mobile viewport), `images/[ref]/layout.tsx` (the private image
 >   viewer), `studio/layout.tsx`, and the signed-in image lightbox
 >   `(public)/i/[id]/page.tsx` — the chat room, both viewers and the lightbox
->   share the ONE `src/components/rail-shell.tsx`. Same for `AppThemeShell`. A shell change
->   made in only one place makes the others silently diverge. See
+>   share the ONE `RailShell` in `src/components/app-shell.tsx`. Same for
+>   `AppThemeShell` — and `src/components/app-shell-mounts.test.ts` enforces it:
+>   `app-shell.tsx` is the only module allowed to import `AppNav`/`AppThemeShell`.
+>   A shell change made in only one place makes the others silently diverge. See
 >   `docs/architecture/app-shell-and-navigation.md`.
 > - **`/chats` is the worked example of splitting gates from shells.** Its rooms
 >   need a different shell from its index, and a route group binds ONE shell to

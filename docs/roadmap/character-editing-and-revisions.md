@@ -203,8 +203,12 @@ owner has since removed the character).
   > `system_prompt`/jailbreak/description; editing the name must not silently re-arm a
   > hidden override the user never read. (B) is unsafe.
 - **Creator edits a published character's source:** edits must **not** change the public
-  copy — require explicit **Republish** (`src/lib/publish-map.ts` deletes+recreates).
+  copy — require explicit **Republish**.
   *Recommendation: republish publishes the current snapshot* ("publish what I have now").
+  > **Resolved since (2026-08-26 check):** this shipped, but not as the delete+recreate
+  > this line assumed. Republishing is **versioned** — `publishCharacterVersion()` in
+  > `src/lib/characters/public-library.ts` appends a `seq` under a stable `publicId` and
+  > is idempotent on an unchanged card. See `docs/features/character-publishing.md`.
 - **Admin/moderation override** for public characters (edit/unpublish); whether an edited
   public character needs re-moderation.
 - **Out of scope:** collaborative / multi-owner editing.
@@ -311,10 +315,10 @@ history-depth pricing gate (blocked on subscription tiers) — indexed in `docs/
 | Content-addressed store (cards, avatars, pointers) | `src/lib/characters/character-store.ts` |
 | CRUD + create (`characterId: cardId`) | `src/lib/characters.ts:483-485` |
 | Create form (reuse for edit) | `src/app/(app)/characters/character-form.tsx` |
-| Create API (multipart) | `src/app/api/characters/create/route.ts` |
+| Create API (multipart) | `src/app/api/characters/route.ts` (`POST`; the old `characters/create/` segment is gone) |
 | Archive/restore/delete endpoint | `src/app/api/characters/[id]/route.ts` |
 | Public library (Discover) | `src/lib/characters/public-library.ts` |
-| Publish mapping (republish = delete+recreate) | `src/lib/publish-map.ts` |
+| Publish mapping — **no longer delete+recreate**: publishing is versioned (`publishCharacterVersion` → `{publicId, seq}`, an idempotent sync) | `src/lib/characters/public-library.ts` (`publish-map.ts` no longer exists) |
 | Trust / untrusted-card demotion | `src/lib/characters/character-trust.ts` |
 | Chat schema (`chat.characterId`) | `src/db/schema/chat.ts` |
 | Derived-data invalidation pattern (reference) | `src/lib/chat/chats.ts` (`invalidateDerivedFrom`) |
