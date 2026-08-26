@@ -265,6 +265,30 @@
   );
 }
 
+@utility scroll-shadow-y {
+  /* Vertical scrolling shadows (Lea Verou's background-attachment trick) for
+     an overflow-y-auto column on a bg-sidebar surface: a soft shadow sits at
+     whichever edge still hides content, and sidebar-colored covers (attached
+     `local`, so they travel with the content) slide over it at the scroll
+     ends. A list that fits shows nothing; an overflowed one reads as "there's
+     more". No scroll listeners. Row hover/active backgrounds paint over the
+     shadow while under the edge — acceptable, it reappears on scroll. */
+  background:
+    linear-gradient(hsl(var(--sidebar)) 30%, transparent) center top,
+    linear-gradient(transparent, hsl(var(--sidebar)) 70%) center bottom,
+    radial-gradient(farthest-side at 50% 0, hsl(0 0% 0% / 0.55), transparent)
+      center top,
+    radial-gradient(farthest-side at 50% 100%, hsl(0 0% 0% / 0.55), transparent)
+      center bottom;
+  background-repeat: no-repeat;
+  background-size:
+    100% 36px,
+    100% 36px,
+    100% 14px,
+    100% 14px;
+  background-attachment: local, local, scroll, scroll;
+}
+
 @utility hero-portrait-fade {
   /* The hero's crisp portrait fades out at its trailing edge so it dissolves
      into the blurred backdrop (the same art) instead of ending on a hard seam.

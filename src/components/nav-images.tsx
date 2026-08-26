@@ -151,7 +151,12 @@ export function YourLatestCard({
     : CHARACTERS_PATH;
 
   return (
-    <div className="mt-2 flex flex-col gap-2 rounded-11 border border-sidebar-border bg-card p-2.5">
+    // The freshness card yields to navigation on short viewports: below
+    // 56rem (≈ the full admin sidebar + this card) it would push the nav's
+    // tail rows behind the scroll fold, so it hides and the nav gets the
+    // space. ponytail: threshold is the tuning knob — remeasure if the nav
+    // gains rows.
+    <div className="mt-2 hidden flex-col gap-2 rounded-11 border border-sidebar-border bg-card p-2.5 [@media(min-height:56rem)]:flex">
       <div className="flex items-baseline gap-1.5">
         <span className="font-mono text-[9px] font-bold tracking-[0.07em] text-muted-foreground">
           YOUR LATEST
