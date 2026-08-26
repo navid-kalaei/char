@@ -74,6 +74,9 @@ async function main(): Promise<void> {
       [ADMIN],
     );
     await pgPool.query(`DELETE FROM llm_prompt WHERE created_by = $1`, [ADMIN]);
+    // The fake "seed" fixture (created_by NULL, sentinel version range) — a
+    // created_by wipe misses it and a rerun collides on (task, version).
+    await pgPool.query(`DELETE FROM llm_prompt WHERE task = $1 AND version >= 9001`, [TASK]);
   };
   await wipe();
 
