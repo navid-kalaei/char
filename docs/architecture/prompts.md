@@ -219,8 +219,15 @@ The `/admin/prompts/[task]` editor carries a **playground**: run the DRAFT
 template + model against sample variables BEFORE saving, through the task's real
 contracts — variables validated by the registry `variables` schema, the same
 fence/clamp render as production, the output judged by the task's `output`
-contract (the two screens run provider structured output with an image part,
-mirroring their production call shape). Each result card shows pass/fail with
+contract. Every task that runs provider **structured output** in production —
+the two screens (with an image part), `studio_opener`, `creator_suggestion`,
+and the six blueprint-flow `creator_build_*` tasks — runs structured output in
+the playground too (`STRUCTURED_SCHEMAS` in `playground.ts`, incl. the creator
+flows' reasoning-off-first retry), because a plain text call makes chat-mode
+models wrap JSON in ``` fences that structured output never produces — failing
+prompts that are fine in prod (seen live 2026-08-26, blueprint on glm-5.2).
+Everything else (studio_turn, the reroll tasks, the wands) is plain text in
+prod and tested as plain text. Each result card shows pass/fail with
 the zod issues, cost, latency, provider + served backend model, and token
 counts; selecting extra models fires one test per model for side-by-side
 comparison. Server side: `src/lib/prompts/playground.ts`, route

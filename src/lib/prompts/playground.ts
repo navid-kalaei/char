@@ -24,9 +24,19 @@ import {
   TASK_DEFS,
   imageScreenResultSchema,
   publishScreenResultSchema,
+  studioOpenerResultSchema,
   PUBLISH_SCREEN_IMAGE_NOTE,
   type LlmTask,
 } from "@/lib/prompts/tasks";
+import {
+  creatorBlueprintResultSchema,
+  creatorDialogueResultSchema,
+  creatorGreetingsResultSchema,
+  creatorLoreResultSchema,
+  creatorOpeningResultSchema,
+  creatorProfileResultSchema,
+  creatorSuggestionConceptSchema,
+} from "@/lib/characters/creator-schema";
 import { parseInferenceResponse, renderTemplate } from "@/lib/prompts/task-executor";
 import { checkTaskRateLimit } from "@/lib/prompts/task-rate-limit";
 import { TASK_TIMEOUT_BASE_MS } from "@/lib/prompts/task-timing";
@@ -160,12 +170,90 @@ interface PlaygroundCall {
   servedModel: string;
 }
 
-/** The screens run provider structured output in production; mirror that here so
- *  a playground pass means the REAL call shape works. Everything else is a plain
- *  text call judged by `def.output`. */
-const SCREEN_SCHEMAS: Partial<Record<LlmTask, { schema: z.ZodTypeAny; name: string }>> = {
-  image_screen: { schema: imageScreenResultSchema, name: "image_screen_verdict" },
-  publish_screen: { schema: publishScreenResultSchema, name: "publish_screen_verdict" },
+/** Tasks that run provider STRUCTURED output in production; mirror that here so
+ *  a playground pass means the REAL call shape works — a plain text call makes
+ *  chat-mode models decorate with ```json fences that structured output never
+ *  produces, failing prompts that are fine in prod (seen live on
+ *  creator_build_blueprint / glm-5.2). Schema+name+temperature copy the prod
+ *  call site (images/screen.ts, publish-screen.ts, studio/opener.ts,
+ *  creator-deal.ts, creator-build.ts). `reasoningKnob` = prod's measured shape
+ *  (creator flows): reasoning off first, retry WITH reasoning + the catalog's
+ *  headroom when an endpoint hard-rejects the knob (aion). Everything else —
+ *  studio_turn and the six single-section reroll tasks included — is a plain
+ *  text runTask call in prod too, judged by `def.output` exactly as here. */
+const STRUCTURED_SCHEMAS: Partial<
+  Record<
+    LlmTask,
+    {
+      schema: z.ZodTypeAny;
+      name: string;
+      description?: string;
+      temperature: number;
+      reasoningKnob?: boolean;
+    }
+  >
+> = {
+  image_screen: { schema: imageScreenResultSchema, name: "image_screen_verdict", temperature: 0 },
+  publish_screen: {
+    schema: publishScreenResultSchema,
+    name: "publish_screen_verdict",
+    temperature: 0,
+  },
+  studio_opener: {
+    schema: studioOpenerResultSchema,
+    name: "studio_opener_hook",
+    description: "One first-run hook line inviting an image of this character.",
+    temperature: 0.8,
+  },
+  creator_suggestion: {
+    schema: creatorSuggestionConceptSchema,
+    name: "creator_suggestion",
+    description: "One proposed character concept: name, hook, blurb, flavour tags.",
+    temperature: 0.9,
+    reasoningKnob: true,
+  },
+  creator_build_blueprint: {
+    schema: creatorBlueprintResultSchema,
+    name: "creator_build_blueprint",
+    description: TASK_DEFS.creator_build_blueprint.description,
+    temperature: 0.8,
+    reasoningKnob: true,
+  },
+  creator_build_profile: {
+    schema: creatorProfileResultSchema,
+    name: "creator_build_profile",
+    description: TASK_DEFS.creator_build_profile.description,
+    temperature: 0.8,
+    reasoningKnob: true,
+  },
+  creator_build_opening: {
+    schema: creatorOpeningResultSchema,
+    name: "creator_build_opening",
+    description: TASK_DEFS.creator_build_opening.description,
+    temperature: 0.8,
+    reasoningKnob: true,
+  },
+  creator_build_greetings: {
+    schema: creatorGreetingsResultSchema,
+    name: "creator_build_greetings",
+    description: TASK_DEFS.creator_build_greetings.description,
+    temperature: 0.8,
+    reasoningKnob: true,
+  },
+  creator_build_dialogue: {
+    schema: creatorDialogueResultSchema,
+    name: "creator_build_dialogue",
+    description: TASK_DEFS.creator_build_dialogue.description,
+    temperature: 0.8,
+    reasoningKnob: true,
+  },
+  creator_build_lore_entries: {
+    schema: creatorLoreResultSchema,
+    name: "creator_build_lore_entries",
+    description: TASK_DEFS.creator_build_lore_entries.description,
+    temperature: 0.8,
+    reasoningKnob: true,
+  },
 };
 
 export async function runPlaygroundTest(args: PlaygroundArgs): Promise<PlaygroundOutcome> {
@@ -303,8 +391,8 @@ async function callProvider(
   const def = TASK_DEFS[args.task];
   const timeoutMs = providerTimeoutMsFor(model, TASK_TIMEOUT_BASE_MS, PLAYGROUND_TIMEOUT_CEILING_MS);
 
-  const screen = SCREEN_SCHEMAS[args.task];
-  if (screen) {
+  const structured = STRUCTURED_SCHEMAS[args.task];
+  if (structured) {
     // Image part before text, with publish_screen's trusted multimodal rider
     // appearing exactly when an image rides along — the production flows' shape.
     const messages: ModelMessage[] = [
@@ -322,21 +410,43 @@ async function callProvider(
           }
         : { role: "user", content: rendered.user },
     ];
-    const lm = buildModel(
-      cred.provider,
-      primary.model,
-      key,
-      { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
-      { managed: true, providerPrefs: primary.providerPrefs },
-    );
-    const result = await structuredGenerateWithModel(lm, {
-      messages,
-      schema: screen.schema,
-      schemaName: screen.name,
-      maxOutputTokens: def.outputTokenCap,
-      temperature: 0,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    const attemptOnce = (disableReasoning: boolean) => {
+      const lm = buildModel(
+        cred.provider,
+        primary.model,
+        key,
+        { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
+        {
+          ...(disableReasoning ? { disableReasoning: true } : {}),
+          managed: true,
+          providerPrefs: primary.providerPrefs,
+        },
+      );
+      return structuredGenerateWithModel(lm, {
+        messages,
+        schema: structured.schema,
+        schemaName: structured.name,
+        ...(structured.description ? { schemaDescription: structured.description } : {}),
+        // The with-reasoning retry needs the catalog's headroom: a thinking
+        // model bills its chain of thought as completion tokens.
+        maxOutputTokens:
+          structured.reasoningKnob && !disableReasoning
+            ? Math.ceil(def.outputTokenCap * (model.reasoningReserveMultiplier ?? 1))
+            : def.outputTokenCap,
+        temperature: structured.temperature,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    };
+    let result;
+    if (structured.reasoningKnob) {
+      try {
+        result = await attemptOnce(true);
+      } catch {
+        result = await attemptOnce(false);
+      }
+    } else {
+      result = await attemptOnce(false);
+    }
     if (!result.object) throw new Error(`no verdict produced (finishReason: ${result.finishReason})`);
     return {
       text: JSON.stringify(result.object),
