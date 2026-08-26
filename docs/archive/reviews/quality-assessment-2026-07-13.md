@@ -1234,7 +1234,7 @@ Verify: npx tsc --noEmit, npm run lint, npm run test:import-native, and the new 
 > The two schemas also model **different shapes** (read = the ST entry envelope with its nested
 > `data` object; write = the flat card doc), so there is no clean shared base to extract.
 >
-> `docs/CODE-FRAGILITY-AUDIT.md:1002` is the **origin of this stale belief**, not evidence for it.
+> `docs/archive/code-quality/code-fragility-audit.md:1002` is the **origin of this stale belief**, not evidence for it.
 
 **The only work worth doing here is a 20-minute comment (DIRECT), so this doesn't get re-filed a
 third time:**
@@ -2407,13 +2407,13 @@ worktree's diff as a patch and apply it to the integration branch.** The dispatc
 Nothing is committed until the whole batch is green, and then only via the `git-committer` agent.
 
 ```
-Dispatch BATCH <N> of docs/QUALITY-ASSESSMENT.md in /Users/navid/typescript/loob.
+Dispatch BATCH <N> of docs/archive/reviews/quality-assessment-2026-07-13.md in /Users/navid/typescript/loob.
 
 You are the DISPATCHER, not an implementer. You do not write feature code. You fan the batch's items
 out to subagents, integrate their work, run the serial test gate, and drive failures to green.
 
 STEP 1 — READ, DON'T GUESS.
-Read docs/QUALITY-ASSESSMENT.md: §13.11's card for BATCH <N> (items, branches, sequencing, gate
+Read docs/archive/reviews/quality-assessment-2026-07-13.md: §13.11's card for BATCH <N> (items, branches, sequencing, gate
 suites, stop conditions), §13.1 (the preamble), §13.7 (which items owe a new test file), §13.8 (the
 definition of done), and the §11 prompt for each item in the batch. Do not paraphrase a §11 prompt —
 they are precise, and they encode decisions already made. They get pasted VERBATIM.

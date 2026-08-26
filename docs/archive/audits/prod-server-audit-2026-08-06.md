@@ -3,7 +3,7 @@
 First direct inspection of `5.78.204.241` since the CI/CD work began. Everything
 below was **measured on the box or against the live database**, not inferred from
 the repo. Read it alongside
-[`staging-and-cicd-bringup.md`](staging-and-cicd-bringup.md) — it corrects two of
+[`staging-and-cicd-bringup.md`](../cicd/staging-and-cicd-bringup.md) — it corrects two of
 that document's assumptions.
 
 **No changes were made to production.** The audit was read-only apart from taking

@@ -216,7 +216,7 @@ cheaper to mirror `characters/new/` than to design a new screen.
 **Observed.** Overall impression from the manual pass: the wireframes aren't
 reflected in the implementation on all pages.
 
-**What the wireframes actually cover.** Per `docs/roadmap/community/plan.md`
+**What the wireframes actually cover.** Per `docs/archive/community/plan.md`
 §Wireframes, nine files exist in the Claude Design project
 (`c180029b-17a7-4723-8a29-1c993d599cef`) — and every one of them is scoped to
 the **community program**:

@@ -11,7 +11,7 @@ insist on) a plan-mode proposal first. Slices 4 and 5 are medium; a stated
 plan in the first reply is enough.
 
 **Shared definition-of-done rider (applies to every slice, paste-included by
-reference):** when the slice ships, update `docs/roadmap/studio/architecture.md`
+reference):** when the slice ships, update `docs/architecture/studio.md`
 (mark the slice SHIPPED in the ledger, note new invariants) and strike the
 slice's prompt below; a schema change also updates `scripts/lib/test-cleanup.mjs`
 for any new user-keyed table, writes the `migrations/down/` inverse, and re-runs
@@ -30,7 +30,7 @@ the prompts below carry the v3 behavioral spec inline.
 ## Slice 2 — In-page payments (SHIPPED 2026-08-11)
 
 Shipped — prompt struck per the DoD rider. What landed, its invariants,
-and the operator halves live in [`architecture.md`](architecture.md)
+and the operator halves live in [`architecture.md`](../../architecture/studio.md)
 (program slice 2) and `docs/operations/stripe-webhooks.md`.
 
 
@@ -40,7 +40,7 @@ and the operator halves live in [`architecture.md`](architecture.md)
 ## Context
 
 Char's chat-driven image Studio (/studio) shipped slice 1 — read
-docs/roadmap/studio/architecture.md first. This slice adds the ↪ Reference
+docs/architecture/studio.md first. This slice adds the ↪ Reference
 flow: pick any studio-made image as the single reference for the next
 generation (image-to-image), entirely inside the studio — no uploads, ever
 (deepfake / upload-moderation exposure is the reason; this is a hard product
@@ -140,7 +140,7 @@ line).
 ## Context
 
 Char's chat-driven image Studio (/studio) shipped slice 1 — read
-docs/roadmap/studio/architecture.md first. Today the studio is own-characters
+docs/architecture/studio.md first. Today the studio is own-characters
 only. This slice opens it to community characters — WITHOUT changing the
 ownership model: generation stays rooted in a lineage the user owns.
 
@@ -171,7 +171,7 @@ studio. No DB CHECK changes, no cross-user generation path.
   (no last session) is src/app/studio/page.tsx — MY CHARACTERS cards only.
 - Publish flow (where the flag's toggle belongs): character publishing runs
   through ONE publish core (src/lib/community/ / characters/published-*;
-  see docs/roadmap/community/architecture.md). Adding a column to a
+  see docs/architecture/community.md). Adding a column to a
   published_* table is a Drizzle migration + down migration + checksum.
 
 ## Scope
@@ -231,7 +231,7 @@ studio. No DB CHECK changes, no cross-user generation path.
 ## Context
 
 Char's chat-driven image Studio (/studio) shipped slice 1 — read
-docs/roadmap/studio/architecture.md first. This slice is three independent
+docs/architecture/studio.md first. This slice is three independent
 polish items; propose the order, ship all three.
 
 ## Current state (verified facts)

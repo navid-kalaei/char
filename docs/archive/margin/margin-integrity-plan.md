@@ -27,8 +27,8 @@
 > (→ warns). One deliberate deviation from the plan text is recorded in §8.
 >
 > Written 2026-08-15 as the answer to
-> [`price-drift.md`](price-drift.md) §7 ("decisions waiting on an owner") and
-> [`glm-5.2-provider-benchmark.md`](glm-5.2-provider-benchmark.md). Nothing here
+> [`price-drift.md`](../../operations/price-drift.md) §7 ("decisions waiting on an owner") and
+> [`glm-5.2-provider-benchmark.md`](../benchmarks/glm-5.2-provider-benchmark.md). Nothing here
 > is scheduled. Read §1 and §2 first — they change what the rest of the work
 > should be, and about half the effort in the existing docs stops being worth
 > doing once you accept them.
@@ -57,15 +57,15 @@
 > to every item in this plan — new **P8** (N4).
 
 **Everything still to do — config, ops, code, tests — is collected in
-[`margin-integrity-remaining-work.md`](margin-integrity-remaining-work.md).**
+[`margin-integrity-remaining-work.md`](../../operations/margin-integrity-remaining-work.md).**
 That is the working to-do list; this document stays the design and the
 rationale.
 
 Companion reading: [`margin-plan-review.md`](margin-plan-review.md) (the
-adversarial read of this plan), [`price-drift.md`](price-drift.md) (the incident
-and the gap list G1–G10), [`billing-open-gaps.md`](billing-open-gaps.md)
-(§O1/§O2/§O7, §P4), [`image-model-pricing.md`](image-model-pricing.md),
-[`ai-spend-tracking.md`](ai-spend-tracking.md).
+adversarial read of this plan), [`price-drift.md`](../../operations/price-drift.md) (the incident
+and the gap list G1–G10), [`billing-open-gaps.md`](../../operations/billing-open-gaps.md)
+(§O1/§O2/§O7, §P4), [`image-model-pricing.md`](../../operations/image-model-pricing.md),
+[`ai-spend-tracking.md`](../../operations/ai-spend-tracking.md).
 
 ---
 

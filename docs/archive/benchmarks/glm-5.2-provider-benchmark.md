@@ -1,7 +1,7 @@
 # glm-5.2 OpenRouter provider survey (2026-08-14)
 
 > One-off measurement, not a maintained pipeline. See
-> [`price-drift.md`](price-drift.md) §6 G7 for why this exists: we pin the
+> [`price-drift.md`](../../operations/price-drift.md) §6 G7 for why this exists: we pin the
 > model id (`z-ai/glm-5.2`) but not the upstream host, so `check-catalog.mjs`
 > and `margin-watch` compare against whichever single figure OpenRouter's
 > `/models` endpoint happens to surface — a point estimate of a price *and

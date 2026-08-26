@@ -8,7 +8,7 @@
 
 > **Follow-up:** everything found here (F1–F5) is now fixed; the remaining
 > open items across pricing/billing/observability/safety live in the living
-> ledger [`billing-open-gaps.md`](billing-open-gaps.md).
+> ledger [`billing-open-gaps.md`](../../operations/billing-open-gaps.md).
 
 ## Verdict
 

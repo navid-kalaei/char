@@ -65,7 +65,7 @@ search** (chat search exists; library has none), **PNG card export** for owners.
 
 ## 3. Quality remediation — nearly closed
 
-Source of truth: `docs/reviews/quality-assessment-2026-07-13.md` (dated today). I spot-verified the shipped
+Source of truth: `docs/archive/reviews/quality-assessment-2026-07-13.md` (dated today). I spot-verified the shipped
 items exist and the remaining item is genuinely still open.
 
 **Verified shipped:**

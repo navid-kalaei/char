@@ -1,6 +1,6 @@
 # Fragility fix prompts — batch handoff for AI agents
 
-Companion to `docs/reviews/fragility-sweep-2026-07-19.md` (the findings tracker). Each
+Companion to `docs/archive/reviews/fragility-sweep-2026-07-19.md` (the findings tracker). Each
 batch below is a **self-contained prompt**: paste it into a fresh agent session
 as-is. Run the batches **in order** (A's drift guards then police every later
 batch). One batch = one branch = one PR.
@@ -63,7 +63,7 @@ files to update, and the instruction to tick the checkboxes in the sweep doc.
 **Model: Opus · Direct prompt · Branch: `fix/env-contract`**
 
 ```text
-Read docs/reviews/fragility-sweep-2026-07-19.md findings #1, #2, #4, #17, #19 in full
+Read docs/archive/reviews/fragility-sweep-2026-07-19.md findings #1, #2, #4, #17, #19 in full
 before touching anything, then fix all five. They share one root cause: the env
 contract (what .env.production.example documents and scripts/check-env.mjs
 validates) has drifted from what the app container actually receives
@@ -142,7 +142,7 @@ guards. Run the env-flags test file directly as well.
 
 Docs to update: docs/operations/deployment.md (§0 agent runbook + the env
 section — mention both guards and the forwarding requirement),
-.env.production.example (per item 5). Update docs/reviews/fragility-sweep-2026-07-19.md:
+.env.production.example (per item 5). Update docs/archive/reviews/fragility-sweep-2026-07-19.md:
 tick #1, #2, #4, #17, #19 checkboxes [x] with a one-line note each.
 
 When everything passes, commit on a new branch fix/env-contract using the
@@ -157,7 +157,7 @@ documented, the seam-containment verdict, and anything you could NOT verify.
 **Model: Sonnet · Direct prompt · Branch: `fix/shared-constants`**
 
 ```text
-Read docs/reviews/fragility-sweep-2026-07-19.md findings #5, #6, #10, #12, #13, #16,
+Read docs/archive/reviews/fragility-sweep-2026-07-19.md findings #5, #6, #10, #12, #13, #16,
 #18 in full, then fix all of them. This batch is purely mechanical constant
 extraction: RUNTIME BEHAVIOR MUST BE BYTE-IDENTICAL. If any existing test's
 output changes, you made a mistake — stop and re-check rather than updating the
@@ -234,7 +234,7 @@ npm run test:billing, plus the discover/analytics-related test:* suites listed
 in package.json that cover the files you touched.
 
 Docs: none of these change architecture; only update
-docs/reviews/fragility-sweep-2026-07-19.md — tick #5, #6, #10, #12, #13, #16, #18 with
+docs/archive/reviews/fragility-sweep-2026-07-19.md — tick #5, #6, #10, #12, #13, #16, #18 with
 a one-line note each (including any "left as-is because..." verdicts).
 
 When everything passes, commit on a new branch fix/shared-constants using the
@@ -249,7 +249,7 @@ unchanged and why.
 **Model: Opus · Direct prompt · Branch: `fix/task-executor-hardening`**
 
 ```text
-Read docs/reviews/fragility-sweep-2026-07-19.md findings #7, #8, #15 in full, then fix
+Read docs/archive/reviews/fragility-sweep-2026-07-19.md findings #7, #8, #15 in full, then fix
 all three. Also read docs/architecture/zod-validation.md and the task-executor
 flow end to end (src/lib/prompts/task-executor.ts, including the
 reserve→claim→call→settle sequence) BEFORE editing — #8 touches a billing path
@@ -312,7 +312,7 @@ summariser/extraction, and the tokenizer/context-budget suites.
 Docs: update docs/architecture/zod-validation.md with the new shared completion
 schema (where it lives, that all non-streaming provider reads must use it). If
 docs/architecture/prompts.md describes the task-executor flow, add the timeout
-budget to it. Tick #7, #8, #15 in docs/reviews/fragility-sweep-2026-07-19.md.
+budget to it. Tick #7, #8, #15 in docs/archive/reviews/fragility-sweep-2026-07-19.md.
 
 When everything passes, commit on a new branch fix/task-executor-hardening
 using the git-committer agent. Report honestly — especially whether the
@@ -328,7 +328,7 @@ abort→settle path is PROVEN by a test or only traced by reading.
 ```text
 Enter plan mode. Do not write code until I approve the plan.
 
-Read docs/reviews/fragility-sweep-2026-07-19.md finding #9,
+Read docs/archive/reviews/fragility-sweep-2026-07-19.md finding #9,
 docs/architecture/storage-guarantees.md, docs/operations/db-migrations.md, and
 then the actual code paths end to end: src/lib/entity-extraction/index.ts
 (applyExtraction around :1078 and commitExtraction), 
@@ -382,7 +382,7 @@ npm run test:concurrency, and a local migration run against a scratch database
 
 Docs: update docs/architecture/storage-guarantees.md (the new uniqueness
 invariant + which paths hold the lock) and tick #9 in
-docs/reviews/fragility-sweep-2026-07-19.md.
+docs/archive/reviews/fragility-sweep-2026-07-19.md.
 
 When everything passes, commit on a new branch fix/memory-entity-unique using
 the git-committer agent. Report honestly: state plainly whether the race is
@@ -399,7 +399,7 @@ pre-existing duplicate data.
 ```text
 Enter plan mode. Do not write code until I approve the plan.
 
-Read docs/reviews/fragility-sweep-2026-07-19.md findings #11 and #14, then the code:
+Read docs/archive/reviews/fragility-sweep-2026-07-19.md findings #11 and #14, then the code:
 src/lib/prompts/platform.ts:321-406 (deleteTraces + its budget),
 src/lib/prompts/run-lifecycle.ts (retention loop + account-cleanup hook),
 src/lib/auth/account-cleanup.ts, src/instrumentation-node.ts (how the retention
@@ -447,7 +447,7 @@ npm run test:analytics (you touched the events sink).
 
 Docs: update the Langfuse/prompt-lifecycle architecture doc (the one
 describing R15b erasure) with the re-drive design; tick #11 and #14 in
-docs/reviews/fragility-sweep-2026-07-19.md.
+docs/archive/reviews/fragility-sweep-2026-07-19.md.
 
 When everything passes, commit on a new branch fix/erasure-redrive using the
 git-committer agent. Report honestly, including the real-stack vs fake-seam
@@ -461,7 +461,7 @@ test coverage split.
 **Model: Sonnet · Direct prompt · Branch: `fix/st-naming-residue`**
 
 ```text
-Read docs/reviews/fragility-sweep-2026-07-19.md finding #20, then fix it. This is a
+Read docs/archive/reviews/fragility-sweep-2026-07-19.md finding #20, then fix it. This is a
 RENAME/COMMENT-ONLY batch: zero behavior change, no logic edits, no test-output
 changes. The SillyTavern runtime decoupling is already complete (inference goes
 directly to providers via the AI SDK; docker-compose.yml:8 declares no ST
@@ -503,7 +503,7 @@ must pass with zero test modifications.
 
 Docs: grep docs/ for the renamed type names and update references (skip
 docs/archive/ — history stays as written). Tick #20 in
-docs/reviews/fragility-sweep-2026-07-19.md.
+docs/archive/reviews/fragility-sweep-2026-07-19.md.
 
 When everything passes, commit on a new branch fix/st-naming-residue using the
 git-committer agent. Report any comment you intentionally left and why.
@@ -548,7 +548,7 @@ user-authored content.
 Read account-cleanup.ts, the FK graph for chat, chat_message, message_swipe,
 chat_memory_entity, chat_scene_state, and vector_memory in src/db/schema/, and
 docs/architecture/storage-guarantees.md. Also read finding #3 in
-docs/reviews/fragility-sweep-2026-07-19.md and finding #11 / Batch E's pending_erasure
+docs/archive/reviews/fragility-sweep-2026-07-19.md and finding #11 / Batch E's pending_erasure
 mechanism if it has landed (fix/erasure-redrive branch) — deletion of large
 chat histories may exceed a request budget the same way Langfuse deletes do,
 and should reuse that re-drive pattern rather than inventing a second one.
@@ -575,7 +575,7 @@ npm test, npx tsc --noEmit, npm run lint.
 
 Docs: update docs/architecture/auth.md (account lifecycle) and
 storage-guarantees.md; fix the account-cleanup.ts comments to state the full
-posture. Tick #3 in docs/reviews/fragility-sweep-2026-07-19.md.
+posture. Tick #3 in docs/archive/reviews/fragility-sweep-2026-07-19.md.
 
 Commit on fix/account-erasure via the git-committer agent when green. Report
 honestly — especially any table you did NOT erase and why.
@@ -593,7 +593,7 @@ is purged and that chat/memory content is retained by policy. Document the
 retention posture in docs/architecture/auth.md (account lifecycle section) —
 what is kept, what is purged, and the age-based backstops that still apply
 (RAW_BODY_RETENTION_DAYS for task-run bodies and Langfuse traces). Tick #3 in
-docs/reviews/fragility-sweep-2026-07-19.md as [x] with "decision: retain; docs
+docs/archive/reviews/fragility-sweep-2026-07-19.md as [x] with "decision: retain; docs
 aligned". No behavior change, so verification is npx tsc --noEmit + npm run
 lint + npm test. Commit on fix/account-erasure via the git-committer agent.
 ```
@@ -605,7 +605,7 @@ lint + npm test. Commit on fix/account-erasure via the git-committer agent.
 **Model: Opus · Direct prompt · Branch: `fix/verification-leftovers`**
 
 ```text
-Read docs/reviews/fragility-sweep-2026-07-19.md findings #21, #22, #23 (the
+Read docs/archive/reviews/fragility-sweep-2026-07-19.md findings #21, #22, #23 (the
 "Post-sweep additions" section) in full. These are same-class instances the
 original sweep never enumerated, found by a code-level audit after batches A–C
 landed. Respect the "Verified-dropped" list in that section — do not touch
@@ -660,7 +660,7 @@ npm run test:task-exec, npm run test:billing, npm run test:memory,
 npm run test:inference, plus the discover/analytics suites
 (test:analytics, test:analytics-chatrun, test:analytics-demographics).
 
-Docs: tick #21, #22, #23 in docs/reviews/fragility-sweep-2026-07-19.md with a
+Docs: tick #21, #22, #23 in docs/archive/reviews/fragility-sweep-2026-07-19.md with a
 one-line note each. No architecture docs change unless you add a new shared
 constant module (you should not need one).
 
@@ -691,6 +691,6 @@ summariser abort→degrade path is PROVEN by a test or only traced.
   error-handling seams (A, C, E); Fable where a mistake destroys data —
   migration + concurrency (D) and irreversible deletes (G).
 - **Every batch:** the agent updates the sweep-doc checkboxes, so
-  `docs/reviews/fragility-sweep-2026-07-19.md` stays the single progress tracker.
+  `docs/archive/reviews/fragility-sweep-2026-07-19.md` stays the single progress tracker.
 - If an agent reports a test it could NOT run (e.g. Langfuse stack down), treat
   the batch as unverified on that axis and re-run before landing.

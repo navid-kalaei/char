@@ -31,10 +31,10 @@
 > reserve a blocking question for a genuine conflict between the plan and the
 > code as found.
 >
-> Source of truth for every round: `docs/operations/margin-integrity-plan.md`
+> Source of truth for every round: `docs/archive/margin/margin-integrity-plan.md`
 > (the plan, incl. amendments N1–N10 and the owner decisions in §6),
 > `docs/operations/price-drift.md` (incl. §5a), and
-> `docs/operations/margin-plan-review.md`. The agent must re-verify cited
+> `docs/archive/margin/margin-plan-review.md`. The agent must re-verify cited
 > line numbers — code may have moved since the plan was written.
 
 ---
@@ -44,7 +44,7 @@
 **Model: Opus 5 · effort: high · normal mode (no plan mode)**
 
 ```
-Implement P0 of docs/operations/margin-integrity-plan.md — the alert-path
+Implement P0 of docs/archive/margin/margin-integrity-plan.md — the alert-path
 hardening. Work on branch `margin-integrity` (create it off main; if it
 already exists, use it). Read the plan's §4 P0 (all four numbered changes,
 including N1 and N6), §3 (principles), and price-drift.md §4 "Verify the alert
@@ -105,7 +105,7 @@ git-committer agent.
 **Model: Opus 5 · effort: xhigh · normal mode** — the round with the promo-stamp ordering trap
 
 ```
-Implement P2 and P1 of docs/operations/margin-integrity-plan.md — the margin
+Implement P2 and P1 of docs/archive/margin/margin-integrity-plan.md — the margin
 policy module and the realized-margin sweep, INCLUDING the folded amendments
 R1 (with N9), R3, R8, N3, N5, N8, N10, and the "alert carries its own remedy"
 bullet. Work on branch `margin-integrity`. PRECONDITIONS (plan P0, an earlier
@@ -192,7 +192,7 @@ honestly, then commit via git-committer.
 
 ```
 Implement R2 (the circuit breaker — DECIDED: auto-trip, §6.7) and P8 (the
-daily platform-COGS aggregate alarm) of docs/operations/margin-integrity-plan.md.
+daily platform-COGS aggregate alarm) of docs/archive/margin/margin-integrity-plan.md.
 Work on branch `margin-integrity`. PRECONDITIONS (plan P0–P2, earlier
 sessions): src/lib/billing/realized-margin-watch.ts and
 src/lib/billing/margin-policy.ts (incl. BREAKER_LOSS_FLOOR_MICRO_PER_DAY)
@@ -264,7 +264,7 @@ via git-committer.
 
 ```
 Implement P3 (the DebitCogs union) and R4/N7 (image-COGS assertions) of
-docs/operations/margin-integrity-plan.md. Work on branch `margin-integrity`.
+docs/archive/margin/margin-integrity-plan.md. Work on branch `margin-integrity`.
 PRECONDITION (plan P1/R1, an earlier session): wallet.ts's applyLedger already
 stamps promoFundedMicro onto debit rows (the consumePromoRemaining return-value
 change). Verify before starting; if missing, STOP and report — this round
@@ -325,12 +325,12 @@ billing-open-gaps §P5, report honestly, commit via git-committer.
 **Model: Opus 5 · effort: high · normal mode**
 
 ```
-Implement P4, P5, P6, P7 of docs/operations/margin-integrity-plan.md — four
+Implement P4, P5, P6, P7 of docs/archive/margin/margin-integrity-plan.md — four
 independent items. Work on branch `margin-integrity`. PRECONDITION (plan P2,
 an earlier session): src/lib/billing/margin-policy.ts exists — P4's
 --warn-below single-sources MARGIN_WARN from it. Verify before starting; if
 missing, STOP and report. Read each item's section first, plus price-drift.md
-§7 item 3 (P4's rationale) and docs/operations/glm-5.2-provider-benchmark.md
+§7 item 3 (P4's rationale) and docs/archive/benchmarks/glm-5.2-provider-benchmark.md
 (P5's evidence). The four items share no state — build and verify in this
 order:
 
@@ -386,7 +386,7 @@ src/lib/billing/margin-policy.ts, realized-margin-watch.ts, the breaker, the
 DebitCogs union in wallet.ts, the check-catalog split, the cost-history table.
 If any is missing, STOP and report which — this round verifies, it does not
 backfill. Build nothing new unless a check below fails. Read
-docs/operations/margin-integrity-plan.md §8 (the checklist) and §4c, then
+docs/archive/margin/margin-integrity-plan.md §8 (the checklist) and §4c, then
 verify the WHOLE delivery adversarially:
 
 1. Static: npm run typecheck && npm run lint && npm run test:guards, then npm

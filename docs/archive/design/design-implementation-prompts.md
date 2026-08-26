@@ -1,6 +1,6 @@
 # Hi-fi design implementation — session prompt pack
 
-This document turns `docs/design_handoff_hifi/` (nine hi-fi design docs) + `docs/AGENT_PROMPT.md`
+This document turns `docs/design_handoff_hifi/` (nine hi-fi design docs) + `docs/archive/design/agent-prompt-hifi-rollout.md`
 into **11 self-contained prompts**, each sized for one isolated Claude Code session and one
 PR-sized commit. Run them **in order** — prompt 1 creates the tokens and primitives everything
 else consumes. Each session ends committed, so the next session starts from real state.
@@ -12,7 +12,7 @@ else consumes. Each session ends committed, so the next session starts from real
 3. If the prompt says **plan mode**, start the message with the plan-mode toggle (Shift+Tab
    twice) so the session proposes an approach before editing.
 4. Paste the **Common preamble** below, then the prompt.
-5. Review the final report + `docs/DESIGN_IMPLEMENTATION.md` entry before starting the next one.
+5. Review the final report + `docs/archive/design/design-implementation-log.md` entry before starting the next one.
 
 ### Which "command" to use — the honest mapping
 
@@ -41,7 +41,7 @@ There is no `/goal` or `/plan` slash command in this setup. What exists and what
 | 10 | Admin moderation queue | Sonnet 5 | high | no | ✅ done |
 | 11 | Final verification sweep | Opus 5 | high | no | ✅ done |
 
-Status source: `docs/DESIGN_IMPLEMENTATION.md` — mark a step done here only once its
+Status source: `docs/archive/design/design-implementation-log.md` — mark a step done here only once its
 section lands there. (Step 1.5, a follow-up to step 1, is also logged and done.)
 
 Rationale: Fable 5 xhigh only where ambiguity × blast radius is highest (chat is the most
@@ -56,7 +56,7 @@ supplies exact values, so the work is careful transcription, not judgment.
 ```text
 You are implementing one step of a visual redesign that makes this app exactly match the hi-fi
 designs in docs/design_handoff_hifi/. Read docs/design_handoff_hifi/README.md first — file map,
-design tokens, color semantics. Then read docs/DESIGN_IMPLEMENTATION.md (the running per-step
+design tokens, color semantics. Then read docs/archive/design/design-implementation-log.md (the running per-step
 log) — earlier steps record deviations, open questions and primitives you are expected to
 consume rather than rediscover; if a logged deviation or open question belongs to YOUR surface,
 resolve it in this step and say so. The design docs are standalone HTML: read the .dc.html SOURCE to
@@ -65,7 +65,7 @@ skill at file:///Users/navid/typescript/loob/docs/design_handoff_hifi/<file> to 
 rendered (the folder needs its sibling support.js and assets/ — the art is gitignored but is
 present on this machine; frames render as empty tiles if it ever goes missing).
 
-Ground rules (from docs/AGENT_PROMPT.md — binding):
+Ground rules (from docs/archive/design/agent-prompt-hifi-rollout.md — binding):
 - Functionality is already correct; only visuals change. Never invent/remove/reorder behavior
   unless a design annotation explicitly says so. Monospace captions under frames are
   requirements and WIN over the mock pixels. If a design conflicts with a real technical
@@ -104,7 +104,7 @@ Working method:
    dev account exists for this; if you don't have its password, sign one up once and say so in
    your report. Seeded database rows MUST be deleted afterwards, and the report must say what
    was seeded and prove it is gone.
-4. Append a section to docs/DESIGN_IMPLEMENTATION.md (create if missing): surface — done /
+4. Append a section to docs/archive/design/design-implementation-log.md (create if missing): surface — done /
    deviations (each with its DESIGN-DEVIATION rationale) / open questions for the designer.
 5. Report honestly what was verified in the browser vs. only by tests/reading. Then commit the
    work (the git-committer agent) as one or few atomic commits. Do not push.
@@ -179,7 +179,7 @@ point is to empty step 2's "unverified" list before the surface steps pile more 
 STEP 2.5 of the redesign: close the gaps step 2 left open. This is a VERIFY-AND-FIX session,
 not a restyle — the nav shell already matches its frames, and re-litigating its layout is out
 of scope. Design doc: docs/design_handoff_hifi/Nav Hi-Fi.dc.html (frames 2a, 2b, 4a, 4c).
-Read the "Step 2" section of docs/DESIGN_IMPLEMENTATION.md FIRST — its Verification list names
+Read the "Step 2" section of docs/archive/design/design-implementation-log.md FIRST — its Verification list names
 exactly what went unverified, and your job is to turn every line of it into either "verified,
 here is the evidence" or "cannot be verified, here is precisely why".
 
@@ -236,7 +236,7 @@ is a one-line class change; anything bigger belongs to the step that owns that s
 touch chat page internals (messages, drawer, gallery) — that is step 3.
 
 Verify per the preamble, plus npm run test:client-cleanup and npm run test:route-guard. Append a
-"Step 2.5" section to docs/DESIGN_IMPLEMENTATION.md that rewrites step 2's unverified list item
+"Step 2.5" section to docs/archive/design/design-implementation-log.md that rewrites step 2's unverified list item
 by item, and state plainly which of the five items you could not close. Commit; do not push.
 ```
 
@@ -439,11 +439,11 @@ where the pack assigns amber, and `/og/[kind]/[id]/route.tsx` exported `size`/`c
 TS2344). Open question 6 (decorative violet) closed; the rest are designer calls, carried
 forward. One new open question: the studio shows two "out of credit" notices at once on a
 zero-balance wallet. Full detail + the final status table: the "Final sweep" section of
-`docs/DESIGN_IMPLEMENTATION.md`.
+`docs/archive/design/design-implementation-log.md`.
 
 ```text
 FINAL STEP: verify the whole redesign, fix only what the sweep finds. Inputs:
-docs/design_handoff_hifi/ (all nine docs), docs/DESIGN_IMPLEMENTATION.md (the per-step log —
+docs/design_handoff_hifi/ (all nine docs), docs/archive/design/design-implementation-log.md (the per-step log —
 re-check every recorded deviation and open question).
 
 1. Static: npx tsc --noEmit, npm run lint, npm run test:guards, npm test, npm run
@@ -459,7 +459,7 @@ re-check every recorded deviation and open question).
    on every modal and lightbox, and transition-colors on hover/active states.
 4. Then run the /design-review skill for a designer's-eye pass on spacing/hierarchy drift.
 
-Fix findings, re-verify, finish docs/DESIGN_IMPLEMENTATION.md with a final status table
+Fix findings, re-verify, finish docs/archive/design/design-implementation-log.md with a final status table
 (surface / matches design / deviations / unverified), and commit. Report honestly — list
 anything that remains unverified or deliberately deviates.
 ```
@@ -469,7 +469,7 @@ anything that remains unverified or deliberately deviates.
 ## Notes
 
 - **Order is a dependency chain**: 1 (tokens/primitives) → 2 (shell) → 3–10 (surfaces, any
-  order after their primitives exist, but the listed order matches docs/AGENT_PROMPT.md) → 11.
+  order after their primitives exist, but the listed order matches docs/archive/design/agent-prompt-hifi-rollout.md) → 11.
 - **Never batch two prompts into one session** — the per-step delta-list + browse-verify loop is
   what keeps quality; a mega-session skips it under context pressure.
 - **Browser state prerequisites**: prompts 4–10 need signed-in/owner/admin sessions in the

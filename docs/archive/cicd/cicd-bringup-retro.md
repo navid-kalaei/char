@@ -3,7 +3,7 @@
 What actually happened when [`staging-and-cicd-bringup.md`](staging-and-cicd-bringup.md)
 was executed, and what it teaches. The forward-looking half — the distilled
 sequence for prod or a fresh box — is the
-[**replay book**](environment-replay-book.md); this doc is why the replay book
+[**replay book**](../../operations/environment-replay-book.md); this doc is why the replay book
 looks the way it does.
 
 ## The headline numbers

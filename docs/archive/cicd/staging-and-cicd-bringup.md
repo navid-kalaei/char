@@ -325,7 +325,7 @@ curl -s -o /dev/null -w "%{http_code}\n" --resolve staging.char.chat:443:5.78.20
 
 ### ⚠ Server audit 2026-08-06 — read this before Phase 4
 
-[`prod-server-audit-2026-08-06.md`](prod-server-audit-2026-08-06.md) is the first
+[`prod-server-audit-2026-08-06.md`](../audits/prod-server-audit-2026-08-06.md) is the first
 direct inspection of the host. Three things it changes:
 
 - **The plan is now swap, not upgrade.** Prod keeps running untouched; the new
@@ -432,7 +432,7 @@ passed to the char service. Fix by adding it to the `environment:` block in
       tested — `env-flags.test.ts:112`), so `intervalMs <= 0` returned early and the
       daily **wallet ledger-integrity scan never ran in prod**, contradicting both
       its code comment and `.env.production.example`. See
-      [`verification-pitfalls.md`](verification-pitfalls.md) §4.
+      [`verification-pitfalls.md`](../../operations/verification-pitfalls.md) §4.
 
 ### 1.3 `database` — two `clone-to-edit` cases
 
@@ -493,7 +493,7 @@ npm run ci:local          # predicts CI locally; --no-db to skip the database ph
 > path, and act tries to *mount* the socket, which its VM rejects). Full list of
 > the traps that have produced confident wrong answers here — including why
 > `| tail` makes a failed build report success —
-> **[`verification-pitfalls.md`](verification-pitfalls.md)**.
+> **[`verification-pitfalls.md`](../../operations/verification-pitfalls.md)**.
 
 > **Why this matters more than it looks:** staging is where you rehearse the prod
 > migration backlog. If staging cannot build, you have no rehearsal, and the prod
@@ -884,7 +884,7 @@ not publicly reachable, so it needs nothing here.
 A geo-block at the edge is bypassable by anyone who finds the origin IP.
 **Confirmed still open 2026-08-07** — a direct `curl -k --resolve` to
 `5.78.204.241` returns 200, skipping Access entirely. Threat explanation, proof,
-fix sketch and verify-after checklist: [`origin-lockdown.md`](origin-lockdown.md).
+fix sketch and verify-after checklist: [`origin-lockdown.md`](../../operations/origin-lockdown.md).
 
 - [ ] Firewall inbound 443/80 to [Cloudflare's published IP ranges](https://www.cloudflare.com/ips/) only.
 
@@ -1856,7 +1856,7 @@ Stacks: `app` (deploys **only** via the gated `deploy.sh` — `stack.sh` refuses
 ## 11. Phase 10 — Catching production up
 
 > ### ⛔ SUPERSEDED 2026-08-06 — prod is **replaced**, not upgraded
-> The [server audit](prod-server-audit-2026-08-06.md) settled a different plan:
+> The [server audit](../audits/prod-server-audit-2026-08-06.md) settled a different plan:
 > leave prod running untouched, build the new instance through staging, and swap.
 > **Do not execute §11.2 or §11.3 as written** — there is no 871-commit in-place
 > upgrade to rehearse, and the new database is migrated from zero rather than
@@ -2028,7 +2028,7 @@ Every one of these fails **silently** — no error, no alert, just wrong behavio
 | 27 | **New subdomain inherits nginx's default server** | `staging.char.chat` served PRODUCTION from the moment the DNS record existed | nginx block §6 |
 | 28 | **`rk_live_` Stripe key on staging** | `check-env.mjs:50` matches `sk_live_` only, and Stripe now recommends `rk_` — best practice defeats the guard | open, §0.1 |
 | 29 | **node installed but on no `PATH`** | nvm node 24 exists yet nvm is sourced by nothing, so `node` resolves in NO shell and `npm`'s `env node` shebang fails — a by-hand `deploy.sh` dies at step 2/6, and `health:char` cron would too. "node is installed" is true and irrelevant; symlink into `/usr/local/bin` | §5.1 + §5.3 |
-| 30 | **Carried-over `twoFactorEnabled` with no `twoFactor` row** | at cutover: Better Auth demands a TOTP code whose secret was never carried — both admins hard-locked out of `/admin` | `carry-credentials.sh` clears the flag — [audit §3](prod-server-audit-2026-08-06.md) |
+| 30 | **Carried-over `twoFactorEnabled` with no `twoFactor` row** | at cutover: Better Auth demands a TOTP code whose secret was never carried — both admins hard-locked out of `/admin` | `carry-credentials.sh` clears the flag — [audit §3](../audits/prod-server-audit-2026-08-06.md) |
 | 31 | **`BACKUP_DIR` split by deploying user** | runner deploys write archives under `/home/runner/char-ops/…`, root's dir has only `deploys.log` — a root cron with the default path backs up an EMPTY dir and reports success | point cron at the runner's dir §10.2 |
 | 32 | **`sops exec-env` on a `.enc` file** | store format is inferred from the file EXTENSION (no `--input-type` flag): `Could not unmarshal input data` — the runbook's own original cron lines had this | `.env`-suffixed symlink §10.2 |
 | 6 | **Image tag not env-scoped** | rollback serves the *other* env's Turnstile key + Sentry DSN | fixed — `char-app:<env>-<sha>` |
@@ -2105,14 +2105,14 @@ GIT_SHA=previous docker compose --env-file /tmp/char-env \
 
 | Topic | Doc |
 |---|---|
-| Full deploy reference, env, Docker, migrations, R2, GlitchTip | [`deployment.md`](deployment.md) (§0 agent runbook, §0b CI/CD) |
-| CI/CD design rationale | [`../CICD-DEVOPS-PROPOSAL.md`](../CICD-DEVOPS-PROPOSAL.md) |
-| The edge: hop count, origin lock, geo-block | [`cloudflare.md`](cloudflare.md) |
-| Backup archive format, verification procedure | [`backups.md`](backups.md) |
-| Migration ownership + rollback | [`db-migrations.md`](db-migrations.md) |
-| Owner's manual-task list | [`operator-backlog.md`](operator-backlog.md) |
-| Stripe risk posture | [`stripe-survival-plan.md`](stripe-survival-plan.md) |
-| Postgres major upgrades | [`postgres-major-upgrade.md`](postgres-major-upgrade.md) |
+| Full deploy reference, env, Docker, migrations, R2, GlitchTip | [`deployment.md`](../../operations/deployment.md) (§0 agent runbook, §0b CI/CD) |
+| CI/CD design rationale | [`../CICD-DEVOPS-PROPOSAL.md`](./cicd-devops-proposal.md) |
+| The edge: hop count, origin lock, geo-block | [`cloudflare.md`](../../operations/cloudflare.md) |
+| Backup archive format, verification procedure | [`backups.md`](../../operations/backups.md) |
+| Migration ownership + rollback | [`db-migrations.md`](../../operations/db-migrations.md) |
+| Owner's manual-task list | [`operator-backlog.md`](../../operations/operator-backlog.md) |
+| Stripe risk posture | [`stripe-survival-plan.md`](../../operations/stripe-survival-plan.md) |
+| Postgres major upgrades | [`postgres-major-upgrade.md`](../../operations/postgres-major-upgrade.md) |
 
 ---
 

@@ -15,8 +15,8 @@
 > into the plan's §4 and §7.
 
 Companion reading: [`margin-integrity-plan.md`](margin-integrity-plan.md) (the
-plan under review), [`price-drift.md`](price-drift.md) (gaps G1–G10),
-[`billing-open-gaps.md`](billing-open-gaps.md) (the open-gaps register).
+plan under review), [`price-drift.md`](../../operations/price-drift.md) (gaps G1–G10),
+[`billing-open-gaps.md`](../../operations/billing-open-gaps.md) (the open-gaps register).
 
 > **Superseded in part, 2026-08-16.** A second code-verified review confirmed
 > every finding here and added ten more (N1–N10, incl. the alert-flood defect

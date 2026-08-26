@@ -15,7 +15,7 @@ https://claude.ai/code/artifact/ff82917b-b7a1-4c89-bc5a-ffa2fadcc92e).
 **This file is the baseline to diff against after each change** — §5 has the
 exact reproduction queries. To re-run the blueprint-flow divergence audit or
 quality gate after a prompt/model change, follow
-[`creator-consistency-benchmark-runbook.md`](creator-consistency-benchmark-runbook.md)
+[`creator-consistency-benchmark-runbook.md`](../../operations/creator-consistency-benchmark-runbook.md)
 and append the results here as a dated section.
 
 Environment: local dev (`next dev` :3001), dev Postgres, QA account

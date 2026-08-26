@@ -5,8 +5,8 @@ now a reference ledger, not a work queue. Open remainder: the 2c production ops
 gates, the "replied"-notification owner decision (§6b), the unscheduled
 `pruneEntityViews` (§6a), and the deliberate residuals each slice lists —
 indexed in `docs/BACKLOG.md`. The technical contract all slices conform to:
-[`architecture.md`](architecture.md). Product/UX truth:
-[`../../DESIGN-BRIEF-COMMUNITY.md`](../../DESIGN-BRIEF-COMMUNITY.md).
+[`architecture.md`](../../architecture/community.md). Product/UX truth:
+[`../../DESIGN-BRIEF-COMMUNITY.md`](../design/design-brief-community.md).
 Wireframes: Claude Design project `c180029b-17a7-4723-8a29-1c993d599cef` —
 see [Wireframes](#wireframes--where-they-are-and-how-to-pull-them) below for
 the verified file map and retrieval instructions.

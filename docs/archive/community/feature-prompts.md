@@ -15,8 +15,8 @@ slices were pre-broken into stages sized for one session each.
 Conventions every prompt assumes (stated here once, but each prompt is safe
 alone because it re-points the session at the canonical docs):
 
-- **Source of truth**: `docs/roadmap/community/plan.md` (ledger, standing
-  checklist, wireframe retrieval) + `docs/roadmap/community/architecture.md`
+- **Source of truth**: `docs/archive/community/plan.md` (ledger, standing
+  checklist, wireframe retrieval) + `docs/architecture/community.md`
   (the contract). Prompts cite the exact sections that apply.
 - **Wireframes are NOT in the repo.** They live in Claude Design project
   `c180029b-17a7-4723-8a29-1c993d599cef`
@@ -67,8 +67,8 @@ alone because it re-points the session at the canonical docs):
 ### 1a · Handle foundation (no public surface yet) — Opus 5 · high — ✅ landed + merged to main 2026-07-26
 
 /feature Community layer, slice 1a — identity foundation. Read
-`docs/roadmap/community/plan.md` (ledger + standing checklist + §Wireframes)
-and `docs/roadmap/community/architecture.md` §2 in full before planning;
+`docs/archive/community/plan.md` (ledger + standing checklist + §Wireframes)
+and `docs/architecture/community.md` §2 in full before planning;
 wireframe file "Profile and Handle Wireframes.dc.html" — NOT in the repo,
 it lives in the Claude Design project (fetch per plan.md §Wireframes:
 claude_design MCP, auth `/design-login`, DesignSync `get_file` with the
@@ -101,8 +101,8 @@ Done: verification green, plan.md ledger marks 1a, `docs/architecture/auth.md`
 ### 1b · Public profile + the public-page template — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-26 (geo-block is now a DEPLOY gate, deployment.md §0)
 
 /feature Community layer, slice 1b — public profile `/u/[handle]`. Read
-`docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-`docs/roadmap/community/architecture.md` §2, §7, §8, §8.1, §9, §10.2-scope
+`docs/archive/community/plan.md` (ledger + §Wireframes) and
+`docs/architecture/community.md` §2, §7, §8, §8.1, §9, §10.2-scope
 first; wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -155,15 +155,15 @@ rows added, commit via git-committer.
    in `image-generator.md` §1 (Pony Realism v2.2 only; per-model pricing;
    $0.02/image seed).
 2. **Design-doc session** (plain prompt, no /feature): *"Write
-   `docs/roadmap/community/image-generator.md` — the build spec from
-   `docs/roadmap/community/architecture.md` §11.1 + §3.3 + §10.1–10.3.
+   `docs/archive/community/image-generator.md` — the build spec from
+   `docs/architecture/community.md` §11.1 + §3.3 + §10.1–10.3.
    Interview me for the model roster and pricing. Cover: catalog seam
    (mirror `char_catalog`), metering/refund on the wallet spine, the
    `image_prompt_from_character` + `image_prompt_from_persona` tasks,
    screen-at-generation, R2 storage contract."* — I review before 2a.
    — ✅ written 2026-07-26 (`79aeb6f90`); **owner review is the remaining
    gate for 2a** (checklist at the doc's end).
-3. **Prompt 8 wireframes**: run `docs/DESIGN-PROMPTS-COMMUNITY.md` Prompt 8
+3. **Prompt 8 wireframes**: run `docs/archive/design/design-prompts-community.md` Prompt 8
    in the Claude Design project; save the output file into project
    `c180029b-17a7-4723-8a29-1c993d599cef` and add it to plan.md §Wireframes.
    — ✅ uploaded 2026-07-26 ("Image Generation Studio Wireframes.dc.html",
@@ -173,8 +173,8 @@ rows added, commit via git-committer.
 ### 2a · Storage + serving + provenance infra (no UI) — Opus 5 · high — ✅ landed + merged to main 2026-07-26
 
 /feature Community layer, slice 2a — image storage & provenance infra.
-Read `docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
-§3.3 (storage) + §10.2, and `docs/roadmap/community/image-generator.md`
+Read `docs/archive/community/plan.md`, `docs/architecture/community.md`
+§3.3 (storage) + §10.2, and `docs/archive/community/image-generator.md`
 first. Preconditions: the design doc exists and is owner-approved; slice 1
 not required (this track is independent).
 
@@ -206,8 +206,8 @@ updated, commit via git-committer.
 ### 2b · Generation pipeline (metered, screened — still headless) — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-26 (delivery record: plan.md §Slice 2 "Stage 2b")
 
 /feature Community layer, slice 2b — generation pipeline. Read
-`docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
-§10.1 + §11.1, and `docs/roadmap/community/image-generator.md` first.
+`docs/archive/community/plan.md`, `docs/architecture/community.md`
+§10.1 + §11.1, and `docs/archive/community/image-generator.md` first.
 Precondition: 2a landed (check the ledger).
 
 Scope: the model-catalog seam (owner-curated, display name + hint tag +
@@ -235,9 +235,9 @@ updated per conventions, commit via git-committer.
 ### 2c · Studio UI + inline avatar modal — Sonnet 5 · medium — ✅ landed + merged to main 2026-07-27 (slice 2 ✅ complete; feature doc: `docs/features/image-studio.md`)
 
 /feature Community layer, slice 2c — the image generation studio. Read
-`docs/roadmap/community/plan.md` (§Wireframes — Prompt 8's wireframe file),
-`docs/roadmap/community/architecture.md` §11.1, and
-`docs/roadmap/community/image-generator.md` first. Preconditions: 2a + 2b
+`docs/archive/community/plan.md` (§Wireframes — Prompt 8's wireframe file),
+`docs/architecture/community.md` §11.1, and
+`docs/archive/community/image-generator.md` first. Preconditions: 2a + 2b
 landed; Prompt 8 wireframes exist in the design project.
 
 Scope: the studio screen (character-rooted; model picker with display
@@ -299,8 +299,8 @@ deliberate; full record in plan.md §Slice 2 "Stage 2c"):
 ### 3a · Publish flow + persona page — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 3 "Stage 3a" + `docs/features/persona-publishing.md`; open items: `slice-3a-followups.md`)
 
 /feature Community layer, slice 3a — persona publishing. Read
-`docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-`docs/roadmap/community/architecture.md` §3.4, §7, §8, §10.1, §10.2 first;
+`docs/archive/community/plan.md` (ledger + §Wireframes) and
+`docs/architecture/community.md` §3.4, §7, §8, §10.1, §10.2 first;
 wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -385,7 +385,7 @@ deliberate; full record in plan.md §Slice 3 "Stage 3a" +
 ### 3b · Reactions + reports (+ the SLA email) + use-this-persona — Opus 5 · high — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 3 "Stage 3b"; feature doc: `docs/features/community-social.md`)
 
 /feature Community layer, slice 3b — first social mounts. Read
-`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+`docs/archive/community/plan.md` and `docs/architecture/community.md`
 §4, §9, §10.4 (SLA) first; wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -446,7 +446,7 @@ public, NOT from moderation or from a legal request — and note in the 4a
 prompt that the toggle's inline copy must match it.
 
 Also do: read the two artifacts against
-`docs/roadmap/community/architecture.md` §11 decided log + plan.md slice 3
+`docs/architecture/community.md` §11 decided log + plan.md slice 3
 and fix anything that drifted; confirm the runbook's §7 owner action items
 are still accurate. Drafted in-house throughout — owner-accepted, ships
 without counsel review.
@@ -458,8 +458,8 @@ without counsel review.
 ### 4a · Publish flow + read-only page — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 4 "Stage 4a")
 
 /feature Community layer, slice 4a — chat publishing + the read page.
-Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-`docs/roadmap/community/architecture.md` §3.2, §7, §8, §10.1 first;
+Read `docs/archive/community/plan.md` (ledger + §Wireframes) and
+`docs/architecture/community.md` §3.2, §7, §8, §10.1 first;
 wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -526,7 +526,7 @@ plan.md §Slice 4 "Stage 4a"):
 ### 4b · Fork + Continuations + Comments — Opus 5 · high — ✅ landed + merged to main 2026-07-27 (slice 4 ✅ complete; delivery record: plan.md §Slice 4 "Stage 4b"; feature doc: `docs/features/community-forks-comments.md`)
 
 /feature Community layer, slice 4b — forking + comments. Read
-`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+`docs/archive/community/plan.md` and `docs/architecture/community.md`
 §3.2 (fork) + §4 (comment) first; wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -563,8 +563,8 @@ git-committer.
 ### 5a · Character publish + page core — Opus 5 · high — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 5 "Stage 5a"; feature doc: `docs/features/character-publishing.md`)
 
 /feature Community layer, slice 5a — character publishing + `/c/[id]`
-core. Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-`docs/roadmap/community/architecture.md` §3.1, §7, §8, §10.1, §10.2 first;
+core. Read `docs/archive/community/plan.md` (ledger + §Wireframes) and
+`docs/architecture/community.md` §3.1, §7, §8, §10.1, §10.2 first;
 wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -661,7 +661,7 @@ plan.md §Slice 5 "Stage 5a" + `docs/features/character-publishing.md`):
 ### 5b · Remix + lineage — Opus 5 · high — ✅ landed + merged to main 2026-07-27 (delivery record: plan.md §Slice 5 "Stage 5b"; feature doc: `docs/features/character-remix.md`)
 
 /feature Community layer, slice 5b — remix. Read
-`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+`docs/archive/community/plan.md` and `docs/architecture/community.md`
 §3.1 (remix) first; wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -718,8 +718,8 @@ Done: verification green, ledger marks 5b, commit via git-committer.
 ### 5c · Image publish + gallery + highlights + version updates — Opus 5 · high — ✅ landed + merged to main 2026-07-28 (slice 5 ✅ complete; delivery record: plan.md §Slice 5 "Stage 5c"; feature doc: `docs/features/character-gallery.md`)
 
 /feature Community layer, slice 5c — images on the character page +
-version-update offers. Read `docs/roadmap/community/plan.md` and
-`docs/roadmap/community/architecture.md` §3.3 (published_image), §10.3,
+version-update offers. Read `docs/archive/community/plan.md` and
+`docs/architecture/community.md` §3.3 (published_image), §10.3,
 §10.4 first; wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -757,7 +757,7 @@ via git-committer.
 ### 6a · Favorites + view counting — Sonnet 5 · medium — ✅ landed + merged to main 2026-07-28 (delivery record: plan.md §Slice 6 "Stage 6a"; feature doc: `docs/features/community-favorites-and-views.md`)
 
 /feature Community layer, slice 6a — favorites + views. Read
-`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+`docs/archive/community/plan.md` and `docs/architecture/community.md`
 §4 (favorite, view counting) first; wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -784,7 +784,7 @@ Done: verification green, ledger marks 6a, commit via git-committer.
 ### 6b · Notifications inbox (retro-wiring) — Opus 5 · high — ✅ landed + merged to main 2026-07-28 (delivery record: plan.md §Slice 6 "Stage 6b"; feature doc: `docs/features/community-inbox.md`)
 
 /feature Community layer, slice 6b — the inbox. Read
-`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+`docs/archive/community/plan.md` and `docs/architecture/community.md`
 §4 (notification) first; wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -859,7 +859,7 @@ in plan.md §Slice 6 "Stage 6b" + `docs/features/community-inbox.md`):
 ### 6c · Gallery + tags (+ the launch-gating decision) — Sonnet 5 · medium — ✅ landed + merged to main 2026-07-28 (slice 6 ✅ complete; delivery record: plan.md §Slice 6 "Stage 6c"; feature doc: `docs/features/community-browse.md`)
 
 /feature Community layer, slice 6c — gallery + tag browse. Read
-`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+`docs/archive/community/plan.md` and `docs/architecture/community.md`
 §7, §8, §11.3 first; wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):
@@ -931,7 +931,7 @@ in plan.md + `docs/features/community-browse.md`):
 ### 7a · The removal/cascade engine (headless) — Fable 5 · xhigh — ✅ landed + merged to main 2026-07-28 (delivery record: plan.md §Slice 7 "Stage 7a")
 
 /feature Community layer, slice 7a — removal cascades. Read
-`docs/roadmap/community/plan.md` and `docs/roadmap/community/architecture.md`
+`docs/archive/community/plan.md` and `docs/architecture/community.md`
 §5 (the cascade matrix — implement it EXACTLY) first. Precondition:
 slice 6 landed.
 
@@ -1020,7 +1020,7 @@ plan.md §Slice 7 "Stage 7a" + architecture §4/§5 *Built 7a* notes):
 ### 7b · Admin queue UI — Opus 5 · high — ✅ landed + merged to main 2026-07-28 (slice 7 ✅ complete; delivery record: plan.md §Slice 7 "Stage 7b"; feature doc: `docs/features/community-moderation.md`)
 
 /feature Community layer, slice 7b — the moderation queue. Read
-`docs/roadmap/community/plan.md`, `docs/roadmap/community/architecture.md`
+`docs/archive/community/plan.md`, `docs/architecture/community.md`
 §4 (content_report), §5 (incl. the *Built 7a* notes), §10.4 (SLA), and the
 7a "Delivered" block directly above this prompt first; wireframe — NOT in
 the repo, it lives in the Claude Design project
@@ -1120,8 +1120,8 @@ via git-committer.
 ### 8 · Nav + ShareSheet + OG + sitemap + slugs — Sonnet 5 · medium (ran on Opus 5 · high) — ✅ landed 2026-07-28 (slice 8 ✅ complete — **the community program is feature-complete**; delivery record: plan.md §Slice 8; feature doc: `docs/features/community-share-and-og.md`)
 
 /feature Community layer, slice 8 — nav integration + share/OG polish.
-Read `docs/roadmap/community/plan.md` (ledger + §Wireframes) and
-`docs/roadmap/community/architecture.md` §6, §7.1, §8 (OG) first;
+Read `docs/archive/community/plan.md` (ledger + §Wireframes) and
+`docs/architecture/community.md` §6, §7.1, §8 (OG) first;
 wireframe — NOT in the repo, it lives in the Claude Design project
 (fetch per plan.md §Wireframes: claude_design MCP, auth `/design-login`,
 DesignSync `get_file` with the project id — `list_projects` won't show it):

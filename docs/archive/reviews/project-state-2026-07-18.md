@@ -72,7 +72,7 @@ import-native suite, then commit (git-committer). ~Half a day including verifica
 
 1. **`memoryCombinedPass` A/B** — the flag ships OFF pending the operator running
    `npm run probe:combined-memory` and confirming no summary-quality loss
-   ([`memory-cost-and-combined-pass.md`](../operations/memory-cost-and-combined-pass.md)).
+   ([`memory-cost-and-combined-pass.md`](../../operations/memory-cost-and-combined-pass.md)).
    Roughly halves memory-maintenance COGS if it passes. Small and self-contained.
 2. **Retire `PUBLIC_LIBRARY_USER_ID`** — documented as transitional since the
    Discover catalog decouple; removal is the implied follow-up of that commit stream.
@@ -83,7 +83,7 @@ import-native suite, then commit (git-committer). ~Half a day including verifica
 
 ### 4.1 Finish GEN-2 — AI-assisted character creator (the track already in motion)
 
-The key finding of this snapshot: [`roadmap.md`](../roadmap/roadmap.md) GEN-2 says it
+The key finding of this snapshot: [`roadmap.md`](../../roadmap/roadmap.md) GEN-2 says it
 "needs a small server-side text-generation helper — none exists today." **That is no
 longer true.** The prompt-task spine (`runTask`: entitlement → reserve → claim →
 call-with-fallback → settle) plus the six per-field wands *are* that helper, live and
@@ -100,8 +100,8 @@ the smallest distance to a user-visible feature.
 
 ### 4.2 Playwright / Wave-6 test harness — before touching billing
 
-[`testing-strategy.md`](../roadmap/engineering/testing-strategy.md) calls Playwright
-E2E "highest priority"; [`code-quality-wave-6.md`](../archive/code-quality/wave-6.md)
+[`testing-strategy.md`](../../roadmap/engineering/testing-strategy.md) calls Playwright
+E2E "highest priority"; [`code-quality-wave-6.md`](../code-quality/wave-6.md)
 also carries eslint 47→0 and the ~26 remaining response casts → validators. Doing the
 E2E harness **before P6** means the subscription work lands with browser-level
 coverage of the money paths.
@@ -110,8 +110,8 @@ coverage of the money paths.
 
 - **P6**: Stripe subscription rail alongside the µUSD wallet, tier data model,
   subscription gates (P0 made a tier ≈ one number: the context window). Design:
-  [`pricing.md`](../roadmap/monetization/pricing.md) +
-  [`tier-subscription-planning.md`](../roadmap/monetization/tier-subscription-planning.md).
+  [`pricing.md`](../../roadmap/monetization/pricing.md) +
+  [`tier-subscription-planning.md`](../../roadmap/monetization/tier-subscription-planning.md).
   **Gated on decisions #2 and #4** (below) — validate COGS from `char-models.yaml` ×
   `stats:threads` and conversion from `/admin/analytics` first.
 - **P7**: depends on P6 (add-on plumbing). The `current-user.ts` FUTURE-privacy hook
@@ -121,7 +121,7 @@ coverage of the money paths.
 
 - **GEN-0 — image storage + moderation**: CSAM hash-match + classifier is a **hard
   launch blocker** for any generated image reaching a user. The design exists
-  ([`image-storage-and-moderation.md`](../roadmap/image-storage-and-moderation.md)) —
+  ([`image-storage-and-moderation.md`](../../roadmap/image-storage-and-moderation.md)) —
   execute it, don't redesign. Needs decision #7.
 - **GEN-1 — in-app image generation**: productize the `scripts/` pipeline
   (promptgen → novita-image → image-director); order portraits → scene → per-message.
@@ -131,9 +131,9 @@ coverage of the money paths.
 
 | Item | Doc | Note |
 |---|---|---|
-| SSRF `request-filtering-agent` migration | [`ssrf-request-filtering-agent-migration.md`](../roadmap/engineering/ssrf-request-filtering-agent-migration.md) | Closes fragility residual #27 (rebinding TOCTOU); natural companion to §2's ssrf work |
-| Zod on remaining mutating routes | [`wallet-reconciliation-and-zod.md`](../archive/code-quality/priority-4-wallet-reconciliation-and-zod.md) Part B | Part A appears **superseded** by fragility #22/#23 (settle anchor + sweep) — verify, then mark the doc |
-| Dependency upgrades phase 2 | [`dependency-upgrades-phase-2.md`](../roadmap/engineering/dependency-upgrades-phase-2.md) | Isolated leaf majors (sharp, transformers, lucide, js-yaml, TS 6) |
+| SSRF `request-filtering-agent` migration | [`ssrf-request-filtering-agent-migration.md`](../../roadmap/engineering/ssrf-request-filtering-agent-migration.md) | Closes fragility residual #27 (rebinding TOCTOU); natural companion to §2's ssrf work |
+| Zod on remaining mutating routes | [`wallet-reconciliation-and-zod.md`](../code-quality/priority-4-wallet-reconciliation-and-zod.md) Part B | Part A appears **superseded** by fragility #22/#23 (settle anchor + sweep) — verify, then mark the doc |
+| Dependency upgrades phase 2 | [`dependency-upgrades-phase-2.md`](../../roadmap/engineering/dependency-upgrades-phase-2.md) | Isolated leaf majors (sharp, transformers, lucide, js-yaml, TS 6) |
 
 ### 4.6 Anytime fillers & later
 
@@ -141,7 +141,7 @@ coverage of the money paths.
   the library has none); **PNG v3 card export** for owners.
 - **Later:** **P8 group / narrator mode** — needs its own design doc first (P2
   dependency now satisfied). ST-parity gaps
-  ([`st-feature-gaps.md`](../roadmap/sillytavern-parity/st-feature-gaps.md)) remain a
+  ([`st-feature-gaps.md`](../../roadmap/sillytavern-parity/st-feature-gaps.md)) remain a
   wishlist, not a dependency.
 
 ---
@@ -156,13 +156,13 @@ coverage of the money paths.
 - Prompt-management expansions **E1–E8** (each trigger-gated; none triggered) and
   **R17** boot-time incompatible-active-prompt detection.
 - Character revisions **Phase 2** named revisions — "only if users ask"
-  ([`character-editing-and-revisions.md`](../roadmap/character-editing-and-revisions.md)).
+  ([`character-editing-and-revisions.md`](../../roadmap/character-editing-and-revisions.md)).
 
 ---
 
 ## 6. Open manager decisions (they gate the plan, not the code)
 
-From [`roadmap.md`](../roadmap/roadmap.md) — status as of this snapshot:
+From [`roadmap.md`](../../roadmap/roadmap.md) — status as of this snapshot:
 
 1. **Extraction cadence** — *settled*: per-turn by default, exposed as a setting.
 2. **Tier numbers & launch A/B** (P6) — open. **Gates P6.**

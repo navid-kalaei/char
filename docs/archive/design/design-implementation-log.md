@@ -1,7 +1,7 @@
 # Hi-fi design implementation log
 
 One section per step of the `docs/design_handoff_hifi/` rollout (order per
-`docs/AGENT_PROMPT.md`): what landed, what deviates and why, what the designer
+`docs/archive/design/agent-prompt-hifi-rollout.md`): what landed, what deviates and why, what the designer
 still has to answer. Deviations are also marked in code with `// DESIGN-DEVIATION:`.
 
 ---
@@ -224,7 +224,7 @@ Deliberately NOT swept:
 
 ### 4. Two process fixes
 
-- The common preamble in `docs/design-implementation-prompts.md` now tells every
+- The common preamble in `docs/archive/design/design-implementation-prompts.md` now tells every
   session to read THIS log first (previously only the final sweep did, so step 1's
   deviations and open questions never reached prompts 2–10).
 - `scripts/community-social-tests.mjs` forged a "foreign" persona id as
@@ -490,7 +490,7 @@ owns their surface, so they would never have closed on their own. Answered:
 
 The unverified list above is not "we ran out of time" — each item needs data this
 dev database doesn't have, or a harness capability `/browse` lacks. They are
-collected into **Prompt 2.5** in `docs/design-implementation-prompts.md`, to run
+collected into **Prompt 2.5** in `docs/archive/design/design-implementation-prompts.md`, to run
 BEFORE step 3, with a pass criterion each:
 
 1. The three nav states that never rendered — Gallery entry, Discord online

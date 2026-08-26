@@ -6,7 +6,7 @@ duplication and dead residue, not sprawl. Work items are checkboxes, ranked
 biggest-cut-first within each batch.
 
 Verify after every batch: `npx tsc --noEmit` + `npm run lint`, plus the touched
-`test:*` suite. Sibling to `docs/CODE-FRAGILITY-AUDIT.md`.
+`test:*` suite. Sibling to `docs/archive/code-quality/code-fragility-audit.md`.
 
 Estimated total: **~300 lines, −1 dep** (cva, debatable).
 
