@@ -624,7 +624,7 @@ export function AppNav({
       <nav
         aria-label="Primary"
         className={cn(
-          "flex min-h-0 flex-1 flex-col",
+          "scroll-shadow-y flex min-h-0 flex-1 flex-col overflow-y-auto",
           // One collapsed metric system: 4px between icon rows (design 2a).
           // Expanded rows sit flush, so the gap is collapsed-only.
           opts.collapsed ? "items-center gap-1" : "w-full"
