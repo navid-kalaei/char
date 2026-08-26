@@ -1,36 +1,22 @@
-import { getSession } from "@/lib/auth/current-user";
-import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { AppShell } from "@/components/app-shell";
-import { PublicHeader } from "@/components/public-header";
 
 /**
- * THE public-page shell — the dual-state wrap every logged-out-reachable page
- * gets (set by community slice 1b; Discover, `/u/[handle]`, `/c/`, `/s/`,
- * `/p/`, `/i`, `/t/` mount it).
+ * THE public-page shell — the wrap every logged-out-reachable page gets (set by
+ * community slice 1b; Discover, `/u/[handle]`, `/c/`, `/s/`, `/p/`, `/i`,
+ * `/t/` mount it).
  *
- * Signed in → the ONE `AppShell` (the sidebar stays persistent as the user
- * moves between public and private surfaces); logged out → the lightweight
- * PublicHeader bar. This file used to hand-copy AppShell's body and had
- * drifted twice (no DiscordInviteModal, sequential awaits) — it now only picks
- * WHICH chrome, never re-implements it.
+ * Since the guest-sidebar change (2026-08-26) both states are the ONE
+ * `AppShell`: signed in it renders the full sidebar, logged out the GUEST
+ * sidebar (public destinations + flagship teasers + Sign in / Create account —
+ * see AppNav's `guest` prop). The old logged-out `PublicHeader` bar is retired.
  *
- * The session read here is only the branch decision; AppShell re-reads it
- * (cheap — Better Auth's cookie cache; getSession is deliberately not
- * memoized, see current-user.ts). Pages just wrap their body:
+ * Kept as a named door rather than inlining `AppShell` into every public page:
+ * it marks "this page is logged-out-reachable" at the mount site, and it is
+ * the seam if guest chrome ever needs to diverge again. Pages just wrap their
+ * body:
  *
  *   return <PublicShell>{body}</PublicShell>;
  */
-export async function PublicShell({ children }: { children: React.ReactNode }) {
-  const session = await getSession();
-
-  if (!session?.user) {
-    return (
-      <>
-        <PublicHeader discordOnline={await getDiscordOnlineCount()} />
-        {children}
-      </>
-    );
-  }
-
+export function PublicShell({ children }: { children: React.ReactNode }) {
   return <AppShell>{children}</AppShell>;
 }

@@ -11,6 +11,7 @@ import {
   Download,
   Images,
   LayoutGrid,
+  LogIn,
   LogOut,
   MessagesSquare,
   MoreHorizontal,
@@ -27,7 +28,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
+import { withParam } from "@/lib/url-params";
 import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH, STORIES_PATH } from "@/lib/community/urls";
+import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
@@ -373,6 +376,7 @@ function AccountMenu({
  */
 export function AppNav({
   isAdmin,
+  guest = false,
   userName,
   userEmail,
   discordOnline = null,
@@ -383,6 +387,13 @@ export function AppNav({
   children,
 }: {
   isAdmin: boolean;
+  /** Logged-out visitor (AppShell resolves it from the session). The SAME
+   *  sidebar renders with the public destinations only — the signed-in flagship
+   *  entries (Chats, My characters, Studio) stay VISIBLE as teasers (the proxy
+   *  bounces them to /login?next=…), and the account cluster becomes the
+   *  Sign in / Create account CTAs. Per-user chrome (bell, wallet, My images,
+   *  workshop, settings) is absent, and the per-user data hooks never fire. */
+  guest?: boolean;
   userName: string;
   userEmail: string;
   /** Live member count from getDiscordOnlineCount — null hides the count. */
@@ -431,8 +442,10 @@ export function AppNav({
   };
   // Entry point 1a. The static rail renders none of these rows, so a rail page
   // pays for the reads only once the overlay (the full sidebar) first opens.
-  const navImages = useNavImages(!isRail || overlayOpen);
-  const walletBalance = useWalletBalance(!isRail || overlayOpen);
+  // Guests never: both endpoints are authed, so an enabled fetch would only
+  // 401 into the error tracker on every public page view.
+  const navImages = useNavImages(!guest && (!isRail || overlayOpen));
+  const walletBalance = useWalletBalance(!guest && (!isRail || overlayOpen));
 
   // Navigating anywhere closes the transient surfaces. Adjusted during render
   // (the alternative to a sync effect) so it never sets state inside one.
@@ -540,17 +553,26 @@ export function AppNav({
       ? "Join the Char Discord"
       : `Join the Char Discord — ${discordOnline.toLocaleString()} online`;
 
-  const tailItems = isAdmin ? [ADMIN_ITEM, SETTINGS_ITEM] : [SETTINGS_ITEM];
+  const tailItems = guest ? [] : isAdmin ? [ADMIN_ITEM, SETTINGS_ITEM] : [SETTINGS_ITEM];
 
   // The browse extras close the primary run (after My images), ordered below
   // the daily loop rather than interleaved into it: the top slots go to the
   // habit surfaces (Chats, Studio), and Discover already IS the browse front
   // door at `/`. One array feeds the sidebar, the More sheet and `moreActive`.
+  // Guests keep the PUBLIC browse surfaces (Gallery `/i`, Stories `/s`) but not
+  // Favorites — that page is per-user, and unlike the flagship teasers above it
+  // sells nothing a visitor can picture.
   const browseItems: NavItem[] = [
     ...(showGallery ? [GALLERY_ITEM] : []),
     ...(showStories ? [STORIES_ITEM] : []),
-    FAVORITES_ITEM,
+    ...(guest ? [] : [FAVORITES_ITEM]),
   ];
+
+  // Where the auth CTAs land. `?next=` (consumed via safeNextPath by the auth
+  // pages) brings the visitor back to the public page they were reading; "/" is
+  // already the pages' default landing, so it stays a bare href.
+  const authHref = (base: "/login" | "/signup") =>
+    pathname === "/" ? base : withParam(base, "next", pathname);
 
   // Everything reachable only through the "More" sheet. The tab reads active
   // while you're on one of those routes, so the bar never shows a state where
@@ -645,15 +667,17 @@ export function AppNav({
           <>
             {/* My images (1a) — the viewer's own cross-character library, which
                 is a different thing from the community Gallery below it. */}
-            <MyImagesRow
-              active={isActive(MY_IMAGES_PATH)}
-              collapsed={opts.collapsed}
-              unseen={navImages.unseen}
-              rowClass={ROW}
-              railClass={RAIL_ROW}
-              idleClass={ROW_IDLE}
-              activeClass={ROW_ACTIVE}
-            />
+            {!guest ? (
+              <MyImagesRow
+                active={isActive(MY_IMAGES_PATH)}
+                collapsed={opts.collapsed}
+                unseen={navImages.unseen}
+                rowClass={ROW}
+                railClass={RAIL_ROW}
+                idleClass={ROW_IDLE}
+                activeClass={ROW_ACTIVE}
+              />
+            ) : null}
 
             {browseItems.map((item) => (
               <SidebarLink
@@ -664,22 +688,26 @@ export function AppNav({
               />
             ))}
 
-            {opts.collapsed ? (
-              <div className="my-2 h-px w-7 bg-secondary" aria-hidden />
-            ) : (
-              <p className="px-3 pb-[5px] pt-3.5 text-[10.5px] font-semibold tracking-[0.09em] text-muted-foreground/70">
-                WORKSHOP
-              </p>
-            )}
+            {!guest ? (
+              <>
+                {opts.collapsed ? (
+                  <div className="my-2 h-px w-7 bg-secondary" aria-hidden />
+                ) : (
+                  <p className="px-3 pb-[5px] pt-3.5 text-[10.5px] font-semibold tracking-[0.09em] text-muted-foreground/70">
+                    WORKSHOP
+                  </p>
+                )}
 
-            {WORKSHOP.map((item) => (
-              <SidebarLink
-                key={item.href}
-                item={item}
-                active={isActive(item)}
-                collapsed={opts.collapsed}
-              />
-            ))}
+                {WORKSHOP.map((item) => (
+                  <SidebarLink
+                    key={item.href}
+                    item={item}
+                    active={isActive(item)}
+                    collapsed={opts.collapsed}
+                  />
+                ))}
+              </>
+            ) : null}
           </>
         ) : null}
 
@@ -688,11 +716,13 @@ export function AppNav({
 
         {!opts.reduced ? (
           <>
-            <BellRow
-              active={isActive(INBOX_PATH)}
-              collapsed={opts.collapsed}
-              unread={unreadNotifications}
-            />
+            {!guest ? (
+              <BellRow
+                active={isActive(INBOX_PATH)}
+                collapsed={opts.collapsed}
+                unread={unreadNotifications}
+              />
+            ) : null}
 
             <SocialIconLink
               platform="discord"
@@ -734,15 +764,17 @@ export function AppNav({
             {/* Wallet — the balance's home. Beside Settings, not beside
                 "Generate more": a labelled row in the account cluster is what
                 keeps the figure from reading as a price. */}
-            <WalletRow
-              active={isActive(WALLET_ITEM)}
-              collapsed={opts.collapsed}
-              balance={walletBalance}
-              rowClass={ROW}
-              railClass={RAIL_ROW}
-              idleClass={ROW_IDLE}
-              activeClass={ROW_ACTIVE}
-            />
+            {!guest ? (
+              <WalletRow
+                active={isActive(WALLET_ITEM)}
+                collapsed={opts.collapsed}
+                balance={walletBalance}
+                rowClass={ROW}
+                railClass={RAIL_ROW}
+                idleClass={ROW_IDLE}
+                activeClass={ROW_ACTIVE}
+              />
+            ) : null}
 
             {tailItems.map((item) => (
               <SidebarLink
@@ -759,10 +791,39 @@ export function AppNav({
       {/* "Your latest" (1a): freshness above the profile row. The collapsed
           states deliberately have none — a floating content thumb beside the
           account avatar read as a second account. */}
-      {!opts.collapsed && !opts.reduced ? (
+      {!guest && !opts.collapsed && !opts.reduced ? (
         <YourLatestCard images={navImages.images} inflight={navImages.inflight} />
       ) : null}
 
+      {/* Guest: the account slot is the conversion point — always-visible auth
+          CTAs at the bottom of the sidebar (the PublicHeader's old pair).
+          Collapsed, the pair reduces to one door: the sign-in icon (the login
+          page links onward to signup). */}
+      {guest ? (
+        opts.collapsed ? (
+          <Link
+            href={authHref("/login")}
+            title="Sign in"
+            aria-label="Sign in"
+            data-attr="nav:sign-in"
+            className={cn(RAIL_ROW, ROW_IDLE, "mt-2")}
+          >
+            <LogIn className="h-[17px] w-[17px]" strokeWidth={2} />
+          </Link>
+        ) : (
+          <div className="mt-2 flex w-full flex-col gap-1.5">
+            <Link href={authHref("/signup")} data-attr="nav:create-account">
+              <Button className="w-full">Create account</Button>
+            </Link>
+            <Link href={authHref("/login")} data-attr="nav:sign-in">
+              <Button variant="ghost" className="w-full">
+                Sign in
+              </Button>
+            </Link>
+          </div>
+        )
+      ) : (
+      <>
       {/* Account card — the only place Sign out lives on desktop. */}
       <div
         data-account-menu
@@ -815,6 +876,8 @@ export function AppNav({
           )}
         </button>
       </div>
+      </>
+      )}
     </>
   );
 
@@ -891,6 +954,22 @@ export function AppNav({
             <BrandMark className="h-6 w-6 text-[12.5px]" />
             <span className="text-[15px] font-semibold tracking-tight">Char</span>
           </Link>
+          {guest ? (
+            // Guest: the auth pair is the mobile header's whole right side —
+            // h-11 keeps the 44px touch target, as the old PublicHeader did.
+            <div className="flex items-center gap-1.5">
+              <Link href={authHref("/login")} data-attr="nav:sign-in">
+                <Button variant="ghost" size="sm" className="h-11">
+                  Sign in
+                </Button>
+              </Link>
+              <Link href={authHref("/signup")} data-attr="nav:create-account">
+                <Button size="sm" className="h-11">
+                  Create account
+                </Button>
+              </Link>
+            </div>
+          ) : (
           <div className="flex items-center gap-1.5">
           {/* Wireframe §3a: the bell sits top-right of the mobile header, since
               the bottom bar's four slots are destinations and this is chrome. */}
@@ -943,6 +1022,7 @@ export function AppNav({
             ) : null}
           </div>
           </div>
+          )}
         </header>
         ) : null}
 
@@ -1030,27 +1110,33 @@ export function AppNav({
                 onNavigate={() => setMoreOpen(false)}
               />
             ))}
-            {/* Mobile has no sidebar, so the sheet is the only door to the
-                image library from the phone chrome. */}
-            <SheetLink
-              item={MY_IMAGES_ITEM}
-              active={isActive(MY_IMAGES_PATH)}
-              onNavigate={() => setMoreOpen(false)}
-            />
-            <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
-            <p className="px-2.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground/80">
-              WORKSHOP
-            </p>
-            {WORKSHOP.map((item) => (
-              <SheetLink
-                key={item.href}
-                item={item}
-                active={isActive(item)}
-                onNavigate={() => setMoreOpen(false)}
-              />
-            ))}
+            {!guest ? (
+              <>
+                {/* Mobile has no sidebar, so the sheet is the only door to the
+                    image library from the phone chrome. */}
+                <SheetLink
+                  item={MY_IMAGES_ITEM}
+                  active={isActive(MY_IMAGES_PATH)}
+                  onNavigate={() => setMoreOpen(false)}
+                />
+                <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
+                <p className="px-2.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground/80">
+                  WORKSHOP
+                </p>
+                {WORKSHOP.map((item) => (
+                  <SheetLink
+                    key={item.href}
+                    item={item}
+                    active={isActive(item)}
+                    onNavigate={() => setMoreOpen(false)}
+                  />
+                ))}
 
-            <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
+                <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
+              </>
+            ) : browseItems.length > 0 ? (
+              <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
+            ) : null}
 
             <SocialIconLink
               platform="discord"
@@ -1068,6 +1154,31 @@ export function AppNav({
               )}
             </SocialIconLink>
 
+            {guest ? (
+              <>
+                {/* Guest: the sheet's account cluster is the auth pair —
+                    Create account carries the accent, Sign in stays quiet. */}
+                <Link
+                  href={authHref("/signup")}
+                  onClick={() => setMoreOpen(false)}
+                  data-attr="nav:create-account"
+                  className={cn(SHEET_ROW, "text-primary hover:bg-secondary")}
+                >
+                  <LogIn className="h-4 w-4" strokeWidth={2} />
+                  Create account
+                </Link>
+                <Link
+                  href={authHref("/login")}
+                  onClick={() => setMoreOpen(false)}
+                  data-attr="nav:sign-in"
+                  className={cn(SHEET_ROW, ROW_IDLE)}
+                >
+                  <LogIn className="h-4 w-4" strokeWidth={2} />
+                  Sign in
+                </Link>
+              </>
+            ) : (
+              <>
             <WalletRow
               active={isActive(WALLET_ITEM)}
               collapsed={false}
@@ -1098,6 +1209,8 @@ export function AppNav({
               <LogOut className="h-4 w-4" strokeWidth={2} />
               {signingOut ? "Signing out…" : "Sign out"}
             </button>
+              </>
+            )}
           </div>
         </div>
       ) : null}

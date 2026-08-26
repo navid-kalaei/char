@@ -346,7 +346,7 @@ export default async function CharacterPage(props: PageProps) {
               You’re browsing as a guest — the page is fully readable.
             </p>
             {/* A quiet LINK, not a filled button — owner ruling on open
-                question 16: with the PublicHeader's Sign in and the blue Start
+                question 16: with the guest sidebar's Sign in and the blue Start
                 chat on the same screen, this strip must not be a third primary. */}
             <Link
               href={`/login?next=${encodeURIComponent(canonicalPath)}`}

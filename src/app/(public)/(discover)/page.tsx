@@ -481,35 +481,26 @@ export default async function Home(
     // Wider than the global `container` (1400px): Discover is a browsing grid,
     // so it uses the list-page ceiling (110rem) and keeps the container's exact
     // padding scale — the sticky toolbar's -mx-4/lg:-mx-8 bleed depends on it.
-    <main
-      className={`mx-auto w-full max-w-[110rem] space-y-6 px-4 pb-6 lg:px-8 ${
-        // Signed in, the "Discover" header row fills the top; logged out that row
-        // is gone, so drop the top padding — the sticky toolbar sits right under
-        // the public bar instead of floating below dead air.
-        userId ? "pt-6" : "pt-2"
-      }`}
-    >
+    <main className="mx-auto w-full max-w-[110rem] space-y-6 px-4 pb-6 pt-6 lg:px-8">
       {/* Page header. The top nav bar is gone, so the page owns its own title —
-          and "Create character" is a page action now, not a nav item. Logged
-          out, PublicHeader already owns the top bar, so the "Discover" title +
-          action row is dropped entirely (a second row below the bar reads as a
-          double nav and just wastes vertical space). */}
-      {userId && (
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold -tracking-[0.02em]">Discover</h1>
-            <p className="mt-0.5 text-[13.5px] text-muted-foreground">
-              Pick a character to start chatting.
-            </p>
-          </div>
-          <Link href={IDEA_NEW_PATH} className="shrink-0">
-            <Button>
-              <Plus className="mr-1.5 h-3.5 w-3.5" strokeWidth={2.4} />
-              Create character
-            </Button>
-          </Link>
+          and "Create character" is a page action now, not a nav item. Guests get
+          the same row since the guest sidebar replaced the PublicHeader top bar
+          (2026-08-26): there's no bar to double up with anymore, and the Create
+          teaser bounces to /login?next= via the proxy. */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold -tracking-[0.02em]">Discover</h1>
+          <p className="mt-0.5 text-[13.5px] text-muted-foreground">
+            Pick a character to start chatting.
+          </p>
         </div>
-      )}
+        <Link href={IDEA_NEW_PATH} className="shrink-0">
+          <Button>
+            <Plus className="mr-1.5 h-3.5 w-3.5" strokeWidth={2.4} />
+            Create character
+          </Button>
+        </Link>
+      </div>
 
       {items.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
@@ -556,7 +547,7 @@ export default async function Home(
     </main>
   );
 
-  // The dual-state shell (AppNav for signed-in, PublicHeader for logged-out)
-  // is PublicShell — one definition shared with every public community page.
+  // The shell (full sidebar signed-in, guest sidebar logged-out) is
+  // PublicShell — one definition shared with every public community page.
   return <PublicShell>{body}</PublicShell>;
 }

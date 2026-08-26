@@ -112,7 +112,11 @@
     ".next-billing-ui/types/**/*.ts",
     ".next-billing-ui/dev/types/**/*.ts",
     ".next-adminqa/types/**/*.ts",
-    ".next-adminqa/dev/types/**/*.ts"
+    ".next-adminqa/dev/types/**/*.ts",
+    ".next-guest-qa/types/**/*.ts",
+    ".next-guest-qa/dev/types/**/*.ts",
+    ".next-qa/types/**/*.ts",
+    ".next-qa/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

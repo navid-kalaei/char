@@ -33,6 +33,13 @@ import { DiscordInviteModal } from "@/components/discord-invite-modal";
  * Carries NO gates: the calling layout owns those. `getSession()` is re-read
  * rather than threaded in — it is not React-cached on purpose (current-user.ts
  * explains why), and Better Auth's cookie cache makes the second read cheap.
+ *
+ * NO session → the GUEST shell: the same sidebar/mobile chrome with the public
+ * destinations, flagship teasers (the proxy bounces them to /login?next=…) and
+ * Sign in / Create account in the account slot — see the `guest` prop on
+ * AppNav. That's how logged-out visitors get the sidebar on the public pages
+ * (PublicShell mounts this), instead of the retired PublicHeader bar. The
+ * signed-in-only reads (unread count) and chrome (invite modal) are skipped.
  */
 export async function AppShell({
   variant = "full",
@@ -42,6 +49,7 @@ export async function AppShell({
   children: React.ReactNode;
 }) {
   const session = await getSession();
+  const guest = !session?.user;
   // isActiveAdmin (admin AND 2FA-satisfied), never a raw role check — auth.md
   // §12 rule 4. Accepts null/undefined, so the optional session needs no guard.
   const isAdmin = isActiveAdmin(session?.user);
@@ -59,6 +67,7 @@ export async function AppShell({
     <AppThemeShell initialThemeClass={genderThemeClass(session?.user?.gender)} isAdmin={isAdmin}>
       <AppNav
         variant={variant}
+        guest={guest}
         isAdmin={isAdmin}
         userName={session?.user?.name ?? ""}
         userEmail={session?.user?.email ?? ""}
@@ -70,8 +79,10 @@ export async function AppShell({
         {children}
       </AppNav>
       {/* Full chrome only: the invite ask's own doc wants re-asks landing when
-          the user is DONE chatting — never over a room, canvas or viewer. */}
-      {variant === "full" ? <DiscordInviteModal /> : null}
+          the user is DONE chatting — never over a room, canvas or viewer. And
+          signed-in only: the modal's funnel is a member-growth ask, and its
+          first-visit trigger would pop over a visitor's very first page. */}
+      {variant === "full" && !guest ? <DiscordInviteModal /> : null}
     </AppThemeShell>
   );
 }
