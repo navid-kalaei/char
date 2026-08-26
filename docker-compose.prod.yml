@@ -235,6 +235,8 @@ services:
       CHAR_GALLERY: ${CHAR_GALLERY:-}
       # Sidebar/tab Gallery nav appears at this many public images (floor 1).
       CHAR_GALLERY_NAV_MIN: ${CHAR_GALLERY_NAV_MIN:-24}
+      # Sidebar/tab Stories nav appears at this many public stories (floor 1).
+      CHAR_STORIES_NAV_MIN: ${CHAR_STORIES_NAV_MIN:-5}
       # Favorites (community slice 6a) — the only brake on the ☆ (no §9 gate).
       CHAR_FAVORITE_RATE_PER_MIN: ${CHAR_FAVORITE_RATE_PER_MIN:-60}
       CHAR_FAVORITE_RATE_PER_DAY: ${CHAR_FAVORITE_RATE_PER_DAY:-2000}
