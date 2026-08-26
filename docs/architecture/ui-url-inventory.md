@@ -165,8 +165,8 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 
 ## 3. Public pages (logged-out reachable)
 
-All in the `(public)` group → 18+/onboarding gates + `PublicShell` (signed-in:
-`AppNav`; logged-out: `PublicHeader`). The per-visit 18+ `ConsentGate` is NOT a
+All in the `(public)` group → 18+/onboarding gates + `PublicShell` (the ONE
+`AppShell` mount: full sidebar signed-in, guest sidebar logged-out). The per-visit 18+ `ConsentGate` is NOT a
 group concern: it is mounted in the **root** layout (`src/app/layout.tsx`) and
 covers every route on the platform, signed-in included, except the two exact
 paths in `EXEMPT_PATHS` (`/terms`, `/eighteen-plus`) — which is why those two
@@ -538,8 +538,8 @@ Each rule is falsifiable: point at a URL and check it.
     crawler — because a public URL is a promise about what is at it, and because
     §8.1's whole indexing argument collapses the moment a crawler and a reader
     see different pages (that is cloaking, and search engines treat it as such).
-    What the session MAY change: the shell around the body (`PublicShell` swaps
-    `PublicHeader` for `AppNav`), affordance state that is per-viewer by
+    What the session MAY change: the shell around the body (the guest vs
+    signed-in sidebar), affordance state that is per-viewer by
     definition (the ☆'s filled/empty, which reaction glyphs are yours, whether a
     tap prompts sign-in), and OWNER controls added beside the content (Edit
     instead of Report, the creator's hidden-image tiles, the inline profile

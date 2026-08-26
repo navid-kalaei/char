@@ -235,9 +235,11 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   the shell (sidebar + mobile chrome wrapped around the page body) and is
 >   mounted in **EIGHT** places (through TWO definitions — `src/components/app-shell.tsx`
 >   for the full shell, `src/components/rail-shell.tsx` for the rail): `(app)/layout.tsx`, `PublicShell`
->   (`src/components/public-shell.tsx` — the dual-state wrap every public page
->   uses: signed-in shell / logged-out `PublicHeader`; Discover (`/`), `/u/[handle]`,
->   `/c`, `/s`, `/p`, `/i`, `/t` all mount it), `chats/(index)/layout.tsx`
+>   (`src/components/public-shell.tsx` — the named door every public page uses;
+>   since 2026-08-26 it just mounts `AppShell`, which renders the full sidebar
+>   signed-in or the GUEST sidebar logged-out (public destinations + teasers +
+>   auth CTAs, per-user chrome and authed hooks off — `guest` prop on `AppNav`);
+>   Discover (`/`), `/u/[handle]`, `/c`, `/s`, `/p`, `/i`, `/t` all mount it), `chats/(index)/layout.tsx`
 >   (the full shell for `/chats` + `/chats/import`) and `images/(index)/layout.tsx`
 >   (My images) — both via `AppShell` — then the rail mounts: `chats/[id]/layout.tsx`
 >   (forced `variant="rail"`: 64px icon rail, no mobile chrome — chat's art

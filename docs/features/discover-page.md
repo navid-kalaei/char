@@ -123,8 +123,9 @@ Jump back in                          See all →     ← signed-in + has chats 
   layout does not cover it. A shell or gate change made only in
   `(app)/layout.tsx` will silently skip Discover. See
   `architecture/app-shell-and-navigation.md`.
-- **`PublicHeader` is deliberately not sticky.** The toolbar sticks at `top-0`
-  now, so a sticky public header would sit under it and collide.
+- **No top bar in either state** (guest sidebar since 2026-08-26 — logged-out
+  visitors get the same sidebar shell). The toolbar sticks at `top-0`; nothing
+  may sit above it.
 
 ## Tests
 

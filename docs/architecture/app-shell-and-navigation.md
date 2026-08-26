@@ -46,20 +46,27 @@ studio's rail copy, `PublicShell`'s signed-in copy). The mounts:
 | File | Covers | Variant |
 | --- | --- | --- |
 | `src/app/(app)/layout.tsx` (via `AppShell`) | every authenticated page except `/`, `/u/*`, `/chats/*`, `/images/*` and `/studio/*` | `full` |
-| `src/components/public-shell.tsx` (`PublicShell`) | every public page's signed-in branch — `/` (Discover) and `/u/[handle]` today, later community pages as they ship | `full` |
+| `src/components/public-shell.tsx` (`PublicShell`) | every public page, BOTH states — `/` (Discover), `/u/[handle]`, `/c`, `/s`, `/p`, `/i`, `/t`. Logged out this is the GUEST shell (see below) | `full` |
 | `src/app/chats/(index)/layout.tsx` (via `AppShell`) | `/chats`, `/chats/import` | `full` |
 | `src/app/images/(index)/layout.tsx` (via `AppShell`) | `/images` (My images) | `full` |
 | `src/app/images/[ref]/layout.tsx` (via `RailShell`) | `/images/[ref]` — the private image viewer; same posture as the signed-in `/i/[id]` (in flow beside the rail on desktop, full-bleed on phones, `AppFooter` skips it via `isMyImagePage`) | `rail` (forced) |
 | `src/app/chats/[id]/layout.tsx` (via `RailShell`) | `/chats/[id]` (+ `/[chatId]`) | `rail` (forced) |
-| `src/app/(public)/i/[id]/page.tsx` (via `RailShell`, signed-in branch only) | `/i/[id]` — the image lightbox; logged out it stays a bare `fixed inset-0` overlay under `PublicHeader`-less chrome. Desktop only in effect: the rail has no mobile chrome, and the lightbox is full-bleed on phones | `rail` (forced) |
+| `src/app/(public)/i/[id]/page.tsx` (via `RailShell`, signed-in branch only) | `/i/[id]` — the image lightbox; logged out it stays a bare `fixed inset-0` overlay with no shell chrome. Desktop only in effect: the rail has no mobile chrome, and the lightbox is full-bleed on phones | `rail` (forced) |
 | `src/app/studio/layout.tsx` (via `RailShell`) | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/roadmap/studio/architecture.md); carries its own gates (18+ → onboarding), same order as the chat tree | `rail` (forced) |
 
 **Public pages mount the shell through ONE component** (community slice 1b):
-`PublicShell` owns the dual-state wrap — signed-in → `<AppShell>`, logged-out →
-`PublicHeader` (`src/components/public-header.tsx`, the light
-Sign-in/Create-account bar). It only picks WHICH chrome; it never
-re-implements it — its previous hand-copy of AppShell's body had drifted twice
-(sequential awaits, no `DiscordInviteModal`).
+`PublicShell` — since the guest-sidebar change (2026-08-26) a thin named door
+straight to `<AppShell>`, which resolves the session itself. Signed in →
+the full sidebar; logged out → the **GUEST shell**: the SAME `AppNav` with
+`guest` set — public destinations (Discover, Gallery, Stories) plus the
+flagship teasers (Chats, My characters, Studio — the proxy bounces them to
+`/login?next=…`, and login/signup consume `next` via `safeNextPath`), auth
+CTAs in the account slot / mobile header / More sheet, NO per-user chrome
+(bell, Wallet, My images, WORKSHOP, Settings), and the authed data hooks
+(`useNavImages`, `useWalletBalance`) disabled so public pages never fire
+401ing fetches. The old logged-out `PublicHeader` bar is deleted. Guarded by
+`src/components/app-nav.test.tsx`. The old hand-copy lesson still applies:
+`PublicShell` never re-implements chrome, it mounts `AppShell`.
 
 **Discover lives in the `(public)` route group, not `(app)`** — it is reachable
 logged-out and is also the default post-auth landing. So the `(app)` layout does

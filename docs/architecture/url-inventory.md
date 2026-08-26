@@ -38,8 +38,9 @@ Format per entry: **URL — page name.** What it's for · example · params ·
 conditional behavior. Source = the page file under `src/app/`, `/page.tsx`
 implied. Everything in the `(public)` group inherits the 18+/onboarding gates +
 `PublicShell` from its layout, and **every entry here is dual-state**: signed-in
-visitors get the `AppNav` shell, logged-out visitors get `PublicHeader` + the
-per-visit `ConsentGate` 18+ modal — noted once here, true for all of them.
+visitors get the full `AppNav` shell, logged-out visitors get the GUEST sidebar
+(same `AppNav`, auth CTAs, no per-user chrome) + the per-visit `ConsentGate`
+18+ modal — noted once here, true for all of them.
 `/start` and the two static pages are bare top-level routes that self-gate.
 
 - **`/` — Discover.** The landing page and main browse surface: one ranked grid

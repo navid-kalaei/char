@@ -33,8 +33,8 @@ logged-out-reachable content page beyond Discover, and — more importantly —
    The sitewide adult self-labels (`rating: ["adult", RTA]`) live in the root
    layout `other:` — already global, don't repeat.
 7. **Shell**: wrap the body in `<PublicShell>` (`src/components/public-shell.tsx`)
-   — the ONE dual-state mount (signed-in `AppThemeShell`+`AppNav`, logged-out
-   `PublicHeader`). See `docs/architecture/app-shell-and-navigation.md`.
+   — the ONE public-page mount of `AppShell` (full sidebar signed-in, GUEST
+   sidebar logged-out). See `docs/architecture/app-shell-and-navigation.md`.
 8. **Analytics**: mount `TrackEntityView`
    (`src/components/community/track-entity-view.tsx`) with the §9
    `EntityViewProps` contract (`src/lib/community/analytics.ts`). PostHog
