@@ -93,7 +93,7 @@ Jump back in                          See all →     ← signed-in + has chats 
 
 | Concern | File |
 | --- | --- |
-| Data assembly, view keywords, spotlight pick, page header, shell mount | `src/app/(public)/page.tsx` |
+| Data assembly, view keywords, spotlight pick, page header, shell mount | `src/app/(public)/(discover)/page.tsx` |
 | Chip labels + the sort registry (label AND comparator per `SortKey`) | `src/lib/discover/discover-rank.ts` |
 | The usage→character fan-in join (and why it exists) | `src/lib/discover/discover-usage.ts` |
 | Reaction counts (the "Most loved" signal) | `src/lib/discover/discover-reactions.ts` |

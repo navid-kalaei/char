@@ -65,7 +65,7 @@ card JSON + avatar hash) with **per-user pointers**. Key consequences:
 |---|---|---|
 | Create returns `characterId: cardId` (the content hash) | `src/lib/characters.ts:483-485` | The app-level character id **is** the content hash of that exact snapshot. |
 | Chats store only `characterId` | `src/db/schema/chat.ts` (`chat.characterId`) | A chat references **one immutable snapshot**, not a live mutable record. |
-| Cards are immutable; identical content dedupes | `src/lib/character-store.ts` (`putCard`), `src/db/schema/character.ts` | An "edit" **cannot** mutate in place — it necessarily produces a **new `cardId`**. |
+| Cards are immutable; identical content dedupes | `src/lib/characters/character-store.ts` (`putCard`), `src/db/schema/character.ts` | An "edit" **cannot** mutate in place — it necessarily produces a **new `cardId`**. |
 | Avatars are content-addressed and never deleted | `src/lib/character-store.ts:42` | Old snapshots/avatars stay resolvable forever; storage cost is negligible. |
 
 **Therefore chats are already pinned to the exact snapshot they started with**, and **old
@@ -195,7 +195,7 @@ owner has since removed the character).
   "Edit"), and on save the user lands on their new private character with a one-line
   "Saved as your copy — the original is unchanged." The public original stays in Discover;
   the copy appears in the user's library. Never silently duplicate without naming it.
-- **Imported (untrusted) cards** (`character_imported`, `src/lib/character-trust.ts`):
+- **Imported (untrusted) cards** (`character_imported`, `src/lib/characters/character-trust.ts`):
   editing is allowed, but `system_prompt`/jailbreak stay demoted. *Recommendation:*
   - (A) Never launder (sticky untrusted). (B) Always launder on edit. (C) Field-level
     provenance.
@@ -233,7 +233,7 @@ owner has since removed the character).
 - **Editing while a chat is mid-generation elsewhere:** the in-flight request already
   captured its snapshot — safe; confirm.
 - **Deleting/archiving a snapshot a chat is pinned to:** must not orphan the chat. Block
-  hard-delete of referenced snapshots; prefer archive (`src/lib/character-archive.ts`).
+  hard-delete of referenced snapshots; prefer archive (`src/lib/characters/character-archive.ts`).
 - **Name changes** don't rewrite `{{char}}` in already-generated text (resolved at
   compose) — acceptable; state it explicitly.
 - **`world`/lorebook link travels with the snapshot** (it does today).
@@ -307,15 +307,15 @@ history-depth pricing gate (blocked on subscription tiers) — indexed in `docs/
 | Concern | Path |
 |---|---|
 | Character DB schema (card / pointer / archive / imported / published) | `src/db/schema/character.ts` |
-| Card types & normalization (V2/V3 spec, sampling, depthPrompt) | `src/lib/character-card.ts` |
-| Content-addressed store (cards, avatars, pointers) | `src/lib/character-store.ts` |
+| Card types & normalization (V2/V3 spec, sampling, depthPrompt) | `src/lib/characters/character-card.ts` |
+| Content-addressed store (cards, avatars, pointers) | `src/lib/characters/character-store.ts` |
 | CRUD + create (`characterId: cardId`) | `src/lib/characters.ts:483-485` |
 | Create form (reuse for edit) | `src/app/(app)/characters/character-form.tsx` |
 | Create API (multipart) | `src/app/api/characters/create/route.ts` |
 | Archive/restore/delete endpoint | `src/app/api/characters/[id]/route.ts` |
-| Public library (Discover) | `src/lib/public-library.ts` |
+| Public library (Discover) | `src/lib/characters/public-library.ts` |
 | Publish mapping (republish = delete+recreate) | `src/lib/publish-map.ts` |
-| Trust / untrusted-card demotion | `src/lib/character-trust.ts` |
+| Trust / untrusted-card demotion | `src/lib/characters/character-trust.ts` |
 | Chat schema (`chat.characterId`) | `src/db/schema/chat.ts` |
-| Derived-data invalidation pattern (reference) | `src/lib/chats.ts` (`invalidateDerivedFrom`) |
+| Derived-data invalidation pattern (reference) | `src/lib/chat/chats.ts` (`invalidateDerivedFrom`) |
 | Related design — memory & dynamic characters | `docs/archive/memory/memory-and-dynamic-characters.md` |

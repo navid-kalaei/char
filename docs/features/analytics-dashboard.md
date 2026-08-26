@@ -27,12 +27,12 @@ metrics shipped first.
   new, session duration). Those need event capture first, then they accrue over
   days. That's Phase 1 — the `analytics_event` table
   (`src/db/schema/analytics.ts`) and `recordEvent` helper
-  (`src/lib/analytics-events.ts`) exist and the activation-funnel events
+  (`src/lib/analytics/analytics-events.ts`) exist and the activation-funnel events
   (`message_sent`, `message_send_failed`, `composer_focused`) fire; the wider
   behavioral set (page_view, chat_started, heartbeat, …) is still pending.
 - Tab: **`/admin/analytics`** (`src/app/(app)/admin/analytics/` — `page.tsx`,
   `charts.tsx`, `characters/`, `models/`). Data layer:
-  `src/lib/admin-analytics.ts` (SQL). Charts: dependency-free SVG/CSS (no chart
+  `src/lib/analytics/admin-analytics.ts` (SQL). Charts: dependency-free SVG/CSS (no chart
   lib installed).
 
 ---
@@ -111,7 +111,7 @@ demand, the same trade the `usage_event` tabs make.
 
 The **`analytics_event`** table (`src/db/schema/analytics.ts`: id, user_id,
 session_id, ts, name, props jsonb) and the `recordEvent()` helper
-(`src/lib/analytics-events.ts`, fire-and-forget like `recordUsage`, with a
+(`src/lib/analytics/analytics-events.ts`, fire-and-forget like `recordUsage`, with a
 `CLIENT_EVENTS` allowlist) are **shipped**. The activation-funnel events below
 (`message_sent`, `message_send_failed`, `composer_focused`) fire today; the rest
 of this table (page_view, chat_started/opened, heartbeat, model_switched) is the

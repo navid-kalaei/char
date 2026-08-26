@@ -59,7 +59,7 @@ Browser ──(Better Auth session cookie)──► Next.js ──(server-side o
 2. **char app data** — Postgres; every user-data read and mutation is scoped by
    the server-derived `userId` (child tables via an owned-parent subquery).
 3. **Provider credentials** — BYOK keys live in char's own Postgres store,
-   encrypted at rest (AES-256-GCM, `src/lib/secrets.ts`). Inference calls are
+   encrypted at rest (AES-256-GCM, `src/lib/connection/secrets.ts`). Inference calls are
    made server-side; the browser never holds a provider key.
 
 ---
@@ -226,7 +226,7 @@ a record of how the initial multi-user cutover happened.
 - ✅ Cross-tenant reads return **404, not 403/200** (no existence oracle) — falls
   out of `userId`-scoped queries.
 - ✅ BYOK keys held in char's own Postgres store, **encrypted at rest**
-  (AES-256-GCM, `src/lib/secrets.ts`); still write-only over the wire
+  (AES-256-GCM, `src/lib/connection/secrets.ts`); still write-only over the wire
   (`redactSettingsForClient`) — the browser never receives a key.
 - ✅ Postgres published to loopback only.
 - ✅ Same-origin CSRF check on mutating requests + `SameSite=Lax` cookies.
@@ -321,7 +321,7 @@ removed along with the filesystem-era test flow.)
 **New**
 
 - `docker-compose.yml`, `.env.local.example`
-- `src/middleware.ts` (since renamed `src/proxy.ts`)
+- `src/proxy.ts` (since renamed `src/proxy.ts`)
 - `src/lib/user-paths.ts`
 - `src/lib/auth/{auth.ts,db.ts,current-user.ts,st-provision.ts,client.ts}`
   (`st-provision.ts` since removed with the ST decoupling — §4.5)
@@ -338,8 +338,8 @@ removed along with the filesystem-era test flow.)
 
 - `src/lib/st.ts` — per-handle ST sessions (linchpin of ST isolation at the time;
   **since removed** — ST is gone, §4.5).
-- `src/lib/chats.ts` — per-user paths + per-user lock keys.
-- `src/lib/characters.ts` — per-user ST client (now char-native storage); dropped
+- `src/lib/chat/chats.ts` — per-user paths + per-user lock keys.
+- `src/lib/characters/characters.ts` — per-user ST client (now char-native storage); dropped
   the leaky cache.
 - `src/lib/{settings,personas,lorebooks,chat-archive,chat-trash,character-archive,vector-memory,summariser,import}.ts`
   — `userId` threading; fresh-array ENOENT defaults.

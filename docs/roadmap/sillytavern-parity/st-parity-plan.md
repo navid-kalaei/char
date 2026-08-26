@@ -55,7 +55,7 @@ Usage: paste the block after `/goal ` in a session, or run
 > the as-built record.
 
 **Impact: high. Effort: small.** Three V2-card fields are read by
-`src/lib/characters.ts` but never used in `src/lib/prompts/prompt-composer.ts`:
+`src/lib/characters/characters.ts` but never used in `src/lib/prompts/prompt-composer.ts`:
 
 - `post_history_instructions` → must land **after chat history** (ST puts it last among
   system content, just before/with the jailbreak slot). Honor `{{original}}`: if the
@@ -178,7 +178,7 @@ Stop after 35 turns if not complete.
 
 **Impact: medium (worldbook fidelity). Effort: small-medium.** ST scans recursively:
 text of activated entries is itself scanned, so entries can chain. Implement in
-`src/lib/lorebooks.ts`:
+`src/lib/lorebooks/lorebooks.ts`:
 
 - Multi-pass loop: after each pass, append newly activated entries' content to the scan
   text; repeat until no new activations or a max-pass cap (ST default: unbounded with
@@ -245,7 +245,7 @@ Stop after 30 turns if not complete.
 
 ## Phase 6 — Macro engine expansion
 
-**Impact: low-medium (card compatibility). Effort: small.** `src/lib/templating.ts` only
+**Impact: low-medium (card compatibility). Effort: small.** `src/lib/prompts/templating.ts` only
 handles `{{char}}`/`{{user}}`. Cards using other ST macros show literal `{{...}}` text.
 Implement the common set, ST-compatible:
 

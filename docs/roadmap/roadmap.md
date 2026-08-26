@@ -28,7 +28,7 @@ The 2026-06-03 list has largely landed. Verified shipped (audit 2026-06-28 + mem
 
 | Was roadmap item | Status | Evidence |
 |---|---|---|
-| Discover homepage | ✅ shipped | `src/app/(public)/page.tsx`, `DiscoverHero/Row/Browser` |
+| Discover homepage | ✅ shipped | `src/app/(public)/(discover)/page.tsx`, `DiscoverHero/Row/Browser` |
 | Lorebook → persona injection (bug) | ✅ fixed | `mergePersonaLorebook()` `prepare-chat-turn.ts:221` |
 | Database backup/restore | ✅ shipped | `docs/operations/backups.md`, one-archive backup |
 | Error tracking / structured logging | ✅ shipped | Sentry→GlitchTip via `src/lib/report-error.ts` |
@@ -42,7 +42,7 @@ The 2026-06-03 list has largely landed. Verified shipped (audit 2026-06-28 + mem
 | Analytics dashboard | ✅ shipped | `/admin/analytics` (Phase 0) |
 | Connection profiles / in-chat model switching | ✅ shipped | `connection-switcher.tsx`, `/api/connection/active` |
 | Dynamic per-chat memory tier (entity store + "Memory" panel) | ✅ shipped | `chat_memory_entity`, `src/lib/entity-extraction/`; design → [`../architecture/memory.md`](../architecture/memory.md) |
-| Model-capability-aware context budget allocator (P0) | ✅ shipped | `src/lib/context-budget.ts`, per-turn in `chat/route.ts` |
+| Model-capability-aware context budget allocator (P0) | ✅ shipped | `src/lib/prompts/context-budget.ts`, per-turn in `chat/route.ts` |
 | Scene-state / presence object + presence-aware reminder (P1+P2) | ✅ shipped (2026-07-16) | `chat_scene_state`, scene ride-along in `src/lib/entity-extraction/`, `composer.scene` + `ABSENCE_DIRECTIVE` in the composer; → [`../architecture/memory.md`](../architecture/memory.md) §6 |
 | Promotion: entity → character card (P5) | ✅ shipped | `promoteEntity` (`chat-memory-entities.ts`), `POST …/memory/[entityId]/promote`, drawer "save as character" |
 
@@ -114,7 +114,7 @@ per-model `C` (`usage-pricing.ts`), and a per-model reasoning-reserve multiplier
 - **Why first:** biggest single quality win (stops forgetting) *and* the mechanism every other
   item depends on. Independently shippable and valuable before any tier exists.
 - **Design:** memory doc §3.1, §3.2. **Verify:** planted-fact recall across a model switch.
-  **Shipped:** `src/lib/context-budget.ts` (pure allocator), wired in `chat/route.ts`
+  **Shipped:** `src/lib/prompts/context-budget.ts` (pure allocator), wired in `chat/route.ts`
   (recomputed per turn), `prompt-composer.ts` (split + §3.2 degradation), summary/keep-recent
   driven off budget in `chat-summarisation.ts` + `summariser.ts`; tests `npm run test:context-budget`.
 
@@ -147,7 +147,7 @@ scene-state; the active-scene pointer + presence gate stay in P2/P8). The **Tier
 folded in** (memory doc §10.1–10.4): memory-tier invalidation/rollback on edit/swipe/regenerate/
 truncate, NSFW-safe refusal handling, an eval harness (planted fact + state mutation), and
 untrusted-data treatment (auto-written memory injects only as labeled world-info, never a directive).
-- **Design:** memory doc §6, §4.1, §10 Tier A. **Shipped:** `src/lib/chat-memory-entities.ts` +
+- **Design:** memory doc §6, §4.1, §10 Tier A. **Shipped:** `src/lib/memory/chat-memory-entities.ts` +
   `entity-extraction.ts`, `chat_memory_entity` table, wired in `prepare-chat-turn.ts` (injection)
   + `chat/route.ts` (post-reply extraction); architecture in
   [`memory.md`](../architecture/memory.md); tests `npm run test:memory`. **Decision (signed off):**

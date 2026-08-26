@@ -32,7 +32,7 @@ desktop (≥ lg)                          mobile (< lg)
 
 ## The one thing to know first
 
-> **`AppNav` is the shell, not a bar — and while SIX places mount it, they all
+> **`AppNav` is the shell, not a bar — and while EIGHT places mount it, they all
 > go through ONE definition: `src/components/app-shell.tsx`.**
 
 `src/components/app-nav.tsx` takes `children` and renders a flex row: the
@@ -302,8 +302,7 @@ inherits the same vars. Two rules keep that honest:
 | The shell: sidebar (one column, every state), mobile header, tab bar, More sheet, account menu, the rail's overlay expand | `src/components/app-nav.tsx` |
 | THE shell definition — `AppShell` (full: + `DiscordInviteModal`) and `RailShell` (= `AppShell variant="rail"`), with the per-request shell data. The ONLY module allowed to import `AppNav`/`AppThemeShell` (guard: `src/components/app-shell-mounts.test.ts`) | `src/components/app-shell.tsx` |
 | Mount for every authenticated page except `/`, `/u/*`, `/chats/*`, `/images/*` and `/studio/*` | `src/app/(app)/layout.tsx` |
-| Mount for public pages (dual-state: signed-in `AppShell` / logged-out header) | `src/components/public-shell.tsx` |
-| The logged-out light bar public pages share | `src/components/public-header.tsx` |
+| Mount for public pages (dual-state: signed-in `AppShell` / logged-out GUEST `AppShell`) | `src/components/public-shell.tsx` |
 | Mount for `/chats/[id]` (forced `variant="rail"`, no mobile chrome) | `src/app/chats/[id]/layout.tsx` |
 | Mount for `/studio` tree (rail; carries its own gates) | `src/app/studio/layout.tsx` |
 | Mount for `/i/[id]` signed-in (same rail; `AppFooter` skips the page so the in-flow `h-dvh` main doesn't scroll) | `src/app/(public)/i/[id]/page.tsx` |

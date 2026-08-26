@@ -34,15 +34,15 @@ Key source files:
 
 | Concern | File |
 |---|---|
-| Entity extraction (writer) | `src/lib/entity-extraction.ts` |
-| Entity store + memory-book builder | `src/lib/chat-memory-entities.ts` |
+| Entity extraction (writer) | `src/lib/entity-extraction/index.ts` |
+| Entity store + memory-book builder | `src/lib/memory/chat-memory-entities.ts` |
 | Entity table | `src/db/schema/chat-memory.ts` |
-| Summarisation policy | `src/lib/chat-summarisation.ts` (LLM call in `src/lib/summariser.ts`) |
-| Vector recall | `src/lib/chat-memory.ts` (primitives in `src/lib/vector-memory.ts`) |
-| Injection/selection engine | `selectEntries()` in `src/lib/lorebooks.ts` |
+| Summarisation policy | `src/lib/memory/chat-summarisation.ts` (LLM call in `src/lib/memory/summariser.ts`) |
+| Vector recall | `src/lib/memory/chat-memory.ts` (primitives in `src/lib/memory/vector-memory.ts`) |
+| Injection/selection engine | `selectEntries()` in `src/lib/lorebooks/lorebooks.ts` |
 | Prompt assembly | `compose()` in `src/lib/prompts/prompt-composer.ts` |
-| Per-turn orchestration | `src/app/api/chat/route.ts` |
-| Settings + defaults | `src/lib/settings-schema.ts` |
+| Per-turn orchestration | `src/app/api/chats/[id]/messages/route.ts` |
+| Settings + defaults | `src/lib/settings/settings-schema.ts` |
 
 ---
 
@@ -574,7 +574,7 @@ allowlist: the **precedence preamble** (the prompt-injection guard), the style g
 the continuity reminder are NEVER cut — trading a context overflow for a safety or
 behaviour regression is a bad trade at any window size.
 
-**The same rule binds the memory pipeline** (`src/lib/token-clamp.ts` — one shared
+**The same rule binds the memory pipeline** (`src/lib/prompts/token-clamp.ts` — one shared
 implementation, because this fix had already been written three times in three files):
 
 - **The extractor.** `planChunkRanges` must still emit a chunk for a message that exceeds

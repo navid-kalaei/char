@@ -36,7 +36,7 @@
     never the charge; the settle is always the exact branded cost for real tokens).
     Full model + tuning reference: **[`./billing-reserve-and-reasoning.md`](./billing-reserve-and-reasoning.md)**.
   - **Proactive UX notice (not a second enforcement point):** on a fresh/empty
-    chat, `resolveChatCreditGate()` (`src/lib/chat-billing.ts`) runs a cheap,
+    chat, `resolveChatCreditGate()` (`src/lib/billing/chat-billing.ts`) runs a cheap,
     ADVISORY check — managed connection, no usable BYOK connection anywhere
     (active or saved profile), and balance short of a conservative nominal-floor
     turn cost — to show an upfront "add credit or connect your own key" notice
@@ -53,7 +53,7 @@ them to agree would be wrong. They answer different questions:
 
 - **`usage_event.cost_usd`** (Admin → Analytics, "Inference cost") is an
   **observability** figure covering **EVERY inference, including BYOK** — the
-  usage log records a row whatever connection served the turn (`src/lib/usage-log.ts`;
+  usage log records a row whatever connection served the turn (`src/lib/billing/usage-log.ts`;
   a catalog turn logs the branded model under provider `char`, BYOK logs the real
   source). Since 2026-08-05 (spend-tracking G1/G3) that is literally every managed
   call: wand/prompt tasks record `kind='task'` and the platform-paid
@@ -61,13 +61,13 @@ them to agree would be wrong. They answer different questions:
   screens are never metered to a user), alongside `chat`/`summary`/`extraction`.
   For a managed call it holds char's **provider COGS** (the provider's own
   reported cost when we get one, else our market-rate estimate from
-  `src/lib/usage-pricing.ts`) — never the branded charge; for a BYOK turn it holds
+  `src/lib/billing/usage-pricing.ts`) — never the branded charge; for a BYOK turn it holds
   **the user's own spend**, money char never touched. Writes are best-effort —
   `recordUsage` never throws, so a row can be missing.
 - **`wallet_ledger` debits** (Admin → Billing, "Spent (revenue)") are
   **money**: the branded all-in charge (COGS + commission) actually debited from a
   user's prepaid balance. `settleMeteredTurn` is a documented **no-op for BYOK**
-  (`src/lib/chat-billing.ts`), so BYOK contributes **nothing** here. This is char's
+  (`src/lib/billing/chat-billing.ts`), so BYOK contributes **nothing** here. This is char's
   revenue; `providerCostUsd` on the same ledger row is what we paid, and the gap is
   margin.
 

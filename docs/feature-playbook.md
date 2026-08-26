@@ -225,7 +225,7 @@ Easy to forget; check each, and update it if the feature touched it:
 - **Error tracking & traceability.** New failure paths report through
   `src/lib/report-error.ts` (Sentry → self-hosted GlitchTip). Never leak raw
   provider/SillyTavern errors to the client — classify with
-  `src/lib/upstream-error.ts` and scrub via `src/lib/sentry-scrub.ts`. A new
+  `src/lib/inference/upstream-error.ts` and scrub via `src/lib/sentry-scrub.ts`. A new
   external integration → document its monitoring/config in
   `.env.production.example` + deployment §8. Confirm errors are captured and
   scrubbed and that request traceability (ids / structured logs) stays intact.

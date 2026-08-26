@@ -41,7 +41,7 @@ TypeScript goes last.
 
 ## 2.1 — `@huggingface/transformers` 3.8.1 → 4.2.0
 
-**Consumer:** `src/lib/embedder.ts` only (local ONNX embedder, `Xenova/all-MiniLM-L6-v2`, 384-dim).
+**Consumer:** `src/lib/memory/embedder.ts` only (local ONNX embedder, `Xenova/all-MiniLM-L6-v2`, 384-dim).
 
 **Research verdict: zero code changes, zero embedding drift.**
 
@@ -60,7 +60,7 @@ TypeScript goes last.
 
 ## 2.2 — `sharp` 0.33.5 → 0.35.2
 
-**Consumer:** `src/lib/card-sanitizer.ts` `reencodeImage()` only:
+**Consumer:** `src/lib/characters/card-sanitizer.ts` `reencodeImage()` only:
 `sharp(bytes,{limitInputPixels,pages:1}).resize({fit:"inside",withoutEnlargement:true}).png({compressionLevel:9}).toBuffer()`.
 
 **Research verdict: no code changes.** Every option we use is unchanged and

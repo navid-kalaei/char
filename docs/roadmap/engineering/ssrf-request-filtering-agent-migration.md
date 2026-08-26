@@ -58,7 +58,7 @@ npm i request-filtering-agent node-fetch
 ```
 `request-filtering-agent` v3 requires Node ≥20 (repo runs 24 ✅).
 
-### 2. `src/lib/import.ts` — swap the fetch block in `importCardFromUrl`
+### 2. `src/lib/characters/import.ts` — swap the fetch block in `importCardFromUrl`
 Replace the current `safeFetch(url)` call with a `node-fetch` call using the filtering agent
 per hop. Keep `checkPublicUrl` only as a cheap pre-flight (http(s)-scheme gate + fast 400;
 the agent does not police schemes).
@@ -149,5 +149,5 @@ residual," not "adopt a library."
 - IP classifier it uses: <https://github.com/whitequark/ipaddr.js/>
 - undici has no built-in SSRF hook: <https://github.com/nodejs/undici/issues/2019>
 - OWASP SSRF Prevention (Node.js): <https://owasp.org/www-community/pages/controls/SSRF_Prevention_in_Nodejs>
-- Current implementation being replaced: `src/lib/ssrf.ts`, `src/lib/import.ts`; audit
+- Current implementation being replaced: `src/lib/ssrf.ts`, `src/lib/characters/import.ts`; audit
   entry `docs/archive/code-quality/code-fragility-audit.md` #27.

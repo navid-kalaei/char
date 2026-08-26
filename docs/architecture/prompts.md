@@ -35,7 +35,7 @@ client bundle can never reach `fs` through the pure prompt modules.
 
 ### Coexistence with `memory-prompts.ts` (Item #6)
 
-`src/lib/memory-prompts.ts` is a separate leaf that owns the **shared render
+`src/lib/memory/memory-prompts.ts` is a separate leaf that owns the **shared render
 fragments** used mid-prompt — `renderTranscript`, `previousSummaryBlock`,
 `TASK_HEADER`. `prompts/memory.ts` owns the **top-level prose frames** (personas /
 system prompts). They complement each other; neither duplicates the other. The
@@ -53,7 +53,7 @@ to its old inline literal. Goldens pin each one:
   `scripts/memory-tests.ts` (item#5 + item#6 blocks)
 - composer preamble / style guard / continuity + settings defaults —
   `scripts/context-budget-tests.ts` (item#5 block)
-- moderation classifier wire — `src/lib/card-moderation.test.ts`
+- moderation classifier wire — `src/lib/characters/card-moderation.test.ts`
 - summariser persona seam — `scripts/summariser-persona-tests.ts` (`test:billing`)
 
 ## The summariser persona seam

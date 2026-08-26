@@ -56,7 +56,7 @@ Three things the format's reputation gets wrong, all confirmed on real files:
 | `extra.*` | **dropped** | images/reasoning/model info — the review screen *says so* |
 
 **The swipe invariant.** Char requires `content === swipes[swipe_id]`
-(`src/lib/chats.ts`). Real ST files honour it (verified: 617/617 swiped messages in
+(`src/lib/chat/chats.ts`). Real ST files honour it (verified: 617/617 swiped messages in
 the sample), but a hand-edited or truncated file need not — and a broken invariant
 corrupts every downstream reader silently. So **`mes` is truth**: an out-of-range
 `swipe_id` is clamped, and `swipes[swipe_id]` is rewritten to `mes`.
@@ -113,7 +113,7 @@ characters at all, the screen explains why and links to the card-import tab.
 
 ### Storage
 
-`createImportedChat` (`src/lib/chats.ts`) writes the whole chat in **one**
+`createImportedChat` (`src/lib/chat/chats.ts`) writes the whole chat in **one**
 advisory-locked transaction: the metadata row, then batched multi-row inserts for
 `chat_message` (dense `seq` from 0) and `message_swipe`. It deliberately does **not**
 loop `appendMessage` (one advisory lock + one stats refresh *per message*).
@@ -145,7 +145,7 @@ chat belonging to someone else doesn't come back as "forbidden" — it comes bac
 `null`, which is a 404. Cross-user reads are impossible *by construction* at the data
 layer, not by a check in the handler that a future edit could forget.
 
-This is **not** the admin export (`src/lib/chat-export.ts`). That one carries usage
+This is **not** the admin export (`src/lib/chat/chat-export.ts`). That one carries usage
 rollups, per-message `generations`, model names, token counts and the acting admin's
 identity. **None of that is in the user-facing export** — different audience, different
 document. (An automated test greps the output for those fields.)
@@ -184,7 +184,7 @@ An imported chat lands with its **metered** memory pointers at the END of the hi
 |---|---|---|
 | `extractedThrough` | `= N` | metered LLM calls → opt-in only |
 | `summarisedThrough` | `= N` | metered LLM call → opt-in only |
-| `vectorIndexedThrough` | `0`, backfilled by the worker | vector memory is a **local, free** embedding (`src/lib/embedder.ts`) — a chat that cannot recall its own history is a broken import, and there's no billing reason to withhold it |
+| `vectorIndexedThrough` | `0`, backfilled by the worker | vector memory is a **local, free** embedding (`src/lib/memory/embedder.ts`) — a chat that cannot recall its own history is a broken import, and there's no billing reason to withhold it |
 
 so that the user's first reply doesn't silently drag a thousand messages through the
 summariser and extractor and bill them for a chat they only just brought over.
@@ -196,7 +196,7 @@ summariser and extractor and bill them for a chat they only just brought over.
 > bill), and it's why the "Build memory from this history" affordance exists and says
 > so plainly in the drawer.
 
-**"Build memory from this history"** (`src/lib/memory-backfill.ts`) quotes a cost,
+**"Build memory from this history"** (`src/lib/memory/memory-backfill.ts`) quotes a cost,
 takes an explicit confirm, rewinds the metered pointers to 0, and **queues** the work.
 
 > Its trigger condition is **not** `extractedThrough < messageCount`. An imported chat's
@@ -204,7 +204,7 @@ takes an explicit confirm, rewinds the metered pointers to 0, and **queues** the
 > chats it exists for. The honest signal is "this chat was imported (`source_hash`) and
 > its memory has never been built".
 
-### The queue (`chat_memory_job`, `src/lib/memory-jobs.ts`)
+### The queue (`chat_memory_job`, `src/lib/memory/memory-jobs.ts`)
 
 No memory work runs inline in a request. A worker
 (`startMemoryBackfillLoop`, `src/instrumentation-node.ts`, mirroring the reconcile
@@ -256,7 +256,7 @@ Tunable with `CHAR_MEMORY_JOB_INTERVAL_MS` (`0` = off).
 
 ## 5. Security
 
-Untrusted bytes in, user data out. The doctrine is `src/lib/card-sanitizer.ts`'s: cap
+Untrusted bytes in, user data out. The doctrine is `src/lib/characters/card-sanitizer.ts`'s: cap
 everything, validate at the boundary, and rebuild every output object field-by-field.
 **Nothing from an uploaded file is executed, evaluated, or written to disk.**
 

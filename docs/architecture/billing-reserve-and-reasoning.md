@@ -10,7 +10,7 @@
 ## 1. The two-step money path
 
 Every managed turn moves money in two steps against the prepaid µUSD wallet
-(`src/lib/billing/wallet.ts`, orchestrated by `src/lib/chat-billing.ts`):
+(`src/lib/billing/wallet.ts`, orchestrated by `src/lib/billing/chat-billing.ts`):
 
 1. **Reserve** — *before* the turn. A temporary **hold** on the user's available
    credit, sized to the turn's estimated maximum cost. If the hold exceeds
@@ -34,7 +34,7 @@ the multiplier.
 
 ## 2. How the reserve is sized
 
-`reserveTurn` (`src/lib/chat-billing.ts`) computes the hold from three pieces:
+`reserveTurn` (`src/lib/billing/chat-billing.ts`) computes the hold from three pieces:
 
 ```ts
 // prompt tokens: estimated with the REAL backend model's tokenizer (preloaded),
@@ -303,7 +303,7 @@ settle` on every run, charge always exact.
 | `reasoning` | per-model in `data/char-models.yaml` | `false` | Explicit "reasoning model" flag; drives the boot gate (must pair with a multiplier). |
 | `reasoningReserveMultiplier` | per-model in `data/char-models.yaml` | `1` | Widen reserved completion for reasoning models (clamped 1–10). |
 | `tokenizer` | per-model in `data/char-models.yaml` | *(sniffed)* | Explicit tokenizer id for managed budget math (Item 13); one of `o200k_base`/`cl100k_base`/`llama3`/`llama`/`mistral`, else falls back to sniffing the primary backend. |
-| `RESERVE_PAD` | `src/lib/chat-billing.ts` | `1.3` | Flat margin on the whole reserve for tokenizer/count drift. |
+| `RESERVE_PAD` | `src/lib/billing/chat-billing.ts` | `1.3` | Flat margin on the whole reserve for tokenizer/count drift. |
 | catalog `price` | per-model | — | Branded all-in price (USD per 1M in/out tokens) — the charge basis. |
 | `CHAR_PAYMENT_WATCH_INTERVAL_MS` | env | `3600000` (1h) | Payment-pattern sweep cadence; `0` disables the loop (burst counters stay live). |
 | `CHAR_PAYWATCH_STUCK_HOURS` | env | `25` | Age at which a non-terminal `payment_topup` row alerts `topup-stuck` (default clears Stripe's 24h session expiry). |

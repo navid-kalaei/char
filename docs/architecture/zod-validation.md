@@ -133,8 +133,12 @@ validates (throw on write / fail-safe on read), and a DB CHECK backstops it.
 - **Z3** ✅ `char_health` + `deleted_account_audit` schemas.
 - **Z4** ✅ `character_card.card` (passthrough), `tags_override`, `wallet_ledger.meta`,
   and `analytics_event.props` (per-event schemas, lenient).
-- **Z5** ✅ `db/jsonb-checks.ts` — coarse CHECK constraints (inline in CREATE +
-  idempotent retrofit `npm run db:jsonb-checks`).
+- **Z5** ✅ coarse JSONB CHECK constraints (`jsonb_typeof(...) = 'object'/'array'`)
+  on `character_card.card`, `character_pointer.tags_override`, `app_settings.data`,
+  `user_settings.data`, `char_health.data` and friends. They now ship as ordinary
+  DDL in `migrations/0000_baseline.sql` (+ `0003_enum_check_constraints.sql`) —
+  the old `db/jsonb-checks.ts` helper and its `npm run db:jsonb-checks` retrofit
+  were retired when migrations took ownership of the schema (`562ab6022`).
 
 Guarantees proven by `npm run test:validation` (8 checks). Types derive from
 schemas everywhere (locked decision) with zero codebase fallout.

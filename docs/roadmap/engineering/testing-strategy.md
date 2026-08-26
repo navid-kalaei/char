@@ -171,7 +171,7 @@ emit; `stop`/`length`/`tool_calls` per provider, `content_filter` opt-in only vi
 
 ### 3.2 Frontend hot spots (testing-relevant)
 
-- **`ChatPanel`** (`src/app/chat/[id]/chat-panel.tsx`) — streaming UI, optimistic updates, swipe generation, continue-in-place, inline edit, auto-scroll. Hooks: `useMessageStreaming`, `useChatMessages`, `useInlineEdit`, `useCoarsePointer`.
+- **`ChatPanel`** (`src/app/chats/[id]/chat-panel.tsx`) — streaming UI, optimistic updates, swipe generation, continue-in-place, inline edit, auto-scroll. Hooks: `useMessageStreaming`, `useChatMessages`, `useInlineEdit`, `useCoarsePointer`.
 - **`EditCharacterForm`** (`src/app/(app)/characters/character-form.tsx`) — ~400 lines, 15+ fields, avatar upload (`FileReader` → data URL), dynamic `alternateGreetings`, sampling presets, debounced per-field token counts, `beforeunload` unsaved-changes guard.
 - **`ModelPickerDialog`** (`src/components/model-picker-dialog.tsx`) — portal-based command palette across providers, keyboard nav, favorites/recents, desktop card / mobile sheet.
 - **`DiscoverBrowser`** (`src/components/discover/discover-browser.tsx`) — client-side filtering over 100+ cards, trait chips via context, URL-synced filter state, first-visit NSFW age gate.
@@ -181,7 +181,7 @@ emit; `stop`/`length`/`tool_calls` per provider, `content_filter` opt-in only vi
 ### 3.3 Backend hot paths & side effects
 
 - **API routes** under `src/app/api/**`. Auth/validation chokepoints: `withUser` / `withAdmin` wrappers (`src/lib/auth/current-user.ts`) inject the verified `userId`; `readJsonBody(req, Schema)` + zod (`src/lib/validation.ts`) at every write edge. userId is **always** read from the verified session, never from the body/query/path.
-- **Chat inference path:** `POST /api/chat` (`withUser`) → `prepareChatTurn()` (validation, rate limit, NSFW gate, ownership, swipe/continue guards) → `resolveUpstream()` (`src/lib/chat-inference.ts`; managed-model failover across backends on 5xx/408/429/401/403; BYOK = single attempt) → `streamNativeGenerate()` (AI SDK `streamText`, wrapped by `partsToSseResponse` into an **in-memory** OpenAI-format SSE `Response`) → `pumpTurn()` (`src/lib/inference/pump.ts`; reads that in-memory stream — **not** the raw provider socket, which the AI SDK layer owns and drains to completion independent of the pump; forwards deltas, **drain-to-persist** even on client disconnect, emits `FINAL_MARKER`, fires metering hooks).
+- **Chat inference path:** `POST /api/chat` (`withUser`) → `prepareChatTurn()` (validation, rate limit, NSFW gate, ownership, swipe/continue guards) → `resolveUpstream()` (`src/lib/inference/chat-inference.ts`; managed-model failover across backends on 5xx/408/429/401/403; BYOK = single attempt) → `streamNativeGenerate()` (AI SDK `streamText`, wrapped by `partsToSseResponse` into an **in-memory** OpenAI-format SSE `Response`) → `pumpTurn()` (`src/lib/inference/pump.ts`; reads that in-memory stream — **not** the raw provider socket, which the AI SDK layer owns and drains to completion independent of the pump; forwards deltas, **drain-to-persist** even on client disconnect, emits `FINAL_MARKER`, fires metering hooks).
 - **Stream protocol** (`src/lib/inference/protocol.ts`): `FINAL_MARKER` separates live stream from canonical cleaned reply; `ERROR_MARKER` carries mid-stream classified errors over HTTP 200.
 - **Billing/wallet** (`src/lib/billing/wallet.ts`): prepaid µUSD wallet, row-locked (`SELECT … FOR UPDATE`) reserve → settle → release, append-only ledger (credit/debit/refund/chargeback/adjustment), idempotent on `(source, refId)`; Stripe webhook (`/api/billing/webhook/stripe`, unauthenticated, signature-verified, idempotent on event ID). Catalog pricing bills branded price regardless of which backend served the turn.
 - **External deps:** OpenRouter + OpenAI/Anthropic/DeepSeek/xAI/Groq/Mistral/Perplexity/Cohere (managed + BYOK), Stripe, Better Auth, Discord OAuth, PostHog, Postgres, vector store/embedder, email.
@@ -343,13 +343,13 @@ This is the **current focus**. The goal is coverage of *every* billing/wallet fl
 - Invariant: `wallet.balance_micro == SUM(wallet_ledger.amount_micro)` (`verifyBalanceInvariant`).
 - `getLedger` / `getLedgerStats` — paginated read + lifetime aggregates.
 
-**Metered inference billing** (`src/lib/chat-billing.ts`, `src/app/api/chat/route.ts`)
+**Metered inference billing** (`src/lib/billing/chat-billing.ts`, `src/app/api/chats/[id]/messages/route.ts`)
 - **Managed** (`charModel != null`): reserve at branded max → settle at branded actual (token count × catalog price, **independent of which backend served**). COGS attribution from provider-reported cost, else token-estimate fallback.
 - **BYOK** (`charModel == null`): `reserveId == null`, **zero wallet mutations**.
 - Failover billing: branded price regardless of backend swaps.
 - Summarizer: a **reserve-less `debit()`** path.
 
-**Pricing / µUSD math** (`src/lib/usage-pricing.ts`)
+**Pricing / µUSD math** (`src/lib/billing/usage-pricing.ts`)
 - `MICRO_PER_USD = 1_000_000` (integer math, no float drift).
 - Reserve = ceil (never under-reserve); settle = round-nearest.
 - `quoteMaxMicro` / `quoteMaxFromPriceMicro` (reserve), `quoteFromProviderCostMicro` / `quoteFromTokensMicro` / `quoteFromTokensPriceMicro` (settle), commission multiplier, UNKNOWN-model fallback ($0.5/$1.5 per M).
@@ -458,10 +458,10 @@ Invariants to assert over arbitrary sequences of credit/debit/refund/chargeback/
 | Node test helpers | `scripts/test-support.ts`, `scripts/ts-register.mjs`, `scripts/ts-resolve-hook.mjs` |
 | CI | `.github/workflows/ci.yml` |
 | Auth/validation chokepoints | `src/lib/auth/current-user.ts`, `src/lib/validation.ts` |
-| Chat inference path | `src/app/api/chat/route.ts`, `src/lib/prepare-chat-turn.ts`, `src/lib/chat-inference.ts`, `src/lib/inference/provider.ts`, `src/lib/inference/pump.ts` |
+| Chat inference path | `src/app/api/chats/[id]/messages/route.ts`, `src/lib/chat/prepare-chat-turn.ts`, `src/lib/inference/chat-inference.ts`, `src/lib/inference/provider.ts`, `src/lib/inference/pump.ts` |
 | Stream protocol | `src/lib/inference/protocol.ts` |
 | Billing/wallet | `src/lib/billing/wallet.ts`, `src/lib/billing/char-catalog.ts`, `src/lib/billing/stripe.ts` |
 | Fake inference seam | `src/lib/billing/fake-inference.ts` |
-| Heavy frontend components | `src/app/chat/[id]/chat-panel.tsx`, `src/app/(app)/characters/character-form.tsx`, `src/components/model-picker-dialog.tsx`, `src/components/discover/discover-browser.tsx`, `src/components/auth-form.tsx` |
+| Heavy frontend components | `src/app/chats/[id]/chat-panel.tsx`, `src/app/(app)/characters/character-form.tsx`, `src/components/model-picker-dialog.tsx`, `src/components/discover/discover-browser.tsx`, `src/components/auth-form.tsx` |
 | Proxy / CSRF / auth gate | `src/proxy.ts` |
 | Existing E2E scripts | `scripts/e2e-smoke.mjs`, `scripts/e2e-full.mjs`, `scripts/e2e-realchat.mjs` |

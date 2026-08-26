@@ -11,7 +11,7 @@ entry is marked "always include"). That's how a story can carry a lot of reusabl
 lore without paying for all of it on every turn — it costs tokens only when
 relevant.
 
-The engine for this is deep and good (`src/lib/lorebooks.ts`, ST-parity). The
+The engine for this is deep and good (`src/lib/lorebooks/lorebooks.ts`, ST-parity). The
 thing that was broken was the **UX**: lorebooks were a free-floating database with
 no connection to a character. This doc explains the model after the redesign.
 
@@ -132,7 +132,7 @@ Note the **two different "world" concepts** that are *not* linked in the schema:
 
 ## 4. Binding lore from the character (the new surface)
 
-`src/app/(app)/characters/[id]/edit/CharacterLoreSection.tsx`, rendered as its own
+`src/app/(app)/characters/[id]/CharacterLoreSection.tsx`, rendered as its own
 card on the edit page — deliberately **outside** the versioned character form, so
 attaching lore is immediate and never bumps a character version.
 
@@ -163,7 +163,7 @@ The route exposes three verbs, all `withUser` + zod + per-user isolation:
 | `PUT` | `{ lorebookIds: string[] }` | replaces the character's attached set |
 | `POST` | `{ name: string }` | creates a new book pre-attached |
 
-Lib seam (`src/lib/lorebooks.ts`): `lorebookIdsForCharacter` (junction-only,
+Lib seam (`src/lib/lorebooks/lorebooks.ts`): `lorebookIdsForCharacter` (junction-only,
 excludes globals), `setLorebookLinksForCharacter` (the ownership-checked inverse
 of the lorebook-side link), `characterLoreView` (the GET payload).
 
@@ -253,7 +253,7 @@ flowchart LR
 The mapping is faithful (ST → loob): `comment`→title, `case_sensitive`→inverse
 `caseInsensitive`, `secondary_keys`, `constant`, `enabled`, `position`,
 `probability`, book `scan_depth`, etc. It's **best-effort** — a failure here logs
-and never fails an otherwise-good import (`src/lib/import.ts`).
+and never fails an otherwise-good import (`src/lib/characters/import.ts`).
 
 > **Example:** importing `rosalia.png` (which ships a 40-entry book named "Fantasy
 > World of Vartania") now produces a real attached lorebook with all 40 entries,
@@ -306,4 +306,4 @@ conversation — **shipped (2026-06-29)** as the per-chat entity store (roadmap
 **P3/P4**). It reuses this doc's `selectEntries()` injection engine: extracted
 entities are merged in as an in-memory "memory book" sharing the world-info
 budget. Full architecture: **[`memory.md`](memory.md)**. Design rationale:
-`docs/roadmap/memory-and-dynamic-characters.md` §6–§7.
+`docs/archive/memory/memory-and-dynamic-characters.md` §6–§7.

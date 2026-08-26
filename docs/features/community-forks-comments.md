@@ -152,7 +152,7 @@ index scan with no sort node for `new`, and the reply-count subquery rides
   seldom moves) and becomes **routine the moment 5a ships**, because user
   publishing + versions advance `published_character.card_id` on every new
   version. So the fix belongs IN 5a, and is written into its scope
-  ([`../roadmap/community/feature-prompts.md`](../roadmap/community/feature-prompts.md)
+  ([`../roadmap/community/feature-prompts.md`](../archive/community/feature-prompts.md)
   §5a): replace the equality with "is this card ANY published version of a live
   character" —
 

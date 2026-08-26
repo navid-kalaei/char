@@ -25,7 +25,7 @@ public page, a publish flow and a tombstone.
 | hide + delete controls | `src/components/community/image-controls.tsx` |
 | gallery, lightbox, highlights | `src/app/(public)/c/[id]/[[...slug]]/page.tsx` |
 | profile images tab | `src/app/(public)/u/[handle]/profile-tabs.tsx` |
-| the offer banner | `src/app/chat/[id]/chat-panel.tsx` (+ `chat-room.tsx`) |
+| the offer banner | `src/app/chats/[id]/chat-panel.tsx` (+ `chat-room.tsx`) |
 | tests | `npm run test:community-images` (77 checks, port 3188) |
 
 ## 2. Publishing an image

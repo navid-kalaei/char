@@ -224,7 +224,7 @@ If you want to cut memory COGS by roughly one call per memory boundary:
 ## 6. The switch: it's an ADMIN toggle (not a per-user one)
 
 `memoryCombinedPass` is an **instance-wide admin setting** (`ADMIN_SETTING_KEYS` in
-`src/lib/settings.ts`), stored once in the `app_settings` singleton and **overriding
+`src/lib/settings/settings.ts`), stored once in the `app_settings` singleton and **overriding
 every user at read time**. It's the right scope: this is a platform-wide COGS lever,
 not a user preference.
 
@@ -260,12 +260,12 @@ call in the failure case, but it can never silently leave a chat with **no summa
 
 | Thing | File |
 |---|---|
-| The `memoryCombinedPass` setting | `src/lib/settings-schema.ts` (schema) + `src/lib/settings.ts` (`ADMIN_SETTING_KEYS` — it's an instance setting) |
-| The shared skip/write gate | `src/lib/memory-maintenance.ts` (`combinedOwnsSummary`) |
-| Memory-cost dashboard query | `src/lib/admin-analytics.ts` (`memoryMaintenance`) |
-| Extraction-health telemetry | `src/lib/analytics-events.ts` (`memoryExtractionStats`) |
-| The shared cadence boundary | `src/lib/memory-maintenance.ts` |
-| The extractor + combined pass | `src/lib/entity-extraction.ts` |
+| The `memoryCombinedPass` setting | `src/lib/settings/settings-schema.ts` (schema) + `src/lib/settings/settings.ts` (`ADMIN_SETTING_KEYS` — it's an instance setting) |
+| The shared skip/write gate | `src/lib/memory/memory-maintenance.ts` (`combinedOwnsSummary`) |
+| Memory-cost dashboard query | `src/lib/analytics/admin-analytics.ts` (`memoryMaintenance`) |
+| Extraction-health telemetry | `src/lib/analytics/analytics-events.ts` (`memoryExtractionStats`) |
+| The shared cadence boundary | `src/lib/memory/memory-maintenance.ts` |
+| The extractor + combined pass | `src/lib/entity-extraction/index.ts` |
 | The A/B test | `scripts/combined-memory-probe.ts` |
 | Deep technical write-up | `docs/architecture/memory.md`, `docs/archive/memory/memory-extraction-improvements.md` (Concern 6) |
 

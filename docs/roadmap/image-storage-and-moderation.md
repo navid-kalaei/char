@@ -32,8 +32,8 @@ stored only references (hashes or URL paths). Avatars have since moved into `byt
 
 | Image type | On disk (pre-#16) | DB (now) | Code |
 | --- | --- | --- | --- |
-| Character avatars (PNG cards) | was `data/char-store/avatars/<sha256>.png` (content-addressed, deduped) | **`character_avatar.bytes` (bytea)** + `character_card.avatarHash` | `src/lib/character-store.ts` (`putAvatar`/`getAvatar`), served by `src/app/api/avatar/[id]/route.ts` |
-| Persona avatars (user uploads) | was `data/users/<userId>/persona-avatars/<personaId>.png` | **`persona.avatar_blob` (bytea)** + `persona.avatarPath` URL | `src/lib/personas.ts` (`saveAvatar`/`readAvatar`), upload `src/app/api/personas/[id]/avatar/route.ts`, serve `src/app/api/personas/avatar/[id]/route.ts` |
+| Character avatars (PNG cards) | was `data/char-store/avatars/<sha256>.png` (content-addressed, deduped) | **`character_avatar.bytes` (bytea)** + `character_card.avatarHash` | `src/lib/characters/character-store.ts` (`putAvatar`/`getAvatar`), served by `src/app/api/avatars/[cardId]/route.ts` |
+| Persona avatars (user uploads) | was `data/users/<userId>/persona-avatars/<personaId>.png` | **`persona.avatar_blob` (bytea)** + `persona.avatarPath` URL | `src/lib/personas/personas.ts` (`saveAvatar`/`readAvatar`), upload `src/app/api/personas/[id]/avatar/route.ts`, serve `src/app/api/personas/[id]/avatar/route.ts` |
 | OAuth / profile image | — (not stored locally) | `user.image` (external URL string) | `src/db/schema/auth.ts:25` (Better Auth) |
 | Generated images (novita / image-director) | Not wired into the app | — | standalone `scripts/` tools only |
 

@@ -118,7 +118,7 @@ already had). Tag edits: `PATCH /api/admin/characters/[id]/metadata`.
 ### Admin UI
 
 Publish controls live in the library card menu (`character-actions.tsx`, from
-`src/app/(app)/library/page.tsx`), admin-only; state from `listPublishedSourceIds`.
+`src/app/(app)/characters/(index)/page.tsx`), admin-only; state from `listPublishedSourceIds`.
 Server-gated by `withAdmin`, not just visual.
 
 ### Migration / backfill

@@ -20,7 +20,7 @@ three existing doors.
 | --- | --- | --- |
 | Queue projection | `src/lib/community/moderation-queue.ts` | **read-only**: J2 grouping, priority sort, filters, the detail bundle |
 | Queue page | `src/app/(app)/admin/moderation/page.tsx` | server-rendered table + link filters |
-| Detail page | `src/app/(app)/admin/moderation/item/page.tsx` | one item: reports, author history, live link, actions |
+| Detail page | `src/app/(app)/admin/moderation/[kind]/[id]/page.tsx` | one item: reports, author history, live link, actions |
 | Confirms | `src/app/(app)/admin/moderation/moderation-actions.tsx` | the ONE client island — blast radius, persona depth, result |
 | Action door | `src/app/api/admin/moderation/actions/route.ts` | `withAdmin` + zod, dispatch into 7a |
 | Shared schemas | `ModerationCommandSchema` / `ModerationResultSchema` in `validators.ts` | one declaration for the client island and the route (rule 11) |

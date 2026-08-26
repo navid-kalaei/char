@@ -39,7 +39,7 @@ people, hurting retention, or cannibalising signup.
 - **Respect dismissal.** If a user closes the modal, don't show it again.
 - **Measure everything.** Every surface gets a PostHog event so we can compare
   conversion and kill what doesn't work. Our PostHog setup is
-  "anonymous now, users later" (`src/lib/analytics-client.ts`): anonymous
+  "anonymous now, users later" (`src/lib/analytics/analytics-client.ts`): anonymous
   events are back-stitched to the user on signup, so even logged-out Discord
   clicks are attributable later.
 - **Lead with value, not "join our Discord".** Tell them *why* (early access,
@@ -60,7 +60,7 @@ people, hurting retention, or cannibalising signup.
 | Contextual nudges | ❌ | ✅ post-value moments |
 | Signed-in banner | ❌ | ⛔ cut — redundant with nav icon (see §2.5) |
 
-The logged-out footprint is bigger than it looks: `src/app/(public)/page.tsx`
+The logged-out footprint is bigger than it looks: `src/app/(public)/(discover)/page.tsx`
 (the Discover page) **is the public landing page**, and `/start/[id]` share
 links land anonymous visitors directly. Every shareable-artifact idea in §4
 generates exactly this traffic — it must see a Discord path too.
@@ -110,9 +110,9 @@ Passive links make Discord findable; this surface makes it *desirable*.
 Anonymous visitors get curious when they see **evidence of a living
 community**, not a request to join one. Shipped as
 `src/components/discord-showcase.tsx`, rendered on the Discover page
-(`src/app/(public)/page.tsx`, `<DiscordShowcase onlineCount={…} />`):
+(`src/app/(public)/(discover)/page.tsx`, `<DiscordShowcase onlineCount={…} />`):
 
-- **Live social proof.** `src/lib/discord-widget.ts`
+- **Live social proof.** `src/lib/discord/discord-widget.ts`
   (`getDiscordOnlineCount()`) reads Discord's widget API
   (`https://discord.com/api/guilds/<id>/widget.json`) server-side with a short
   cache (requires enabling the server widget). The strip on Discover —

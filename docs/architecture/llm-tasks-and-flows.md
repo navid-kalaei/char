@@ -528,7 +528,7 @@ Hard invariants the map encodes:
 
 ## 8. Drift found while tracing (fix targets, not features)
 
-- `docs/architecture/memory-pipeline.md` file table cites pre-domain-folder paths (`src/lib/entity-extraction.ts`, `src/lib/chat-summarisation.ts`, `src/app/api/chat/route.ts`, …). The same stale `src/app/api/chat/route.ts` appears in comments at `prompt-composer.ts:344`, `memory-maintenance.ts:83`, `entity-extraction/index.ts:2,756`, `chat-summarisation.ts:5`, `inference/protocol.ts:2`.
+- `docs/architecture/memory-pipeline.md` file table cites pre-domain-folder paths (`src/lib/entity-extraction/index.ts`, `src/lib/memory/chat-summarisation.ts`, `src/app/api/chats/[id]/messages/route.ts`, …). The same stale `src/app/api/chats/[id]/messages/route.ts` appears in comments at `prompt-composer.ts:344`, `memory-maintenance.ts:83`, `entity-extraction/index.ts:2,756`, `chat-summarisation.ts:5`, `inference/protocol.ts:2`.
 - `docs/architecture/prompts.md` still says the only `internal` task is `image_screen`; there are 17 (see §1.1).
 - Blueprint `lore_seeds` is accepted by the schema but unused by `creator_build_lore_entries`.
 - `creator_build_story` (reroll) writes only `scenario`, while the build's `creator_build_opening` owns both `scenario` and `firstMessage` — a story reroll can leave the opener stale.

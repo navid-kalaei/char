@@ -109,23 +109,23 @@ via a rollback round-trip on a throwaway scratch DB.
 `Character.id` flipped from `cardId` → **`lineageId`**; added `Character.cardId` (resolved
 snapshot, used for `avatarPath` + compose) and `Character.source`. Key pieces:
 
-- **`src/lib/character-store.ts`** — lineage ops: `createLineage`, `getLineage`,
+- **`src/lib/characters/character-store.ts`** — lineage ops: `createLineage`, `getLineage`,
   `listLineages`, `setLineageCurrent` (+ history append), `appendLineageHistory`,
   `listLineageHistory`, `lineageOwnsCard`, `findLineagesByCurrentCard`, `setLineageTags`,
   `deleteLineage`. Pointer ops retained.
-- **`src/lib/characters.ts`** — `listCharacters`/`getCharacter` resolve via lineage →
+- **`src/lib/characters/characters.ts`** — `listCharacters`/`getCharacter` resolve via lineage →
   current snapshot; `getCharacter` is **tolerant of legacy cardId values** (compat shim);
   `getCharacterSnapshot(userId, lineageId, cardId)` loads a chat's pinned snapshot;
   `updateCharacterCard` (edit), `revertCharacter`, `listCharacterHistory`,
   `characterToCardInput` (lossless edit pre-population), `Character.talkativeness`.
-- **`src/lib/chats.ts`** — chat grouping re-keyed to `lineageId` (active pointer, resume,
+- **`src/lib/chat/chats.ts`** — chat grouping re-keyed to `lineageId` (active pointer, resume,
   list, activity, delete, `getActiveChatMap`); `ChatSession` carries `lineageId` + the pinned
   `characterId`; new chats pin to the current snapshot; `setChatToCurrentSnapshot` powers
   "use latest".
-- **`src/lib/prepare-chat-turn.ts` + `src/app/api/chat/route.ts`** — resolve the chat first,
+- **`src/lib/chat/prepare-chat-turn.ts` + `src/app/api/chats/[id]/messages/route.ts`** — resolve the chat first,
   **compose against its pinned snapshot**, log usage under the snapshot `cardId`, and key
   trust (`isImported`) by `lineageId`.
-- **`src/lib/public-library.ts` + `publish-map.ts` + `import.ts`** — publish creates/reuses a
+- **`src/lib/characters/public-library.ts` + `publish-map.ts` + `import.ts`** — publish creates/reuses a
   library-account lineage over the current snapshot (republish moves it → one Discover
   entry); `clonePublicCharacter` mints a **new per-user lineage** over the shared snapshot
   (idempotent for an un-edited copy); import mints an imported lineage and marks trust by
@@ -160,7 +160,7 @@ lineage.currentCardId`, dismissable, and re-pins to the current snapshot when ta
   `CharacterForm` (create) and `EditCharacterForm` (edit) variants — composition over a
   boolean `mode`. The edit form is pre-populated, shows an "applies to new chats" / clone
   banner, a quiet collapsible **History · revert** list, and an unsaved-changes guard.
-- **`src/app/(app)/characters/[id]/edit/page.tsx`** — owner-only edit page (`?copied=1` shows
+- **`src/app/(app)/characters/[id]/page.tsx`** — owner-only edit page (`?copied=1` shows
   the clone messaging).
 - **Entry points:** "Edit" in the library card menu (`character-actions.tsx`) and the in-chat
   ⋯ menu (`chat-menu.tsx`).

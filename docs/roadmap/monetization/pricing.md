@@ -172,7 +172,7 @@ it's pure value segmentation. Why:
   vs unlimited all cost the same $0 of compute.
 - **Storage is rounding-error.** Cards are content-addressed text (~2–15 KB each) and
   avatars are deduplicated — an edit that doesn't change the avatar adds **zero** image
-  bytes (`src/lib/character-store.ts`). Ten text revisions ≈ tens of KB; at cloud
+  bytes (`src/lib/characters/character-store.ts`). Ten text revisions ≈ tens of KB; at cloud
   block-storage rates (~$0.10–0.25/GB-mo) that is **far under $0.001/user/year**.
 - **The cap doesn't even reclaim storage.** Snapshots are immutable and each chat pins to
   the exact one it ran against, so old snapshots can't be deleted anyway. The "limit" caps
