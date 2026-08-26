@@ -111,7 +111,7 @@ export interface CharModel {
    * boot gate is fatal on `reasoning: true` without that multiplier. The
    * authoritative deploy-time detector is still `npm run check:catalog` (OpenRouter
    * `supported_parameters`), which ALSO warns when a backend looks like reasoning
-   * but this flag is unset. Default false. See docs/BILLING-RESERVE-AND-REASONING.md.
+   * but this flag is unset. Default false. See docs/architecture/billing-reserve-and-reasoning.md.
    */
   reasoning?: boolean;
   /**
@@ -506,13 +506,13 @@ async function readRawFromFile(): Promise<Record<string, unknown> | null> {
 // `reasoning` flag (below), and the regex survives in ONE place only:
 // scripts/check-catalog.mjs, where it is the DEPLOY-time advisory/fallback behind
 // the authoritative OpenRouter `supported_parameters` check. See that script and
-// docs/BILLING-RESERVE-AND-REASONING.md §4.
+// docs/architecture/billing-reserve-and-reasoning.md §4.
 
 /**
  * Catalog models EXPLICITLY flagged `reasoning: true` but missing a
  * `reasoningReserveMultiplier > 1` to cover the reasoning tokens billed as
  * completion. These under-reserve the pre-flight HOLD every turn (the settle is
- * still exact — see docs/BILLING-RESERVE-AND-REASONING.md). The boot gate refuses
+ * still exact — see docs/architecture/billing-reserve-and-reasoning.md). The boot gate refuses
  * to start when this is non-empty. It keys off the operator's `reasoning` flag,
  * NOT a name-sniffing regex, so a renamed model is covered iff flagged and a regex
  * typo can never block boot; `npm run check:catalog` (authoritative OpenRouter

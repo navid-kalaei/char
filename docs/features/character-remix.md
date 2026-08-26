@@ -1,10 +1,10 @@
 # Character remix, lineage & family stats (community slice 5b)
 
 **Status: shipped 2026-07-27.** Contract:
-[`../roadmap/community/architecture.md`](../roadmap/community/architecture.md)
+[`../roadmap/community/architecture.md`](../architecture/community.md)
 §3.1 "Remix" + §10.2 (image provenance); product truth:
-[`../DESIGN-BRIEF-COMMUNITY.md`](../DESIGN-BRIEF-COMMUNITY.md) Epic H (H1–H5).
-Ledger: [`../roadmap/community/plan.md`](../roadmap/community/plan.md).
+[`../DESIGN-BRIEF-COMMUNITY.md`](../archive/design/design-brief-community.md) Epic H (H1–H5).
+Ledger: [`../roadmap/community/plan.md`](../archive/community/plan.md).
 Wireframe: "Character Page Wireframes" §01 (hero badge, Lineage section), §06
 (distinctness gate), §07 (badge + stacking variants).
 Publishing itself: [`character-publishing.md`](character-publishing.md) (5a).

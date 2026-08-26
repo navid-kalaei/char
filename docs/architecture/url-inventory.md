@@ -1155,5 +1155,5 @@ two land as one program.)
 - **Provider-side config:** none for APIs (OpenRouter PKCE callback change is
   the UI doc's `/settings/connection` item; webhook URLs unchanged).
 - **Docs:** §7 of this file becomes the "before"; `docs/architecture/
-  zod-validation.md` examples, `docs/roadmap/community/architecture.md` route
+  zod-validation.md` examples, `docs/architecture/community.md` route
   references, and the admin-prompts deploy note pick up the new paths.

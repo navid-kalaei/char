@@ -1,5 +1,5 @@
 // Regression tests for the CHAT-DRIVEN IMAGE STUDIO (slice 1 —
-// docs/roadmap/studio/architecture.md) over the real HTTP stack plus the
+// docs/architecture/studio.md) over the real HTTP stack plus the
 // in-process queue/webhook pipeline:
 //
 //   - session CRUD: create / list / rename (title-lock) / delete, auto-title

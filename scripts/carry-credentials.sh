@@ -8,7 +8,7 @@
 #
 # What moves: `user` (email, name, emailVerified, role, birthdate, gender,
 # ban state) + `account` (scrypt password hashes, Discord OAuth links).
-# What does NOT move, deliberately (see docs/operations/prod-server-audit-2026-08-06.md):
+# What does NOT move, deliberately (see docs/archive/audits/prod-server-audit-2026-08-06.md):
 # chats, messages, character cards, personas, wallets, analytics, twoFactor.
 #
 # Why a plain data-only dump is safe here: no migration between the old SHA and

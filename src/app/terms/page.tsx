@@ -90,7 +90,7 @@ export default async function TermsPage() {
 
         {/* ── Community additions (slice 3, 2026-07-27). Drafted in-house and
             shipped WITHOUT counsel review — an owner-accepted risk recorded in
-            docs/roadmap/community/architecture.md §11; revisit when revenue
+            docs/architecture/community.md §11; revisit when revenue
             justifies counsel. Four things a user must be told BEFORE they can
             publish: what license they grant, that published work is remixable
             forever, that deletion leaves an attributed record, and that

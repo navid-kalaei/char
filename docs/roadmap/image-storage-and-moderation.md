@@ -23,7 +23,7 @@
 > now live in Postgres (`character_avatar.bytes` deduped by hash + `persona.avatar_blob`,
 > per-user) for cross-replica correctness, folding into `pg_dump`. Disk is kept only
 > as a rollout read-fallback until backfilled. See `docs/architecture/data-storage.md`
-> §3 and `docs/CODE-FRAGILITY-AUDIT.md` #16. The table below is the historical
+> §3 and `docs/archive/code-quality/code-fragility-audit.md` #16. The table below is the historical
 > pre-#16 layout; only the moderation half of this doc is still forward-looking.
 
 All image **bytes historically lived on the filesystem under `data/`**; Postgres

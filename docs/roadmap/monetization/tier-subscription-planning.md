@@ -1282,5 +1282,5 @@ processor for the adult side.**
 - `docs/architecture/auth.md` — auth, isolation, 2FA (the guard patterns to mirror).
 - Payments & billing (prepaid µUSD wallet, reserve gate, ledger, Stripe webhooks) —
   the primitives this feature builds on.
-- `docs/CODE-FRAGILITY-AUDIT.md` — rules #5 (closed unions), #6 (isolation), #7
+- `docs/archive/code-quality/code-fragility-audit.md` — rules #5 (closed unions), #6 (isolation), #7
   (Loaded<T>), #8 (locks/CAS) that this feature must obey.

@@ -5,7 +5,7 @@
 // The contracts, and the structure that makes each one true:
 //
 //  1. PIPELINE SHAPE (blueprint→parallel, reworked 2026-08-18 — measured
-//     design + gate: docs/operations/creator-build-benchmark-2026-08-18.md
+//     design + gate: docs/archive/benchmarks/creator-build-benchmark-2026-08-18.md
 //     §10-§12): ONE blueprint call fixes the canon (identity, hard facts,
 //     voice spec + calibration line, look, scenario seed, opening angles),
 //     persisted on the build row; then profile ∥ opening ∥ voice ∥ lore all

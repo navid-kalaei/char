@@ -4,7 +4,7 @@
 > read from the working tree (file:line refs point at that snapshot). When code and
 > this document disagree, the code wins — fix the doc. Companion docs:
 > `prompts.md` (the prompt seam + sync + tracing rules), `memory-pipeline.md`
-> (chat composition rationale), `publish-screen.md`, `docs/roadmap/studio/architecture.md`,
+> (chat composition rationale), `publish-screen.md`, `docs/architecture/studio.md`,
 > `docs/archive/prompt-management/*` (the R#/D#/C# decision numbers cited in code).
 
 This is the ONE map of every AI call the app makes: what it is (task or const

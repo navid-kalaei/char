@@ -3,7 +3,7 @@
 // `reasoningReserveMultiplier`. Reasoning models bill hidden reasoning tokens as
 // completion beyond max_tokens, so a turn's real cost can be 2–5× the visible
 // output; without the multiplier the pre-flight reserve under-covers and a
-// low-balance user can finish a turn negative. See docs/BILLING-RESERVE-AND-REASONING.md.
+// low-balance user can finish a turn negative. See docs/architecture/billing-reserve-and-reasoning.md.
 //
 // Second job (2026-07-04): FAIL the deploy if a model flagged `structuredOutput: true`
 // has an OpenRouter backend that does NOT actually support structured output. That
@@ -12,7 +12,7 @@
 // and only trips the circuit-breaker, so memory silently stops on that model. This is
 // the preventive half of the Concern-9 hard-error work (the runtime breaker only
 // *caps* the stall; this stops the mis-flag shipping). See
-// docs/roadmap/memory-extraction-implementation-prompts.md (§1.2 gap-7 / §3.2).
+// docs/archive/memory/memory-extraction-implementation-prompts.md (§1.2 gap-7 / §3.2).
 //
 // Third job (§11.18): FAIL the deploy if a model declares a `contextWindow` LARGER
 // than a backend can actually accept. resolveContextWindow() (src/lib/context-budget.ts)
@@ -466,7 +466,7 @@ async function main() {
         errors.push(
           `"${id}" has ${why} but reasoningReserveMultiplier is ${
             model?.reasoningReserveMultiplier ?? "unset"
-          }. Set it (e.g. 3) so the reserve covers reasoning tokens billed as completion. See docs/BILLING-RESERVE-AND-REASONING.md.`
+          }. Set it (e.g. 3) so the reserve covers reasoning tokens billed as completion. See docs/architecture/billing-reserve-and-reasoning.md.`
         );
       }
       // ADVISORY (Item 13) — the boot gate (instrumentation.ts) is flag-driven, so

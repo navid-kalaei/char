@@ -6,7 +6,7 @@
 > **Status: mostly ANSWERED (2026-08-16) — this is now the incident record and
 > the runbook, not a backlog.** Written 2026-08-14 after the first real
 > occurrence (§1). The gap list in §6 was taken up wholesale by
-> [`margin-integrity-plan.md`](margin-integrity-plan.md), whose code items all
+> [`margin-integrity-plan.md`](../archive/margin/margin-integrity-plan.md), whose code items all
 > shipped: **G2, G3, G4, G5, G6, G8, G9 are closed, G1 is closed on the code
 > side, G7 is narrowed (routing pinned, not eliminated) and G10 is partly
 > closed** — each carries its own note in §6. The §7 decisions were
@@ -80,7 +80,7 @@ moment they diverge**, and hand the decision (raise price / repin backend /
 accept thinner margin) to a human.
 
 > **One distinction this section did not draw** (added 2026-08-15,
-> [`margin-plan-review.md`](margin-plan-review.md) R2). "Never auto-reprice" is
+> [`margin-plan-review.md`](../archive/margin/margin-plan-review.md) R2). "Never auto-reprice" is
 > about **what a user is charged**. It does not settle whether a model proven to
 > be underwater should keep being *offered*. Auto-**disabling** a losing model
 > changes nobody's bill — it stops selling the thing until a human decides — and
@@ -306,7 +306,7 @@ choosing a lever, not running an investigation. Plan P1/P2 own this
 ## 6. Known gaps
 
 > **Closure state (2026-08-16).** Every gap below was taken up by
-> [`margin-integrity-plan.md`](margin-integrity-plan.md) and its code half
+> [`margin-integrity-plan.md`](../archive/margin/margin-integrity-plan.md) and its code half
 > shipped. Each item now carries a `→ CLOSED` / `→ OPEN` line naming what closed
 > it, so this section stays readable as the original diagnosis rather than being
 > rewritten. Only **G1's last half** (observe an alert on prod) and **G10's
@@ -396,7 +396,7 @@ choosing a lever, not running an investigation. Plan P1/P2 own this
 
   A one-off survey of every OpenRouter host serving `z-ai/glm-5.2` (price,
   discount, uptime, and measured latency) is in
-  [`glm-5.2-provider-benchmark.md`](glm-5.2-provider-benchmark.md) — it found
+  [`glm-5.2-provider-benchmark.md`](../archive/benchmarks/glm-5.2-provider-benchmark.md) — it found
   price and latency are uncorrelated (a 12× latency spread within the single
   $1.40/M list-price tier), and caught a host's `pricing.discount` changing
   mid-session, a live example of this doc's thesis.
@@ -418,12 +418,12 @@ choosing a lever, not running an investigation. Plan P1/P2 own this
   > realized-margin sweep, response time does not.)
 
 Three more, found 2026-08-15 while reviewing the response plan
-([`margin-plan-review.md`](margin-plan-review.md)). These are gaps in the
+([`margin-plan-review.md`](../archive/margin/margin-plan-review.md)). These are gaps in the
 *response*, not in detection — G1–G7 are all about noticing, and none of them
 is about stopping or about what "margin" even counts.
 
 - **G8 — Nothing bounds the loss once we notice.** Every guard here and every
-  item in [`margin-integrity-plan.md`](margin-integrity-plan.md) terminates in a
+  item in [`margin-integrity-plan.md`](../archive/margin/margin-integrity-plan.md) terminates in a
   message to a human. Total loss is therefore `detection_time +
   human_response_time`, and the second term is unbounded, unmeasured, and
   undesigned — a correct alert on a Friday night bleeds all weekend. A circuit
@@ -476,9 +476,9 @@ is about stopping or about what "margin" even counts.
 Resume here.
 
 > **These five were answered 2026-08-15** in
-> [`margin-integrity-plan.md`](margin-integrity-plan.md): 1 → P0, 2 → P2/P4,
+> [`margin-integrity-plan.md`](../archive/margin/margin-integrity-plan.md): 1 → P0, 2 → P2/P4,
 > 3 → P4 (split the check: declared FAIL, live WARN), 4 → P6, 5 → P7. That plan
-> was then reviewed in [`margin-plan-review.md`](margin-plan-review.md), which
+> was then reviewed in [`margin-plan-review.md`](../archive/margin/margin-plan-review.md), which
 > added G8–G10 above and items R1–R8. **Start from the plan's §7 sequencing**,
 > not from this list — it is kept below for the reasoning behind each decision.
 >

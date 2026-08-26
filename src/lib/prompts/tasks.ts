@@ -80,7 +80,7 @@ export const LLM_TASKS = [
   "creator_build_greetings",
   "creator_build_dialogue",
   "creator_build_lore_entries",
-  // The Studio assistant (docs/roadmap/studio/architecture.md): one turn of the
+  // The Studio assistant (docs/architecture/studio.md): one turn of the
   // chat-driven image studio — conversational reply + hidden image prompt +
   // style/orientation hints + suggestion chips. INTERNAL because its variables
   // (history, strikes, style roster) are strictly server-assembled — but unlike

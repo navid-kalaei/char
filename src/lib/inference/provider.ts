@@ -86,7 +86,7 @@ export type { GeneratePayload };
 /**
  * OpenRouter serving hosts we pin MANAGED traffic to, in order, with fallbacks
  * still allowed (margin-integrity-plan.md P5; evidence in
- * docs/operations/glm-5.2-provider-benchmark.md).
+ * docs/archive/benchmarks/glm-5.2-provider-benchmark.md).
  *
  * The benchmark argues price. The stronger argument is LATENCY: it measured a
  * **12× spread at an identical price** (0.33s Friendli → 4.02s Venice inside the

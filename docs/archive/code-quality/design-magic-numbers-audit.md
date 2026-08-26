@@ -44,7 +44,7 @@ decomposes into one of two moves:
   rem/`calc(var(--spacing)*n)` forms that **compute** to the same px at default
   browser font size but differ as text — for those, the verification is a
   zero-pixel screenshot diff at default font size, not a CSS diff. See
-  "Verification facts" in `docs/design-token-mapping.md`; those facts are
+  "Verification facts" in `docs/architecture/design-token-mapping.md`; those facts are
   binding on every prompt below.
 - **Converge** — collapse near-duplicate values onto fewer steps (10.5px → 10px,
   `/35` → `/40`). This changes rendered pixels by definition and needs visual
@@ -163,7 +163,7 @@ different step — that's the "converge" operation and is out of scope here.
 
 ### Prompt 1 — inventory + mapping table ✅ DONE (2026-07-30)
 
-Output: **`docs/design-token-mapping.md`** — 213 rows, every distinct value
+Output: **`docs/architecture/design-token-mapping.md`** — 213 rows, every distinct value
 with count and disposition, plus the probe-verified "Verification facts" that
 the prompts below depend on, Appendix A (the 58 `@theme` tokens, exact
 values), and Appendix B (the OG constants plan). The traps it caught — each
@@ -183,7 +183,7 @@ would have shipped a visible break if mapped naively:
 **Model: Sonnet 5 · effort: medium.** Small, well-specified build work.
 
 > Read `docs/archive/code-quality/design-magic-numbers-audit.md` and the
-> approved `docs/design-token-mapping.md` — its "Verification facts" section
+> approved `docs/architecture/design-token-mapping.md` — its "Verification facts" section
 > is binding. (1) Add the tokens from the mapping table's **Appendix A** to
 > the `@theme inline` block in `src/app/globals.css`, values verbatim —
 > change nothing else in that file. (2) Write
@@ -215,7 +215,7 @@ category 7 has its own prompt after this one). Paste once per batch, filling
 in the batch line.
 
 > Read `docs/archive/code-quality/design-magic-numbers-audit.md` and
-> `docs/design-token-mapping.md`. Apply the mapping for **batch N: <category
+> `docs/architecture/design-token-mapping.md`. Apply the mapping for **batch N: <category
 > name>** only, as a mechanical global find-replace of the exact literal
 > strings in that category's (a)/(b) rows — no per-site judgment, no value
 > changes, no drive-by cleanups, no edits outside this batch. Hard rules:
@@ -263,7 +263,7 @@ zero pixels):
 **Model: Sonnet 5 · effort: low.** A hoist, not a find-replace — hence its
 own prompt. Blast radius is social embeds only; no app page can break.
 
-> Read `docs/design-token-mapping.md` **Appendix B**. Create
+> Read `docs/architecture/design-token-mapping.md` **Appendix B**. Create
 > `src/app/og/og-styles.ts` exporting the exact current values, and refactor
 > `src/app/og/[kind]/[id]/route.tsx`, `src/app/opengraph-image.tsx`, and
 > `src/app/apple-icon.tsx` to import shared numbers instead of re-typing
@@ -280,7 +280,7 @@ own prompt. Blast radius is social embeds only; no app page can break.
 
 > Read the "Mitigation safety" section of
 > `docs/archive/code-quality/design-magic-numbers-audit.md` and
-> `docs/design-token-mapping.md`. Add a `test:design-tokens` static guard
+> `docs/architecture/design-token-mapping.md`. Add a `test:design-tokens` static guard
 > (grep-based, like `test:route-guard`) that fails when a new arbitrary
 > design bracket (`-[<number>px]`, `-[<number>rem]`, `tracking-[...]`,
 > `rounded-[...]`, etc.) appears in `src/`, with an explicit allowlist file

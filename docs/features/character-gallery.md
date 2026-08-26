@@ -1,10 +1,10 @@
 # Character gallery — image publishing, highlights & version updates (slice 5c)
 
-Status: **shipped 2026-07-28**. Contract: `docs/roadmap/community/architecture.md`
+Status: **shipped 2026-07-28**. Contract: `docs/architecture/community.md`
 §3.3 (`published_image`), §5 (removal cascade), §10.2 (provenance), §10.3
 (deletability), §10.4 (version updates). Wireframe: "Character Page Wireframes"
 §01 (gallery + highlights), §04 (lightbox, publish entry points, creator hide),
-§05 (the image publish modal). Ledger: `docs/roadmap/community/plan.md`.
+§05 (the image publish modal). Ledger: `docs/archive/community/plan.md`.
 
 This is the last stage of slice 5 and the last content type in the community
 layer: after it, every publishable thing (character, chat, persona, image) has a

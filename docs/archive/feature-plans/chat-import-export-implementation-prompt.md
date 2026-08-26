@@ -38,7 +38,7 @@ A user who has been using SillyTavern can bring their chat history into Char, an
 - `src/lib/billing/chat-rate-limit.ts` — the **existing rate limiter**. Reuse/extend it; do not write a second one.
 - `src/components/message-content.tsx` — messages render through react-markdown + `rehype-sanitize`.
 - `src/lib/entity-extraction.ts`, `src/lib/chat-memory.ts` — the memory pipeline and its pointers.
-- `docs/architecture/auth.md` §12–13, `docs/architecture/zod-validation.md`, `docs/CODE-FRAGILITY-AUDIT.md`.
+- `docs/architecture/auth.md` §12–13, `docs/architecture/zod-validation.md`, `docs/archive/code-quality/code-fragility-audit.md`.
 - `docs/roadmap/sillytavern-parity/st-feature-gaps.md:13` — this feature is the listed gap; tick it when done.
 
 ## The ST format (source of truth: the container, see Testing)

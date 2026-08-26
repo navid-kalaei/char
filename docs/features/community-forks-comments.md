@@ -3,12 +3,12 @@
 Shipped 2026-07-27. Slice 4a made a chat publicly *readable*; this slice closes
 the loop that makes reading worth anything — a reader can **take the story
 somewhere themselves** (fork), and the page becomes a place people **talk**
-(comments). Contract: `docs/roadmap/community/architecture.md` §3.2 (fork), §4
+(comments). Contract: `docs/architecture/community.md` §3.2 (fork), §4
 (comment), §5, §9; wireframes: "Chat Publishing Wireframes.dc.html" §02/§03 and
 "Community Wireframes.dc.html" §05 (the Comments primitive).
 
 Slice 4a — the publish flow, the `/s/[id]` page and the tombstone family — is
-recorded in the ledger ([`../roadmap/community/plan.md`](../roadmap/community/plan.md)
+recorded in the ledger ([`../roadmap/community/plan.md`](../archive/community/plan.md)
 §Slice 4) and, for the content-judgment seam it added,
 [`../architecture/publish-screen.md`](../architecture/publish-screen.md).
 
@@ -77,7 +77,7 @@ index scan with no sort node for `new`, and the reply-count subquery rides
 - `src/components/community/fork-chat.tsx` — `ForkCta` + `BranchFromHere`, one
   modal behind both.
 - `src/app/(public)/s/[id]/[[...slug]]/page.tsx` — the mounts.
-- `src/app/chat/[id]/chat-panel.tsx` — the provenance banner.
+- `src/app/chats/[id]/chat-panel.tsx` — the provenance banner.
 
 ## Decisions worth keeping
 

@@ -134,7 +134,7 @@ export interface Character {
  * (spec/spec_version/top-level mirrors, ST extension knobs) through untouched so a
  * valid card round-trips byte-identically. `avatar` is optional here because
  * `recordToCharacter` synthesizes it from the cardId — the stored card never
- * carries one. See Item 21 in docs/CODE-FRAGILITY-AUDIT.md.
+ * carries one. See Item 21 in docs/archive/code-quality/code-fragility-audit.md.
  */
 const StCharacterEntrySchema = z
   .object({

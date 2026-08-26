@@ -2,7 +2,7 @@
 
 Status: **current truth** (shipped 2026-07-28). The last slice of the community
 program — cross-cutting 6 in
-[`../roadmap/community/architecture.md`](../roadmap/community/architecture.md)
+[`../roadmap/community/architecture.md`](../architecture/community.md)
 (§6 `ShareSheet`, §7.1 slug emission, §8 OG + sitemap). Wireframes: "Retention
 Surfaces Wireframes" §5a–5e and "Nav Wireframes" in the Claude Design project.
 

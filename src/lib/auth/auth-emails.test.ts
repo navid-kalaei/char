@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Failure-path coverage for the transactional-email callbacks Better Auth
  * triggers (auth-emails.ts). The point of this suite is the SECURITY behavior
- * when a send fails — item #25 in docs/CODE-FRAGILITY-AUDIT.md:
+ * when a send fails — item #25 in docs/archive/code-quality/code-fragility-audit.md:
  *
  *   1. Anti-enumeration: a failed send in the pre-auth flows (password reset,
  *      email verification) must NOT throw and must leave the SAME observable

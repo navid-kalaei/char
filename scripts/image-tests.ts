@@ -1,5 +1,5 @@
 // Generated-image storage, serving & provenance (community slice 2a) —
-// docs/roadmap/community/architecture.md §3.3 / §10.2, image-generator.md §3/§7.
+// docs/architecture/community.md §3.3 / §10.2, image-generator.md §3/§7.
 //
 // Two halves in one run:
 //

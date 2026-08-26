@@ -318,4 +318,4 @@ history-depth pricing gate (blocked on subscription tiers) — indexed in `docs/
 | Trust / untrusted-card demotion | `src/lib/character-trust.ts` |
 | Chat schema (`chat.characterId`) | `src/db/schema/chat.ts` |
 | Derived-data invalidation pattern (reference) | `src/lib/chats.ts` (`invalidateDerivedFrom`) |
-| Related design — memory & dynamic characters | `docs/roadmap/memory-and-dynamic-characters.md` |
+| Related design — memory & dynamic characters | `docs/archive/memory/memory-and-dynamic-characters.md` |

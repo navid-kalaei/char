@@ -259,10 +259,10 @@ any volume (§11 destructive), or anything a release note flags as manual.
 
 ---
 
-## 0b. CI/CD: staging, secrets custody, rollback (design: docs/CICD-DEVOPS-PROPOSAL.md)
+## 0b. CI/CD: staging, secrets custody, rollback (design: docs/archive/cicd/cicd-devops-proposal.md)
 
 > **Standing the pipeline up for the FIRST time?** Use
-> [`staging-and-cicd-bringup.md`](staging-and-cicd-bringup.md) — the ordered,
+> [`staging-and-cicd-bringup.md`](../archive/cicd/staging-and-cicd-bringup.md) — the ordered,
 > self-contained, checkbox-driven runbook (blockers → keys → Cloudflare → GitHub
 > → server → nginx → env → deploy → verify → monitoring → prod catch-up). This
 > section stays the *reference* for the same ground; that one is the *sequence*.
@@ -1108,7 +1108,7 @@ charged** — the all-in price; no commission is added on top.
 > on it by default; on a content-filter refusal the extractor **escalates once to the
 > user's turn model** (permissive by construction), so a too-strict cheap model degrades
 > cost, not correctness. Unset → extraction reuses the turn model (prior behavior). No
-> new env var. See Concern 3 in `docs/roadmap/memory-extraction-improvements.md`.
+> new env var. See Concern 3 in `docs/archive/memory/memory-extraction-improvements.md`.
 >
 > Two related memory-extraction operator knobs are also **admin-settable at runtime**
 > in **Settings → Character memory** (admin-only fields, stored instance-wide in
@@ -1144,7 +1144,7 @@ charged** — the all-in price; no commission is added on top.
 >       - { credential: or-primary, model: aion-labs/aion-2.0, priority: 1 }
 > ```
 >
-> Full reference: `docs/BILLING-RESERVE-AND-REASONING.md`. And **always set a hard
+> Full reference: `docs/architecture/billing-reserve-and-reasoning.md`. And **always set a hard
 > monthly spend limit on the OpenRouter key** — the wallet caps each user, nothing
 > caps your total bill.
 

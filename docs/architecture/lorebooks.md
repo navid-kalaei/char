@@ -1,7 +1,7 @@
 # Lorebooks — how lore reaches a chat, and how it binds to a character
 
 *Current truth as of 2026-06-29. Design rationale + roadmap:
-[`docs/roadmap/memory-and-dynamic-characters.md`](../archive/memory/memory-and-dynamic-characters.md)
+[`docs/archive/memory/memory-and-dynamic-characters.md`](../archive/memory/memory-and-dynamic-characters.md)
 §7 / §7.0. This doc is the "how it works today" companion.*
 
 A **lorebook** (a.k.a. world-info) is a set of **entries**. Each entry holds a
@@ -284,15 +284,15 @@ and never fails an otherwise-good import (`src/lib/import.ts`).
 | Concern | File |
 |---|---|
 | Schema (3 tables) | `src/db/schema/lorebook.ts` |
-| Engine + binding lib | `src/lib/lorebooks.ts` (`selectEntries`, `lorebooksForCharacter`, `lorebookIdsForCharacter`, `setLorebookLinksForCharacter`, `characterLoreView`, `importCharacterBook`) |
-| Gather + merge for a turn | `src/lib/prepare-chat-turn.ts` (`mergePersonaLorebook`) |
+| Engine + binding lib | `src/lib/lorebooks/lorebooks.ts` (`selectEntries`, `lorebooksForCharacter`, `lorebookIdsForCharacter`, `setLorebookLinksForCharacter`, `characterLoreView`, `importCharacterBook`) |
+| Gather + merge for a turn | `src/lib/chat/prepare-chat-turn.ts` (`mergePersonaLorebook`) |
 | Inject into prompt | `src/lib/prompts/prompt-composer.ts` |
 | Character-side route | `src/app/api/characters/[id]/lorebooks/route.ts` |
-| Character Lore UI | `src/app/(app)/characters/[id]/edit/CharacterLoreSection.tsx` |
+| Character Lore UI | `src/app/(app)/characters/[id]/CharacterLoreSection.tsx` |
 | 3-paths explainer (shared) | `src/components/lorebook-binding-paths.tsx` |
-| Manager list | `src/app/(app)/lorebooks/page.tsx` |
+| Manager list | `src/app/(app)/lorebooks/(index)/page.tsx` |
 | Entry editor | `src/app/(app)/lorebooks/[id]/editor.tsx` |
-| Import ingestion | `src/lib/import.ts` → `importCharacterBook` |
+| Import ingestion | `src/lib/characters/import.ts` → `importCharacterBook` |
 | Tests | `scripts/character-lorebook-tests.ts` (`npm run test:character-lorebook`), `scripts/lorebook-tests.ts` (merge unit) |
 
 ---

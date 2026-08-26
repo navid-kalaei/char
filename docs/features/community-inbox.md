@@ -6,7 +6,7 @@ remixes, new character versions — and deliberately wrote **no** notification
 rows, because the table didn't exist. 6b adds the table and retro-wires all of
 them, plus the bell in the app chrome and the `/inbox` page.
 
-Contract: [`../roadmap/community/architecture.md`](../roadmap/community/architecture.md)
+Contract: [`../roadmap/community/architecture.md`](../architecture/community.md)
 §4 (`notification`) and §10.4 (version updates). Wireframe: "Retention Surfaces
 Wireframes" §3a–3d (Claude Design project — see the plan's §Wireframes).
 

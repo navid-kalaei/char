@@ -1,4 +1,4 @@
-// The studio's first-run lore-hook opener (docs/roadmap/studio/architecture.md,
+// The studio's first-run lore-hook opener (docs/architecture/studio.md,
 // slice 5 — Polish): ONE assistant-written line generated the first time a
 // session's thread is empty, persisted on the session row so it only ever
 // generates once. Deliberately NOT runTask — like image_screen/publish_screen

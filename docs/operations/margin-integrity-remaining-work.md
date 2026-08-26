@@ -10,7 +10,7 @@
 
 > **Status: the code half is SHIPPED and verified — and running NOWHERE.**
 > Written 2026-08-16 at the close of the verification round recorded in
-> [`margin-integrity-plan.md`](margin-integrity-plan.md) §8, then re-scoped the
+> [`margin-integrity-plan.md`](../archive/margin/margin-integrity-plan.md) §8, then re-scoped the
 > same day against the real deployment state.
 >
 > **Staging runs `ea7a1ca69`, which predates `df6abead3` — the first margin
@@ -26,7 +26,7 @@
 > list** — critical path, config, code, tests, each with the exact command and
 > what "done" looks like.
 
-Companion reading: [`margin-integrity-plan.md`](margin-integrity-plan.md) (design
+Companion reading: [`margin-integrity-plan.md`](../archive/margin/margin-integrity-plan.md) (design
 + the §8 checklist), [`price-drift.md`](price-drift.md) (the incident, the gap
 list G1–G10, and the §5 alarm runbook), [`billing-open-gaps.md`](billing-open-gaps.md)
 (§O1/§O2/§O7/§O8, §P4), [`deployment.md`](deployment.md) §0,

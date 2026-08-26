@@ -62,7 +62,7 @@ describe("disabledEnv", () => {
   });
 });
 
-// ── Source-drift guard (docs/CODE-FRAGILITY-AUDIT.md item #12) ────────────────
+// ── Source-drift guard (docs/archive/code-quality/code-fragility-audit.md item #12) ────────────────
 // The five boolean flags item #12 fixed must stay routed through truthyEnv/
 // disabledEnv. Assert no site reverts to a bespoke `process.env.X === "1"` /
 // `!== "1"` / `=== "off"` literal — the same drift-regression style as item #8's
@@ -132,7 +132,7 @@ describe("numEnv", () => {
   });
 
   it("keeps the chat rate-limiter's brake ENABLED under a garbage CHAT_RATE_PER_MIN", () => {
-    // Failure-path guard for docs/CODE-FRAGILITY-AUDIT.md item #20's worst case.
+    // Failure-path guard for docs/archive/code-quality/code-fragility-audit.md item #20's worst case.
     // chat-rate-limit.ts derives `minOn = PER_MIN > 0` from `numEnv(env, 30)`. A full
     // integration test is disproportionate here (PER_MIN is a module-load-time const,
     // and checkChatRateLimit hits Postgres), so we assert the exact deciding

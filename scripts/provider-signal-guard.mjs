@@ -19,7 +19,7 @@
 // source and fails if any call site omits the signal, so the fix can't silently rot
 // as new provider calls are added.
 //
-// Background: docs/reviews/fragility-sweep-2026-07-19.md #8, #22.
+// Background: docs/archive/reviews/fragility-sweep-2026-07-19.md #8, #22.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";

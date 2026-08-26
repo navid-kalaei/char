@@ -7,7 +7,7 @@ name: Deploy staging
 # used for prod and by hand. Staging deliberately does NOT wait for the full
 # database CI job — staging IS the integration test for deploys.
 #
-# SECURITY INVARIANT (docs/CICD-DEVOPS-PROPOSAL.md §13.4): nothing PR-triggered
+# SECURITY INVARIANT (docs/archive/cicd/cicd-devops-proposal.md §13.4): nothing PR-triggered
 # may ever run on the self-hosted runner — it holds prod secrets and the age
 # key. CI jobs → GitHub-hosted runners; deploy jobs → self-hosted; never mixed.
 on:

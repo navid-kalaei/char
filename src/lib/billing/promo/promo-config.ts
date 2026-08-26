@@ -58,7 +58,7 @@ export const TopupBonusConfigSchema = z
   });
 export type TopupBonusConfig = z.infer<typeof TopupBonusConfigSchema>;
 
-/** The studio free-first-image grant (docs/roadmap/studio/architecture.md,
+/** The studio free-first-image grant (docs/architecture/studio.md,
  *  slice 5): system-triggered, not admin-authored — so its config carries
  *  nothing. The grant amount is computed LIVE from the standard tier's price
  *  at redemption time (never stored here), so it can never drift from a

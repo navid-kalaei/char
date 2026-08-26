@@ -3,7 +3,7 @@
 Shipped 2026-07-27 (`feat/community-persona-publishing-3a`). The first
 user-facing publish path across the per-user isolation boundary, and the first
 mounts of the shared `IrreversibilityModal` and `Tombstone` community
-primitives. Contract: `docs/roadmap/community/architecture.md` §3.4, §7, §8,
+primitives. Contract: `docs/architecture/community.md` §3.4, §7, §8,
 §10.1, §10.2; wireframe: "Persona Publishing Wireframes.dc.html" (Claude
 Design project, see plan.md §Wireframes). 3b adds reactions, reports, bio UI
 and "Use this persona".

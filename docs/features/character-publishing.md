@@ -1,9 +1,9 @@
 # Character publishing & the character page (community slice 5a)
 
 **Status: shipped 2026-07-27.** Contract:
-[`../roadmap/community/architecture.md`](../roadmap/community/architecture.md)
+[`../roadmap/community/architecture.md`](../architecture/community.md)
 §3.1 (content model), §7 (routes), §8 (gates), §10.1 (publish screen), §10.2
-(image provenance). Ledger: [`../roadmap/community/plan.md`](../roadmap/community/plan.md).
+(image provenance). Ledger: [`../roadmap/community/plan.md`](../archive/community/plan.md).
 Wireframe: "Character Page Wireframes" in the Claude Design project.
 
 Slice 5a turns the admin-only Discover catalog into the **user-facing publish

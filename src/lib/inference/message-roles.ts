@@ -1,5 +1,5 @@
 // The message `role` has TWO distinct vocabularies, and conflating them is a
-// latent trap (Tier-1 #4 in docs/CODE-FRAGILITY-AUDIT.md):
+// latent trap (Tier-1 #4 in docs/archive/code-quality/code-fragility-audit.md):
 //
 //   • StoredRole — how a chat message's author is PERSISTED. Char stores replies
 //     as "character", not "assistant" (the card, not the wire protocol, is the

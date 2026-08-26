@@ -188,7 +188,7 @@ export type CreatorBuildStatus = (typeof CREATOR_BUILD_STATUSES)[number];
  * provider-reported LLM spend of $0.0091/build (5-batch) to $0.01135/build
  * (2-batch, one build served its voice via the char-prime fallback) — worst
  * observed rounded up to 11,500 µUSD. Full run data:
- * docs/operations/creator-build-benchmark-2026-08-18.md.
+ * docs/archive/benchmarks/creator-build-benchmark-2026-08-18.md.
  *
  * Priced off the WORST-CASE portrait tier, not the common one (owner decision
  * 2026-08-16). A build's portrait COGS is 1,250 µUSD on standard (`quick`) but
@@ -661,7 +661,7 @@ const proseField = (max: number) =>
 // ── The blueprint→parallel expansion contracts (rework Phase 4). ONE call per
 // schema; each conditions ONLY on the blueprint (+ pinned angles), which is
 // what lets the whole wave run in parallel. The measured design + judging:
-// docs/operations/creator-build-benchmark-2026-08-18.md §10–§12. ─────────────
+// docs/archive/benchmarks/creator-build-benchmark-2026-08-18.md §10–§12. ─────────────
 
 /** description + personality from ONE writer — they can't drift apart. */
 export const creatorProfileResultSchema = z.object({

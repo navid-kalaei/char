@@ -2,7 +2,7 @@ name: Nightly billing e2e + security gates
 
 # The HTTP/e2e billing suites boot a server (admin + character + Stripe test
 # mode) — too heavy for the per-PR `database` job, so they run nightly here
-# (docs/TESTING-STRATEGY.md §7.5). Also re-runs the property-based invariants at
+# (docs/roadmap/engineering/testing-strategy.md §7.5). Also re-runs the property-based invariants at
 # a HIGH count with a VARYING seed to keep finding new sequences.
 #
 # ALSO runs on PRs that touch the auth/gate surface (paths mirror the gate

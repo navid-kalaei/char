@@ -267,7 +267,7 @@ call in the failure case, but it can never silently leave a chat with **no summa
 | The shared cadence boundary | `src/lib/memory-maintenance.ts` |
 | The extractor + combined pass | `src/lib/entity-extraction.ts` |
 | The A/B test | `scripts/combined-memory-probe.ts` |
-| Deep technical write-up | `docs/architecture/memory.md`, `docs/roadmap/memory-extraction-improvements.md` (Concern 6) |
+| Deep technical write-up | `docs/architecture/memory.md`, `docs/archive/memory/memory-extraction-improvements.md` (Concern 6) |
 
 ### Reminders
 

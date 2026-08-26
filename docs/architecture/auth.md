@@ -174,7 +174,7 @@ the next tick retries it. Proven by an injected mid-erase failure in
 
 Characters, personas and lorebooks are **not** currently erased — whether those
 user-authored library assets should also expire is an open product question tracked in
-`docs/reviews/open-gaps-2026-07-19.md`.
+`docs/archive/reviews/open-gaps-2026-07-19.md`.
 
 ### 4.5 SillyTavern — removed
 

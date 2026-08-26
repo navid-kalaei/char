@@ -12,7 +12,7 @@ How to re-run the consistency (divergence) audit and the quality gate for the
 blueprint→parallel creator flow **after any prompt change** — a
 `creator_build_*` template edit, a model repin, a host-lock change, or a new
 expansion design. This is the reusable procedure; dated RESULTS live in
-[`creator-build-benchmark-2026-08-18.md`](creator-build-benchmark-2026-08-18.md)
+[`creator-build-benchmark-2026-08-18.md`](../archive/benchmarks/creator-build-benchmark-2026-08-18.md)
 (§9–§12 are the runs this runbook is distilled from — append new runs there
 as dated sections).
 
@@ -68,7 +68,7 @@ Rules that make the numbers mean something:
   in the benchmark doc). As-written ×N from one idea produces near-clones.
 - Watch the per-call `host=` in the output — it must show the locked hosts
   (DeepInfra/Decart per
-  [`glm-5.2-provider-benchmark.md`](glm-5.2-provider-benchmark.md)); a
+  [`glm-5.2-provider-benchmark.md`](../archive/benchmarks/glm-5.2-provider-benchmark.md)); a
   different host means the lock regressed (check that the call site still
   forwards `backend.providerPrefs` to `buildModel` — that was a real bug).
 - `↻ <stage> produced no object` lines are the completeness guards firing;
@@ -184,7 +184,7 @@ consistent-in-both-orders wins count.
 ## 7. After the run
 
 - Append a dated section to
-  [`creator-build-benchmark-2026-08-18.md`](creator-build-benchmark-2026-08-18.md)
+  [`creator-build-benchmark-2026-08-18.md`](../archive/benchmarks/creator-build-benchmark-2026-08-18.md)
   with the §3 distribution, the §4 tally (including the violation lists —
   the *kind* of defect matters more than the count), and the verdict.
 - Model changed → update `PINNED` in

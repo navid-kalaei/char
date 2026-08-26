@@ -321,5 +321,5 @@ notably **BYOK plans**, where the user's own key already covers inference.)_
 - **Conversion rate** (the dominant revenue driver) → from PostHog / `/admin/analytics` post-launch.
 - **Competitor prices** → verify live before committing.
 
-_See `docs/roadmap/memory-and-dynamic-characters.md` §12 for the full monetization rationale, unit
+_See `docs/archive/memory/memory-and-dynamic-characters.md` §12 for the full monetization rationale, unit
 economics, and privacy-axis analysis._

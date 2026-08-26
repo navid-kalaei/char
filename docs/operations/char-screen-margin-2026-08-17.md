@@ -90,7 +90,7 @@ with image generation, and the input leg is the expensive one now.
 
 - `docs/operations/price-drift.md` — repricing formula + hysteresis (§5a),
   where runtime protection lives (§4)
-- `docs/operations/margin-integrity-plan.md` + `margin-integrity-remaining-work.md`
+- `docs/archive/margin/margin-integrity-plan.md` + `margin-integrity-remaining-work.md`
 - `docs/operations/image-model-pricing.md` — the 2× measured-cost runbook the
   catalog comment references (predates the 3× house rule for text models)
 - `scripts/check-catalog.mjs` header — the full split-by-cost-source rationale

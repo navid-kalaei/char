@@ -153,7 +153,7 @@ for (const m of src.matchAll(/([\w.]+)\.create\(/g)) {
 if (failures.length) {
   console.error(`\n✗ stripe-idempotency: ${failures.length} problem(s):\n`);
   for (const f of failures) console.error(`  ✗ ${f}`);
-  console.error("\nSee docs/reviews/code-quality-audit-2026-08-13.md §S1.\n");
+  console.error("\nSee docs/archive/reviews/code-quality-audit-2026-08-13.md §S1.\n");
 }
 console.log(`stripe-idempotency: ${pass} decision(s) upheld, ${failures.length} failing`);
 process.exit(failures.length === 0 ? 0 : 1);

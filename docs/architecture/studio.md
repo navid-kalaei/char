@@ -16,7 +16,7 @@ own form (`components/images/image-studio.tsx`).
 ## Program slices
 
 Ready-to-paste `/feature` prompts for slices 2–5 (each self-contained for a
-fresh session): [`feature-prompts.md`](feature-prompts.md).
+fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
 
 1. **Slice 1 (SHIPPED)** — `/studio` core: nav/shell (4th shell mount, rail
    variant), per-character sessions, the `studio_turn` assistant task,

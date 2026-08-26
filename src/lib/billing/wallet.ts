@@ -81,7 +81,7 @@ const LEDGER_KIND = {
  * and vanished from BOTH legs of every margin guard at once (margin-sql.ts's
  * priced-debit subset). The union makes SILENCE impossible instead: you must say
  * measured, estimated, or none-with-a-reason, and `tsc` fails if you say
- * nothing. Plan: docs/operations/margin-integrity-plan.md §4 P3.
+ * nothing. Plan: docs/archive/margin/margin-integrity-plan.md §4 P3.
  *
  * The STORED wire shape is deliberately unchanged — `cogsMeta` below merges a
  * priced variant into the same `baseCostMicro` + `baseCostEstimated` keys every

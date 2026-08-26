@@ -68,7 +68,7 @@ const PRIMARY: NavItem[] = [
   // The mask, not a person icon: a character is the OTHER party you talk to,
   // and a second person-glyph here was one UserCog away from Personas.
   { href: CHARACTERS_PATH, label: "My characters", icon: VenetianMask, also: [creatorIdeasUrl()] },
-  // The chat-driven image studio (docs/roadmap/studio/architecture.md).
+  // The chat-driven image studio (docs/architecture/studio.md).
   // ✨ is the app-wide "AI generates something" mark (composer wand, Generate
   // more) — it lives on the generation DOOR, not on the library of results.
   { href: "/studio", label: "Studio", icon: Sparkles },
@@ -364,7 +364,7 @@ function AccountMenu({
  * FORCED collapsed and reduced to the PRIMARY loop — plus an overlay expand:
  * the brand mark opens the full sidebar floating over the content, so Wallet /
  * My images / Gallery stay one click away without leaving the page (the
- * Claude/Midjourney/Notion pattern; 2026-08-24, docs/DESIGN_IMPLEMENTATION.md).
+ * Claude/Midjourney/Notion pattern; 2026-08-24, docs/archive/design/design-implementation-log.md).
  *
  * DESIGN-DEVIATION (Nav Hi-Fi 2a/2b): the mock's sidebar holds seven entries.
  * Four more ship here — Gallery, Favorites, Notifications and Admin — because
@@ -372,7 +372,7 @@ function AccountMenu({
  * docs, and the nav frame predates them. Chrome (bell, Admin) joins the bottom
  * cluster; the browse extras (Gallery, Favorites) CLOSE the primary run rather
  * than interleaving into it — the top slots belong to the daily loop
- * (2026-08-24 reorder, logged in docs/DESIGN_IMPLEMENTATION.md).
+ * (2026-08-24 reorder, logged in docs/archive/design/design-implementation-log.md).
  */
 export function AppNav({
   isAdmin,

@@ -2,7 +2,7 @@
 
 Shipped 2026-07-27. The first mounts of the shared social tables: slice 3a made
 public content exist, and this slice makes it **reactable, reportable, and
-reusable**. Contract: `docs/roadmap/community/architecture.md` §2, §4, §5, §9,
+reusable**. Contract: `docs/architecture/community.md` §2, §4, §5, §9,
 §10.4; wireframes: "Community Wireframes.dc.html" §02/§04 (the primitives) and
 "Persona Publishing Wireframes.dc.html" §02–§04 (their persona-page mounts).
 

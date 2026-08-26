@@ -150,4 +150,4 @@ residual," not "adopt a library."
 - undici has no built-in SSRF hook: <https://github.com/nodejs/undici/issues/2019>
 - OWASP SSRF Prevention (Node.js): <https://owasp.org/www-community/pages/controls/SSRF_Prevention_in_Nodejs>
 - Current implementation being replaced: `src/lib/ssrf.ts`, `src/lib/import.ts`; audit
-  entry `docs/CODE-FRAGILITY-AUDIT.md` #27.
+  entry `docs/archive/code-quality/code-fragility-audit.md` #27.

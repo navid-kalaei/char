@@ -8,7 +8,7 @@
  *     compile error instead of a silently-wrong branch.
  *
  * Seeded here by slice 1a ahead of their consumers on purpose: the contract in
- * `docs/roadmap/community/architecture.md` §4 fixes them now, and each later
+ * `docs/architecture/community.md` §4 fixes them now, and each later
  * slice extends this file rather than inventing a parallel string list beside it.
  * Nothing in slice 1a reads them yet — the target-kind subsets (reactions accept
  * character/persona/image/chat_message, comments character/chat/image, favorites

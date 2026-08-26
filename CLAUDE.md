@@ -278,7 +278,7 @@ barrels are the pre-existing `inference/` and `entity-extraction/` ones. The dom
 `characters` (cards, store, trust, moderation, public library, card import) ·
 `lorebooks` · `personas` · `settings` · `analytics` · `discover` · `discord` ·
 `studio` (the chat-driven image studio — sessions/turns, the server-only prompt
-seam, the zero-balance queue; `docs/roadmap/studio/architecture.md`) ·
+seam, the zero-balance queue; `docs/architecture/studio.md`) ·
 `email` · `crypto` · `db` · `hooks` · `images` (generated-image bytes in R2,
 the `/img/[hash]` serving contract, the provenance gate, and the §10.3 crossover
 that COPIES a picked image's bytes into the avatar store — never a pointer) · `community` (the public/social layer —
@@ -303,7 +303,7 @@ executors, with auto-flagging/audit/notification as moderation-only extras;
 per-table `liveOnly()` helpers are the liveness predicate every list read
 imports), public ids/urls, and the shared
 unions + zod schemas every later community slice extends; see
-`docs/roadmap/community/architecture.md`).
+`docs/architecture/community.md`).
 
 **The root is reserved for genuinely cross-cutting, domain-agnostic primitives** —
 `utils`, `validation`, `validators`, `env-flags`, `now`, `relative-time`, `user-paths`,
@@ -337,7 +337,7 @@ without touching its own import lines.
 - **Deploying?** `docs/operations/deployment.md` — its **§0 "Agent runbook"** is
   the executable read-and-deploy path (migrate before boot, gated `./scripts/deploy.sh`,
   smoke).
-- **CI/CD (deployment.md §0b + docs/CICD-DEVOPS-PROPOSAL.md):** push to
+- **CI/CD (deployment.md §0b + docs/archive/cicd/cicd-devops-proposal.md):** push to
   `staging` auto-deploys to staging via the self-hosted runner; prod deploys are
   MANUAL only (`deploy-prod.yml` dispatch or on-host `deploy.sh`). Real env
   files live SOPS/age-encrypted in git (`.env.production.enc`/`.env.staging.enc`

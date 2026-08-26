@@ -1,7 +1,7 @@
 # Favorites & view counting (community slice 6a)
 
 Epic G plus the §4 view counter. Contract:
-[`../roadmap/community/architecture.md`](../roadmap/community/architecture.md) §4
+[`../roadmap/community/architecture.md`](../architecture/community.md) §4
 (favorite, view counting) and §9 (anti-abuse). Wireframe: "Retention Surfaces
 Wireframes" §2a–2d. Landed 2026-07-28.
 

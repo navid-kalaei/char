@@ -273,7 +273,7 @@ P1 (2026-06-23) converted the **doc-store** stores to `mutateDoc`. The **chat tr
 (`chats.ts` — `appendMessage`, `editMessage`, `addSwipe`, `setSummary`,
 `commitExtraction`, the pointer ops) still used a separate **in-process mutex**
 (`chat-locks.ts` `writeChains` Map), the last "single-process only" serializer.
-Item #15 of `docs/CODE-FRAGILITY-AUDIT.md` closes it:
+Item #15 of `docs/archive/code-quality/code-fragility-audit.md` closes it:
 
 - **`chat-locks.ts` `withChatTx(key, fn)`** replaces `withLock`: it opens one
   `db.transaction`, takes `pg_advisory_xact_lock(hashtextextended(key,0))` at the
@@ -290,7 +290,7 @@ Item #15 of `docs/CODE-FRAGILITY-AUDIT.md` closes it:
   one extraction window.
 - **`characters.ts` edit/revert dropped its in-process lock entirely** — the
   append-only history log's `UNIQUE(lineageId, seq)` → `CharacterEditConflict` is
-  the durable cross-process guard (see `docs/features/character-editing-code-review.md` §3).
+  the durable cross-process guard (see `docs/archive/feature-plans/character-editing-code-review.md` §3).
 
 **Proof:** `test:concurrency` Tests 4–6 fork a **second OS process** sharing this
 Postgres (a genuine two-"replica" race — a single process can't expose the bug,

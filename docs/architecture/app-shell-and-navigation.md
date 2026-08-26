@@ -52,7 +52,7 @@ studio's rail copy, `PublicShell`'s signed-in copy). The mounts:
 | `src/app/images/[ref]/layout.tsx` (via `RailShell`) | `/images/[ref]` — the private image viewer; same posture as the signed-in `/i/[id]` (in flow beside the rail on desktop, full-bleed on phones, `AppFooter` skips it via `isMyImagePage`) | `rail` (forced) |
 | `src/app/chats/[id]/layout.tsx` (via `RailShell`) | `/chats/[id]` (+ `/[chatId]`) | `rail` (forced) |
 | `src/app/(public)/i/[id]/page.tsx` (via `RailShell`, signed-in branch only) | `/i/[id]` — the image lightbox; logged out it stays a bare `fixed inset-0` overlay with no shell chrome. Desktop only in effect: the rail has no mobile chrome, and the lightbox is full-bleed on phones | `rail` (forced) |
-| `src/app/studio/layout.tsx` (via `RailShell`) | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/roadmap/studio/architecture.md); carries its own gates (18+ → onboarding), same order as the chat tree | `rail` (forced) |
+| `src/app/studio/layout.tsx` (via `RailShell`) | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/architecture/studio.md); carries its own gates (18+ → onboarding), same order as the chat tree | `rail` (forced) |
 
 **Public pages mount the shell through ONE component** (community slice 1b):
 `PublicShell` — since the guest-sidebar change (2026-08-26) a thin named door
@@ -115,7 +115,7 @@ container.
 
 224px, `bg-sidebar` with a `border-sidebar-border` right edge. Order is by
 frequency × value of the loop — top slots to the habit surfaces, browse extras
-closing the run (2026-08-24 reorder, logged in `docs/DESIGN_IMPLEMENTATION.md`):
+closing the run (2026-08-24 reorder, logged in `docs/archive/design/design-implementation-log.md`):
 **Discover / Chats / My characters / Studio / My images / (Gallery, when gated
 on) / Favorites**, then a `WORKSHOP` header over **Personas / Lorebooks /
 Import**, then a `flex-1` spacer that pins the bottom cluster:

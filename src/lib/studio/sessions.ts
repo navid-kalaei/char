@@ -1,5 +1,5 @@
 // Studio session store — per-character conversations with the studio assistant
-// (docs/roadmap/studio/architecture.md). Mirrors the chat store's discipline:
+// (docs/architecture/studio.md). Mirrors the chat store's discipline:
 // every mutation runs under a per-user advisory lock (withChatTx), reads are
 // userId-scoped everywhere (a foreign ref is the SAME miss as an absent one),
 // and wire shapes come exclusively from studio-schema.ts.

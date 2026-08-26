@@ -1,7 +1,7 @@
 # Moderation runbook — priority reports, NCMEC & DSA
 
 **Status: drafted in-house, shipped WITHOUT counsel review.** An owner-accepted
-risk recorded in [`../roadmap/community/architecture.md`](../roadmap/community/architecture.md)
+risk recorded in [`../roadmap/community/architecture.md`](../architecture/community.md)
 §11 (legal bundle, 2026-07-25) — revisit when revenue justifies counsel. This is
 an operational procedure, not legal advice; where it names a legal obligation,
 confirm the current text of the law before relying on it.

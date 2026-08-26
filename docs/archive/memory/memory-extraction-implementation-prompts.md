@@ -86,7 +86,7 @@ drifted.
 ```text
 /feature Fix the fake-inference/extraction env flags so "0", "false", and "" all mean OFF.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Appendix. `isFakeInferenceEnabled()`
+Context: docs/archive/memory/memory-extraction-improvements.md, Appendix. `isFakeInferenceEnabled()`
 gates on `Boolean(process.env.CHAR_FAKE_INFERENCE)`, and `Boolean("0") === true`, so
 CHAR_FAKE_INFERENCE=0 (intending "off") silently ENABLES fakes. Same shape in
 isFakeExtractionEnabled() for CHAR_FAKE_EXTRACTION.
@@ -117,7 +117,7 @@ Done when: setting CHAR_FAKE_INFERENCE=0 in .env.local runs REAL inference; tsc+
 ```text
 /feature Extend the memory test suite into a deterministic eval harness that asserts extraction outcomes, so later gap-fixes are measurable.
 
-Context: docs/roadmap/memory-extraction-improvements.md — memory degrades silently, so every
+Context: docs/archive/memory/memory-extraction-improvements.md — memory degrades silently, so every
 later concern needs a scenario that fails before the fix and passes after. Build on the existing
 CHAR_FAKE_EXTRACTION seam.
 
@@ -149,7 +149,7 @@ Done when: the harness is the reference every later prompt extends; tsc+lint cle
 ```text
 /feature Close the concurrent-extraction double-write/double-bill and make extraction usage metering idempotent.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 8 + Concern 6 (metering hole).
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 8 + Concern 6 (metering hole).
 setExtracted uses withLock, but maybeExtractEntities reads the pointer and runs the whole call
 OUTSIDE the lock, so two in-flight turns on one chat both extract, both write, both bill (different
 refId totals defeat the debit's idempotency). Separately, recordUsage has no dedup key while the
@@ -193,7 +193,7 @@ Done when: races can't double-bill or double-count; idempotency verified; tsc+li
 ```text
 /feature Replace the single `refused` boolean with a tri-state (extracted / empty / failed) driven by finish_reason and an explicit status field, and stop burning the window on a genuine failure.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 1b. Today `refused = upserts === null`
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 1b. Today `refused = upserts === null`
 collapses prose-refusal, output-truncation, format-drift, and legit-empty into one flag, and the
 pointer advances anyway — so a failed window's facts are lost permanently, and Concern 3's
 escalate-on-refusal can never fire (you can only escalate what you detect).
@@ -313,7 +313,7 @@ window; tsc+lint clean.
 ```text
 /feature Use provider structured output (json_schema strict or a forced tool call) for extraction where the active model supports it, with the current tolerant parser as fallback.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 1. "Prompt + hope for JSON" is the
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 1. "Prompt + hope for JSON" is the
 brittle link; parseUpserts (first { to last }) is the only safety net. Depends on 1.1 (the tri-state /
 status field is part of the schema).
 
@@ -366,7 +366,7 @@ tsc+lint clean.
 ```text
 /feature Give extraction a cheap, NSFW-tolerant dedicated model by default in the managed catalog, and escalate to the turn model on a detected failure.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 3. Extraction resolves
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 3. Extraction resolves
 memoryModel || summaryModel || connection.model; memoryModel defaults to "", so it uses the premium
 turn model to emit JSON. The override hook exists — only the default is wrong. Depends on 1.1 (needs a
 DETECTED failure to escalate on).
@@ -407,7 +407,7 @@ Done when: managed extraction defaults to the cheap model, degrades safely on NS
 ```text
 /feature Let BYOK users optionally choose their extraction model in settings, defaulting to their turn model, backed by the refusal→turn-model fallback.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 3 → Recommendation (a)+(b). The managed
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 3 → Recommendation (a)+(b). The managed
 default (2.1) can't reach BYOK users (no managed key), so without a lever they pay their own provider rates
 on the premium turn model to emit JSON. The memoryModel field exists but has NO UI. Depends on 2.1 (router).
 
@@ -459,7 +459,7 @@ Done when: a BYOK user can opt into a cheaper extractor safely and the default n
 ```text
 /feature Add a per-chat extraction circuit-breaker after K consecutive failures, and stop billing a DETECTED refusal.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 7 (+ breaker). Refused extractions are
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 7 (+ breaker). Refused extractions are
 billed with no refund (debit runs outside the refused branch); a truncated roster or over-cap output yields a
 refusal → real charge, zero memory value, unbounded. Depends on 1.1 (needs a detected refusal to waive fairly).
 
@@ -536,7 +536,7 @@ choice (absorb vs cap) noted, tie to roadmap.md decision 4.
 ```text
 /feature Budget and cap the extraction INPUT so an over-context slice can't stall the pointer forever, and extend the breaker to consecutive hard errors.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 9. On a thrown error the pointer correctly
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 9. On a thrown error the pointer correctly
 holds, but the slice history.slice(fromSeq,total) is uncapped and nothing checks roster+slice fits input
 context — so an accumulation during an outage grows the slice until it deterministically hard-errors every turn
 forever (the inverse of the output-side Concern 5). Uses the existing budget allocator.
@@ -587,7 +587,7 @@ Done when: extraction can't wedge on an oversized window; tsc+lint clean.
 ```text
 /feature Size the extraction output cap off the slice, treat finish_reason=length as truncation (not refusal), and recover complete objects from a truncated batch.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 5. The fixed clamp(128,800) truncates
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 5. The fixed clamp(128,800) truncates
 fact-dense slices → parseUpserts null → misread as refusal → whole batch dropped + pointer advances (all-or-
 nothing). Depends on 1.1 (the "length" outcome).
 
@@ -632,7 +632,7 @@ Done when: output truncation stops silently dropping batches; tsc+lint clean.
 ```text
 /feature Raise the auto-extraction cadence default off per-turn and add an on-demand "Update memory now" action, now that failures are detected and bounded.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 2. Per-turn auto-extraction is the dominant
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 2. Per-turn auto-extraction is the dominant
 memory cost; free manual capture already exists. Ship this AFTER 1.1 — a higher everyN widens the blast radius of a
 single bad extraction (atomic slice), which the tri-state (don't-advance-on-failed) + 3.2/3.3 mitigate.
 
@@ -691,7 +691,7 @@ incl. an error path.
 ```text
 /feature Replace the flat 60-entity roster truncation with a relevance-selected roster ranked by current-slice mentions and recency, not just cumulative salience.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 4 (the real scaling ceiling) + Concern 10.
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 4 (the real scaling ceiling) + Concern 10.
 renderRoster does .slice(0,60) over a salience-DESC list, so past 60 entities the model can't see the tail →
 state/description evolution stops, alias-variant duplicates appear, silently. And salience only ever rises
 (never decays), so the sort tracks cumulative age, not who's on stage now.
@@ -765,7 +765,7 @@ Done when: memory quality no longer caps at 60 entities; recently-active entitie
 ```text
 /feature Stop paying for two independent memory-write model calls per turn: co-gate the summariser and extractor, then share a single structured call that returns both.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 6. maybeSummarise AND maybeExtractEntities both
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 6. maybeSummarise AND maybeExtractEntities both
 fire per turn over overlapping windows. Depends on 1.2 (structured output makes a combined schema natural) and the
 0.3 metering idempotency.
 
@@ -819,7 +819,7 @@ Done when: memory maintenance is one metered call per boundary, quality held vs 
 ```text
 /feature Harden entity resolution against mis-merge/mis-forget, seed built-in canon into memory, label the roster block, and add a forget-safety eval.
 
-Context: docs/roadmap/memory-extraction-improvements.md, Concern 4b + Smaller gaps. matchExisting returns the
+Context: docs/archive/memory/memory-extraction-improvements.md, Concern 4b + Smaller gaps. matchExisting returns the
 FIRST existing row sharing ANY normalized name/alias over an unordered select, so it can wrongly merge two entities
 or forget an arbitrary overlapping row; built-in card canon is never extracted; the roster is fed to the extractor
 prompt unlabeled. Lowest urgency — partly self-heals once 4.1 gives a complete roster.

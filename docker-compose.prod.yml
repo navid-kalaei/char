@@ -10,7 +10,7 @@
 # All persistent state is in named volumes (survives `down`; wiped by `down -v`).
 #
 # Staging runs on the SAME host from this SAME file (never fork a compose file
-# per environment — docs/CICD-DEVOPS-PROPOSAL.md §4): all divergence lives in
+# per environment — docs/archive/cicd/cicd-devops-proposal.md §4): all divergence lives in
 # .env.staging, which sets COMPOSE_PROJECT_NAME=char-staging (separate volume
 # namespace), CHAR_CONTAINER_PREFIX=char-staging (container names must be unique
 # host-wide), and CHAR_HTTP_PORT=3001 (published port). Prod's defaults below

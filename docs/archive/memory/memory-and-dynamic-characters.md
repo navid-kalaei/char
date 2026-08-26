@@ -109,7 +109,7 @@ inputBudget = C - R - S
 ```
 
 Read `M` from the **same** per-model `reasoningReserveMultiplier` the billing reserve already uses
-(`char-models.yaml`, see `docs/BILLING-RESERVE-AND-REASONING.md` §4) so memory budgeting and the
+(`char-models.yaml`, see `docs/architecture/billing-reserve-and-reasoning.md` §4) so memory budgeting and the
 wallet hold agree. Effect is automatic: on a 128k thinking model the larger `R` is negligible; on a
 small thinking model it tightens history — which is correct. Everything downstream is unchanged.
 

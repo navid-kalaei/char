@@ -15,7 +15,7 @@ import { persona } from "./persona";
 import { IMAGE_SCREEN_VERDICTS } from "../../lib/community/types";
 
 // Community slice 2 — the private generated-image registry
-// (docs/roadmap/community/architecture.md §3.3, image-generator.md §3).
+// (docs/architecture/community.md §3.3, image-generator.md §3).
 //
 // The BYTES live in Cloudflare R2 keyed by `hash` (src/lib/images/blobs.ts);
 // this table is the source of truth, the recovery index, AND the §10.2

@@ -135,7 +135,7 @@ export async function register() {
       const offenders = findUnreservedReasoningModels(charCfg);
       if (offenders.length) {
         const list = offenders.map((o) => `${o.model} (${o.backend})`).join(", ");
-        const msg = `[instrumentation] catalog reasoning model(s) missing reasoningReserveMultiplier: ${list}. Set it (e.g. 3) — see docs/BILLING-RESERVE-AND-REASONING.md.`;
+        const msg = `[instrumentation] catalog reasoning model(s) missing reasoningReserveMultiplier: ${list}. Set it (e.g. 3) — see docs/architecture/billing-reserve-and-reasoning.md.`;
         if (truthyEnv(process.env.CHAR_ALLOW_UNRESERVED_REASONING)) {
           console.error(`${msg} CHAR_ALLOW_UNRESERVED_REASONING set — booting anyway (unsafe).`);
         } else {

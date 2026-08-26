@@ -72,7 +72,7 @@ export function deletedAccountCutoffIso(retentionDays = DELETED_ACCOUNT_RETENTIO
  * It is a POLICY DECLARATION, not a description of the code. Deciding a table
  * survives is a legitimate answer; leaving it unlisted is not. Where a `survives`
  * reason reads as a question rather than a decision, that is deliberate: those
- * are the open items in `docs/reviews/open-gaps-2026-07-19.md`, now visible
+ * are the open items in `docs/archive/reviews/open-gaps-2026-07-19.md`, now visible
  * instead of implicit.
  *
  * Better Auth's own tables (`user`, `session`, `account`, `verification`,
@@ -124,7 +124,7 @@ export const ERASURE_COVERAGE = {
     studio_session: "library asset — the studio's own history; rides the studio_turn decision",
     studio_turn:
       "OPEN — holds user-typed image prompts, which are conversation-grade. " +
-      "Options + cost in docs/reviews/open-gaps-2026-07-19.md (library-assets entry)",
+      "Options + cost in docs/archive/reviews/open-gaps-2026-07-19.md (library-assets entry)",
     studio_active: "pointer only, no content",
     comment: "public prose; tombstoned by the §5 cascade rather than deleted",
     reaction: "public social signal, no prose",
@@ -156,7 +156,7 @@ export interface AccountErasureResult {
  *    `character_card` and `character_avatar` are content-addressed and SHARED across
  *    users, so deleting them would corrupt other users' libraries and Discover.
  *    Whether user-authored cards, personas and lorebooks should also expire is a
- *    separate policy question (see docs/reviews/open-gaps-2026-07-19.md).
+ *    separate policy question (see docs/archive/reviews/open-gaps-2026-07-19.md).
  */
 export async function eraseAccountContent(userId: string): Promise<{ chats: number }> {
   let chats = 0;

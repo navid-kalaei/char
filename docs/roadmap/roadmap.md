@@ -18,7 +18,7 @@ Standing constraints baked into every item (repo footguns):
 
 > **Engineering (non-product) track:** the code-quality refactor program is separate — Waves 0–5
 > are done; the still-open Wave 6 (test harness + finish line) is tracked in
-> [code-quality-wave-6.md](./engineering/code-quality-wave-6.md).
+> [code-quality-wave-6.md](../archive/code-quality/wave-6.md).
 
 ---
 

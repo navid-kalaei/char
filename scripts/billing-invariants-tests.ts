@@ -1,4 +1,4 @@
-// Property-based invariant tests for the wallet (§7.4 of docs/TESTING-STRATEGY.md).
+// Property-based invariant tests for the wallet (§7.4 of docs/roadmap/engineering/testing-strategy.md).
 // fast-check generates thousands of random operation sequences and asserts the
 // money invariants that must ALWAYS hold — the cases hand-written tests never
 // thought of. Runs against the REAL dev Postgres (the wallet's SELECT … FOR

@@ -4,7 +4,7 @@
 (decision 10), so this queue **is** the safety system: reports land here, one
 row per reported item, and a moderator clears them with three actions.
 
-Contract: `docs/roadmap/community/architecture.md` §4 (`content_report`,
+Contract: `docs/architecture/community.md` §4 (`content_report`,
 `moderation_action`), §5 (the removal/cascade matrix) and §10.4 (the SLA).
 Wireframe: "Moderation Queue Wireframes.dc.html" in the Claude Design project.
 

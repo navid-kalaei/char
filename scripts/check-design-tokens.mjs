@@ -1,5 +1,5 @@
 // Tailwind v4 silently emits nothing for an unknown utility class — a typo'd
-// replacement in the design-token migration (docs/design-token-mapping.md)
+// replacement in the design-token migration (docs/architecture/design-token-mapping.md)
 // means silently unstyled UI, with no build error to catch it. This compiles
 // a probe page containing every literal replacement class from the mapping
 // table's (a)/(b) rows through the real @tailwindcss/postcss + globals.css,
@@ -15,7 +15,7 @@ import postcss from "postcss";
 import tailwindcss from "@tailwindcss/postcss";
 
 const ROOT = process.cwd();
-const DOC_PATH = path.join(ROOT, "docs/design-token-mapping.md");
+const DOC_PATH = path.join(ROOT, "docs/architecture/design-token-mapping.md");
 const GLOBALS_CSS = path.join(ROOT, "src/app/globals.css");
 
 // Every markdown table row in the doc is `| Current | Count | Disp. | Replacement | Proof/note |`.

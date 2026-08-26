@@ -2,7 +2,7 @@
 
 **Status: OPEN — confirmed live on 2026-08-07.** This documents the finding and
 the fix; nothing has been changed on the server yet. Owns the detail for
-[`staging-and-cicd-bringup.md`](staging-and-cicd-bringup.md) §3.11 and trap #2's
+[`staging-and-cicd-bringup.md`](../archive/cicd/staging-and-cicd-bringup.md) §3.11 and trap #2's
 cousin: the edge is bypassable.
 
 ## The threat, in plain words
@@ -74,7 +74,7 @@ Notes:
   changes.
 - This also completes the Origin CA story: a cert "trusted only by
   Cloudflare" is a property, not a gap, once only Cloudflare can connect
-  ([bring-up §6.3](staging-and-cicd-bringup.md#63-migrating-production-onto-the-origin-ca-later)).
+  ([bring-up §6.3](../archive/cicd/staging-and-cicd-bringup.md#63-migrating-production-onto-the-origin-ca-later)).
 
 ## Verify after applying
 

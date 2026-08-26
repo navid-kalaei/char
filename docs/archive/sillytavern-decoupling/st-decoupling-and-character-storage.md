@@ -138,7 +138,7 @@ API endpoints (+ `/csrf-token` + `/api/users/login`) across 22 files** (measured
 - **Auth & sessions** — Better Auth + Postgres; ST touched only for provisioning
 
 **Key observation:** char deliberately reimplemented the *intelligence* layer
-(see `docs/roadmap/sillytavern-parity/st-divergence.md`, `docs/roadmap/sillytavern-parity/st-parity-plan.md`) because it wanted control
+(see `docs/archive/sillytavern-decoupling/st-divergence.md`, `docs/roadmap/sillytavern-parity/st-parity-plan.md`) because it wanted control
 ST wouldn't give. ST's remaining role is shrinking toward "a provider proxy + a
 folder of PNGs + a secret store."
 
@@ -355,7 +355,7 @@ char's `connection.ts` already carries `source` / `model` / `reverseProxy` /
 > lives **now**, what the decouple must do to it, and **how to prove parity**.
 
 **The load-bearing fact that makes parity cheap:** char already reimplemented the
-*intelligence layer* server-side (`docs/roadmap/sillytavern-parity/st-divergence.md`, `ST-PARITY-PLAN.md`).
+*intelligence layer* server-side (`docs/archive/sillytavern-decoupling/st-divergence.md`, `ST-PARITY-PLAN.md`).
 Everything that decides how a chat reads, remembers, and responds is char-owned
 TypeScript. ST is a *service backend* for four things only — inference HTTP,
 embedding generation, blob/secret storage, moderation. So parity work is concentrated
@@ -1042,5 +1042,5 @@ deletion, admin user list still work entirely from Better Auth + Postgres.
 
 **Deployment & related docs**
 - `docker-compose.prod.yml` — ST as an internal-only container
-- `docs/roadmap/sillytavern-parity/st-divergence.md`, `docs/roadmap/sillytavern-parity/st-parity-plan.md` — prompt-parity tracking
+- `docs/archive/sillytavern-decoupling/st-divergence.md`, `docs/roadmap/sillytavern-parity/st-parity-plan.md` — prompt-parity tracking
 - `docs/operations/deployment.md` — stack topology

@@ -14,7 +14,7 @@
 // fresh-chat, order-independent scenarios that assert extraction OUTCOMES —
 // happy path, merge/no-duplicate, rollback, one-debit-per-window billing, and
 // empty-turn-is-not-a-failure. It is the reference the memory-extraction roadmap
-// (docs/roadmap/memory-extraction-improvements.md) grows: a later gap-fix adds a
+// (docs/archive/memory/memory-extraction-improvements.md) grows: a later gap-fix adds a
 // sibling scenario that fails before the fix and passes after.
 //
 //   npm run test:memory

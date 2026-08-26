@@ -4,7 +4,7 @@
  * handle-claim route, the onboarding form, and any later profile editor all
  * validate against ONE declaration instead of hand-retyped copies.
  *
- * Contract: `docs/roadmap/community/architecture.md` §2.
+ * Contract: `docs/architecture/community.md` §2.
  */
 
 import { z } from "zod";

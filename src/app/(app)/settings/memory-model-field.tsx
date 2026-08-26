@@ -1,7 +1,7 @@
 "use client";
 
 // The optional "memory extraction model" override control (Concern 3, decision
-// (a)+(b) in docs/roadmap/memory-extraction-improvements.md). A cost lever for
+// (a)+(b) in docs/archive/memory/memory-extraction-improvements.md). A cost lever for
 // BYOK users: extraction defaults to their chat model (zero-config, guaranteed
 // NSFW-permissive), and this lets them point it at a cheaper JSON-capable model
 // on their OWN provider. Leaving it unset ("") = use the chat model — the server

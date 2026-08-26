@@ -4,11 +4,11 @@
 the studio screen, the private library, and the shared inline avatar modal. The
 pipeline underneath it (storage, provenance, metering, screen) shipped as slices
 2a/2b; this doc covers what a user touches. Build contract:
-[`roadmap/community/image-generator.md`](../roadmap/community/image-generator.md)
+[`roadmap/community/image-generator.md`](../archive/community/image-generator.md)
 §8, wireframe: *Image Generation Studio Wireframes* (Prompt 8).
 
 > **2026-08-17: the form studio page is RETIRED.** The **chat-driven Studio**
-> (`/studio`, [`roadmap/studio/architecture.md`](../roadmap/studio/architecture.md))
+> (`/studio`, [`roadmap/studio/architecture.md`](../architecture/studio.md))
 > is now the ONLY generation surface: same pipeline, same library, a
 > conversation instead of a prompt field. `/characters/[id]/images` is gone
 > (404s — owner call: no legacy redirect). Cross-page handoffs carry

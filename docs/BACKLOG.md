@@ -109,7 +109,7 @@ Detail for every row is in the sections below (same order).
       persona version-avatar route buffers whole blobs; `pruneEntityViews` is
       written but never scheduled
       ([`roadmap/community/slice-3a-followups.md`](roadmap/community/slice-3a-followups.md) §5,
-      [`roadmap/community/plan.md`](roadmap/community/plan.md) §6a);
+      [`roadmap/community/plan.md`](./archive/community/plan.md) §6a);
       one client `.json() as` cast left (`src/components/memory-backfill-panel.tsx`).
 
 ## 3. Billing / margin follow-ups
@@ -177,7 +177,7 @@ Detail for every row is in the sections below (same order).
 - [ ] **"Publish anonymously" toggle for personas** — open owner decision
       ([`roadmap/community/slice-3a-followups.md`](roadmap/community/slice-3a-followups.md) §4);
       likewise the "replied" notification kind
-      ([`roadmap/community/plan.md`](roadmap/community/plan.md) §6b).
+      ([`roadmap/community/plan.md`](./archive/community/plan.md) §6b).
 - [ ] **Small wins list** — publish-time chat blurbs, clone/draft reaper, provider
       prompt caching, auto-moderation on report, user directory, blog,
       guidelines page, Telegram, mobile sweep, share-button cross-browser pass.

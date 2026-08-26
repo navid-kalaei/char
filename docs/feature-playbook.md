@@ -71,7 +71,7 @@ reinvent an existing pattern.
 migration for an auth/plugin table.
 
 **Code hygiene (fragility prevention).** These are the conventions that stop the
-recurring bug classes catalogued in `docs/CODE-FRAGILITY-AUDIT.md`. The ones
+recurring bug classes catalogued in `docs/archive/code-quality/code-fragility-audit.md`. The ones
 marked *(lint)* are enforced by `eslint.config.mjs` and will fail `npm run lint`;
 the rest are review/test conventions — follow them anyway:
 

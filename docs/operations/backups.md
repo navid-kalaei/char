@@ -122,7 +122,7 @@ nightly `backup.sh` per env (03:30 staging / 03:40 prod), the 04:17 restic
 offsite push, and the 30-min disk alarm. The exact working lines — including
 the two traps that break the naive ones (`sops exec-env` can't read `*.enc`;
 `BACKUP_DIR` must point at the RUNNER's dir) — live in
-[`staging-and-cicd-bringup.md` §10.2–10.3](staging-and-cicd-bringup.md). `crontab -l` on the host is the truth.
+[`staging-and-cicd-bringup.md` §10.2–10.3](../archive/cicd/staging-and-cicd-bringup.md). `crontab -l` on the host is the truth.
 
 For a laptop/dev checkout, a nightly line is:
 

@@ -2,7 +2,7 @@
 
 Epic F plus the cross-cutting tag dimension — the two surfaces that let someone
 who arrived for one character find the next one. Contract:
-[`../roadmap/community/architecture.md`](../roadmap/community/architecture.md)
+[`../roadmap/community/architecture.md`](../architecture/community.md)
 §7 (routes), §8/§8.1 (gates + SEO), §11.3 (launch gating). Wireframe: "Retention
 Surfaces Wireframes" §1 (gallery) and §4 (tag browse). Landed 2026-07-28 —
 **slice 6 is complete.**

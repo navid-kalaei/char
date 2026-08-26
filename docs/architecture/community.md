@@ -5,12 +5,12 @@ This file stays as the cross-cutting *contract* and the decision record behind
 it; **for how any shipped piece actually works, read its graduated doc**
 (§0 below is the map). Keep it accurate when a later change amends a decision —
 it is where the "why" lives — but do not treat it as the description of the
-running system. The execution order and per-slice checklists live in [`plan.md`](plan.md).
-Product scope and UX truth: [`../../DESIGN-BRIEF-COMMUNITY.md`](../../DESIGN-BRIEF-COMMUNITY.md)
+running system. The execution order and per-slice checklists live in [`plan.md`](../archive/community/plan.md).
+Product scope and UX truth: [`../../DESIGN-BRIEF-COMMUNITY.md`](../archive/design/design-brief-community.md)
 (epics A–J + resolved product decisions 1–20). Wireframes: Claude Design project
 `c180029b-17a7-4723-8a29-1c993d599cef` (eight `* Wireframes.dc.html` files at
 the project root — verified file map + retrieval instructions in
-[`plan.md`](plan.md) §Wireframes; note `list_projects` won't show the project,
+[`plan.md`](../archive/community/plan.md) §Wireframes; note `list_projects` won't show the project,
 use `get_file` with the id).
 
 When a slice ships, its portion of this doc graduates into `docs/architecture/`
@@ -20,23 +20,23 @@ and `docs/features/`. Every section has now graduated:
 
 | This doc's § | Shipped in | Current-truth doc |
 | --- | --- | --- |
-| §2 identity, handles | 1a | [`../../features/community-profile.md`](../../features/community-profile.md) |
-| §7 public-page template, `/u/[handle]` | 1b | [`../../features/community-profile.md`](../../features/community-profile.md) |
-| §3.3 image storage, §10.2 provenance, §11.1 generator | 2a–2c | [`../../features/image-studio.md`](../../features/image-studio.md) · [`image-generator.md`](image-generator.md) |
-| §3.4 personas, §10.1 screen, §10.2 avatar gate | 3a | [`../../features/persona-publishing.md`](../../features/persona-publishing.md) · [`../../architecture/publish-screen.md`](../../architecture/publish-screen.md) |
-| §4 shared social tables, §9 anti-abuse | 3b | [`../../features/community-social.md`](../../features/community-social.md) |
-| §3.2 chats, §10.1 chunked screen | 4a | [`../../architecture/publish-screen.md`](../../architecture/publish-screen.md) |
-| forks + `Comments` | 4b | [`../../features/community-forks-comments.md`](../../features/community-forks-comments.md) |
-| §3.1 characters, versions | 5a | [`../../features/character-publishing.md`](../../features/character-publishing.md) |
-| §3.1 remix + the H2 gate | 5b | [`../../features/character-remix.md`](../../features/character-remix.md) |
-| §3.3 image publishing, §10.3, §10.4 offer | 5c | [`../../features/character-gallery.md`](../../features/character-gallery.md) |
-| §4 favorites + `entity_view` | 6a | [`../../features/community-favorites-and-views.md`](../../features/community-favorites-and-views.md) |
-| §4 notifications | 6b | [`../../features/community-inbox.md`](../../features/community-inbox.md) |
-| browse surfaces, tags | 6c | [`../../features/community-browse.md`](../../features/community-browse.md) |
-| §5 removal & cascade matrix, §10.4 SLA | 7a–7b | [`../../features/community-moderation.md`](../../features/community-moderation.md) · [`../../operations/moderation-runbook.md`](../../operations/moderation-runbook.md) |
-| §6 `ShareSheet`, §7.1 slug emission, §8 OG + sitemap | 8 | [`../../features/community-share-and-og.md`](../../features/community-share-and-og.md) |
-| §8 gate matrix (runtime-verified rows) | all | [`../../architecture/auth.md`](../../architecture/auth.md) §13 |
-| the shell / nav mounts | 6b–8 | [`../../architecture/app-shell-and-navigation.md`](../../architecture/app-shell-and-navigation.md) |
+| §2 identity, handles | 1a | [`../../features/community-profile.md`](../features/community-profile.md) |
+| §7 public-page template, `/u/[handle]` | 1b | [`../../features/community-profile.md`](../features/community-profile.md) |
+| §3.3 image storage, §10.2 provenance, §11.1 generator | 2a–2c | [`../../features/image-studio.md`](../features/image-studio.md) · [`image-generator.md`](../archive/community/image-generator.md) |
+| §3.4 personas, §10.1 screen, §10.2 avatar gate | 3a | [`../../features/persona-publishing.md`](../features/persona-publishing.md) · [`../../architecture/publish-screen.md`](./publish-screen.md) |
+| §4 shared social tables, §9 anti-abuse | 3b | [`../../features/community-social.md`](../features/community-social.md) |
+| §3.2 chats, §10.1 chunked screen | 4a | [`../../architecture/publish-screen.md`](./publish-screen.md) |
+| forks + `Comments` | 4b | [`../../features/community-forks-comments.md`](../features/community-forks-comments.md) |
+| §3.1 characters, versions | 5a | [`../../features/character-publishing.md`](../features/character-publishing.md) |
+| §3.1 remix + the H2 gate | 5b | [`../../features/character-remix.md`](../features/character-remix.md) |
+| §3.3 image publishing, §10.3, §10.4 offer | 5c | [`../../features/character-gallery.md`](../features/character-gallery.md) |
+| §4 favorites + `entity_view` | 6a | [`../../features/community-favorites-and-views.md`](../features/community-favorites-and-views.md) |
+| §4 notifications | 6b | [`../../features/community-inbox.md`](../features/community-inbox.md) |
+| browse surfaces, tags | 6c | [`../../features/community-browse.md`](../features/community-browse.md) |
+| §5 removal & cascade matrix, §10.4 SLA | 7a–7b | [`../../features/community-moderation.md`](../features/community-moderation.md) · [`../../operations/moderation-runbook.md`](../operations/moderation-runbook.md) |
+| §6 `ShareSheet`, §7.1 slug emission, §8 OG + sitemap | 8 | [`../../features/community-share-and-og.md`](../features/community-share-and-og.md) |
+| §8 gate matrix (runtime-verified rows) | all | [`../../architecture/auth.md`](./auth.md) §13 |
+| the shell / nav mounts | 6b–8 | [`../../architecture/app-shell-and-navigation.md`](./app-shell-and-navigation.md) |
 
 ---
 
@@ -155,7 +155,7 @@ becomes the user-facing publish target too:
   a same-bytes republish with a DIFFERING flag is a successful flag-only
   flip inside `publishCharacter`'s short-circuit (no version row, no §10.1
   re-screen), not a 409 `no_changes`. See
-  [`../studio/architecture.md`](../studio/architecture.md) for the browse
+  [`../studio/architecture.md`](./studio.md) for the browse
   surfaces + silent-clone mechanic.
 - **Migration story for existing rows** (brief engineering note): each existing
   catalog row gets `published_character_version` seq 1 = its current `card_id`;
@@ -446,7 +446,7 @@ Web Share API). One component, N mounts — never re-implemented per surface.
 *All built. `ShareSheet` shipped in slice 8 with two recorded deviations —
 it is its own button beside the ⋯ rather than an item inside it, and it offers no
 Discord destination (there is no web share-intent URL for it); see
-[`../../features/community-share-and-og.md`](../../features/community-share-and-og.md).*
+[`../../features/community-share-and-og.md`](../features/community-share-and-og.md).*
 
 ## 7. New routes & pages
 

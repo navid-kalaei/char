@@ -40,7 +40,7 @@ const EOT_TOKENS = ["<|endoftext|>", "</s>", "<|eot_id|>", "<end_of_turn>", "<|i
 /**
  * OpenAI-style chat-completion APIs reject more than this many stop strings, so
  * `buildStopStrings` caps its output here. A per-provider capability override is
- * deliberately deferred — see `docs/CODE-FRAGILITY-AUDIT.md` item #7.
+ * deliberately deferred — see `docs/archive/code-quality/code-fragility-audit.md` item #7.
  */
 const MAX_STOP_STRINGS = 4;
 

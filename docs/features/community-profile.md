@@ -4,7 +4,7 @@ Shipped 2026-07-26 (`feat/community-public-profile`). The first
 logged-out-reachable content page beyond Discover, and — more importantly —
 **the template every later public community page copies** (`/c/`, `/s/`, `/p/`,
 `/gallery`, `/t/`; community architecture §8.1). Contract docs:
-`docs/roadmap/community/architecture.md` §2 §7 §8 §8.1 §9 §10.2; gate rows:
+`docs/architecture/community.md` §2 §7 §8 §8.1 §9 §10.2; gate rows:
 `docs/architecture/auth.md` §13.
 
 ## The public-page template (copy THIS for every later public page)

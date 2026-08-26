@@ -214,7 +214,7 @@ export function pumpTurn(
         // it to completion independent of this reader, so there is no keep-alive
         // socket for us to leak here. This cancel becomes load-bearing again the
         // moment `upstream` is ever a raw provider Response (see
-        // docs/CODE-FRAGILITY-AUDIT.md §24). cancel() rejects on an already-errored
+        // docs/archive/code-quality/code-fragility-audit.md §24). cancel() rejects on an already-errored
         // stream (the transport path) — swallow it.
         try {
           await reader.cancel();

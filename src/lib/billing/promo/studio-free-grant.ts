@@ -1,4 +1,4 @@
-// The studio free-first-image grant (docs/roadmap/studio/architecture.md,
+// The studio free-first-image grant (docs/architecture/studio.md,
 // slice 5 — Polish): a lazily-issued, one-time-per-user promo credit funding
 // a new studio visitor's first turn. Rides the SAME campaign/redemption
 // machinery as every other promo grant (promo.ts) — the guarded-UPDATE +
@@ -25,7 +25,7 @@ const STUDIO_FREE_CAMPAIGN_KIND = "studio_first_free";
 /**
  * On top of one standard-tier image's price, the grant carries a small
  * headroom so the free turn's studio_turn ASSISTANT task (user-metered like
- * any wand task — docs/roadmap/studio/architecture.md) can clear its OWN
+ * any wand task — docs/architecture/studio.md) can clear its OWN
  * wallet reserve on the same balance, not just the eventual image. Measured
  * empirically: even a minimal character sheet's studio_turn reserve (~3,900µ
  * at char-prime pricing, 1.3x pad) already exceeds a $0.0025 standard-tier

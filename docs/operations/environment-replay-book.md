@@ -3,9 +3,9 @@
 The distilled, forward-looking sequence for the next environment: the **prod
 cutover** (same box) or a **fresh server**. Staging (2026-08) was the trail
 being cut; this is the trail map. Deep detail stays in
-[`staging-and-cicd-bringup.md`](staging-and-cicd-bringup.md) (linked per step —
+[`staging-and-cicd-bringup.md`](../archive/cicd/staging-and-cicd-bringup.md) (linked per step —
 "§n" means that doc); the lessons behind this shape are in the
-[retro](cicd-bringup-retro.md).
+[retro](../archive/cicd/cicd-bringup-retro.md).
 
 **Legend:** ⚙ automated (script/CI does it) · 🖱 manual dashboard/owner click ·
 ⌨ manual terminal (scriptable someday — retro lists the ranked candidates) ·
@@ -110,7 +110,7 @@ prod's `/api/health` (§10.5 — the only alarm that survives the box) and the
 
 ## VII. Prod-cutover deltas (the swap plan — NOT the generic flow)
 
-Prod is **replaced, not upgraded** ([audit §6](prod-server-audit-2026-08-06.md), supersedes §11):
+Prod is **replaced, not upgraded** ([audit §6](../archive/audits/prod-server-audit-2026-08-06.md), supersedes §11):
 
 1. `.env.production.enc` is still a **localhost template** — make it the real
    config; **carry `CHAR_SECRETS_KEY`/`BETTER_AUTH_SECRET` verbatim** or every

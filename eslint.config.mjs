@@ -3,7 +3,7 @@ import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import tseslint from "typescript-eslint";
 
 // The enforcement rules below are the mechanical half of the CODE-FRAGILITY-AUDIT
-// prevention strategy (see docs/CODE-FRAGILITY-AUDIT.md + CLAUDE.md "Code
+// prevention strategy (see docs/archive/code-quality/code-fragility-audit.md + CLAUDE.md "Code
 // hygiene"). Prose conventions have a ceiling; these turn the recurring
 // fragility classes into lint errors so a new feature can't reintroduce them:
 //   - switch-exhaustiveness-check  → audit #2  (silent wrong-branch on a new union member)

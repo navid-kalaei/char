@@ -19,7 +19,7 @@ import { STUDIO_TURN_STATUSES } from "../../lib/studio/studio-schema";
 
 const TURN_STATUSES = STUDIO_TURN_STATUSES.map((s) => `'${s}'`).join(", ");
 
-// studio.ts — the chat-driven image Studio (docs/roadmap/studio/architecture.md).
+// studio.ts — the chat-driven image Studio (docs/architecture/studio.md).
 //
 // A studio SESSION is a per-character conversation with the prompt-writing
 // assistant; each TURN is one user message plus everything the server derived
