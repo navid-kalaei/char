@@ -40,7 +40,10 @@ import { reportError } from "@/lib/report-error";
 import type { CharModel } from "@/lib/billing/char-catalog";
 import {
   FlowArmSchema,
+  flowInputsSchema,
+  flowStagePlan,
   type FlowArm,
+  type FlowInputs,
   type FlowKind,
   type FlowRunView,
   type FlowStage,
@@ -48,40 +51,14 @@ import {
 import { z } from "zod";
 
 // ── Public shapes: declared ONCE in lib/validators.ts (rule 11) ──────────────
+// flowInputsSchema, FlowInputs, IMAGE_CHAIN_SOURCE_TASKS and the stage plan
+// (flowStagePlan) live THERE — the UI renders pending stages from the same
+// declaration this executor runs.
+export { flowInputsSchema, IMAGE_CHAIN_SOURCE_TASKS, type FlowInputs } from "@/lib/validators";
 
 /** A run left 'running' past this is treated as failed-stale by every read —
  *  the detached executor died with it (no lease/retry machinery on purpose). */
 export const FLOW_STALE_MS = 15 * 60_000;
-
-export const IMAGE_CHAIN_SOURCE_TASKS = [
-  "image_prompt_from_character",
-  "image_prompt_from_persona",
-  "image_prompt_from_scene",
-] as const;
-
-/** Request inputs, one shape per flow. The route parses with this. */
-export const flowInputsSchema = z.discriminatedUnion("flow", [
-  z.object({
-    flow: z.literal("creator_build"),
-    idea: z.string().max(2_000).default(""),
-    concept: z.string().max(2_000).default(""),
-  }),
-  z.object({
-    flow: z.literal("image_chain"),
-    sourceTask: z.enum(IMAGE_CHAIN_SOURCE_TASKS),
-    variables: z.record(z.string(), z.string()),
-    imageModelId: z.string().min(1),
-    render: z.boolean(),
-  }),
-  z.object({
-    flow: z.literal("studio_conversation"),
-    messages: z.array(z.string().min(1).max(4_000)).min(1).max(6),
-    name: z.string().max(200).default(""),
-    description: z.string().min(1).max(50_000),
-    tier: z.enum(["standard", "ultra"]).default("ultra"),
-  }),
-]);
-export type FlowInputs = z.infer<typeof flowInputsSchema>;
 
 export type FlowArmKind = FlowArm["arm"];
 
@@ -125,23 +102,10 @@ async function versionPair(task: LlmTask): Promise<{ active: VersionPick | null;
   return { active: activeRow ? toPick(activeRow) : null, latest: latestRow ? toPick(latestRow) : null };
 }
 
-/** The tasks each flow exercises (order = display order). */
+/** The distinct tasks a flow exercises (order = display order), derived from
+ *  the ONE stage plan in lib/validators.ts. */
 export function flowTasks(inputs: FlowInputs): LlmTask[] {
-  switch (inputs.flow) {
-    case "creator_build":
-      return [
-        "creator_build_blueprint",
-        "creator_build_profile",
-        "creator_build_opening",
-        "creator_build_greetings",
-        "creator_build_dialogue",
-        "creator_build_lore_entries",
-      ];
-    case "image_chain":
-      return [inputs.sourceTask, "image_screen"];
-    case "studio_conversation":
-      return ["studio_turn"];
-  }
+  return [...new Set(flowStagePlan(inputs).map((s) => s.task))];
 }
 
 // ── Run lifecycle ────────────────────────────────────────────────────────────
@@ -566,7 +530,9 @@ function toView(row: typeof llmFlowRun.$inferSelect): FlowRunView {
   return {
     id: row.id,
     flow: row.flow as FlowKind,
-    inputs: row.inputs,
+    // Stored jsonb is always the route parse's output; re-parse so the UI can
+    // rebuild the stage plan from typed inputs (rule 4 — fail loud, not `as`).
+    inputs: flowInputsSchema.parse(row.inputs),
     status: stale ? "failed" : row.status,
     arms,
     failure: stale ? "run went stale (the server stopped mid-run)" : row.failure,

@@ -283,7 +283,13 @@ Production orchestrators are deliberately not reused (they entangle
 wallet/lease/session state); the flow sequencing is re-implemented (~30 lines
 per flow) and the fake seams (`CHAR_FAKE_INFERENCE` + canned per-task JSON
 outputs in `playground.ts`, `CHAR_FAKE_IMAGE`) cover dev/CI. Suite:
-`test:flow-playground`.
+`test:flow-playground`. Each flow's **stage sequence is declared ONCE** —
+`flowStagePlan` in `lib/validators.ts` (with `flowInputsSchema`, client-safe) —
+and both halves derive from it: the executor's task list/canonical ordering,
+and the UI, which renders the full plan up front (a stage strip in the form,
+and per-stage queued / running… / passed / failed / skipped states while a run
+is polling, matched by task occurrence since the creator wave flushes stages in
+completion order).
 
 ### Tuning workflow — local edits → staging/prod via CI/CD
 

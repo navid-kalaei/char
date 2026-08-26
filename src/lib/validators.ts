@@ -653,6 +653,69 @@ export const FLOW_KINDS = ["creator_build", "image_chain", "studio_conversation"
 export const flowKindSchema = z.enum(FLOW_KINDS);
 export type FlowKind = z.infer<typeof flowKindSchema>;
 
+export const IMAGE_CHAIN_SOURCE_TASKS = [
+  "image_prompt_from_character",
+  "image_prompt_from_persona",
+  "image_prompt_from_scene",
+] as const;
+
+/** Request inputs, one shape per flow. The route parses with this; the stored
+ *  jsonb is always this parse's output, so reads use it too. */
+export const flowInputsSchema = z.discriminatedUnion("flow", [
+  z.object({
+    flow: z.literal("creator_build"),
+    idea: z.string().max(2_000).default(""),
+    concept: z.string().max(2_000).default(""),
+  }),
+  z.object({
+    flow: z.literal("image_chain"),
+    sourceTask: z.enum(IMAGE_CHAIN_SOURCE_TASKS),
+    variables: z.record(z.string(), z.string()),
+    imageModelId: z.string().min(1),
+    render: z.boolean(),
+  }),
+  z.object({
+    flow: z.literal("studio_conversation"),
+    messages: z.array(z.string().min(1).max(4_000)).min(1).max(6),
+    name: z.string().max(200).default(""),
+    description: z.string().min(1).max(50_000),
+    tier: z.enum(["standard", "ultra"]).default("ultra"),
+  }),
+]);
+export type FlowInputs = z.infer<typeof flowInputsSchema>;
+
+/** One planned stage of a flow run. Stages sharing a `wave` run concurrently;
+ *  waves execute in order. */
+export interface PlannedFlowStage {
+  task: LlmTask;
+  wave: number;
+}
+
+/** The ONE declaration of each flow's stage sequence (rule 3): the server
+ *  executor derives its task list and canonical ordering from it, and the
+ *  playground UI renders the full plan — pending stages included — from the
+ *  same source. Client-safe (pure). */
+export function flowStagePlan(inputs: FlowInputs): PlannedFlowStage[] {
+  switch (inputs.flow) {
+    case "creator_build":
+      return [
+        { task: "creator_build_blueprint", wave: 0 },
+        { task: "creator_build_profile", wave: 1 },
+        { task: "creator_build_opening", wave: 1 },
+        { task: "creator_build_greetings", wave: 1 },
+        { task: "creator_build_dialogue", wave: 1 },
+        { task: "creator_build_lore_entries", wave: 1 },
+      ];
+    case "image_chain":
+      return [
+        { task: inputs.sourceTask, wave: 0 },
+        { task: "image_screen", wave: 1 },
+      ];
+    case "studio_conversation":
+      return inputs.messages.map((_, i) => ({ task: "studio_turn", wave: i }));
+  }
+}
+
 export const FlowStageSchema = z.object({
   task: z.string(),
   promptId: z.string().nullable(),
@@ -682,7 +745,7 @@ export type FlowArm = z.infer<typeof FlowArmSchema>;
 export const FlowRunViewSchema = z.object({
   id: z.string(),
   flow: flowKindSchema,
-  inputs: z.record(z.string(), z.unknown()),
+  inputs: flowInputsSchema,
   status: z.enum(["running", "done", "failed"]),
   arms: z.array(FlowArmSchema),
   failure: z.string().nullable(),

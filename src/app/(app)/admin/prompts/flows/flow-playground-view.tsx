@@ -26,20 +26,19 @@ import {
   FlowRunResponseSchema,
   FlowRunsResponseSchema,
   FlowStartResponseSchema,
+  IMAGE_CHAIN_SOURCE_TASKS,
+  flowStagePlan,
   type FlowArm,
+  type FlowInputs,
   type FlowKind,
   type FlowRunView,
   type FlowStage,
+  type PlannedFlowStage,
 } from "@/lib/validators";
 
 const POLL_MS = 2_500;
 
-const IMAGE_SOURCE_TASKS = [
-  "image_prompt_from_character",
-  "image_prompt_from_persona",
-  "image_prompt_from_scene",
-] as const;
-type ImageSourceTask = (typeof IMAGE_SOURCE_TASKS)[number];
+type ImageSourceTask = (typeof IMAGE_CHAIN_SOURCE_TASKS)[number];
 
 interface ImageModelChoice {
   id: string;
@@ -90,13 +89,16 @@ export function FlowPlaygroundView({
     "Make it stormier, waves crashing below.",
   ]);
 
+  // ONE construction of the request inputs — the POST body and the stage-plan
+  // preview both read it, so the preview can't drift from what actually runs.
+  const inputs: FlowInputs =
+    flow === "creator_build"
+      ? { flow, idea, concept }
+      : flow === "image_chain"
+        ? { flow, sourceTask, variables: imageVars, imageModelId, render }
+        : { flow, messages: messages.filter((m) => m.trim()), name, description, tier };
+
   const start = useAsyncAction(async () => {
-    const inputs =
-      flow === "creator_build"
-        ? { flow, idea, concept }
-        : flow === "image_chain"
-          ? { flow, sourceTask, variables: imageVars, imageModelId, render }
-          : { flow, messages: messages.filter((m) => m.trim()), name, description, tier };
     const d = await apiSend("POST", ADMIN_PROMPT_FLOWS_API, inputs, FlowStartResponseSchema);
     const first = await apiGet(adminPromptFlowRunApi(d.runId), FlowRunResponseSchema);
     setRun(first.run);
@@ -157,8 +159,8 @@ export function FlowPlaygroundView({
               <Textarea rows={2} className="text-xs" value={concept} onChange={(e) => setConcept(e.target.value)} />
             </div>
             <p className="text-xs text-muted-foreground sm:col-span-2">
-              Runs blueprint → profile / opening / greetings / dialogue / lore in the production
-              shape; blueprint canon drift in the produced card is flagged per arm.
+              Runs the production shape; blueprint canon drift in the produced card is flagged
+              per arm.
             </p>
           </div>
         )}
@@ -176,7 +178,7 @@ export function FlowPlaygroundView({
                     setImageVars({ ...PLAYGROUND_SAMPLES[t] });
                   }}
                 >
-                  {IMAGE_SOURCE_TASKS.map((t) => (
+                  {IMAGE_CHAIN_SOURCE_TASKS.map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>
@@ -255,6 +257,11 @@ export function FlowPlaygroundView({
           </div>
         )}
 
+        <p className="text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Stages:</span> {planText(flowStagePlan(inputs))}{" "}
+          <span className="opacity-70">(∥ = concurrent)</span>
+        </p>
+
         {start.error && <p className="text-sm text-destructive">✗ {start.error}</p>}
         <Button size="sm" disabled={start.busy || running} onClick={() => start.run()}>
           {start.busy || running ? "Running…" : "Run flow (baseline vs edited)"}
@@ -307,10 +314,59 @@ function armTotals(arm: FlowArm): { costMicro: number; durationMs: number } {
   );
 }
 
+/** Occurrence label for a plan stage: task, plus "(n)" when the task repeats
+ *  (studio turns), so header and strip name the same stage the same way. */
+function stageLabelAt(plan: PlannedFlowStage[], i: number): string {
+  const stage = plan[i];
+  if (!stage) return "";
+  const total = plan.filter((s) => s.task === stage.task).length;
+  if (total === 1) return stage.task;
+  const n = plan.slice(0, i + 1).filter((s) => s.task === stage.task).length;
+  return `${stage.task} (${n})`;
+}
+
+/** "a → b ∥ c → d": waves in order, same-wave stages joined as concurrent. */
+function planText(plan: PlannedFlowStage[]): string {
+  return plan
+    .map((s, i) => {
+      const sep = i === 0 ? "" : s.wave === plan[i - 1]?.wave ? " ∥ " : " → ";
+      return sep + stageLabelAt(plan, i);
+    })
+    .join("");
+}
+
+/** The arm's recorded stage for plan index i — matched by task OCCURRENCE, not
+ *  array position: the creator wave flushes stages in completion order (they're
+ *  only sorted canonically when the arm finishes), and studio turns repeat one
+ *  task. */
+function stageFor(arm: FlowArm | null, plan: PlannedFlowStage[], i: number): FlowStage | null {
+  const planned = plan[i];
+  if (!arm || !planned) return null;
+  const occ = plan.slice(0, i + 1).filter((s) => s.task === planned.task).length;
+  let seen = 0;
+  for (const s of arm.stages) {
+    if (s.task === planned.task) {
+      seen += 1;
+      if (seen === occ) return s;
+    }
+  }
+  return null;
+}
+
 function RunResults({ run }: { run: FlowRunView }) {
+  const plan = flowStagePlan(run.inputs);
   const baseline = run.arms.find((a) => a.arm === "baseline") ?? null;
   const edited = run.arms.find((a) => a.arm === "edited") ?? null;
-  const rowCount = Math.max(baseline?.stages.length ?? 0, edited?.stages.length ?? 0);
+
+  /** State text for a stage the arm hasn't recorded yet. A stage is running
+   *  once every earlier WAVE has landed (waves are serial; stages inside one
+   *  wave run concurrently). */
+  const pendingLabel = (arm: FlowArm | null, i: number): string => {
+    if (run.status !== "running") return "not run";
+    const wave = plan[i]?.wave ?? 0;
+    const priorWavesDone = plan.every((s, j) => s.wave >= wave || stageFor(arm, plan, j) != null);
+    return priorWavesDone ? "running…" : "queued";
+  };
 
   return (
     <section className="space-y-3">
@@ -364,13 +420,19 @@ function RunResults({ run }: { run: FlowRunView }) {
         </div>
       )}
 
-      {/* Stage rows: baseline | edited + diff */}
+      {/* Stage rows from the PLAN — every stage visible up front, pending or not */}
       <div className="space-y-3">
-        {Array.from({ length: rowCount }, (_, i) => {
-          const b = baseline?.stages[i] ?? null;
-          const e = edited?.stages[i] ?? null;
-          return <StageRow key={i} index={i} baseline={b} edited={e} twoArms={baseline != null && edited != null} />;
-        })}
+        {plan.map((p, i) => (
+          <StageRow
+            key={i}
+            index={i}
+            label={stageLabelAt(plan, i)}
+            baseline={stageFor(baseline, plan, i)}
+            edited={stageFor(edited, plan, i)}
+            twoArms={baseline != null && edited != null}
+            pending={(arm) => pendingLabel(arm === "baseline" ? baseline : edited, i)}
+          />
+        ))}
       </div>
     </section>
   );
@@ -378,25 +440,27 @@ function RunResults({ run }: { run: FlowRunView }) {
 
 function StageRow({
   index,
+  label,
   baseline,
   edited,
   twoArms,
+  pending,
 }: {
   index: number;
+  label: string;
   baseline: FlowStage | null;
   edited: FlowStage | null;
   twoArms: boolean;
+  pending: (arm: "baseline" | "edited") => string;
 }) {
   const [showDiff, setShowDiff] = useState(false);
-  const anyStage = edited ?? baseline;
-  if (!anyStage) return null;
   const diffable = twoArms && baseline?.output && edited?.output && baseline.output !== edited.output;
 
   return (
     <div className="rounded-lg border">
       <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-3 py-2 text-xs">
         <span className="font-medium">
-          {index + 1}. {anyStage.task}
+          {index + 1}. {label}
         </span>
         {diffable && (
           <Button size="sm" variant="ghost" onClick={() => setShowDiff((v) => !v)}>
@@ -408,8 +472,12 @@ function StageRow({
         )}
       </div>
       <div className={twoArms ? "grid gap-0 lg:grid-cols-2 lg:divide-x" : ""}>
-        {twoArms && <StageCard stage={baseline} label="baseline (active)" />}
-        <StageCard stage={edited ?? baseline} label={twoArms ? "edited (latest)" : "run"} />
+        {twoArms && <StageCard stage={baseline} label="baseline (active)" pendingText={pending("baseline")} />}
+        <StageCard
+          stage={edited ?? baseline}
+          label={twoArms ? "edited (latest)" : "run"}
+          pendingText={pending("edited")}
+        />
       </div>
       {showDiff && baseline?.output && edited?.output && (
         <pre className="max-h-80 overflow-auto border-t bg-muted/20 p-3 text-xs leading-relaxed">
@@ -432,9 +500,28 @@ function StageRow({
   );
 }
 
-function StageCard({ stage, label }: { stage: FlowStage | null; label: string }) {
+function StageCard({
+  stage,
+  label,
+  pendingText,
+}: {
+  stage: FlowStage | null;
+  label: string;
+  pendingText: string;
+}) {
   if (!stage) {
-    return <div className="p-3 text-xs text-muted-foreground">({label}: not run)</div>;
+    return (
+      <div className="flex items-center gap-2 p-3 text-xs text-muted-foreground">
+        <span>{label}:</span>
+        {pendingText === "running…" ? (
+          <StatusBadge variant="info" size="xs" dot>
+            running…
+          </StatusBadge>
+        ) : (
+          <span>{pendingText}</span>
+        )}
+      </div>
+    );
   }
   return (
     <div className="space-y-1 p-3 text-xs">
