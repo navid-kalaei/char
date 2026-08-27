@@ -89,6 +89,15 @@ const REPLY_DECLINE_3CHIPS = JSON.stringify({
   chips: ["A calmer scene", "A different outfit", "A new setting"],
   decline: "content",
 });
+// A generating reply that drifts to 3 chips — the READY half of the ST4 clamp.
+const REPLY_READY_3CHIPS = JSON.stringify({
+  reply: "Here it is at night.",
+  imagePrompt: "a striking portrait, lamplight",
+  style: "photorealistic",
+  orientation: "portrait",
+  chips: ["put her by the water", "same look in the rain", "a wider shot of the quay"],
+  decline: null,
+});
 const REPLY_FAILGEN = JSON.stringify({
   reply: "On it.",
   imagePrompt: "FAKE_IMAGE_FAIL portrait",
@@ -107,6 +116,8 @@ const { handleStripeEvent } = await import("@/lib/billing/stripe");
 const { seedPromptsIfAbsent } = await import("@/lib/prompts/prompt-store");
 const { createStudioTurn, deriveStrikes, generateStudioTurnImage } = await import("@/lib/studio/turns");
 const { resolveStudioSession } = await import("@/lib/studio/sessions");
+const { createOrReopenIdea, createCastMember } = await import("@/lib/characters/creator-store");
+const { updateBuildLook } = await import("@/lib/characters/creator-build");
 
 // §10 A2: the API hands out short refs, but `studio_turn.session_id` /
 // `reference_image_id` are uuid FKs. Comparing a ref to a uuid column matches
@@ -234,13 +245,28 @@ async function userId(email: string): Promise<string> {
   return id;
 }
 
-async function seedCharacter(uid: string, tag: string, name: string) {
+async function seedCharacter(
+  uid: string,
+  tag: string,
+  name: string,
+  /** `data.extensions.identity` — the age/pronouns pair the studio sheet quotes (ST2). */
+  identity?: { age: string; pronouns: string; hook: string },
+) {
   const cardId = `studio${RUN}${tag}`;
   const now = Date.now();
   await pgPool.query(
     `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1, $2, NULL, $3)
        ON CONFLICT (card_id) DO NOTHING`,
-    [cardId, JSON.stringify({ name, spec: "chara_card_v3", description: `${name} description` }), now],
+    [
+      cardId,
+      JSON.stringify({
+        name,
+        spec: "chara_card_v3",
+        description: `${name} description`,
+        ...(identity ? { data: { extensions: { identity } } } : {}),
+      }),
+      now,
+    ],
   );
   const lineageId = `studio-${RUN}-lin-${tag}`;
   const shortId = `s${RUN.toString(36)}${tag}`.slice(0, 12);
@@ -259,6 +285,21 @@ async function seedCharacter(uid: string, tag: string, name: string) {
     [lineageId, cardId, now],
   );
   return { lineageId, shortId, cardId };
+}
+
+/** The variables runTask actually substituted for the turn whose user message was
+ *  `message` — the server-assembled strings audit ST1/ST2 are about. Read off
+ *  `llm_task_run.variables`, where the executor records the validated set; keyed
+ *  on the message because that is what makes ONE turn identifiable from outside. */
+async function taskVariables(message: string): Promise<{ history: string; character_sheet: string }> {
+  const { rows } = await pgPool.query<{ variables: Record<string, string> | null }>(
+    `SELECT variables FROM llm_task_run
+      WHERE task = 'studio_turn' AND variables->>'message' = $1
+      ORDER BY created_at DESC LIMIT 1`,
+    [message],
+  );
+  const v = rows[0]?.variables ?? {};
+  return { history: v.history ?? "", character_sheet: v.character_sheet ?? "" };
 }
 
 /** Raw catalog seed (the character-publish suite's pattern): a published
@@ -608,6 +649,73 @@ async function run(): Promise<void> {
   process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
   const d3 = await createStudioTurn(ownerId, sess, "a portrait instead");
   check("a normal turn resets the strike streak", d3.ok && (await deriveStrikes(sess.id)) === 0);
+
+  // ── Prompt assembly: what the assistant is actually shown (ST1/ST2/ST4) ────
+  // The audit's studio findings are all "the model never saw X", so the check
+  // is on the RUN ROW's stored variables — the exact strings runTask
+  // substituted — not on the reply, which the fake seam cans anyway.
+  console.log("\nPrompt assembly — history + sheet (audit ST1/ST2/ST4)\n");
+  const sheetChar = await seedCharacter(ownerId, "sh", "Ilse", {
+    age: "34",
+    pronouns: "she/her",
+    hook: "you owe her a favour",
+  });
+  const { idea } = await createOrReopenIdea(ownerId, `studio sheet ${RUN}`);
+  const memberRef = await createCastMember(ownerId, {
+    lineageId: sheetChar.lineageId,
+    ideaId: idea.id,
+  });
+  if (!memberRef) throw new Error("cast member insert failed");
+  await updateBuildLook(ownerId, memberRef.id, "cropped silver hair, oilskin coat, harbour lamps");
+
+  const sheetCreated = await asJson(
+    await owner.fetch("/api/studio/sessions", json({ characterRef: sheetChar.shortId })),
+  );
+  const sheetSessionRef = (sheetCreated.session as { id: string }).id;
+  const sheetSess = await resolveStudioSession(ownerId, sheetSessionRef);
+  if (!sheetSess) throw new Error("sheet session vanished");
+
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
+  const s1 = await createStudioTurn(ownerId, sheetSess, "a portrait on the quay");
+  check("the sheet session's first turn derives", s1.ok && s1.turn.status === "ready");
+  // 3 chips on a READY (non-decline) reply: before ST4 the clamp ran ONLY on the
+  // two-strike decline path, so this turn used to persist all three.
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY_3CHIPS);
+  const s2 = await createStudioTurn(ownerId, sheetSess, "same but at night");
+  check(
+    "ST4 — chips clamp to exactly 2 on the READY path too, not just at strike ≥ 2",
+    s2.ok && s2.turn.assistant?.chips.length === 2,
+    s2.ok ? `chips=${s2.turn.assistant?.chips.length}` : "turn failed",
+  );
+
+  const vars = await taskVariables("same but at night");
+  check(
+    "ST1 — the assistant's own prior imagePrompt rides its history line",
+    vars.history.includes("[rendered: a striking portrait, warm light]"),
+    vars.history.slice(0, 300),
+  );
+  check(
+    "…and the user text + reply are still there, oldest first",
+    /User: a portrait on the quay\nAssistant: Making it now\./.test(vars.history),
+    vars.history.slice(0, 300),
+  );
+  check(
+    "ST2 — the sheet carries the card's identity (age + pronouns)",
+    /^Identity: 34, she\/her$/m.test(vars.character_sheet),
+    vars.character_sheet.slice(0, 300),
+  );
+  check(
+    "ST2 — …and the build's look line",
+    /^Look: cropped silver hair, oilskin coat, harbour lamps$/m.test(vars.character_sheet),
+    vars.character_sheet.slice(0, 300),
+  );
+  check(
+    "…while a character with neither keeps the bare name + description sheet",
+    await (async () => {
+      const bare = await taskVariables("a portrait instead");
+      return !/^(Identity|Look):/m.test(bare.character_sheet) && bare.character_sheet.startsWith("Name: Mirelle");
+    })(),
+  );
 
   // ── Failed generations never charge (in-process, provider-fail marker) ─────
   console.log("\nNever-charge on failure\n");

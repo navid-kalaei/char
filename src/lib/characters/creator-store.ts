@@ -571,6 +571,10 @@ export interface CastMemberRow {
   suggestionId: string | null;
   status: CreatorBuildStatus;
   sections: CreatorBuildSections;
+  /** The editable one-line appearance the description stage landed, or null
+   *  before it lands. Read by the portrait batches AND by the studio's
+   *  character sheet (audit ST2). */
+  look: string | null;
 }
 
 export async function getMember(userId: string, memberId: string): Promise<CastMemberRow | null> {
@@ -609,6 +613,7 @@ function castMemberRow(row: typeof creatorCastMember.$inferSelect | undefined): 
     suggestionId: row.suggestionId,
     status: row.status,
     sections: buildSectionsSchema.parse(row.sections),
+    look: row.look,
   };
 }
 

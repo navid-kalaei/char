@@ -17,25 +17,50 @@ import { db } from "@/db/index";
 import { credit } from "@/lib/billing/wallet";
 import { PROMO_SOURCE } from "@/lib/billing/margin-sql";
 import { tierPriceMicro } from "@/lib/studio/models";
+import { reasoningOutputCap, resolveCatalogModel } from "@/lib/billing/char-catalog";
+import { reserveMicro } from "@/lib/billing/usage-pricing";
+import { getActivePrompt } from "@/lib/prompts/prompt-store";
+import { TASK_DEFS } from "@/lib/prompts/tasks";
 
 /** Fixed singleton id — there is exactly one of these campaigns, ever. */
 const STUDIO_FREE_CAMPAIGN_ID = "studio-first-free";
 const STUDIO_FREE_CAMPAIGN_KIND = "studio_first_free";
 
 /**
- * On top of one standard-tier image's price, the grant carries a small
- * headroom so the free turn's studio_turn ASSISTANT task (user-metered like
- * any wand task — docs/architecture/studio.md) can clear its OWN
- * wallet reserve on the same balance, not just the eventual image. Measured
- * empirically: even a minimal character sheet's studio_turn reserve (~3,900µ
- * at char-prime pricing, 1.3x pad) already exceeds a $0.0025 standard-tier
- * image price — without this, the "free" first turn would usually QUEUE
- * instead of running live, which defeats the point. Sized to comfortably
- * clear a typical (not worst-case) character description; an unusually long
- * one can still push the reserve past the grant, in which case the turn
- * gracefully queues — the same zero-balance handling every turn already has.
+ * On top of one standard-tier image's price, the grant carries the headroom the free
+ * turn's studio_turn ASSISTANT task (user-metered like any wand task —
+ * docs/architecture/studio.md) needs to clear its OWN wallet reserve on the same
+ * balance, not just the eventual image. Even a minimal character sheet's studio_turn
+ * reserve dwarfs a $0.0025 standard-tier image price, so without it the "free" first
+ * turn would QUEUE instead of running live, which defeats the point.
+ *
+ * DERIVED from the very quote the executor makes (`reserveMicro` × the same
+ * reasoning-stretched cap, on the task's ACTIVE pin) rather than hand-measured: the
+ * hand-measured 5,000µ was sized against a flat 600-token cap and silently stopped
+ * covering the turn the day the cap learned to stretch for reasoning (audit F4). A
+ * pin change at /admin/prompts, a cap edit, or a new reserve multiplier now moves the
+ * grant with it instead of quietly breaking the promise on the room's CTA.
+ *
+ * Sized for a TYPICAL character sheet; an unusually long one can still push the
+ * reserve past the grant, in which case the turn gracefully queues — the same
+ * zero-balance handling every turn already has.
  */
-const FREE_GRANT_TASK_HEADROOM_MICRO = 5_000;
+const STUDIO_TURN_PROMPT_TOKENS_EST = 1_200;
+/** Used only when the catalog/prompt row can't be read — the pre-F4 measured value. */
+const FREE_GRANT_TASK_HEADROOM_FALLBACK_MICRO = 5_000;
+
+async function freeGrantTaskHeadroomMicro(): Promise<number> {
+  const def = TASK_DEFS.studio_turn;
+  // The ACTIVE pin, not the code seed: studio_turn is repinnable without a deploy.
+  const active = await getActivePrompt("studio_turn").catch(() => null);
+  const model = await resolveCatalogModel(active?.model ?? def.model);
+  if (!model) return FREE_GRANT_TASK_HEADROOM_FALLBACK_MICRO;
+  return reserveMicro(
+    model.price,
+    STUDIO_TURN_PROMPT_TOKENS_EST,
+    reasoningOutputCap(model, def.outputTokenCap),
+  );
+}
 
 class GrantSkip extends Error {}
 
@@ -71,7 +96,7 @@ export async function ensureStudioFreeGrant(userId: string): Promise<{ eligible:
 
   const priceMicro = await tierPriceMicro("standard");
   if (priceMicro == null) return { eligible: false };
-  const amountMicro = priceMicro + FREE_GRANT_TASK_HEADROOM_MICRO;
+  const amountMicro = priceMicro + (await freeGrantTaskHeadroomMicro());
 
   await ensureStudioFreeCampaign();
 

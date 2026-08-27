@@ -34,6 +34,7 @@ const PINNED: Record<LlmTask, string> = {
   image_prompt_from_scene: "char-prime",
   image_screen: "char-screen",
   publish_screen: "char-screen",
+  card_screen: "char-screen",
   creator_build_identity: "char-concept",
   creator_build_description: "char-concept",
   creator_build_personality: "char-concept",
@@ -46,7 +47,11 @@ const PINNED: Record<LlmTask, string> = {
   creator_build_greetings: "char-concept",
   creator_build_dialogue: "char-concept",
   creator_build_lore_entries: "char-concept",
-  studio_turn: "char-prime",
+  // ST3 (audit §2.7, session 7): repinned char-prime → char-concept. Metered per
+  // token, so no flat price moved; the reserve DID (the hold rises ~64 % on
+  // glm's output price — owner-accepted 2026-08-27) and the studio free-first-turn
+  // grant derives itself from that same quote.
+  studio_turn: "char-concept",
   studio_opener: "char-prime",
   creator_suggestion: "char-concept",
 };
@@ -131,6 +136,7 @@ const BINDING: Record<LlmTask, "byok" | "managed-choice" | "pinned"> = {
   // Judgment is never user-chosen; builds/studio are server-orchestrated flows.
   image_screen: "pinned",
   publish_screen: "pinned",
+  card_screen: "pinned",
   studio_turn: "pinned",
   studio_opener: "pinned",
   creator_build_identity: "pinned",
@@ -146,6 +152,69 @@ const BINDING: Record<LlmTask, "byok" | "managed-choice" | "pinned"> = {
   creator_build_dialogue: "pinned",
   creator_build_lore_entries: "pinned",
 };
+
+// The outage chains (audit W2, 2026-08-27). Empty on every wand task was the
+// finding: char-prime's backend has a SOLE host, so one aion outage took out the
+// whole wand family and the studio at once. Snapshotted for the same reason as
+// PINNED — a chain silently emptied again is exactly the regression W2 describes,
+// and nothing else in the suite would notice.
+const FALLBACKS: Record<LlmTask, string[]> = {
+  enhance_description: ["char-concept"],
+  generate_personality: ["char-concept"],
+  generate_scenario: ["char-concept"],
+  generate_dialogue_examples: ["char-concept"],
+  generate_first_message: ["char-concept"],
+  generate_alternate_greeting: ["char-concept"],
+  image_prompt_from_character: ["char-concept"],
+  image_prompt_from_persona: ["char-concept"],
+  image_prompt_from_scene: ["char-concept"],
+  studio_turn: ["char-prime"],
+  creator_build_identity: ["char-prime"],
+  creator_build_description: ["char-prime"],
+  creator_build_personality: ["char-prime"],
+  creator_build_story: ["char-prime"],
+  creator_build_lore: ["char-prime"],
+  creator_build_voice: ["char-prime"],
+  creator_build_blueprint: ["char-prime"],
+  creator_build_profile: ["char-prime"],
+  creator_build_opening: ["char-prime"],
+  creator_build_greetings: ["char-prime"],
+  creator_build_dialogue: ["char-prime"],
+  creator_build_lore_entries: ["char-prime"],
+  // Deliberately chainless: the screens fail CLOSED, so a second opinion from a
+  // model whose verdict was never graded is not an improvement (audit §2.9).
+  image_screen: [],
+  publish_screen: [],
+  card_screen: [],
+  // Platform-paid one-liners; a failed one costs the user nothing.
+  studio_opener: [],
+  creator_suggestion: [],
+};
+
+describe("task fallback chains", () => {
+  it("the snapshot covers exactly the registry", () => {
+    expect(Object.keys(FALLBACKS).sort()).toEqual([...LLM_TASKS].sort());
+  });
+
+  it("every task's chain matches the committed snapshot", () => {
+    for (const task of LLM_TASKS) {
+      expect(
+        TASK_DEFS[task].fallbackModels,
+        `task "${task}" fallback chain changed — emptying one is what audit W2 was about; update FALLBACKS deliberately`,
+      ).toEqual(FALLBACKS[task]);
+    }
+  });
+
+  it("no task falls back to itself, and every chain member is a shipped id", () => {
+    for (const task of LLM_TASKS) {
+      const def = TASK_DEFS[task];
+      expect(def.fallbackModels, `"${task}" lists its own pin as a fallback`).not.toContain(def.model);
+      for (const id of def.fallbackModels) {
+        expect(["char-concept", "char-prime", "char-screen"], `"${task}" falls back to unknown id ${id}`).toContain(id);
+      }
+    }
+  });
+});
 
 describe("task binding flags", () => {
   it("the snapshot covers exactly the registry", () => {
@@ -173,10 +242,76 @@ describe("task binding flags", () => {
   });
 
   it("screens are never user-bindable (generation may be BYOK; judgment never)", () => {
-    for (const task of ["image_screen", "publish_screen"] as const) {
+    for (const task of ["image_screen", "publish_screen", "card_screen"] as const) {
       const def = TASK_DEFS[task];
       expect(def.userSelectable ?? false, `"${task}" must not be user-selectable`).toBe(false);
       expect(def.byok ?? false, `"${task}" must not be BYOK`).toBe(false);
+    }
+  });
+});
+
+// Sampling knobs (audit F2/F3, 2026-08-27). `temperature` and `disableReasoning` are
+// what a task's model call is actually made with — and for the FLAT-priced tasks they
+// are inputs to the measurement the flat price was derived from (reasoning off is
+// cheaper by a lot, and the multiplier that stretches the cap rides the same flag). A
+// committed snapshot, same discipline as PINNED above: change one deliberately, in a
+// commit that says why.
+const SAMPLING: Record<LlmTask, [temperature: number, reasoningOff: boolean]> = {
+  // Creative prose — warm.
+  enhance_description: [0.8, false],
+  generate_personality: [0.8, false],
+  generate_scenario: [0.8, false],
+  generate_dialogue_examples: [0.8, false],
+  generate_first_message: [0.8, false],
+  generate_alternate_greeting: [0.8, false],
+  // Derivation, not invention: cooler, so the prompt tracks the card it is built from.
+  image_prompt_from_character: [0.4, false],
+  image_prompt_from_persona: [0.4, false],
+  image_prompt_from_scene: [0.4, false],
+  // Judgment is deterministic or it is not judgment.
+  image_screen: [0, false],
+  publish_screen: [0, false],
+  card_screen: [0, false],
+  // Schema-bound: reasoning off (measured faster/cheaper/more reliable on glm-5.2).
+  // 0.6 < the 0.8 of the prose stages: one creative line inside a six-key contract.
+  studio_turn: [0.6, true],
+  creator_suggestion: [0.9, true],
+  creator_build_identity: [0.8, true],
+  creator_build_description: [0.8, true],
+  creator_build_personality: [0.8, true],
+  creator_build_story: [0.8, true],
+  creator_build_lore: [0.8, true],
+  creator_build_voice: [0.8, true],
+  creator_build_blueprint: [0.8, true],
+  creator_build_profile: [0.8, true],
+  creator_build_opening: [0.8, true],
+  creator_build_greetings: [0.8, true],
+  creator_build_dialogue: [0.8, true],
+  creator_build_lore_entries: [0.8, true],
+  studio_opener: [0.8, false],
+};
+
+describe("task sampling knobs", () => {
+  it("the snapshot covers exactly the registry", () => {
+    expect(Object.keys(SAMPLING).sort()).toEqual([...LLM_TASKS].sort());
+  });
+
+  it("every task's temperature + reasoning knob match the committed snapshot", () => {
+    for (const task of LLM_TASKS) {
+      const def = TASK_DEFS[task];
+      expect(
+        [def.temperature, def.disableReasoning === true],
+        `task "${task}" sampling changed — re-check the flat-price measurement for it (see FLAT_PRICE_BY_TASK) and update SAMPLING in the same commit`,
+      ).toEqual(SAMPLING[task]);
+    }
+  });
+
+  it("no task samples outside the sane band", () => {
+    // 0–1. A task above 1 is a chat setting that leaked back in (the F2 bug).
+    for (const task of LLM_TASKS) {
+      const t = TASK_DEFS[task].temperature;
+      expect(t, `"${task}" temperature ${t} is out of band`).toBeGreaterThanOrEqual(0);
+      expect(t, `"${task}" temperature ${t} is out of band`).toBeLessThanOrEqual(1);
     }
   });
 });

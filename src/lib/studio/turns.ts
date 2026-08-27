@@ -10,7 +10,8 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { studioSession, studioTurn } from "@/db/schema/studio";
 import { withChatTx } from "@/lib/chat/chat-locks";
-import { getCharacterById } from "@/lib/characters/characters";
+import { getCharacterById, type Character } from "@/lib/characters/characters";
+import { getMemberByLineage } from "@/lib/characters/creator-store";
 import { getBalance } from "@/lib/billing/wallet";
 import { readSettings } from "@/lib/settings/settings";
 import { runTask } from "@/lib/prompts/task-executor";
@@ -49,9 +50,38 @@ const MAX_FAILURES = 10;
 const QUEUE_FIRST_WAKE_MS = 60_000;
 /** Auto-title cap — chat's deriveTitle rule (first message, ellipsized). */
 const TITLE_MAX = 60;
+/** The template asks for exactly 2 chips; the server is what makes that true. */
+const MAX_CHIPS = 2;
 
 /** Low-balance aside threshold, in images left at the current tier price. */
 export const LOW_BALANCE_IMAGES_LEFT = 2;
+
+/**
+ * The character sheet the studio assistant reasons about (audit ST2).
+ *
+ * Name + description alone left out the two fields that actually pin what the
+ * character LOOKS like: the card's `identity` (age/pronouns — the same pair the
+ * portrait's subject tag is derived from, creator-build.ts) and the build's
+ * `look` line, which is the one-line appearance every portrait batch renders.
+ * Both are absent on a hand-made or imported character, hence "when present".
+ */
+function characterSheet(character: Character | null, look: string | null): string {
+  if (!character) return "Name: (unknown)";
+  const identity = [character.identity?.age, character.identity?.pronouns]
+    .map((v) => v?.trim())
+    .filter((v) => !!v)
+    .join(", ");
+  return [
+    `Name: ${character.name}`,
+    ...(identity ? [`Identity: ${identity}`] : []),
+    ...(look?.trim() ? [`Look: ${look.trim()}`] : []),
+    "",
+    "Description:",
+    character.description,
+  ]
+    .join("\n")
+    .slice(0, 50_000);
+}
 
 function deriveTitle(text: string): string {
   const collapsed = text.replace(/\s+/g, " ").trim();
@@ -117,11 +147,13 @@ export async function deriveAssistant(
   /** Live raw task-output deltas (route streaming); absent on the queue runner. */
   onDelta?: (text: string) => void,
 ): Promise<DeriveOutcome> {
-  const character = await getCharacterById(userId, ctx.session.characterLineageId);
-  const sheet = character
-    ? `Name: ${character.name}\n\nDescription:\n${character.description}`.slice(0, 50_000)
-    : "Name: (unknown)";
-  const history = await formatHistory(ctx.session.id);
+  const [character, member, history] = await Promise.all([
+    getCharacterById(userId, ctx.session.characterLineageId),
+    // The build behind this character, when it has one — for its look line (ST2).
+    getMemberByLineage(userId, ctx.session.characterLineageId),
+    formatHistory(ctx.session.id),
+  ]);
+  const sheet = characterSheet(character, member?.look ?? null);
   const [strikes, styles, refImage] = await Promise.all([
     deriveStrikes(ctx.session.id),
     tierStyleLines(ctx.tier),
@@ -195,11 +227,11 @@ export async function deriveAssistant(
 
   const assistant: StudioAssistantBlob = {
     reply: parsed.reply,
-    // Two-strike rule, enforced deterministically: at strike ≥ 2 the decline's
-    // chips ARE the two safe directions — the template asks for exactly 2, but
-    // the live probe showed models drift to 3, so the server clamps.
-    chips:
-      parsed.decline === "content" && strikes >= 2 ? parsed.chips.slice(0, 2) : parsed.chips,
+    // The template asks for exactly 2 (empty when nothing fits) and the live
+    // probe showed models drift to 3, so the server clamps EVERY path, not only
+    // the two-strike decline it used to (audit ST4). Clamped rather than
+    // schema-rejected: a third chip is not worth failing a paid turn over.
+    chips: parsed.chips.slice(0, MAX_CHIPS),
     decline: parsed.decline,
     lowBalanceAside: false,
   };
@@ -279,6 +311,13 @@ async function formatHistory(sessionId: string): Promise<string> {
     const t = toTurnRow(raw);
     lines.push(`User: ${t.userText}`);
     if (t.assistant?.reply) lines.push(`Assistant: ${t.assistant.reply}`);
+    // ST1 (audit §2.7): the prompt this turn actually rendered. Without it the
+    // template's "when the user asks for a variation, keep everything they
+    // didn't ask to change" is unanswerable — the assistant cannot see what it
+    // made, so a variation re-derives the whole look from the character sheet
+    // and silently drops the attributes the user never asked to change. Server-
+    // assembled and never sent to the client, which sees no history at all.
+    if (t.imagePrompt) lines.push(`  [rendered: ${t.imagePrompt}]`);
   }
   return lines.join("\n");
 }

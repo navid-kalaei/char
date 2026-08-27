@@ -131,14 +131,18 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      (`src/lib/billing/promo/studio-free-grant.ts`) — a singleton campaign,
      auto-provisioned on first need (no admin setup step), rides the SAME
      promo_redemption/`consumePromoRemaining` FIFO as every other promo grant.
-     Grant amount is `tierPriceMicro("standard")` **plus a 5,000µ headroom**,
-     not the bare image price — the `studio_turn` assistant task is
-     user-metered and reserves its OWN wallet hold before the image is ever
-     generated (measured ~3,900µ even for a minimal character sheet at
-     char-prime pricing), so a bare-price grant would usually queue the "free"
-     turn instead of running it live. `ensureStudioFreeGrant(userId)` is
-     idempotent (one redemption per user, dedupe_key = userId) and fails
-     closed (paused/ended campaign, no standard-tier model) — the first-run
+     Grant amount is `tierPriceMicro("standard")` **plus the assistant task's own
+     hold**, not the bare image price — the `studio_turn` task is user-metered and
+     reserves before the image is ever generated, so a bare-price grant would
+     usually queue the "free" turn instead of running it live. Since audit F4
+     (session 6) the headroom is DERIVED from the very `reserveMicro` quote the
+     executor makes, on the task's ACTIVE pin — the old hand-measured 5,000µ was
+     sized against a flat 600-token cap and silently stopped covering the turn the
+     day the cap learned to stretch for reasoning. It moves on its own with a
+     repin: ~$0.015 on char-prime, ~$0.025 on char-concept (ST3, session 7).
+     `ensureStudioFreeGrant(userId)` is idempotent (one redemption per user,
+     dedupe_key = userId) and fails closed (paused/ended campaign, no
+     standard-tier model) — the first-run
      CTA (`StudioThread`) only shows the gradient "✦ Make {Name}'s portrait —
      free" copy when `freeFirstImage` (from `loadStudioRoom`) is true; the
      character's name is used possessively (never a guessed pronoun — cards
@@ -274,6 +278,14 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
   sheet, strike count, style roster) — the task is `internal: true`, so the
   public `/api/tasks/generations` rejects it and nothing is client-forgeable.
   The two-strike rule derives from persisted declined turns.
+- **The assistant sees what it previously rendered, and what the character looks
+  like** (audit ST1/ST2, session 7). `formatHistory` appends each assistant turn's
+  stored `imagePrompt` to its line as `  [rendered: …]`, and the character sheet
+  carries `Identity:` (the card's age + pronouns) and `Look:` (the build's look
+  line) above the description when the character has them. Without those two the
+  template's "when the user asks for a variation, keep everything they didn't ask
+  to change" was unanswerable — the model had never been shown the thing it was
+  meant to keep. Both are server-side only; the client is sent no history at all.
 - **No balance figure anywhere in the studio.** Money speaks through the ⚙
   pill's amber tint, ONE dashed aside per session (server-stamped, fixed
   copy), and the send button's ✦ Top up morph — the composer never locks.
@@ -373,8 +385,9 @@ fail-silent/HTTP paths.
   runs the real pinned model over five scenarios (plain / variation+history /
   small talk / real-person decline / two-strike). First pass: 13✓ 1⚠ — valid
   JSON every time, good prompts, correct declines; the model drifted to 3
-  chips at strike 2, so `deriveAssistant` now CLAMPS decline chips to 2 at
-  strike ≥ 2 (covered in test:studio). The template still tunes in
+  chips at strike 2, so `deriveAssistant` CLAMPS chips to 2 — on EVERY path since
+  audit ST4 (session 7), not only the two-strike decline it started on (covered in
+  test:studio). The template still tunes in
   `/admin/prompts`; re-run the probe after edits. Spends a few cents.
 - **Real end-to-end pass (closed 2026-08-10):** `npm run probe:studio-e2e`
   runs ONE genuine turn — real assistant → real Novita render → real
