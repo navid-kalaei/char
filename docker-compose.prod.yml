@@ -306,6 +306,9 @@ services:
       CHAR_IMPORT_RATE_PER_DAY: ${CHAR_IMPORT_RATE_PER_DAY:-100}
       CHAR_EXPORT_RATE_PER_MIN: ${CHAR_EXPORT_RATE_PER_MIN:-20}
       CHAR_EXPORT_RATE_PER_DAY: ${CHAR_EXPORT_RATE_PER_DAY:-300}
+      # Card import runs the platform-paid moderation screen — its own bucket.
+      CHAR_CARD_IMPORT_RATE_PER_MIN: ${CHAR_CARD_IMPORT_RATE_PER_MIN:-6}
+      CHAR_CARD_IMPORT_RATE_PER_DAY: ${CHAR_CARD_IMPORT_RATE_PER_DAY:-100}
       CHAR_LLM_TASK_RATE_PER_MIN: ${CHAR_LLM_TASK_RATE_PER_MIN:-10}
       CHAR_LLM_TASK_RATE_PER_DAY: ${CHAR_LLM_TASK_RATE_PER_DAY:-200}
       # Creator v2: one tap deals a whole HAND, and the cards dedupe drops are

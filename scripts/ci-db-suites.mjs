@@ -29,6 +29,9 @@ const SUITES = [
   ["test:character-edit", {}],
   ["test:public-library-native", {}],
   ["test:import-native", {}],
+  // Card-import moderation (audit F1) — needs the fake-inference seam: the suite
+  // sets CHAR_FAKE_INFERENCE itself, so no env entry is required here.
+  ["test:card-moderation", {}],
   ["test:validation", {}],
   ["test:analytics", {}],
   ["test:prompt-store", {}],

@@ -622,8 +622,8 @@ clean content, so it is not a pre-approval queue:
 - Outcomes: **allow** / **refuse** (clear violation, reason shown) /
   **allow-and-flag** (borderline → publishes instantly but lands an
   auto-flagged row in the Epic J queue, reusing J3's auto-flag mechanics).
-- Per type: characters/personas reuse the existing fail-closed card-moderation
-  policy (`src/lib/characters/moderation`, `architecture/prompts.md`); chats
+- Per type: characters/personas reuse the same hard-block policy file as the
+  card-import screen (`config/moderation-policy.yaml`, `architecture/prompts.md`); chats
   are screened at publish (chunked for long transcripts); **images are
   screened at generation time** (the pipeline knows prompt + model; verdict
   stored on `generated_image` alongside the explicit flag). Comments, bios,

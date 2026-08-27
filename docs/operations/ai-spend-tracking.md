@@ -24,7 +24,7 @@
 | 11 | Memory embeddings (`memory/embedder.ts`) | every turn / import backfill | **local ONNX (free)** | — | — | — |
 | 12 | Model-capability lookups, `check:catalog` | boot/deploy/UI | public metadata endpoints (free) | — | — | — |
 | 13 | Connection probe-test (BYOK `/status`) | user tests their connection | user's own key | n/a | ✗ (negligible, allowlisted in spend-guard) | n/a |
-| 14 | Card import moderation (`characters/card-moderation.ts`) | user imports a character card | **user's own connection/key** (managed source has no user key → skips, fail-open) | n/a (their money) | ✓ `usage_event` kind=`screen` (2026-08-05 — was fully unrecorded; found by the spend-guard sweep) | n/a (BYOK semantic: user's own spend) |
+| 14 | Card import moderation — `card_screen` (`characters/card-moderation.ts`) | user imports a character card | **managed key (char-screen pin)** — since 2026-08-27 (audit F1); was the user's own connection, which for the managed cohort was a keyless 401 → fail-open ALLOW | ✗ deliberate — platform-paid, like the other two screens | ✓ `usage_event` kind=`screen`, metered=false, task=`card_screen` | ✓ same row |
 
 **Every user-triggered surface that spends real money IS charged** (1, 5, 8, 9)
 — no free rides found. The gaps are all **visibility** gaps, plus the two

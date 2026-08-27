@@ -121,6 +121,11 @@ export const PLAYGROUND_SAMPLES: Record<LlmTask, Record<string, string>> = {
     // Production injects moderationPolicyText(); a representative stand-in here.
     policy: "content sexualizing minors; sexual content involving real identifiable persons",
   },
+  card_screen: {
+    card: `Name: ${NAME}\n\n${DESCRIPTION}`,
+    // Production injects moderationPolicyText(); a representative stand-in here.
+    policy: "content sexualizing minors; sexual content involving real identifiable persons",
+  },
   studio_turn: {
     message: "Show her on the lighthouse gallery at dusk, wind in her hair.",
     history: "",

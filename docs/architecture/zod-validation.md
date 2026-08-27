@@ -163,7 +163,8 @@ The non-streaming, OpenAI-compatible completion body has ONE shared schema:
 **`src/lib/inference/completion-response.ts`** (`completionResponseSchema` +
 `readCompletionBody(res, scope)` + `completionText(json)`). Every non-streaming
 provider read — the task executor, the summariser, free-text entity extraction,
-and the card-moderation classifier envelope — goes through `readCompletionBody`;
+and (until the F1 reroute made it a structured-output call) the card-moderation
+classifier envelope — goes through `readCompletionBody`;
 **never `(await res.json()) as GenerateResponse`** (that cast let a non-object
 200 body throw a raw TypeError). Rules:
 

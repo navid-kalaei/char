@@ -56,8 +56,10 @@
    fail-closed; runs on persona/character/chat publishing (characters: text +
    avatar judged together).
 
-7. **Card import moderation** — `src/lib/characters/card-moderation.ts`
-   screens imported cards (its own traced call, not a registry wand task).
+7. **Card import screen** — `src/lib/characters/card-moderation.ts` screens
+   imported cards on the `card_screen` task row (internal, platform-paid,
+   pinned to char-screen; chunked at 60k chars). Fail-open ONLY on provider
+   infra failure — every other failure blocks the import (audit F1).
 
 8. **Memory pipeline** —
    - Summarisation: `src/lib/memory/summariser.ts` +

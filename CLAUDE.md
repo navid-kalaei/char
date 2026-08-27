@@ -218,6 +218,16 @@ ignores these rules opens a hole**. Full detail + rationale:
     `docs/architecture/prompts.md` §Task→model bindings. Suites:
     `test:task-exec` (bindings/BYOK/isolation), `task-model-pins.test.ts`
     (flag snapshot).
+    **A safety classifier that runs on the USER'S connection is this rule
+    broken** — and it hides, because the managed cohort's `source: "char"` is a
+    routing placeholder: it builds a keyless client, 401s, and a fail-open catch
+    reads that as "allowed". That was card import for months (audit F1). The
+    three screens — `image_screen`, `publish_screen`, `card_screen` — all resolve
+    the active prompt row's pin on the PLATFORM credential and are
+    `cogsClass: "platform"`. Fail-open, where a screen has one at all, must
+    distinguish "the provider is down" from "our gate is misconfigured"
+    (`isInfraFailure` in `characters/card-moderation.ts`); a rejected credential
+    is the second, never the first. Suite: `test:card-moderation`.
 
 > ### ⚠️ The route-group gating trap (caused a real access-control bug)
 > **Gates are bound to LAYOUTS / route groups, not to "being authenticated" — a

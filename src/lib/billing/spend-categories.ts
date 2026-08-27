@@ -55,6 +55,7 @@ export const TASK_CATEGORY: Record<LlmTask, SpendCategory> = {
   image_prompt_from_scene: "images",
   image_screen: "images",
   publish_screen: "character",
+  card_screen: "character",
   creator_build_identity: "character",
   creator_build_description: "character",
   creator_build_personality: "character",

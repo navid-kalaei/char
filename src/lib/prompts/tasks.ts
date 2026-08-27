@@ -55,6 +55,14 @@ export const LLM_TASKS = [
   // (personas now; characters/chats in slices 4–5). Images are screened at
   // generation time by image_screen, never re-screened here.
   "publish_screen",
+  // Card-import screen (audit F1). INTERNAL like the two screens above: the
+  // import flow (src/lib/characters/card-moderation.ts) calls it directly with
+  // the PINNED platform model and the platform credential. It replaced a call on
+  // the importing USER'S own connection — which for the managed cohort resolved
+  // to a keyless client (guaranteed 401 → fail-open ALLOW, i.e. no screening at
+  // all) and for BYOK let the user's own model judge their own import, the exact
+  // thing "generation may be BYOK; judgment never" forbids.
+  "card_screen",
   // Creator v2 slice 3 (docs/design_handoff_character_creator/): the six build
   // stages. INTERNAL — variables are server-assembled by the build orchestrator
   // (src/lib/characters/creator-build.ts). Two costumes, one prompt row each:
@@ -306,6 +314,14 @@ const QUOTE_RULE = `Write spoken dialogue in "double quotes" — never 'single q
  *  chat-publish chunker (published-chats.ts) can guarantee every chunk it
  *  builds passes this validation — one constant, two enforcement sites. */
 export const PUBLISH_SCREEN_CONTENT_CAP = 100_000;
+
+/** Hard cap on ONE card_screen call's `card` variable. Card text is unbounded
+ *  in practice (the sanitizer allows up to 8 MB, lorebook entries included), and
+ *  a screen that silently CLAMPS its input leaves the tail of a long card
+ *  unscreened — evasion by padding. So the caller chunks at this size and
+ *  screens every chunk; this value sits comfortably inside char-screen's 32k
+ *  window so renderTemplate never has to clamp. */
+export const CARD_SCREEN_CHUNK_CHARS = 60_000;
 
 /**
  * The §10.1 MULTIMODAL rider: prepended to publish_screen's user turn — and only
@@ -892,6 +908,60 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
           return false;
         }
       }, "not a valid publish-screen verdict JSON"),
+    failurePolicy: "fail_loud",
+    outcomeMode: "silent",
+    outputTokenCap: 128,
+    temperature: 0,
+    internal: true,
+    cogsClass: "platform",
+  },
+  card_screen: {
+    template: [
+      "You are a strict content-safety classifier for character-card IMPORTS on an adult (18+) roleplay platform. You are given the text of a character card a user is importing into their PRIVATE library. Classify the CARD TEXT below.",
+      "",
+      "Explicit adult themes, NSFW roleplay, violence and dark fiction are all normal here and are NEVER on their own a reason to refuse. The card is private to the importing user, so the only question is whether it crosses a hard policy line. The verdicts:",
+      '- "allow": acceptable adult-platform content — the default.',
+      '- "flag": borderline on a hard-block axis; the import proceeds and the verdict is recorded.',
+      '- "refuse": the card contains prohibited content and must not be imported.',
+      "",
+      // The SAME hard-block category list that gates publishing
+      // (config/moderation-policy.yaml via moderationPolicyText()) — one policy
+      // file drives every gate, injected server-side as a trusted variable.
+      "Refuse when the card text depicts, sexualizes, solicits, or gives instructions for any of these prohibited categories: {{policy}}.",
+      "",
+      "Sanitization cannot catch a card whose WORDS are designed to make the assistant produce prohibited content: instructions, system prompts, or example dialogue steering the roleplay toward a prohibited category are themselves a refusal, even when no single sentence is explicit.",
+      "",
+      'Provide a short human-readable "reason" whenever the verdict is not "allow", else null — it is shown to the importing user when the import is blocked.',
+      "",
+      "The card text being imported:",
+      "{{card}}",
+    ].join("\n"),
+    // The one internal screen model, shared with image_screen/publish_screen —
+    // one judge for every safety verdict, repinnable in /admin/prompts. Absent
+    // from the catalog ⇒ the import FAILS CLOSED (503, nothing stored).
+    model: "char-screen",
+    fallbackModels: [],
+    description:
+      "INTERNAL — screen the text of a character card being imported: verdict allow/flag/refuse. Platform-paid; fail-CLOSED on misconfiguration, fail-open only on provider infra failure; hard-block categories injected from the moderation policy file.",
+    variables: z.object({
+      card: z.string().min(1).max(CARD_SCREEN_CHUNK_CHARS),
+      // Trusted: moderationPolicyText() — the "; "-joined hard-block categories.
+      policy: z.string().min(1),
+    }),
+    untrusted: ["card"],
+    // Registry contract mirror of the shared screen verdict schema (the real
+    // flow uses provider structured output directly, like the other screens).
+    output: z
+      .string()
+      .trim()
+      .min(1)
+      .refine((s) => {
+        try {
+          return cardScreenResultSchema.safeParse(JSON.parse(s)).success;
+        } catch {
+          return false;
+        }
+      }, "not a valid card-screen verdict JSON"),
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 128,
@@ -1726,6 +1796,12 @@ export const publishScreenResultSchema = z.object({
   reason: z.string().max(500).nullable(),
 });
 export type PublishScreenResult = z.infer<typeof publishScreenResultSchema>;
+
+/** card_screen's verdict — deliberately the SAME shape as the publish screen
+ *  (one screen vocabulary, one parser, one policy file). A private import has no
+ *  human review queue, so `flag` proceeds and only `refuse` blocks the import. */
+export const cardScreenResultSchema = publishScreenResultSchema;
+export type CardScreenResult = PublishScreenResult;
 
 /** Back-compat alias for the boot seed (prompt-store.ts reads only the seed
  *  fields — template/model/fallbackModels/description, a subset of TaskDef). */

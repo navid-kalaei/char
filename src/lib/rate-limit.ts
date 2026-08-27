@@ -32,6 +32,11 @@ import {
 export type RateBucket =
   | "chat"
   | "chat_import"
+  // Character-card import (audit F1): every card import now runs a PLATFORM-paid
+  // screen, so an unlimited import endpoint is an unmetered COGS tap. Its own
+  // budget — a card import is a different action from a transcript import and
+  // must not eat that allowance.
+  | "card_import"
   | "chat_export"
   | "llm_task"
   | "image_generate"

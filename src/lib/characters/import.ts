@@ -9,7 +9,6 @@ import {
 import { moderateCardText } from "@/lib/characters/card-moderation";
 import { markImported } from "@/lib/characters/character-trust";
 import { importCharacterBook } from "@/lib/lorebooks/lorebooks";
-import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
   putAvatar,
   putCard,
@@ -151,20 +150,16 @@ export async function importCardFile(
     // whose words are designed to elicit disallowed output). Fails open on
     // infra errors — only a positive flag blocks. See card-moderation.ts.
     if (options.moderate) {
-      const settings = await readEffectiveSettings(userId);
       let verdict;
       try {
-        verdict = await moderateCardText({
-          userId,
-          connection: settings.connection,
-          text: sanitized.moderationText,
-        });
+        verdict = await moderateCardText({ userId, text: sanitized.moderationText });
       } catch (err) {
-        // moderateCardText fails OPEN on infra errors (no connection, classifier
-        // error). The ONLY error it can throw is a misconfigured/missing/empty
-        // safety POLICY (prompts/moderation-policy.ts), which must fail CLOSED.
-        // Report it for ops and refuse the import with a clean, non-leaky message
-        // — never a raw 500 that could surface the config file path.
+        // moderateCardText fails OPEN only on provider INFRA failures. Every
+        // other failure — a broken safety policy file, a missing active prompt
+        // row, a pin absent from the catalog, a rejected platform credential, an
+        // unparseable verdict — throws here and must fail CLOSED. Report it for
+        // ops and refuse the import with a clean, non-leaky message — never a raw
+        // 500 that could surface the config file path.
         reportError("import/moderation-config", err);
         return {
           ok: false,

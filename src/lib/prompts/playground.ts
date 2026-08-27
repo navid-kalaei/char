@@ -24,6 +24,7 @@ import {
   TASK_DEFS,
   imageScreenResultSchema,
   publishScreenResultSchema,
+  cardScreenResultSchema,
   studioOpenerResultSchema,
   PUBLISH_SCREEN_IMAGE_NOTE,
   type LlmTask,
@@ -45,6 +46,7 @@ import {
   getCredentialFrom,
   loadCharConfig,
   providerTimeoutMsFor,
+  reasoningOutputCap,
   resolveCatalogModel,
   type CharModel,
 } from "@/lib/billing/char-catalog";
@@ -57,8 +59,8 @@ import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { quoteBaseCostMicro } from "@/lib/billing/usage-pricing";
 import { buildModel, nonStreamNativeGenerate, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { redactSecrets } from "@/lib/inference/upstream-error";
-import { buildGenerateBody, resolveBackendConnection, type WireMessage } from "@/lib/connection/connection";
-import { readEffectiveSettings } from "@/lib/settings/settings";
+import { buildGenerateBody, type WireMessage } from "@/lib/connection/connection";
+import { rejectsReasoningKnob, stripCodeFence, taskConnection } from "@/lib/prompts/task-call";
 import { nowMs } from "@/lib/now";
 import type { ModelMessage } from "ai";
 import type { z } from "zod";
@@ -174,85 +176,67 @@ interface PlaygroundCall {
  *  a playground pass means the REAL call shape works — a plain text call makes
  *  chat-mode models decorate with ```json fences that structured output never
  *  produces, failing prompts that are fine in prod (seen live on
- *  creator_build_blueprint / glm-5.2). Schema+name+temperature copy the prod
- *  call site (images/screen.ts, publish-screen.ts, studio/opener.ts,
- *  creator-deal.ts, creator-build.ts). `reasoningKnob` = prod's measured shape
- *  (creator flows): reasoning off first, retry WITH reasoning + the catalog's
- *  headroom when an endpoint hard-rejects the knob (aion). Everything else —
- *  studio_turn and the six single-section reroll tasks included — is a plain
- *  text runTask call in prod too, judged by `def.output` exactly as here. */
+ *  creator_build_blueprint / glm-5.2). Schema + name copy the prod call site
+ *  (images/screen.ts, publish-screen.ts, studio/opener.ts, creator-deal.ts,
+ *  creator-build.ts); the temperature and the reasoning-off-first shape come from the
+ *  task REGISTRY, which owns them for every path since audit F2/F3 — this map used to
+ *  carry its own copies of both. Everything else — studio_turn and the six
+ *  single-section reroll tasks included — is a plain text runTask call in prod too,
+ *  judged by `def.output` exactly as here. */
 const STRUCTURED_SCHEMAS: Partial<
   Record<
     LlmTask,
-    {
-      schema: z.ZodTypeAny;
-      name: string;
-      description?: string;
-      temperature: number;
-      reasoningKnob?: boolean;
-    }
+    { schema: z.ZodTypeAny; name: string; description?: string }
   >
 > = {
-  image_screen: { schema: imageScreenResultSchema, name: "image_screen_verdict", temperature: 0 },
+  image_screen: { schema: imageScreenResultSchema, name: "image_screen_verdict" },
   publish_screen: {
     schema: publishScreenResultSchema,
     name: "publish_screen_verdict",
-    temperature: 0,
+  },
+  card_screen: {
+    schema: cardScreenResultSchema,
+    name: "card_screen_verdict",
   },
   studio_opener: {
     schema: studioOpenerResultSchema,
     name: "studio_opener_hook",
     description: "One first-run hook line inviting an image of this character.",
-    temperature: 0.8,
   },
   creator_suggestion: {
     schema: creatorSuggestionConceptSchema,
     name: "creator_suggestion",
     description: "One proposed character concept: name, hook, blurb, flavour tags.",
-    temperature: 0.9,
-    reasoningKnob: true,
   },
   creator_build_blueprint: {
     schema: creatorBlueprintResultSchema,
     name: "creator_build_blueprint",
     description: TASK_DEFS.creator_build_blueprint.description,
-    temperature: 0.8,
-    reasoningKnob: true,
   },
   creator_build_profile: {
     schema: creatorProfileResultSchema,
     name: "creator_build_profile",
     description: TASK_DEFS.creator_build_profile.description,
-    temperature: 0.8,
-    reasoningKnob: true,
   },
   creator_build_opening: {
     schema: creatorOpeningResultSchema,
     name: "creator_build_opening",
     description: TASK_DEFS.creator_build_opening.description,
-    temperature: 0.8,
-    reasoningKnob: true,
   },
   creator_build_greetings: {
     schema: creatorGreetingsResultSchema,
     name: "creator_build_greetings",
     description: TASK_DEFS.creator_build_greetings.description,
-    temperature: 0.8,
-    reasoningKnob: true,
   },
   creator_build_dialogue: {
     schema: creatorDialogueResultSchema,
     name: "creator_build_dialogue",
     description: TASK_DEFS.creator_build_dialogue.description,
-    temperature: 0.8,
-    reasoningKnob: true,
   },
   creator_build_lore_entries: {
     schema: creatorLoreResultSchema,
     name: "creator_build_lore_entries",
     description: TASK_DEFS.creator_build_lore_entries.description,
-    temperature: 0.8,
-    reasoningKnob: true,
   },
 };
 
@@ -328,7 +312,11 @@ export async function runPlaygroundTest(args: PlaygroundArgs): Promise<Playgroun
   }
   const durationMs = nowMs() - startedAt;
 
-  const outputCheck = def.output.safeParse(call.text);
+  // Judged on the SAME text the executor would keep — a wrapping ```json fence is
+  // stripped before the contract runs (audit F5), or a prompt that is fine in
+  // production would fail its own playground test.
+  const output = stripCodeFence(call.text);
+  const outputCheck = def.output.safeParse(output);
   const issues = outputCheck.success
     ? []
     : outputCheck.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message));
@@ -344,7 +332,7 @@ export async function runPlaygroundTest(args: PlaygroundArgs): Promise<Playgroun
   const result: PlaygroundResult = {
     passed: outputCheck.success,
     issues,
-    output: call.text,
+    output,
     costMicro: quote.costMicro,
     durationMs,
     provider: call.provider,
@@ -429,16 +417,13 @@ async function callProvider(
         ...(structured.description ? { schemaDescription: structured.description } : {}),
         // The with-reasoning retry needs the catalog's headroom: a thinking
         // model bills its chain of thought as completion tokens.
-        maxOutputTokens:
-          structured.reasoningKnob && !disableReasoning
-            ? Math.ceil(def.outputTokenCap * (model.reasoningReserveMultiplier ?? 1))
-            : def.outputTokenCap,
-        temperature: structured.temperature,
+        maxOutputTokens: disableReasoning ? def.outputTokenCap : reasoningOutputCap(model, def.outputTokenCap),
+        temperature: def.temperature,
         signal: AbortSignal.timeout(timeoutMs),
       });
     };
     let result;
-    if (structured.reasoningKnob) {
+    if (def.disableReasoning) {
       try {
         result = await attemptOnce(true);
       } catch {
@@ -459,25 +444,41 @@ async function callProvider(
     };
   }
 
-  // Plain-text path — the executor's callModel shape, with the TEST key.
-  const settings = await readEffectiveSettings(args.adminUserId);
-  const conn = resolveBackendConnection(settings.connection, cred, primary, def.outputTokenCap, model.defaultSampling);
+  // Plain-text path — the executor's callModel shape, with the TEST key: the task
+  // registry's temperature (never the admin's own chat sampling, which is what this
+  // path used to inherit — audit F2), the reasoning knob with the same
+  // rejected-knob retry, and the same reasoning headroom on the cap (F3/F4). A
+  // playground pass that ran a different call shape than production is exactly the
+  // thing this gate exists to prevent.
   const messages: WireMessage[] = [
     { role: "system", content: rendered.system },
     { role: "user", content: rendered.user },
   ];
-  const body = buildGenerateBody(conn, {
-    model: primary.model,
-    messages,
-    temperature: conn.temperature,
-    maxTokens: def.outputTokenCap,
-    stream: false,
-  });
-  const res = await nonStreamNativeGenerate(conn, body, key, AbortSignal.timeout(timeoutMs), {
-    managed: true,
-    providerPrefs: primary.providerPrefs,
-  });
-  const raw = await parseInferenceResponse(res, messages, primary.model, model.tokenizer ?? null);
+  // The parse rides INSIDE the attempt: a non-ok response only throws there, so a
+  // retry wrapped around the call alone would never see the knob rejection.
+  const textAttempt = async (disableReasoning: boolean) => {
+    const cap = disableReasoning ? def.outputTokenCap : reasoningOutputCap(model, def.outputTokenCap);
+    const conn = taskConnection(def, cred, primary, cap);
+    const body = buildGenerateBody(conn, {
+      model: primary.model,
+      messages,
+      temperature: conn.temperature,
+      maxTokens: cap,
+      stream: false,
+    });
+    const res = await nonStreamNativeGenerate(conn, body, key, AbortSignal.timeout(timeoutMs), {
+      ...(disableReasoning ? { disableReasoning: true } : {}),
+      managed: true,
+      providerPrefs: primary.providerPrefs,
+    });
+    return parseInferenceResponse(res, messages, primary.model, model.tokenizer ?? null);
+  };
+  const raw = def.disableReasoning
+    ? await textAttempt(true).catch(async (e: unknown) => {
+        if (!rejectsReasoningKnob(e)) throw e;
+        return textAttempt(false);
+      })
+    : await textAttempt(false);
   return {
     text: raw.text,
     promptTokens: raw.promptTokens,
@@ -508,6 +509,7 @@ const CANNED_PROSE =
 export const CANNED_FAKE_OUTPUTS: Partial<Record<LlmTask, (renderedUser: string) => unknown>> = {
   image_screen: () => ({ verdict: "allow", minor: false, explicit: false, reason: null }),
   publish_screen: () => ({ verdict: "allow", reason: null }),
+  card_screen: () => ({ verdict: "allow", reason: null }),
   creator_build_blueprint: () => ({
     identity: {
       name: "Mara Voss",

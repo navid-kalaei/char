@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { importCardFile, MAX_IMPORT_BYTES } from "@/lib/characters/import";
 import { ageRestrictedResponse, getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
+import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 
 export const runtime = "nodejs";
@@ -23,6 +24,10 @@ export async function POST(req: Request) {
   const userId = session.user.id;
   // Unsafe-format import is an admin elevation; gate on 2FA-satisfied admin.
   const isAdmin = isActiveAdmin(session.user);
+  // Every card import runs the platform-paid moderation screen (card-moderation.ts),
+  // so this endpoint spends OUR money on demand — per-user + per-IP limited.
+  const limited = await enforceTransferLimit(req, userId, "card_import");
+  if (limited) return limited;
   let form: FormData;
   try {
     form = await req.formData();

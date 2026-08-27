@@ -21,12 +21,13 @@ filesystem).
 | `prompts/composer.ts` | `PRECEDENCE_PREAMBLE`, `buildStyleGuard(char,user)`, `CONTINUITY_REMINDER` | `prompt-composer.ts` |
 | `prompts/memory.ts` | `SUMMARISER_PERSONA`, `buildExtractorSystemPrompt(shapeHint)`, `COMBINED_SYSTEM_PROMPT_SUFFIX` | `summariser.ts`, `settings-schema.ts`, `entity-extraction/schema.ts` |
 | `prompts/defaults.ts` | `DEFAULT_SYSTEM_PROMPT`, `DEFAULT_SUMMARY_PROMPT` | `settings-schema.ts` `.default(…)` |
-| `prompts/moderation-policy.ts` | `loadModerationPolicy()`, `moderationPolicyText()` (server-only, fs) | `card-moderation.ts` |
+| `prompts/moderation-policy.ts` | `loadModerationPolicy()`, `moderationPolicyText()` (server-only, fs) | `card-moderation.ts`, `publish-screen.ts` (the `policy` variable of the `card_screen` / `publish_screen` tasks) |
 
 There is **no barrel** — each consumer imports the specific module it needs
 directly (e.g. `import { PRECEDENCE_PREAMBLE } from "./prompts/composer"`). The
-server-only `moderation-policy.ts` is pulled in only by `card-moderation.ts`, so a
-client bundle can never reach `fs` through the pure prompt modules.
+server-only `moderation-policy.ts` is pulled in only by the two server screens
+(`card-moderation.ts`, `community/publish-screen.ts`), so a client bundle can
+never reach `fs` through the pure prompt modules.
 
 > This file maps where the prompt *text* lives. How `prompt-composer.ts` assembles those
 > pieces into a turn — the five-stage pipeline, the token budget, the "re-measure the
@@ -53,7 +54,8 @@ to its old inline literal. Goldens pin each one:
   `scripts/memory-tests.ts` (item#5 + item#6 blocks)
 - composer preamble / style guard / continuity + settings defaults —
   `scripts/context-budget-tests.ts` (item#5 block)
-- moderation classifier wire — `src/lib/characters/card-moderation.test.ts`
+- card-screen wire (fence + policy injection + the pinned/platform-paid flags)
+  — `src/lib/characters/card-moderation.test.ts`
 - summariser persona seam — `scripts/summariser-persona-tests.ts` (`test:billing`)
 
 ## The summariser persona seam
@@ -85,11 +87,13 @@ load-time validation:
 
 - **Fails closed / loud.** A missing, malformed, or **empty** policy **throws** —
   it never yields an empty policy that would classify every card against nothing.
-  `card-moderation.ts` builds the classifier prompt **outside** its fail-open
-  try/catch, so a broken safety policy **blocks imports** (the import errors)
-  rather than being swallowed into an ALLOW. This is distinct from the moderation
-  call's existing infra fail-*open* (no connection / classifier error → ALLOW +
-  log), which is unchanged.
+  `card-moderation.ts` loads the policy **before** any classifier call and
+  outside its fail-open branch, so a broken safety policy **blocks imports** (the
+  import 503s) rather than being swallowed into an ALLOW. Since the F1 fix
+  (2026-08-27) that is no longer the only fail-CLOSED case: the card screen fails
+  open **only** on a provider infrastructure failure (timeout / 5xx / rate limit /
+  dead socket, `isInfraFailure`). A rejected credential, a pin missing from the
+  catalog, a missing active prompt row or an unparseable verdict all throw.
 - **Default is image-bundled** at `config/` (COPY'd into the container, not the
   mounted `data/` volume), so a fresh deploy always has a valid policy.
 - **No-redeploy edits:** point `CHAR_MODERATION_POLICY` at a file on the `data/`
@@ -198,7 +202,7 @@ Langfuse (when `CHAR_PROMPT_PLATFORM=langfuse`) receives a best-effort trace for
 | Studio opener | `studio_opener` | `studio:<id>` | beside `recordInternalTaskUsage` |
 | Image screen / publish screen | `image_screen` / `publish_screen` | passed through / — | beside `recordInternalTaskUsage` |
 | Creator build stages + deal | `creator_build_*` / `creator_suggestion` | `build:<memberId>` / `deal:<dealId>` | `generateStageOnce` / `generateConcept` |
-| Card-import moderation | `card_moderation` | — | `moderateCardText` |
+| Card-import screen | `card_screen` | — | `moderateCardText` (one trace per chunk) |
 | Image generation | `image_render` | `studio:<id>` / `build:<memberId>` | `generateImage` — prompt in, image **hash** out (never bytes) |
 
 Rules the map rests on:
@@ -242,7 +246,7 @@ Deliberately FLAT (single call — a flow would be a one-node tree): wand
 generations (groupId already chains attempts; the outcome SCORE depends on
 flat mode — trace id = run id), studio opener, build section rerolls (session
 `build:<memberId>` keeps them beside the build), single-content publish
-screens, card-import moderation.
+screens, card-import screens (one per chunk).
 >
 > **Visibility & deploy gate (2026-08-12):** the boot sync is per-task
 > isolated (one failing task can't block the rest from seeding — failures land
@@ -362,8 +366,8 @@ Two task classes:
   persona fields are fenced untrusted data).
 - **`internal: true`** tasks are executed by a dedicated server flow and are
   REJECTED by `/api/tasks/generations` (400): their cost is platform-paid and
-  their inputs are server-assembled. The one instance is **`image_screen`**
-  (community §10.1): the multimodal screen-at-generation gate in
+  their inputs are server-assembled. The screens are the archetype —
+  **`image_screen`** (community §10.1): the multimodal screen-at-generation gate in
   `src/lib/images/screen.ts` — provider structured output against
   `imageScreenResultSchema`, model pinned by the active prompt row (seed:
   `char-screen`), FAIL-CLOSED on any failure. Its verdict + `explicit` flag land
@@ -449,7 +453,11 @@ makes any change a visible diff):
   user's provider and no credential.
 
 **Invariant: internal tasks never resolve through user bindings or BYOK** —
-"generation may be BYOK; judgment never." Enforced at three layers, all routed
+"generation may be BYOK; judgment never." The card-import screen was the one
+violation (it ran on `settings.connection`, so a BYOK user's own model judged
+their own import, and the managed cohort's screen 401'd into a fail-open ALLOW);
+audit F1 closed it on 2026-08-27 by making it the internal `card_screen` task.
+Enforced at three layers, all routed
 through `task-binding.ts`: the binding API (400), the resolver (non-selectable
 tasks never read the map), and the creator deal flow (which bypasses `runTask`
 and does its own resolve at enqueue). Per-serve attribution lands on every
@@ -463,6 +471,8 @@ backend answered, through which credential); `/api/health` reports
 - **Per-tenant / A-B prompt overrides** and any **DB table for prompts** —
   *for the chat-composition prompt surface*. (Tasks got their DB store above;
   the composer/memory/moderation prompts remain const modules by design.)
-- **`card-moderation.ts`'s `parseVerdict`** stays a hand-rolled parser (a
-  safety-critical path where prose + parser are co-located in one file) — already
-  deferred under Item #6.
+- ~~**`card-moderation.ts`'s `parseVerdict`** stays a hand-rolled parser.~~
+  **Gone (2026-08-27, audit F1):** card moderation is the registry task
+  `card_screen` and uses provider structured output against
+  `cardScreenResultSchema`, like the other two screens — there is no hand-rolled
+  parser left to defer.

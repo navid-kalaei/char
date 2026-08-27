@@ -3,6 +3,7 @@ import { z } from "zod";
 import { importCardFromUrl } from "@/lib/characters/import";
 import { ageRestrictedResponse, getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
+import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
 import { readJsonBody } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -26,6 +27,10 @@ export async function POST(req: Request) {
   // Unsafe-format import is an admin elevation; gate it on 2FA-satisfied admin
   // (isActiveAdmin) so an un-enrolled admin doesn't keep the elevated path.
   const isAdmin = isActiveAdmin(session.user);
+  // Every card import runs the platform-paid moderation screen (card-moderation.ts),
+  // so this endpoint spends OUR money on demand — per-user + per-IP limited.
+  const limited = await enforceTransferLimit(req, userId, "card_import");
+  if (limited) return limited;
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
