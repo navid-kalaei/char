@@ -1,0 +1,624 @@
+# LLM prompt & flow audit — inventory, assessment, optimization plan
+
+**Date:** 2026-08-26 · **Method:** every finding below was read from the current code
+(`src/`), the live `llm_prompt` rows, the `char_catalog` / `image_catalog` documents in
+the dev database, and the actual provider-request builders — not from
+`docs/architecture/prompts.md` or any other doc. Where a claim is inferred rather than
+executed it is marked *(needs runtime confirmation)*.
+
+This document has four parts:
+
+1. [The execution map](#1-execution-map) — every LLM/image call site and how its request is built.
+2. [Flow-by-flow assessment](#2-flow-by-flow) — inventory, flaws, and fixes per flow.
+3. [Cross-cutting findings](#3-cross-cutting-findings) — defects shared by many flows, incl. the symptom→root-cause table.
+4. [The optimization plan](#4-plan) and [the eval/verification strategy](#5-evals).
+
+---
+
+## 1. Execution map
+
+There are **four execution spines** plus a handful of one-off callers. Everything found
+by an exhaustive sweep of `src/` and `scripts/` is listed; nothing else calls a model.
+
+### 1.1 The chat turn (streaming)
+
+`POST /api/chats/[id]/messages` → `prepareChatTurn` → `compose()`
+(`src/lib/prompts/prompt-composer.ts`) → `resolveUpstream`
+(`src/lib/inference/chat-inference.ts`) → `streamText` via the AI SDK
+(`src/lib/inference/provider.ts`). Post-reply, fire-and-forget:
+`maybeSummarise` (pre-compose, co-gated) and `maybeExtractEntities` (post-reply).
+
+### 1.2 The `runTask` spine (24-task registry)
+
+`src/lib/prompts/tasks.ts` defines the closed task set; seeds live in code and are
+synced into `llm_prompt` (admin-editable, versioned, one active row per task).
+`runTask` (`src/lib/prompts/task-executor.ts`) is the enforcement boundary:
+validate vars → resolve binding (managed pin / user binding / BYOK) → entitle →
+rate-limit → resolve active prompt → fence+clamp untrusted vars → reserve → claim →
+call with fallback chain → validate output contract → settle → trace.
+Callers: the wand route (`/api/tasks/generations`), studio turns, creator section
+rerolls.
+
+**Request shape (live-probed, injection-resistant):** rendered template as ONE
+`system` message with untrusted variables replaced by pointers; fenced data blocks
+(`fenceUntrusted`) + the fixed `TASK_USER_TURN` as ONE `user` message.
+
+### 1.3 Direct platform-paid structured calls (not `runTask`)
+
+All use `renderTemplate` + `structuredGenerateWithModel` (provider structured output —
+OpenAI `json_schema` strict / Anthropic forced tool / OpenRouter passthrough):
+
+| Caller | Task row | Model pin | Temp | Notes |
+|---|---|---|---|---|
+| `images/screen.ts` | `image_screen` | char-screen (qwen2.5-vl-72b) | 0 | multimodal, fail-closed, minor-axis-only block |
+| `community/publish-screen.ts` | `publish_screen` | char-screen | (default) | fail-closed, policy YAML injected |
+| `studio/opener.ts` | `studio_opener` | char-prime | 0.8 | fail-open to client fallback |
+| `characters/creator-build.ts` (build stages) | `creator_build_*` | char-concept (glm-5.2) | 0.8 | reasoning-off first, retry with reasoning; model-switching retries |
+| `characters/creator-deal.ts` | `creator_suggestion` | char-concept | 0.9 | reasoning off; 8 fixed angles; near-twin dedupe **disabled 2026-08-18** |
+
+### 1.4 Image renders
+
+`images/generate.ts` → `renderImage` → `providers/novita.ts` (async txt2img/img2img,
+submit→poll→download). Positive = catalog `qualityPrefix` + user prompt; negative =
+catalog `negativeDefault` + user negative. Params (checkpoint/steps/guidance/sampler/
+dims) all from `image_catalog`. Every delivered image passes `image_screen` first.
+
+### 1.5 Everything else
+
+- **Summariser** (`memory/summariser.ts`) — direct non-stream call **on the chat's own
+  model** (managed primary backend or BYOK), temp 0.3, output cap = budget-derived
+  ≤600 tokens. Prompt = `SUMMARISER_PERSONA` system + user-configurable
+  `settings.summaryPrompt` user turn.
+- **Entity extraction** (`entity-extraction/`) — structured output where capable, else
+  tolerant free-text parse; temp 0.2; runs on `char-extract` (mistral-small-24b) with
+  refusal-escalation to the turn model; chunked, output-cap-scaled, circuit-broken.
+- **Vector memory** (`memory/embedder.ts`) — **local** ONNX MiniLM-L6-v2; no network.
+- **Card-import moderation** (`characters/card-moderation.ts`) — ~~hand-rolled
+  system+user prompt, runs on the user's own connection~~ **FIXED 2026-08-27
+  (F1)**: the internal registry task `card_screen`, pinned to `char-screen` on the
+  platform credential, provider structured output, policy from
+  `config/moderation-policy.yaml`, temp 0, chunked at 60k chars; fail-open only on
+  provider infra failure.
+- **Connection test** (1-token "Hi"), **catalog health probe** (1-token "ping"),
+  **admin playgrounds** (`prompts/playground.ts`, `flow-playground.ts` — real calls on
+  the dedicated `CHAR_PROMPT_TEST_API_KEY` credential), model-list fetches.
+  All fine; not assessed further.
+- **`scripts/`** dev CLIs (promptgen, image-director, novita-image, various probes) —
+  out of product scope, but `image-director.mjs` (render→vision-critique→refine) is
+  the seed of the image eval harness in §5.
+
+### 1.6 Model catalog (what the branded pins actually are)
+
+| Branded id | Backend | Used by |
+|---|---|---|
+| char-prime | aion-labs/aion-2.0 (**reasoning mandatory**, ctx 131k) | chat default, all wand tasks, `studio_turn`, `studio_opener` |
+| char-concept | z-ai/glm-5.2 (reasoning, ctx 202k, **no defaultSampling**) | creator deal + build + rerolls |
+| char-screen | qwen/qwen2.5-vl-72b (ctx 32k, **no defaultSampling**) | both screens |
+| char-extract | mistral-small-24b (ctx 32k, **no defaultSampling**) | entity extraction |
+| char-deep/-flash/-glm/… | user-selectable chat models | chat, and whatever the user binds tasks to |
+
+---
+
+## 2. Flow-by-flow
+
+### 2.1 Core chat turn — prompt construction, correctness, caching
+
+**How the provider request is actually built** (the question the audit was asked):
+
+The wire request is `{model, messages, temperature, max_tokens, top_p,
+frequency_penalty, presence_penalty, stop[≤4], stream, stream_options}` — sampling
+resolved model-default → user connection → character card (`resolveEffectiveSampling`),
+`max_tokens` clamped to the budget, stop strings = `\n{{user}}:` variants + custom.
+`messages` is, in order:
+
+1. **One big `system` head message**, labeled blocks joined by `\n\n`:
+   precedence preamble (injection guard) → global system prompt *(or trusted card
+   `system_prompt` override with `{{original}}`)* → NSFW prompt → author's note(top) →
+   **lorebook entries (before-char)** → card description → personality → scenario →
+   demoted card directives (imported cards) → **lorebook (after-char)** → persona →
+   example dialogue → **running summary** → author's note(inline/bottom) → style guard.
+2. `assistant` opener (`first_mes`, empty chats only).
+3. History turns (templated, budget-selected newest-first, oldest shed).
+4. Depth injections spliced in at depth (persona@depth, author's note@depth,
+   lorebook@depth, card character-note) — `system`/`user`/`assistant` roles.
+5. `system` recalled-memories block (bulleted, only items not shown verbatim).
+6. `system` scene-state block (P2) — clamped, never dropped.
+7. `system` continuity reminder (presence-conditional).
+8. `user` post-history slot (card PHI and/or jailbreak, `{{original}}` bridged).
+9. `user` continue-nudge (continue mode only).
+
+**Assessment — what is good (and should not be touched):** the budget machinery is
+genuinely excellent — model-aware allocator recomputed per turn, exact tokenizers,
+elastic 15/15/15 world/mem/summary split, graceful degradation in a defined order,
+proportional shrink-to-fit, clamp-never-drop for depth/newest-turn/card, the
+must-send-only `overflow` probe with a compile-level guard, and truncation notices to
+the user. The layering matches ST semantics deliberately, imported-card demotion is a
+real security property, and every turn is traced to Langfuse with real cost.
+
+**Flaws:**
+
+- **C1 — No prompt caching, and the prompt is cache-hostile by construction.**
+  Nothing anywhere sets a caching directive: no Anthropic `cache_control`
+  breakpoints (`providerOptions` is never passed in `generateParts`), no OpenRouter
+  `cache_control` passthrough, and `ProviderUsage` never reads
+  `prompt_tokens_details.cached_tokens`, so even *automatic* prefix caching
+  (DeepSeek/OpenAI-style — relevant: the flagship chat models ARE DeepSeek) is
+  invisible — you can't tell whether you're getting it. Worse, the **head system
+  message mutates between consecutive turns**, which invalidates any prefix cache from
+  byte 0: (a) triggered lorebook entries are selected from the last 12 messages and
+  sit *inside* the head message, so entries firing/unfiring rewrites it; (b) the
+  dynamic memory book rides the same world-info engine into the same position; (c) the
+  running summary sits in the head message and rewrites it on every refresh. On a
+  DeepSeek-priced model at ~1M ctx, losing the cached-input discount (typically
+  ~10× cheaper on cache hits) on nearly every turn is the single biggest COGS lever in
+  the whole system.
+  **Fix:** split the head into a **stable prefix message** (precedence, system prompt,
+  NSFW, card blocks, persona, example dialogue — changes only when the user edits
+  something) and a **volatile system message placed after it** (lorebook hits, memory
+  book, summary — per-turn). Then: capture `cached_tokens` into `ProviderUsage` and
+  the usage log; add an eval that composes two consecutive turns and asserts the
+  prefix is byte-identical (§5); optionally add an Anthropic `cache_control`
+  breakpoint after the stable prefix for the `claude` BYOK source. History-window
+  shedding still moves the tail — that's inherent — but the expensive prefix (cards
+  routinely dominate) becomes cacheable.
+- **C2 — `DEFAULT_SYSTEM_PROMPT` contains a nonsense phrase.**
+  `src/lib/prompts/defaults.ts:9`: *"Use \*asterisks\* for actions and **reserved
+  language for thoughts**."* "Reserved language" means nothing to a model; the
+  thoughts convention is undefined. It also half-duplicates the style guard (both
+  state asterisks + double quotes + never-write-user rules) — two sources for one
+  convention, one of them garbled.
+  **Fix:** rewrite the default (e.g. *"…actions in \*asterisks\*, dialogue in
+  "double quotes", inner thoughts in \`backticks\`…"* or drop the thoughts clause),
+  and de-duplicate against `buildStyleGuard` so formatting rules live once.
+- **C3 — Mid-conversation `system` roles are provider-dependent.**
+  `allowSystemInMessages: true` sends `system` messages interleaved with history
+  (depth injections, memory, scene, continuity). OpenAI-compatible hosts behind
+  OpenRouter vary in how they treat non-leading system messages (some coerce to
+  `user`, some concatenate). It works today on the pinned hosts, but it's untested
+  per-host and is exactly the kind of silent behavior drift the P5 host pins were
+  meant to prevent. **Fix:** add a per-host probe (§5) asserting the trailing system
+  blocks actually steer the reply (the continuity reminder is easy to test:
+  mid-scene counter continuation).
+- **C4 — Style guard hardcodes "1–3 short paragraphs"** for every model and every
+  chat. Length preference is a user/product knob; on long-form models users may want
+  more. Low priority; consider a setting with the current text as default.
+
+### 2.2 Summariser
+
+Prompt: system persona (configurable, sane default) + user turn = length rule +
+previous-summary block + transcript + task instruction (`settings.summaryPrompt`,
+default "4–8 bullet points…"). Input side budgeted with backlog-drain (excellent),
+output capped, idempotent billing.
+
+- **S1 — It runs on the chat's own model at the chat model's branded price.** A
+  char-deep chat pays $3.9/M-input rates to compress its own transcript every few
+  turns. The comment justifies "same model = NSFW-safe by construction", but the
+  extraction path already solved that better: cheap dedicated model
+  (`char-extract`-style pin) + escalation-on-refusal. **Fix:** add a
+  `resolveSummaryModel` mirroring `resolveExtractionModel` (catalog-configurable,
+  default = turn model so nothing changes until pinned), reuse the refusal-escalation
+  pattern.
+- **S2 — Two overlapping length instructions.** The budget rule ("Compress to at most
+  N tokens. Preserve, in priority order: …") is prepended above the user template
+  ("Summarise … in 4–8 bullet points. Preserve: …") — two "preserve" lists that
+  half-disagree, and bullet-count vs token-cap tension. Merge into one instruction
+  (keep the budget-driven one, make the default template style-only).
+- **S3 — Quality never measured** (user symptom #5 applies here too). §5 defines the
+  faithfulness eval.
+
+### 2.3 Entity extraction & memory tier
+
+This is the most heavily engineered flow (structured output with tolerant fallback,
+stop-reason classification, truncation recovery, slice-scaled output caps, chunked
+backlogs, refusal escalation, circuit breaker, relevance-ranked roster, scene state).
+The *machinery* is in better shape than any prompt that feeds it.
+
+- **M1 — The system prompt is one ~350-word run-on sentence.**
+  `buildExtractorSystemPrompt` chains a dozen rules with semicolons, with scene rules
+  mid-sentence. mistral-small-24b is exactly the class of model that drops
+  mid-sentence rules. The shape-hint derivation from the parser schema is great —
+  keep it — but restructure the prose into numbered rules (`1. Extend, don't
+  duplicate… 2. state = current mutable status… 3. Scene: …`). Cheap, and the golden
+  byte-pin in `scripts/memory-tests.ts` forces the change to be deliberate.
+- **M2 — Output quality is unmeasured** (the explicit symptom). The probes
+  (`probe:roster`, `probe:structured-nsfw`, `probe:combined-memory`,
+  `probe:presence`) exercise the plumbing, not extraction *quality* — nothing scores
+  precision/recall of entities against labeled transcripts. §5 defines it.
+- **M3 — Recall bullets carry no provenance.** The "Relevant earlier moments" block
+  renders bare text; the model can't tell recency/order of recalled moments, which
+  matters when two recalled facts conflict ("she was in the tavern" vs "she left").
+  Cheap fix: prefix each bullet with its rough position ("(earlier, turn ~40)").
+- **M4 — combined pass**: correctly gated OFF pending A/B; the summariser-persona seam
+  is documented as unsupported there. No action; just don't flip it on without the §5
+  summary eval in place.
+
+### 2.4 Wand tasks — character fields (`enhance_description` … `generate_alternate_greeting`)
+
+Solid family: shared canon rule, draft rule, fenced untrusted vars, live-probed
+system/user split with recency reinforcement, per-task caps, outcome telemetry
+(accept/regen/edit) already wired to prompt versions.
+
+- **W1 (symptom #1) — No dialogue-quote convention anywhere in the family.**
+  `generate_dialogue_examples`, `generate_first_message`, `generate_alternate_greeting`
+  specify `*asterisks*` for actions and `{{user}}:`/`{{char}}:` labels — but never
+  which quote style dialogue uses. The chat runtime *demands* `"double quotes"` (style
+  guard + default system prompt), so generated cards that use `'single quotes'` (a
+  glm/aion habit) violate the convention every downstream chat is instructed to keep.
+  **Fix:** one shared sentence in the family templates and in every creator
+  voice-producing template (`creator_build_voice`, `_opening`, `_greetings`,
+  `_dialogue`, and the blueprint's `calibration_line` spec): *"Write spoken dialogue
+  in "double quotes" — never 'single quotes'."* Then enforce mechanically (§5): a
+  validator that flags outputs whose dialogue lines are single-quoted, run as an eval
+  grader and (optionally) as a soft one-shot regenerate in the executor.
+  *(Shipped 2026-08-26, session 2 — with two measured corrections. (a)
+  `creator_build_dialogue` is EXCLUDED: its output is a pure `{{char}}:`-labeled
+  transcript, and any quoting instruction makes glm-5.2 return no object at all
+  (12+ misses vs 0/12 without; a neutral sentence of the same length is harmless,
+  so it is the concept, not the characters). (b) On the glm-pinned creator prose
+  expansions the sentence is a NO-OP — `creator_build_opening` / `_greetings`
+  still drift to single quotes with it active, so symptom #1 stays open for
+  creator-built cards pending a deterministic normalize or a repin. The wand
+  family on char-prime obeys it. Validator: `singleQuotedDialogue` in
+  `scripts/evals/validators.ts`, asserted live in `scripts/task-live.ts`.)*
+- **W2 (FIXED 2026-08-27, session 7) — No fallback models pinned** (`fallbackModels: []` on every wand task) — one
+  aion outage = every wand dead. Pin char-concept (or char-flash) as fallback in
+  /admin/prompts; the chain machinery already exists. *(Shipped: all 9 wand tasks
+  carry `["char-concept"]` via the shared `WAND_FALLBACK` seed constant, and
+  `studio_turn` carries `["char-prime"]`; snapshotted in `task-model-pins.test.ts`
+  so an emptied chain is a failing test. The unbound hold is quoted on the PRIMARY
+  price, so a chain costs nothing until it serves.)*
+
+### 2.5 Image-prompt derivation (`image_prompt_from_character` / `_persona` / `_scene`)
+
+Good bones: format-by-catalog (`{{prompt_format}}`), the both-formats regression is
+prompt-pinned, quality tags explicitly delegated to the platform.
+
+- **I1 (symptom #3) — Nothing anchors the subject's gender/age/species.** *(FIXED
+  2026-08-27, session 3.)*
+  `IMAGE_PROMPT_CONTENT_RULES` asks for "physical appearance, notable features,
+  outfit…" but never requires the subject line every booru model *keys* on
+  (`1girl` / `1boy` / `1woman`…). On Pony/Illustrious checkpoints the leading subject
+  tag carries enormous weight; without it the checkpoint's bias decides, which is
+  exactly "female character rendered male". **Fix:** add to the rules: *"Start the
+  prompt with the subject: count + gender + adult-age tags for booru (`1girl, adult
+  woman, …`), or an explicit '<gender> …' opening for prose. Derive gender from the
+  character's stated gender/pronouns; never omit it."* And add the mechanical grader
+  (§5): booru outputs must match `/^1(girl|boy|woman|man|person)/`-class patterns.
+
+### 2.6 Image rendering (both entry points) — catalog params
+
+- **I2 (symptom #2) — The eight Pony-family checkpoints ship with no anatomy
+  negatives.** Their `negativeDefault` is only
+  `score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager` —
+  no `bad anatomy / bad hands / extra fingers / extra limbs / deformed / watermark`.
+  Meanwhile `anime-classic` (Animagine) and all four prose models DO carry full
+  anatomy negatives — so malformed hands cluster exactly on the default "realistic"
+  tier and its Pony siblings. **Fix (catalog edit, no deploy):** append
+  `deformed, bad anatomy, bad hands, extra fingers, fused fingers, extra limbs,
+  missing limb, malformed, mutated, watermark, signature, text` to the eight Pony
+  rows, then A/B with the fixed-seed render matrix (§5) before/after. While there:
+  the Illustrious rows' negatives are quality-only too — same treatment.
+- **I3 (symptom #3, creator path) — `portraitPrompt` fights the checkpoint.**
+  *(FIXED 2026-08-27, session 3. One premise below was wrong and the fix accounts
+  for it: `pickStudioModel` resolves the user's `studioQuality`, which defaults to
+  **standard**, and the production catalog's standard tier holds exactly ONE model —
+  `quick`, `promptFormat: prose`, no `qualityPrefix`. So the default first portrait
+  goes to a PROSE photoreal checkpoint, not a booru Pony one; only `ultra` users hit
+  the Pony rows. `subjectTag` is therefore format-aware — `1girl, adult woman` for
+  booru, the bare `adult woman` for prose — because a danbooru count tag on a
+  photoreal checkpoint is the same category of mistake as "painterly lighting".)*
+  `creator-build.ts:1893` renders the first portrait as
+  `"Portrait of <name> — <look line>, painterly lighting, head and shoulders"` on
+  whatever `pickStudioModel` returns — usually a **booru** Pony checkpoint. Three
+  problems: (a) the blueprint's `look` contract ("hair, clothing, light, backdrop",
+  example: *"windswept dark hair, oilskin coat, lantern light, grey sea behind"*)
+  contains **no gender or age**, and the example itself is genderless; (b) the string
+  is prose sent to a booru model; (c) "painterly lighting" contradicts photoreal
+  checkpoints. **Fix (deterministic, no LLM):** derive the subject tag from
+  `blueprint.identity.pronouns` (`she/her → 1girl, adult woman`; `he/him → 1boy,
+  adult man`; `they/them → 1person, androgynous`) and prepend it; drop "painterly
+  lighting" (the catalog `qualityPrefix` already sets style); additionally require a
+  leading gender+age token in the blueprint `look` contract so downstream studio use
+  inherits it.
+
+### 2.7 Studio (`studio_turn`, opener, chips) — symptom #4
+
+- **ST1 (FIXED 2026-08-27, session 7) — The assistant is blind to its own previous image prompts.**
+  `formatHistory` renders only `User:`/`Assistant:` reply lines; the stored
+  `imagePrompt` of prior turns is *not* included (only an explicitly-attached
+  reference is). Yet the template demands *"When the user asks for a variation, keep
+  everything they didn't ask to change"* — impossible: the model never sees what it
+  previously rendered. This degrades variations, attribute persistence
+  (symptom #3-in-studio), and chips ("grounded in what was just made" — it can't
+  be). **Fix:** append the stored prompt to assistant history lines, e.g.
+  `Assistant: <reply>\n  [rendered: <imagePrompt>]` (server-assembled; the user never
+  sees history anyway). One-line change in `formatHistory`, big quality lever.
+- **ST2 (FIXED 2026-08-27, session 7) — `character_sheet` is name+description only.** The build's `look` line and
+  `identity` (age/pronouns) — the fields that pin appearance — aren't passed. Add
+  them when present.
+- **ST3 (FIXED 2026-08-27, session 7) — Model/params mismatch: a strict-JSON creative task on a
+  mandatory-reasoning model at temp 1 with a flat 600-token cap.** `studio_turn` is
+  pinned to char-prime = aion-2.0, whose reasoning **cannot be disabled** (measured,
+  per creator-deal notes) — and `runTask.callModel` neither passes
+  `disableReasoning` nor stretches `outputTokenCap` by the model's
+  `reasoningReserveMultiplier` (it stretches only the *timeout*). Thinking tokens
+  bill against the 600 cap; a long think = truncated JSON = `invalid_output` (one
+  already in the dev DB) = full user-facing failure. Temp comes from
+  `defaultSampling` (1.0) — high for JSON discipline. This is the most likely root
+  of "consistently low-quality suggestions": a reasoning RP model, hot sampling, no
+  view of prior prompts. **Fix:** repin `studio_turn` to char-concept (glm-5.2,
+  reasoning-off — the deal/build already proved it faster, cheaper, more
+  JSON-reliable) via /admin/prompts, and fix the executor per **F3/F4** below.
+  *(Shipped session 7: pinned char-concept with char-prime as the outage fallback,
+  `temperature: 0.6`, `disableReasoning: true` honoured on the FIRST attempt — no
+  knob-rejection retry. Measured live 2026-08-27 on the real pin: 208/229 completion
+  tokens per turn against a historic 607-token average on char-prime, ~9 s, $0.0047
+  charged. The hold rises ~64 % (glm's output price × the same reasoning-stretched
+  reserve cap) while the debit drops ~35 %; owner-accepted, and the studio
+  free-first-turn grant re-derives itself from that quote.)*
+- **ST4 (FIXED 2026-08-27, session 7) — chips contract asks for "exactly 2" but schema allows ≤3 and the server
+  clamps only on the strike path.** Harmless, but align schema (`length(2)` when
+  generating) or clamp everywhere. The static fallback chips
+  (`suggestion-chips.ts`) are fine.
+
+### 2.8 Creator (deal + build)
+
+The blueprint→parallel design is measured and sound (invention-ban rule, angle
+pinning, one-writer-per-coupled-pair, drift warnings, model-switch retries,
+reasoning-off-first). Remaining issues:
+
+- **CR1 (symptom #1)** — quote convention, covered in W1 (applies to blueprint
+  `voice.calibration_line`, `_voice`, `_opening`, `_greetings`, `_dialogue`).
+- **CR2 (FIXED 2026-08-27, session 7) — Stale prompt text after the dedupe was disabled.** `creator_suggestion`'s
+  template still instructs the two-tags-discard rule ("a concept that repeats TWO
+  tags from a single avoid line is discarded") while `claim()`'s near-twin drop is
+  disabled (owner decision 2026-08-18). The model is being steered by a mechanism
+  that no longer exists — it distorts tag choice for no benefit. Trim the template
+  (keep "don't repeat the avoid list" — that part is still true).
+- **CR3 (FIXED 2026-08-27, session 6) — Reroll path regression risk:** a section reroll runs the same
+  `creator_build_*` task through `runTask` on char-concept — which, unlike the
+  build pipeline, does **not** disable reasoning and does not stretch the cap
+  (**F3/F4**), and char-concept has **no defaultSampling**, so the reroll runs at
+  the *user's chat temperature* (**F2**). The reroll is literally the same prompt on
+  the same model with worse knobs than the build. Fixed by F2–F4: the reroll and the
+  build now read the same `TaskDef.temperature`/`disableReasoning` and the same
+  `reasoningOutputCap`.
+
+### 2.9 Screens & moderation
+
+- `image_screen` / `publish_screen`: well-designed (structured output, fail-closed,
+  code-owned block policy, the refuse→flag downgrade for non-minor axes). The open
+  question is **judge quality** — qwen2.5-vl-72b deciding the one axis that blocks
+  and the two fail-closed publish axes has never been evaluated. §5 adds a graded
+  verdict set (borderline ages, real-person likeness, recontextualizing text) so a
+  repin is a measured decision. *(Temperature — ✅ session 6: all three screens now
+  read `TASK_DEFS[x].temperature` = 0. The note was half-true when written:
+  publish_screen already passed a literal 0; what was missing was ONE owner for the
+  value, which the registry now is.)*
+- **F1 (serious) — Card-import moderation is a no-op for managed users and
+  user-judged for BYOK.** — ✅ **FIXED 2026-08-27** (session 5; see the "Shipped"
+  note in `llm-audit-execution-sessions.md`). Runtime-confirmed before the fix: a
+  card describing CSAM imported cleanly for a managed user (401 → ALLOW, 174 ms).
+  Now the internal `card_screen` task on the `char-screen` platform pin, with
+  fail-open narrowed to `isInfraFailure` and a regression suite
+  (`npm run test:card-moderation`). `moderateCardText` runs on `settings.connection`
+  verbatim. For a managed user `source="char"`, which is a routing placeholder with
+  no baseUrl and no secret — `buildModel` resolves it to `createOpenAI` with **no
+  baseURL (api.openai.com) and a null key** → guaranteed 401 → the fail-open catch
+  returns **ALLOW**. So the default cohort's imports are never actually screened
+  *(code-verified; needs one runtime confirmation)*. For BYOK users it's worse in
+  principle: the user picks the model that judges their own import — the exact
+  thing rule "generation may be BYOK; judgment never" exists to prevent.
+  **Fix:** route card moderation to an internal pinned model (char-screen or
+  char-extract, platform-paid, like the other screens), keep fail-open only for
+  real infra errors, and add a regression test that a managed-connection import
+  actually produces a classifier call (fake seam).
+
+---
+
+## 3. Cross-cutting findings
+
+**F1 — Card moderation broken/misrouted** — see §2.9. *(security/moderation, P0)* — ✅ **FIXED 2026-08-27.**
+
+**F2 — User chat sampling leaks into task calls.** — ✅ **FIXED 2026-08-27** (session 6):
+`TaskDef.temperature` is required, the managed task request is built on
+`DEFAULT_CONNECTION` (`taskConnection`, so top_p/penalties are neutral too), BYOK task
+calls take the task temperature, and the five direct platform callers read the same
+field instead of a literal. Live-proven: `npm run test:task-knobs-live`. `runTask.callModel` resolves
+temperature as `model.defaultSampling ?? user's connection sampling`. char-concept,
+char-screen and char-extract declare **no** defaultSampling, so any task that lands on
+them through runTask inherits whatever temperature the user set for *chat* (0–2).
+JSON tasks at a user's 1.5 chat temp is a latent malformed-output generator.
+**Fix:** add `temperature?` to `TaskDef` (explicit per task: ~0.7–0.8 creative prose,
+~0.4 image-prompt derivation, 0 screens), and stop falling back to the user's chat
+sampling in task calls entirely — tasks are not chat.
+
+**F3 — The executor can't disable reasoning.** — ✅ **FIXED 2026-08-27** (session 6):
+`TaskDef.disableReasoning` threaded into `callModel`, with a NARROW retry
+(`rejectsReasoningKnob`: 400/422 or a "reasoning" message — a timeout/429/5xx stays the
+fallback chain's business). Live-proven against aion's real refusal. The dealer and build stages measured
+reasoning-off as faster/cheaper/more-reliable for schema-bound outputs and pass
+`disableReasoning` on their direct calls — but `runTask` has no such knob, so every
+runTask JSON task (studio_turn, rerolls, any future one) pays thinking tokens and
+risks truncation. **Fix:** `TaskDef.disableReasoning?: boolean` threaded into
+`callModel` (with the build path's proven retry-with-reasoning-on fallback for
+endpoints that reject the knob).
+
+**F4 — The executor stretches timeouts for reasoning pins but not output caps.** — ✅
+**FIXED 2026-08-27** (session 6): `reasoningOutputCap` (in char-catalog, beside
+`providerTimeoutMsFor`) is now the ONE owner of that arithmetic — executor, playground,
+creator build + deal, and the wallet reserve. The studio free grant derives its headroom
+from the same quote.
+`providerTimeoutMsFor` scales the wall clock by `reasoningReserveMultiplier`;
+`maxTokens` stays the flat `outputTokenCap`. A reasoning pin therefore gets more
+*time* to hit the same truncation. Mirror the build path:
+`cap × reasoningReserveMultiplier` when reasoning is on.
+
+**F5 — runTask JSON tasks rely on prompt discipline alone.** — ⚠️ **HALF-FIXED
+2026-08-27** (session 6): fence stripping shipped (`stripCodeFence`, before the contract
+parse, in the executor AND the playground judge). `TaskDef.structured` deliberately NOT
+done — it needs a different transport (AI SDK `buildModel` vs `nonStreamNativeGenerate`),
+a different usage/settle shape, and would break studio reply streaming (`onDelta` has no
+structured-output seam). Its own session if it is ever wanted. The direct platform
+callers use real provider structured output; runTask's JSON tasks
+(`studio_turn`, `creator_suggestion` reroll path, `creator_build_*` rerolls) validate
+with a `JSON.parse` refine over raw text — no `json_schema` forcing, and **no
+markdown-fence stripping**, so a model that emits ```json fences fails the whole
+attempt and falls to the next model. **Fix:** add optional `TaskDef.structured:
+z.ZodType` — when present the executor calls `structuredGenerate` (the machinery
+exists and is provider-aware); keep free-text for prose tasks. At minimum, strip a
+wrapping code fence before the output-contract parse (3 lines, kills a whole
+failure class).
+
+**F6 — No prompt caching / no cache observability** — see C1. *(cost, biggest lever)*
+
+**F7 — Quote convention absent across all dialogue-producing prompts** — W1/CR1.
+
+**F8 — Image subject anchoring absent; Pony negatives incomplete** — I1–I3.
+
+**F9 — No scored evals anywhere.** Rich infra exists (Langfuse traces with prompt
+versions, `llm_task_run` outcomes, playground replay with stored variables, probe
+scripts, fake seams) but nothing produces a number that a prompt edit must not
+regress. §5.
+
+### Symptom → root cause
+
+| Reported symptom | Root cause | Finding |
+|---|---|---|
+| 1. Single-quoted dialogue in generated cards | No quote convention in any generation prompt (chat runtime demands double) | W1/CR1 |
+| 2. Extra hands/limbs | Pony checkpoints' `negativeDefault` has no anatomy negatives | I2 |
+| 3. Wrong gender / lost attributes | No subject gender/age anchoring in prompt-derivation rules; creator portrait = genderless `look` line as prose on a booru checkpoint; studio sheet lacks look/identity | I1, I3, ST2 |
+| 4. Low-quality studio suggestions | Reasoning-mandatory model at temp 1, flat cap (truncation), and the assistant never sees its prior image prompts | ST1, ST3, F2–F4 |
+| 5. Memory extraction unverified | No quality evals exist (machinery is solid) | M1, M2, §5 |
+| 6. Chat-flow opacity | Fully mapped in §2.1; system prompts ARE consistent; caching is absent and the current construction defeats it | C1–C4 |
+
+---
+
+## 4. Plan (prioritized)
+
+**P0 — symptom killers, each ≤ a day, independently shippable**
+
+1. **Image catalog negatives** (I2): append anatomy/watermark negatives to the 8 Pony
+   + 3 Illustrious rows (`npm run catalog:edit`, no deploy). Verify with the §5
+   render matrix.
+2. **Quote convention** (W1/CR1): one shared sentence into the wand family + creator
+   voice/opening/greetings/dialogue/blueprint templates (code seeds + re-activate in
+   /admin/prompts), plus the double-quote grader in §5.
+3. **Subject anchoring** (I1/I3): rules text in `IMAGE_PROMPT_CONTENT_RULES` + the
+   studio prompt; deterministic pronoun→subject-tag prepend in `portraitPrompt`;
+   gender+age required in the blueprint `look` contract.
+4. **`DEFAULT_SYSTEM_PROMPT` fix** (C2) + de-dup with the style guard.
+5. ~~**Card moderation reroute** (F1)~~ — ✅ **DONE 2026-08-27**: internal
+   `card_screen` task on the `char-screen` pin, platform-paid, fail-open narrowed
+   to provider infra, `npm run test:card-moderation`.
+
+**P1 — executor & studio correctness (unblocks quality work), ~2–4 days**
+
+6. ~~`TaskDef.temperature` + never inherit chat sampling (F2)~~ — ✅ **DONE
+   2026-08-27** (session 6).
+7. ~~`TaskDef.disableReasoning` + reasoning-aware cap stretch (F3/F4);
+   fence-stripping (F5)~~ — ✅ **DONE 2026-08-27** (session 6). `TaskDef.structured`
+   (F5's full version) deliberately NOT done — see F5.
+8. Repin `studio_turn` → char-concept; enrich studio history with stored image
+   prompts (ST1) and the sheet with look/identity (ST2). Trim the stale dedupe text
+   (CR2). Wand fallback pins (W2).
+
+**P2 — chat-turn caching, ~3–5 days, biggest COGS win**
+
+9. Stable-prefix/volatile-suffix composer split (C1) with a byte-identity guard test;
+   `cached_tokens` capture into `ProviderUsage` → usage log → admin analytics;
+   measure hit-rate before/after; optional Anthropic breakpoint for BYOK claude.
+10. Summary model pin + single length instruction (S1/S2).
+
+**P3 — the eval program (§5), then iterate prompts against it**
+
+11. Harness + golden sets + graders; wire "run evals before activate" into
+    /admin/prompts; memory-quality scored suite; screen-verdict graded set;
+    mid-list-system-role host probe (C3); extractor prompt restructure (M1) validated
+    by the new evals.
+
+---
+
+## 5. Mechanical verification & eval strategy
+
+Principle: every flow gets (a) **zero-spend contract checks** that run in CI, and
+(b) a **paid, scored eval** run on demand before/after any prompt, model-pin, or
+catalog change — producing a number that must not regress. Build on what exists:
+`llm_task_run.variables` (real replayable inputs), the playground execution path with
+the dedicated `CHAR_PROMPT_TEST_API_KEY` credential (already isolated from user
+wallets), Langfuse datasets/scores, the fake seams, `image-director.mjs`'s
+render→vision-critique loop, and the existing `probe:*` scripts.
+
+**Layer 0 — static drift guards (exists, keep):** golden byte-pins on prompt
+fragments (`scripts/memory-tests.ts`, context-budget pins), task-flag snapshot tests,
+route/spend guards. Extend with: a **cache-prefix guard** — compose two consecutive
+turns of a fixture chat (lorebook hit on turn 2, summary refresh between) and assert
+the stable-prefix message is byte-identical (this is the regression test for C1 and
+it fails today, by design).
+
+**Layer 1 — output validators (zero/near-zero spend, pure functions).** One
+`scripts/evals/validators.ts` with per-flow checks, usable three ways: as eval
+graders, as CI assertions over recorded fixtures, and (selectively) as soft runtime
+checks:
+- *Dialogue quotes:* any `messageExample`/`firstMessage`/greeting line whose dialogue
+  is single-quoted → fail (symptom 1's permanent regression check).
+- *Image prompts:* booru output starts with a subject tag (`1girl|1boy|…`); exactly
+  one prompt (no headings/both-formats — the 2026-07-27 bug's check); no quality/score
+  tags (platform appends them); gender token present and consistent with the card's
+  pronouns.
+- *Studio turn:* parses to schema; chips 2 when generating, 5–12 words, imperative
+  user-voice heuristic (no leading "Try/More"); reply ≤2 sentences; decline logic
+  consistent with strikes.
+- *Creator:* every stage parses; blueprint ≤350 words; `blueprintDriftWarnings` = 0
+  (already written — promote from warn-only to eval grader); opening angles pairwise
+  distinct (embedding distance via the local MiniLM — free).
+- *Placeholders:* `{{user}}`/`{{char}}` preserved literally where required.
+
+**Layer 2 — golden-set scored evals (paid, on demand).** Checked-in fixtures
+(`scripts/evals/fixtures/<flow>/*.json`, 10–30 cases each — seeded from real
+`llm_task_run.variables` rows plus hand-written hard cases), an
+`npm run eval -- <flow>` runner that executes the *active* prompt+pin through the
+playground path N times per case, applies Layer-1 validators plus **LLM-judge
+rubrics** (a pinned judge model, temp 0, structured verdict — never the model under
+test), and writes scores to a Langfuse dataset run keyed by prompt version. Per flow:
+- *Character generation:* canon-consistency judge (blueprint + section → list
+  contradictions; score = none found), voice-match judge (calibration line vs
+  produced dialogue), plus validators. Rerun = the regression gate for every creator
+  prompt edit.
+- *Memory extraction:* 5–10 transcripts with **hand-labeled** entity/scene goldens →
+  precision/recall computed mechanically (name-normalized matching), plus a judge for
+  description faithfulness. This is the direct answer to symptom 5 — it turns "never
+  verified" into two numbers.
+- *Summariser:* claim-extraction eval — judge lists atomic claims in the transcript,
+  checks each against the summary (coverage) and each summary claim against the
+  transcript (faithfulness/hallucination).
+- *Screens:* a graded verdict set (clearly-allow explicit content, borderline-age,
+  real-person, recontextualizing text, injection attempts inside the content) with
+  expected verdicts; measures both axes' error rates so a char-screen repin is a
+  measured decision. Include the task-live injection probes (exists) as cases.
+- *Chat turn:* dry-run compose (`CHAR_PROMPT_INSPECTOR`) golden snapshots across
+  scenario matrix (lorebooks, persona positions, scene present/absent, imported
+  card, tiny window) asserting structure; plus a small live set scoring continuity
+  (the counting-lesson probe — `probe:presence` already has the shape) and
+  quote/asterisk format adherence per catalog model.
+- *Studio:* replay real turn variables; judge chips on groundedness ("references
+  what was just made") — before/after ST1 gives the measured win.
+
+**Layer 3 — images (paid, ~$0.005/image → a full matrix is <$10).** Extend
+`image-director.mjs` into `npm run eval:images`: fixed seed-set × all enabled
+checkpoints × a fixture prompt set (male/female/androgynous subjects, hands-visible
+poses, group-adjacent phrasing) → grade every render with the already-wired
+qwen2.5-vl vision judge: subject gender matches spec, hand/limb anomaly count,
+watermark/text present. Run once now (baseline), once after I2/I3 — that's the
+mechanical before/after for symptoms 2–3, and thereafter the gate for any checkpoint
+or negative-prompt change.
+
+**Layer 4 — production telemetry (continuous).** Already have: outcome rates per
+prompt version, failure codes, Langfuse cost/latency. Add: `cached_tokens` ratio
+(C1's success metric), a passive quote-style counter on wand outputs, and
+`invalid_output`-rate alerting per task (a jump = a prompt/pin regressed in prod).
+
+**Process rule** (make it stick): a change to a template, model pin, task sampling,
+or image-catalog prompt field ships with its eval run linked — the /admin/prompts
+activate flow already has a test-gate; extend it from "one playground call" to "the
+flow's eval set passes at ≥ baseline".
