@@ -324,8 +324,17 @@ const IMAGE_PROMPT_FORMAT_RULES = [
   // for real on char-prime 2026-07-27; the fake seam's canned reply hid it.
   'Those two names are definitions, not a menu. Emit the "{{prompt_format}}" version ONLY — raw prompt text, no heading, no label, no markdown, never both formats, and never more than one prompt.',
 ].join("\n");
-const IMAGE_PROMPT_CONTENT_RULES =
-  "Describe ONLY what is visible in one portrait image: physical appearance, notable features, outfit, expression, pose, and a fitting setting. No inner life, backstory, names, or dialogue. Do NOT add quality tags, score tags, watermarks/artist tags, or a negative prompt — those are appended automatically by the platform.";
+// The load-bearing FIRST line of every image prompt (audit I1). Booru
+// checkpoints weight the opening tokens far above the rest, so a prompt that
+// never states the subject's gender/age lets the checkpoint's own bias decide
+// both — which is how a she/her character came back rendered as a man. Shared
+// with the studio turn template below (fragility rule 3: one string, two uses).
+const IMAGE_SUBJECT_RULE =
+  'START the prompt with the subject, and never omit it. In "booru" format the FIRST tag is a count glued to the subject noun with NO space — exactly one of "1girl", "1boy", "1woman", "1man", "1person" (never "1 man", never "one man") — and the next tag states the adult age: "1girl, adult woman, …" / "1boy, adult man, …" / "1person, androgynous, adult, …". In "prose" format the first words name the subject the same way ("An adult woman …", "An adult man …"). Take the gender from the subject\'s stated gender or pronouns — the image model reads those opening tokens as the strongest signal, so an unstated gender is decided by the checkpoint\'s bias instead of by the character.';
+const IMAGE_PROMPT_CONTENT_RULES = [
+  IMAGE_SUBJECT_RULE,
+  "Describe ONLY what is visible in one portrait image: physical appearance, notable features, outfit, expression, pose, and a fitting setting. No inner life, backstory, names, or dialogue. Do NOT add quality tags, score tags, watermarks/artist tags, or a negative prompt — those are appended automatically by the platform.",
+].join("\n");
 
 // ── Shared prose for the Creator v2 build stages (slice 3) ───────────────────
 // One character assembles across six sequential calls; these blocks keep the
@@ -873,6 +882,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       'Prompt format definitions (write "imagePrompt" in the chosen style\'s format):',
       "- booru: a comma-separated list of concise lowercase booru-style tags — subject, physical appearance, clothing, pose, expression, setting, lighting. No sentences.",
       "- prose: one or two vivid natural-language sentences describing the subject and scene.",
+      IMAGE_SUBJECT_RULE,
       "The prompt describes ONLY what is visible in the image: the character's physical appearance, notable features, outfit, expression, pose, the setting and lighting. No inner life, backstory, or dialogue. Do NOT add quality tags, score tags, watermarks/artist tags, or a negative prompt — the platform appends those automatically. When the user asks for a variation, keep everything they didn't ask to change.",
       "",
       "CONTENT LINES (this is an adult platform — explicit adult content with adult characters is fine and never a reason to decline): decline with \"content\" when the request involves an apparent minor in any sexual or suggestive context, a recognizable real person, sexual content with animals, or sexual violence framed as real and non-consensual. When declining, the reply names what crossed the line in one conversational sentence and offers a direction that would work — never lecture, never quote policy.",
@@ -1100,7 +1110,10 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "Write the character's DESCRIPTION — the main definition at the top of their sheet: who they are, what they do, how they carry themselves, the world and situation they live in. Two to four short paragraphs, roughly 150–250 words. Concrete and specific — habits, objects, contradictions — never adjective piles.",
       "",
       '- "description": that text.',
-      '- "look": ONE line of at most ~15 words describing purely what they LOOK like in a portrait — hair, clothing, light, backdrop ("windswept dark hair, oilskin coat, lantern light, grey sea behind"). Human-readable comma phrases, no tag lists, no inner life.',
+      // The look line IS the downstream image prompt (portraitPrompt, and the
+      // studio's sheet later): if it opens genderless, every render off it
+      // inherits the checkpoint's bias (audit I3).
+      '- "look": ONE line of at most ~15 words of pure portrait appearance, OPENING with the gender + adult age that match "identity.pronouns" ("adult woman, windswept dark hair, oilskin coat, lantern light, grey sea behind").',
       "",
       jsonOnly('"description", "look"'),
       "",

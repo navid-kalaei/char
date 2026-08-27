@@ -411,6 +411,25 @@ async function main() {
   });
   check("portrait: exactly one render for the build", images1.length === 1);
   check("portrait: applied as the avatar (byte copy)", Boolean(c1?.avatarHash) && c1?.avatarHash === images1[0]?.hash);
+  // Audit I3: the prompt opens on the pronoun-derived subject tag, deterministically
+  // (the fake hand's identity is she/her). Without it the checkpoint's own bias picks
+  // the gender and the age — the "female character rendered male" symptom.
+  check(
+    // The fixture model is promptFormat: prose, so the subject is the gender+age
+    // half WITHOUT the booru count tag — that split is the point of the branch.
+    "portrait: the prompt opens on the pronoun-derived subject tag",
+    images1[0]?.prompt.startsWith("adult woman, ") === true,
+    images1[0]?.prompt.slice(0, 60),
+  );
+  check(
+    "portrait: no booru count tag on a prose checkpoint",
+    images1[0]?.prompt.includes("1girl") === false,
+    images1[0]?.prompt.slice(0, 60),
+  );
+  check(
+    "portrait: no hardcoded style tag fighting the checkpoint",
+    images1[0]?.prompt.includes("painterly") === false,
+  );
   const params1 = await pgPool.query<{ params: { seed: number; checkpoint: string } }>(
     `SELECT params FROM generated_image WHERE character_lineage_id = $1`,
     [b1.lineageId],

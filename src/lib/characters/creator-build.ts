@@ -1852,14 +1852,28 @@ async function runFirstPortrait(
       .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, build.id)));
   }
   const character = await getCharacterById(userId, build.lineageId);
+  // Re-resolved rather than reused from the block above: on a resumed build the
+  // model id already rode the row, so that branch never ran. The prompt FORMAT
+  // comes from here (subjectTag), so a missing model is a failed portrait, not
+  // a booru tag fired at a photoreal checkpoint.
+  const portraitModel = await resolveImageModel(build.portraitModelId ?? "");
+  if (!portraitModel) {
+    await mark("portrait", "failed", "model_unavailable");
+    return;
+  }
   const render = () =>
     generateImage(userId, {
-      modelId: build.portraitModelId ?? "",
+      modelId: portraitModel.id,
       characterLineageId: build.lineageId,
       sessionId: `build:${build.id}`,
       flowId: build.id,
       flowName: "creator_build",
-      prompt: portraitPrompt(character?.name ?? "", build.look ?? ""),
+      prompt: portraitPrompt(
+        character?.name ?? "",
+        build.look ?? "",
+        character?.identity?.pronouns ?? "",
+        portraitModel.promptFormat,
+      ),
       seed: build.portraitSeed ?? undefined,
       orientation: "portrait",
       platformPaid: true,
@@ -1887,12 +1901,46 @@ async function runFirstPortrait(
   await mark("portrait", "done");
 }
 
-/** The rail's prompt: the human-readable look line, framed the way the old
- *  creator seeded its avatar prompts. The catalog's quality prefix/negatives
- *  are appended inside generateImage — never here. */
-function portraitPrompt(name: string, look: string): string {
+/** Pronouns → the leading subject the checkpoint keys on (audit I3).
+ *  Deterministic, no LLM: the blueprint already pinned the pronouns, and the
+ *  opening tokens are what decide the rendered gender and age — leave them out
+ *  and the checkpoint's own bias decides instead (a she/her character came back
+ *  a man). Matched on the FIRST pronoun token so "she/they" is still 1girl;
+ *  anything unmapped or blank stays genderless rather than inventing one, but
+ *  still carries `adult` (the 18+ platform rule the age drift breaks).
+ *
+ *  Format-aware for the same reason "painterly lighting" had to go: the count
+ *  tag (`1girl`) is booru vocabulary, and the standard tier — every new
+ *  character's default — is a PROSE photoreal checkpoint, where a danbooru
+ *  token pulls toward illustration. The gender+age half, which carries the
+ *  actual signal, is in both branches. */
+function subjectTag(pronouns: string, format: ImageModel["promptFormat"]): string {
+  const booru = format === "booru";
+  switch (pronouns.trim().toLowerCase().split("/")[0]?.trim()) {
+    case "she":
+      return booru ? "1girl, adult woman" : "adult woman";
+    case "he":
+      return booru ? "1boy, adult man" : "adult man";
+    case "they":
+      return booru ? "1person, androgynous, adult" : "androgynous adult";
+    default:
+      return booru ? "1person, adult" : "adult person";
+  }
+}
+
+/** The rail's prompt: the subject tag, then the human-readable look line. The
+ *  catalog's quality prefix/negatives are appended inside generateImage — never
+ *  here, and that is also where STYLE lives, so no "painterly lighting" of our
+ *  own to fight a photoreal checkpoint with.
+ *  Exported for `probe:image-subject`, which renders one for real off it. */
+export function portraitPrompt(
+  name: string,
+  look: string,
+  pronouns: string,
+  format: ImageModel["promptFormat"],
+): string {
   const subject = name.trim() || "the character";
-  return `Portrait of ${subject}${look.trim() ? ` — ${look.trim()}` : ""}, painterly lighting, head and shoulders`;
+  return `${subjectTag(pronouns, format)}, Portrait of ${subject}${look.trim() ? ` — ${look.trim()}` : ""}, head and shoulders`;
 }
 
 /** Lease and run due builds until none is leasable. Fired detached from the
@@ -2370,7 +2418,12 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
       return;
     }
     const character = await getCharacterById(batch.userId, build.lineageId);
-    const prompt = portraitPrompt(character?.name ?? "", build.look ?? "");
+    const prompt = portraitPrompt(
+      character?.name ?? "",
+      build.look ?? "",
+      character?.identity?.pronouns ?? "",
+      model.promptFormat,
+    );
 
     const remaining = Math.max(0, batch.requested - batch.imageIds.length);
     let retryAfterSec: number | null = null;

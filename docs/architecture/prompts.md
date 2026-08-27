@@ -333,6 +333,51 @@ Two task classes:
   **`CHAR_IMAGE_SCREEN`, default off**. Keeping the block/deliver decision out
   of the template is the same rule as `userSelectable`/`byok`: the prompt is
   admin-editable, so it may describe judgement but never enforce it.
+  The text screens follow the same shape: **`publish_screen`** (everything going
+  public) and **`card_screen`** (every character-card import — audit F1,
+  2026-08-27). Both are pinned to `char-screen` on the platform credential and
+  inject the same `moderation-policy.yaml` categories as a trusted `policy`
+  variable. `card_screen` is the one screen that is NOT wholly fail-closed: a
+  provider outage lets the private import through (`isInfraFailure` —
+  timeout/5xx/429/dead socket only), because taking imports offline during a
+  provider blip is worse than a private card going unscreened. Every other
+  failure — including a rejected credential, which is what the pre-F1 code
+  silently allowed on — blocks the import.
+
+### `IMAGE_SUBJECT_RULE` — every image prompt opens on its subject (2026-08-27)
+
+One shared string in `tasks.ts`, used by the three `image_prompt_from_*` tasks
+(inside `IMAGE_PROMPT_CONTENT_RULES`) **and** by `studio_turn`'s image-prompt
+rules. It requires the prompt to START with the subject: for `booru`, a count
+glued to the subject noun (`1girl` / `1boy` / `1woman` / `1man` / `1person` —
+spelled out as a closed set, because a live model wrote `1 man` when the rule
+only gave examples) followed by an adult-age tag; for `prose`, the same thing in
+words. Gender comes from the card's stated gender/pronouns and is never omitted.
+
+Why it is load-bearing: an image checkpoint weights the opening tokens far above
+the rest, so a prompt that never names the subject lets the checkpoint's own bias
+pick the gender AND the age — the "female character rendered male" symptom, and a
+quiet 18+ risk. Audit finding I1
+(`docs/roadmap/engineering/llm-prompt-flow-audit-and-optimization.md` §2.5).
+
+Three things enforce it beyond the prompt text:
+
+- **`subjectTag()` in `characters/creator-build.ts`** derives the same opening
+  DETERMINISTICALLY (no LLM) from the blueprint's pronouns for the creator's
+  first portrait, and is **format-aware** — the count tag is booru vocabulary, and
+  the standard tier (every new character's default) is a prose photoreal
+  checkpoint. First pronoun token wins, so `she/they` is `1girl`; anything
+  unmapped stays genderless but still says `adult`.
+- **`booruSubjectTag()` in `scripts/evals/validators.ts`** — the pure Layer-1
+  grader (`npm run test:evals`); `test:creator-build` asserts the real build's
+  stored render prompt.
+- **`npm run probe:image-subject`** — the gated live probe (real models, real
+  render, small spend). `--no-render` runs the text half only, for when the one
+  image backend is down.
+
+Known gap: several catalog rows end their `qualityPrefix` with `mature female`,
+which lands AHEAD of this subject tag in the provider request. The probe WARNs
+when the resolved model has it.
 
 The large **chat-composition** prompts below are unchanged — they stay
 const-modules under `src/lib/prompts/`, not registry tasks.
