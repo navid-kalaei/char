@@ -53,7 +53,7 @@ catalog:
     # "1girl, solo, standing" on the Illustrious rows). This platform is 18+ and
     # the moderation screen runs AFTER the bytes exist, so the bias is corrected
     # at the only place upstream of generation. Keep it on every row.
-    negativeDefault: &pony_negative "score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager"
+    negativeDefault: &pony_negative "score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager, deformed, bad anatomy, bad hands, extra fingers, fused fingers, extra limbs, missing limb, malformed, mutated, watermark, signature, text"
     backend:                  # exactly one backend per model (no failover chain yet)
       provider: novita        # closed union; a new provider is a CODE change
       credential: &cred novita # name in the credentials block above
@@ -192,7 +192,7 @@ catalog:
     explicitCapable: true
     qualityPrefix: &ill_prefix "masterpiece, best quality, amazing quality, very aesthetic, absurdres, adult, mature female"
     # See the note on *pony_negative — the age tail is a safety default, not style.
-    negativeDefault: &ill_negative "bad quality, worst quality, worst detail, sketch, censored, jpeg artifacts, signature, watermark, child, loli, shota, toddler, underage, teenager, flat chest"
+    negativeDefault: &ill_negative "bad quality, worst quality, worst detail, sketch, censored, jpeg artifacts, signature, watermark, child, loli, shota, toddler, underage, teenager, flat chest, deformed, bad anatomy, bad hands, extra fingers, fused fingers, extra limbs, missing limb, malformed, mutated, text"
     backend:
       provider: novita
       credential: *cred
