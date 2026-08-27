@@ -41,6 +41,8 @@ delete process.env.CHAR_FAKE_IMAGE;
 process.env.CHAR_IMAGE_SCREEN = "on";
 
 const { pgPool } = await import("../src/lib/auth/db.ts");
+// short_id went NOT NULL after these probes were written — mint one the way the app does.
+const { newPublicId } = await import("../src/lib/short-id.ts");
 const { credit, getBalance } = await import("../src/lib/billing/wallet.ts");
 const { seedPromptsIfAbsent } = await import("../src/lib/prompts/prompt-store.ts");
 const { writeSettings } = await import("../src/lib/settings/settings.ts");
@@ -93,9 +95,9 @@ async function main(): Promise<void> {
   await seedPromptsIfAbsent();
 
   await pgPool.query(
-    `INSERT INTO "user" (id, name, email, "emailVerified", birthdate, gender, handle, "createdAt", "updatedAt")
-     VALUES ($1, 'E2E', $2, true, '1995-06-15', 'female', $3, now(), now())`,
-    [USER_ID, EMAIL, `se${RUN.toString(36)}`],
+    `INSERT INTO "user" (id, name, email, "emailVerified", birthdate, gender, handle, short_id, "createdAt", "updatedAt")
+     VALUES ($1, 'E2E', $2, true, '1995-06-15', 'female', $3, $4, now(), now())`,
+    [USER_ID, EMAIL, `se${RUN.toString(36)}`, newPublicId()],
   );
   await credit({ userId: USER_ID, amountMicro: 200_000, source: "admin", refId: `studio-e2e-${RUN}` });
   // The task entitlement needs the managed tier; images per turn 1 — one real render.

@@ -29,6 +29,8 @@ import pg from "pg";
 delete process.env.CHAR_FAKE_INFERENCE;
 
 const { pgPool } = await import("../src/lib/auth/db.ts");
+// short_id went NOT NULL after these probes were written — mint one the way the app does.
+const { newPublicId } = await import("../src/lib/short-id.ts");
 const { credit } = await import("../src/lib/billing/wallet.ts");
 const { runTask } = await import("../src/lib/prompts/task-executor.ts");
 const { seedPromptsIfAbsent } = await import("../src/lib/prompts/prompt-store.ts");
@@ -111,9 +113,9 @@ function show(label: string, r: Awaited<ReturnType<typeof turn>>): void {
 async function main(): Promise<void> {
   await seedPromptsIfAbsent();
   await pgPool.query(
-    `INSERT INTO "user" (id, name, email, "emailVerified", birthdate, gender, handle, "createdAt", "updatedAt")
-     VALUES ($1, 'Probe', $2, true, '1995-06-15', 'female', $3, now(), now())`,
-    [USER_ID, EMAIL, `sp${RUN.toString(36)}`],
+    `INSERT INTO "user" (id, name, email, "emailVerified", birthdate, gender, handle, short_id, "createdAt", "updatedAt")
+     VALUES ($1, 'Probe', $2, true, '1995-06-15', 'female', $3, $4, now(), now())`,
+    [USER_ID, EMAIL, `sp${RUN.toString(36)}`, newPublicId()],
   );
   await credit({ userId: USER_ID, amountMicro: 100_000, source: "admin", refId: `studio-probe-${RUN}` });
 
