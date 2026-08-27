@@ -519,6 +519,13 @@
       "when": 1787684477683,
       "tag": "0073_secret_the_initiative",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1787684477684,
+      "tag": "0074_default_system_prompt",
+      "breakpoints": true
     }
   ]
 }

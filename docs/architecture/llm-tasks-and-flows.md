@@ -297,10 +297,14 @@ Guards: section must be `done`; `build_busy` if a lease or fresh `running` exist
 
 `buildSceneStateBlock` (`:87`) renders only non-empty lines: `[Scene state]` / `Location:` / `Time:` / `Present: a, b` / `In progress:` / `Note from the user:`.
 
-`DEFAULT_SYSTEM_PROMPT` (`prompts/defaults.ts:8`):
-> You are a roleplay engine. Reply as {{char}} would, staying fully in character. Use *asterisks* for actions and reserved language for thoughts. Quote dialogue with "double quotes". Never break character, never describe yourself as an AI, never write {{user}}'s actions or lines for them.
+`DEFAULT_SYSTEM_PROMPT` (`prompts/defaults.ts:17`) — the ROLE only; reply mechanics
+(length, `*asterisks*`, `"double quotes"`, never-narrate-user) live in
+`buildStyleGuard` and are deliberately NOT restated here, because this prompt is
+user-editable and a trusted card `system_prompt` can replace it wholesale
+(audit C2; migration `0074` rewrote users still holding the old default):
+> You are a roleplay engine. Reply as {{char}} would, staying fully in character. Never break character and never describe yourself as an AI.
 
-`DEFAULT_SUMMARY_PROMPT` (`:12`):
+`DEFAULT_SUMMARY_PROMPT` (`:21`):
 > Summarise the roleplay so far in 4–8 bullet points. Preserve: key facts about {{char}} and {{user}}, the current scene/location, unresolved threads, emotional state, and any commitments made. Write in third person, present tense, no chit-chat.
 
 `SUMMARISER_PERSONA` (`prompts/memory.ts:20`):

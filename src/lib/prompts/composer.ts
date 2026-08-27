@@ -28,6 +28,14 @@ export const PRECEDENCE_PREAMBLE =
  * Style guard — paragraph count + formatting rules. A template (it interpolates
  * the live user/character names) so it is a builder, not a const; output is
  * byte-identical to the old inline template literal.
+ *
+ * OWNER of every reply-MECHANICS rule (audit C2): it is appended to every turn
+ * and nothing a user or card can edit removes it, whereas DEFAULT_SYSTEM_PROMPT
+ * (defaults.ts — the ROLE) is overridable in settings and can be replaced
+ * wholesale by a trusted card `system_prompt`. Don't restate these rules there.
+ *
+ * ponytail: "1–3 short paragraphs" is hardcoded for every model and chat
+ * (audit C4). Make it a setting if long-form users actually ask.
  */
 export function buildStyleGuard(charName: string, userName: string): string {
   return `The user's name is ${userName}. Reply as ${charName}. Keep replies tight (1–3 short paragraphs). Use *asterisks* for actions and "double quotes" for spoken dialogue. Never narrate ${userName}'s actions or speech.`;

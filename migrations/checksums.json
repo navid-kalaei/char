@@ -72,5 +72,6 @@
   "0070_square_dormammu.sql": "0eefce6ae4fae7094f1e022a89f821b2be660593bfe60682f97a6a48c03bf4fc",
   "0071_talented_masque.sql": "f34364a076b89b1a0e82ce8e45d8d0e7865fc6a07f37007fb3de65908bed0b0b",
   "0072_ordinary_meggan.sql": "786ec4bbd83a61e07a720eaa114b3d8aa287404b3dfe319ce28edcda79d084aa",
-  "0073_secret_the_initiative.sql": "621c4443f296148411ec078374b89648a45081f36da066dbebea5285771fbbc9"
+  "0073_secret_the_initiative.sql": "621c4443f296148411ec078374b89648a45081f36da066dbebea5285771fbbc9",
+  "0074_default_system_prompt.sql": "5630da766a4b26e4ee9c17b6d6f4aa9fed776fa2b83a733ab6d1ed526c311650"
 }
