@@ -142,6 +142,47 @@ rate limiting all derive from the registry (no migration).
 > system of record, Langfuse only mirrors run traces, and this sync would work
 > identically with Langfuse deleted.
 
+### The call knobs are the registry's, never the user's chat (2026-08-27, audit F2–F5)
+
+A task's model call is parameterised entirely by its `TaskDef` + the catalog model.
+It used to inherit the caller's CHAT connection, which meant a strict-JSON contract
+could be judged at whatever temperature someone had set for roleplay (0–2) whenever
+its pinned model declared no `defaultSampling` — char-concept, char-screen and
+char-extract all do, i.e. every JSON task. The four knobs, all in
+`src/lib/prompts/task-call.ts` + `callModel`:
+
+- **`TaskDef.temperature` (required).** ~0.8 creative prose, 0.4 image-prompt
+  derivation, 0 screens, 0.7–0.9 for the JSON tasks. The managed request is built on
+  `DEFAULT_CONNECTION` (`taskConnection`), so `top_p`/penalties are neutral too; a
+  BYOK task run keeps the user's key and routing but takes the task's temperature.
+  The six DIRECT platform callers (both screens, card screen, creator deal/build,
+  studio opener) read the same field instead of a literal — one owner for the value, so a reroll
+  through `runTask` samples a stage exactly as its build does.
+- **`TaskDef.disableReasoning`.** Set on the schema-bound tasks (measured on glm-5.2:
+  thinking off is faster, cheaper and more JSON-reliable). An endpoint may REFUSE it
+  — aion-2.0 answers `400 "Reasoning is mandatory"` — so the executor retries that
+  ONE case with reasoning back on. The retry is narrow by design (400/422 or a
+  "reasoning" message, `rejectsReasoningKnob`): a timeout, 429 or 5xx belongs to the
+  fallback chain, not to a second paid attempt. **The parse must stay INSIDE the
+  attempt** — a non-ok response is a `Response` until `parseInferenceResponse` turns
+  it into a throw, so a retry wrapped around the call alone never sees the 400 it
+  exists for (it shipped that way for an hour; `npm run test:task-knobs-live` is what
+  caught it and is the only test that can).
+- **The reasoning cap stretch** (`reasoningOutputCap`, the twin of
+  `providerTimeoutMsFor`). A thinking model bills its chain of thought against the
+  same `max_tokens` the answer must fit in, so stretching only the timeout bought a
+  reasoning pin more time to hit the identical truncation. The wallet reserve is
+  quoted on the stretched cap for the same reason chat's is — and the studio
+  free-first-turn grant now DERIVES its headroom from that quote
+  (`studio-free-grant.ts`) instead of a hand-measured constant that silently stopped
+  covering the turn.
+- **Fence stripping.** A wrapping ```` ```json ```` fence is removed before the output
+  contract runs (`stripCodeFence`), and the de-fenced text is what the run row, the
+  trace and the caller see. Provider structured output never produces a fence, which
+  is why only the free-text `runTask` spine ever hit this. `TaskDef.structured` (real
+  provider structured output for runTask JSON tasks) remains open — it needs a
+  different transport and would break studio reply streaming.
+
 ### Trace coverage — every AI path mirrors to the platform (2026-08-23)
 
 Langfuse (when `CHAR_PROMPT_PLATFORM=langfuse`) receives a best-effort trace for

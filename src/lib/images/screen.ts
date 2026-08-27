@@ -204,7 +204,9 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
     schemaName: "image_screen_verdict",
     schemaDescription: "Content-safety verdict for one generated image.",
     maxOutputTokens: def.outputTokenCap,
-    temperature: 0,
+    // The registry owns every task's sampling (audit F2) — one value, not a literal
+    // re-typed at each call site.
+    temperature: def.temperature,
     signal: AbortSignal.timeout(
       providerTimeoutMsFor(model, SCREEN_TIMEOUT_MS, SCREEN_TIMEOUT_CEILING_MS),
     ),

@@ -58,7 +58,12 @@ import {
   type DebitCogs,
 } from "@/lib/billing/wallet";
 import { quoteBaseCostMicro, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
-import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
+import {
+  loadCharConfig,
+  resolveCatalogModel,
+  getCredentialFrom,
+  reasoningOutputCap,
+} from "@/lib/billing/char-catalog";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
@@ -650,18 +655,17 @@ async function generateStageOnce<T>(
         // With reasoning on, a thinking model bills its chain of thought as
         // completion tokens; the operator's declared multiplier is the headroom
         // that keeps the JSON closing inside the cap.
-        maxOutputTokens: disableReasoning
-          ? def.outputTokenCap
-          : Math.ceil(def.outputTokenCap * (model.reasoningReserveMultiplier ?? 1)),
-        // Warm but below the dealer's 0.9: these are the character's real words,
-        // not a spread of pitches to dedupe.
-        temperature: 0.8,
+        maxOutputTokens: disableReasoning ? def.outputTokenCap : reasoningOutputCap(model, def.outputTokenCap),
+        // Warm (0.8) but below the dealer's 0.9: these are the character's real words,
+        // not a spread of pitches to dedupe. The value lives in the registry (audit
+        // F2), so a section REROLL through runTask samples the stage identically.
+        temperature: def.temperature,
         signal: AbortSignal.timeout(STAGE_TIMEOUT_MS),
       });
     };
     let result;
     try {
-      result = await attemptOnce(true);
+      result = await attemptOnce(def.disableReasoning === true);
     } catch {
       result = await attemptOnce(false);
     }

@@ -102,6 +102,7 @@
     "test:evals": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/eval-validator-tests.ts",
     "test:task-exec": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/task-exec-tests.ts",
     "test:task-outcome": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/task-outcome-tests.ts",
+    "test:task-knobs-live": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/task-knobs-live.ts",
     "test:task-live": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/task-live.ts",
     "test:prompt-admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-admin-tests.ts",
     "test:prompt-lifecycle": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-lifecycle-tests.ts",

@@ -40,6 +40,7 @@ import {
   quoteBaseCostMicro,
   quoteFromTokensPriceMicro,
   quoteMaxFromPriceMicro,
+  reserveMicro,
 } from "@/lib/billing/usage-pricing";
 
 // Safety margin on the WHOLE reserve estimate (prompt + completion). The provider
@@ -104,7 +105,7 @@ export async function reserveTurn(args: ReserveTurnArgs): Promise<ReserveTurnRes
   const reasoningMult = charModel.reasoningReserveMultiplier ?? 1;
   const reserveCompletion = Math.ceil(effMaxTokens * reasoningMult);
   const baseQuote = quoteMaxFromPriceMicro(charModel.price, estPrompt, reserveCompletion);
-  const maxCostMicro = Math.ceil(baseQuote.costMicro * RESERVE_PAD);
+  const maxCostMicro = reserveMicro(charModel.price, estPrompt, reserveCompletion);
   const reservation = await reserveForTurn({
     userId,
     maxCostMicro,
@@ -259,12 +260,11 @@ export async function resolveChatCreditGate(
   const charModel = await resolveCatalogModel(settings.connection.model);
   if (!charModel) return { blocked: false };
 
-  const baseQuote = quoteMaxFromPriceMicro(
+  const requiredMicro = reserveMicro(
     charModel.price,
     MIN_TURN_PROMPT_TOKENS,
     settings.connection.maxTokens
   );
-  const requiredMicro = Math.ceil(baseQuote.costMicro * RESERVE_PAD);
   const { availableMicro } = await getBalance(userId);
   if (availableMicro >= requiredMicro) return { blocked: false };
   return {

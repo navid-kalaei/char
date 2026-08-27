@@ -265,6 +265,26 @@ function brandedCostUsd(
  * prompt tokens + the full completion cap, no commission. priceKnown is always
  * true — the admin set the price, so it is never an UNKNOWN-table guess.
  */
+/**
+ * Pre-flight reserve pad. The provider bills its OWN token counts, which can exceed
+ * our estimate on both sides (a reasoning model bills thinking as completion; a
+ * tokenizer mismatch moves the prompt side) — so hold a little over and release the
+ * unused portion at settle. ONE constant: chat turns, task runs and the studio free
+ * grant all size their hold with it, and the grant only stays big enough to cover a
+ * turn because it is quoted the same way the turn is.
+ * Tune via the settle-exceeds-reserve alert (settleTurn).
+ */
+export const RESERVE_PAD = 1.3;
+
+/** The padded hold for one call: the branded max cost, plus RESERVE_PAD. */
+export function reserveMicro(
+  price: CatalogPrice,
+  promptTokens: number,
+  maxCompletionTokens: number
+): number {
+  return Math.ceil(quoteMaxFromPriceMicro(price, promptTokens, maxCompletionTokens).costMicro * RESERVE_PAD);
+}
+
 export function quoteMaxFromPriceMicro(
   price: CatalogPrice,
   promptTokens: number,

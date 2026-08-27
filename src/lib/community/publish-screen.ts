@@ -172,7 +172,9 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
     schemaName: "publish_screen_verdict",
     schemaDescription: "Content-safety verdict for text being published to the community.",
     maxOutputTokens: def.outputTokenCap,
-    temperature: 0,
+    // The registry owns every task's sampling (audit F2 / §2.9) — one value, not a
+    // literal re-typed at each call site.
+    temperature: def.temperature,
     signal: AbortSignal.timeout(SCREEN_TIMEOUT_MS),
   });
   // Usage row FIRST (G1: the platform-paid burn happened whether or not a

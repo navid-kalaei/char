@@ -40,7 +40,12 @@ import {
 } from "@/lib/billing/wallet";
 import { quoteBaseCostMicro, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { traceGeneration } from "@/lib/prompts/platform";
-import { loadCharConfig, resolveCatalogModel, getCredentialFrom } from "@/lib/billing/char-catalog";
+import {
+  loadCharConfig,
+  resolveCatalogModel,
+  getCredentialFrom,
+  reasoningOutputCap,
+} from "@/lib/billing/char-catalog";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
@@ -373,18 +378,17 @@ async function generateConcept(
         schema: creatorSuggestionConceptSchema,
         schemaName: "creator_suggestion",
         schemaDescription: "One proposed character concept: name, hook, blurb, flavour tags.",
-        maxOutputTokens: disableReasoning
-          ? def.outputTokenCap
-          : Math.ceil(def.outputTokenCap * (model.reasoningReserveMultiplier ?? 1)),
-        // Warm: a batch of eight concepts from one sentence needs spread, and
-        // near-twins are dropped anyway.
-        temperature: 0.9,
+        maxOutputTokens: disableReasoning ? def.outputTokenCap : reasoningOutputCap(model, def.outputTokenCap),
+        // Warm (0.9): a batch of eight concepts from one sentence needs spread, and
+        // near-twins are dropped anyway. The value lives in the registry (audit F2), so
+        // the reroll path through runTask samples this task identically.
+        temperature: def.temperature,
         signal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
       });
     };
     let result;
     try {
-      result = await attempt(true);
+      result = await attempt(def.disableReasoning === true);
     } catch {
       result = await attempt(false);
     }

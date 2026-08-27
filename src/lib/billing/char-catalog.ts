@@ -563,6 +563,24 @@ export function providerTimeoutMsFor(m: CharModel, baseMs: number, ceilingMs: nu
   return Math.round(Math.min(stretched, ceilingMs));
 }
 
+/**
+ * Output-token cap for ONE call to this model WITH reasoning left on — the twin of
+ * `providerTimeoutMsFor` (audit F4).
+ *
+ * A thinking model bills its chain of thought as COMPLETION tokens, against the same
+ * `max_tokens` the answer has to fit in. Stretching only the wall clock (which is what
+ * the task executor did) buys a reasoning pin more *time* to hit the identical
+ * truncation: a long think = a JSON object that never closes = `invalid_output`. Same
+ * knob as the timeout — the operator's declared `reasoningReserveMultiplier` — so the
+ * headroom a run gets and the headroom the wallet holds for it can't drift apart.
+ *
+ * Pass the flat cap when reasoning is DISABLED for the call; the multiplier is exactly
+ * the reasoning surcharge.
+ */
+export function reasoningOutputCap(m: CharModel, cap: number): number {
+  return m.reasoning ? Math.ceil(cap * Math.max(1, m.reasoningReserveMultiplier ?? 1)) : cap;
+}
+
 export function loadCharConfig(): Promise<CharConfig | null> {
   if (inflight) return inflight;
   inflight = (async () => {

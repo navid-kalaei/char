@@ -205,6 +205,32 @@ export interface TaskDef {
   outcomeMode: OutcomeMode;
   /** Explicit output token cap (R18 cost bound), sized per task. */
   outputTokenCap: number;
+  /**
+   * Sampling temperature for this task's model call (audit F2). REQUIRED — adding a
+   * task must force the decision (the `cogsClass` precedent: tsc is the completeness
+   * guard). Before this existed, a task call resolved its temperature as
+   * `model.defaultSampling ?? the USER'S CHAT CONNECTION`, so every task pinned to a
+   * model without catalog sampling (char-concept, char-screen, char-extract — i.e.
+   * every JSON task) ran at whatever the user had set for roleplay, 0–2. Tasks are not
+   * chat: nothing about how someone configured their chat may reach a task request
+   * (see `taskConnection` in task-call.ts).
+   *
+   * The registry is the ONE owner of the value — the direct platform callers
+   * (screens, creator deal/build) read it from here rather than passing a literal.
+   */
+  temperature: number;
+  /**
+   * Ask the provider to spend NO reasoning tokens on this call (audit F3). Opt-in:
+   * measured on glm-5.2 for the creator's schema-bound stages, thinking OFF was faster,
+   * cheaper AND more JSON-reliable (thinking on: 900+ completion tokens, 2 of 3 objects
+   * truncated mid-JSON; off: 3 of 3 in ~125 tokens). Set it for schema-bound tasks;
+   * leave it off for prose, where the thinking is the quality.
+   *
+   * An endpoint may REFUSE the knob (aion-2.0: "Reasoning is mandatory") — the executor
+   * retries that ONE case with reasoning back on and the catalog's headroom multiplier,
+   * so setting this is never a hard dependency on the pin (`rejectsReasoningKnob`).
+   */
+  disableReasoning?: boolean;
   /** An internal task is executed by a dedicated server flow (its cost is
    *  platform-paid, its inputs are server-assembled) and must NOT be invocable
    *  through the public /api/tasks/generations route — which would meter it to the
@@ -408,6 +434,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "artifact",
     outputTokenCap: 1024,
+    temperature: 0.8,
   },
   generate_personality: {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
@@ -443,6 +470,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "artifact",
     outputTokenCap: 256,
+    temperature: 0.8,
   },
   generate_scenario: {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
@@ -482,6 +510,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "artifact",
     outputTokenCap: 512,
+    temperature: 0.8,
   },
   generate_dialogue_examples: {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
@@ -525,6 +554,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "artifact",
     outputTokenCap: 1024,
+    temperature: 0.8,
   },
   generate_first_message: {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
@@ -572,6 +602,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "artifact",
     outputTokenCap: 512,
+    temperature: 0.8,
   },
   generate_alternate_greeting: {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
@@ -629,6 +660,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "artifact",
     outputTokenCap: 512,
+    temperature: 0.8,
   },
   image_prompt_from_character: {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
@@ -671,6 +703,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud", // no deterministic fallback — the wand's Edit path is the fallback
     outcomeMode: "artifact",
     outputTokenCap: 384,
+    temperature: 0.4,
   },
   image_prompt_from_persona: {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
@@ -708,6 +741,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "artifact",
     outputTokenCap: 384,
+    temperature: 0.4,
   },
   image_prompt_from_scene: {
     // Task→model binding: user may re-bind, incl. to their OWN key (BYOK).
@@ -751,6 +785,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud", // the user can always type their own prompt
     outcomeMode: "artifact",
     outputTokenCap: 384,
+    temperature: 0.4,
   },
   image_screen: {
     template: [
@@ -801,6 +836,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 128,
+    temperature: 0,
     internal: true,
     cogsClass: "platform",
   },
@@ -859,6 +895,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 128,
+    temperature: 0,
     internal: true,
     cogsClass: "platform",
   },
@@ -938,6 +975,12 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 600,
+    // Below the 0.8 the creator's prose stages use: this task's creative surface
+    // is one imagePrompt line, wrapped in a six-key contract with a hard enum —
+    // JSON discipline is worth more here than extra variety. (Pre-F2 it inherited
+    // the user's CHAT temperature, i.e. 1.0 by default; audit §2.7.)
+    temperature: 0.6,
+    disableReasoning: true,
     internal: true,
     cogsClass: "user",
   },
@@ -977,6 +1020,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 150,
+    temperature: 0.8,
     internal: true,
     cogsClass: "platform",
   },
@@ -1057,6 +1101,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // provider reasoning for exactly this reason — with thinking on, the cap is
     // consumed before the JSON closes and the card is lost.
     outputTokenCap: 500,
+    temperature: 0.9,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1100,6 +1146,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 300,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1143,6 +1191,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 1024,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1188,6 +1238,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 512,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1237,6 +1289,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 1024,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1290,6 +1344,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 2000,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1348,6 +1404,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 2000,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1397,6 +1455,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // The blueprint is every stage's canon in one emission — bigger than any
     // single stage's output, still far under voice+lore combined.
     outputTokenCap: 1600,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1432,6 +1492,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 1400,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1470,6 +1532,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 1400,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1519,6 +1583,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 1000,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1565,6 +1631,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 800,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },
@@ -1600,6 +1668,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
     outputTokenCap: 1200,
+    temperature: 0.8,
+    disableReasoning: true,
     internal: true,
     cogsClass: "ledger",
   },

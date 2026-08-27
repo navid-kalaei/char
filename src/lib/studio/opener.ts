@@ -104,7 +104,9 @@ async function generateStudioOpenerText(
       schemaName: "studio_opener_hook",
       schemaDescription: "One first-run hook line inviting an image of this character.",
       maxOutputTokens: def.outputTokenCap,
-      temperature: 0.8,
+      // The registry owns every task's sampling (audit F2) — same 0.8 this line
+      // used to spell out, now with one owner instead of two.
+      temperature: def.temperature,
       signal: AbortSignal.timeout(OPENER_TIMEOUT_MS),
     });
     recordInternalTaskUsage({

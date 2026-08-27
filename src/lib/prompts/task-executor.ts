@@ -57,10 +57,11 @@ import {
   loadCharConfig,
   getCredentialFrom,
   providerTimeoutMsFor,
+  reasoningOutputCap,
   type CharModel,
 } from "@/lib/billing/char-catalog";
 import { cogsFromQuote, recordSettleInputs, releaseReserve, reserveForTurn, settleTurn } from "@/lib/billing/wallet";
-import { MICRO_PER_USD, quoteBaseCostMicro, quoteFromTokensPriceMicro, quoteMaxFromPriceMicro } from "@/lib/billing/usage-pricing";
+import { MICRO_PER_USD, quoteBaseCostMicro, quoteFromTokensPriceMicro, reserveMicro } from "@/lib/billing/usage-pricing";
 import { recordUsage } from "@/lib/billing/usage-log";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { taskFailureToReason } from "@/lib/analytics/job-events";
@@ -71,11 +72,8 @@ import {
   resolveTaskExecution,
   type TaskExecution,
 } from "@/lib/prompts/task-binding";
-import {
-  buildGenerateBody,
-  resolveBackendConnection,
-  type WireMessage,
-} from "@/lib/connection/connection";
+import { buildGenerateBody, type WireMessage } from "@/lib/connection/connection";
+import { rejectsReasoningKnob, stripCodeFence, taskConnection } from "@/lib/prompts/task-call";
 import type { ConnectionSettings } from "@/lib/settings/settings";
 import { nonStreamNativeGenerate } from "@/lib/inference";
 import {
@@ -99,11 +97,6 @@ import { completionText, readCompletionBody } from "@/lib/inference/completion-r
 function tasksKilled(): boolean {
   return disabledEnv(process.env.CHAR_LLM_TASKS);
 }
-
-// Reserve pad (mirror chat-billing RESERVE_PAD): the provider bills its own token
-// counts, which can exceed our estimate on both sides; over-hold briefly, release
-// the unused portion at settle.
-const RESERVE_PAD = 1.3;
 
 // R18 input budget: a task with no declared context window on its model falls back
 // to a conservative window, and always leaves a margin for the fixed template frame.
@@ -406,6 +399,12 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     // today's exact primary-price reserve (fallbackModels are same-task,
     // admin-curated).
     let reservePrice = primaryModel.price;
+    // …and the priciest CAP, for the same reason: a reasoning model's completion cap is
+    // stretched by its own multiplier (F4), so a hold quoted on the flat cap would let
+    // a thinking run settle ABOVE its reserve — the anomaly billing-watch alerts on.
+    // The knob may be refused (aion) and the retry then runs WITH reasoning, so the
+    // stretched cap is the ceiling to hold against whatever `disableReasoning` says.
+    let reserveCap = reasoningOutputCap(primaryModel, def.outputTokenCap);
     if (exec.bound) {
       for (const id of chain.slice(1)) {
         const m = await resolveModel(id);
@@ -414,13 +413,12 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
             inputPerMillion: Math.max(reservePrice.inputPerMillion, m.price.inputPerMillion),
             outputPerMillion: Math.max(reservePrice.outputPerMillion, m.price.outputPerMillion),
           };
+          reserveCap = Math.max(reserveCap, reasoningOutputCap(m, def.outputTokenCap));
         }
       }
     }
     const estPrompt = estimateMessagesTokens(promptMessages, tokModel, tokId);
-    const maxCostMicro = Math.ceil(
-      quoteMaxFromPriceMicro(reservePrice, estPrompt, def.outputTokenCap).costMicro * RESERVE_PAD,
-    );
+    const maxCostMicro = reserveMicro(reservePrice, estPrompt, reserveCap);
     const reservation = await reserveForTurn({
       userId,
       maxCostMicro,
@@ -544,8 +542,8 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     try {
       raw =
         exec.kind === "byok"
-          ? await callModelByok(exec.connection, promptMessages, userId, def.outputTokenCap, timeoutMs, onText)
-          : await callModel(cm, promptMessages, settings.connection, def.outputTokenCap, timeoutMs, onText);
+          ? await callModelByok(exec.connection, promptMessages, userId, def, timeoutMs, onText)
+          : await callModel(cm, promptMessages, def, timeoutMs, onText);
     } catch (e) {
       if (emittedThisAttempt) deltasBroken = true;
       const failure: AttemptFailure = {
@@ -578,8 +576,12 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   }
   const durationMs = Date.now() - started;
 
-  // Validate the output contract; a junk/blank answer is a failed generation.
-  const outParse = served ? def.output.safeParse(served.text.trim()) : null;
+  // Validate the output contract; a junk/blank answer is a failed generation. The
+  // wrapping ```json fence a chat-mode model likes to add is stripped FIRST (F5) — and
+  // stripped from the text everything downstream uses, not just from a copy the
+  // validator sees, so the run row, the trace and the caller's own JSON.parse all get
+  // the de-fenced answer.
+  const outParse = served ? def.output.safeParse(stripCodeFence(served.text)) : null;
   if (served && !outParse?.success) {
     failures.push({ modelId: served.modelId, code: "invalid_output", ms: durationMs });
   }
@@ -918,31 +920,51 @@ export function renderTemplate(
  * REAL metered debit downstream) in dev/test; otherwise the branded model's PRIMARY
  * backend is called directly with its catalog credential. Task features are managed-
  * only (entitlement gate), so there is no BYOK branch here.
+ *
+ * Every knob comes from the task REGISTRY + the catalog model, never from the caller's
+ * chat settings (audit F2/F3/F4 — `taskConnection`, `def.disableReasoning`,
+ * `reasoningOutputCap`). One retry, and only for the endpoint that REFUSES the
+ * reasoning knob (aion-2.0), where the same call with reasoning back on succeeds — the
+ * measured creator-build pattern, narrowed so a timeout/429/5xx stays the fallback
+ * chain's business instead of silently doubling this attempt's spend.
  */
 async function callModel(
   model: CharModel,
   messages: WireMessage[],
-  connection: ConnectionSettings,
-  cap: number,
+  def: TaskDef,
   timeoutMs: number,
   onText?: (delta: string) => void,
 ): Promise<InferenceRaw> {
-  let res: Response;
+  const tokModel = model.backends[0]?.model ?? model.id;
   if (isFakeInferenceEnabled()) {
-    res = fakeSummaryResponse(resolveFakeConfig());
     // The fake seam never streams — surface its whole answer as ONE delta so
     // the streaming code path (route encoding, client decode) is exercisable
     // in dev/test without a live provider.
-    const raw = await parseInferenceResponse(res, messages, model.backends[0]?.model ?? model.id, model.tokenizer ?? null);
+    const raw = await parseInferenceResponse(
+      fakeSummaryResponse(resolveFakeConfig()),
+      messages,
+      tokModel,
+      model.tokenizer ?? null,
+    );
     onText?.(raw.text);
     return raw;
-  } else {
-    const cfg = await loadCharConfig();
-    if (!cfg) throw new Error("Char catalog not configured");
-    const primary = model.backends[0];
-    if (!primary) throw new Error(`Char model "${model.id}" has no backends`);
-    const cred = getCredentialFrom(cfg, primary.credential);
-    const conn = resolveBackendConnection(connection, cred, primary, cap, model.defaultSampling);
+  }
+  const cfg = await loadCharConfig();
+  if (!cfg) throw new Error("Char catalog not configured");
+  const primary = model.backends[0];
+  if (!primary) throw new Error(`Char model "${model.id}" has no backends`);
+  const cred = getCredentialFrom(cfg, primary.credential);
+
+  // NB: the parse is INSIDE the attempt on purpose. A non-ok provider response is a
+  // Response object here, not a throw — it only becomes one in parseInferenceResponse
+  // — so a retry wrapped around the fetch alone never sees the 400 it exists for
+  // (caught live: aion's "Reasoning is mandatory" sailed straight past it).
+  const attemptOnce = async (disableReasoning: boolean): Promise<InferenceRaw> => {
+    // F4: with reasoning ON the model bills its chain of thought against the same
+    // cap the answer must fit in — the operator's declared headroom is what keeps a
+    // JSON object closing (the executor already stretched the timeout this way).
+    const cap = disableReasoning ? def.outputTokenCap : reasoningOutputCap(model, def.outputTokenCap);
+    const conn = taskConnection(def, cred, primary, cap);
     const body = buildGenerateBody(conn, {
       model: primary.model,
       messages,
@@ -953,19 +975,28 @@ async function callModel(
     // #8: abort a hung provider inside the wall-clock budget — the throw lands in
     // the chain loop's catch, so the run fails over (or fails loud, releasing the
     // reserve) instead of pinning the request on a dead socket.
-    res = await nonStreamNativeGenerate(
+    const res = await nonStreamNativeGenerate(
       conn,
       body,
       cred.apiKey,
       AbortSignal.timeout(timeoutMs),
       {
+        ...(disableReasoning ? { disableReasoning: true } : {}),
         managed: true, // catalog credential → P5 routing pin
         providerPrefs: primary.providerPrefs, // backend-scoped override of the pin
       },
       onText,
     );
+    return parseInferenceResponse(res, messages, tokModel, model.tokenizer ?? null);
+  };
+
+  if (!def.disableReasoning) return attemptOnce(false);
+  try {
+    return await attemptOnce(true);
+  } catch (e) {
+    if (!rejectsReasoningKnob(e)) throw e;
+    return attemptOnce(false);
   }
-  return parseInferenceResponse(res, messages, model.backends[0]?.model ?? model.id, model.tokenizer ?? null);
 }
 
 /**
@@ -974,12 +1005,16 @@ async function callModel(
  * (their OpenRouter account is theirs to route), no failover (their key, their
  * availability). Everything downstream — output cap enforcement via maxTokens,
  * the output contract, failure classification — is shared with the managed path.
+ *
+ * The TEMPERATURE is the task's, not the connection's (audit F2): their key and their
+ * routing stay theirs, but a JSON contract judged at someone's roleplay temperature is
+ * the same malformed-output generator here as on the managed path.
  */
 async function callModelByok(
   conn: ConnectionSettings,
   messages: WireMessage[],
   userId: string,
-  cap: number,
+  def: TaskDef,
   timeoutMs: number,
   onText?: (delta: string) => void,
 ): Promise<InferenceRaw> {
@@ -993,8 +1028,8 @@ async function callModelByok(
     const body = buildGenerateBody(conn, {
       model: conn.model,
       messages,
-      temperature: conn.temperature,
-      maxTokens: cap,
+      temperature: def.temperature,
+      maxTokens: def.outputTokenCap,
       stream: false,
     });
     const secretKey = getProvider(conn.source)?.secretKey ?? "";
