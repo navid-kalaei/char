@@ -177,6 +177,7 @@ docs/
 - [tier-subscription-planning.md](roadmap/monetization/tier-subscription-planning.md) — the full planning reference for tiered-access + subscription billing (design only; no subscription code exists)
 - [monetization-opportunities.md](roadmap/monetization/monetization-opportunities.md) — a brainstorm menu of *additional* monetization levers (image gen, voice, creator marketplace, …)
 - [open-world-and-monetization-research.md](roadmap/monetization/open-world-and-monetization-research.md) — a research dossier: open-world roleplay + monetization strategy input (not a build plan)
+- [signup-credit-and-onboarding-funnel.md](roadmap/monetization/signup-credit-and-onboarding-funnel.md) — recommended signup credit amount ($2) + a milestone-drip onboarding flow vs. a flat grant (design only)
 
 ### roadmap/sillytavern-parity/ — remaining behavioral gaps vs. SillyTavern
 *(ST is already removed; these are feature-gap wishlists, not dependency work.)*
