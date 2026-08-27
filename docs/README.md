@@ -33,6 +33,7 @@ docs/
   architecture/         how the system works today (current truth)
   features/             how individual shipped features work (current truth)
   operations/           running & deploying the service (current truth)
+  testing/              the testing programs and their decision records (current truth)
   product/              plain-language tours & pricing research (current truth)
   roadmap/              planned, NOT-yet-built work (proposals)
   archive/              completed & historical (NOT current truth)
@@ -144,6 +145,10 @@ docs/
 - [char-screen-margin-2026-08-17.md](operations/char-screen-margin-2026-08-17.md) — ⚠ **OPEN decision**: the platform-paid `char-screen` vision critic sits at 1.00× after an OpenRouter reprice; three options with commands and constraints
 - [creator-near-twin-dedupe-2026-08-18.md](operations/creator-near-twin-dedupe-2026-08-18.md) — ⚠ **OPEN decision**: the creator's near-twin drop is DISABLED in code; what the disable costs and the three permanent replacements
 - [default-model-migration-question.md](operations/default-model-migration-question.md) — ⚠ **OPEN decision brief**: should existing users be migrated onto a new default model?
+
+## testing/ — testing programs *(current truth)*
+- [visual-regression.md](testing/visual-regression.md) — the visual-regression program's **decision record**: the four viewports (derived from the breakpoint prefixes actually used), the auth-state × page-group matrix, the determinism recipe (own server, `CHAR_FAKE_*`, seeded-old timestamps), the short mask list, the Linux-container baseline rule, and the triage rubric
+- [visual-testing-prompts.md](testing/visual-testing-prompts.md) — the eight session prompts that build the program, in order, with the progress tracker
 
 ## product/ — plain-language tours & pricing research *(current truth)*
 - [platform-overview.md](product/platform-overview.md) — a complete plain-language tour of everything char does (user + admin + infra), for onboarding a contributor or partner. For engineering detail see `architecture/`

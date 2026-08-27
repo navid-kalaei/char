@@ -47,6 +47,10 @@ tsconfig.scripts.tsbuildinfo
 
 # chat-import LIVE suite (npm run test:chat-import:live)
 .next-live/
+# Visual-regression run artifacts + the fixture manifest
+# (docs/testing/visual-regression.md §7). Baselines live in
+# tests/visual/__screenshots__/ and ARE committed; nothing in here is.
+.visual/
 screenshots/
 st/data/
 /backups

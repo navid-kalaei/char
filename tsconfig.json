@@ -116,7 +116,13 @@
     ".next-guest-qa/types/**/*.ts",
     ".next-guest-qa/dev/types/**/*.ts",
     ".next-qa/types/**/*.ts",
-    ".next-qa/dev/types/**/*.ts"
+    ".next-qa/dev/types/**/*.ts",
+    ".next-visualseed/types/**/*.ts",
+    ".next-visualseed/dev/types/**/*.ts",
+    ".next-visual/types/**/*.ts",
+    ".next-visual/dev/types/**/*.ts",
+    ".next-s7/types/**/*.ts",
+    ".next-s7/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
@@ -132,6 +138,12 @@
     // hook all run, so a transient test artifact could break every one of them
     // (it did, three times in one session). `.next/dev/types` — the real dev
     // server's copy — is still checked, and it is the same generated content.
-    ".next-*"
+    ".next-*",
+    // Documentation. `include` is "**/*.ts", so a one-off verification script
+    // parked beside a doc (docs/testing/i2-negatives/wire-check.ts) got pulled
+    // into the APP program and failed the single command CI, `ci:local` and the
+    // post-edit hook all run. Executable helpers belong in scripts/ (which has
+    // its own tsconfig); nothing under docs/ is app code.
+    "docs"
   ]
 }

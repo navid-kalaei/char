@@ -1,0 +1,1631 @@
+// Visual-regression fixture accounts (docs/testing/visual-regression.md §4.3).
+//
+//   npm run seed:visual              # create what's missing; a re-run is a no-op
+//   npm run seed:visual -- --reset   # wipe the fixtures' content and rebuild it
+//
+// Three PERSISTENT dev accounts whose content never moves, so every screenshot
+// run sees the same pixels:
+//
+//   visual-rich   — onboarded, content on every surface, published work, a
+//                   wallet with a balance. The public surfaces (/, /c, /s, /p,
+//                   /i, /t, /u) render THIS user's content.
+//   visual-empty  — onboarded, zero content. Exists so every empty state has a
+//                   subject.
+//   visual-admin  — role=admin AND 2FA-enrolled (requireAdmin gates on BOTH —
+//                   CLAUDE.md security rule 4), so all 20 /admin/* pages are
+//                   reachable. Also the second actor: its reactions/comments are
+//                   what put rows in visual-rich's inbox, and its reports are
+//                   what populate /admin/moderation.
+//
+// ── The four determinism rules (§4.3) and how each is met ────────────────────
+//  a. Every seeded row is stamped at an ABSOLUTE time ≥ 8 days before the run
+//     (`ANCHOR`). `formatRelativeTime` falls through to a fixed
+//     `toLocaleDateString` past 7 days, so an old row renders a date that never
+//     changes — no clock seam, no mask. Rows written through the app's stores
+//     stamp `Date.now()` themselves; `backdate()` is the ONE sweep that rewrites
+//     them afterwards, and it is also what makes a re-run converge.
+//  b. Exactly ONE published character carries `featured_at`. Discover's
+//     spotlight prefers the featured pool ((discover)/page.tsx), so a one-member
+//     pool makes `floor(now / MS_PER_DAY) % len` always 0 and the `/` hero stops
+//     rotating nightly. The sweep CLEARS `featured_at` on every other catalog
+//     row and reports how many it cleared — a second featured character re-arms
+//     the rotation, so this is a fixture invariant, not a tidy-up.
+//  c. `lastActiveAt` on all three users is set to the anchor, far outside
+//     admin/users' ONLINE_WINDOW_MS, so the online dot can't flip mid-crawl.
+//  d. Verified by re-running and re-rendering — see visual-regression.md §4.3.
+//
+// A `next dev` server is booted ONLY to create the accounts and enroll the
+// admin's second factor: Better Auth owns password hashing and the encrypted
+// `twoFactor` row, and hand-rolling either is the fragile path. That is the same
+// flow `npm run test:2fa` uses, and the enrollment secret is written to the
+// manifest so the crawl can mint a 2FA-satisfied session headlessly. Everything
+// else is written IN-PROCESS through the app's own stores, so the invariants
+// that make a row renderable — lineage history, publish version rows, screen
+// verdicts, the wallet ledger — are produced by the code that owns them.
+//
+// The running dev server is never touched (own port + own NEXT_DIST_DIR, per
+// CLAUDE.md's dev-server etiquette). Set CHAR_BASE=<url> to reuse a server
+// instead of booting one (it needs AUTH_DISABLE_RATELIMIT=1 and no Turnstile
+// keys).
+
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { z } from "zod";
+
+import type { CreatorBuildSections } from "../src/lib/characters/creator-schema.ts";
+
+import { ensureDatabaseUrl, loadEnvFile } from "./test-support.ts";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+
+loadEnvFile(".env.local");
+ensureDatabaseUrl();
+
+// Dev-only seams, set BEFORE the dynamic imports below so a module that reads
+// them at load time sees them. Both are triple-contained (NODE_ENV guard +
+// default-off + check:env refuses them in a prod env file). NODE_ENV is left
+// unset on purpose: node never sets it, and every guard tests
+// `!== "production"`, so the dev branch is already the one taken.
+process.env.CHAR_FAKE_INFERENCE ??= "1";
+process.env.CHAR_FAKE_IMAGE ??= "1";
+
+if (!process.env.DATABASE_URL) {
+  console.error("✗ DATABASE_URL is required (put it in .env.local)");
+  process.exit(1);
+}
+
+// ── App modules (dynamic, per the scripts/*.ts convention: the env above has to
+//    be in place before `pgPool` and the catalog modules construct). ──────────
+const { pgPool } = await import("@/lib/auth/db");
+const { db, ...schema } = await import("@/db/index");
+const { user: userTable } = await import("@/db/schema/auth");
+const { and, eq, isNotNull, ne, sql } = await import("drizzle-orm");
+const { createCharacterCard } = await import("@/lib/characters/characters");
+const { createPersona, resolvePersonaRef, saveAvatar, setActivePersona } = await import(
+  "@/lib/personas/personas"
+);
+const { addEntry, createLorebook, setLorebookLinksForCharacter } = await import(
+  "@/lib/lorebooks/lorebooks"
+);
+const { appendMessage, renameChat, startNewChat } = await import("@/lib/chat/chats");
+const { publishCharacter } = await import("@/lib/community/published-characters");
+const { publishPersona } = await import("@/lib/community/published-personas");
+const { publishChat } = await import("@/lib/community/published-chats");
+const { publishImage } = await import("@/lib/community/published-images");
+const { toggleReaction } = await import("@/lib/community/reactions");
+const { toggleFavorite } = await import("@/lib/community/favorites");
+const { createComment } = await import("@/lib/community/comments");
+const { createReport } = await import("@/lib/community/reports");
+const { createStudioSession, setStudioActive } = await import("@/lib/studio/sessions");
+const {
+  createCastMember,
+  createOrReopenIdea,
+  recordSuggestion,
+  setBuildState,
+  unbornLineageIds,
+} = await import("@/lib/characters/creator-store");
+const { CREATOR_BUILD_SECTIONS } = await import("@/lib/characters/creator-schema");
+const { credit, debit } = await import("@/lib/billing/wallet");
+const { putBlob } = await import("@/lib/images/blobs");
+const { resolveFakeConfig } = await import("@/lib/billing/fake-inference");
+const { MS_PER_DAY } = await import("@/lib/now");
+const { MICRO_PER_USD } = await import("@/lib/billing/usage-pricing");
+// URL builders, not hand-spelled paths (fragility rule 3 / the community-url
+// guard's rule): the canonical form carries a slug, so a hand-built `/c/<id>`
+// in the manifest would make every public capture a 308 followed by a redirect.
+const { characterUrl, personaUrl, profileUrl, publishedChatUrl, publishedImageUrl, tagUrl } =
+  await import("@/lib/community/urls");
+const {
+  castMemberUrl,
+  characterEditorUrl,
+  creatorIdeasUrl,
+  chatUrl,
+  creatorIdeaCastUrl,
+  creatorIdeaUrl,
+  creatorIdeaSparkUrl,
+  lorebookEditorUrl,
+  myImageUrl,
+  personaEditorUrl,
+  studioUrl,
+} = await import("@/lib/app-urls");
+
+const {
+  analyticsEvent,
+  characterLineage,
+  creatorCastMember,
+  creatorIdea,
+  chat: chatTable,
+  generatedImage,
+  lorebook: lorebookTable,
+  persona: personaTable,
+  publishedCharacter,
+  studioSession,
+  studioTurn,
+  usageEvent,
+} = schema;
+
+// ── Fixture identities ───────────────────────────────────────────────────────
+// Dev-only constants. The password is overridable so a shared dev database can
+// use a private one; the default is fine for a local box and is what the crawl
+// falls back to (docs/testing/visual-regression.md §4.3).
+const PASSWORD = process.env.VISUAL_FIXTURE_PASSWORD ?? "VisualFixture!2026";
+
+interface Fixture {
+  key: "rich" | "empty" | "admin";
+  email: string;
+  name: string;
+  handle: string;
+  /** 12-char humane ref (short-id.ts alphabet — no l/o/0/1) for /admin/users. */
+  shortId: string;
+  gender: string;
+  birthdate: string;
+  admin: boolean;
+}
+
+const FIXTURES: Fixture[] = [
+  {
+    key: "rich",
+    email: "visual-rich@local.dev",
+    name: "Vivian Rich",
+    handle: "visualrich",
+    shortId: "visusrazzzzz",
+    gender: "female",
+    birthdate: "1991-04-17",
+    admin: false,
+  },
+  {
+    key: "empty",
+    email: "visual-empty@local.dev",
+    name: "Evan Empty",
+    handle: "visualempty",
+    shortId: "visusrbzzzzz",
+    gender: "male",
+    birthdate: "1988-11-02",
+    admin: false,
+  },
+  {
+    key: "admin",
+    email: "visual-admin@local.dev",
+    name: "Ada Admin",
+    handle: "visualadmin",
+    shortId: "visusrczzzzz",
+    gender: "female",
+    birthdate: "1985-06-30",
+    admin: true,
+  },
+];
+
+const fixture = (key: Fixture["key"]): Fixture => {
+  const f = FIXTURES.find((x) => x.key === key);
+  if (!f) throw new Error(`no fixture ${key}`);
+  return f;
+};
+
+/**
+ * A fixed 12-char short id from the §7.1 alphabet (a–z minus l/o, digits 2–9).
+ * Private tables' `short_id` is only a UNIQUE column — nothing FKs it — so the
+ * app's stores can mint a random one and this rewrites it afterwards, which is
+ * what makes `/characters/<ref>` and friends stable across a `--reset`.
+ * `published_*.public_id` deliberately keeps its minted value: it IS a primary
+ * key with version rows hanging off it, so rewriting it would need the FK
+ * dropped. Those ids go in the manifest instead.
+ */
+const ID_LETTERS = "abcdefghijkmnpqrstuvwxyz"; // the §7.1 alphabet's letter half
+const fixedId = (kind: string, i: number): string => {
+  // A FIXED-WIDTH base-24 index, always two characters. A single character
+  // silently ran out at 24 and collapsed the 25th and 26th gallery image onto
+  // the same ref, where `onConflictDoNothing` swallowed them — two images short
+  // and no error. Two characters cover 576, and out of range throws.
+  const hi = ID_LETTERS[Math.floor(i / ID_LETTERS.length)];
+  const lo = ID_LETTERS[i % ID_LETTERS.length];
+  if (hi === undefined || lo === undefined) throw new Error(`fixedId index ${i} out of range`);
+  const id = `vis${kind}${hi}${lo}`.padEnd(12, "z");
+  if (id.length !== 12 || !/^[abcdefghijkmnpqrstuvwxyz23456789]{12}$/.test(id)) {
+    throw new Error(`fixedId(${kind}, ${i}) = ${id} is not a valid public id`);
+  }
+  return id;
+};
+
+// ── The clock anchor (determinism rule a) ────────────────────────────────────
+// UTC midnight, ANCHOR_DAYS_AGO days back — an absolute instant, stable for the
+// whole run and for any re-run on the same day. 10 days clears
+// formatRelativeTime's 7-day relative window with margin, and keeps the
+// analytics rows (spread further back) inside /admin/analytics' default 30-day
+// range so its cards and tables render populated rather than empty.
+//
+// Pin it with VISUAL_SEED_EPOCH=YYYY-MM-DD to reproduce an exact past seed.
+// Re-seeding on a LATER day shifts the rendered dates, so a reseed and a
+// baseline refresh go together — see visual-regression.md §4.3.
+const ANCHOR_DAYS_AGO = 10;
+const ANCHOR = (() => {
+  const pin = process.env.VISUAL_SEED_EPOCH;
+  if (pin) {
+    const t = Date.parse(`${pin}T00:00:00Z`);
+    if (Number.isNaN(t)) throw new Error(`VISUAL_SEED_EPOCH must be YYYY-MM-DD, got ${pin}`);
+    return t;
+  }
+  const now = new Date();
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return midnight - ANCHOR_DAYS_AGO * MS_PER_DAY;
+})();
+
+/** `daysBack(3)` = three days before the anchor, i.e. 13 days ago. */
+const daysBack = (n: number): number => ANCHOR - n * MS_PER_DAY;
+/** The same instant as a Postgres timestamptz literal. */
+const ts = (ms: number): string => new Date(ms).toISOString();
+
+const MANIFEST_PATH = path.join(process.cwd(), ".visual", "fixtures.json");
+const RESET = process.argv.includes("--reset");
+
+const log = (msg: string): void => console.log(`  ${msg}`);
+
+// ── Account provisioning over HTTP (the Better-Auth-owned half) ──────────────
+// Lifted from scripts/two-factor-tests.mjs: same cookie jar, same TOTP maths,
+// same enroll call. Only Better Auth may write a password hash or the encrypted
+// `twoFactor` row, so this is the one part that needs a live server.
+
+const PORT = Number(process.env.VISUAL_SEED_PORT ?? 3186);
+const EXTERNAL = process.env.CHAR_BASE ?? null;
+const BASE = EXTERNAL ?? `http://localhost:${PORT}`;
+
+function base32Decode(s: string): Buffer {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let val = 0;
+  const out: number[] = [];
+  for (const c of s.replace(/=+$/, "").toUpperCase()) {
+    const idx = A.indexOf(c);
+    if (idx < 0) continue;
+    val = (val << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((val >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+/** RFC 6238, six digits over a 30 s period — the same generator test:2fa uses. */
+function totp(secretB32: string, digits = 6, period = 30, t = Date.now()): string {
+  const key = base32Decode(secretB32);
+  let counter = Math.floor(t / 1000 / period);
+  const buf = Buffer.alloc(8);
+  for (let i = 7; i >= 0; i--) {
+    buf[i] = counter & 0xff;
+    counter = Math.floor(counter / 256);
+  }
+  const hmac = crypto.createHmac("sha1", key).update(buf).digest();
+  const off = (hmac[hmac.length - 1] ?? 0) & 0xf;
+  const bin =
+    (((hmac[off] ?? 0) & 0x7f) << 24) |
+    (((hmac[off + 1] ?? 0) & 0xff) << 16) |
+    (((hmac[off + 2] ?? 0) & 0xff) << 8) |
+    ((hmac[off + 3] ?? 0) & 0xff);
+  return String(bin % 10 ** digits).padStart(digits, "0");
+}
+
+interface Client {
+  fetch(pathname: string, opts?: RequestInit): Promise<Response>;
+}
+
+function client(): Client {
+  let cookie = "";
+  return {
+    async fetch(pathname, opts = {}) {
+      const headers: Record<string, string> = {
+        ...((opts.headers as Record<string, string> | undefined) ?? {}),
+        Cookie: cookie,
+      };
+      if (opts.method && opts.method !== "GET") headers["Origin"] = BASE;
+      const res = await fetch(`${BASE}${pathname}`, { ...opts, headers });
+      const set = res.headers.getSetCookie();
+      if (set.length) {
+        const jar = new Map(
+          cookie ? cookie.split("; ").map((c) => [c.split("=")[0] ?? "", c]) : [],
+        );
+        for (const c of set) {
+          const first = c.split(";")[0] ?? "";
+          jar.set(first.split("=")[0] ?? "", first);
+        }
+        cookie = [...jar.values()].join("; ");
+      }
+      return res;
+    },
+  };
+}
+
+const json = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+async function waitForServer(timeoutMs = 240_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`${BASE}/api/auth/get-session`);
+      if (r.status < 500) return true;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
+
+function bootServer(): ReturnType<typeof spawn> {
+  console.log(`Booting isolated next dev on :${PORT} (NEXT_DIST_DIR=.next-visualseed)…`);
+  const child = spawn("npx", ["next", "dev", "-p", String(PORT)], {
+    env: {
+      ...process.env,
+      NEXT_DIST_DIR: ".next-visualseed",
+      PORT: String(PORT),
+      TURNSTILE_SECRET_KEY: "",
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
+      AUTH_DISABLE_RATELIMIT: "1",
+      CHAR_ALLOW_NO_OBSERVABILITY: process.env.SENTRY_DSN ? "" : "1",
+    },
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout?.on("data", () => {});
+  child.stderr?.on("data", () => {});
+  return child;
+}
+
+async function userIdFor(email: string): Promise<string | null> {
+  const rows = await db
+    .select({ id: userTable.id })
+    .from(userTable)
+    .where(eq(userTable.email, email))
+    .limit(1);
+  return rows[0]?.id ?? null;
+}
+
+/**
+ * Create the account if it's absent, then sign in. Returns a signed-in client
+ * plus the user id. Sign-up is allowed to fail (the account already exists) —
+ * the sign-in that follows is the assertion that the credentials are right.
+ */
+async function provision(f: Fixture, keepTwoFactor = false): Promise<{ c: Client; userId: string }> {
+  const c = client();
+  if (!(await userIdFor(f.email))) {
+    const res = await c.fetch(
+      "/api/auth/sign-up/email",
+      json({ email: f.email, password: PASSWORD, name: f.name }),
+    );
+    if (!res.ok) throw new Error(`sign-up for ${f.email} failed: ${res.status} ${await res.text()}`);
+    log(`created ${f.email}`);
+  }
+  const userId = await userIdFor(f.email);
+  if (!userId) throw new Error(`no user row for ${f.email} after sign-up`);
+
+  // Onboarding + the app's stat columns, straight on the row: the onboarding
+  // FLOW is a separate suite's subject (scripts/onboarding-gate-tests.mjs), and
+  // a fixture that has to walk it every reset is a fixture that breaks when the
+  // flow changes. `lastActiveAt` at the anchor is determinism rule (c).
+  await db
+    .update(userTable)
+    .set({
+      emailVerified: true,
+      birthdate: f.birthdate,
+      gender: f.gender,
+      handle: f.handle,
+      shortId: f.shortId,
+      role: f.admin ? "admin" : null,
+      // Cleared so the sign-in below is a plain success rather than a
+      // 2FA-pending session — see resetTwoFactor().
+      ...(f.admin && !keepTwoFactor ? { twoFactorEnabled: false } : {}),
+      lastActiveAt: ts(ANCHOR),
+      createdAt: ts(daysBack(60)),
+    })
+    .where(eq(userTable.id, userId));
+  if (f.admin && !keepTwoFactor) await resetTwoFactor(userId);
+
+  const si = await c.fetch(
+    "/api/auth/sign-in/email",
+    json({ email: f.email, password: PASSWORD }),
+  );
+  if (!si.ok) {
+    throw new Error(
+      `sign-in for ${f.email} failed: ${si.status}. If the password was changed, ` +
+        `set VISUAL_FIXTURE_PASSWORD or delete the account and re-seed.`,
+    );
+  }
+  return { c, userId };
+}
+
+/**
+ * Drop any existing enrollment before signing in.
+ *
+ * The stored secret is encrypted with BETTER_AUTH_SECRET and cannot be read
+ * back, so an enrollment whose secret is not in the manifest leaves the crawl
+ * unable to satisfy the second factor — which silently costs all 20 /admin/*
+ * captures. Re-enrolling every run is what keeps the manifest authoritative,
+ * and it has to happen at the DB because a signed-in-but-2FA-pending session
+ * can't call `two-factor/disable` (401): the factor is exactly what it lacks.
+ */
+async function resetTwoFactor(userId: string): Promise<void> {
+  await db.execute(sql`DELETE FROM "twoFactor" WHERE "userId" = ${userId}`);
+}
+
+/** Enroll the admin's TOTP factor and return the secret for the manifest. */
+async function enrollTwoFactor(c: Client): Promise<{ secret: string; backupCodes: string[] }> {
+  const res = await c.fetch("/api/auth/two-factor/enable", json({ password: PASSWORD }));
+  const body: unknown = await res.json().catch(() => ({}));
+  const bag = (body ?? {}) as { totpURI?: string; backupCodes?: string[] };
+  const totpURI = bag.totpURI;
+  if (!totpURI) throw new Error(`two-factor/enable returned no totpURI: ${res.status}`);
+  const secret = new URL(totpURI).searchParams.get("secret");
+  if (!secret) throw new Error("totpURI carried no secret");
+  // enable() only ARMS the factor — twoFactorEnabled flips on the first verify.
+  const vr = await c.fetch("/api/auth/two-factor/verify-totp", json({ code: totp(secret) }));
+  if (!vr.ok) throw new Error(`verify-totp during enroll failed: ${vr.status}`);
+  return { secret, backupCodes: bag.backupCodes ?? [] };
+}
+
+/** The admin's TOTP enrollment from a previous run's manifest, if readable.
+ *  Parsed rather than trusted (rule 4): it is a file on disk, and a stale or
+ *  hand-edited one must degrade to "re-enroll", never to a crash. */
+function storedTwoFactor(): { secret: string; backupCodes: string[] } | null {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(MANIFEST_PATH, "utf8"));
+    const parsed = z
+      .object({
+        accounts: z.object({
+          admin: z.object({
+            totpSecret: z.string().min(1),
+            backupCodes: z.array(z.string()).default([]),
+          }),
+        }),
+      })
+      .safeParse(raw);
+    if (!parsed.success) return null;
+    const { totpSecret, backupCodes } = parsed.data.accounts.admin;
+    return { secret: totpSecret, backupCodes };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sign the admin in and leave it 2FA-SATISFIED, with a secret the manifest can
+ * hand the crawl.
+ *
+ * Reuses the previous run's secret when it still works — that is what makes a
+ * plain re-run a true no-op, and it double-checks the manifest against the live
+ * `twoFactor` row rather than assuming they agree. Anything else (no manifest,
+ * a rotated secret, an account that was never enrolled) falls back to a clean
+ * re-enrollment.
+ */
+async function ensureAdmin(): Promise<{
+  admin: { c: Client; userId: string };
+  twoFactor: { secret: string; backupCodes: string[] };
+}> {
+  const f = fixture("admin");
+  const stored = storedTwoFactor();
+  if (stored) {
+    const kept = await provision(f, true);
+    // A 2FA user's password sign-in returns a PENDING session; the challenge is
+    // what turns it into a usable one (and proves the stored secret is live).
+    const vr = await kept.c.fetch(
+      "/api/auth/two-factor/verify-totp",
+      json({ code: totp(stored.secret) }),
+    );
+    const session: unknown = await (await kept.c.fetch("/api/auth/get-session")).json();
+    const ok =
+      vr.ok &&
+      z.object({ user: z.object({ twoFactorEnabled: z.literal(true) }) }).safeParse(session)
+        .success;
+    if (ok) {
+      log("reused the enrolled TOTP secret from the existing manifest");
+      return { admin: kept, twoFactor: stored };
+    }
+    log("the manifest's TOTP secret no longer verifies — re-enrolling");
+  }
+  const admin = await provision(f);
+  const twoFactor = await enrollTwoFactor(admin.c);
+  log(`enrolled a new TOTP secret (${twoFactor.backupCodes.length} backup codes)`);
+  return { admin, twoFactor };
+}
+
+// ── Deterministic image bytes ────────────────────────────────────────────────
+// The same trick `fakeRender` uses (render.ts): a valid 1×1 PNG with unique
+// trailing bytes, so every image gets its own content hash while the RENDERED
+// pixels stay identical. Unlike fakeRender's randomUUID the suffix is fixed, so
+// a re-seed produces the same hashes — and therefore the same /img/<hash> URLs.
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+const imageBytes = (tag: string): Buffer =>
+  Buffer.concat([PNG_1X1, Buffer.from(`char-visual-fixture-${tag}`)]);
+const hashOf = (bytes: Buffer): string =>
+  crypto.createHash("sha256").update(bytes).digest("hex");
+
+/** Write one `generated_image` row + its blob, with a FIXED id and short ref.
+ *  Direct insert rather than `insertGeneratedImage` for exactly that reason —
+ *  that helper mints a random ref, which is the one thing a stable crawl URL
+ *  can't have. Everything else matches what generate.ts writes. */
+async function seedImage(args: {
+  userId: string;
+  tag: string;
+  shortId: string;
+  lineageId?: string;
+  personaId?: string;
+  prompt: string;
+  createdAt: number;
+}): Promise<{ id: string; shortId: string; hash: string; bytes: Buffer }> {
+  const bytes = imageBytes(args.tag);
+  const hash = hashOf(bytes);
+  await putBlob(hash, bytes);
+  const id = `visual-img-${args.tag}`;
+  await db
+    .insert(generatedImage)
+    .values({
+      id,
+      shortId: args.shortId,
+      userId: args.userId,
+      characterLineageId: args.lineageId ?? null,
+      personaId: args.personaId ?? null,
+      hash,
+      modelId: "visual-fixture-model",
+      prompt: args.prompt,
+      negative: null,
+      params: {
+        checkpoint: "visual-fixture",
+        width: 832,
+        height: 1216,
+        steps: 24,
+        guidance: 5,
+        sampler: "Euler a",
+        seed: 1234,
+      },
+      explicit: false,
+      screenVerdict: "allow",
+      screenReason: null,
+      createdAt: args.createdAt,
+    })
+    .onConflictDoNothing();
+  return { id, shortId: args.shortId, hash, bytes };
+}
+
+const pngFile = (bytes: Buffer, name: string): File =>
+  new File([new Uint8Array(bytes)], name, { type: "image/png" });
+
+// ── Character copy ──────────────────────────────────────────────────────────
+// Long-content stress data is the point: real layout bugs come from real widths,
+// so one card carries a maximum-plausible name and a wall of description and
+// another carries the shortest thing the form accepts.
+const LONG_NAME =
+  "Seraphina Aurelia Marchetti-Vandenberg the Third, Keeper of the Ninth Astral Archive";
+const LONG_DESCRIPTION = [
+  "A cartographer of impossible places, Seraphina has spent forty years mapping the drift-currents between the waking world and the archive that sits behind it.",
+  "She speaks in long, unhurried sentences that double back on themselves, and she has never once given a straight answer to a question about her own past — not because she is hiding anything, but because she genuinely believes the long way round is the only honest route.",
+  "Her coat is stitched from forty-one separate map fragments, each one a place that no longer exists. She will tell you about every single one if you let her, and she will notice, precisely, the moment you stop listening.",
+  "She is patient with beginners, merciless with people who pretend to know more than they do, and completely undone by anyone who brings her a genuinely new place to put on a chart.",
+].join("\n\n");
+
+const FAKE_REPLY = resolveFakeConfig().reply;
+const LONG_MESSAGE = [
+  "*She unrolls the chart across the table, weighting each corner with a different stone, and only then does she look up.*",
+  "You have to understand what you are asking me for. A map is not a picture of a place — it is an argument about a place, and every argument leaves something out. The one you are holding leaves out the part where the road ends.",
+  "*A pause. She taps the blank quarter of the parchment twice.*",
+  "I have been to the edge of that blank space eleven times. Nine of those, I came back. Ask me the right question and I will tell you about the other two.",
+].join("\n\n");
+
+// ── The manifest the crawler reads ──────────────────────────────────────────
+interface Manifest {
+  seededAt: string;
+  /** The absolute instant every seeded row is stamped at (determinism rule a). */
+  anchor: { iso: string; epochMs: number; daysAgoAtSeed: number };
+  password: string;
+  accounts: Record<
+    string,
+    {
+      email: string;
+      handle: string;
+      userRef: string;
+      profileUrl: string;
+      totpSecret?: string;
+      backupCodes?: string[];
+    }
+  >;
+  /** Signed-in URLs (stable across a --reset: these refs are fixed ids). */
+  privateUrls: {
+    characters: string[];
+    chats: string[];
+    personas: string[];
+    lorebooks: string[];
+    images: string[];
+    /** `/studio/<characterRef>` and its two sessions. */
+    studio: string[];
+    /** The idea, its spark + cast pages, and one URL per cast member. */
+    ideas: string[];
+  };
+  /** Public URLs. `published_*.public_id` is a PK with version rows FK'd to it,
+   *  so it keeps its minted value and lives HERE rather than being predictable. */
+  publicUrls: {
+    character: string | null;
+    story: string | null;
+    persona: string | null;
+    images: string[];
+    tags: string[];
+  };
+}
+
+const TAGS = ["cartography", "slow-burn", "mystery"];
+
+async function buildManifest(
+  richId: string,
+  twoFactor: { secret: string; backupCodes: string[] } | null,
+): Promise<Manifest> {
+  // An UNBORN lineage (a `draft` cast member is still writing into it) is
+  // invisible product-wide, so an editor URL for one is not a page the crawl
+  // should be pointed at. It is reachable — deliberately — through the cast
+  // member URL below, which is where that state actually renders.
+  const unborn = await unbornLineageIds(richId);
+  const lineages = (
+    await db
+      .select({ id: characterLineage.id, shortId: characterLineage.shortId })
+      .from(characterLineage)
+      .where(eq(characterLineage.userId, richId))
+      .orderBy(characterLineage.shortId)
+  ).filter((l) => !unborn.has(l.id));
+  const chats = await db
+    .select({ shortId: chatTable.shortId, lineageId: chatTable.lineageId })
+    .from(chatTable)
+    .where(eq(chatTable.userId, richId))
+    .orderBy(chatTable.shortId);
+  const lineageRefById = new Map(
+    (
+      await db
+        .select({ id: characterLineage.id, shortId: characterLineage.shortId })
+        .from(characterLineage)
+        .where(eq(characterLineage.userId, richId))
+    ).map((r) => [r.id, r.shortId]),
+  );
+  const personas = await db
+    .select({ shortId: personaTable.shortId })
+    .from(personaTable)
+    .where(eq(personaTable.userId, richId))
+    .orderBy(personaTable.shortId);
+  const books = await db
+    .select({ shortId: lorebookTable.shortId })
+    .from(lorebookTable)
+    .where(eq(lorebookTable.userId, richId))
+    .orderBy(lorebookTable.shortId);
+  const images = await db
+    .select({ shortId: generatedImage.shortId })
+    .from(generatedImage)
+    .where(eq(generatedImage.userId, richId))
+    .orderBy(generatedImage.shortId);
+
+  // The slug half of each canonical URL comes from the row itself, so the
+  // manifest holds the address the page actually serves.
+  const pubChar = await db
+    .select({ publicId: publishedCharacter.publicId, name: sql<string>`card->>'name'` })
+    .from(publishedCharacter)
+    .innerJoin(schema.characterCard, eq(schema.characterCard.cardId, publishedCharacter.cardId))
+    .where(eq(publishedCharacter.sourceUserId, richId))
+    .limit(1);
+  const pubStory = await db
+    .select({ publicId: schema.publishedChat.publicId, title: schema.publishedChat.title })
+    .from(schema.publishedChat)
+    .where(eq(schema.publishedChat.publisherUserId, richId))
+    .limit(1);
+  const pubPersona = await db
+    .select({ publicId: schema.publishedPersona.publicId, name: schema.publishedPersonaVersion.name })
+    .from(schema.publishedPersona)
+    .innerJoin(
+      schema.publishedPersonaVersion,
+      and(
+        eq(schema.publishedPersonaVersion.publicId, schema.publishedPersona.publicId),
+        eq(schema.publishedPersonaVersion.seq, schema.publishedPersona.currentSeq),
+      ),
+    )
+    .where(eq(schema.publishedPersona.sourceUserId, richId))
+    .limit(1);
+  const pubImages = await db
+    .select({ publicId: schema.publishedImage.publicId })
+    .from(schema.publishedImage)
+    .where(eq(schema.publishedImage.publisherUserId, richId))
+    .orderBy(schema.publishedImage.publicId);
+
+  const studioRows = await db
+    .select({
+      shortId: studioSession.shortId,
+      characterLineageId: studioSession.characterLineageId,
+    })
+    .from(studioSession)
+    .where(eq(studioSession.userId, richId))
+    .orderBy(studioSession.shortId);
+  // The home (picker) plus each session by its own ref. `/studio/<characterRef>`
+  // is deliberately absent: it 307s to the active session, and §2's rule is
+  // crawl the destination, not the redirect.
+  const studioUrls = [
+    studioUrl(),
+    ...studioRows.flatMap((r) => {
+      const characterRef = lineageRefById.get(r.characterLineageId);
+      return characterRef ? [studioUrl(characterRef, r.shortId)] : [];
+    }),
+  ];
+
+  const ideaRows = await db
+    .select({ id: creatorIdea.id, shortId: creatorIdea.shortId })
+    .from(creatorIdea)
+    .where(eq(creatorIdea.userId, richId))
+    .orderBy(creatorIdea.shortId);
+  const castRows = await db
+    .select({ shortId: creatorCastMember.shortId, ideaId: creatorCastMember.ideaId })
+    .from(creatorCastMember)
+    .where(eq(creatorCastMember.userId, richId))
+    .orderBy(creatorCastMember.shortId);
+  const ideaRefById = new Map(ideaRows.map((r) => [r.id, r.shortId]));
+  const ideaUrls = [
+    creatorIdeasUrl(),
+    ...ideaRows.flatMap((r) => [
+      creatorIdeaUrl(r.shortId),
+      creatorIdeaSparkUrl(r.shortId),
+      creatorIdeaCastUrl(r.shortId),
+    ]),
+    ...castRows.flatMap((r) => {
+      const ideaRef = ideaRefById.get(r.ideaId);
+      return ideaRef ? [castMemberUrl(ideaRef, r.shortId)] : [];
+    }),
+  ];
+
+  const accounts: Manifest["accounts"] = {};
+  for (const f of FIXTURES) {
+    accounts[f.key] = {
+      email: f.email,
+      handle: f.handle,
+      userRef: f.shortId,
+      profileUrl: profileUrl(f.handle),
+      ...(f.key === "admin" && twoFactor
+        ? { totpSecret: twoFactor.secret, backupCodes: twoFactor.backupCodes }
+        : {}),
+    };
+  }
+
+  return {
+    seededAt: new Date().toISOString(),
+    anchor: { iso: ts(ANCHOR), epochMs: ANCHOR, daysAgoAtSeed: ANCHOR_DAYS_AGO },
+    password: PASSWORD,
+    accounts,
+    privateUrls: {
+      characters: lineages.map((l) => characterEditorUrl(l.shortId)),
+      chats: chats.map((c) =>
+        chatUrl(lineageRefById.get(c.lineageId) ?? c.lineageId, c.shortId),
+      ),
+      personas: personas.map((p) => personaEditorUrl(p.shortId)),
+      lorebooks: books.map((b) => lorebookEditorUrl(b.shortId)),
+      images: images.map((i) => myImageUrl(i.shortId)),
+      studio: studioUrls,
+      ideas: ideaUrls,
+    },
+    publicUrls: {
+      character: pubChar[0] ? characterUrl(pubChar[0].publicId, pubChar[0].name) : null,
+      story: pubStory[0] ? publishedChatUrl(pubStory[0].publicId, pubStory[0].title) : null,
+      persona: pubPersona[0] ? personaUrl(pubPersona[0].publicId, pubPersona[0].name) : null,
+      images: pubImages.map((i) => publishedImageUrl(i.publicId)),
+      tags: TAGS.map((t) => tagUrl(t)),
+    },
+  };
+}
+
+// ── The rich account's content ──────────────────────────────────────────────
+async function seedRich(richId: string, adminId: string, emptyId: string): Promise<void> {
+  // 1. Personas — one long, one minimal, one ordinary. The ordinary one is the
+  //    ACTIVE persona, which is what a chat publish is "as".
+  const personaSpecs = [
+    { name: "Wren", description: "A quiet archivist.", title: "" },
+    {
+      name: "Doctor Ambrose Fairweather-Quill",
+      description: LONG_DESCRIPTION,
+      title: "Reader in Comparative Cartography, Ninth Astral Archive",
+    },
+    { name: "Kit", description: "", title: "" },
+  ];
+  const personaRefs: string[] = [];
+  for (const [i, spec] of personaSpecs.entries()) {
+    const created = await createPersona(richId, spec);
+    const ref = fixedId("pers", i);
+    await db
+      .update(personaTable)
+      .set({ shortId: ref })
+      .where(and(eq(personaTable.userId, richId), eq(personaTable.shortId, created.id)));
+    personaRefs.push(ref);
+  }
+  const activeRef = personaRefs[0];
+  if (!activeRef) throw new Error("no persona seeded");
+  await setActivePersona(richId, activeRef);
+  const activePersona = await resolvePersonaRef(richId, activeRef);
+  if (!activePersona) throw new Error("active persona did not resolve");
+  log(`personas: ${personaRefs.join(", ")}`);
+
+  // The persona's portrait, and its §10.2 provenance row: publishing a persona
+  // WITH an avatar requires a generated image of the same bytes owned by the
+  // publisher, so the row and the blob are the same bytes by construction.
+  const personaImg = await seedImage({
+    userId: richId,
+    tag: "persona-1",
+    shortId: fixedId("pimg", 0),
+    personaId: activePersona.id,
+    prompt: "a quiet archivist in a long coat, portrait",
+    createdAt: daysBack(6),
+  });
+  await saveAvatar(richId, activeRef, personaImg.bytes);
+
+  // 2. Characters. Index 0 is the SFW one that gets published and featured —
+  //    the single-member spotlight pool (determinism rule b).
+  const characterSpecs = [
+    {
+      name: "Seraphina of the Ninth Archive",
+      description: LONG_DESCRIPTION,
+      shortDescription: "A cartographer of impossible places, forty years at the drift-line.",
+      firstMessage: LONG_MESSAGE,
+      tags: TAGS,
+    },
+    {
+      name: LONG_NAME,
+      description: LONG_DESCRIPTION.repeat(2),
+      shortDescription:
+        "An unreasonably long tagline that exists to prove the card, the hero and the sidebar all wrap instead of clipping when a creator writes far more than anyone expected them to.",
+      firstMessage: LONG_MESSAGE,
+      tags: [...TAGS, "long-form", "worldbuilding", "epistolary", "archive"],
+    },
+    {
+      name: "Pip",
+      description: "A mouse.",
+      shortDescription: "A mouse.",
+      firstMessage: "Hello.",
+      tags: ["short"],
+    },
+    {
+      name: "Halloran Vex",
+      description:
+        "A dock-side fixer who knows exactly one useful thing about everyone on the waterfront.",
+      shortDescription: "Knows one useful thing about everyone on the waterfront.",
+      firstMessage: "*He does not look up from the ledger.* You're late. Sit.",
+      tags: ["mystery", "noir"],
+    },
+  ];
+
+  const characters: Array<{ ref: string; lineageId: string; cardId: string; name: string }> = [];
+  for (const [i, spec] of characterSpecs.entries()) {
+    const avatar = imageBytes(`char-${i}`);
+    const made = await createCharacterCard(
+      richId,
+      {
+        name: spec.name,
+        description: spec.description,
+        personality: "",
+        scenario: "",
+        firstMessage: spec.firstMessage,
+        messageExample: "",
+        alternateGreetings: [],
+        systemPrompt: "",
+        postHistoryInstructions: "",
+        creatorNotes: spec.shortDescription,
+        creator: "Vivian Rich",
+        characterVersion: "1",
+        tags: spec.tags,
+        talkativeness: 0.5,
+        fav: false,
+        world: "",
+        depthPrompt: { prompt: "", depth: 4, role: "system" },
+      },
+      pngFile(avatar, "avatar.png"),
+    );
+    const ref = fixedId("char", i);
+    await db
+      .update(characterLineage)
+      .set({ shortId: ref })
+      .where(eq(characterLineage.id, made.lineageId));
+    // The §10.2 provenance row for the avatar: same bytes, so the publish gate's
+    // hash lookup finds an image this user generated (the §10.3 crossover in
+    // reverse — the store already copied the bytes into the avatar table).
+    await seedImage({
+      userId: richId,
+      tag: `char-${i}`,
+      shortId: fixedId("aimg", i),
+      lineageId: made.lineageId,
+      prompt: `portrait of ${spec.name}`,
+      createdAt: daysBack(5 + i),
+    });
+    characters.push({ ref, lineageId: made.lineageId, cardId: made.cardId, name: spec.name });
+  }
+  log(`characters: ${characters.map((c) => c.ref).join(", ")}`);
+
+  const hero = characters[0];
+  if (!hero) throw new Error("no character seeded");
+
+  // 3. A lorebook, linked to the hero character.
+  const book = await createLorebook(richId, {
+    name: "The Ninth Astral Archive",
+    description: "Places, people and precedents from behind the waking world.",
+    globallyEnabled: false,
+  });
+  await addEntry(richId, book.id, {
+    title: "The drift-line",
+    keys: ["drift", "drift-line"],
+    content:
+      "The boundary where charted geography stops agreeing with itself. Nine expeditions have crossed it; seven came back with maps that no longer matched each other.",
+  });
+  await addEntry(richId, book.id, {
+    title: "Weighting stones",
+    keys: ["stones"],
+    content: "Archive cartographers weight a chart with a stone from each place it depicts.",
+  });
+  const bookRef = fixedId("bk", 0);
+  await db
+    .update(lorebookTable)
+    .set({ shortId: bookRef })
+    .where(and(eq(lorebookTable.userId, richId), eq(lorebookTable.shortId, book.id)));
+  // The junction keys on the lineage PK, so this one takes the uuid, not the ref.
+  await setLorebookLinksForCharacter(richId, hero.lineageId, [bookRef]);
+  log(`lorebook: ${bookRef}`);
+
+  // 4. Chats — one long thread mixing wall-of-text and one-liners, one short,
+  //    one that is only an opener. Replies are the CHAR_FAKE_INFERENCE default
+  //    string, imported rather than re-typed, so a transcript is byte-identical
+  //    to what a faked turn would have produced.
+  const threads: Array<{ character: (typeof characters)[number]; turns: string[]; title: string }> =
+    [
+      {
+        character: hero,
+        title: "The blank quarter",
+        turns: [
+          "Tell me about the two expeditions you didn't come back from.",
+          "Ok.",
+          LONG_MESSAGE,
+          "Why?",
+          "Go on.",
+        ],
+      },
+      {
+        character: characters[3] ?? hero,
+        title: "Dockside",
+        turns: ["What do you know about the harbourmaster?", "That's not an answer."],
+      },
+      { character: characters[2] ?? hero, title: "", turns: [] },
+    ];
+
+  for (const [i, thread] of threads.entries()) {
+    const session = await startNewChat(richId, thread.character.lineageId, thread.character.cardId, {
+      seedFirstMessage: characterSpecs[characters.indexOf(thread.character)]?.firstMessage ?? null,
+    });
+    for (const turn of thread.turns) {
+      await appendMessage(richId, session.id, { role: "user", content: turn });
+      await appendMessage(richId, session.id, { role: "character", content: FAKE_REPLY });
+    }
+    if (thread.title) await renameChat(richId, session.id, thread.title);
+    await db
+      .update(chatTable)
+      .set({ shortId: fixedId("chat", i) })
+      .where(eq(chatTable.id, session.id));
+  }
+  log(`chats: ${threads.map((_, i) => fixedId("chat", i)).join(", ")}`);
+
+  // 5. Wallet — a real balance and a ledger with more than one spend category,
+  //    so /settings/billing renders a chart instead of an empty state.
+  await credit({
+    userId: richId,
+    amountMicro: 25 * MICRO_PER_USD,
+    source: "admin",
+    refId: "visual-fixture-topup",
+  });
+  const { cogsFromQuote } = await import("@/lib/billing/wallet");
+  for (const [i, spend] of [420_000, 180_000, 96_000].entries()) {
+    await debit({
+      userId: richId,
+      amountMicro: spend,
+      source: "chat",
+      refId: `visual-fixture-chat-${i}`,
+      cogs: cogsFromQuote(Math.round(spend / 3), true),
+    });
+  }
+  for (const [i, spend] of [1_200_000, 1_200_000].entries()) {
+    await debit({
+      userId: richId,
+      amountMicro: spend,
+      source: "image",
+      refId: `visual-fixture-image-${i}`,
+      cogs: cogsFromQuote(Math.round(spend / 3), true),
+      meta: { kind: "image_generation" },
+    });
+  }
+  log("wallet: credited + 5 debits across two spend categories");
+
+  // 6. Publish. Order matters: the character's catalog entry is the landing page
+  //    the gallery images attach to, and the chat publish gate needs BOTH a live
+  //    catalog entry for its pinned card and a published active persona.
+  const pubPersona = await publishPersona(richId, activePersona.id);
+  if (!pubPersona.ok) throw new Error(`publishPersona failed: ${pubPersona.code}`);
+
+  const pubChar = await publishCharacter(richId, hero.lineageId, {
+    avatarGate: true,
+    allowImageGeneration: true,
+  });
+  if (!pubChar.ok) throw new Error(`publishCharacter failed: ${pubChar.code} — ${pubChar.message}`);
+
+  const firstChat = (
+    await db
+      .select({ id: chatTable.id })
+      .from(chatTable)
+      .where(and(eq(chatTable.userId, richId), eq(chatTable.shortId, fixedId("chat", 0))))
+      .limit(1)
+  )[0];
+  if (!firstChat) throw new Error("the story chat did not resolve");
+  const pubStory = await publishChat(richId, firstChat.id, {
+    title: "The blank quarter, and what came back from it",
+    description: "Nine crossings, seven maps that disagree. A long conversation about the two that didn't return.",
+    anonymous: false,
+  });
+  if (!pubStory.ok) throw new Error(`publishChat failed: ${pubStory.code} — ${pubStory.message}`);
+
+  // Gallery images. GALLERY_NAV_MIN_IMAGES is 24, and GALLERY_LIMIT pages at 24
+  // — 26 clears the nav threshold with real content and gives /i a second page,
+  // instead of tuning CHAR_GALLERY_NAV_MIN down and screenshotting a surface no
+  // real instance would show.
+  const GALLERY_COUNT = 26;
+  const galleryImageIds: string[] = [];
+  for (let i = 0; i < GALLERY_COUNT; i++) {
+    const img = await seedImage({
+      userId: richId,
+      tag: `gallery-${i}`,
+      shortId: fixedId("gimg", i),
+      lineageId: hero.lineageId,
+      prompt: `${hero.name}, plate ${i + 1} of the archive folio`,
+      createdAt: daysBack(4 + (i % 12)),
+    });
+    galleryImageIds.push(img.id);
+    const res = await publishImage(richId, img.shortId);
+    if (!res.ok && res.code !== "already_published") {
+      throw new Error(`publishImage(${img.shortId}) failed: ${res.code}`);
+    }
+  }
+  log(`published: character, persona, story, ${GALLERY_COUNT} gallery images`);
+
+  // 6b. Studio + creator. Both hang off the hero character and reuse the gallery
+  //     images as the studio canvas' output, so no extra bytes are generated.
+  await seedStudio(
+    richId,
+    hero.lineageId,
+    galleryImageIds.slice(0, 7),
+  );
+  await seedIdeas(richId);
+
+  // 7. The social layer — the admin and the empty account act ON rich's work, so
+  //    rich's /inbox has rows and the public pages show non-zero counts.
+  const charTarget = { kind: "character", id: pubChar.publicId } as const;
+  const storyTarget = { kind: "chat", id: pubStory.publicId } as const;
+  await toggleReaction(adminId, charTarget, "♥");
+  await toggleReaction(emptyId, charTarget, "★");
+  // A story reacts per MESSAGE (`chat` is deliberately not a reaction kind) —
+  // the id is `<publicId>:<seq>`, and seq 2 is the first reply in the frozen
+  // transcript.
+  await toggleReaction(adminId, { kind: "chat_message", id: `${pubStory.publicId}:2` }, "✧");
+  await toggleFavorite(richId, charTarget);
+  await toggleFavorite(richId, storyTarget);
+  await createComment(adminId, {
+    targetKind: "character",
+    targetId: pubChar.publicId,
+    body: "The forty-one map fragments detail is the kind of thing I steal for my own cards. Beautifully done.",
+  });
+  await createComment(emptyId, {
+    targetKind: "chat",
+    targetId: pubStory.publicId,
+    body: "Read this twice.",
+  });
+
+  // A report, so /admin/moderation has a queue rather than an empty state.
+  const reported = await createReport(emptyId, {
+    targetKind: "chat",
+    targetId: pubStory.publicId,
+    reason: "spam",
+    note: "Seeded fixture report — visual-regression queue state.",
+  });
+  if (!reported.ok) throw new Error("createReport failed");
+  log("social: reactions, favourites, comments, one open report");
+}
+
+// ── The Studio (docs/architecture/studio.md) ────────────────────────────────
+/**
+ * Two sessions on the hero character, with real turns and real images.
+ *
+ * Sessions are created through `createStudioSession` (advisory-locked insert +
+ * the active pointer), but the TURNS are inserted directly: `createStudioTurn`
+ * is the whole pipeline — an LLM derivation, a wallet reserve, an image-catalog
+ * resolution and N parallel renders — and a fixture wants the row it lands, not
+ * a re-run of the machinery that lands it. Every column it writes is written
+ * here, including the SERVER-ONLY `image_prompt` (the product never shows it,
+ * but the generator reads it, so a fixture without one is a lie).
+ *
+ * `opener_text` is set on both sessions deliberately: `ensureStudioOpener` fires
+ * lazily on the first visit to an EMPTY thread, which would put a live LLM call
+ * — and a different sentence every run — inside the crawl. Turns alone already
+ * suppress it; the column is belt and braces.
+ *
+ * NOT seeded: the zero-balance queue state. A `queued` turn on a funded wallet
+ * is a state the product never produces, and the honest subject for it —
+ * `visual-empty` at $0 — has to stay empty. It belongs to a pinned flow spec
+ * (prompt 6), not to the fixtures.
+ */
+async function seedStudio(
+  richId: string,
+  lineageId: string,
+  imageIds: string[],
+): Promise<void> {
+  const sessions = [
+    {
+      title: "Portrait plates for the folio",
+      opener: "You have forty-one map fragments stitched into a coat. Let's put one of them behind her.",
+      turns: [
+        {
+          userText:
+            "Full-length, standing at a chart table under a low lamp. The coat should read as forty-one different maps stitched together.",
+          reply:
+            "Low warm key light it is — the lamp does the work and the coat carries the texture. I framed her three-quarter so the stitching reads across the shoulder.",
+          chips: ["Tighter crop", "Colder light", "Show the chart"],
+          images: 2,
+          orientation: "portrait" as const,
+        },
+        {
+          userText: "Colder light.",
+          reply: "Pulled it toward a blue-grey window light and dropped the lamp to a rim. Same pose.",
+          chips: ["Warmer again", "Wider shot"],
+          images: 1,
+          orientation: "portrait" as const,
+        },
+        {
+          userText:
+            "Now a wide one of the archive itself — no figure, just the shelving and the drift-line chart on the far wall.",
+          reply: "Landscape, no subject, deep stacks with the chart lit at the end of the aisle.",
+          chips: ["Add her, small", "Night version"],
+          images: 3,
+          orientation: "landscape" as const,
+        },
+      ],
+    },
+    {
+      title: "Weighting stones, close",
+      opener: "One stone per place on the chart. Worth a still life of its own.",
+      turns: [
+        {
+          userText: "Macro of the weighting stones on the corner of a chart. Shallow depth of field.",
+          reply: "Square crop, macro, stones sharp and the chart falling away behind them.",
+          chips: ["Top-down instead", "More stones"],
+          images: 1,
+          orientation: "square" as const,
+        },
+      ],
+    },
+  ];
+
+  let taken = 0;
+  for (const [s, spec] of sessions.entries()) {
+    const session = await createStudioSession(richId, lineageId);
+    const sessionRef = fixedId("stud", s);
+    let lastImageId: string | null = null;
+    for (const [t, turn] of spec.turns.entries()) {
+      const ids = imageIds.slice(taken, taken + turn.images);
+      taken += turn.images;
+      lastImageId = ids.at(-1) ?? lastImageId;
+      await db.insert(studioTurn).values({
+        id: `visual-turn-${s}-${t}`,
+        // One id namespace per session ("stta", "sttb") — the alphabet has no
+        // digits below 2, so the session index has to be a letter here.
+        shortId: fixedId(`stt${ID_LETTERS[s] ?? "z"}`, t),
+        sessionId: session.id,
+        userId: richId,
+        seq: t,
+        userText: turn.userText,
+        status: "ready",
+        assistant: { reply: turn.reply, chips: turn.chips, decline: null, lowBalanceAside: false },
+        // SERVER-ONLY — never serialized to the client, but the row is what the
+        // per-image endpoint reads, so the fixture carries a real one.
+        imagePrompt: `${turn.userText} — archive cartographer, cinematic lighting`,
+        modelId: "visual-fixture-model",
+        orientation: turn.orientation,
+        imagesRequested: turn.images,
+        imageIds: ids,
+        failures: [],
+        attempts: 0,
+        nextAttemptAt: null,
+        createdAt: daysBack(3 - s),
+      });
+    }
+    await db
+      .update(studioSession)
+      .set({
+        shortId: sessionRef,
+        title: spec.title,
+        titleLocked: true,
+        openerText: spec.opener,
+        lastSelectedImageId: lastImageId,
+      })
+      .where(eq(studioSession.id, session.id));
+    // The session a return visit to /studio/<characterRef> resumes. Set to the
+    // FIRST session on purpose: it has the most turns, so the canvas the crawl
+    // lands on is the interesting one.
+    if (s === 0) await setStudioActive(richId, lineageId, session.id);
+  }
+  log(`studio: 2 sessions, ${sessions.reduce((n, s) => n + s.turns.length, 0)} turns, ${taken} images`);
+}
+
+// ── The creator (/ideas) ────────────────────────────────────────────────────
+/**
+ * One idea with a dealt suggestion set and two cast members — a FINISHED one and
+ * an abandoned DRAFT, which are the two states the cast page exists to tell
+ * apart.
+ *
+ * The draft's lineage is deliberately left UNBORN (a `draft` member is what
+ * makes it so). That is not a loose end: an unborn lineage is invisible
+ * product-wide — `listLineages` drops it, the library never shows it, and
+ * `publishCharacter` refuses it — and screenshotting that asymmetry is the whole
+ * point of seeding a draft at all. It is also why the seeded characters that
+ * must stay publishable get NO cast member.
+ */
+async function seedIdeas(richId: string): Promise<void> {
+  const { idea } = await createOrReopenIdea(
+    richId,
+    "someone who maps places that don't exist any more",
+  );
+  const ideaRef = fixedId("idea", 0);
+  await db.update(creatorIdea).set({ shortId: ideaRef }).where(eq(creatorIdea.id, idea.id));
+
+  const suggestions = [
+    {
+      name: "Marisol Ache",
+      hook: "Draws coastlines that the sea has already taken back.",
+      blurb:
+        "A surveyor who keeps working a shoreline nobody else will admit has moved. Her charts are wrong on purpose and she can tell you exactly how wrong.",
+      tags: ["melancholy", "coastal", "obsessive"],
+    },
+    {
+      name: "The Registrar",
+      hook: "Files the places people stop believing in.",
+      blurb: "Neither cruel nor kind. Simply extremely thorough about what is allowed to be forgotten.",
+      tags: ["uncanny", "bureaucratic"],
+    },
+    {
+      name: "Yusuf Bell",
+      hook: "Sells maps to countries that were never there.",
+      blurb: "Charming, entirely dishonest, and better at cartography than anyone who has caught him.",
+      tags: ["rogue", "warm", "unreliable"],
+    },
+    {
+      name: "Ninth",
+      hook: "The archive itself, if it could talk.",
+      blurb: "Speaks in inventory. Remembers everything and volunteers nothing.",
+      tags: ["strange", "vast"],
+    },
+  ];
+  for (const [i, spec] of suggestions.entries()) {
+    const ref = await recordSuggestion(richId, idea.id, { ...spec, status: "dealt" });
+    if (!ref) throw new Error(`recordSuggestion(${spec.name}) returned null`);
+    await db
+      .update(schema.creatorSuggestion)
+      .set({ shortId: fixedId("sugg", i) })
+      .where(and(eq(schema.creatorSuggestion.userId, richId), eq(schema.creatorSuggestion.shortId, ref)));
+  }
+
+  // Two members: index 0 finishes (born, in the library), index 1 stays a draft.
+  const members: Array<{ ref: string; status: "ready" | "draft" }> = [];
+  const memberSpecs = [
+    {
+      status: "ready" as const,
+      character: {
+        name: "Marisol Ache",
+        description:
+          "A coastal surveyor still charting a shoreline the sea took back nine years ago. She knows her maps are wrong, and she can tell you the exact metre of the error.",
+        firstMessage:
+          "*She weights the corner of the chart with a pebble and does not look up.* The coast moved. The chart didn't. One of us is going to have to explain themselves.",
+      },
+      sections: CREATOR_BUILD_SECTIONS,
+      failed: null,
+    },
+    {
+      status: "draft" as const,
+      character: {
+        name: "The Registrar",
+        description: "",
+        firstMessage: "",
+      },
+      sections: ["identity", "description", "personality"] as const,
+      failed: "story" as const,
+    },
+  ];
+
+  for (const [i, spec] of memberSpecs.entries()) {
+    const made = await createCharacterCard(
+      richId,
+      {
+        name: spec.character.name,
+        description: spec.character.description,
+        personality: "",
+        scenario: "",
+        firstMessage: spec.character.firstMessage,
+        messageExample: "",
+        alternateGreetings: [],
+        systemPrompt: "",
+        postHistoryInstructions: "",
+        creatorNotes: "",
+        creator: "Vivian Rich",
+        characterVersion: "1",
+        tags: spec.status === "ready" ? ["cartography", "melancholy"] : [],
+        talkativeness: 0.5,
+        fav: false,
+        world: "",
+        depthPrompt: { prompt: "", depth: 4, role: "system" },
+      },
+      spec.status === "ready" ? pngFile(imageBytes(`cast-${i}`), "avatar.png") : null,
+    );
+    await db
+      .update(characterLineage)
+      .set({ shortId: fixedId("char", 4 + i) })
+      .where(eq(characterLineage.id, made.lineageId));
+    if (spec.status === "ready") {
+      await seedImage({
+        userId: richId,
+        tag: `cast-${i}`,
+        shortId: fixedId("cimg", i),
+        lineageId: made.lineageId,
+        prompt: `portrait of ${spec.character.name}`,
+        createdAt: daysBack(2),
+      });
+    }
+    const member = await createCastMember(richId, { lineageId: made.lineageId, ideaId: idea.id });
+    if (!member) throw new Error(`createCastMember for ${spec.character.name} returned null`);
+    const at = daysBack(2);
+    const sections: CreatorBuildSections = {};
+    for (const key of spec.sections) sections[key] = { state: "done", at };
+    if (spec.failed) sections[spec.failed] = { state: "failed", error: "provider_error", at };
+    await setBuildState(richId, member.id, { status: spec.status, sections });
+    await db
+      .update(creatorCastMember)
+      .set({ shortId: fixedId("cast", i) })
+      .where(eq(creatorCastMember.id, member.id));
+    members.push({ ref: fixedId("cast", i), status: spec.status });
+  }
+  log(
+    `ideas: 1 idea, ${suggestions.length} suggestions, cast ${members
+      .map((m) => `${m.ref}(${m.status})`)
+      .join(" + ")}`,
+  );
+}
+
+// ── Admin-visible data ──────────────────────────────────────────────────────
+// /admin/analytics reads usage_event (spend/tokens) and analytics_event
+// (behaviour) through a range window that defaults to 30 days. The chart BODIES
+// are masked (§5 — the window slides over fixed data), but the cards, tabs and
+// axes around them are diffed, so they need real rows behind them.
+async function seedAdminData(userIds: string[]): Promise<void> {
+  const EVENTS = ["page_view", "message_sent", "composer_focused", "discover_searched"];
+  const PATHS = ["/", "/chats", "/studio", "/c"];
+  const analyticsRows = [];
+  const usageRows = [];
+  for (let d = 0; d < 14; d++) {
+    for (const [i, userId] of userIds.entries()) {
+      analyticsRows.push({
+        id: crypto.randomUUID(),
+        userId,
+        ts: ts(daysBack(d) + i * 3_600_000),
+        name: EVENTS[(d + i) % EVENTS.length] ?? "page_view",
+        path: PATHS[(d + i) % PATHS.length] ?? "/",
+        props: { seeded: "visual-fixture" },
+      });
+    }
+    usageRows.push({
+      id: crypto.randomUUID(),
+      userId: userIds[0] ?? "",
+      createdAt: ts(daysBack(d) + 7_200_000),
+      kind: "chat" as const,
+      provider: "visual-fixture",
+      model: "visual-fixture-model",
+      task: null,
+      promptTokens: 900 + d * 25,
+      completionTokens: 260 + d * 11,
+      totalTokens: 1160 + d * 36,
+      tokenSource: "provider" as const,
+      costUsd: "0.012000",
+      priceKnown: true,
+      metered: true,
+    });
+  }
+  await db.insert(analyticsEvent).values(analyticsRows).onConflictDoNothing();
+  await db.insert(usageEvent).values(usageRows).onConflictDoNothing();
+  log(`admin: ${analyticsRows.length} analytics + ${usageRows.length} usage rows over 14 days`);
+}
+
+// ── Determinism sweeps ──────────────────────────────────────────────────────
+
+/**
+ * Rule (a): rewrite every timestamp the app's own stores stamped with
+ * `Date.now()` back to the anchor. This runs LAST, so it also covers rows a
+ * publish/notification path wrote as a side effect — which is the reason it is
+ * one sweep at the end rather than a parameter threaded through every call.
+ *
+ * Epoch-millisecond `bigint` columns and `timestamptz` columns both appear; the
+ * two are spelled differently and are listed separately for that reason.
+ */
+async function backdate(ids: string[]): Promise<void> {
+  const ms = ANCHOR;
+  const at = ts(ANCHOR);
+  const idList = sql`${sql.param(ids)}::text[]`;
+  const owned = sql`user_id = ANY(${idList})`;
+
+  const stmts = [
+    sql`UPDATE character_lineage SET added_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE character_pointer SET added_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE character_lineage_history SET at = ${ms}
+          WHERE lineage_id IN (SELECT id FROM character_lineage WHERE ${owned})`,
+    sql`UPDATE character_card SET created_at = ${ms}
+          WHERE card_id IN (SELECT card_id FROM character_pointer WHERE ${owned})`,
+    sql`UPDATE chat SET created_at = ${ms}, updated_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE chat_message SET at = ${ms}
+          WHERE chat_id IN (SELECT id FROM chat WHERE ${owned})`,
+    sql`UPDATE persona SET created_at = ${ms}, updated_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE lorebook SET created_at = ${ms}, updated_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE lorebook_entry SET created_at = ${ms}, updated_at = ${ms}
+          WHERE lorebook_id IN (SELECT id FROM lorebook WHERE ${owned})`,
+    sql`UPDATE published_character SET published_at = ${ms}
+          WHERE source_user_id = ANY(${idList})`,
+    sql`UPDATE published_character_version SET published_at = ${ms}
+          WHERE public_id IN (SELECT public_id FROM published_character
+                               WHERE source_user_id = ANY(${idList}))`,
+    sql`UPDATE published_persona SET published_at = ${ms}
+          WHERE source_user_id = ANY(${idList})`,
+    sql`UPDATE published_persona_version SET published_at = ${ms}
+          WHERE public_id IN (SELECT public_id FROM published_persona
+                               WHERE source_user_id = ANY(${idList}))`,
+    sql`UPDATE published_chat SET published_at = ${ms}
+          WHERE publisher_user_id = ANY(${idList})`,
+    sql`UPDATE published_image SET published_at = ${ms}
+          WHERE publisher_user_id = ANY(${idList})`,
+    sql`UPDATE studio_session SET created_at = ${ms}, updated_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE studio_turn SET created_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE creator_idea SET created_at = ${ms}, last_opened_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE creator_suggestion SET created_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE creator_cast_member SET created_at = ${ms}, updated_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE reaction SET at = ${ms} WHERE ${owned}`,
+    sql`UPDATE favorite SET at = ${ms} WHERE ${owned}`,
+    sql`UPDATE comment SET created_at = ${ms} WHERE ${owned}`,
+    sql`UPDATE content_report SET created_at = ${ms}
+          WHERE reporter_user_id = ANY(${idList})`,
+    // `read_at = NULL` is CONVERGENCE, not backdating: `/inbox` calls
+    // markAllRead() inside its own render, so any crawl that visited it zeroed
+    // the bell badge for every run after. Re-running the seed puts the inbox
+    // back the way a baseline captured it.
+    sql`UPDATE notification SET created_at = ${ms}, last_actor_at = ${ms}, read_at = NULL
+          WHERE ${owned}`,
+    sql`UPDATE entity_view SET at = ${ms}
+          WHERE viewer_hash = ANY(SELECT 'u:' || unnest(${idList}))`,
+    // timestamptz halves.
+    sql`UPDATE wallet SET created_at = ${at}, updated_at = ${at} WHERE ${owned}`,
+    sql`UPDATE wallet_ledger SET created_at = ${at} WHERE ${owned}`,
+    sql`UPDATE "user" SET "lastActiveAt" = ${at} WHERE id = ANY(${idList})`,
+  ];
+  for (const stmt of stmts) await db.execute(stmt);
+  log(`backdated every fixture row to ${at}`);
+}
+
+/**
+ * Rule (b): exactly one member in Discover's spotlight pool.
+ *
+ * `(discover)/page.tsx` prefers the FEATURED pool over the whole catalog, so
+ * featuring one live SFW character pins `floor(now / MS_PER_DAY) % 1` to 0
+ * forever. Any OTHER featured row would put the rotation back — hence the
+ * clear, which is reported rather than silent because it touches catalog rows
+ * this script did not create.
+ */
+async function pinSpotlight(richId: string): Promise<void> {
+  const heroRef = fixedId("char", 0);
+  const hero = (
+    await db
+      .select({ publicId: publishedCharacter.publicId })
+      .from(publishedCharacter)
+      .innerJoin(characterLineage, eq(characterLineage.id, publishedCharacter.sourceLineageId))
+      .where(and(eq(publishedCharacter.sourceUserId, richId), eq(characterLineage.shortId, heroRef)))
+      .limit(1)
+  )[0];
+  if (!hero) throw new Error("the spotlight character has no catalog row");
+
+  const cleared = await db
+    .update(publishedCharacter)
+    .set({ featuredAt: null })
+    .where(and(isNotNull(publishedCharacter.featuredAt), ne(publishedCharacter.publicId, hero.publicId)))
+    .returning({ publicId: publishedCharacter.publicId });
+  await db
+    .update(publishedCharacter)
+    .set({ featuredAt: ANCHOR })
+    .where(eq(publishedCharacter.publicId, hero.publicId));
+
+  log(
+    `spotlight pinned to /c/${hero.publicId}` +
+      (cleared.length ? ` (cleared featured_at on ${cleared.length} other catalog row(s))` : ""),
+  );
+}
+
+/** True when the fixtures' content is already in place (a plain re-run's
+ *  no-op check). Keyed on the hero character's FIXED ref: it is the first thing
+ *  seedRich creates and the last thing a --reset removes. */
+async function alreadySeeded(richId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: characterLineage.id })
+    .from(characterLineage)
+    .where(and(eq(characterLineage.userId, richId), eq(characterLineage.shortId, fixedId("char", 0))))
+    .limit(1);
+  return rows.length > 0;
+}
+
+// ── Run ─────────────────────────────────────────────────────────────────────
+async function main(): Promise<void> {
+  let server: ReturnType<typeof spawn> | null = null;
+  try {
+    if (!EXTERNAL) {
+      server = bootServer();
+      if (!(await waitForServer())) throw new Error(`server never came up on :${PORT}`);
+    }
+    console.log(`\nProvisioning accounts against ${BASE}`);
+    const rich = await provision(fixture("rich"));
+    const empty = await provision(fixture("empty"));
+
+    console.log("\nSigning in the admin with its second factor");
+    const { admin, twoFactor } = await ensureAdmin();
+
+    const ids = [rich.userId, empty.userId, admin.userId];
+
+    if (RESET) {
+      console.log("\n--reset: wiping fixture content (accounts and 2FA are kept)");
+      const { failures } = await wipeTestFootprint(pgPool, { ids, keepUsers: true });
+      if (failures.length) throw new Error(`cleanup failed for: ${failures.join(", ")}`);
+    }
+
+    if (await alreadySeeded(rich.userId)) {
+      console.log("\nContent already seeded — nothing to create (pass --reset to rebuild)");
+    } else {
+      console.log("\nSeeding visual-rich");
+      await seedRich(rich.userId, admin.userId, empty.userId);
+      console.log("\nSeeding admin-visible data");
+      await seedAdminData(ids);
+    }
+
+    // The empty account gets a wallet ROW at zero — /settings/billing must
+    // render "$0.00", not the "couldn't load" state (fragility rule 7).
+    await db
+      .insert(schema.wallet)
+      .values({ userId: empty.userId, balanceMicro: 0 })
+      .onConflictDoNothing();
+
+    console.log("\nApplying the determinism sweeps");
+    await backdate(ids);
+    await pinSpotlight(rich.userId);
+
+    const manifest = await buildManifest(rich.userId, twoFactor);
+    mkdirSync(path.dirname(MANIFEST_PATH), { recursive: true });
+    writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
+    console.log(`\n✓ manifest → ${path.relative(process.cwd(), MANIFEST_PATH)}`);
+    console.log(`  spotlight/character ${manifest.publicUrls.character ?? "—"}`);
+    console.log(`  story               ${manifest.publicUrls.story ?? "—"}`);
+    console.log(`  persona             ${manifest.publicUrls.persona ?? "—"}`);
+    console.log(`  gallery images      ${manifest.publicUrls.images.length}`);
+    console.log(`  profile             ${profileUrl(fixture("rich").handle)}`);
+  } finally {
+    if (server?.pid) {
+      try {
+        process.kill(-server.pid, "SIGTERM");
+      } catch {
+        /* already gone */
+      }
+    }
+    await pgPool.end().catch(() => {});
+  }
+}
+
+await main();
