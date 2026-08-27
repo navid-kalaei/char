@@ -31,6 +31,7 @@ import { randomUUID } from "node:crypto";
 import type { LlmTask } from "../src/lib/prompts/tasks.ts";
 import { DEFAULT_SETTINGS, type AppSettings } from "../src/lib/settings/settings-schema.ts";
 import { singleQuotedDialogue } from "./evals/validators.ts";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 for (const key of ["CHAR_SECRETS_KEY", "BETTER_AUTH_SECRET"]) {
   if (!process.env[key]) {
     const m = readFileSync(".env.local", "utf8").match(new RegExp(`^\\s*${key}\\s*=\\s*(.*)$`, "m"));
@@ -264,10 +265,10 @@ const managedSettings: AppSettings = {
   const spent = debits.reduce((s, d) => s + Math.abs(Number(d.amount_micro)), 0);
   console.log(`      ↳ total real spend: ${spent} µUSD ($${(spent / 1_000_000).toFixed(4)})`);
 
-  // Cleanup — throwaway user rows only.
-  for (const t of ["llm_task_run", "wallet_ledger", "wallet_reserve", "wallet", "chat_rate_hit"]) {
-    await pgPool.query(`DELETE FROM ${t} WHERE user_id = $1`, [USER]).catch(() => {});
-  }
+  // Cleanup — the ONE sweep (docs/operations/test-db-hygiene.md). The hand-rolled
+  // list this replaced missed usage_event + analytics_event, which is exactly the
+  // drift test:db-residue exists to catch (it was red on those rows).
+  await wipeTestFootprint(pgPool, { ids: [USER], keepUsers: true });
   await pgPool.end();
 
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";

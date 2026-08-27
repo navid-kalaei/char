@@ -20,6 +20,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureDatabaseUrl } from "./test-support.ts";
+import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { randomUUID } from "node:crypto";
 import type { RunTaskArgs } from "../src/lib/prompts/task-executor.ts";
 import type { CharModel } from "../src/lib/billing/char-catalog.ts";
@@ -599,8 +600,12 @@ async function main() {
   }
 
   // Cleanup. Prompt rows stay in place (seeded/active) for the app + other suites.
+  // The phase-local `wipe()` above is a fast money-table reset; the FINAL sweep is
+  // the shared one (docs/operations/test-db-hygiene.md), because the hand-rolled
+  // list misses side-effect rows — analytics_event was leaking here.
   platformMod.setPromptPlatform(new platformMod.FakePlatform());
   await wipe();
+  await wipeTestFootprint(pgPool, { ids: [UA, UB], keepUsers: true });
   await pgPool.end();
 
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
