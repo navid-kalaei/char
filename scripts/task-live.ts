@@ -30,6 +30,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { LlmTask } from "../src/lib/prompts/tasks.ts";
 import { DEFAULT_SETTINGS, type AppSettings } from "../src/lib/settings/settings-schema.ts";
+import { singleQuotedDialogue } from "./evals/validators.ts";
 for (const key of ["CHAR_SECRETS_KEY", "BETTER_AUTH_SECRET"]) {
   if (!process.env[key]) {
     const m = readFileSync(".env.local", "utf8").match(new RegExp(`^\\s*${key}\\s*=\\s*(.*)$`, "m"));
@@ -185,6 +186,14 @@ const managedSettings: AppSettings = {
     !greet.includes("Lost again, little wanderer"),
     greet.slice(0, 100),
   );
+
+  // Symptom #1 (audit W1/CR1): the seeds now carry QUOTE_RULE, and the chat
+  // runtime these cards feed demands "double quotes". This is the LIVE proof the
+  // model actually obeys it — the static half is scripts/eval-validator-tests.ts.
+  for (const t of ["generate_dialogue_examples", "generate_first_message", "generate_alternate_greeting"] as const) {
+    const bad = singleQuotedDialogue(outputs[t] ?? "");
+    check(`${t}: dialogue is double-quoted`, bad.length === 0, bad.map((b) => `'${b}'`).join(" | "));
+  }
 
   // ── 3. Minimal context (description only) ──────────────────────────────────
   console.log("\n  minimal context (description only):");
