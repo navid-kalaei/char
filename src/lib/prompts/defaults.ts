@@ -17,6 +17,14 @@
 export const DEFAULT_SYSTEM_PROMPT =
   "You are a roleplay engine. Reply as {{char}} would, staying fully in character. Never break character and never describe yourself as an AI.";
 
-/** Default `summaryPrompt` — the user-turn instruction for the running summary. */
+/** Default `summaryPrompt` — the user-turn instruction for the running summary.
+ *
+ *  Ownership split (audit S2, fragility rule 3 — one rule, one home): the LENGTH
+ *  and the PRIORITY of what to preserve belong to the budget-driven rule the
+ *  summariser prepends ("Compress to at most N tokens. Preserve, in priority
+ *  order: …"), which is derived from the live model's actual token cap. This
+ *  template owns STYLE only, so a user editing it cannot contradict the budget.
+ *  The old text restated both — a second, half-disagreeing "preserve" list and a
+ *  fixed 4–8 bullet count that fought the token cap. */
 export const DEFAULT_SUMMARY_PROMPT =
-  "Summarise the roleplay so far in 4–8 bullet points. Preserve: key facts about {{char}} and {{user}}, the current scene/location, unresolved threads, emotional state, and any commitments made. Write in third person, present tense, no chit-chat.";
+  "Write the updated summary as terse bullet points, third person, present tense, no chit-chat.";

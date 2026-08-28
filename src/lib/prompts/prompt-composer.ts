@@ -341,7 +341,10 @@ interface HistoryState extends FixedState {
  * than an ordering convention: you cannot even reference the droppables here.
  */
 export interface MustSendBlock {
-  coreSystemContent: string;
+  /** Non-droppable content of the stable-prefix head message (audit C1). */
+  coreStableContent: string;
+  /** Non-droppable content of the volatile head message (style guard, notes). */
+  coreVolatileContent: string;
   opener: string | null;
   depthInjections: DepthInjection[];
   continuityReminder: string;
@@ -367,7 +370,12 @@ export interface MustSendBlock {
  */
 export function computeOverflow(mb: MustSendBlock, count: Count): boolean {
   if (mb.inputBudget === Infinity) return false;
-  let tokens = count(mb.coreSystemContent) + MESSAGE_FRAMING_TOKENS;
+  // Two head messages since the C1 split — each pays its own framing.
+  let tokens =
+    count(mb.coreStableContent) +
+    MESSAGE_FRAMING_TOKENS +
+    count(mb.coreVolatileContent) +
+    MESSAGE_FRAMING_TOKENS;
   if (mb.opener) tokens += count(mb.opener) + MESSAGE_FRAMING_TOKENS;
   for (const inj of mb.depthInjections) tokens += count(inj.content) + MESSAGE_FRAMING_TOKENS;
   tokens += count(mb.continuityReminder) + MESSAGE_FRAMING_TOKENS;
@@ -424,13 +432,50 @@ function isDroppableSystemPart(source: string): boolean {
   );
 }
 
-/** Upper-bound token reserve for the recalled-memory block (text + 8 framing per
+/**
+ * The stable/volatile partition (audit C1): which system parts belong to the
+ * cacheable STABLE-PREFIX head message. Everything else — lorebook hits (incl.
+ * the dynamic memory book), the running summary, author's notes, and the style
+ * guard (stable text, but deliberately kept LAST in the head content, so it
+ * rides the volatile message's tail) — renders into the VOLATILE head message
+ * placed after it. The partition is a pure function of `source`, so the
+ * route's pre-flight probe and the real compose split identically (§11.16).
+ * buildSystemParts pushes stable parts first; this predicate must stay in sync
+ * with that ordering (the cache-prefix guard test pins both).
+ */
+function isStablePrefixPart(source: string): boolean {
+  return (
+    !source.startsWith("lorebook:") &&
+    source !== "chat.summary" &&
+    !source.startsWith("settings.authorsNote") &&
+    source !== "composer.style"
+  );
+}
+
+/** Per-item framing reserved for one recalled-memory bullet: the `- ` plus the
+ *  provenance prefix `(earlier, turn ~N)` (audit M3). ONE const — the reserve and
+ *  the mem-tier cap below must agree, or a block is rendered that the budget never
+ *  paid for. */
+const MEMORY_ITEM_FRAMING_TOKENS = 16;
+
+/** Upper-bound token reserve for the recalled-memory block (text + framing per
  * item, 16 for the wrapper) — reserved before history so the budget accounts for it. */
 function memReserve(memoryCandidates: MemoryItem[], count: Count): number {
   return memoryCandidates.reduce(
-    (sum, m) => sum + count(m.text) + 8,
+    (sum, m) => sum + count(m.text) + MEMORY_ITEM_FRAMING_TOKENS,
     memoryCandidates.length ? 16 : 0
   );
+}
+
+/**
+ * Audit M3 — the rough position of a recalled message, as a 1-based turn number.
+ * `index` is a MESSAGE index and a turn is a user+assistant pair, so this is
+ * approximate by construction (hence the `~` in the rendered prefix): recall
+ * bullets are otherwise bare text, and the model cannot order two recalled facts
+ * that conflict ("she is in the tavern" vs "she left").
+ */
+export function recallTurnOf(index: number): number {
+  return Math.max(1, Math.round((index + 1) / 2));
 }
 
 /** The non-system fixed cost that shares the window with history: continuity
@@ -546,27 +591,6 @@ export function buildSystemParts(
     });
   }
 
-  // Author's note at top.
-  if (
-    settings.authorsNote.trim() &&
-    settings.authorsNotePosition === PERSONA_POSITION.TOP_AN
-  ) {
-    systemParts.push({
-      label: "Author's note",
-      body: tmpl(settings.authorsNote),
-      source: "settings.authorsNote(top)",
-    });
-  }
-
-  // World info — before character info.
-  for (const e of wiBefore) {
-    systemParts.push({
-      label: `World info · ${e.title || "(untitled)"}`,
-      body: tmpl(e.content),
-      source: `lorebook:${e.id}`,
-    });
-  }
-
   // Character info.
   if (character.description) {
     systemParts.push({
@@ -613,15 +637,6 @@ export function buildSystemParts(
     }
   }
 
-  // World info — after character info.
-  for (const e of wiAfter) {
-    systemParts.push({
-      label: `World info · ${e.title || "(untitled)"}`,
-      body: tmpl(e.content),
-      source: `lorebook:${e.id}`,
-    });
-  }
-
   // Persona description (IN_PROMPT / AFTER_CHAR).
   if (
     persona &&
@@ -645,6 +660,47 @@ export function buildSystemParts(
       label: "Example dialogue",
       body: tmpl(character.messageExample),
       source: "character.messageExample",
+    });
+  }
+
+  // ── Stable/volatile boundary (audit C1) ──────────────────────────────────
+  // Everything ABOVE changes only when the user edits card/persona/settings and
+  // is rendered as the STABLE-PREFIX head message, so provider-side prefix
+  // caching survives turn-to-turn. Everything below rewrites per turn (lorebook
+  // hits fire off the last 12 messages, the dynamic memory book rides the same
+  // engine, the summary refreshes, author's notes steer mid-chat) and is
+  // rendered as the VOLATILE head message after it — see isStablePrefixPart.
+  // Deliberate ST-order deviation: before-char world info and a top author's
+  // note used to sit ahead of the card blocks; keeping them there would rewrite
+  // the cacheable prefix on nearly every turn (owner-approved, session 8).
+
+  // Author's note at top.
+  if (
+    settings.authorsNote.trim() &&
+    settings.authorsNotePosition === PERSONA_POSITION.TOP_AN
+  ) {
+    systemParts.push({
+      label: "Author's note",
+      body: tmpl(settings.authorsNote),
+      source: "settings.authorsNote(top)",
+    });
+  }
+
+  // World info — before character info (relative order among entries kept).
+  for (const e of wiBefore) {
+    systemParts.push({
+      label: `World info · ${e.title || "(untitled)"}`,
+      body: tmpl(e.content),
+      source: `lorebook:${e.id}`,
+    });
+  }
+
+  // World info — after character info.
+  for (const e of wiAfter) {
+    systemParts.push({
+      label: `World info · ${e.title || "(untitled)"}`,
+      body: tmpl(e.content),
+      source: `lorebook:${e.id}`,
     });
   }
 
@@ -882,7 +938,7 @@ export function computeFixedTokens(
     const kept: typeof memoryCandidates = [];
     let memSpent = 16;
     for (const m of [...memoryCandidates].sort((a, b) => a.index - b.index)) {
-      const c = count(m.text) + 8;
+      const c = count(m.text) + MEMORY_ITEM_FRAMING_TOKENS;
       if (memSpent + c > memCap) continue;
       kept.push(m);
       memSpent += c;
@@ -1083,7 +1139,6 @@ export function assembleMessages(
   const { userName, tmpl, count } = ctx;
   const {
     systemParts,
-    systemContent,
     opener,
     includedHistory,
     depthInjections,
@@ -1103,8 +1158,21 @@ export function assembleMessages(
     limit,
   } = hist;
 
+  // The two-message head (audit C1): the stable prefix — byte-identical between
+  // consecutive turns unless the user edits card/persona/settings — then the
+  // volatile system message (lorebook hits, summary, notes, style guard). The
+  // style guard is always present, so the head is always exactly TWO messages.
   const annotated: ComposedMessage[] = [];
-  annotated.push({ role: "system", content: systemContent, source: "system(composed)" });
+  annotated.push({
+    role: "system",
+    content: renderSystem(systemParts.filter((p) => isStablePrefixPart(p.source))),
+    source: "system(stable)",
+  });
+  annotated.push({
+    role: "system",
+    content: renderSystem(systemParts.filter((p) => !isStablePrefixPart(p.source))),
+    source: "system(volatile)",
+  });
 
   if (opener) {
     annotated.push({
@@ -1128,9 +1196,11 @@ export function assembleMessages(
   }
 
   // Splice depth injections from deepest first so insertion indices stay stable.
+  // Floor 2, not 1: the head is two system messages since the C1 split, and an
+  // injection landing BETWEEN them would rewrite the cacheable stable prefix.
   depthInjections.sort((a, b) => b.depth - a.depth);
   for (const inj of depthInjections) {
-    const insertIndex = Math.max(1, annotated.length - inj.depth);
+    const insertIndex = Math.max(2, annotated.length - inj.depth);
     annotated.splice(insertIndex, 0, {
       role: inj.role,
       content: inj.content,
@@ -1146,8 +1216,10 @@ export function assembleMessages(
     .filter((m) => m.index < includedStartIndex)
     .sort((a, b) => a.index - b.index);
   if (injectMemories.length > 0) {
+    // Each bullet carries its rough position so conflicting recalls can be ordered
+    // (audit M3). Sorted oldest→newest already, so the numbers read as a timeline.
     const bulletList = injectMemories
-      .map((m) => `- ${tmpl(m.text)}`)
+      .map((m) => `- (earlier, turn ~${recallTurnOf(m.index)}) ${tmpl(m.text)}`)
       .join("\n");
     annotated.push({
       role: "system",
@@ -1223,17 +1295,23 @@ export function assembleMessages(
 
   // `overflow` is decided from the MUST-SEND block only — re-measured, and blind to
   // the summary and the recalled memories by construction (see MustSendBlock /
-  // computeOverflow). coreSystemContent drops EVERY droppable that lives inside the
-  // composed system message — example dialogue, non-depth lorebook, and the summary
+  // computeOverflow). The core contents drop EVERY droppable that lives inside the
+  // head messages — example dialogue, non-depth lorebook, and the summary
   // (isDroppableSystemPart) — not just the summary: any of them can be shed by
   // graceful degradation, so counting a survivor would make `overflow` depend on how
   // deep degradation ran (hence on the memory reserve), letting the pre-flight probe
-  // false-reject. The recalled-memory block is a separate message and isn't in this set.
-  const coreSystemContent = renderSystem(
-    systemParts.filter((p) => !isDroppableSystemPart(p.source))
+  // false-reject. The recalled-memory block is a separate message and isn't in this
+  // set. Since the C1 split the head is two messages, each measured with its own
+  // framing — the partition is source-based, so probe parity holds.
+  const corePartsForOverflow = systemParts.filter((p) => !isDroppableSystemPart(p.source));
+  const coreStableContent = renderSystem(
+    corePartsForOverflow.filter((p) => isStablePrefixPart(p.source))
+  );
+  const coreVolatileContent = renderSystem(
+    corePartsForOverflow.filter((p) => !isStablePrefixPart(p.source))
   );
   const overflow = computeOverflow(
-    { coreSystemContent, opener, depthInjections, continuityReminder, sceneBlock, postHistory, inputBudget },
+    { coreStableContent, coreVolatileContent, opener, depthInjections, continuityReminder, sceneBlock, postHistory, inputBudget },
     count
   );
 

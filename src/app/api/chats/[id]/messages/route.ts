@@ -530,6 +530,9 @@ async function runTurn(
         // Reasoning/thinking tokens (subset of completion) when the provider
         // reports them; null on the estimate path (we can't infer thinking).
         reasoningTokens: args.providerUsage ? args.providerUsage.reasoningTokens : null,
+        // Prefix-cache reads (subset of prompt tokens) — audit C1's hit-rate
+        // metric; null on the estimate path.
+        cachedTokens: args.providerUsage ? args.providerUsage.cachedTokens : null,
         tokenSource: args.providerUsage ? "provider" : "estimated",
         ttftMs: args.ttftMs,
         generationDurationMs: args.durationMs,
@@ -560,6 +563,7 @@ async function runTurn(
           servedModel: servedBackend?.model ?? (charModel ? null : settings.connection.model),
           mode: swipe ? "swipe" : continueTurn ? "continue" : "append",
           ttftMs: args.ttftMs,
+          cachedTokens: args.providerUsage?.cachedTokens ?? null,
           source: charModel ? MANAGED_SOURCE : settings.connection.source,
         },
       });

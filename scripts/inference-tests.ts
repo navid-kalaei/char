@@ -77,7 +77,7 @@ async function main() {
       mock([
         { type: "text", text: "Hello" },
         { type: "text", text: ", world" },
-        { type: "usage", promptTokens: 12, completionTokens: 3, reasoningTokens: 0, costUsd: 0.0004, servedHost: "deepinfra" },
+        { type: "usage", promptTokens: 12, completionTokens: 3, reasoningTokens: 0, cachedTokens: 8, costUsd: 0.0004, servedHost: "deepinfra" },
       ])
     );
     check("stream: status 200", res.status === 200);
@@ -87,6 +87,11 @@ async function main() {
     check("stream: usage chunk present", usage?.prompt_tokens === 12 && usage?.completion_tokens === 3);
     check("stream: total_tokens summed", usage?.total_tokens === 15);
     check("stream: openrouter cost passed through", usage?.cost === 0.0004);
+    // C1: cached prompt tokens survive the synthesize→parse round trip.
+    check(
+      "stream: cached tokens passed through",
+      (usage as unknown as { prompt_tokens_details?: { cached_tokens?: number } })?.prompt_tokens_details?.cached_tokens === 8
+    );
     // P5: the SERVING host rides the same usage chunk as the cost, so the settle
     // meta can attribute margin/latency per host and a silent `provider.order`
     // fallback stops being invisible.
@@ -99,7 +104,7 @@ async function main() {
     const res = await partsToSseResponse(
       mock([
         { type: "text", text: "hi" },
-        { type: "usage", promptTokens: 5, completionTokens: 1, reasoningTokens: 0, costUsd: null, servedHost: null },
+        { type: "usage", promptTokens: 5, completionTokens: 1, reasoningTokens: 0, cachedTokens: 0, costUsd: null, servedHost: null },
       ])
     );
     const { usage } = await readSse(res);
@@ -107,6 +112,7 @@ async function main() {
     // Same rule for the host: absent means "the source never told us", which must
     // stay distinguishable from "it told us, and it was the fallback".
     check("stream: null served host omitted", usage !== null && !("provider" in (usage as object)));
+    check("stream: zero cached tokens omitted", usage !== null && !("prompt_tokens_details" in (usage as object)));
   }
 
   // --- pre-stream error → non-ok Response (route fails over / classifies) ---
@@ -143,7 +149,7 @@ async function main() {
       mock([
         { type: "text", text: "Sum" },
         { type: "text", text: "mary." },
-        { type: "usage", promptTokens: 100, completionTokens: 20, reasoningTokens: 0, costUsd: null, servedHost: null },
+        { type: "usage", promptTokens: 100, completionTokens: 20, reasoningTokens: 0, cachedTokens: 0, costUsd: null, servedHost: null },
       ])
     );
     check("json: status 200", res.status === 200);

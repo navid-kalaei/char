@@ -65,6 +65,10 @@ export interface UsageEvent {
    * spent reasoning (billed at the output rate). Null on the estimate path or
    * when the provider doesn't report it. */
   reasoningTokens?: number | null;
+  /** Prompt tokens served from the provider's prefix cache — the subset of
+   * promptTokens billed at the cached-input rate (audit C1's hit-rate metric).
+   * Null on the estimate path. */
+  cachedTokens?: number | null;
   /** Whether the counts came from the provider or our tokenizer estimate. */
   tokenSource: "provider" | "estimated";
   /** Server-observed time-to-first-token: ms from the start of reading the
@@ -128,6 +132,7 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
         completionTokens: completion,
         totalTokens: total,
         reasoningTokens: e.reasoningTokens != null ? Math.max(0, Math.round(e.reasoningTokens)) : null,
+        cachedTokens: e.cachedTokens != null ? Math.max(0, Math.round(e.cachedTokens)) : null,
         tokenSource: e.tokenSource,
         ttftMs: e.ttftMs ?? null,
         generationDurationMs: e.generationDurationMs ?? null,

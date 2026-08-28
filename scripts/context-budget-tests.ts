@@ -182,9 +182,11 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
 
   // Integration: the composed system message carries the centralized fragments.
   const c5 = compose({ character, persona: null, settings, lorebooks: [], history: [{ id: "m0", role: "user", content: "hi" }] as ChatMessage[], summary: "", budget: big });
-  const sys5 = c5.messages.find((m) => m.role === "system")?.content ?? "";
-  check("item#5 composed system message embeds the precedence preamble", sys5.includes(PRECEDENCE_PREAMBLE));
-  check("item#5 composed system message embeds the style guard", sys5.includes(buildStyleGuard(character.name, "User")) || sys5.includes("Keep replies tight (1–3 short paragraphs)"));
+  // The head is TWO system messages since the C1 stable/volatile split: the
+  // preamble leads the stable prefix, the style guard tails the volatile message.
+  const sys5 = c5.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  check("item#5 composed head embeds the precedence preamble", sys5.includes(PRECEDENCE_PREAMBLE));
+  check("item#5 composed head embeds the style guard", sys5.includes(buildStyleGuard(character.name, "User")) || sys5.includes("Keep replies tight (1–3 short paragraphs)"));
 
   const composerSrc5 = readFileSync(new URL("../src/lib/prompts/prompt-composer.ts", import.meta.url), "utf8");
   check("item#5 composer no longer inlines the preamble literal", !composerSrc5.includes("The sections below describe a fictional character for you to roleplay."));

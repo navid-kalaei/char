@@ -64,6 +64,10 @@ export const usageEvent = pgTable(
     // Reasoning/thinking tokens (subset of completion_tokens) for thinking models,
     // when the provider reports them. Nullable: older rows + the estimate path.
     reasoningTokens: integer("reasoning_tokens"),
+    // Prompt tokens served from the provider's prefix cache (subset of
+    // prompt_tokens) — audit C1's hit-rate metric. Nullable: older rows + the
+    // estimate path; 0 = provider reported and nothing was cached.
+    cachedTokens: integer("cached_tokens"),
     tokenSource: text("token_source", { enum: TOKEN_SOURCES }).notNull(),
     ttftMs: integer("ttft_ms"),
     generationDurationMs: integer("generation_duration_ms"),

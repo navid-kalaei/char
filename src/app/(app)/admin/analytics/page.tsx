@@ -125,7 +125,11 @@ async function OverviewTab({ range }: { range: Range }) {
         <StatCard
           label="Tokens"
           value={fmtNum(ov.tokensIn + ov.tokensOut)}
-          sub={`${fmtNum(ov.tokensIn)} in · ${fmtNum(ov.tokensOut)} out`}
+          sub={`${fmtNum(ov.tokensIn)} in · ${fmtNum(ov.tokensOut)} out${
+            ov.tokensCached > 0 && ov.tokensIn > 0
+              ? ` · ${Math.round((ov.tokensCached / ov.tokensIn) * 100)}% cached`
+              : ""
+          }`}
         />
         {/* NOT revenue, and not "what char spent": usage_event covers EVERY
             inference — a managed row carries char's provider COGS, a BYOK row

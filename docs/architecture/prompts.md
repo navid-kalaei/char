@@ -33,6 +33,13 @@ never reach `fs` through the pure prompt modules.
 > pieces into a turn — the five-stage pipeline, the token budget, the "re-measure the
 > assembled prompt" accounting loop, and the pre-flight overflow reject — is documented in
 > [`memory-pipeline.md` §"Prompt composition order"](./memory-pipeline.md#part-4--prompt-composition-order).
+> Since 2026-08-27 (audit C1/F6) the head is **two** system messages — a byte-stable
+> cacheable prefix (card/persona/settings) and a volatile message (lore, memory book,
+> summary, author's notes, style guard) — so provider prefix caching survives normal
+> turns. `prompt-composer.cache-prefix.test.ts` pins the byte identity; per-turn cache
+> reads are captured as `ProviderUsage.cachedTokens` → `usage_event.cached_tokens` →
+> the /admin/analytics Tokens card, and BYOK `claude` turns additionally stamp an
+> Anthropic `cache_control` breakpoint on the stable prefix (`resolveUpstream`).
 
 ### Coexistence with `memory-prompts.ts` (Item #6)
 

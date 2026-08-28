@@ -478,24 +478,32 @@ everything older.
 
 # Part 4 — Prompt composition order
 
-`compose()` (`prompt-composer.ts`) assembles two parts: a single **system message**
-at the top, then the **conversation message array**. Top to bottom:
+`compose()` (`prompt-composer.ts`) assembles **two head system messages** (the
+stable/volatile split, audit C1 — 2026-08-27), then the **conversation message
+array**. The STABLE PREFIX changes only when the user edits card/persona/
+settings, so provider-side automatic prefix caching (DeepSeek-style) survives
+turn-to-turn; everything that rewrites per turn — lorebook hits, the entity
+memory book, the summary, author's notes — rides the VOLATILE message after it.
+The partition is `isStablePrefixPart()` and the byte-identity is pinned by
+`prompt-composer.cache-prefix.test.ts`. Top to bottom:
 
 ```
-┌─ SYSTEM MESSAGE (one system-role block) ─────────────────────────┐
+┌─ SYSTEM MESSAGE 1 — STABLE PREFIX (cacheable) ───────────────────┐
 │  1. Operating rules (precedence preamble)                        │
 │  2. System prompt (card or operator)                             │
 │  3. Content rules (NSFW)                                         │
-│  4. Author's note (if positioned "top")                          │
-│  5. ▶ World info · BEFORE char   ← ENTITY MEMORY (+ authored lore)│
-│  6. Character description / personality / scenario               │
-│  7. Demoted card directives (untrusted imported cards)          │
-│  8. ▶ World info · AFTER char    ← (entity/lore w/ AFTER_CHAR)    │
-│  9. Persona description                                          │
-│ 10. Example dialogue                                            │
+│  4. Character description / personality / scenario               │
+│  5. Demoted card directives (untrusted imported cards)          │
+│  6. Persona description                                          │
+│  7. Example dialogue                                            │
+└──────────────────────────────────────────────────────────────────┘
+┌─ SYSTEM MESSAGE 2 — VOLATILE (rewrites per turn) ────────────────┐
+│  8. Author's note (if positioned "top")                          │
+│  9. ▶ World info · BEFORE char   ← ENTITY MEMORY (+ authored lore)│
+│ 10. ▶ World info · AFTER char    ← (entity/lore w/ AFTER_CHAR)    │
 │ 11. ▶ "Story so far (summary of earlier events)"  ← SUMMARY      │
 │ 12. Author's note (in-prompt / bottom)                          │
-│ 13. Style guard                                                 │
+│ 13. Style guard (always present → the head is always 2 messages) │
 └──────────────────────────────────────────────────────────────────┘
    … verbatim conversation history (with depth injections inline) …
    ▶ "Relevant earlier moments (recalled from this conversation)"
@@ -506,9 +514,11 @@ at the top, then the **conversation message array**. Top to bottom:
 
 **Where each memory channel lands & why:**
 
-- **Entity memory** → system block, `World info · <name>` **before the character
-  description** (`:269-276`), because `buildMemoryBook` stamps `position:
-  BEFORE_CHAR`. Stable canonical facts, framed next to "who this character is." (The
+- **Entity memory** → the VOLATILE head message, `World info · <name>`
+  (`buildMemoryBook` stamps `position: BEFORE_CHAR`; since the C1 split
+  before/after-char order only orders entries *within* the volatile message —
+  both land after the card blocks, because the memory book rewrites every
+  extraction pass and would otherwise invalidate the cacheable prefix). (The
   `depth: 4` on memory entries is effectively unused — depth only applies to
   `AT_DEPTH_*` positions.)
 - **Summary** → system block, "Story so far," after example dialogue (`:374-378`),

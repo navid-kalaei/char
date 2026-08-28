@@ -704,7 +704,8 @@ console.log("\n10. §11.22 — a big card on a small model shrinks to fit instea
 console.log("\n11. §11.16 item 1 — computeOverflow decides from the must-send block alone");
 {
   const smallBlock = {
-    coreSystemContent: "a short system message",
+    coreStableContent: "a short system message",
+    coreVolatileContent: "style guard.",
     opener: null,
     depthInjections: [],
     continuityReminder: "continue.",
@@ -715,9 +716,9 @@ console.log("\n11. §11.16 item 1 — computeOverflow decides from the must-send
   check("computeOverflow: a must-send block well under the budget does NOT overflow", computeOverflow(smallBlock, count) === false);
   check(
     "computeOverflow: a must-send block over the budget DOES overflow",
-    computeOverflow({ ...smallBlock, coreSystemContent: filler("x", 5000) }, count) === true,
+    computeOverflow({ ...smallBlock, coreStableContent: filler("x", 5000) }, count) === true,
   );
-  check("computeOverflow: budgeting off (Infinity) never overflows", computeOverflow({ ...smallBlock, coreSystemContent: filler("x", 5000), inputBudget: Infinity }, count) === false);
+  check("computeOverflow: budgeting off (Infinity) never overflows", computeOverflow({ ...smallBlock, coreStableContent: filler("x", 5000), inputBudget: Infinity }, count) === false);
   // The post-history slot and depth injections are must-send and DO count toward it.
   check(
     "computeOverflow: a huge post-history slot alone can overflow (it is must-send)",
@@ -826,7 +827,7 @@ console.log("\n12. §11.16 item 2 — the assembled prompt is re-measured and sh
 // src/app/api/chat/route.ts rejects an overflowing turn in a PRE-FLIGHT compose() that runs
 // BEFORE the memories are recalled — so it composes with `retrievedMemories: []`. That is
 // safe ONLY if `overflow` is identical with and without those memories. It was NOT:
-// computeOverflow measured a must-send core (`coreSystemContent`) that still contained the
+// computeOverflow measured a must-send core (`coreStableContent`) that still contained the
 // DROPPABLE example dialogue / non-depth lorebook, and recalled memories inflate fixedTokens
 // → drive graceful degradation deeper → drop those droppables → shrink the measured core. So
 // the memory-less probe degraded LESS, kept a fat droppable in its must-send block, and
@@ -981,7 +982,8 @@ console.log("\n14. P2 — scene block is must-send + clamped; the reminder is pr
   // computeOverflow counts the scene block (it is must-send): a block bigger than
   // the budget flips overflow even though everything else fits.
   const mb = {
-    coreSystemContent: "short",
+    coreStableContent: "short",
+    coreVolatileContent: "",
     opener: null,
     depthInjections: [],
     continuityReminder: "continue.",

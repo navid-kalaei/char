@@ -28,6 +28,10 @@ export interface SseDelta {
     // Reasoning/thinking tokens (subset of completion_tokens) for thinking models,
     // when the provider reports them (OpenRouter usage:{include:true}).
     completion_tokens_details?: { reasoning_tokens?: number };
+    // Prompt tokens served from the provider's prefix cache (subset of
+    // prompt_tokens) — DeepSeek/OpenAI-style automatic caching, or Anthropic
+    // cache reads normalized by the serving layer. Audit C1's success metric.
+    prompt_tokens_details?: { cached_tokens?: number };
     // The OpenRouter host that actually SERVED this call (margin-integrity-plan
     // P5). Our own synthesized SSE writes it (provider.ts); a real upstream that
     // doesn't report one simply omits it.
@@ -48,6 +52,10 @@ export interface ProviderUsage {
   /** Reasoning/thinking tokens (subset of completionTokens) for thinking models;
    * 0 when the provider doesn't report them. */
   reasoningTokens: number;
+  /** Prompt tokens served from the provider's prefix cache (subset of
+   * promptTokens); 0 when the provider doesn't report them. The measurable half
+   * of audit C1 — the stable-prefix split is only proven by this climbing. */
+  cachedTokens: number;
   /** Present only when the provider reported its own billed cost (OpenRouter) —
    * the caller records that verbatim instead of estimating from the price table. */
   costUsd: number | null;
@@ -71,8 +79,10 @@ export function extractUsage(payload: SseDelta): ProviderUsage | null {
     typeof u.cost === "number" && Number.isFinite(u.cost) && u.cost >= 0 ? u.cost : null;
   const r = u.completion_tokens_details?.reasoning_tokens;
   const reasoningTokens = typeof r === "number" && Number.isFinite(r) && r >= 0 ? r : 0;
+  const cached = u.prompt_tokens_details?.cached_tokens;
+  const cachedTokens = typeof cached === "number" && Number.isFinite(cached) && cached >= 0 ? cached : 0;
   const host = typeof u.provider === "string" ? u.provider.trim() : "";
-  return { promptTokens: p, completionTokens: c, reasoningTokens, costUsd, servedHost: host || null };
+  return { promptTokens: p, completionTokens: c, reasoningTokens, cachedTokens, costUsd, servedHost: host || null };
 }
 
 function extractDeltaText(payload: SseDelta): string {

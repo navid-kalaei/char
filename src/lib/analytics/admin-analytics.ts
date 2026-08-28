@@ -58,6 +58,10 @@ export interface Overview {
   tokensIn: number;
   tokensOut: number;
   costUsd: number;
+  /** Prompt tokens served from provider prefix caches (subset of tokensIn) —
+   *  audit C1's hit-rate metric; the cached share of input is the number the
+   *  composer's stable-prefix split exists to raise. */
+  tokensCached: number;
   /** Admin prompt-playground spend (usage_event.task = 'prompt_playground') —
    *  INCLUDED in costUsd/requests (it is real platform spend), broken out here
    *  so test cost is visibly marked rather than hidden inside the totals. */
@@ -79,6 +83,7 @@ export async function getOverview(r: Range): Promise<Overview> {
       requests: string;
       tin: string;
       tout: string;
+      tcached: string;
       cost: string;
       test_runs: string;
       test_cost: string;
@@ -87,6 +92,7 @@ export async function getOverview(r: Range): Promise<Overview> {
                  count(*) AS requests,
                  coalesce(sum(prompt_tokens),0) AS tin,
                  coalesce(sum(completion_tokens),0) AS tout,
+                 coalesce(sum(cached_tokens),0) AS tcached,
                  coalesce(sum(cost_usd),0) AS cost,
                  count(*) FILTER (WHERE task = ${PLAYGROUND_USAGE_TASK}) AS test_runs,
                  coalesce(sum(cost_usd) FILTER (WHERE task = ${PLAYGROUND_USAGE_TASK}), 0) AS test_cost
@@ -103,6 +109,7 @@ export async function getOverview(r: Range): Promise<Overview> {
     requests: num(e?.requests),
     tokensIn: num(e?.tin),
     tokensOut: num(e?.tout),
+    tokensCached: num(e?.tcached),
     costUsd: num(e?.cost),
     testRuns: num(e?.test_runs),
     testCostUsd: num(e?.test_cost),

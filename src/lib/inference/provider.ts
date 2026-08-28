@@ -70,6 +70,7 @@ export function resolveBaseUrl(
 export type GenPart =
   | { type: "text"; text: string }
   | ({ type: "usage" } & ProviderUsage)
+  | { type: "finish"; finishReason: FinishReason }
   | { type: "error"; status: number; message: string };
 
 // GeneratePayload is declared in connection.ts — the module that BUILDS the body
@@ -378,14 +379,26 @@ export async function* fullStreamToParts<T extends ToolSet>(
           orReasoning ??
           (u as { reasoningTokens?: number } | undefined)?.reasoningTokens ??
           0;
+        // Cache reads are SDK-normalized (audit C1): the OpenRouter provider maps
+        // prompt_tokens_details.cached_tokens and the Anthropic provider maps
+        // cache_read_input_tokens into the same inputTokenDetails field.
+        const cacheRead = u?.inputTokenDetails?.cacheReadTokens;
         yield {
           type: "usage",
           promptTokens: Number.isFinite(u?.inputTokens) ? (u.inputTokens as number) : 0,
           completionTokens: Number.isFinite(u?.outputTokens) ? (u.outputTokens as number) : 0,
           reasoningTokens: typeof reasoning === "number" && Number.isFinite(reasoning) && reasoning > 0 ? reasoning : 0,
+          cachedTokens: typeof cacheRead === "number" && Number.isFinite(cacheRead) && cacheRead > 0 ? cacheRead : 0,
           costUsd: cost,
           servedHost,
         };
+        // The provider's stop reason (audit S1). It used to be dropped here, so
+        // `partsToJsonResponse` built a body with NO `finish_reason` — making a
+        // `content_filter` refusal and a `length` truncation indistinguishable
+        // from a clean empty completion for every non-streaming caller. That is
+        // the entire refusal signal the summariser's escalation router and
+        // entity-extraction's `classifyExtraction` key off.
+        yield { type: "finish", finishReason: normalizeFinishReason(part.finishReason) };
       } else if (part.type === "error") {
         yield { type: "error", status: errorStatus(part.error), message: errorMessage(part.error) };
       } else if (part.type === "abort") {
@@ -443,6 +456,7 @@ export async function partsToSseResponse(parts: AsyncGenerator<GenPart>): Promis
                 completion_tokens: part.completionTokens,
                 total_tokens: part.promptTokens + part.completionTokens,
                 ...(part.reasoningTokens ? { completion_tokens_details: { reasoning_tokens: part.reasoningTokens } } : {}),
+                ...(part.cachedTokens ? { prompt_tokens_details: { cached_tokens: part.cachedTokens } } : {}),
                 ...(part.costUsd !== null ? { cost: part.costUsd } : {}),
                 ...(part.servedHost !== null ? { provider: part.servedHost } : {}),
               },
@@ -452,6 +466,10 @@ export async function partsToSseResponse(parts: AsyncGenerator<GenPart>): Promis
           // Mid-stream error (text already sent) → inline error chunk, as ST does.
           controller.enqueue(sse({ error: { message: part.message } }));
         }
+        // `finish` is deliberately NOT written to the SSE stream: the chat route's
+        // reader has no finish_reason consumer, and adding a `choices` chunk with an
+        // empty delta would change the wire for every streamed turn. The JSON path
+        // (partsToJsonResponse) is the one that needs it.
       };
       if (!first.done) write(first.value);
       try {
@@ -499,12 +517,14 @@ export async function partsToJsonResponse(
 ): Promise<Response> {
   let text = "";
   let usage: ProviderUsage | null = null;
+  let finishReason: FinishReason | null = null;
   let firstError: { status: number; message: string } | null = null;
   for await (const part of parts) {
     if (part.type === "text") {
       text += part.text;
       onText?.(part.text);
     } else if (part.type === "usage") usage = part;
+    else if (part.type === "finish") finishReason = part.finishReason;
     else if (part.type === "error" && !firstError) firstError = part;
   }
   if (firstError && !text) {
@@ -514,7 +534,11 @@ export async function partsToJsonResponse(
     });
   }
   const json = {
-    choices: [{ message: { content: text } }],
+    // `finish_reason` is the OpenAI-shaped field every non-streaming consumer
+    // already reads (readFinishReason / the summariser). Omitted when the
+    // provider never reported one — absent normalizes to "other", the safe
+    // default that behaves like "stop".
+    choices: [{ message: { content: text }, ...(finishReason ? { finish_reason: finishReason } : {}) }],
     ...(usage
       ? {
           usage: {

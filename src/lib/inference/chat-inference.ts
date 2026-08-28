@@ -194,8 +194,22 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
   } else {
     // BYOK: the user's own key, single attempt (no failover).
     const genConnection = { ...connection, maxTokens: effMaxTokens };
+    // Anthropic prefix caching (audit C1): mark the end of the composer's
+    // stable-prefix head message as a cache breakpoint. Claude-only (other
+    // providers cache automatically, and the SDK drops foreign namespaces
+    // anyway); the user's own key pays the one-time +25% cache write and gets
+    // the ~10× cached-read discount on every later turn. Guarded on the head
+    // actually being a system message so a non-composer caller is a no-op.
+    const head = messages[0];
+    const byokMessages =
+      connection.source === "claude" && head && head.role === "system"
+        ? [
+            { ...head, providerOptions: { anthropic: { cacheControl: { type: "ephemeral" as const } } } },
+            ...messages.slice(1),
+          ]
+        : messages;
     const generatePayload = buildGenerateBody(genConnection, {
-      messages,
+      messages: byokMessages,
       stream: true,
       stop,
     });

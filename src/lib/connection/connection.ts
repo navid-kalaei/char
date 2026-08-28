@@ -19,6 +19,15 @@ import type { ModelInfo } from "@/lib/validators";
 export interface WireMessage {
   role: WireRole;
   content: string;
+  /**
+   * Per-message provider directives, passed through to the AI SDK untouched
+   * (providers ignore namespaces that aren't theirs). Only writer today:
+   * resolveUpstream stamps an Anthropic cache_control breakpoint on the
+   * composer's stable-prefix head message for the BYOK `claude` source
+   * (audit C1). Never serialized into an OpenAI-compatible wire body — the AI
+   * SDK owns request building.
+   */
+  providerOptions?: { anthropic?: { cacheControl?: { type: "ephemeral" } } };
 }
 
 // One definition, in the zod module the client validates `/models` responses

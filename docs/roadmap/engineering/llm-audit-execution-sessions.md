@@ -757,7 +757,7 @@ failing test — that regression IS W2) alongside the deliberate PINNED/SAMPLING
 
 ---
 
-## Session 8 — Prompt-caching composer split (C1/F6) — ⬜
+## Session 8 — Prompt-caching composer split (C1/F6) — ✅ DONE
 
 **Model:** Fable 5 · **Effort:** high · **Mode:** plan mode → /feature · **Land alone**
 
@@ -815,11 +815,49 @@ session's Status-board row and its title to ✅ DONE; record leftovers and the
 measured cache-hit numbers under this session's "Leftovers" line.
 ```
 
-**Leftovers:** *(agent fills in)*
+**Leftovers** *(shipped 2026-08-27)*:
+
+- **Measured cache-hit numbers (the deliverable).** Protocol: 8 consecutive real
+  managed turns on `char-deep` (deepseek/deepseek-v4-pro via OpenRouter, served
+  by **Novita** every turn), author's note rewritten before EVERY turn (worst-case
+  volatile-head churn), ~10 s between turns, fresh chat, ~650-token card.
+  - **Before (single mutating head, pre-split composer): `cached_tokens` = 0 on
+    all 8 turns** (0 of 11,315 input tokens) — the AN rewrite sits ~100 tokens
+    into the head, ahead of the card, so every turn diverged below the provider's
+    first cache block.
+  - **After (stable/volatile split): 3,328 of 11,311 input tokens cached (29 %
+    overall)** — per-turn `cached/prompt`: 768/808 (95 %), 512/1006, 0/1151,
+    256/1265, 768/1404, 512/1706, 0/1812, 512/2159. Hits are quantized to the
+    host's 256-token blocks; the two zero turns are provider-side replica cache
+    misses (same host, same bytes — outside our control). Turn 1's 95 % is
+    cross-chat reuse: the same card yields byte-identical prefixes across chats.
+  - OpenRouter's `usage.cost` is recorded verbatim, so the cached-input discount
+    lands in COGS automatically wherever the upstream applies one.
+- **Anthropic `cache_control` breakpoint shipped but not live-fired** — stamped on
+  the stable prefix for BYOK `claude` in `resolveUpstream` (the @ai-sdk/anthropic
+  block-merge path was verified in the installed SDK source; no BYOK Anthropic key
+  was available to live-test). First real BYOK claude chat should be checked for
+  `cache_read_input_tokens` in its usage row.
+- **Non-stream task paths don't capture cached tokens** (`parseInferenceResponse`,
+  `partsToJsonResponse` — runTask/summariser/screens): deliberate skip; their
+  prompts are one-shot per job, no cache story yet. Same for per-row user-facing
+  display (`UsageRowSchema`/`rowFrom` — the reasoningTokens precedent).
+- **Degradation/shrink can still rewrite the stable prefix under extreme budget
+  pressure** (tiny windows) — accepted: that's the degraded path, cache loss there
+  is the least of its problems.
+- **Pre-existing `test:db-residue` failures on the dev DB** (probe-admin users +
+  5 older vanished users in `usage_event`/`chat_rate_hit`/`character_lineage`) —
+  NOT from this session (its cachemeasure users were wiped clean); left as found.
+- Session summariser note: `deepseek-v4-pro` is a hybrid reasoning model — with a
+  small user `maxTokens` (≤192) the whole completion budget can be eaten by
+  reasoning, yielding an EMPTY visible reply (the route's empty-stream branch, no
+  usage row, no error surfaced to the sender). Pre-existing behavior, observed
+  during measurement; worth a look in session 9/10 (surface something rather than
+  a silent non-reply).
 
 ---
 
-## Session 9 — Summariser pin + instruction merge (S1, S2, M3) — ⬜
+## Session 9 — Summariser pin + instruction merge (S1, S2, M3) — ✅ DONE
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
 

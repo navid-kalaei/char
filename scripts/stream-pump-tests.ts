@@ -178,6 +178,15 @@ async function main() {
     const usage = await events([delta("a"), usageEvent(7, 3, 0.01), DONE]);
     const u = usage.find((e) => e.type === "usage");
     check("sse: usage parsed", u?.type === "usage" && u.promptTokens === 7 && u.completionTokens === 3 && u.costUsd === 0.01);
+    check("sse: cached tokens default to 0 when unreported", u?.type === "usage" && u.cachedTokens === 0);
+
+    // C1: a provider prompt_tokens_details.cached_tokens chunk reaches ProviderUsage.
+    const cachedEvs = await events([
+      dataEvent({ choices: [], usage: { prompt_tokens: 9, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 6 } } }),
+      DONE,
+    ]);
+    const cu = cachedEvs.find((e) => e.type === "usage");
+    check("sse: cached tokens parsed from prompt_tokens_details", cu?.type === "usage" && cu.cachedTokens === 6);
 
     const errd = await events([delta("a"), errorEvent("boom"), delta("never"), DONE]);
     check("sse: error event surfaces", errd.some((e) => e.type === "error" && e.rawMessage === "boom"));
