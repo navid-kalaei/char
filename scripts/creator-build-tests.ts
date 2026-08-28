@@ -38,6 +38,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
+import { blueprintDriftWarnings } from "../src/lib/characters/creator-schema.ts";
 ensureDatabaseUrl();
 // Must be set before the modules that read them are imported. The tiny fake
 // cost keeps 6 stages + a portrait under the flat price, so the negative-margin
@@ -1210,7 +1211,7 @@ async function main() {
       opening_angles: ["a", "b", "c"],
       tone: ["noir"],
     };
-    const drifted = builder.blueprintDriftWarnings(
+    const drifted = blueprintDriftWarnings(
       bp,
       "She polished the Tessara Diamond while thinking of Hessler.",
     );
@@ -1221,7 +1222,7 @@ async function main() {
     );
     check(
       "drift: exact matches and unrelated words are silent",
-      builder.blueprintDriftWarnings(bp, "The Tessera Diamond gleamed beside a Lantern.").length === 0,
+      blueprintDriftWarnings(bp, "The Tessera Diamond gleamed beside a Lantern.").length === 0,
     );
   }
 

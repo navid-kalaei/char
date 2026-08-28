@@ -93,6 +93,11 @@ jobs:
       - name: Unit tests (vitest)
         run: npm test
 
+      # Layer-1 eval validators (audit §5) — pure graders over model output, no
+      # database and no provider calls, so they belong beside the vitest job.
+      - name: Eval validators
+        run: npm run test:evals
+
   # Full database pipeline against a fresh Postgres (pgvector image, matching prod):
   # ordered bootstrap → status gate → auth-mirror drift guard → rollback round-trip
   # → the integration suites. Proves the whole migration + ORM stack from empty.

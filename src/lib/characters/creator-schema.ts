@@ -832,3 +832,52 @@ export const creatorSectionRerollWireSchema = z.object({
   ok: z.literal(true),
   detail: creatorBuildDetailWireSchema,
 });
+
+// ── Blueprint-drift detection (benchmark §12 guard (a)) ──────────────────────
+// Pure, schema-only — it lives HERE and not in creator-build.ts so the eval
+// graders (audit §5 layer 1, scripts/evals/validators.ts) can import it without
+// dragging in the build runner's database client.
+
+/** Levenshtein distance capped at 2 — enough to ask "is this a one-slip
+ *  variant?", cheap enough to run over every token pair. */
+function editDistanceAtMost1(a: string, b: string): boolean {
+  if (a === b) return false; // identical is not drift
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  // One substitution, or one insertion/deletion, at position i.
+  return (
+    a.slice(i + 1) === b.slice(i + 1) || // substitution
+    a.slice(i + 1) === b.slice(i) || // deletion from a
+    a.slice(i) === b.slice(i + 1) // insertion into a
+  );
+}
+
+const properNouns = (text: string): Set<string> =>
+  new Set([...text.matchAll(/\b[A-Z][a-z]{3,}\b/g)].map((m) => m[0]));
+
+/**
+ * The §12 audit's mechanically-catchable defect class: a pinned proper noun
+ * mutating by one character in a section ("Tessera" → "Tessara"), the slip no
+ * prompt can rule out because it isn't a comprehension failure. Pure and
+ * warn-only — the measured defect rate is at chained parity, so this is
+ * observability first; a post-READY repair pass can consume it later.
+ * ponytail: proper nouns only — numbers written as words ("eighth"/"ninth")
+ * are the other §12 slip, add if the log ever shows them slipping silently.
+ */
+export function blueprintDriftWarnings(bp: CreatorBlueprintResult, cardText: string): string[] {
+  const pinned = properNouns(
+    [bp.identity.name, ...bp.canon_facts, bp.scenario_seed, bp.look].join(" "),
+  );
+  const out: string[] = [];
+  for (const word of properNouns(cardText)) {
+    if (pinned.has(word)) continue;
+    for (const pin of pinned) {
+      if (word[0] === pin[0] && editDistanceAtMost1(word, pin)) {
+        out.push(`"${word}" looks like a one-character drift of pinned "${pin}"`);
+        break;
+      }
+    }
+  }
+  return out;
+}

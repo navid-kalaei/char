@@ -24,10 +24,10 @@ import { studioTurnResultSchema, type LlmTask } from "@/lib/prompts/tasks";
 import { runPlaygroundTest, type PlaygroundResult } from "@/lib/prompts/playground";
 import { checkTaskRateLimit } from "@/lib/prompts/task-rate-limit";
 import {
+  blueprintDriftWarnings,
   creatorBlueprintResultSchema,
   type CreatorBlueprintResult,
 } from "@/lib/characters/creator-schema";
-import { blueprintDriftWarnings } from "@/lib/characters/creator-build";
 import { tierStyleLines, type StudioTier } from "@/lib/studio/models";
 import { resolveImageModel, imageCredentialKey, type ImageModel } from "@/lib/images/image-catalog";
 import { renderImage, GENERATION_TIMEOUT_MS } from "@/lib/images/render";

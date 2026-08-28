@@ -54,6 +54,8 @@ step("NEXT_PUBLIC wiring", "npm", ["run", "check:nextpublic"]);
 
 // ── unit ─────────────────────────────────────────────────────────────────────
 step("unit tests (vitest)", "npm", ["test"]);
+// Layer-1 eval validators (audit §5) — pure graders, no DB, no spend.
+step("eval validators", "npm", ["run", "test:evals"]);
 
 // ── database ─────────────────────────────────────────────────────────────────
 const dockerUp = ok(spawnSync("docker", ["info"], { stdio: "ignore" }));

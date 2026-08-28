@@ -27,9 +27,9 @@ the audit's fix text is the spec; this document only packages it into sessions.
 | 5 | Card-moderation reroute (F1) — security | Opus 5 | high | /feature | ✅ |
 | 6 | runTask executor knobs (F2, F3, F4, F5) | Opus 5 | high | plan mode → /feature | ✅ |
 | 7 | Studio & creator quality (ST1–ST4, CR2, W2) | Opus 5 | high | /feature | ✅ |
-| 8 | Prompt-caching composer split (C1/F6) | Fable 5 | high | plan mode → /feature | ⬜ |
-| 9 | Summariser model pin + instruction merge (S1, S2, M3) | Opus 5 | medium | /feature | ⬜ |
-| 10a | Eval layer 0/1 — validators + drift guards (F9) | Sonnet 5 | medium | delegate | ⬜ |
+| 8 | Prompt-caching composer split (C1/F6) | Fable 5 | high | plan mode → /feature | ✅ |
+| 9 | Summariser model pin + instruction merge (S1, S2, M3) | Opus 5 | medium | /feature | ✅ |
+| 10a | Eval layer 0/1 — validators + drift guards (F9) | Sonnet 5 | medium | delegate | ✅ |
 | 10b | Eval layer 2 — golden sets + judge runner (F9) | Fable 5 | high | plan mode → /feature | ⬜ |
 | 10c | Eval layer 3 — image render matrix (F9) | Sonnet 5 | medium | delegate | ⬜ |
 
@@ -898,11 +898,48 @@ this session's "Leftovers" line (including "pin a cheap summary model once
 10b's summary eval exists" — that is the intended follow-up).
 ```
 
-**Leftovers:** *(agent fills in)*
+**Leftovers:**
+- **Pin a cheap summary model once 10b's summary eval exists** — the intended
+  follow-up. The capability shipped UNSET on purpose: `summaryModelId` is null, so
+  every chat still summarises on its own turn model at its own price (a char-deep
+  chat pays $3.9/M-input to compress its transcript). Pinning it is a COGS win with
+  a quality risk that nothing currently measures — an unfaithful summary silently
+  degrades every later turn of that chat. Pin it behind 10b's faithfulness eval
+  (S3), not before. Operator path: /admin/models → *Rolling summary* dropdown (or
+  `summaryModelId` in the YAML seed); refusal-escalation back to the turn model is
+  already wired, so the downside of a too-strict cheap model is cost, not memory.
+- **Two bugs fixed in passing, both outside S1/S2/M3's stated scope:**
+  (a) `partsToJsonResponse` dropped the provider finish reason, so NO non-streaming
+  caller could see `content_filter`/`length`. That also silently disabled
+  entity-extraction's FREE-TEXT refusal/truncation classification (a refusal read as
+  `drift`, a truncation never recovered partials) — the structured path was
+  unaffected, which is why it went unnoticed. (b) A refused/empty summary was
+  committed, erasing `chat.summary` and advancing the pointer past an unsummarised
+  slice. Both are covered by `npm run test:summariser-hang`.
+- `scripts/summariser-hang-tests.ts` was **failing on main** before this session —
+  its fixture chat violated `chat_lineage_fkey` (added in 0066), so the suite died
+  before its first assertion. Fixed with `seedLineage`. Worth checking whether other
+  DB suites outside the CI lists have rotted the same way.
+- **The composer's `+ 8`-per-recall reserve is still a guess**, now named
+  `MEMORY_ITEM_FRAMING_TOKENS = 16` to cover the M3 prefix. It is an upper-bound
+  reserve, not a measurement; if recall ever gets a longer prefix, re-check it.
+- **`settings.summaryModel` remains an admin-instance override that applies to every
+  user** (it is in `ADMIN_SETTING_KEYS`, labelled as such in the settings form). The
+  BYOK half of the S1 router reads it as the per-install summariser pin. Not changed
+  here, but it overlaps conceptually with `summaryModelId` and should probably
+  collapse into it — the same deferral the task→model program recorded for
+  `extractionModelId`.
+- **Before pinning, add the input-window min-clamp.** `summaryInputBudget` sizes the
+  folded slice against the TURN model's budget; extraction clamps to
+  `min(turn, extractor)` (`extractWindow`) because its pin is live. The summariser
+  does not, and doesn't need to while the pin is unset (primary === turn model) —
+  but a pinned model with a tighter window would get a deterministically
+  over-context slice. Noted in `chat-summarisation.ts` at `runSummary`.
+- **Not done: S3** (summary faithfulness eval) — explicitly session 10b's.
 
 ---
 
-## Session 10a — Eval layer 0/1: validators + drift guards (F9) — ⬜
+## Session 10a — Eval layer 0/1: validators + drift guards (F9) — ✅ DONE
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** delegate
 
