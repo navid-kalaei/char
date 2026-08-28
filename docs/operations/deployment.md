@@ -1077,10 +1077,12 @@ flag + reserve multiplier, tokenizer, structured-output, visibility, default
 sampling), **adds/removes models**, **adds/replaces/removes failover backends**,
 **adds/edits/rotates/removes credential keys**, and sets the dedicated
 **memory-extraction model** (the "Memory extraction" dropdown → `extractionModelId`;
-"None" reuses the turn model). Each edit is re-validated
-server-side and rejected inline if invalid — including a **block on disabling the
-model currently used as the extractor** (it would otherwise silently fall back to the
-pricier turn model). Credential **API keys and proxy
+"None" reuses the turn model) and the dedicated **rolling-summary model** (the
+"Rolling summary" dropdown → `summaryModelId`; "None" — the shipped default —
+reuses the turn model). Each edit is re-validated
+server-side and rejected inline if invalid — including a **block on disabling a
+model currently used as the extractor or the summariser** (it would otherwise
+silently fall back to the pricier turn model). Credential **API keys and proxy
 passwords are write-only**: they're encrypted at rest, never shown again, and leaving
 a key blank on edit keeps the current one (so a rotate is just typing the new key). A
 credential still referenced by a backend can't be removed. **Hand-edits to the YAML
@@ -1109,6 +1111,17 @@ charged** — the all-in price; no commission is added on top.
 > user's turn model** (permissive by construction), so a too-strict cheap model degrades
 > cost, not correctness. Unset → extraction reuses the turn model (prior behavior). No
 > new env var. See Concern 3 in `docs/archive/memory/memory-extraction-improvements.md`.
+>
+> **The rolling summary has the SAME knob (audit S1), and it ships OFF.**
+> `summaryModelId` (config root, beside `extractionModelId`) points the summariser
+> at a dedicated model instead of the chat's own turn model — a char-deep chat
+> currently pays $3.9/M-input to compress its own transcript every few turns. Unset
+> (the shipped default) → the summary runs on the turn model, exactly as before.
+> Set from the admin "Char models" page ("Rolling summary" dropdown) or the YAML
+> seed. A content-filter refusal on the pinned model **escalates once to the turn
+> model**, and only the committed call is billed. Do NOT pin one until you can
+> measure summary quality — an unfaithful summary silently degrades every later
+> turn of that chat (the eval lands with audit session 10b).
 >
 > Two related memory-extraction operator knobs are also **admin-settable at runtime**
 > in **Settings → Character memory** (admin-only fields, stored instance-wide in

@@ -256,6 +256,38 @@ export function CharModelsView({
             </label>
           </section>
 
+          {/* Rolling summary (catalog root, audit S1): the dedicated model that
+              compresses a chat's transcript. Ships as "None" — the summary runs
+              on the chat's own (pricier) turn model — and escalates back to that
+              turn model when a cheaper pinned model refuses. */}
+          <section className="rounded-lg border p-4">
+            <h2 className="mb-1 text-sm font-semibold">Rolling summary</h2>
+            <p className="mb-3 text-xs text-muted-foreground">
+              The dedicated model that compresses each chat’s transcript into its running
+              summary. <em>None</em> reuses each chat’s turn model (the default, and usually
+              pricier). A pinned model that refuses escalates back to the turn model
+              automatically.
+            </p>
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Summary model</span>
+              <Select
+                className="h-8 w-auto text-sm"
+                value={view.summaryModelId ?? ""}
+                disabled={edit.busy}
+                onChange={(e) => edit.run({ action: "setSummary", modelId: e.target.value || null })}
+              >
+                <option value="">None (reuse the turn model)</option>
+                {view.catalog
+                  .filter((m) => m.enabled)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.id}){m.showToUsers ? "" : " · hidden"}
+                    </option>
+                  ))}
+              </Select>
+            </label>
+          </section>
+
           {/* Branded models + their ordered backends. */}
           <section className="space-y-4">
             {view.catalog.map((m, mi) => (

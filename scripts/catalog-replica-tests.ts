@@ -200,6 +200,36 @@ async function main() {
 
   await cat.adminSetExtractionModel(null); // leave the pointer unset for the rest of the suite
 
+  // ── Audit S1: the rolling-summary model pin (same contract, second pointer) ──
+  console.log("\n  S1 summary-model edits:");
+
+  check("resolveSummaryModel() null out of the box (ships unpinned → turn model)", (await cat.resolveSummaryModel()) === null);
+  await cat.adminSetSummaryModel("char-keep");
+  check("setSummary persists summaryModelId", (await cat.reloadCharConfig())!.summaryModelId === "char-keep");
+  check("resolveSummaryModel() returns the selected model", (await cat.resolveSummaryModel())?.id === "char-keep");
+  check("the two pins are INDEPENDENT (extraction stays unset)", (await cat.reloadCharConfig())!.extractionModelId === undefined);
+
+  await cat.adminSetSummaryModel(null);
+  check("clear removes summaryModelId", (await cat.reloadCharConfig())!.summaryModelId === undefined);
+  check("resolveSummaryModel() null when unset (reuse turn model)", (await cat.resolveSummaryModel()) === null);
+
+  await cat.adminSetModelEnabled("char-keep", false);
+  let sumDisabled = false;
+  try {
+    await cat.adminSetSummaryModel("char-keep");
+  } catch (err) {
+    sumDisabled = /does not match an enabled catalog model/.test(String(err));
+  }
+  check("setSummary to a DISABLED model rejected", sumDisabled);
+  check("rejected disabled-set left the summary pointer unset", (await cat.reloadCharConfig())!.summaryModelId === undefined);
+  await cat.adminSetModelEnabled("char-keep", true); // restore
+
+  // DELETE the summariser model → summaryModelId auto-clears (adminDeleteModel).
+  await cat.adminAddModel({ id: "char-sum-tmp", name: "Temp Summariser", credential: "or-primary", backendModel: "openai/gpt-4o-mini" });
+  await cat.adminSetSummaryModel("char-sum-tmp");
+  await cat.adminDeleteModel("char-sum-tmp");
+  check("deleting the summary model auto-clears summaryModelId", (await cat.reloadCharConfig())!.summaryModelId === undefined);
+
   // Credentials never surface in the admin view (keys stay server-side).
   check("admin view exposes no api keys", JSON.stringify(await cat.getAdminCatalogView()).includes("sk-or-") === false);
 

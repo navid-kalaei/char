@@ -36,6 +36,13 @@ Model aliases (catalog `data/char-models.yaml`; the same four ids exist in every
 | `char-screen` | `qwen/qwen2.5-vl-72b-instruct` (vision + structuredOutput, ctx 32000) | image_screen, publish_screen |
 | `char-extract` | `mistralai/mistral-small-24b-instruct-2501` (structuredOutput) | memory entity extraction — via top-level `extractionModelId`, NOT a task pin |
 
+The catalog root carries TWO internal model pins, both admin-settable on
+`/admin` → Char models and both **unset ⇒ reuse the chat's turn model**:
+`extractionModelId` (memory extraction, pinned to `char-extract`) and
+`summaryModelId` (the rolling summary, audit S1 — **ships unpinned**, i.e. a
+no-op until an operator picks one). Each resolves through `resolvePin` and
+escalates to the turn model when the pinned model refuses.
+
 ---
 
 ## 1. Inventory
@@ -304,8 +311,10 @@ user-editable and a trusted card `system_prompt` can replace it wholesale
 (audit C2; migration `0074` rewrote users still holding the old default):
 > You are a roleplay engine. Reply as {{char}} would, staying fully in character. Never break character and never describe yourself as an AI.
 
-`DEFAULT_SUMMARY_PROMPT` (`:21`):
-> Summarise the roleplay so far in 4–8 bullet points. Preserve: key facts about {{char}} and {{user}}, the current scene/location, unresolved threads, emotional state, and any commitments made. Write in third person, present tense, no chit-chat.
+`DEFAULT_SUMMARY_PROMPT` (`:21`) — STYLE ONLY since audit S2; length and the
+preserve-priority list belong to the budget-driven rule the summariser prepends
+(§4.10), so a user edit here cannot contradict the token cap:
+> Write the updated summary as terse bullet points, third person, present tense, no chit-chat.
 
 `SUMMARISER_PERSONA` (`prompts/memory.ts:20`):
 > You are a faithful continuity editor. Compress past roleplay events into a concise, third-person summary that preserves key facts, relationships, locations, and unresolved threads.
@@ -428,13 +437,13 @@ prepareChatTurn (card, persona, settings, lorebooks + synthetic Memory book, cha
  └─ after settle: scheduleMemoryMaintenance ──► rollback entities on swipe/continue ──► maybeExtractEntities (same flowId)
 ```
 
-Composed system message order (one message, `# Label` blocks): 1 `PRECEDENCE_PREAMBLE` (never dropped) · 2 card `systemPrompt` (if `preferCardPrompts` & trusted) else `settings.systemPrompt` · 3 `Content rules` (`nsfwPrompt` if enabled) · 4 author's note @TOP · 5 lorebook BEFORE_CHAR entries (droppable) · 6 description · 7 personality · 8 scenario · 9 demoted untrusted card directives · 10 lorebook AFTER_CHAR · 11 persona (`About <user>`) · 12 example dialogue (droppable, first to go) · 13 `Story so far` summary (clamped to the summary tier; droppable last) · 14/15 author's note inline/bottom · 16 style guard (never dropped). Then: assistant opener (empty history) · history (newest force-included, clamped) with depth injections spliced in (persona@depth, author's note@depth, lorebook AT_DEPTH_*, card `characterNote`; each clamped to `depthInjectionCap` = 15 % of input [256..4000]) · system `Relevant earlier moments` (vector recall, mem tier) · system scene-state block (`SCENE_STATE_CAP 400`) · system continuity reminder (or `ABSENCE_DIRECTIVE`) · user post-history (card PHI / jailbreak) · user `CONTINUE_NUDGE` (continue mode). Degradation when fixed > budget: drop example dialogue → lorebook entries from the end → memories → summary → shrink card fields up to 4 passes (`fixedTrimmed`). Lorebook matching: enabled, `constant` or key hit within `scanDepth`, probability, priority-sorted into the world tier; the Memory book (`chat_memory_entity`, pinned = constant, `salience` priority) rides the same engine.
+Composed system message order (one message, `# Label` blocks): 1 `PRECEDENCE_PREAMBLE` (never dropped) · 2 card `systemPrompt` (if `preferCardPrompts` & trusted) else `settings.systemPrompt` · 3 `Content rules` (`nsfwPrompt` if enabled) · 4 author's note @TOP · 5 lorebook BEFORE_CHAR entries (droppable) · 6 description · 7 personality · 8 scenario · 9 demoted untrusted card directives · 10 lorebook AFTER_CHAR · 11 persona (`About <user>`) · 12 example dialogue (droppable, first to go) · 13 `Story so far` summary (clamped to the summary tier; droppable last) · 14/15 author's note inline/bottom · 16 style guard (never dropped). Then: assistant opener (empty history) · history (newest force-included, clamped) with depth injections spliced in (persona@depth, author's note@depth, lorebook AT_DEPTH_*, card `characterNote`; each clamped to `depthInjectionCap` = 15 % of input [256..4000]) · system `Relevant earlier moments` (vector recall, mem tier; each bullet prefixed `- (earlier, turn ~N)` — audit M3 provenance, `recallTurnOf(index)`) · system scene-state block (`SCENE_STATE_CAP 400`) · system continuity reminder (or `ABSENCE_DIRECTIVE`) · user post-history (card PHI / jailbreak) · user `CONTINUE_NUDGE` (continue mode). Degradation when fixed > budget: drop example dialogue → lorebook entries from the end → memories → summary → shrink card fields up to 4 passes (`fixedTrimmed`). Lorebook matching: enabled, `constant` or key hit within `scanDepth`, probability, priority-sorted into the world tier; the Memory book (`chat_memory_entity`, pinned = constant, `salience` priority) rides the same engine.
 
 Reply cleanup: shave partial stop string → collapse newlines (opt) → strip `<user>:` label/turns → strip `<char>:` labels → cut at EOT tokens → trim incomplete sentence (opt). Wire: `FINAL_MARKER + text + NOTICE_MARKER(trim sources)`.
 
 ### 4.10 Summariser stage (`chat_summary`)
 
-System = `settings.summaryPersona` (default `SUMMARISER_PERSONA`); user = `"Compress to at most ${sumCap} tokens…"` (with a budget) + `### Previous summary (rewrite & extend, don't lose facts):` + `### New transcript to fold in:` (`renderTranscript`: `"<Speaker>: <templated content>"`) + `### Task:` + `settings.summaryPrompt` + `"Return only the updated summary text, no preface."`. `sumCap = clamp(summary tier, 64, SUMMARY_MAX_TOKENS 600)` = also the provider `maxTokens`; temp 0.3; 60 s. Slice = `budgetKeepFrom` (keep newest turns that fit the history tier, ≥2) via `takeSliceWithinBudget` (pointer always advances). Model: `settings.summaryModel || connection.model`; managed = primary backend, no failover. Writes `chat.summary` + `chat.summarisedThrough = foldTo`; `debitWallet source:"summary" refId "<chatId>:<foldTo>"` (idempotent on the fold point). Failures swallowed with a warn.
+System = `settings.summaryPersona` (default `SUMMARISER_PERSONA`); user = `"Compress to at most ${sumCap} tokens. Preserve, in priority order: …"` (ALWAYS — audit S2 made it unconditional and the SINGLE length/preserve instruction; `settings.summaryPrompt` is style-only) + `### Previous summary (rewrite & extend, don't lose facts):` + `### New transcript to fold in:` (`renderTranscript`: `"<Speaker>: <templated content>"`) + `### Task:` + `settings.summaryPrompt` + `"Return only the updated summary text, no preface."`. `sumCap = clamp(summary tier, 64, SUMMARY_MAX_TOKENS 600)` = also the provider `maxTokens`; temp 0.3; 60 s. Slice = `budgetKeepFrom` (keep newest turns that fit the history tier, ≥2) via `takeSliceWithinBudget` (pointer always advances). Model (audit S1, mirrors extraction's router): managed → catalog `summaryModelId` if pinned else the turn model, escalating ONCE to the turn model on a refusal; BYOK → `settings.summaryModel || connection.model`, escalating to `connection.model`. Managed = primary backend, no failover. A refusal is STRUCTURAL — `finish_reason: content_filter`, or an empty completion (`summaryAttemptFailed`); when even the escalation fails, NOTHING is written (an empty summary used to overwrite `chat.summary` and advance the pointer) and nothing is billed. Writes `chat.summary` + `chat.summarisedThrough = foldTo`; `debitWallet source:"summary" refId "<chatId>:<foldTo>"` (idempotent on the fold point) for the COMMITTED call only — a refused primary is absorbed as COGS, a non-refusal escalation primary is metered on `…:x`. Failures swallowed with a warn.
 
 ### 4.11 Entity extraction stage (`entity_extraction`)
 

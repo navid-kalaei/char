@@ -38,6 +38,7 @@ import {
 import {
   compose,
   computeOverflow,
+  recallTurnOf,
   type ComposeArgs,
   type ComposeResult,
 } from "../src/lib/prompts/prompt-composer.ts";
@@ -1024,6 +1025,41 @@ console.log("\n14. P2 — scene block is must-send + clamped; the reminder is pr
       cont.includes("Mara is NOT currently present") && sceneMsg.includes("Present: Alex")
     );
   }
+}
+
+// ── M3 — recall bullets carry their rough position ──────────────────────────
+// Bare recall bullets gave the model no way to ORDER two conflicting recalled
+// facts ("she is in the tavern" vs "she left"). Each bullet now opens with its
+// approximate turn, derived from the source message index.
+console.log("\n15. M3 — recalled-memory provenance prefixes");
+{
+  check("recallTurnOf: message 0 is turn ~1 (never turn 0)", recallTurnOf(0) === 1);
+  check("recallTurnOf: a user/assistant pair is one turn", recallTurnOf(1) === 1 && recallTurnOf(2) === 2);
+  check("recallTurnOf: message ~80 reads as turn ~40 (the audit's example)", recallTurnOf(79) === 40);
+
+  // Recalls are injected ONLY for messages that have aged out of the verbatim
+  // window, so the fixture needs a history too long for SMALL — with the default
+  // 6-message one, every "recalled" message is still shown and nothing injects.
+  const longHistory: ChatMessage[] = Array.from({ length: 24 }, (_, i) => ({
+    id: `lm${i}`,
+    role: i % 2 ? "character" : "user",
+    content: `Turn ${i}: ${filler("tavern", 120)}`,
+  } as ChatMessage));
+  const r = compose(
+    baseArgs({
+      budget: SMALL,
+      history: longHistory,
+      retrievedMemories: [
+        { index: 0, text: "Mara hid the key under the third stair." },
+        { index: 5, text: "Mara left the tavern before dawn." },
+      ],
+    })
+  );
+  const mem = r.annotated.find((m) => m.source === "composer.memory")?.content ?? "";
+  check("the recall block is composed at all (non-vacuous)", mem.includes("Relevant earlier moments"), mem);
+  check("oldest recall carries its position", mem.includes("- (earlier, turn ~1) Mara hid the key"), mem);
+  check("newer recall carries a LATER position (the ordering signal)", mem.includes("- (earlier, turn ~3) Mara left the tavern"), mem);
+  check("no bullet is left bare", mem.split("\n").filter((l) => l.startsWith("- ")).every((l) => l.startsWith("- (earlier, turn ~")), mem);
 }
 
 const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";

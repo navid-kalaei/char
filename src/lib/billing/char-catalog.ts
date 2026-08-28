@@ -168,6 +168,7 @@ export interface StoredCatalogDoc {
   credentials_enc?: string;
   defaultModelId?: string;
   extractionModelId?: string;
+  summaryModelId?: string;
   catalog: unknown[];
 }
 
@@ -185,6 +186,14 @@ export interface CharConfig {
    * + entity-extraction's router).
    */
   extractionModelId?: string;
+  /**
+   * Catalog id of the DEDICATED rolling-summary model (audit S1) — the twin of
+   * `extractionModelId` for the summariser. Unset → the summary runs on the
+   * chat's own turn model (prior behavior, and the shipped default). The turn
+   * model is always the escalation target on a refusal (see resolveSummaryModel
+   * + chat-summarisation's router).
+   */
+  summaryModelId?: string;
   catalog: CharModel[];
 }
 
@@ -371,15 +380,24 @@ function validateConfig(parsed: unknown): CharConfig {
   if (defaultModelId && !catalog.some((m) => m.id === defaultModelId && m.enabled))
     fail(`defaultModelId "${defaultModelId}" does not match an enabled catalog model`);
 
-  // Concern 3 — the dedicated extraction model. Must reference an enabled entry
-  // (it need not be showToUsers; extraction is internal). A typo fails LOUD on
-  // load rather than silently falling back to the turn model.
-  const extractionModelId =
-    typeof root.extractionModelId === "string" ? root.extractionModelId : undefined;
-  if (extractionModelId && !catalog.some((m) => m.id === extractionModelId && m.enabled))
-    fail(`extractionModelId "${extractionModelId}" does not match an enabled catalog model`);
+  // Concern 3 / audit S1 — the dedicated internal model pins (extraction, summary).
+  // Each must reference an enabled entry (neither need be showToUsers; both are
+  // internal). A typo fails LOUD on load rather than silently falling back to the
+  // (pricier) turn model. One loop so a third pin can't be added half-validated.
+  const pin = (key: "extractionModelId" | "summaryModelId"): string | undefined => {
+    const id = typeof root[key] === "string" ? root[key] : undefined;
+    if (id && !catalog.some((m) => m.id === id && m.enabled))
+      fail(`${key} "${id}" does not match an enabled catalog model`);
+    return id;
+  };
 
-  return { credentials, defaultModelId, extractionModelId, catalog };
+  return {
+    credentials,
+    defaultModelId,
+    extractionModelId: pin("extractionModelId"),
+    summaryModelId: pin("summaryModelId"),
+    catalog,
+  };
 }
 
 // --- loader (Postgres source of truth, TTL-aware, YAML seed-fallback) --------
@@ -652,9 +670,26 @@ export async function resolveCatalogModel(id: string): Promise<CharModel | null>
  * `showToUsers` — the extractor is internal, never a user-facing chat option.
  */
 export async function resolveExtractionModel(): Promise<CharModel | null> {
+  return resolvePin("extractionModelId");
+}
+
+/**
+ * The dedicated rolling-summary model (audit S1), or null when the catalog
+ * doesn't configure one (`summaryModelId` unset / not enabled) — in which case
+ * the summariser runs on the chat's turn model, exactly as before. Ships UNSET,
+ * so this is a no-op until an admin pins something.
+ */
+export async function resolveSummaryModel(): Promise<CharModel | null> {
+  return resolvePin("summaryModelId");
+}
+
+/** Shared body of the two internal-pin resolvers above — one lookup, so they
+ *  cannot drift on `enabled`/`showToUsers` handling. */
+async function resolvePin(key: "extractionModelId" | "summaryModelId"): Promise<CharModel | null> {
   const cfg = await loadCharConfig();
-  if (!cfg || !cfg.extractionModelId) return null;
-  const m = cfg.catalog.find((x) => x.id === cfg.extractionModelId);
+  const id = cfg?.[key];
+  if (!cfg || !id) return null;
+  const m = cfg.catalog.find((x) => x.id === id);
   return m && m.enabled ? m : null;
 }
 
@@ -742,6 +777,8 @@ export interface AdminCatalogView {
   defaultModelId?: string;
   /** The dedicated memory-extraction model id (Concern 3), if configured. */
   extractionModelId?: string;
+  /** The dedicated rolling-summary model id (audit S1), if configured. */
+  summaryModelId?: string;
   credentials: AdminCredentialView[];
   catalog: AdminModelView[];
 }
@@ -774,6 +811,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
     present: true,
     defaultModelId: cfg.defaultModelId,
     extractionModelId: cfg.extractionModelId,
+    summaryModelId: cfg.summaryModelId,
     credentials: Object.values(cfg.credentials).map((c) => ({
       name: c.name,
       provider: c.provider,
@@ -989,20 +1027,35 @@ export function adminSetDefaultModel(id: string): Promise<AdminCatalogView> {
  * a bad value. Note: this is intentionally independent of `showToUsers` — the
  * extractor is internal and typically hidden. */
 export function adminSetExtractionModel(id: string | null): Promise<AdminCatalogView> {
+  return adminSetPin("extractionModelId", id);
+}
+
+/** Set (or clear) the dedicated rolling-summary model (audit S1). Same contract
+ * as {@link adminSetExtractionModel}: `null` clears the pointer so the summary
+ * reuses the chat's turn model (the shipped default). */
+export function adminSetSummaryModel(id: string | null): Promise<AdminCatalogView> {
+  return adminSetPin("summaryModelId", id);
+}
+
+function adminSetPin(
+  key: "extractionModelId" | "summaryModelId",
+  id: string | null
+): Promise<AdminCatalogView> {
   return mutateCatalog((root) => {
-    if (id === null) delete root.extractionModelId;
+    if (id === null) delete root[key];
     else {
       findModel(root, id);
-      root.extractionModelId = id;
+      root[key] = id;
     }
   });
 }
 
 /** Enable/disable a model. Disabling the current default repoints it to the
  * first remaining enabled model (or clears it) so the file stays valid.
- * Disabling the model currently set as `extractionModelId` is intentionally NOT
- * auto-cleared here — `validateConfig` rejects the disable so the operator gets
- * a loud error instead of a silent (pricier) fallback to the turn model. */
+ * Disabling the model currently pinned as `extractionModelId`/`summaryModelId`
+ * is intentionally NOT auto-cleared here — `validateConfig` rejects the disable
+ * so the operator gets a loud error instead of a silent (pricier) fallback to
+ * the turn model. */
 export function adminSetModelEnabled(id: string, enabled: boolean): Promise<AdminCatalogView> {
   return mutateCatalog((root) => {
     const m = findModel(root, id);
@@ -1175,8 +1228,8 @@ export function adminAddModel(args: {
 }
 
 /** Delete a model, repointing defaultModelId to the first remaining enabled model
- *  (or clearing it) and clearing extractionModelId if it referenced this one, so
- *  the config stays valid. */
+ *  (or clearing it) and clearing the internal pins (extractionModelId /
+ *  summaryModelId) if they referenced this one, so the config stays valid. */
 export function adminDeleteModel(id: string): Promise<AdminCatalogView> {
   return mutateCatalog((root) => {
     const arr = catalogArray(root);
@@ -1189,6 +1242,7 @@ export function adminDeleteModel(id: string): Promise<AdminCatalogView> {
       else delete root.defaultModelId;
     }
     if (root.extractionModelId === id) delete root.extractionModelId;
+    if (root.summaryModelId === id) delete root.summaryModelId;
   });
 }
 

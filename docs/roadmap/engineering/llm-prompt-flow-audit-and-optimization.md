@@ -190,19 +190,40 @@ previous-summary block + transcript + task instruction (`settings.summaryPrompt`
 default "4–8 bullet points…"). Input side budgeted with backlog-drain (excellent),
 output capped, idempotent billing.
 
-- **S1 — It runs on the chat's own model at the chat model's branded price.** A
+- **S1 (FIXED 2026-08-27, session 9) — It runs on the chat's own model at the chat model's branded price.** A
   char-deep chat pays $3.9/M-input rates to compress its own transcript every few
   turns. The comment justifies "same model = NSFW-safe by construction", but the
   extraction path already solved that better: cheap dedicated model
   (`char-extract`-style pin) + escalation-on-refusal. **Fix:** add a
   `resolveSummaryModel` mirroring `resolveExtractionModel` (catalog-configurable,
   default = turn model so nothing changes until pinned), reuse the refusal-escalation
-  pattern.
-- **S2 — Two overlapping length instructions.** The budget rule ("Compress to at most
+  pattern. *(Shipped: catalog root `summaryModelId` + `resolveSummaryModel()` +
+  `adminSetSummaryModel` + a "Rolling summary" dropdown on /admin/models, both
+  internal pins now sharing one `resolvePin`/`adminSetPin` body. `maybeSummarise`
+  routes primary → escalation exactly as extraction does; only the committed call is
+  billed, on the unchanged `<chatId>:<foldTo>` refId. **Ships UNSET — a pure no-op
+  until an operator pins something** (see session 9's leftovers). Two real bugs fell
+  out of wiring it. (a) `partsToJsonResponse` DROPPED the provider's finish reason,
+  so every non-streaming caller saw no `finish_reason` at all — `content_filter` and
+  `length` were invisible not just to the new summariser router but to
+  entity-extraction's free-text `readFinishReason` path, where a refusal read as
+  `drift` and a truncation never recovered its partial objects. Fixed at the source:
+  a `{type:"finish"}` `GenPart` carries the normalized reason into the JSON body.
+  (b) A refused/empty summary was written straight into `chat.summary`, ERASING the
+  running summary and advancing the pointer past a slice that was never summarised;
+  a failed attempt now holds both.)*
+- **S2 (FIXED 2026-08-27, session 9) — Two overlapping length instructions.** The budget rule ("Compress to at most
   N tokens. Preserve, in priority order: …") is prepended above the user template
   ("Summarise … in 4–8 bullet points. Preserve: …") — two "preserve" lists that
   half-disagree, and bullet-count vs token-cap tension. Merge into one instruction
-  (keep the budget-driven one, make the default template style-only).
+  (keep the budget-driven one, make the default template style-only). *(Shipped: the
+  budget rule is now UNCONDITIONAL — `sumCap` is the provider `maxTokens` either
+  way, so the no-budget path no longer silently drops the preserve list — and
+  `DEFAULT_SUMMARY_PROMPT` is style-only: "Write the updated summary as terse bullet
+  points, third person, present tense, no chit-chat." A live paid run on
+  char-extract came back in exactly the budget rule's priority order —
+  scene/location, present, pinned facts, unresolved threads — in 138 completion
+  tokens.)*
 - **S3 — Quality never measured** (user symptom #5 applies here too). §5 defines the
   faithfulness eval.
 
@@ -224,10 +245,13 @@ The *machinery* is in better shape than any prompt that feeds it.
   (`probe:roster`, `probe:structured-nsfw`, `probe:combined-memory`,
   `probe:presence`) exercise the plumbing, not extraction *quality* — nothing scores
   precision/recall of entities against labeled transcripts. §5 defines it.
-- **M3 — Recall bullets carry no provenance.** The "Relevant earlier moments" block
+- **M3 (FIXED 2026-08-27, session 9) — Recall bullets carry no provenance.** The "Relevant earlier moments" block
   renders bare text; the model can't tell recency/order of recalled moments, which
   matters when two recalled facts conflict ("she was in the tavern" vs "she left").
   Cheap fix: prefix each bullet with its rough position ("(earlier, turn ~40)").
+  *(Shipped: `recallTurnOf(index)` in `prompt-composer.ts`; the per-item budget
+  reserve moved from a bare `+ 8` at two sites to one
+  `MEMORY_ITEM_FRAMING_TOKENS = 16` const, so the reserve still covers the prefix.)*
 - **M4 — combined pass**: correctly gated OFF pending A/B; the summariser-persona seam
   is documented as unsupported there. No action; just don't flip it on without the §5
   summary eval in place.
@@ -528,7 +552,7 @@ regress. §5.
 9. Stable-prefix/volatile-suffix composer split (C1) with a byte-identity guard test;
    `cached_tokens` capture into `ProviderUsage` → usage log → admin analytics;
    measure hit-rate before/after; optional Anthropic breakpoint for BYOK claude.
-10. Summary model pin + single length instruction (S1/S2).
+10. Summary model pin + single length instruction (S1/S2). ✅ session 9.
 
 **P3 — the eval program (§5), then iterate prompts against it**
 

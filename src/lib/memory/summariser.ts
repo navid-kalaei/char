@@ -12,6 +12,7 @@ import { SUMMARISER_PERSONA } from "@/lib/prompts/memory";
 import { buildGenerateBody, resolveBackendConnection, type WireMessage } from "@/lib/connection/connection";
 import { nonStreamNativeGenerate } from "@/lib/inference";
 import { completionText, readCompletionBody } from "@/lib/inference/completion-response";
+import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
 import { readSecretValue } from "@/lib/connection/secrets";
 import { getProvider } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
@@ -85,6 +86,22 @@ export interface SummariseResult {
   costUsd: number | null;
   /** The exact prompt sent (system + user, joined) — for the platform trace. */
   promptText: string;
+  /** Provider stop reason, normalized (audit S1). `content_filter` is the ENTIRE
+   *  refusal signal the caller's escalation router keys off — detection stays
+   *  STRUCTURAL, never prose keyword-sniffing (a summary of NSFW RP legitimately
+   *  contains "she refused"). */
+  finishReason: FinishReason;
+}
+
+/**
+ * Did this attempt fail to produce a usable summary? Structural only: a provider
+ * content-filter stop, or no text at all. Both used to be written straight into
+ * `chat.summary` — an empty string ERASED the running summary and advanced the
+ * pointer, losing the folded slice permanently. The caller escalates on this and
+ * refuses to commit when even the escalation fails.
+ */
+export function summaryAttemptFailed(r: Pick<SummariseResult, "text" | "finishReason">): boolean {
+  return r.finishReason === "content_filter" || r.text.trim().length === 0;
 }
 
 /**
@@ -103,9 +120,12 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const sumCap = args.summaryBudgetTokens && args.summaryBudgetTokens > 0
     ? Math.max(64, Math.min(SUMMARY_MAX_TOKENS, Math.floor(args.summaryBudgetTokens)))
     : SUMMARY_MAX_TOKENS;
-  const lengthRule = args.summaryBudgetTokens
-    ? `Compress to at most ${sumCap} tokens. Preserve, in priority order: the current scene/location, who is present, pinned facts, and unresolved threads.\n\n`
-    : "";
+  // Audit S2 — the ONE length + priority instruction. It used to be emitted only
+  // with a budget, while `settings.summaryPrompt` carried a SECOND, half-disagreeing
+  // "preserve" list and a bullet count that fought the token cap. `sumCap` is the
+  // provider `maxTokens` either way, so the rule is always true and always stated;
+  // the user template is style-only now (DEFAULT_SUMMARY_PROMPT).
+  const lengthRule = `Compress to at most ${sumCap} tokens. Preserve, in priority order: the current scene/location, who is present, pinned facts, and unresolved threads.\n\n`;
   const prior = previousSummary.trim() ? previousSummaryBlock(previousSummary) : "";
   const userContent =
     `${lengthRule}${prior}### New transcript to fold in:\n${transcript}\n\n` +
@@ -181,6 +201,10 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const json = await readCompletionBody(res, "memory/summarise");
   if (json.error) throw new Error(json.error.message ?? "Summariser error");
   const text = completionText(json);
+  const choice = json.choices?.[0];
+  const finishReason = normalizeFinishReason(
+    choice?.finish_reason ?? choice?.native_finish_reason ?? json.stop_reason
+  );
 
   // Prefer the provider's exact counts from the non-stream response. They're
   // already here at no extra cost and reflect what's billed (including any
@@ -199,6 +223,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
     return {
       text,
       promptText,
+      finishReason,
       promptTokens: u.prompt_tokens,
       completionTokens: u.completion_tokens,
       tokenSource: "provider",
@@ -214,5 +239,13 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
   const promptTokens = estimateMessagesTokens(promptMessages, sumModel);
   const completionTokens = estimateTokens(text, sumModel);
 
-  return { text, promptText, promptTokens, completionTokens, tokenSource: "estimated", costUsd: null };
+  return {
+    text,
+    promptText,
+    finishReason,
+    promptTokens,
+    completionTokens,
+    tokenSource: "estimated",
+    costUsd: null,
+  };
 }

@@ -359,6 +359,27 @@ roughly **every turn**, trimming a turn off the front each time.
 - **Trigger:** `total − summarisedThrough > summaryThreshold` (default **20**).
 - Keep the last `summaryKeepRecent` (default **10**) verbatim; summarise the rest.
 
+## 2.2b Which model writes the summary (audit S1)
+
+Mirrors extraction's Concern-3 router, one pointer over:
+
+- **Managed:** the catalog root's `summaryModelId` when an admin has pinned one
+  (admin "Char models" → *Rolling summary*), else the chat's own turn model. It
+  **ships UNSET**, so out of the box nothing changed: a char-deep chat still
+  summarises on char-deep at char-deep's price.
+- **BYOK:** `settings.summaryModel || connection.model`.
+- **Refusal → escalate once** to the turn model (`connection.model` on BYOK).
+  Detection is STRUCTURAL — `finish_reason: content_filter`, or an empty
+  completion — never prose keyword-sniffing, because a faithful summary of NSFW RP
+  legitimately contains "she refused" (`summaryAttemptFailed`, `summariser.ts`).
+- **When even the escalation fails, nothing commits.** No write, no pointer
+  advance, no bill; the slice is retried next turn. (An empty completion used to be
+  written straight into `chat.summary`, ERASING the running summary and advancing
+  the pointer past a slice that was never summarised.)
+- Only the **committed** call is billed, on the unchanged `<chatId>:<foldTo>`
+  refId. A refused primary is a confirmed zero-value call the platform absorbs as
+  COGS (extraction's Concern-7 rule).
+
 ## 2.3 It's incremental ("rolling")
 
 Each refresh folds only the **new slice** `[summarisedThrough, keepFrom)` into the

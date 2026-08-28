@@ -586,6 +586,7 @@ export const AdminCatalogViewSchema: z.ZodType<AdminCatalogView> = z.object({
   error: z.string().optional(),
   defaultModelId: z.string().optional(),
   extractionModelId: z.string().optional(),
+  summaryModelId: z.string().optional(),
   credentials: z.array(AdminCredentialViewSchema),
   catalog: z.array(AdminModelViewSchema),
 });

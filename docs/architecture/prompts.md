@@ -77,6 +77,16 @@ unchanged out of the box (token counts are computed over the same
 `withUser`-guarded + zod-validated — so **no new endpoint** and no migration
 (JSONB doc-store).
 
+**The user turn is STYLE ONLY (audit S2).** `settings.summaryPrompt` no longer
+carries a length or a preserve list — `DEFAULT_SUMMARY_PROMPT` is now
+*"Write the updated summary as terse bullet points, third person, present tense,
+no chit-chat."* Length and the preserve-priority order belong to the ONE
+budget-driven rule `summariseSlice` prepends (`"Compress to at most ${sumCap}
+tokens. Preserve, in priority order: …"`), derived from the live model's token cap
+and unconditional since S2. Two "preserve" lists that half-disagreed, plus a fixed
+4–8 bullet count fighting the cap, were the pre-S2 state. A user editing the
+template can restyle the summary but can no longer contradict its budget.
+
 **Scope limitation:** `summaryPersona` applies to the **two-call** memory path
 (`summariser.ts`). The experimental **combined pass** (`memoryCombinedPass`, OFF by
 default) produces its summary as a side output of the *extractor* call, so its

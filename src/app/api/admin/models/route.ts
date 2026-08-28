@@ -6,6 +6,7 @@ import { assertNever } from "@/lib/utils";
 import {
   adminSetDefaultModel,
   adminSetExtractionModel,
+  adminSetSummaryModel,
   adminSetModelEnabled,
   adminSetStructuredOutput,
   adminMoveModel,
@@ -59,6 +60,9 @@ const EditSchema = z.discriminatedUnion("action", [
   // pointer (extraction reuses the turn model). A non-null id must reference an
   // ENABLED model; validateConfig rejects otherwise.
   z.object({ action: z.literal("setExtraction"), modelId: z.string().min(1).nullable() }),
+  // Audit S1 — dedicated rolling-summary model (catalog root). Same contract as
+  // setExtraction: null clears the pointer (the summary reuses the turn model).
+  z.object({ action: z.literal("setSummary"), modelId: z.string().min(1).nullable() }),
   z.object({ action: z.literal("moveModel"), modelId: z.string().min(1), dir: z.enum(["up", "down"]).default("down") }),
   z.object({
     action: z.literal("moveBackend"),
@@ -130,6 +134,8 @@ export const PATCH = withAdmin(async (req, _ctx, _userId) => {
         return NextResponse.json({ view: await adminSetStructuredOutput(body.modelId, body.structuredOutput) });
       case "setExtraction":
         return NextResponse.json({ view: await adminSetExtractionModel(body.modelId) });
+      case "setSummary":
+        return NextResponse.json({ view: await adminSetSummaryModel(body.modelId) });
       case "moveModel":
         return NextResponse.json({ view: await adminMoveModel(body.modelId, body.dir) });
       case "moveBackend":

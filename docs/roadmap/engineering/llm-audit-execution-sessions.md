@@ -944,7 +944,37 @@ session's Status-board row and its title to ✅ DONE; record leftovers under
 this session's "Leftovers" line.
 ```
 
-**Leftovers:** *(agent fills in)*
+**Leftovers:**
+
+- **No flow has recorded output fixtures, so nothing could be wired as a CI
+  assertion over real model output** — the validators are covered by
+  hand-written cases in `scripts/eval-validator-tests.ts` instead. The repo has
+  no `scripts/evals/fixtures/` and no stored raw generations anywhere; the real
+  inputs (`llm_task_run.variables`) and outputs (`llm_task_run.output`) live in
+  the database. Building the fixture corpus from those rows is **10b's** job
+  (§5 layer 2, step 1). Every validator is exported from
+  `scripts/evals/validators.ts` for that runner.
+- **Every validator's threshold is single-sourced from the prompt or the code it
+  grades**, except one: `ANGLE_TWIN_SIMILARITY = 0.65` (opening-angle
+  distinctness) has no stated value anywhere, so it was calibrated from measured
+  MiniLM cosines — three genuinely different beats of one scenario measured
+  0.28/0.36/0.50, a same-beat reword 0.69, a light paraphrase 0.95. Re-tune it
+  against 10b's real fixture corpus once one exists.
+- **`test:vectors` exits 134 (SIGABRT) on darwin/arm64** even when every check
+  passes — the onnxruntime-node native threads abort during teardown. Not
+  introduced here and apparently Linux-only-clean (CI is green), but it makes
+  `npm run ci:local` fail at that suite on this machine. `test:evals` avoids the
+  same abort by setting `process.exitCode` instead of calling `process.exit()`;
+  `test:vectors` aborts at natural exit, so it needs a different fix.
+- **Not built (out of the layer-0/1 scope):** the C3 mid-list-system-role host
+  probe and the chat-turn dry-run compose golden snapshots (§5 layer 2's chat
+  entry) — both need live calls or the `CHAR_PROMPT_INSPECTOR` path, so they are
+  10b's. The `docs/testing/i2-negatives/wire-check.ts` catalog wire-check that
+  session 1 left behind is still un-folded into `eval:images` (10c).
+- **Runtime use of the validators is deliberately not wired.** §5 calls them
+  usable "(selectively) as soft runtime checks"; nothing in the product calls
+  them yet — a soft check that logs on every paid generation is a decision worth
+  making with the layer-2 numbers in hand, not before.
 
 ---
 

@@ -12,7 +12,7 @@
 // and idempotent, so a lost one is a bounded leak surfaced (not swallowed).
 
 import { setSummary, type ChatMessage, type ChatSession } from "@/lib/chat/chats";
-import { type CharModel } from "@/lib/billing/char-catalog";
+import { type CharModel, resolveSummaryModel } from "@/lib/billing/char-catalog";
 import {
   type ContextBudget,
   MIN_TOKEN_BLOCK,
@@ -23,7 +23,7 @@ import { countTokens } from "@/lib/prompts/tokenizer";
 import { takeSliceWithinBudget } from "@/lib/prompts/token-clamp";
 import { cogsFromQuote, debit as debitWallet } from "@/lib/billing/wallet";
 import type { AppSettings } from "@/lib/settings/settings";
-import { summariseSlice } from "@/lib/memory/summariser";
+import { summariseSlice, summaryAttemptFailed, type SummariseResult } from "@/lib/memory/summariser";
 import { logUpstreamError } from "@/lib/inference/upstream-error";
 import { recordUsage } from "@/lib/billing/usage-log";
 import { MANAGED_SOURCE } from "@/lib/connection/providers";
@@ -65,6 +65,15 @@ export interface SummariseArgs {
    *  drive the hung-provider degrade path in seconds instead of 60s. No
    *  production caller passes it. */
   providerTimeoutMs?: number;
+  /**
+   * Audit S1 — the dedicated summary model to run BEFORE escalating to `charModel`
+   * (the turn model) on a refusal. When OMITTED (undefined) it is resolved from the
+   * catalog for managed chats (`resolveSummaryModel`) and defaults to the turn model
+   * when unpinned — which is the shipped behavior. Pass `null` to force "no dedicated
+   * summariser" (summarise on the turn model, no escalation); tests use this to stay
+   * off the real catalog. Mirrors `MaybeExtractArgs.extractionModel`.
+   */
+  summaryModel?: CharModel | null;
 }
 
 /** How many newest turns stay verbatim under the budget: keep turns from the end
@@ -188,8 +197,40 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
     );
   }
 
-  try {
-    const summary = await summariseSlice({
+  // === Audit S1 — the summary model router (mirrors entity-extraction's). =====
+  // Managed: a dedicated cheap catalog summariser by default (the TURN model when
+  // unpinned — the shipped no-op), escalating to the permissive turn model on a
+  // refusal. BYOK: the admin `summaryModel` override by default, escalating to the
+  // user's own turn model. The escalation target is null when it would equal the
+  // primary (nothing to escalate to). Tests inject `summaryModel` (incl. null) to
+  // stay off the real catalog.
+  interface Target {
+    charModel: CharModel | null;
+    modelId: string;
+  }
+  let primary: Target;
+  let escalationTarget: Target | null;
+  if (charModel) {
+    const dedicated =
+      args.summaryModel !== undefined ? args.summaryModel : await resolveSummaryModel().catch(() => null);
+    const primaryModel = dedicated ?? charModel;
+    primary = { charModel: primaryModel, modelId: primaryModel.id };
+    escalationTarget =
+      dedicated && dedicated.id !== charModel.id ? { charModel, modelId: charModel.id } : null;
+  } else {
+    const primaryId = settings.summaryModel || settings.connection.model;
+    primary = { charModel: null, modelId: primaryId };
+    escalationTarget =
+      primaryId !== settings.connection.model ? { charModel: null, modelId: settings.connection.model } : null;
+  }
+
+  // KNOWN CEILING: `budget` was derived from the TURN model, so a pinned summary
+  // model with a SMALLER context window could be handed an over-window slice — the
+  // clamp extraction does (`extractWindow` = min(turn, extractor)) is not built here
+  // because the pin ships UNSET, making primary === the turn model. Add the same
+  // min-clamp before pinning anything with a tighter window than the chat models.
+  const runSummary = (target: Target): Promise<SummariseResult> =>
+    summariseSlice({
       userId,
       characterName,
       userName: args.personaName ?? args.userNameFallback ?? "User",
@@ -198,20 +239,19 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
       previousSummary: chat.summary,
       messages: slice,
       connection: settings.connection,
-      model: settings.summaryModel || undefined,
-      charModel: charModel ?? undefined,
+      model: target.charModel ? undefined : target.modelId,
+      charModel: target.charModel ?? undefined,
       summaryBudgetTokens: budget ? splitElastic(budget, 0).summary : undefined,
       providerTimeoutMs: args.providerTimeoutMs,
     });
-    await setSummary(userId, chat.id, summary.text, foldTo);
-    chat.summary = summary.text;
-    chat.summarisedThrough = foldTo;
 
-    // Usage-log model + provider: a catalog turn records the BRANDED model id
+  /** Record ONE summary call's usage row, trace and (managed) wallet debit. */
+  const meterCall = (target: Target, summary: SummariseResult, refId: string): void => {
+    // Usage-log model + provider: a catalog call records the BRANDED model id
     // under provider "char" (so admin breakdowns group by branded model);
     // BYOK records the real source/model. The real backend model only
     // matters for char's COGS, captured on the ledger base cost below.
-    const sumModel = charModel ? charModel.id : settings.summaryModel || settings.connection.model;
+    const sumModel = target.modelId;
     // Record the summariser inference (fire-and-forget, best-effort).
     // Prefer the provider's own billed cost (OpenRouter) over the estimate.
     const sumCost =
@@ -223,7 +263,7 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
       metered: true,
       userId,
       kind: "summary",
-      provider: charModel ? MANAGED_SOURCE : settings.connection.source,
+      provider: target.charModel ? MANAGED_SOURCE : settings.connection.source,
       model: sumModel,
       chatId: chat.id,
       characterId,
@@ -244,26 +284,27 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
       flowId: args.flowId,
       flowName: "chat_turn",
       costMicro: Math.round(sumCost.costUsd * MICRO_PER_USD),
-      metadata: { chatId: chat.id, characterId, foldTo },
+      metadata: { chatId: chat.id, characterId, foldTo, escalated: refId.endsWith(":x") },
     });
     // Managed: debit the wallet for the summary too (not gated — it rides
     // along with the turn the user already passed the gate for). The charge
     // is the BRANDED price × tokens (decision A/B: all-in, no commission);
     // base cost = char's REAL backend spend, for margin. Idempotent on the
     // (chat, summarisedThrough) point so a retry can't double-charge.
-    if (charModel) {
+    const usedModel = target.charModel;
+    if (usedModel) {
       const sumMicro = quoteFromTokensPriceMicro(
-        charModel.price,
+        usedModel.price,
         summary.promptTokens,
         summary.completionTokens
       ).costMicro;
-      const realModel = charModel.backends[0]?.model ?? charModel.id;
+      const realModel = usedModel.backends[0]?.model ?? usedModel.id;
       // Item 11 — base COGS prefers provider-reported → catalog backend cost →
       // segment-safe table. Summariser doesn't track failover, so attribute to the
       // primary backend (same as `realModel`).
       const sumBase = quoteBaseCostMicro({
         providerCostUsd: summary.costUsd ?? null,
-        backendCost: charModel.backends[0]?.cost ?? null,
+        backendCost: usedModel.backends[0]?.cost ?? null,
         realModel,
         promptTokens: summary.promptTokens,
         completionTokens: summary.completionTokens,
@@ -276,11 +317,11 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
         // now that a backlog drains across several turns, would be the SAME value on each
         // drain turn, so the second and later chunks would look like a duplicate debit and
         // silently go unbilled. foldTo is distinct per chunk and still idempotent per point.
-        refId: `${chat.id}:${foldTo}`,
+        refId,
         cogs: cogsFromQuote(sumBase.costMicro, sumBase.priceKnown),
         meta: {
           kind: "summary",
-          model: charModel.id,
+          model: usedModel.id,
           realModel,
           characterId,
           commissionPercent: 0,
@@ -289,6 +330,51 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
         // debit is a bounded leak (no sweep). Surface it (GlitchTip) rather
         // than swallow, so a persistent failure is visible.
       }).catch((e) => logUpstreamError("billing/summary-debit", null, e));
+    }
+  };
+
+  try {
+    // The committed call is metered on the UNCHANGED refId (`<chatId>:<foldTo>`),
+    // so billing idempotency per fold point is exactly what it was before the router.
+    const refId = `${chat.id}:${foldTo}`;
+    let summary = await runSummary(primary);
+    let committedTarget = primary;
+    let escalated: { target: Target; result: SummariseResult } | null = null;
+
+    if (summaryAttemptFailed(summary) && escalationTarget) {
+      const retry = await runSummary(escalationTarget);
+      if (!summaryAttemptFailed(retry)) {
+        escalated = { target: primary, result: summary };
+        summary = retry;
+        committedTarget = escalationTarget;
+      } else {
+        summary = retry; // escalation also failed → the hold branch below
+      }
+    }
+
+    // A refused / empty attempt must NOT be committed: writing it ERASED the
+    // running summary (setSummary with "") and advanced the pointer past a slice
+    // that was never actually summarised. Hold both; the next turn retries the
+    // same window. Nothing to bill — the call produced no value.
+    if (summaryAttemptFailed(summary)) {
+      console.warn(
+        `[memory] summary attempt produced no usable text (finish=${summary.finishReason}); ` +
+          `holding the pointer at ${chat.summarisedThrough} chat=${chat.id}`
+      );
+      return;
+    }
+
+    await setSummary(userId, chat.id, summary.text, foldTo);
+    chat.summary = summary.text;
+    chat.summarisedThrough = foldTo;
+
+    meterCall(committedTarget, summary, refId);
+    // A refused primary is a CONFIRMED zero-value call: the platform absorbs it as
+    // COGS rather than billing the user (same rule as extraction's Concern 7
+    // refund-on-detected-refusal). Anything else that merely came back empty is
+    // still metered, on a distinct `:x` refId so it can't collide with the winner.
+    if (escalated && escalated.result.finishReason !== "content_filter") {
+      meterCall(escalated.target, escalated.result, `${refId}:x`);
     }
   } catch (err) {
     console.warn("Summariser failed; carrying on without summary refresh", err);
