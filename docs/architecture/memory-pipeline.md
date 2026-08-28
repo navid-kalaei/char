@@ -549,6 +549,12 @@ The partition is `isStablePrefixPart()` and the byte-identity is pinned by
   **strongest recency slot**, since a recalled moment matters most when freshest in
   the model's attention.
 
+**Each bullet carries its rough position** — `- (earlier, turn ~40) …`
+(`recallTurnOf(index)`, audit M3). The bullets are bare text otherwise, and the
+model has no way to order two recalled facts that conflict ("she is in the tavern"
+vs "she left"). The number is approximate by construction (a message index halved
+into turns), hence the `~`.
+
 **Two safety/dedup rules on the vector block:**
 1. Only memories **older than the first verbatim message** are injected
    (`m.index < includedStartIndex`, `:662-666`) — never duplicate what's shown raw.
