@@ -118,6 +118,24 @@ sdxl ≈ 15 s → **4 600 µUSD**, anima ≈ 15 s → **4 600 µUSD**, krea2 ≈
 (`enabled: false`, 2026-09-02): it OOMs the 38 GB serverless worker; its price
 stands until it ships on its own endpoint (runpod-image-generation.md).
 
+Bench 2026-09-03 (`npm run bench:images`, `renders/bench/2026-09-03T06-48_*` +
+`T07-4*`, 26 renders, `realistic-v2` + `anime-soft-v2`, both SDXL 832×1216):
+
+| Event | exec | $/img (GPU only, exec × rate) |
+|---|---:|---:|
+| warm, same checkpoint (p50 / p95) | 4.9 s / 5.2 s | **$0.0015 / $0.0016** |
+| A↔B checkpoint swap once both are loaded | 4.5–4.7 s | $0.0014 |
+| first load of a checkpoint on a warm worker | 22.6–25.3 s | $0.0069–0.0077 |
+| fresh worker (boot + first load) | 28.9–30.7 s exec + 11–53 s delay | $0.012–0.026 |
+
+Two SDXL checkpoints stay resident on one worker, so at a 2–3-row roster the
+cost driver is the cold start, not swapping. The 4 600 µUSD planning cost above
+is ~3× the warm figure; it stands until Phase 2 of the 2026-09-03 plan
+re-measures against real traffic with the raised `idleTimeout`. Runpod's
+`feeAmount` (~1/3 on the prod endpoint's 2026-09-02 buckets) is NOT in the
+exec×rate column — the actual-bill line from `bench:images cost <dir>` is
+the number to price from once the hourly bucket posts.
+
 **Re-measure runbook (before repricing):** two sources, use both.
 1. **Production actuals:** Runpod → Billing → the endpoint's spend over a day ÷
    delivered images (`generated_image` rows with a runpod `model_id` that day),
