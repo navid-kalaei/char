@@ -1,0 +1,190 @@
+// Runpod serverless (worker-comfyui) wire protocol — run → poll status → decode.
+// docs/roadmap/engineering/runpod-image-generation.md §3.2.
+//
+// This file is ONE provider's protocol and nothing else — the wall clock, the
+// CHAR_FAKE_IMAGE seam, the img2img strength and the "which provider" decision
+// live in the render seam (`render.ts`), the only module allowed to import this
+// one (scripts/spend-guard-tests.mjs). The graph itself comes from the pure
+// builder in comfy-workflow.ts, driven by the catalog row's loader recipe.
+//
+// Durable job ids: the worker's job id outlives our request. When the seam
+// hands in `hooks`, the id is reported the moment /run returns and a missed
+// deadline surfaces as RenderPendingError (the reclaim sweeper finishes the
+// job later) instead of a cancel + timeout. Without hooks the job is cancelled
+// at the deadline so we stop paying for output nobody can bill.
+//
+// The API key comes from the image catalog's encrypted credentials (NEVER
+// scripts/.env). Errors carry a sliced upstream body for logUpstreamError and
+// are always classified before anything reaches a client.
+
+import { randomInt } from "crypto";
+import { z } from "zod";
+import { buildComfyWorkflow, comfyModelOf } from "@/lib/images/comfy-workflow";
+import type { RunpodBackend } from "@/lib/images/image-catalog";
+import type { ImageRenderRequest } from "@/lib/images/render";
+
+const RUNPOD_BASE = "https://api.runpod.ai/v2";
+const POLL_INTERVAL_MS = 2_000;
+/** How much of a bad body travels into the thrown error (and thence to Sentry). */
+const BODY_SLICE = 300;
+/** The name the img2img reference is uploaded under in the worker's input dir —
+ *  what the graph's LoadImage node reads. */
+const REF_IMAGE_NAME = "ref.png";
+/** ComfyUI has no "provider-random" seed; -1 on the request becomes one here. */
+const SEED_MAX = 2 ** 31 - 1;
+/** A job's own execution cap can never be shorter than this — a cold worker
+ *  needs a few seconds before the first sample. */
+const MIN_EXECUTION_TIMEOUT_MS = 5_000;
+
+const runSchema = z.object({ id: z.string().min(1) });
+const statusSchema = z.object({
+  status: z.string(),
+  output: z
+    .object({ images: z.array(z.object({ data: z.string() })).optional() })
+    .optional(),
+  error: z.unknown().optional(),
+});
+
+/** The deadline passed while the job is still queued/running; the seam owns
+ *  the job id from here on. */
+export class RenderPendingError extends Error {
+  readonly taskId: string;
+  constructor(taskId: string) {
+    super(`Runpod job still running at the deadline (task ${taskId})`);
+    this.name = "RenderPendingError";
+    this.taskId = taskId;
+  }
+}
+
+export interface RenderTaskHooks {
+  /** Called once, right after the provider has a durable job id. */
+  onSubmitted: (taskId: string) => Promise<void> | void;
+}
+
+export type RunpodPollResult =
+  | { state: "pending" }
+  | { state: "completed"; bytes: Uint8Array }
+  | { state: "failed"; reason: string };
+
+/** `JSON.parse` + `safeParse` behind one throw, in the "Runpod …" vocabulary. */
+function parseBody<T>(schema: z.ZodType<T>, text: string, what: string): T {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error(`Runpod ${what}: response was not JSON: ${text.slice(0, BODY_SLICE)}`);
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(`Runpod ${what}: unexpected response shape: ${text.slice(0, BODY_SLICE)}`);
+  }
+  return parsed.data;
+}
+
+/** Remaining budget as an abort signal; always ≥1 ms so a spent deadline still
+ *  produces a clean abort rather than a rejected AbortSignal.timeout(0). */
+const left = (deadline: number) => AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+
+const authHeaders = (apiKey: string) => ({ authorization: `Bearer ${apiKey}` });
+
+function decodeImage(data: string): Uint8Array {
+  // The worker returns raw base64; tolerate a data-URI prefix all the same.
+  const comma = data.indexOf(",");
+  return new Uint8Array(Buffer.from(comma >= 0 && data.startsWith("data:") ? data.slice(comma + 1) : data, "base64"));
+}
+
+function statusDetail(s: z.infer<typeof statusSchema>): string {
+  if (typeof s.error === "string") return s.error.slice(0, BODY_SLICE);
+  if (s.error !== undefined) return JSON.stringify(s.error).slice(0, BODY_SLICE);
+  return "(no detail)";
+}
+
+/** One status read, classified. Shared by the in-request poll loop and the
+ *  reclaim sweeper. */
+export async function runpodPoll(
+  apiKey: string,
+  backend: RunpodBackend,
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<RunpodPollResult> {
+  const res = await fetch(`${RUNPOD_BASE}/${backend.endpointId}/status/${encodeURIComponent(taskId)}`, {
+    headers: authHeaders(apiKey),
+    ...(signal ? { signal } : {}),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Runpod status ${res.status}: ${text.slice(0, BODY_SLICE)}`);
+  const s = parseBody(statusSchema, text, "status");
+  switch (s.status) {
+    case "COMPLETED": {
+      const data = s.output?.images?.[0]?.data;
+      if (!data) throw new Error("Runpod job COMPLETED but returned no image");
+      return { state: "completed", bytes: decodeImage(data) };
+    }
+    case "FAILED":
+    case "CANCELLED":
+    case "TIMED_OUT":
+      return { state: "failed", reason: `Runpod job ${s.status}: ${statusDetail(s)}` };
+    default:
+      return { state: "pending" };
+  }
+}
+
+/** Best-effort cancel — the caller has already decided the job is not wanted;
+ *  a failed cancel is a cost leak to log, not a failure to surface. */
+export async function runpodCancel(apiKey: string, backend: RunpodBackend, taskId: string): Promise<void> {
+  const res = await fetch(`${RUNPOD_BASE}/${backend.endpointId}/cancel/${encodeURIComponent(taskId)}`, {
+    method: "POST",
+    headers: authHeaders(apiKey),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Runpod cancel ${res.status}: ${(await res.text()).slice(0, BODY_SLICE)}`);
+}
+
+export async function runpodRender(
+  apiKey: string,
+  backend: RunpodBackend,
+  r: ImageRenderRequest,
+  deadline: number,
+  hooks?: RenderTaskHooks,
+): Promise<Uint8Array> {
+  const workflow = buildComfyWorkflow({
+    model: comfyModelOf(backend, r),
+    prompt: r.prompt,
+    negative: r.negative,
+    seed: r.seed === -1 ? randomInt(0, SEED_MAX) : r.seed,
+    width: r.width,
+    height: r.height,
+    ...(r.init ? { init: { imageName: REF_IMAGE_NAME, denoise: r.init.strength } } : {}),
+    filenamePrefix: "char",
+  });
+  const runRes = await fetch(`${RUNPOD_BASE}/${backend.endpointId}/run`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...authHeaders(apiKey) },
+    body: JSON.stringify({
+      input: {
+        workflow,
+        ...(r.init ? { images: [{ name: REF_IMAGE_NAME, image: r.init.imageBase64 }] } : {}),
+      },
+      // The job's own cap: a crashed replica's orphan still dies on time.
+      policy: { executionTimeout: Math.max(MIN_EXECUTION_TIMEOUT_MS, deadline - Date.now()) },
+    }),
+    signal: left(deadline),
+  });
+  const runText = await runRes.text();
+  if (!runRes.ok) throw new Error(`Runpod run ${runRes.status}: ${runText.slice(0, BODY_SLICE)}`);
+  const { id: taskId } = parseBody(runSchema, runText, "run");
+  await hooks?.onSubmitted(taskId);
+
+  for (;;) {
+    if (Date.now() > deadline) {
+      if (hooks) throw new RenderPendingError(taskId);
+      // Nobody can bill a late result — stop paying for it.
+      runpodCancel(apiKey, backend, taskId).catch(() => {});
+      throw new Error("Runpod generation timed out");
+    }
+    await new Promise((res) => setTimeout(res, POLL_INTERVAL_MS));
+    const poll = await runpodPoll(apiKey, backend, taskId, left(deadline));
+    if (poll.state === "completed") return poll.bytes;
+    if (poll.state === "failed") throw new Error(poll.reason);
+  }
+}

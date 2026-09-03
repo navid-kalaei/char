@@ -30,29 +30,64 @@ import type { PublicImageModel } from "@/lib/validators";
 // doc and the YAML seed file — fragility rule 4; the TS types derive from it,
 // rule 11) -------------------------------------------------------------------
 
-/** The image providers that exist. Closed union, never a stringly
- *  fall-through: adding an id here makes the render seam's switch
+/** The image providers that exist — a discriminated union on `provider`, one
+ *  arm per wire protocol, sharing the render-param core so the generation flow
+ *  never narrows. Adding an arm makes the render seam's switch
  *  (`images/render.ts`) a COMPILE error until the new case is written, which is
  *  the whole open/closed guarantee — `generate.ts` is never edited to add one.
  *  (Naming the seam function here would trip the spend guard's substring scan —
  *  scripts/spend-guard-tests.mjs — which is working as intended.) */
-export const IMAGE_PROVIDERS = ["novita"] as const;
-export type ImageProvider = (typeof IMAGE_PROVIDERS)[number];
+const renderParams = {
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  steps: z.number().int().positive(),
+  guidance: z.number().positive(),
+  /** novita: an A1111 name ("DPM++ 2M Karras"); runpod: a ComfyUI
+   *  sampler_name ("dpmpp_2m") — the scheduler is its own field there. */
+  sampler: z.string().min(1),
+};
 
-const imageBackendSchema = z.object({
-  provider: z.enum(IMAGE_PROVIDERS),
+const novitaBackendSchema = z.object({
+  provider: z.literal("novita"),
   /** Name of an entry in the (encrypted) credentials block. */
   credential: z.string().min(1),
   /** The real upstream model_name — never reaches the browser. */
   checkpoint: z.string().min(1),
-  params: z.object({
-    width: z.number().int().positive(),
-    height: z.number().int().positive(),
-    steps: z.number().int().positive(),
-    guidance: z.number().positive(),
-    sampler: z.string().min(1),
-  }),
+  params: z.object(renderParams),
 });
+
+/** ComfyUI KSampler schedulers a runpod row may name. */
+export const COMFY_SCHEDULERS = ["normal", "karras", "exponential", "sgm_uniform", "simple", "ddim_uniform", "beta"] as const;
+/** Loader head a checkpoint file needs — a property of the FILE (what its
+ *  safetensors bundles), not of the prompt style. See comfy-workflow.ts. */
+export const COMFY_FAMILIES = ["sdxl", "anima", "krea2"] as const;
+
+/** A worker-comfyui serverless endpoint (runpod-image-generation.md §3.2). */
+const runpodBackendSchema = z
+  .object({
+    provider: z.literal("runpod"),
+    credential: z.string().min(1),
+    /** Serverless endpoint id — plaintext (useless without the key); per row so a
+     *  second pool (48 GB class) is one more row, not a schema change. */
+    endpointId: z.string().min(1),
+    /** Filename under models/checkpoints (sdxl) or models/diffusion_models. */
+    checkpoint: z.string().min(1),
+    family: z.enum(COMFY_FAMILIES),
+    /** models/text_encoders + models/vae filenames — anima/krea2 only. */
+    textEncoder: z.string().min(1).optional(),
+    vae: z.string().min(1).optional(),
+    /** SDXL clip skip (Pony: 2). Absent/1 = untouched. */
+    clipSkip: z.number().int().min(1).max(12).optional(),
+    params: z.object({ ...renderParams, scheduler: z.enum(COMFY_SCHEDULERS) }),
+  })
+  .refine((b) => b.family === "sdxl" || (b.textEncoder !== undefined && b.vae !== undefined), {
+    message: "anima/krea2 rows need textEncoder + vae (diffusion-only files)",
+  });
+
+const imageBackendSchema = z.discriminatedUnion("provider", [novitaBackendSchema, runpodBackendSchema]);
+export type ImageBackend = z.infer<typeof imageBackendSchema>;
+export type RunpodBackend = Extract<ImageBackend, { provider: "runpod" }>;
+export type ImageProvider = ImageBackend["provider"];
 
 // The two wallet wire strings a metered image generation writes: the reserve's
 // `model` prefix and the ledger-meta `kind`. WRITTEN by images/generate.ts, READ

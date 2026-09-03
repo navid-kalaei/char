@@ -80,7 +80,7 @@ function traceCoverageTest(): void {
   console.log("\n  trace coverage (every provider call site traces or is allowlisted):");
   // Longer alternatives first so structuredGenerateWithModel isn't half-matched.
   const providerCall =
-    /\b(structuredGenerateWithModel|nonStreamNativeGenerate|streamNativeGenerate|structuredGenerate|novitaRender|renderImage)\s*\(/;
+    /\b(structuredGenerateWithModel|nonStreamNativeGenerate|streamNativeGenerate|structuredGenerate|novitaRender|runpodRender|renderImage)\s*\(/;
   const traces = /\b(writeTrace|traceGeneration|runTask)\s*\(/;
   const ALLOWLIST = new Set([
     // The chokepoint itself + its barrel.
@@ -92,6 +92,7 @@ function traceCoverageTest(): void {
     // Traced by their caller (positive pointer assertions below).
     "src/lib/images/render.ts",          // → generate.ts
     "src/lib/images/providers/novita.ts", // → generate.ts
+    "src/lib/images/providers/runpod.ts", // → generate.ts / render-tasks.ts (deliver.ts traces)
     "src/lib/inference/chat-inference.ts", // → the chat route
     "src/lib/memory/summariser.ts",      // → chat-summarisation.ts
   ]);

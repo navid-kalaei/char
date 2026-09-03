@@ -396,7 +396,7 @@ async function renderTestImage(
   try {
     const dims = renderDims(model.backend.params, undefined);
     const bytes = await renderImage(
-      model.backend.provider,
+      model.backend,
       await imageCredentialKey(model),
       {
         checkpoint: model.backend.checkpoint,
