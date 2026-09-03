@@ -1,5 +1,6 @@
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { slugify } from "@/lib/community/urls";
+import { withParam } from "@/lib/url-params";
 
 /**
  * The one place the image URL shape is written down (fragility rule 3). Anything
@@ -29,6 +30,21 @@ export function imagePath(hash: string): string {
 /** Absolute URL — what the Cloudflare purge API and OG tags need. */
 export function imageUrl(hash: string): string {
   return `${resolveAppUrl()}${imagePath(hash)}`;
+}
+
+/** `?tile=1` selects the ~40 KB WebP derivative (`lib/images/tiles.ts`) — same
+ *  route, same authorization, PNG fallback when the tile is missing. Tile-sized
+ *  consumers use this; full-size views, the lightbox, OG and the avatar
+ *  crossover stay on `imagePath`. */
+export const IMAGE_TILE_PARAM = "tile";
+
+export function imageTilePath(hash: string): string {
+  return withParam(imagePath(hash), IMAGE_TILE_PARAM, "1");
+}
+
+/** The tile's absolute URL — the edge caches by full URL, so a purge names both. */
+export function imageTileUrl(hash: string): string {
+  return `${resolveAppUrl()}${imageTilePath(hash)}`;
 }
 
 /**

@@ -22,6 +22,7 @@ function img(
     id,
     hash: id.repeat(8),
     url: `/img/${id}`,
+    tileUrl: `/img/${id}?tile=1`,
     modelId: "realistic",
     modelName: "Realistic",
     priceMicroPerImage: 20_000,

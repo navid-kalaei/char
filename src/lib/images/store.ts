@@ -8,7 +8,7 @@ import { z } from "zod";
 import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
 import { publishedImage } from "@/db/schema/community";
-import { deleteBlob } from "@/lib/images/blobs";
+import { deleteBlob, tileKey } from "@/lib/images/blobs";
 import { newPublicId } from "@/lib/short-id";
 import type { ImageScreenVerdict } from "@/lib/community/types";
 
@@ -89,5 +89,6 @@ export async function deleteBlobIfUnreferenced(hash: string): Promise<void> {
     .from(publishedImage)
     .where(and(eq(publishedImage.hash, hash), isNull(publishedImage.removedAt)));
   if ((pub[0]?.n ?? 0) > 0) return;
-  await deleteBlob(hash);
+  // The tile derivative shares the PNG's lifecycle (missing = success for both).
+  await Promise.all([deleteBlob(hash), deleteBlob(tileKey(hash))]);
 }

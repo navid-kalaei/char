@@ -29,7 +29,7 @@ import { getLineage } from "@/lib/characters/character-store";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import { purgeImageCache } from "@/lib/images/purge";
-import { imagePath } from "@/lib/images/urls";
+import { imagePath, imageTilePath } from "@/lib/images/urls";
 import { newPublicId } from "@/lib/short-id";
 import { publishedImageUrl } from "@/lib/community/urls";
 import type { RemovalKind, ImageScreenVerdict } from "@/lib/community/types";
@@ -209,6 +209,8 @@ export interface GalleryImage {
   characterPublicId: string;
   /** `/img/<hash>` — served by the route's published branch (public, cacheable). */
   url: string;
+  /** `/img/<hash>?tile=1` — the WebP tile for grid renders (`lib/images/tiles.ts`). */
+  tileUrl: string;
   hash: string;
   publisherUserId: string;
   explicit: boolean;
@@ -247,6 +249,7 @@ function toGalleryImage(r: typeof publishedImage.$inferSelect): GalleryImage {
     publicId: r.publicId,
     characterPublicId: r.characterPublicId,
     url: imagePath(r.hash),
+    tileUrl: imageTilePath(r.hash),
     hash: r.hash,
     publisherUserId: r.publisherUserId,
     explicit: r.explicit,

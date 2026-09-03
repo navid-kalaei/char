@@ -19,6 +19,7 @@ import { IMAGE_LEDGER_META_KIND, type ImageModel } from "@/lib/images/image-cata
 import type { GenerateImageResult } from "@/lib/images/generate";
 import { screenGeneratedImage } from "@/lib/images/screen";
 import { deleteBlobIfUnreferenced, insertGeneratedImage, type GeneratedImageParams } from "@/lib/images/store";
+import { putTile } from "@/lib/images/tiles";
 import { imagePath } from "@/lib/images/urls";
 import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
 import { nowMs } from "@/lib/now";
@@ -66,6 +67,9 @@ export async function deliverRenderedImage(
   const hash = createHash("sha256").update(bytes).digest("hex");
   track.hash = hash;
   await putBlob(hash, bytes);
+  // 6b. Tile derivative beside it — best-effort (never throws); the serving
+  // route falls back to the PNG. Same key namespace, same purge lifecycle.
+  await putTile(hash, bytes);
 
   // 7. Screen — throws on ANY failure (fail-closed; the caller refunds, purges
   // the bytes, delivers nothing).

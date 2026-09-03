@@ -239,6 +239,7 @@ export function ProfileTabs({
                     publicId: img.publicId,
                     characterPublicId: img.characterPublicId,
                     url: img.url,
+                    tileUrl: img.tileUrl,
                     explicit: img.explicit,
                     publishedAt: img.publishedAt,
                     reactionCount: imageReactions[img.publicId] ?? 0,

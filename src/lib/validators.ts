@@ -378,6 +378,9 @@ export const GeneratedImageViewSchema = z.object({
   hash: z.string(),
   /** Site-relative `/img/<hash>` — derived server-side from `lib/images/urls.ts`. */
   url: z.string(),
+  /** `/img/<hash>?tile=1` — the ~40 KB WebP for tile-sized renders (grids,
+   *  pickers); the lightbox/viewer keep using `url`. Same builder module. */
+  tileUrl: z.string(),
   modelId: z.string(),
   modelName: z.string().nullable(),
   priceMicroPerImage: z.number().nullable(),

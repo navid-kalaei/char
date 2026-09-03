@@ -68,7 +68,7 @@ export function ImageTile({
       {/* Content-addressed bytes — immutable, so no cache-buster. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={tile.url}
+        src={tile.tileUrl}
         alt={name ? `Published image of ${name}` : "Published image"}
         loading="lazy"
         className="w-full transition-transform group-hover:scale-[1.02]"

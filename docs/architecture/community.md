@@ -267,7 +267,14 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
   public high-read). Serving: one app route (`/img/[hash]`) behind the
   Cloudflare CDN — the route is the authorization choke point (owner-only for
   private, public for published, 404 on `removed_at`/hidden) with long cache
-  headers but a bounded TTL (~24 h). Ops: R2 creds in the env contract
+  headers but a bounded TTL (~24 h). `?tile=1` (2026-09-03) serves the ~40 KB
+  WebP derivative written beside the PNG at delivery (`lib/images/tiles.ts`,
+  key `<hash>.tile`) through the SAME branches, PNG fallback when absent —
+  what every grid/picker tile fetches; the lightbox, viewer, OG and the avatar
+  crossover stay on the PNG. Removal purges and deletes both objects (the
+  edge caches by full URL). Note the fallback is cached UNDER the tile URL
+  (private 1 h / public 24 h), so a later backfill of tiles for old images
+  shows up only after that TTL or a purge. Ops: R2 creds in the env contract
   (`check:env`), local dev via MinIO or a dev bucket, no nightly blob dump
   (R2 durability + DB index is the recovery story — note in backups doc).
 - **`published_image`**: `id`, `source_image_id`, `publisher_user_id`
@@ -463,7 +470,7 @@ into "unknown root paths are public"):
 | `/p/[id]` | **public** | Epic I persona page + optional slug (§7.1) |
 | `/gallery` | **public** | Epic F (navigational, not a share target — full word). *Built 6c: additionally behind the `CHAR_GALLERY` launch flag (§11.3), enforced by the PAGE as a 404 — `PUBLIC_PATHS` is the public/private allowlist, not a feature-flag registry. The sidebar entry needs the flag AND 24 live images.* |
 | `/t/[tag]` | **public** | cross-cutting 7 tag browse. *Built 6c: a tag has no table — the page filters the cached public catalog, and images ride their character's tags. Identity is `tagKey()` (lowercase, alphanumerics), so every spelling is one page and any other spelling 308s to it — §7.1's id-canonical posture applied to tags. NOT flag-gated: every tag chip on the platform links here.* |
-| `/img/[hash]` | **public** (self-authorizing) | §3.3 image serving — per-image authz in the route: owner-only private, public published, 404 removed/hidden |
+| `/img/[hash]` | **public** (self-authorizing) | §3.3 image serving — per-image authz in the route: owner-only private, public published, 404 removed/hidden; `?tile=1` = the WebP tile through the same branches (PNG fallback) |
 | `/favorites` | signed-in | Epic G |
 | `/inbox` | signed-in | Epic E (bell popover + page) |
 | `/admin/moderation` | admin (+2FA) | Epic J — `withAdmin`/`requireAdmin` only |

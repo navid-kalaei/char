@@ -65,11 +65,24 @@ function clientFor(cfg: R2Config): S3Client {
   return client;
 }
 
-// Validated on every call — it is also what keeps the local fallback's path join
-// inside data/blobs (no traversal is reachable from a well-formed hash).
-function assertHash(hash: string): string {
+/** The one derived object this store knows: the ~40 KB WebP tile beside a
+ *  hash's PNG (`lib/images/tiles.ts` writes it, `/img/[hash]?tile=1` reads it).
+ *  A suffix, not a prefix, so the dev fallback's flat `data/blobs/` dir and an
+ *  R2 listing keep an image's objects adjacent. */
+const TILE_SUFFIX = ".tile";
+export const TILE_CONTENT_TYPE = "image/webp";
+export function tileKey(hash: string): string {
   if (!isImageHash(hash)) throw new Error("Invalid blob hash");
-  return hash;
+  return `${hash}${TILE_SUFFIX}`;
+}
+
+// Validated on every call — it is also what keeps the local fallback's path join
+// inside data/blobs (no traversal is reachable from a well-formed key: 64 hex
+// chars, optionally followed by the tile suffix — nothing else).
+const BLOB_KEY_RE = /^[a-f0-9]{64}(\.tile)?$/;
+function assertHash(key: string): string {
+  if (!BLOB_KEY_RE.test(key)) throw new Error("Invalid blob hash");
+  return key;
 }
 
 function localPath(hash: string): string {

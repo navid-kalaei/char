@@ -25,7 +25,7 @@ import {
 import { readReactionsForTargets } from "@/lib/community/reactions";
 import { countCommentsForTargets } from "@/lib/community/comments";
 import { publishedImageUrl } from "@/lib/community/urls";
-import { imagePath } from "@/lib/images/urls";
+import { imagePath, imageTilePath } from "@/lib/images/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { getCharacterById, characterToCardInput, updateCharacterCard } from "@/lib/characters/characters";
 import { getPersona, saveAvatar } from "@/lib/personas/personas";
@@ -136,6 +136,7 @@ export async function listUserImages(
       id: r.shortId,
       hash: r.hash,
       url: imagePath(r.hash),
+      tileUrl: imageTilePath(r.hash),
       modelId: r.modelId,
       modelName: model?.name ?? null,
       priceMicroPerImage: model?.priceMicroPerImage ?? null,

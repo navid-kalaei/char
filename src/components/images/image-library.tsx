@@ -71,7 +71,7 @@ function ImageTile({
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an
           authorizing route, not an optimizable static asset. */}
-      <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+      <img src={image.tileUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
       {/* No 18+ badge anywhere in the owner's private view (owner ruling): the
           whole platform is 18+, so labeling one image was misleading. The
           explicit flag still rides the data for publish time. */}
@@ -463,7 +463,7 @@ function SelectableThumb({
     <>
       {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is
           an authorizing route, not an optimizable static asset. */}
-      <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+      <img src={image.tileUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
       {image.published ? (
         // The badge carries the publication's live tallies so the private
         // library answers "how is it doing?" at a glance — the thread itself
