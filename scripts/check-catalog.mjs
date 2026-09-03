@@ -225,6 +225,40 @@ if (dupes.length > 0) {
 
 const catalog = (cfg && Array.isArray(cfg.catalog) && cfg.catalog) || [];
 
+// IMAGE catalog, runpod rows (runpod-image-generation.md §3.2): an enabled row
+// needs the `runpod` credential in a Runpod key's full shape (a truncated or
+// quoted paste is exactly what this catches) and an endpoint id the live
+// preflight (scripts/runpod-preflight.mjs) can GET /health on. Deterministic
+// and offline, like the placeholder rule above.
+const RUNPOD_KEY_RE = /^rpa_[A-Za-z0-9]{32,}$/;
+const RUNPOD_ENDPOINT_RE = /^[a-z0-9]{10,}$/;
+const runpodRows = catalog.filter((m) => m && m.enabled && m.backend && m.backend.provider === "runpod");
+if (runpodRows.length > 0) {
+  const key = credKey(credentials[runpodRows[0].backend.credential ?? "runpod"]);
+  if (key === null || PLACEHOLDER.test(key)) {
+    console.error(
+      `✗ ${runpodRows.length} enabled runpod model(s) but credentials.${runpodRows[0].backend.credential ?? "runpod"} is missing/placeholder — ` +
+        `every serverless render would 401. Fill it with 'npm run catalog:edit -- data/image-models.<env>.enc.yaml'.`
+    );
+    process.exit(1);
+  }
+  if (!RUNPOD_KEY_RE.test(key)) {
+    console.error(
+      `✗ credentials.runpod does not look like a Runpod API key (expected rpa_ + 32+ alphanumerics, got ${key.length} chars` +
+        `${/\s|['"]/.test(key) ? ", contains whitespace/quotes" : ""}) — a paste artifact; re-copy it from console.runpod.io/user/settings.`
+    );
+    process.exit(1);
+  }
+  const badEndpoint = runpodRows.filter((m) => !RUNPOD_ENDPOINT_RE.test(String(m.backend.endpointId ?? "")));
+  if (badEndpoint.length > 0) {
+    console.error(
+      `✗ runpod model(s) ${badEndpoint.map((m) => m.id).join(", ")} have a missing/malformed backend.endpointId — ` +
+        `it is the serverless endpoint id from 'runpodctl serverless list' (lowercase alphanumerics).`
+    );
+    process.exit(1);
+  }
+}
+
 // An IMAGE catalog shares the credentials block above but nothing below it (no
 // token legs, no OpenRouter metadata), so it stops here. Its margin ratio is
 // enforced separately and structurally, by `assertLiveCostsMeasured` on the

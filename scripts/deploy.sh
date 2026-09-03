@@ -140,6 +140,9 @@ if [ -n "${IMAGE_CATALOG_PLAIN:-}" ]; then
   # check and then fails 100% of paid renders). Third-party posture: 401/403
   # blocks, a Novita outage warns — a vendor must not stop a security fix.
   node scripts/novita-preflight.mjs "$IMAGE_CATALOG_PLAIN"
+  # Runpod serverless (the ComfyUI endpoint behind the runpod rows): the same
+  # vendor doctrine — a revoked key or a deleted endpoint blocks, an outage warns.
+  node scripts/runpod-preflight.mjs "$IMAGE_CATALOG_PLAIN"
 fi
 
 DC="docker compose --env-file $ENV_FILE -f $COMPOSE_FILE${PROJECT:+ -p $PROJECT}"

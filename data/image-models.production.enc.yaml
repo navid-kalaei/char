@@ -43,13 +43,14 @@
 # method + table: docs/operations/image-model-pricing.md — re-measure there
 # before changing either number.
 credentials:
-    novita: ENC[AES256_GCM,data:T8K8P4xprkrxgH4dB8MyataCQCbxSm9zNMCeaKKeX1g1wGr+ZHJ6VtLI3aEboA==,iv:DYKPmb9hEClaGaPBLumHuO21tAwJqmolqeyYklMbISY=,tag:u0ZO6CJ6LumT54CDDtVP2g==,type:str]
+    novita: ENC[AES256_GCM,data:2iWb/sMqReseHBoV7JWQJfRNVwOceUzzDuc5s6si4IoafGN496jTIeRiEsu2MA==,iv:vRaD438i/KDjSVcOpqwmeFoq0lGDvWn332UDY3ogSAA=,tag:rTYZXG32/kga8ncayb8K7g==,type:str]
+    runpod: ENC[AES256_GCM,data:vQT9Vw/AC7JVjsy+JT/k7Aom4dPPKPuqnBjVSWqGvfC9mIceQVEmKbk+ctNabBjqEFc=,iv:1Ad4Wr8Ij3DbbFKG3oO626kRkcIMYxrpOUn0QnEiXLM=,tag:r7VWySr9VVpURRYlUhZD3A==,type:str]
 catalog:
     # ── Pony family — booru prompts, score_* vocabulary, explicit-capable ───────
     - id: realistic
       name: Realistic
       hintTag: photorealistic
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       # $0.015/image = 3× the measured $0.005 Novita charge (image-model-pricing.md).
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
@@ -77,7 +78,7 @@ catalog:
     - id: realistic-soft
       name: Realistic Soft
       hintTag: photorealistic, warm
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -97,7 +98,7 @@ catalog:
     - id: glamour
       name: Glamour
       hintTag: photorealistic, beauty
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -117,7 +118,7 @@ catalog:
     - id: fantasy
       name: Fantasy
       hintTag: painterly, fantasy
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -137,7 +138,7 @@ catalog:
     - id: stylized
       name: Stylized
       hintTag: semi-realistic
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -157,7 +158,7 @@ catalog:
     - id: anime-bold
       name: Anime Bold
       hintTag: anime, high contrast
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -177,7 +178,7 @@ catalog:
     - id: anime-detailed
       name: Anime Detailed
       hintTag: anime, illustration
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -197,7 +198,7 @@ catalog:
     - id: anime-adult
       name: Anime Adult
       hintTag: anime, explicit
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -220,7 +221,7 @@ catalog:
     - id: anime
       name: Anime
       hintTag: anime
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -241,7 +242,7 @@ catalog:
     - id: anime-soft
       name: Anime Soft
       hintTag: anime, pastel
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -261,7 +262,7 @@ catalog:
     - id: anime-ink
       name: Anime Ink
       hintTag: anime, inked
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -281,7 +282,7 @@ catalog:
     - id: anthro
       name: Anthro
       hintTag: anthro, furry
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -303,7 +304,7 @@ catalog:
     - id: anime-classic
       name: Anime Classic
       hintTag: anime, cel-shaded
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: booru
@@ -324,7 +325,7 @@ catalog:
     - id: cinematic
       name: Cinematic
       hintTag: photorealistic, cinematic
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: prose
@@ -343,7 +344,7 @@ catalog:
     - id: photo
       name: Photo
       hintTag: photorealistic, candid
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: prose
@@ -362,7 +363,7 @@ catalog:
     - id: natural
       name: Natural
       hintTag: photorealistic, unretouched
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: prose
@@ -381,7 +382,7 @@ catalog:
     - id: intimate
       name: Intimate
       hintTag: photorealistic, explicit
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       priceMicroPerImage: 15000
       costMicroPerImage: 5000
       promptFormat: prose
@@ -406,7 +407,7 @@ catalog:
       # Studio "Standard — fast drafts" tier; every other model defaults to ultra.
       tier: standard
       hintTag: photorealistic, fast
-      enabled: true
+      enabled: false # Novita: dormant failover (novita-outage-2026-08-28.md)
       # $0.00375/image = 3× the measured $0.00125 Novita charge (8-image batch).
       priceMicroPerImage: 3750
       costMicroPerImage: 1250
@@ -425,18 +426,193 @@ catalog:
             steps: 6
             guidance: 2
             sampler: Euler a
+            # ── Runpod serverless rows (runpod-image-generation.md; sampler sweep 2026-09-01) ──
+            # ComfyUI worker + char-vol. `family` picks the loader head; anima/krea2 rows
+            # are diffusion-only files and name their encoder + VAE. Costs are the
+            # 2026-09-01 endpoint-smoke planning figures (docs/operations/image-model-pricing.md).
+    - id: realistic-v2
+      name: Realistic
+      hintTag: photorealistic
+      enabled: true
+      priceMicroPerImage: 13800
+      costMicroPerImage: 4600
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: score_9, score_8_up, score_7_up, source_realistic, adult
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager, deformed, bad anatomy, bad hands, extra fingers, fused fingers, extra limbs, missing limb, malformed, mutated, watermark, signature, text
+      backend:
+        provider: runpod
+        credential: runpod
+        endpointId: w8ddcqzqh3trbw
+        checkpoint: cyberrealisticPony_v180Coreshift.safetensors
+        family: sdxl
+        clipSkip: 2
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: dpmpp_2m
+            scheduler: karras
+    - id: realistic-soft-v2
+      name: Realistic Soft
+      hintTag: photorealistic, warm
+      enabled: false # PARKED 2026-09-03: roster consolidated to realistic-v2 + anime-soft-v2 (residency bench: two SDXL rows stay resident on one worker; cold start is the cost, not swaps)
+      priceMicroPerImage: 13800
+      costMicroPerImage: 4600
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: score_9, score_8_up, score_7_up, source_realistic, adult
+      negativeDefault: score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager, deformed, bad anatomy, bad hands, extra fingers, fused fingers, extra limbs, missing limb, malformed, mutated, watermark, signature, text
+      backend:
+        provider: runpod
+        credential: runpod
+        endpointId: w8ddcqzqh3trbw
+        checkpoint: ponyRealism_V23ULTRA.safetensors
+        family: sdxl
+        clipSkip: 2
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 6
+            sampler: euler_ancestral
+            scheduler: normal
+    - id: anime-soft-v2
+      name: Anime Soft
+      hintTag: anime, illustration
+      enabled: true
+      priceMicroPerImage: 13800
+      costMicroPerImage: 4600
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: masterpiece, best quality, amazing quality, very aesthetic, absurdres, adult # no gender here — the subject anchor owns it (eval 2026-09-02: male fixtures rendered female)
+      negativeDefault: speech bubble, dialogue, japanese text, bad quality, worst quality, worst detail, sketch, censored, jpeg artifacts, signature, watermark, child, loli, shota, toddler, underage, teenager, flat chest, deformed, bad anatomy, bad hands, extra fingers, fused fingers, extra limbs, missing limb, malformed, mutated, text
+      backend:
+        provider: runpod
+        credential: runpod
+        endpointId: w8ddcqzqh3trbw
+        checkpoint: novaAnimeXL_ilV190.safetensors
+        family: sdxl
+        clipSkip: 2
+        params:
+            width: 832
+            height: 1216
+            steps: 28
+            guidance: 5
+            sampler: euler_ancestral
+            scheduler: normal
+    - id: realistic-natural
+      name: Natural
+      hintTag: photorealistic, candid
+      enabled: false # PARKED 2026-09-03: roster consolidated to realistic-v2 + anime-soft-v2 (residency bench: two SDXL rows stay resident on one worker; cold start is the cost, not swaps)
+      priceMicroPerImage: 13800
+      costMicroPerImage: 4600
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: realistic, photorealistic, adult
+      negativeDefault: worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: runpod
+        credential: runpod
+        endpointId: w8ddcqzqh3trbw
+        checkpoint: realDream_animaV4.safetensors
+        family: anima
+        textEncoder: qwen_3_06b_base.safetensors
+        vae: qwen_image_vae.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 4
+            sampler: euler
+            scheduler: simple
+    - id: anime-fresh
+      name: Anime Fresh
+      hintTag: anime, clean lines
+      enabled: false # PARKED 2026-09-03: roster consolidated to realistic-v2 + anime-soft-v2 (residency bench: two SDXL rows stay resident on one worker; cold start is the cost, not swaps)
+      priceMicroPerImage: 13800
+      costMicroPerImage: 4600
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: masterpiece, best quality, score_9, score_8, score_7, year 2025, newest, highres, absurdres, very aesthetic, adult
+      negativeDefault: speech bubble, dialogue, japanese text, worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: runpod
+        credential: runpod
+        endpointId: w8ddcqzqh3trbw
+        checkpoint: novaAnimeAM_v40.safetensors
+        family: anima
+        textEncoder: qwen_3_06b_base.safetensors
+        vae: qwen_image_vae.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 28
+            guidance: 5
+            sampler: euler_ancestral
+            scheduler: simple
+    - id: anime-glossy
+      name: Anime Glossy
+      hintTag: anime, high contrast
+      enabled: false # PARKED 2026-09-03: roster consolidated to realistic-v2 + anime-soft-v2 (residency bench: two SDXL rows stay resident on one worker; cold start is the cost, not swaps)
+      priceMicroPerImage: 13800
+      costMicroPerImage: 4600
+      promptFormat: booru
+      explicitCapable: true
+      qualityPrefix: best quality, score_7, score_9, sensitive, very aesthetic, ultra detailed, fair skin, high contrast, adult
+      negativeDefault: worst quality, low quality, score_1, score_2, score_3, artist name, shiny skin, child, loli, shota, toddler, underage, teenager
+      backend:
+        provider: runpod
+        credential: runpod
+        endpointId: w8ddcqzqh3trbw
+        checkpoint: miaomiaoHarem_anima16.safetensors
+        family: anima
+        textEncoder: miaomiaoHarem_anima16_txt.safetensors
+        vae: qwen_image_vae.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 4.5
+            sampler: euler
+            scheduler: simple
+    - id: photo-real
+      name: Photo Real
+      hintTag: photorealistic, natural light
+      enabled: false # PARKED 2026-09-02: OOMs the 38 GB worker (15/18 eval cells); needs its own endpoint/pool
+      priceMicroPerImage: 59700
+      costMicroPerImage: 19900
+      promptFormat: prose
+      explicitCapable: true
+      negativeDefault: blurry, lowres, watermark, text, signature, bad anatomy, deformed hands, extra fingers, disfigured, child, underage, teenager
+      backend:
+        provider: runpod
+        credential: runpod
+        endpointId: w8ddcqzqh3trbw
+        checkpoint: lustifyNSFWCheckpoint_v10Krea2.safetensors
+        family: krea2
+        textEncoder: qwen3vl_4b_fp8_scaled.safetensors
+        vae: qwen_image_vae.safetensors
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 3.5
+            sampler: euler
+            scheduler: simple
 sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBiWXRsUElOUktDNkczb1VC
-            Y2FsTUJXb2V0QVMyUEU1TjRzN3J4MVNzNldzCmI0dEcydTY1TFVDQ0dVcU9waUds
-            aW9TTUtUcHp0N3Q4Z0VXa3JFZXEvS0EKLS0tIDZkcDd2dE9VL1R4QzdwTWtPTGJT
-            ZUZPR0RFMzAvc3ZjWXVxbmRWMjlISlkKM8Eo9Z+B10i0uUOi99vi9LDeJD4r7zf8
-            ZGezh63Y5fHiSbTFoy6WYXO2Fb7OGUefzfYN+HtCI2J9BYme2zg7LA==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAyemRvOTRjdkpnMHFuOS9L
+            dXBtbFZvZEROT1lZSGZaYlBOK2tQVC93S2t3CjdUY2FvNUZIdzUyQk9VMHBaWUFV
+            anJrZ0N4cjdwMU83c0IyUmhNV2t6ZWMKLS0tIEFObHFXOXdRS1hhY0Q1Rkx0VURm
+            S1hrZlZzdk42VG9NS1hrZmxMTi9odzgK/gN1bNv4BrBUMaqPuR8vJBBqdR2Bknbm
+            vl4YjsgMomoXKzC0xFoHzMEU1KNF0zKNnwPATq/N5p5spLVxL8mHeg==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-27T05:24:57Z"
-    mac: ENC[AES256_GCM,data:GWBELiyl8CnfwBtJBHZYvx8IpISKglwGJTPYp00Q3hywd4H2dykvctU6R8LoJq4/PMxqv3Of1nSzKa1rPEnL9cTRs/H3dnS+6dK38/5R/1RikSU5FAfEnRdxmBUrjnMi5FRmXSCqbWkWfeJP/MTX3cS5FgfUnuOoUHZFanOD8Sk=,iv:X0VU31englOphdi7MBtjjgT2sRqv/ptpH13UQxlmZyQ=,tag:F01No05C+5Ab2nsYQ6lDgg==,type:str]
+    lastmodified: "2026-09-03T14:51:26Z"
+    mac: ENC[AES256_GCM,data:BCXDa5FqrEakZlroVJEsPE3L8Vfsg5BCtNSuGuhWQRuhURvEZWpJFuIOJLFnktOY9fw6rc+uFoI7js5CYNSPxSut0wC0pA8LMqxqlyQwj8EwhNMpBWdpjCzu5bB7o24yhxns+MzlzVEoW9ME5GeJW1QCS44FQUXtf1KPeE7DKDE=,iv:fgZctpZKWITb6Xdz9BMRZCQsU50nEE09x30JXX7iucY=,tag:/doE4CM7FqvHgUQNQelRfA==,type:str]
     version: 3.13.3
