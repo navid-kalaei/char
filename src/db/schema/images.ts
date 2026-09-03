@@ -8,6 +8,7 @@ import {
   jsonb,
   boolean,
   bigint,
+  integer,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { characterLineage } from "./character";
@@ -90,5 +91,89 @@ export const generatedImage = pgTable(
       sql`(character_lineage_id IS NULL) <> (persona_id IS NULL)`,
     ),
     check("generated_image_verdict", sql.raw(`screen_verdict IN (${VERDICTS})`)),
+  ],
+);
+
+// The durable render task (novita-outage-2026-08-28.md §6.2, runpod-image-
+// generation.md §3.3): a provider job id that outlives the HTTP request. Written
+// the moment the provider returns an id; when the request's deadline passes the
+// row goes `pending` and the reconcile-tick sweeper (images/render-tasks.ts)
+// finishes the job — store → screen → record → settle — or releases the hold.
+// Everything the delivery tail needs is denormalized here so the sweeper never
+// depends on request state that died with the request.
+export const IMAGE_RENDER_TASK_STATUSES = ["running", "pending", "delivered", "failed", "expired"] as const;
+export type ImageRenderTaskStatus = (typeof IMAGE_RENDER_TASK_STATUSES)[number];
+const TASK_STATUSES = IMAGE_RENDER_TASK_STATUSES.map((s) => `'${s}'`).join(", ");
+/** Which caller owns the delivered image — the sweeper dispatches on it. */
+export const IMAGE_RENDER_TASK_ORIGINS = ["images", "studio_turn"] as const;
+export type ImageRenderTaskOrigin = (typeof IMAGE_RENDER_TASK_ORIGINS)[number];
+const TASK_ORIGINS = IMAGE_RENDER_TASK_ORIGINS.map((s) => `'${s}'`).join(", ");
+
+export const imageRenderTask = pgTable(
+  "image_render_task",
+  {
+    id: text().primaryKey().notNull(),
+    /** The client-visible task ref (short-id.ts); userId-scoped on read. */
+    shortId: text("short_id").notNull(),
+    provider: text().notNull(),
+    /** The provider's job id (Runpod job id). */
+    taskId: text("task_id").notNull(),
+    endpointId: text("endpoint_id").notNull(),
+    userId: text("user_id").notNull(),
+    modelId: text("model_id").notNull(),
+    /** NULL = platform-paid (no wallet hold to settle or release). */
+    reserveId: text("reserve_id"),
+    characterLineageId: text("character_lineage_id"),
+    personaId: text("persona_id"),
+    /** ImageRenderTaskOrigin — who gets told on delivery. */
+    origin: text().notNull(),
+    /** studio_turn → the turn's internal id. */
+    originRef: text("origin_ref"),
+    sessionId: text("session_id"),
+    flowId: text("flow_id").notNull(),
+    flowName: text("flow_name"),
+    prompt: text().notNull(),
+    negative: text(),
+    /** GeneratedImageParams — exactly what the generated_image row will record. */
+    params: jsonb().notNull(),
+    /** ImageRenderTaskStatus. */
+    status: text().notNull(),
+    attempts: integer().default(0).notNull(),
+    /** Sweeper lease: next time this row may be polled (NULL once terminal). */
+    nextPollAt: bigint("next_poll_at", { mode: "number" }),
+    /** generated_image.id once delivered. */
+    imageId: text("image_id"),
+    /** Last classified failure, for the task read + the operator. */
+    error: text(),
+    submittedAt: bigint("submitted_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("image_render_task_short_id_uq").using("btree", table.shortId.asc().nullsLast()),
+    uniqueIndex("image_render_task_provider_task_uq").using(
+      "btree",
+      table.provider.asc().nullsLast(),
+      table.taskId.asc().nullsLast(),
+    ),
+    // The sweeper's lease read: open rows by due time. Partial, so terminal rows
+    // (the vast majority over time) never enter it.
+    index("image_render_task_open_idx")
+      .using("btree", table.nextPollAt.asc().nullsLast())
+      .where(sql`status IN ('running', 'pending')`),
+    // The task read (`GET /api/images/tasks/[ref]`) and the footprint wipe.
+    index("image_render_task_user_idx").using("btree", table.userId.asc().nullsLast()),
+    foreignKey({
+      columns: [table.characterLineageId],
+      foreignColumns: [characterLineage.id],
+      name: "image_render_task_character_lineage_id_fkey",
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.personaId],
+      foreignColumns: [persona.id],
+      name: "image_render_task_persona_id_fkey",
+    }).onDelete("cascade"),
+    check("image_render_task_one_subject", sql`(character_lineage_id IS NULL) <> (persona_id IS NULL)`),
+    check("image_render_task_status", sql.raw(`status IN (${TASK_STATUSES})`)),
+    check("image_render_task_origin", sql.raw(`origin IN (${TASK_ORIGINS})`)),
   ],
 );
