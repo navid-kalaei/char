@@ -114,11 +114,13 @@ docs/
 - [cloudflare.md](operations/cloudflare.md) — **the edge in front of prod**: the trusted-proxy hop count, origin lock-down, the geo-block that gates the first public page, the verification recipe
 - [origin-lockdown.md](operations/origin-lockdown.md) — ⚠ **OPEN (2026-08-07)**: the origin IP answers direct connections, bypassing Access/geo-block; the proof curl and the ufw fix (NOT yet applied)
 - [staging-smoke-access.md](operations/staging-smoke-access.md) — how agents/scripts drive staging E2E through both walls (the Cloudflare Access service token + the seeded smoke user and minted session)
+- [evals.md](operations/evals.md) — the paid scored eval harness (`npm run eval -- <flow>`): fixtures, judge pin, Langfuse dataset layout, baseline policy, money rules
 - [langfuse-local-dev.md](operations/langfuse-local-dev.md) — run the local self-hosted Langfuse stack for dev (`npm run langfuse:up`), env setup, ports, `test:langfuse`, troubleshooting
 
 **Money & pricing**
 - [platform-cost-breakdown.md](operations/platform-cost-breakdown.md) — the dollar view of running Char: per-unit COGS, platform-paid overhead, payment-rail fees, fixed infra, unit economics, and the triggers that mean this file needs updating
 - [ai-spend-tracking.md](operations/ai-spend-tracking.md) — the inventory of EVERY surface that burns provider money and whether it's charged / usage-recorded / COGS-recorded, plus the visibility gaps
+- [novita-outage-2026-08-28.md](operations/novita-outage-2026-08-28.md) — **cured 2026-09-01 by the Runpod cutover** (§6.1 breaker, §6.2 reclaim sweeper and §6.3 second provider all shipped; Novita rows dormant): Novita accepts and never schedules our custom-checkpoint render tasks, so image generation is DOWN in prod; the evidence that rules out our key/balance/models/code, the full endpoint inventory (no sync escape hatch), the paste-ready support ticket, and the ordered plan (breaker → reclaim sweeper → second provider)
 - [image-model-pricing.md](operations/image-model-pricing.md) — image roster pricing: the **sell = 2× measured Novita cost** rule, the empirical measurement method, the re-measure runbook
 - [price-drift.md](operations/price-drift.md) — what happens when a provider reprices under a fixed sell price: the 2026-08-14 glm-5.2 incident, the guard layers, the alarm runbook, gaps G1–G10
 - [billing-open-gaps.md](operations/billing-open-gaps.md) — the living "what's left" ledger across pricing/billing/observability/safety; the top open code gap is S1 (card-import moderation)
@@ -170,6 +172,8 @@ docs/
 - [testing-strategy.md](roadmap/engineering/testing-strategy.md) — the automated-testing strategy. The §7 billing Tier-1 matrix is done and in CI; still open: Playwright, k6, a `docs/USER-FLOWS.md` (never written), the five heavy components
 - [image-pipeline-concurrency-and-memory.md](roadmap/engineering/image-pipeline-concurrency-and-memory.md) — §3.1–§3.3 shipped 2026-08-10 (semaphore, streamed `/img`, maxDuration); **§3.4 (job table + polling) is the open remainder**, gated on the §4 triggers
 - [ssrf-request-filtering-agent-migration.md](roadmap/engineering/ssrf-request-filtering-agent-migration.md) — **unstarted**: replace the custom import-URL SSRF guard with `request-filtering-agent` (closes the rebinding TOCTOU)
+- [character-consistency-lora.md](roadmap/engineering/character-consistency-lora.md) — **parked**: per-character likeness LoRAs (traits = prompt anchoring, identity = LoRA), the base-family binding rule, the seed-set → train → load flow, and the two cheap dev-pod tests to run first
+- [runpod-image-generation.md](roadmap/engineering/runpod-image-generation.md) — the image provider is Runpod serverless (ComfyUI worker + `char-vol`) since 2026-09-01: architecture, the 7-row roster + verified samplers, the volume layout, endpoint knobs, measured cold/warm timings, the licensing posture, what's still open
 - [dependency-upgrades-phase-2.md](roadmap/engineering/dependency-upgrades-phase-2.md) — **unstarted**: the Phase 2 isolated leaf-major bumps (transformers, sharp, lucide, js-yaml, TS 6); re-check §2.5 toolchain compat against Next 16 first
 
 ### roadmap/monetization/ — pricing & monetization strategy *(none of it is built)*

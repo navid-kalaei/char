@@ -93,6 +93,50 @@ the 2× rule (2026-08-03), which was itself raised to 3× on 2026-08-16.
 `priceMicroPerImage = ceil(costMicroPerImage × MARGIN_TARGET)`; the write-path
 assertion rejects anything below it.
 
+## Runpod rows (2026-09-01) — planning figures, re-measure from billing
+
+The seven `provider: runpod` rows render on our ComfyUI serverless endpoint
+(`runpod-image-generation.md`), billed by Runpod per GPU-second, not per image:
+RTX 4090 secure serverless = **$1.10/hr = 305.6 µUSD/s**, charged for the
+worker's execution time (`executionTime` on the job status; `delayTime` — queue
++ cold boot — is billed too once a worker is up). So cost/image = GPU seconds ×
+rate, and the seconds depend on cold vs warm and on **checkpoint swaps** (a
+worker holding another row's model reloads yours off the volume, ~15–20 s).
+
+Endpoint smoke, 2026-09-01, 832×1216 (`executionTime`):
+
+| Family | Cold (boot + load) | Warm (same model) | Warm after a model swap |
+|---|---|---|---|
+| sdxl (CyberRealistic, 30 steps) | 30.2 s | 6.1 s (img2img) | 21.6 s |
+| anima (Real Dream, 30 steps) | 28.7 s | 9.8 s | — |
+| krea2 (LUSTIFY, 30 steps) | 90.9 s | 54.2 s | — |
+
+Planning mix at launch (1 cold : 9 warm, half of warms after a swap):
+sdxl ≈ 15 s → **4 600 µUSD**, anima ≈ 15 s → **4 600 µUSD**, krea2 ≈ 65 s →
+**19 900 µUSD**; `priceMicroPerImage = ceil(cost × MARGIN_TARGET)` → 13 800 /
+13 800 / 59 700. These are what the catalog rows carry now. **`photo-real` (krea2) is parked**
+(`enabled: false`, 2026-09-02): it OOMs the 38 GB serverless worker; its price
+stands until it ships on its own endpoint (runpod-image-generation.md).
+
+**Re-measure runbook (before repricing):** two sources, use both.
+1. **Production actuals:** Runpod → Billing → the endpoint's spend over a day ÷
+   delivered images (`generated_image` rows with a runpod `model_id` that day),
+   per family — the only number that includes the real cold/warm mix.
+2. **Controlled per-GPU bench:** `npm run bench:images` (`scripts/bench-images.ts`)
+   spins up a throwaway endpoint on any pool (`endpoint up --gpu ADA_24|AMPERE_48|…`)
+   or a pod on any GPU, renders the catalog rows (`--flows catalog:realistic-v2,…`)
+   or the volume's exported ComfyUI workflows with your prompts, and writes
+   `renders/bench/<local stamp>_<pod|sls>_<gpu>_<flows>/summary.md`: cold /
+   warm p50 / p95 exec time, a low–high $/image bound per render (exec-only vs.
+   delay+exec at the pool rate), the catalog price + cost beside it, and — after
+   `bench:images cost <run-dir>` — the actual Runpod bill for that resource ÷
+   images. `endpoint down` / `pod down` when done.
+Set `costMicroPerImage` to the measured figure, price at `MARGIN_TARGET`,
+`npm run image-catalog:seed -- --force`. Levers if krea2
+stays 4× the others: 20 steps looked identical in the sweep (−33 %), the Krea 2
+turbo distill LoRA (4–8 steps), or a `workersMin: 1` during peak to kill cold
+starts (~$1.10/hr).
+
 ## Where prices live in the code
 
 - `data/image-models.yaml` — the seed. `costMicroPerImage` = measured cost,
@@ -121,7 +165,7 @@ family joins the roster:
 4. Poll the balance until the charge posts (allow ~5 min; expect it batched).
    Real cost/image = delta ÷ N ÷ 10 000 USD.
 5. Update this doc's tables + the YAML (`costMicroPerImage` = measured,
-   `priceMicroPerImage` = 2×), then `npm run image-catalog:seed -- --force`.
+   `priceMicroPerImage` = `MARGIN_TARGET`×), then `npm run image-catalog:seed -- --force`.
 6. Sanity-check `POST /api/images` returns the new `priceMicroPerImage`
    values and the picker modal renders them (sub-cent prices need
    `usdFromMicro`, which already handles four decimals).

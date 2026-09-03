@@ -58,7 +58,9 @@ git pull
 #       block on ANY failure incl. unreachable — the boot gate would refuse
 #       those containers anyway
 #       3/8 check:catalog (+ live Novita key auth on the image catalog:
-#       401/403 blocks, a Novita outage warns — vendor doctrine)
+#       401/403 blocks, a Novita outage warns — vendor doctrine; + the Runpod
+#       preflight: GET <endpoint>/health with credentials.runpod — 401/403 or a
+#       404'd endpoint id blocks, unhealthy workers warn, an outage warns)
 #   4/8 PRE-MIGRATION BACKUP (unconditional — no skip flag; a backup failure aborts)
 #   5/8 MIGRATION REHEARSAL — restores the backup just taken into a scratch DB and
 #       runs the new migrator image against it; a migration that would fail on
@@ -1336,6 +1338,20 @@ Setup:
      with `npm run image-catalog:seed -- --force` (the doc encrypts it at rest;
      after the first seed the DB is authoritative and YAML edits do nothing
      without `--force`).
+   - **Runpod rows (since 2026-09-01 — the live roster).** The seven
+     `provider: runpod` rows render on our ComfyUI serverless endpoint
+     (`docs/roadmap/engineering/runpod-image-generation.md`). They need
+     `credentials.runpod` (a Runpod API key, `rpa_…`, from
+     console.runpod.io/user/settings) and each row's `backend.endpointId` (the
+     endpoint id, `runpodctl serverless list`). `check:catalog` refuses a
+     malformed key/endpoint id; `scripts/runpod-preflight.mjs` (deploy step 3/8)
+     GETs the endpoint's `/health` and blocks on a revoked key or a deleted
+     endpoint. The endpoint's network volume (`char-vol`) holds the checkpoints
+     at `models/…` — a new checkpoint is a file on the volume + a catalog row,
+     no image rebuild. Post-deploy: one real paid render per runpod row (the
+     preflight proves reachability, not that the worker's ComfyUI can load the
+     files). The Novita rows stay in the catalog `enabled: false` as dormant
+     failover.
    - **`CHAR_IMAGE_SCREEN` must be `on` in production** — it is the flag that
      arms the generation-time content screen, and the apparent-minor verdict is
      the only thing that blocks a render. It **defaults OFF** (a gate you turn
