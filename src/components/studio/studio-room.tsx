@@ -37,6 +37,7 @@ import type { StudioRoomData } from "@/app/studio/[characterRef]/load-studio";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
 import { StudioSessionListResponseSchema } from "@/lib/studio/studio-schema";
 import { BILLING_BALANCE_API, studioSessionApi, studioSessionsForApi } from "@/lib/api-urls";
+import { modelsForTier } from "@/lib/studio/tier";
 
 /** Amber threshold: about this many images left at the current tier price. */
 const LOW_IMAGES_LEFT = 2;
@@ -113,8 +114,9 @@ export function StudioRoom(props: StudioRoomData) {
     },
   });
 
-  // ── money math (client mirror of tierPriceMicro — max of the tier) ────────
-  const tierModels = props.models.filter((m) => m.tier === quality);
+  // ── money math (client mirror of tierPriceMicro — max of the tier, same
+  //    empty-tier fallback as the server, via the ONE rule in studio/tier.ts) ──
+  const tierModels = modelsForTier(props.models, quality);
   const tierPrice =
     tierModels.length > 0 ? Math.max(...tierModels.map((m) => m.priceMicroPerImage)) : null;
   const availableMicro = balance?.availableMicro ?? null;

@@ -139,6 +139,7 @@ const { leaseDueStudioTurn, runQueuedStudioTurn, expireStaleStudioTurns } = awai
 const { ensureStudioFreeGrant } = await import("@/lib/billing/promo/studio-free-grant");
 const { activePromoGrants } = await import("@/lib/billing/promo/promo");
 const { tierPriceMicro } = await import("@/lib/studio/models");
+const { modelsForTier } = await import("@/lib/studio/tier");
 const { ensureStudioOpener } = await import("@/lib/studio/opener");
 
 const PORT = Number(process.env.STUDIO_PORT ?? 3187);
@@ -404,9 +405,11 @@ async function run(): Promise<void> {
 
   // The live roster's standard-tier ceiling — the price every money assertion
   // is phrased against (no constant to drift from the real catalog).
+  // Same rule the server and the studio room use (studio/tier.ts): an empty
+  // tier falls back to every enabled model, so the roster only has to be non-empty.
   const roster = await getPublicImageCatalog();
-  const stdModels = roster.filter((m) => m.tier === "standard");
-  if (stdModels.length === 0) throw new Error("dev catalog has no standard-tier model (seed it)");
+  const stdModels = modelsForTier(roster, "standard");
+  if (stdModels.length === 0) throw new Error("dev catalog has no enabled image model (seed it)");
   const STD_PRICE = Math.max(...stdModels.map((m) => m.priceMicroPerImage));
 
   const owner = await makeUser(OWNER_EMAIL, "Owner");

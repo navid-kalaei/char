@@ -299,6 +299,13 @@ The user picks a TIER in settings (`studioQuality`/`studioImagesPerTurn` in
 hint from the tier's roster; `pickStudioModel` (src/lib/studio/models.ts)
 resolves both to one model. `tierPriceMicro` = the tier's max price — the
 affordability gate can never pass a price the resolved model exceeds.
+**An empty tier falls back to every enabled model** — the ONE rule is
+`modelsForTier` in `src/lib/studio/tier.ts` (pure, client-safe), shared by the
+server seam and the studio room's price mirror. Added 2026-09-03 after the
+Runpod roster (all rows default `ultra`) left `standard` — every user's default
+— with no model: `pickStudioModel` returned null and the creator's first
+portrait failed `model_unavailable` ("open the sheet — retry"). A tier is a
+preference, never a lockout; null now means "nothing is enabled at all".
 `PublicImageModel` now carries `tier` (not routing-sensitive); checkpoint /
 provider / params still never serialize.
 
