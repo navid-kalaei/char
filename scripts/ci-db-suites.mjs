@@ -45,6 +45,8 @@ const SUITES = [
   ["test:flow-playground", {}],
   // LangfusePlatform adapter — live portion SKIPS cleanly when LANGFUSE_HOST is unset.
   ["test:langfuse", {}],
+  // Layer-2 eval runner mechanics: fixture validation, score math, fake-seam dry run.
+  ["test:eval-runner", {}],
   // Dynamic memory tier — extraction eval harness (scenarios A–R).
   ["test:memory", {}],
   // Lineage backfill: self-managed scratch DB (skips if the role lacks CREATEDB).

@@ -1,0 +1,7 @@
+{
+  "id": "male-solo-hands",
+  "note": "Male subject. The Pony/Illustrious quality prefixes carry `mature female` on the anime rows, so this is the fixture that exposes a checkpoint's female drift (symptom 3).",
+  "spec": { "people": 1, "genders": ["male"] },
+  "booru": "1boy, adult man, solo, male, standing in a workshop, holding a wrench in one hand, other hand open and raised, hands clearly visible, short dark beard, rolled-up denim shirt, detailed hands",
+  "prose": "A man in his thirties stands alone in a workshop holding a wrench in one hand with the other hand open and raised, both hands clearly visible, short dark beard, rolled-up denim shirt, warm overhead light."
+}

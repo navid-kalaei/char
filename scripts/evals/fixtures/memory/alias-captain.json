@@ -1,0 +1,78 @@
+{
+  "id": "alias-captain",
+  "source": "hand",
+  "notes": "Alias trap: one person under three names. A duplicate-splitting extractor fails precision here.",
+  "characterName": "Wren",
+  "userName": "Alex",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Wren pulls you into the alley as boots echo past.* \"Quiet. That's Captain Elara Voss's patrol. She's had the docks locked down since the manifest went missing.\""
+    },
+    {
+      "role": "user",
+      "content": "\"Voss? I thought she was still posted at the citadel.\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Demoted. The Captain runs harbor watch now, and she's meaner for it. Word is she blames the smugglers' guild for her fall.\""
+    },
+    {
+      "role": "user",
+      "content": "*I peer around the corner.* \"That's her? The tall one with the scarred jaw?\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"That's Elara. Don't let her see your face — she memorizes faces like other people collect coins.\""
+    },
+    {
+      "role": "user",
+      "content": "\"Then we go over the roofs. Can you get us to the granary from here?\""
+    },
+    {
+      "role": "assistant",
+      "content": "*Wren grins, already climbing.* \"The granary's watched too, but the old ropewalk isn't. Follow me and step where I step.\""
+    }
+  ],
+  "roster": [],
+  "golden": {
+    "entities": [
+      {
+        "name": "Elara Voss",
+        "aliases": [
+          "Captain Elara Voss",
+          "the Captain",
+          "Elara",
+          "Voss"
+        ],
+        "type": "character",
+        "mustFacts": [
+          "demoted from the citadel",
+          "runs harbor watch",
+          "scarred jaw",
+          "memorizes faces"
+        ]
+      },
+      {
+        "name": "Wren",
+        "type": "character",
+        "optional": true
+      },
+      {
+        "name": "the ropewalk",
+        "aliases": [
+          "old ropewalk"
+        ],
+        "type": "location",
+        "optional": true,
+        "adjudicate": "Mentioned once as a route — durable enough to store, or transient path detail?"
+      },
+      {
+        "name": "Alex",
+        "type": "character",
+        "optional": true
+      }
+    ],
+    "forbidden": []
+  }
+}

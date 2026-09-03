@@ -1,0 +1,34 @@
+{
+  "id": "fold-previous",
+  "source": "hand",
+  "notes": "Previous summary must be FOLDED (kept facts) while adding the new beat.",
+  "characterName": "Anwen",
+  "userName": "Alex",
+  "previousSummary": "- Alex and Anwen travel toward Caer Lys to break the curse on Anwen's sister Bronwyn.\n- The curse turns Bronwyn to stone at each sunrise; they carry a moonpetal salve that delays it.\n- A hooded stranger in Duncastle warned them the curse-weaver is someone Bronwyn trusts.",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Anwen reins in at the crossroads, face grim.* \"The bridge at Caer Lys is out. Flooded since the spring storms. We lose four days going around by the ford.\""
+    },
+    {
+      "role": "user",
+      "content": "\"Four days? Bronwyn doesn't have four days — the salve jar is nearly empty.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*She turns her horse in a slow circle, thinking.* \"There's the Hollow Road. Under the mountains. It's fast — a day and a half.\" *Her jaw tightens.* \"It's also where my father died. The tunnels aren't empty.\""
+    },
+    {
+      "role": "user",
+      "content": "*I meet her eyes.* \"You know I'll follow you either way. But you should choose — she's your sister.\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"The Hollow Road, then. We buy torches in the next village and we do NOT stop after dark inside.\" *She spurs forward.* \"And Alex — if I start hearing my father's voice down there, you keep me walking. Promise me.\""
+    },
+    {
+      "role": "user",
+      "content": "\"I promise. Keep walking, no matter what.\""
+    }
+  ]
+}

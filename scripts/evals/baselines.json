@@ -1,0 +1,36 @@
+{
+  "memory": {
+    "savedAt": "2026-08-28T14:57:03.012Z",
+    "key": "d471eb9778bc@char-extract",
+    "runName": "memory d471eb9778bc@char-extract 2026-08-28T14:57:02Z",
+    "metrics": {
+      "extraction_success": 1,
+      "precision": 0.8122,
+      "recall": 0.9286,
+      "forbidden_avoided": 0.9048,
+      "desc_faithfulness": 0.8381,
+      "scene_score": 0.6667
+    }
+  },
+  "summariser": {
+    "savedAt": "2026-08-28T14:21:15.920Z",
+    "key": "4c84451bd42b@char-extract",
+    "runName": "summariser 4c84451bd42b@char-extract 2026-08-28T14:21:15Z",
+    "metrics": {
+      "summary_success": 1,
+      "coverage": 0.5774,
+      "faithfulness": 0.903
+    }
+  },
+  "chargen": {
+    "savedAt": "2026-08-28T15:00:45.376Z",
+    "key": "dialogue:v1,greetings:v2,opening:v2,profile:v1",
+    "runName": "chargen dialogue:v1,greetings:v2,opening:v2,profile:v1 2026-08-28T15:00:44Z",
+    "metrics": {
+      "contract_pass": 0.9792,
+      "validator_pass": 0.5957,
+      "canon_consistency": 0.9468,
+      "voice_match": 0.9714
+    }
+  }
+}

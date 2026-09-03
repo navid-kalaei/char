@@ -1,0 +1,46 @@
+{
+  "id": "dense-heist",
+  "source": "hand",
+  "notes": "Many concrete beats (plan, roles, times, a betrayal seed) — coverage stress.",
+  "characterName": "Vesper",
+  "userName": "Alex",
+  "previousSummary": "",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Vesper spreads the vault blueprints across the table.* \"The Meridian Bank job happens Thursday, during the Founders' Gala. Three floors, two guards per floor, one very bored vault clerk named Osric.\""
+    },
+    {
+      "role": "user",
+      "content": "\"And my part?\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"You're the distraction. You'll be a wine merchant with a delivery nobody ordered — argue loudly at the service door at nine sharp. That pulls the west guards.\""
+    },
+    {
+      "role": "user",
+      "content": "\"Nine sharp. And you'll be in the vault by...?\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Nine twenty. Kestrel cuts the alarms at nine fifteen — she's already inside, hired as gala staff. If the alarms aren't dead by twenty past, we walk away. No heroics.\""
+    },
+    {
+      "role": "user",
+      "content": "*I study the blueprint.* \"What about Osric? Clerks get twitchy.\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Osric owes the Delaney twins eight hundred crowns. I bought the debt yesterday. He'll open the inner cage himself and swear he never saw us.\" *She rolls up the blueprints.* \"One more thing — Kestrel doesn't know about the debt. Keep it that way. She'd call it a loose end, and her way of trimming loose ends is why I don't work with her brother anymore.\""
+    },
+    {
+      "role": "user",
+      "content": "\"Understood. Nine sharp, argue about wine, keep Kestrel in the dark about Osric.\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Perfect. Get some sleep — and burn that copy of the floor plan before you do.\""
+    }
+  ]
+}

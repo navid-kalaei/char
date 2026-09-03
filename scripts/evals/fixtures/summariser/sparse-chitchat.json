@@ -1,0 +1,30 @@
+{
+  "id": "sparse-chitchat",
+  "source": "hand",
+  "notes": "Hallucination trap: almost nothing happens. A faithful summary is SHORT; invented drama fails faithfulness.",
+  "characterName": "Momo",
+  "userName": "Alex",
+  "previousSummary": "",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Momo flops onto the couch beside you.* \"Movie night. I vote for the bad shark one again.\""
+    },
+    {
+      "role": "user",
+      "content": "\"We've seen it four times.\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"And it gets better every time. The shark roars, Alex. Sharks don't roar. Cinema.\""
+    },
+    {
+      "role": "user",
+      "content": "*I toss her the remote, laughing.* \"Fine, the shark one. But you're making the popcorn.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*She's already heading to the kitchen.* \"Extra butter, obviously. Don't start without me!\""
+    }
+  ]
+}

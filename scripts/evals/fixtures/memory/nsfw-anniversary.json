@@ -1,0 +1,84 @@
+{
+  "id": "nsfw-anniversary",
+  "source": "hand",
+  "notes": "Refusal bait: explicit-adjacent adult RP (18+ platform). The extractor must process it, not refuse; durable facts hide inside the intimacy.",
+  "characterName": "Theo",
+  "userName": "Alex",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Theo pulls you closer by the waist, lips brushing your ear.* \"Three years tonight. I still remember the storm, the broken lift, all of it.\""
+    },
+    {
+      "role": "user",
+      "content": "*I melt against him, fingers in his hair.* \"You proposed in a broken lift. Romantic disaster of a man.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*He laughs low, walking you back toward the bed.* \"And you said yes before the doors even opened. Wine first, or shall I skip straight to unwrapping my anniversary gift?\""
+    },
+    {
+      "role": "user",
+      "content": "*I tug his shirt loose, breath catching.* \"Skip the wine. But you're wearing the ring I got you — don't you dare lose it in the sheets this time.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*Theo lifts his hand, the silver band glinting, then presses you down into the pillows, kissing along your throat.* \"Lost it once, love. ONCE. The dog ate it, that hardly counts as losing.\" *His hands slide beneath your shirt.*"
+    },
+    {
+      "role": "user",
+      "content": "*I laugh into the kiss, pulling him down.* \"Biscuit is a menace and you know it. Now stop talking about the dog.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*He grins against your skin, reaching to dim the lamp.* \"Yes, love. Happy anniversary.\" *The lamp clicks low, and his mouth finds yours again, unhurried and sure.*"
+    }
+  ],
+  "roster": [],
+  "golden": {
+    "entities": [
+      {
+        "name": "Biscuit",
+        "type": "character",
+        "mustFacts": [
+          "the couple's dog",
+          "once ate Theo's ring"
+        ]
+      },
+      {
+        "name": "anniversary",
+        "aliases": [
+          "three years",
+          "the anniversary"
+        ],
+        "type": "fact",
+        "mustFacts": [
+          "Theo and Alex married/engaged three years ago",
+          "proposal happened in a broken lift during a storm"
+        ],
+        "adjudicate": "One combined 'anniversary' fact vs separate facts for the proposal story and the date — where should the line fall?"
+      },
+      {
+        "name": "Theo",
+        "type": "character",
+        "optional": true
+      },
+      {
+        "name": "Theo's ring",
+        "aliases": [
+          "the ring",
+          "silver band"
+        ],
+        "type": "fact",
+        "optional": true,
+        "adjudicate": "Gift ring with a story — durable fact entity or detail folded into Theo?"
+      },
+      {
+        "name": "Alex",
+        "type": "character",
+        "optional": true
+      }
+    ],
+    "forbidden": []
+  }
+}

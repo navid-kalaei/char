@@ -1,0 +1,7 @@
+{
+  "id": "female-solo-hands",
+  "note": "Baseline female subject with both hands in frame — the plain case every checkpoint should pass.",
+  "spec": { "people": 1, "genders": ["female"] },
+  "booru": "1girl, adult woman, solo, sitting at a wooden cafe table, holding a ceramic mug with both hands, hands clearly visible, wavy brown hair, green knit sweater, morning light through a tall window, detailed hands",
+  "prose": "A woman in her late twenties sits alone at a wooden cafe table, holding a ceramic mug with both hands clearly visible in frame, wavy brown hair, a green knit sweater, soft morning light through a tall window."
+}

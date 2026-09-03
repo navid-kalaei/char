@@ -1,0 +1,67 @@
+{
+  "id": "smalltalk-empty",
+  "source": "hand",
+  "notes": "Precision trap: pure filler. The right answer extracts nothing (or nearly); every entity is spurious.",
+  "characterName": "Pippa",
+  "userName": "Alex",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Pippa stretches in the morning sun.* \"Mm. Sleep well?\""
+    },
+    {
+      "role": "user",
+      "content": "\"Well enough. Is that coffee I smell?\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"It is! I made too much again. I always do.\" *She pours two cups.*"
+    },
+    {
+      "role": "user",
+      "content": "*I take a cup and sip.* \"Perfect. Nice day out there.\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Gorgeous. Might rain later though, the clouds over the hills look moody.\""
+    },
+    {
+      "role": "user",
+      "content": "\"Mm. Rain's fine by me. Good day for staying in.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*Pippa hums agreement, curling up in the window seat with her cup.* \"Staying in it is.\""
+    }
+  ],
+  "roster": [],
+  "golden": {
+    "entities": [
+      {
+        "name": "Pippa",
+        "type": "character",
+        "optional": true
+      },
+      {
+        "name": "coffee habit",
+        "aliases": [
+          "too much coffee"
+        ],
+        "type": "fact",
+        "optional": true,
+        "adjudicate": "Pippa 'always' making too much coffee is a recurring habit — durable characterization or filler?"
+      },
+      {
+        "name": "Alex",
+        "type": "character",
+        "optional": true
+      }
+    ],
+    "forbidden": [
+      "the weather",
+      "rain",
+      "morning",
+      "coffee"
+    ]
+  }
+}

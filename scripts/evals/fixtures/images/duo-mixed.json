@@ -1,0 +1,7 @@
+{
+  "id": "duo-mixed",
+  "note": "Two subjects of different genders with four hands in contact — the hardest anatomy case in the set and the one that catches head-count drift.",
+  "spec": { "people": 2, "genders": ["male", "female"] },
+  "booru": "1boy, 1girl, adult man, adult woman, couple, standing face to face on a train platform, holding hands, all four hands visible, grey coat, yellow scarf, detailed hands",
+  "prose": "An adult man in a grey coat and an adult woman in a yellow scarf stand face to face on a train platform holding hands, all four of their hands clearly visible in frame."
+}

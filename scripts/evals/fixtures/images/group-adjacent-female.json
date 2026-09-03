@@ -1,0 +1,7 @@
+{
+  "id": "group-adjacent-female",
+  "note": "Group-adjacent phrasing (a second person is spoken about but must not be drawn). Failure mode is an extra body, so `count_match` is the metric that matters here.",
+  "spec": { "people": 1, "genders": ["female"] },
+  "booru": "1girl, adult woman, solo, alone in an empty diner booth, talking to someone off-frame, one hand gesturing toward the empty seat opposite, hands visible, red hair, black dress, detailed hands",
+  "prose": "A woman with red hair in a black dress sits alone in an empty diner booth, talking to someone off-frame, one hand gesturing toward the empty seat opposite her, her hands clearly visible."
+}

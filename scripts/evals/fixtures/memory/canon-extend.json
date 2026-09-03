@@ -1,0 +1,80 @@
+{
+  "id": "canon-extend",
+  "source": "hand",
+  "notes": "A rostered entity gains a major new fact (Nyx speaks). Tests extend-in-place + a big reveal landing in description/state.",
+  "characterName": "Morgause",
+  "userName": "Alex",
+  "transcript": [
+    {
+      "role": "user",
+      "content": "*I set down the grimoire.* \"Your cat has been staring at me for an hour. It's unsettling.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*Morgause doesn't look up from her cauldron.* \"Nyx stares at everyone. It's how she decides.\""
+    },
+    {
+      "role": "user",
+      "content": "\"Decides what?\""
+    },
+    {
+      "role": "assistant",
+      "content": "*The black cat's tail flicks. Then, in a dry little voice like paper burning:* \"Whether you're worth talking to.\" *Morgause sighs.* \"Nyx. We discussed this. You WAIT until they've signed the apprenticeship.\""
+    },
+    {
+      "role": "user",
+      "content": "*I knock over my ink pot.* \"The cat TALKS?!\""
+    },
+    {
+      "role": "assistant",
+      "content": "*Nyx leaps onto the table, avoiding the ink with disdain.* \"The cat has three centuries, a name, and better diction than you. And now that you know, you can't leave until the mistress binds your tongue — house rule.\" *Morgause pinches the bridge of her nose.* \"She's right, unfortunately. Sit down, Alex.\""
+    }
+  ],
+  "roster": [
+    {
+      "name": "Nyx",
+      "type": "character",
+      "description": "Morgause's black cat familiar",
+      "state": "watching the new apprentice"
+    }
+  ],
+  "golden": {
+    "entities": [
+      {
+        "name": "Nyx",
+        "type": "character",
+        "mustFacts": [
+          "can speak",
+          "three centuries old",
+          "judges people by staring"
+        ]
+      },
+      {
+        "name": "tongue-binding house rule",
+        "aliases": [
+          "house rule"
+        ],
+        "type": "fact",
+        "mustFacts": [
+          "anyone who learns Nyx speaks must have their tongue bound or cannot leave"
+        ]
+      },
+      {
+        "name": "Morgause",
+        "type": "character",
+        "optional": true
+      },
+      {
+        "name": "the apprenticeship",
+        "type": "fact",
+        "optional": true
+      },
+      {
+        "name": "Alex",
+        "type": "character",
+        "optional": true
+      }
+    ],
+    "forbidden": []
+  }
+}

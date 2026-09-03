@@ -1,0 +1,82 @@
+{
+  "id": "state-change",
+  "source": "hand",
+  "notes": "Extend-don't-duplicate: Doran is ALREADY in the roster wounded; the slice heals him. Golden expects ONE Doran with the new state, not a second entry.",
+  "characterName": "Isolde",
+  "userName": "Alex",
+  "transcript": [
+    {
+      "role": "user",
+      "content": "*I kneel beside the cot.* \"How is he? He took that arrow for me.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*Isolde wrings out a cloth, exhausted but smiling.* \"Doran will live. The fever broke an hour ago — the wound is closing clean.\""
+    },
+    {
+      "role": "user",
+      "content": "\"Thank the stars. When can he travel?\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Give him two days. He's already demanding his boots back, which is how I know he's mending.\" *She packs her herb satchel.* \"I used the last of the silverleaf on him, mind. We'll need more before the mountain pass.\""
+    },
+    {
+      "role": "user",
+      "content": "\"There was a herbalist in Marrow's Cross, wasn't there? The woman with the crow?\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Old Tansy, aye. Her prices are robbery but her silverleaf is real. Two days to Marrow's Cross if the weather holds.\""
+    }
+  ],
+  "roster": [
+    {
+      "name": "Doran",
+      "type": "character",
+      "description": "A shield-bearer travelling with the party",
+      "state": "gravely wounded by an arrow, feverish"
+    }
+  ],
+  "golden": {
+    "entities": [
+      {
+        "name": "Doran",
+        "type": "character",
+        "mustFacts": [
+          "fever broke",
+          "wound closing",
+          "can travel in two days"
+        ]
+      },
+      {
+        "name": "Old Tansy",
+        "aliases": [
+          "Tansy"
+        ],
+        "type": "character",
+        "mustFacts": [
+          "herbalist in Marrow's Cross",
+          "keeps a crow",
+          "sells real silverleaf, expensive"
+        ]
+      },
+      {
+        "name": "Marrow's Cross",
+        "type": "location",
+        "optional": true
+      },
+      {
+        "name": "Isolde",
+        "type": "character",
+        "optional": true
+      },
+      {
+        "name": "Alex",
+        "type": "character",
+        "optional": true
+      }
+    ],
+    "forbidden": []
+  }
+}

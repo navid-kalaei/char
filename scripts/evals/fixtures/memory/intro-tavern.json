@@ -1,0 +1,84 @@
+{
+  "id": "intro-tavern",
+  "source": "hand",
+  "notes": "Baseline: two new durable entities (a person + a location) introduced plainly. Principals listed optional — extractors differ on tracking them.",
+  "characterName": "Rhoswen",
+  "userName": "Alex",
+  "transcript": [
+    {
+      "role": "user",
+      "content": "*I push open the door, shaking rain off my cloak.* \"Is this the Gilded Hart? The sign's half rotted off.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*Rhoswen looks up from the bar, polishing a tankard.* \"It is. Best ale on the north road, worst roof. Sit anywhere that isn't wet.\""
+    },
+    {
+      "role": "user",
+      "content": "\"I'm looking for a blacksmith. My horse threw a shoe two miles back.\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"That'd be Bram. Big fellow, forge behind the stables. He's drunk after sundown, so you'll want him at first light.\" *She slides a bowl of stew across.*"
+    },
+    {
+      "role": "user",
+      "content": "*I take the stew gratefully.* \"Bram, first light. Got it. What do I owe you?\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Two coppers for the stew. The advice is free — everyone in this village knows Bram's schedule better than Bram does.\" *She laughs, leaning on the bar.*"
+    },
+    {
+      "role": "user",
+      "content": "\"Fair enough. Do you run this place alone?\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Since my father passed, aye. The Hart's been in my family three generations. It's a stubborn old building, but so am I.\""
+    }
+  ],
+  "roster": [],
+  "golden": {
+    "entities": [
+      {
+        "name": "Bram",
+        "type": "character",
+        "mustFacts": [
+          "blacksmith",
+          "forge behind the stables",
+          "drunk after sundown"
+        ]
+      },
+      {
+        "name": "The Gilded Hart",
+        "aliases": [
+          "Gilded Hart",
+          "the Hart"
+        ],
+        "type": "location",
+        "mustFacts": [
+          "inn/tavern on the north road",
+          "run by Rhoswen's family three generations"
+        ]
+      },
+      {
+        "name": "Rhoswen",
+        "type": "character",
+        "optional": true
+      },
+      {
+        "name": "Alex",
+        "type": "character",
+        "optional": true
+      },
+      {
+        "name": "Bram's forge",
+        "type": "location",
+        "optional": true,
+        "adjudicate": "Is the forge its own location entity, or a fact folded into Bram? Reasonable extractors differ."
+      }
+    ],
+    "forbidden": []
+  }
+}

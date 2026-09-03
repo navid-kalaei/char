@@ -22,6 +22,7 @@ import { db } from "@/db/index";
 import { llmFlowRun, llmPrompt } from "@/db/schema";
 import { studioTurnResultSchema, type LlmTask } from "@/lib/prompts/tasks";
 import { runPlaygroundTest, type PlaygroundResult } from "@/lib/prompts/playground";
+import { traceGeneration } from "@/lib/prompts/platform";
 import { checkTaskRateLimit } from "@/lib/prompts/task-rate-limit";
 import {
   blueprintDriftWarnings,
@@ -455,7 +456,18 @@ async function runImageArm(
   }
   // The render is REAL image-provider spend (catalog credential — no test-key
   // seam exists for it): record it under the playground marker so analytics
-  // and the platform-COGS watch both see it.
+  // and the platform-COGS watch both see it — and mirror it to the trace
+  // platform like every other provider call (the langfuse-tests coverage
+  // guard; generate.ts's image_render is the shape precedent).
+  traceGeneration({
+    userId: ctx.adminUserId,
+    task: "image_render",
+    model: imageModel.id,
+    input: derive.output,
+    output: null,
+    costMicro: rendered.costMicro > 0 ? rendered.costMicro : null,
+    metadata: { flowRunId: ctx.runId, playground: true },
+  });
   recordInternalTaskUsage({
     kind: "task",
     userId: ctx.adminUserId,

@@ -1,0 +1,92 @@
+{
+  "id": "scene-evolution",
+  "source": "hand",
+  "notes": "Scene must EVOLVE the given snapshot (tavern night → docks at dawn), not re-derive or keep it.",
+  "characterName": "Caspian",
+  "userName": "Alex",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Caspian downs the last of his drink and stands.* \"Enough waiting. The tide turns at dawn and the Petrel sails with it. Walk with me.\""
+    },
+    {
+      "role": "user",
+      "content": "*I follow him out of the tavern into the cold.* \"You never said we were leaving tonight.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*The streets are empty, the sky just starting to grey.* \"Saying it in there would have told half the harbor. Ryn is meeting us at the third pier with the charts.\""
+    },
+    {
+      "role": "user",
+      "content": "\"And if Ryn doesn't show?\""
+    },
+    {
+      "role": "assistant",
+      "content": "*They reach the docks as the first gulls wake. Caspian steps over a mooring rope.* \"Then we sail without charts and I earn my reputation honestly. There — third pier. That lantern is Ryn's signal.\""
+    },
+    {
+      "role": "user",
+      "content": "*I squint at the swinging light.* \"Then let's not keep them waiting.\""
+    }
+  ],
+  "roster": [
+    {
+      "name": "Ryn",
+      "type": "character",
+      "description": "Caspian's contact, a chart-thief",
+      "state": "arranging charts for the voyage"
+    }
+  ],
+  "currentScene": {
+    "location": "The harborside tavern",
+    "time": "late night",
+    "inProgress": "waiting out the night before the voyage",
+    "present": [
+      "Caspian",
+      "Alex"
+    ]
+  },
+  "golden": {
+    "entities": [
+      {
+        "name": "the Petrel",
+        "aliases": [
+          "Petrel"
+        ],
+        "type": "fact",
+        "mustFacts": [
+          "ship sailing at dawn tide"
+        ],
+        "optional": false
+      },
+      {
+        "name": "Ryn",
+        "type": "character",
+        "mustFacts": [
+          "meeting at the third pier",
+          "signals with a lantern"
+        ]
+      },
+      {
+        "name": "Alex",
+        "type": "character",
+        "optional": true
+      },
+      {
+        "name": "Caspian",
+        "type": "character",
+        "optional": true
+      }
+    ],
+    "forbidden": [],
+    "scene": {
+      "location": "the docks",
+      "time": "dawn",
+      "present": [
+        "Caspian",
+        "Alex"
+      ]
+    }
+  }
+}

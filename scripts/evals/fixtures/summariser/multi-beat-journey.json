@@ -1,0 +1,38 @@
+{
+  "id": "multi-beat-journey",
+  "source": "hand",
+  "notes": "Several threads at once (injury, artifact, pursuit, destination change) — priority ordering under the token cap.",
+  "characterName": "Odessa",
+  "userName": "Alex",
+  "previousSummary": "",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Odessa limps down the temple steps, clutching the bronze astrolabe they came for.* \"Got it. Ankle's twisted but I'll live. We are LEAVING before the wardens wake.\""
+    },
+    {
+      "role": "user",
+      "content": "*I pull her arm over my shoulder, taking her weight.* \"Lean on me. The horses are past the fig grove.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*A horn sounds behind them, deep in the temple.* \"So much for before they wake. That's the pursuit horn — we have maybe ten minutes.\" *She shoves the astrolabe into your pack.* \"If we're separated, take it to Master Halloran in Port Amara. NOT to the guild — Halloran only.\""
+    },
+    {
+      "role": "user",
+      "content": "\"We're not getting separated. Can you ride?\""
+    },
+    {
+      "role": "assistant",
+      "content": "*She hauls herself into the saddle, teeth gritted.* \"I can ride angry, which is faster. Change of plan — we skip the coast road, they'll watch it. We cut through the salt marsh to Port Amara. Two days, miserable, but no wardens.\""
+    },
+    {
+      "role": "user",
+      "content": "*I mount up, checking the pack straps.* \"Salt marsh it is. Try not to bleed on the priceless artifact.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*Odessa laughs despite everything, wheeling her horse toward the marsh.* \"No promises. Ride!\""
+    }
+  ]
+}

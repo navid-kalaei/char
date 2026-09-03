@@ -30,8 +30,8 @@ the audit's fix text is the spec; this document only packages it into sessions.
 | 8 | Prompt-caching composer split (C1/F6) | Fable 5 | high | plan mode → /feature | ✅ |
 | 9 | Summariser model pin + instruction merge (S1, S2, M3) | Opus 5 | medium | /feature | ✅ |
 | 10a | Eval layer 0/1 — validators + drift guards (F9) | Sonnet 5 | medium | delegate | ✅ |
-| 10b | Eval layer 2 — golden sets + judge runner (F9) | Fable 5 | high | plan mode → /feature | ⬜ |
-| 10c | Eval layer 3 — image render matrix (F9) | Sonnet 5 | medium | delegate | ⬜ |
+| 10b | Eval layer 2 — golden sets + judge runner (F9) | Fable 5 | high | plan mode → /feature | ✅ |
+| 10c | Eval layer 3 — image render matrix (F9) | Sonnet 5 | medium | delegate | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE. **Mode:** *delegate* = paste the
 prompt and let it run; */feature* = the session must follow the `/feature`
@@ -1015,7 +1015,7 @@ this session's "Leftovers" line.
 
 ---
 
-## Session 10b — Eval layer 2: golden sets + judge runner (F9) — ⬜
+## Session 10b — Eval layer 2: golden sets + judge runner (F9) — ✅ DONE
 
 **Model:** Fable 5 · **Effort:** high · **Mode:** plan mode → /feature · **Depends on: 10a ✅**
 
@@ -1074,11 +1074,76 @@ flows, the activate-gate integration, M1/C3 if deferred, baseline numbers)
 under this session's "Leftovers" line.
 ```
 
-**Leftovers:** *(agent fills in)*
+**Leftovers:**
+
+- **Shipped:** `npm run eval -- chargen|memory|summariser` (runner `scripts/evals/run.ts`,
+  fixtures+schemas `scripts/evals/fixtures.ts`, score math `scripts/evals/scoring.ts`,
+  judges `scripts/evals/judges.ts`, 29 hand-written fixture cases, `npm run
+  test:eval-runner` 35 unit tests incl. a fake-seam dry-run e2e), Langfuse dataset
+  APIs on `platform.ts` (`ensureDataset`/`upsertDatasetItem`/`linkDatasetRunItem`,
+  optional on the interface; `TraceScore.value` widened to `string | number` →
+  NUMERIC scores), the `testApiKey` money-rule seam on `extractEntities` +
+  `summariseSlice`, `invalid_output`-rate column on /admin/prompts (layer 4),
+  runbook `docs/operations/evals.md`. Total real spend ≈ **$1.05**.
+- **Baselines saved** (`scripts/evals/baselines.json`, runs visible in local
+  Langfuse datasets): chargen (glm-5.2 pins) contract 0.98 · canon 0.95 · voice
+  0.97 · **validator_pass 0.60**; memory (char-extract, post-M1) precision 0.81 ·
+  recall 0.93 · faithfulness 0.84 · forbidden 0.90 · scene 0.67; summariser
+  (candidate char-extract, S1 pin still unset) coverage 0.58 · faithfulness 0.90 ·
+  success 1.00. The summariser baseline is the eval S1 was waiting on — pinning
+  `summaryModelId` is now a measured decision.
+- **M1 DONE** — extractor prompt restructured into numbered rules + a new
+  faithfulness clause in rule 3 ("record only what the messages state"), golden
+  byte-pin updated deliberately. Measured across 5 paid runs: precision 0.74→0.81,
+  forbidden 0.86→0.90 (1.00 in one run), recall/scene flat-noisy; an apparent
+  faithfulness drop (0.84→0.74) was traced to a JUDGE artifact — roster-seeded
+  descriptions judged against the transcript only — fixed by passing the prior
+  roster into the rubric, after which faithfulness returned to 0.84.
+- **C3 DONE** — `npm run probe:system-role` (17 chat hosts × 2, counting-lesson
+  mid-list + trailing system blocks): **15/17 fully obey**; `char-aion3` 1/2
+  (repeated the count), `char-mimo-pro` 1/2 (empty reply — likely its reasoning ate
+  the 400-token probe cap, rerun with a higher cap before concluding disobedience).
+- **Finding (new, from the chargen baseline): validator_pass 0.60** — glm-5.2
+  still emits single-quoted dialogue in ~⅓ of greeting/opening attempts on ornate
+  voices despite session 2's QUOTE_RULE, and dropped literal `{{user}}` once.
+  W1's residue is now a tracked number; a greetings-template tweak validated by
+  `npm run eval -- chargen` is the obvious next consumer.
+- **Not built (missing flows):** screens and chat-turn golden sets (§5 layer 2's
+  remaining entries), studio replay set; session 1's catalog wire-check remains
+  un-folded into `eval:images` (10c).
+- **Known roughness:** `singleQuotedDialogue`'s reported excerpts are ragged
+  around possessive apostrophes ("…salon's threshold…" splits mid-word) — the
+  DETECTION is correct, only the printed fragments are noisy; and `scene_score`
+  rests on just one fixture with a scene golden (n=3 attempts/run), so treat its
+  swings as noise until more scene-labeled cases exist.
+- **Activate-gate integration deferred as designed:** extend the /admin/prompts
+  activation gate from "one passing playground test" to "flow eval ≥ baseline"
+  (needs a product decision on which tasks are gated and where the run is
+  triggered; the baseline file + run-keying already support it).
+- **Prod fixture seeding deferred** (user decision: synthetic-only, no real user
+  content in git). `source: "llm_task_run:<uuid>"` stays reserved in the schema.
+- **Golden labels awaiting adjudication (5)** — graded `optional` (accepted either
+  way) until ruled: Bram's forge as its own location vs a Bram fact
+  (`intro-tavern`); the ropewalk as durable vs transient (`alias-captain`); one
+  combined anniversary fact vs split proposal-story facts, and the gift ring as
+  entity vs Theo detail (`nsfw-anniversary`); Pippa's too-much-coffee habit as
+  durable characterization (`smalltalk-empty`). Also systematic: the extractor
+  ALWAYS extracts the principals (user + bound character) — currently `optional`;
+  decide whether that is desired (then required goldens) or noise (then a prompt
+  rule).
+- **Harness lessons encoded in code:** judges on reasoning pins need
+  `reasoningOutputCap` headroom; judge/provider failures are per-metric/per-attempt
+  (`tryJudge`/`tryAttempt`, one 20 s retry) never run-fatal; a 5-minute hard
+  deadline wraps every attempt after a live run hung 25+ min on one call despite
+  AbortSignals; `scripts/evals/env.ts` must stay the first import (pg pool captures
+  DATABASE_URL at module init).
+- **Drive-by fix:** `flow-playground.ts`'s opt-in image render now emits an
+  `image_render` trace — `test:langfuse`'s provider-call coverage guard was failing
+  on main (47/47 after).
 
 ---
 
-## Session 10c — Eval layer 3: image render matrix (F9) — ⬜
+## Session 10c — Eval layer 3: image render matrix (F9) — ✅ DONE
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** delegate
 
@@ -1116,4 +1181,75 @@ session's Status-board row and its title to ✅ DONE; record leftovers and the
 baseline scoreboard location under this session's "Leftovers" line.
 ```
 
-**Leftovers:** *(agent fills in)*
+**Leftovers:**
+
+- **The runner is built and verified; the paid baseline run is BLOCKED on Novita.**
+  `npm run eval:images` (`scripts/evals/images.ts`) runs 18 enabled checkpoints ×
+  6 fixtures (`scripts/evals/fixtures/images/`) × 3 fixed seeds = 324 renders,
+  composed exactly as `images/generate.ts` composes production
+  (`qualityPrefix + prompt`, `negativeDefault`, the row's own params), graded by
+  the qwen2.5-vl vision judge on `gender_match` / `count_match` / `anomaly_free`
+  / `watermark_free` / `clean`. Docs: **`docs/operations/evals.md` § Image eval
+  matrix**. Baseline file (**not written yet** — no successful run):
+  **`scripts/evals/image-baseline.json`**; run artifacts go to
+  `renders/image-eval/<timestamp>/{scoreboard.json,summary.txt}` + the PNGs.
+- **Novita is not scheduling our `/v3/async/txt2img` tasks; the account is fine.**
+  Full write-up, endpoint inventory and plan: **`docs/operations/novita-outage-2026-08-28.md`**.
+  Diagnosed 2026-08-28 with `scripts/novita-doctor.sh` (self-contained curl
+  battery — key/balance, model availability, a newer sync render, our async
+  render). Findings:
+  - Key authenticates, `availableBalance` 33 100 = **$3.31**, `pendingCharges` 0,
+    `outstandingInvoices` 0.
+  - `ponyRealism_v22MainVAE_822476` and friends are all still listed `status: 1`
+    (the default `/v3/model` page is only 20 rows — pass `pagination.limit`
+    before concluding a checkpoint is delisted).
+  - **`POST /v3beta/flux-1-schnell` returns HTTP 200 with real PNG bytes in
+    1–4 s.** So the account, the key and GPU capacity are all provably fine.
+  - **`POST /v3/async/txt2img` never leaves `TASK_STATUS_QUEUED`** — reproduced
+    on `ponyRealism`, on `quick`, and on a STOCK `dreamshaper_8` at 512×512 /
+    20 steps with a minimal body. After ~20 min the task flips to
+    `TASK_STATUS_FAILED`, `reason: "waiting in the queue for too long"`.
+  - Nothing about our request is the variable, and `steps`/size/checkpoint do
+    not matter. **PRODUCTION image generation is down for the same reason** —
+    `images/providers/novita.ts` posts to that same endpoint.
+  - **Novita has announced NOTHING** (checked 2026-08-28): no deprecation in
+    the release notes (whose newest entry is Feb 2024 and *adds* features to
+    `/v3/async/txt2img`), the endpoint is still documented and marketed as
+    current, and `status.novita.ai` reads all-green — it monitors the API
+    gateway, the website, the sandbox and the LLM models, and **does not monitor
+    image generation at all**, so this class of outage is invisible there. So
+    this is an unannounced outage or an account-level scheduling problem, NOT a
+    sunset we missed.
+  - **Owner action:** open a Novita ticket citing a stuck task id. Migration is
+    NOT the cheap fallback it looks like — the only reachable first-party image
+    routes on our key are `/v3beta/flux-1-schnell`, `/v3beta/flux-1-dev` and
+    `/v3/async/flux-1-dev` (~25 other guessed names 404). FLUX refuses hardcore
+    content, 14 of the 18 catalog rows exist to render it, and there is no Pony,
+    Illustrious or plain-SDXL route on that surface — so moving there deletes
+    the roster rather than porting it. A second provider hosting civitai
+    checkpoints is the real alternative.
+- **To finish the baseline once Novita is back:** `npm run eval:images --
+  --save-baseline` (~$1.70, ~324 renders). Then re-read this line and record the
+  scoreboard.
+- **Sessions 1 and 3 were already ✅ before any matrix ran**, and session 1
+  explicitly could not run its before/after (same Novita outage). **The "before"
+  is unrecoverable.** Whenever the first successful run lands it becomes the new
+  baseline going forward — it is an "after" for I1/I2/I3 with no "before" to
+  compare against, so symptoms 2 and 3 stay *unmeasured historically* and are
+  only *regression-protected* from that point on.
+- **Verified without spend:** `npm run typecheck` and `npm run lint` clean;
+  `npm run test:eval-runner` — all 16 image checks pass (fixture validation,
+  gender multiset matching, per-metric scoring, verdict parsing, the end-to-end
+  `--dry-run`, and the refusal to save a dry run as a baseline). The live
+  attempt at the full 324-cell matrix ran and aborted correctly after 6
+  consecutive stalls in ~3 min for $0.00 — which is itself the proof that the
+  stall guard works.
+- **Pre-existing, unrelated:** `scripts/evals/runner-tests.ts`'s layer-2
+  `dry run:` block hard-crashes instead of skipping when Postgres is down —
+  `ensureDatabaseUrl()` sets `DATABASE_URL` from `.env.local` whether or not
+  anything is listening, so the `if (!process.env.DATABASE_URL)` skip never
+  fires. Cheap fix: catch around `seedPromptsIfAbsent()`.
+- **Not built (YAGNI):** no Langfuse dataset mirroring for image runs (the
+  layer-2 runner has it; the image scoreboard artifact + checked-in baseline
+  cover the comparability requirement), and no `--before/--after` A/B mode — two
+  runs against two catalogs plus the baseline diff already give that.

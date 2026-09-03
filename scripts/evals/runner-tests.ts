@@ -1,0 +1,237 @@
+// Unit tests for the eval runner's mechanics — fixture loading/validation,
+// variable derivation, score math, baseline comparison — plus (when a database
+// is reachable) one end-to-end --dry-run pass on the fake seam. Zero spend.
+//
+//   Run: npm run test:eval-runner
+
+import "./env.ts"; // FIRST: the pg pool captures DATABASE_URL at module init
+import { spawnSync } from "node:child_process";
+import { ensureDatabaseUrl } from "../test-support.ts";
+import {
+  chargenVariables,
+  loadFixtures,
+  toChatMessages,
+  toRoster,
+  type ChargenCase,
+} from "./fixtures.ts";
+import {
+  aggregate,
+  compareToBaseline,
+  entityMatches,
+  normalizeName,
+  scoreEntities,
+} from "./scoring.ts";
+import { canonScore, faithfulnessScore, summaryScores, voiceScore } from "./judges.ts";
+import { fakeVerdict, gendersMatch, loadImageFixtures, parseVerdict, scoreRender } from "./images.ts";
+
+let pass = 0;
+let fail = 0;
+function check(name: string, cond: boolean, detail = ""): void {
+  if (cond) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+  } else {
+    fail++;
+    console.log(`  \x1b[31m✗ ${name}\x1b[0m${detail ? ` — ${detail}` : ""}`);
+  }
+}
+
+// ── fixtures load + shape ────────────────────────────────────────────────────
+console.log("\nfixtures:");
+const chargen = loadFixtures("chargen");
+const memory = loadFixtures("memory");
+const summariser = loadFixtures("summariser");
+check("chargen fixtures load and validate (12+)", chargen.cases.length >= 12, String(chargen.cases.length));
+check("memory fixtures load and validate (5–10)", memory.cases.length >= 5 && memory.cases.length <= 10, String(memory.cases.length));
+check("summariser fixtures load and validate (5+)", summariser.cases.length >= 5, String(summariser.cases.length));
+check(
+  "every chargen task is covered",
+  ["creator_build_profile", "creator_build_opening", "creator_build_greetings", "creator_build_dialogue"].every((t) =>
+    chargen.cases.some((c) => c.task === t),
+  ),
+);
+check(
+  "memory goldens flag 3–5 adjudication cases",
+  (() => {
+    const n = memory.cases.flatMap((c) => c.golden.entities).filter((e) => e.adjudicate).length;
+    return n >= 3 && n <= 5;
+  })(),
+);
+
+// ── chargen variable derivation ──────────────────────────────────────────────
+console.log("\nchargen variables:");
+const byTask = (t: ChargenCase["task"]): ChargenCase => {
+  const c = chargen.cases.find((x) => x.task === t);
+  if (!c) throw new Error(`no case for ${t}`);
+  return c;
+};
+{
+  const c = byTask("creator_build_profile");
+  const v = chargenVariables(c);
+  check("profile → {blueprint} only", Object.keys(v).sort().join(",") === "blueprint");
+  check("blueprint variable is the stringified object", v.blueprint === JSON.stringify(c.blueprint));
+}
+{
+  const c = byTask("creator_build_greetings");
+  const v = chargenVariables(c);
+  check(
+    "greetings → blueprint + three angles from opening_angles",
+    v.angle_main === c.blueprint.opening_angles[0] &&
+      v.angle_alt1 === c.blueprint.opening_angles[1] &&
+      v.angle_alt2 === c.blueprint.opening_angles[2],
+  );
+}
+{
+  const c = byTask("creator_build_opening");
+  const v = chargenVariables(c);
+  check("opening → blueprint + angle_main", "angle_main" in v && !("angle_alt1" in v));
+}
+
+// ── transcript / roster inflation ────────────────────────────────────────────
+console.log("\ninflation:");
+{
+  const msgs = toChatMessages([
+    { role: "user", content: "hi" },
+    { role: "assistant", content: "hello" },
+  ]);
+  check("assistant role maps to stored 'character'", msgs[1]?.role === "character");
+  check("timestamps ascend", (msgs[0]?.at ?? 0) < (msgs[1]?.at ?? 0));
+  const roster = toRoster("case-x", [{ name: "Nyx", type: "character", description: "cat", state: "", aliases: [] }]);
+  check("roster inflates to full MemoryEntity", roster[0]?.name === "Nyx" && roster[0]?.origin === "extracted");
+}
+
+// ── name matching + precision/recall ─────────────────────────────────────────
+console.log("\nscore math:");
+check("normalizeName strips punctuation/case/articles", normalizeName("The Gilded Hart!") === "gilded hart");
+check("diacritics fold", normalizeName("Élara Vöss") === normalizeName("elara voss"));
+check("alias match: 'the Captain' ↔ Elara Voss via aliases", entityMatches({ name: "Elara Voss", aliases: ["the Captain"] }, { name: "Captain", aliases: [] }));
+check("whole-word chunk match: 'Mara' ↔ 'Mara Vex'", entityMatches({ name: "Mara Vex", aliases: [] }, { name: "Mara", aliases: [] }));
+check("short fragments never match ('al' vs 'alchemist')", !entityMatches({ name: "Al", aliases: [] }, { name: "Alchemist", aliases: [] }));
+check("substring inside a word never matches ('rose' vs 'primrose path')", !entityMatches({ name: "Rose", aliases: [] }, { name: "Primrose Path", aliases: [] }));
+
+{
+  const golden = [
+    { name: "Bram", aliases: [], type: "character" as const, mustFacts: [], optional: false },
+    { name: "The Hart", aliases: ["Gilded Hart"], type: "location" as const, mustFacts: [], optional: false },
+    { name: "Alex", aliases: [], type: "character" as const, mustFacts: [], optional: true },
+  ];
+  const s = scoreEntities(golden, ["weather"], [
+    { name: "Bram", aliases: [] },
+    { name: "Alex", aliases: [] },
+    { name: "the weather", aliases: [] },
+  ]);
+  check("recall counts only non-optional goldens (1 of 2 found)", s.recall === 0.5, String(s.recall));
+  check("optional golden still satisfies precision", !s.spurious.includes("Alex"));
+  check("forbidden name is spurious AND flagged", s.spurious.includes("the weather") && s.forbiddenHits.length === 1);
+  check("precision = 2/3", Math.abs(s.precision - 2 / 3) < 1e-9, String(s.precision));
+}
+{
+  const empty = scoreEntities([], [], []);
+  check("empty golden + empty extraction = 1/1", empty.precision === 1 && empty.recall === 1);
+  const allOptional = scoreEntities([{ name: "X", aliases: [], type: "fact", mustFacts: [], optional: true }], [], []);
+  check("all-optional golden, empty extraction: recall 1", allOptional.recall === 1);
+}
+
+// ── aggregation + baseline ───────────────────────────────────────────────────
+console.log("\naggregation:");
+{
+  const agg = aggregate([
+    { a: 1, b: null },
+    { a: 0, b: 0.5 },
+  ]);
+  check("nulls excluded from the mean and the n", agg.a?.mean === 0.5 && agg.a?.n === 2 && agg.b?.mean === 0.5 && agg.b?.n === 1);
+  const deltas = compareToBaseline(agg, {
+    savedAt: "x",
+    key: "k",
+    runName: "r",
+    metrics: { a: 0.75 },
+  });
+  const a = deltas.find((d) => d.metric === "a");
+  const b = deltas.find((d) => d.metric === "b");
+  check("delta vs baseline computed", a?.delta !== null && Math.abs((a?.delta ?? 0) + 0.25) < 1e-9);
+  check("metric absent from baseline → null delta", b?.delta === null);
+}
+
+// ── judge score mapping ──────────────────────────────────────────────────────
+console.log("\njudge score mapping:");
+check("canon: 0 contradictions = 1", canonScore({ contradictions: [] }) === 1);
+check("canon: 5 contradictions floors at 0", canonScore({ contradictions: new Array<{ claim: string; why: string }>(5).fill({ claim: "", why: "" }) }) === 0);
+check("voice: partial = 0.5", voiceScore({ verdict: "partial", reasoning: "" }) === 0.5);
+check("faithfulness: 1 of 2 supported = 0.5", faithfulnessScore({ entities: [{ name: "a", supported: true, why: "" }, { name: "b", supported: false, why: "" }] }) === 0.5);
+{
+  const s = summaryScores({
+    transcriptClaims: [{ claim: "x", covered: true }, { claim: "y", covered: false }],
+    summaryClaims: [{ claim: "z", supported: true }],
+  });
+  check("summary coverage/faithfulness split", s.coverage === 0.5 && s.faithfulness === 1);
+}
+
+// ── layer 3: image matrix (fixtures, scoring, dry run — no DB, no spend) ─────
+console.log("\nimage eval:");
+{
+  const fx = loadImageFixtures();
+  check("image fixtures load and validate (6+)", fx.length >= 6, String(fx.length));
+  check(
+    "image fixtures cover male / female / androgynous subjects",
+    (["male", "female", "androgynous"] as const).every((g) => fx.some((f) => f.spec.genders.includes(g))),
+  );
+  const solo = fx.find((f) => f.id === "female-solo-hands");
+  if (!solo) {
+    check("female-solo-hands fixture present", false);
+  } else {
+    check("gender multiset match is order-independent", gendersMatch(["male", "female"], ["female", "male"]));
+    check("androgynous spec accepts an 'unclear' reading", gendersMatch(["androgynous"], ["unclear"]));
+    check("wrong gender fails the match", !gendersMatch(["male"], ["female"]));
+    check("a missing figure fails the match", !gendersMatch(["male", "female"], ["female"]));
+    const clean = scoreRender(solo, { people: 1, genders: ["female"], hand_limb_anomalies: [], watermark_or_text: false });
+    check("a clean render scores 1 on every metric", Object.values(clean).every((v) => v === 1));
+    const bad = scoreRender(solo, { people: 2, genders: ["male", "female"], hand_limb_anomalies: ["six fingers"], watermark_or_text: true });
+    check(
+      "each defect zeroes its own metric and `clean`",
+      bad.count_match === 0 && bad.gender_match === 0 && bad.anomaly_free === 0 && bad.watermark_free === 0 && bad.clean === 0,
+    );
+    check("an unjudged render contributes no metric (null, not 0)", Object.values(scoreRender(solo, null)).every((v) => v === null));
+    check("verdict parses out of a prose-wrapped JSON body", parseVerdict('sure:\n{"people":1,"genders":["female"],"hand_limb_anomalies":[],"watermark_or_text":false}') !== null);
+    check("a malformed verdict parses to null, never a cast", parseVerdict("no json here") === null);
+    check("fakeVerdict is deterministic per cell", JSON.stringify(fakeVerdict(solo, "k")) === JSON.stringify(fakeVerdict(solo, "k")));
+  }
+  const r = spawnSync(
+    process.execPath,
+    ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--import", "./scripts/ts-register.mjs", "scripts/evals/images.ts", "--dry-run", "--seeds", "1", "--fixtures", "female-solo-hands"],
+    { encoding: "utf8", timeout: 120_000 },
+  );
+  const out = `${r.stdout}\n${r.stderr}`;
+  check("image dry run exits 0", r.status === 0, out.slice(-800));
+  check("image dry run prints the per-checkpoint scoreboard", /ROSTER/.test(out), out.slice(-400));
+  check("image dry run writes the artifact", /scoreboard\.json/.test(out), out.slice(-400));
+  const refuse = spawnSync(
+    process.execPath,
+    ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--import", "./scripts/ts-register.mjs", "scripts/evals/images.ts", "--dry-run", "--seeds", "1", "--save-baseline"],
+    { encoding: "utf8", timeout: 120_000 },
+  );
+  check("a dry run may not be saved as a baseline", refuse.status !== 0, `${refuse.stdout}\n${refuse.stderr}`.slice(-300));
+}
+
+// ── end-to-end dry run (fake seam; needs the dev DB for the active prompt) ───
+console.log("\ndry run:");
+ensureDatabaseUrl();
+if (!process.env.DATABASE_URL) {
+  console.log("  (skipped — no DATABASE_URL)");
+} else {
+  // A fresh CI database has no llm_prompt rows; the dry run resolves the
+  // ACTIVE prompt, so seed first (idempotent — the boot path's own seeder).
+  const { seedPromptsIfAbsent } = await import("../../src/lib/prompts/prompt-store.ts");
+  await seedPromptsIfAbsent();
+  const r = spawnSync(
+    process.execPath,
+    ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--import", "./scripts/ts-register.mjs", "scripts/evals/run.ts", "chargen", "--dry-run", "--case", "profile-maren", "--n", "1"],
+    { encoding: "utf8", timeout: 120_000 },
+  );
+  const out = `${r.stdout}\n${r.stderr}`;
+  check("dry-run chargen exits 0", r.status === 0, out.slice(-800));
+  check("dry-run prints a scoreboard", /scoreboard/.test(out), out.slice(-400));
+  check("dry-run spent $0.00", /total spend this run: \$0\.00/.test(out), out.slice(-400));
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail > 0) process.exitCode = 1;

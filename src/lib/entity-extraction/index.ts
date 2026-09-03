@@ -179,6 +179,10 @@ export interface ExtractArgs {
   combined?: boolean;
   /** The running summary to fold in when `combined` is set (Concern 6). */
   previousSummary?: string;
+  /** Eval-harness money rule (scripts/evals): run the MANAGED call on the
+   *  dedicated CHAR_PROMPT_TEST_API_KEY instead of the production catalog
+   *  credential (the playground precedent). No production caller passes it. */
+  testApiKey?: string;
   /**
    * Roadmap P2 — the chat's CURRENT scene snapshot, shown to the model as fenced
    * DATA so it EVOLVES the scene instead of re-deriving it (and sees the user's
@@ -577,7 +581,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     if (!primary) throw new Error("Char model has no backends");
     const cred = getCredentialFrom(cfg, primary.credential);
     conn = resolveBackendConnection(args.connection, cred, primary, cap, args.charModel.defaultSampling);
-    apiKey = cred.apiKey;
+    apiKey = args.testApiKey ?? cred.apiKey;
     genModel = primary.model;
   } else {
     conn = args.connection;

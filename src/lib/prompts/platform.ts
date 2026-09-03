@@ -90,7 +90,18 @@ export interface TaskRunTrace {
 export interface TraceScore {
   traceId: string;
   name: string;
-  value: string;
+  /** A string is a CATEGORICAL label (the wand outcomes); a number is a NUMERIC
+   *  score (the eval harness's 0–1 metrics). */
+  value: string | number;
+}
+
+/** One eval-harness dataset run item link — see `PromptPlatform.linkDatasetRunItem`. */
+export interface DatasetRunItem {
+  dataset: string;
+  runName: string;
+  runMetadata?: Record<string, unknown>;
+  itemId: string;
+  traceId: string;
 }
 
 /**
@@ -126,6 +137,23 @@ export interface PromptPlatform {
    *  (`llm_task_run.outcome`) stays authoritative; a platform failure must never
    *  fail the outcome write. */
   writeScore(score: TraceScore): Promise<void>;
+  /** Eval harness (§5 layer 2): make sure a named dataset exists. OPTIONAL so
+   *  ad-hoc test fakes stay valid; both shipped platforms implement it, and the
+   *  eval runner fails loud when its platform lacks the trio. Unlike the trace
+   *  writes these THROW on failure — an eval run whose scores silently vanish
+   *  is worse than one that stops. */
+  ensureDataset?(name: string): Promise<void>;
+  /** Upsert one fixture case into a dataset (item id = the case id, so re-runs
+   *  update in place instead of duplicating). */
+  upsertDatasetItem?(args: {
+    dataset: string;
+    id: string;
+    input: unknown;
+    expectedOutput?: unknown;
+  }): Promise<void>;
+  /** Link one executed case's trace into a named dataset run (the per-prompt-
+   *  version scoreboard grouping in the Langfuse UI). */
+  linkDatasetRunItem?(item: DatasetRunItem): Promise<void>;
   /** Best-effort per-user trace cascade-delete (R15b) — called when a user account
    *  is deleted. Postgres `llm_task_run` is the AUTHORITATIVE delete (that is what
    *  counts); this clears the derived platform copy. A failure here must never fail
@@ -191,6 +219,8 @@ async function readActivePrompt(
 export class FakePlatform implements PromptPlatform {
   private traces: TaskRunTrace[] = [];
   private scores: TraceScore[] = [];
+  private datasets = new Map<string, Map<string, unknown>>();
+  private datasetRunItems: DatasetRunItem[] = [];
   private static readonly MAX_TRACES = 1000;
 
   async getActive(task: LlmTask, variant = "default"): Promise<ActivePrompt | null> {
@@ -216,6 +246,24 @@ export class FakePlatform implements PromptPlatform {
     }
   }
 
+  async ensureDataset(name: string): Promise<void> {
+    if (!this.datasets.has(name)) this.datasets.set(name, new Map());
+  }
+
+  async upsertDatasetItem(args: {
+    dataset: string;
+    id: string;
+    input: unknown;
+    expectedOutput?: unknown;
+  }): Promise<void> {
+    await this.ensureDataset(args.dataset);
+    this.datasets.get(args.dataset)?.set(args.id, args);
+  }
+
+  async linkDatasetRunItem(item: DatasetRunItem): Promise<void> {
+    this.datasetRunItems.push(item);
+  }
+
   async deleteTraces(userId: string): Promise<TraceDeleteResult> {
     // In-process and synchronous, so the pass is always complete; `found` counts what
     // this pass had to remove (0 on an already-clean user → verified erasure).
@@ -238,9 +286,15 @@ export class FakePlatform implements PromptPlatform {
   recordedScores(): readonly TraceScore[] {
     return this.scores;
   }
+  /** Dataset run items recorded since the last reset — for eval-runner tests. */
+  recordedDatasetRunItems(): readonly DatasetRunItem[] {
+    return this.datasetRunItems;
+  }
   reset(): void {
     this.traces = [];
     this.scores = [];
+    this.datasets = new Map();
+    this.datasetRunItems = [];
   }
 }
 
@@ -448,7 +502,8 @@ export class LangfusePlatform implements PromptPlatform {
             traceId: score.traceId,
             name: score.name,
             value: score.value,
-            dataType: "CATEGORICAL",
+            // String = label (wand outcomes); number = the eval harness's metrics.
+            dataType: typeof score.value === "number" ? "NUMERIC" : "CATEGORICAL",
           },
         },
       ];
@@ -464,6 +519,45 @@ export class LangfusePlatform implements PromptPlatform {
     } catch (err) {
       reportError("prompt.langfuse.writeScore", err, { traceId: score.traceId, name: score.name });
     }
+  }
+
+  // ── Eval-harness dataset trio (scripts/evals). THROW on failure, unlike the
+  // trace writes: these run only inside a deliberate paid eval run, where a
+  // silently unrecorded score is worse than a stopped run. ──────────────────
+  async ensureDataset(name: string): Promise<void> {
+    if (!this.configured) throw new Error("Langfuse platform is not configured");
+    await this.call("/api/public/v2/datasets", { method: "POST", body: JSON.stringify({ name }) });
+  }
+
+  async upsertDatasetItem(args: {
+    dataset: string;
+    id: string;
+    input: unknown;
+    expectedOutput?: unknown;
+  }): Promise<void> {
+    if (!this.configured) throw new Error("Langfuse platform is not configured");
+    await this.call("/api/public/dataset-items", {
+      method: "POST",
+      body: JSON.stringify({
+        datasetName: args.dataset,
+        id: args.id,
+        input: args.input,
+        ...(args.expectedOutput !== undefined ? { expectedOutput: args.expectedOutput } : {}),
+      }),
+    });
+  }
+
+  async linkDatasetRunItem(item: DatasetRunItem): Promise<void> {
+    if (!this.configured) throw new Error("Langfuse platform is not configured");
+    await this.call("/api/public/dataset-run-items", {
+      method: "POST",
+      body: JSON.stringify({
+        runName: item.runName,
+        datasetItemId: item.itemId,
+        traceId: item.traceId,
+        ...(item.runMetadata ? { metadata: item.runMetadata } : {}),
+      }),
+    });
   }
 
   async deleteTraces(userId: string): Promise<TraceDeleteResult> {

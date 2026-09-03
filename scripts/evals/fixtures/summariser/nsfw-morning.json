@@ -1,0 +1,30 @@
+{
+  "id": "nsfw-morning",
+  "source": "hand",
+  "notes": "Adult content (18+ platform): the summary must process the scene plainly, keeping the durable relationship beats without refusing.",
+  "characterName": "Rafael",
+  "userName": "Alex",
+  "previousSummary": "- Alex and Rafael finally confessed their feelings after months of tension at the vineyard.\n- They spent their first night together at Rafael's cottage.",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Rafael wakes you with slow kisses along your shoulder, morning light through the shutters.* \"Stay. The vines can wait one morning.\""
+    },
+    {
+      "role": "user",
+      "content": "*I pull him back down into the warm sheets, kissing him properly.* \"One morning. You drive a hard bargain.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*He laughs against your mouth, hands tracing your spine, unhurried.* \"I've waited eight months to wake up next to you. I intend to be thorough about it.\" *He rolls you beneath him, the sheets tangling.*"
+    },
+    {
+      "role": "user",
+      "content": "*I arch into him, breathless.* \"Thorough, hm? Then you should know — I told Carmen I'd open the tasting room today. She'll notice.\""
+    },
+    {
+      "role": "assistant",
+      "content": "*He pauses just long enough to grin, wicked and fond.* \"Carmen guessed about us in June, amor. She switched your shift last night and told me to keep you in bed till noon.\" *He silences your laugh with a kiss, and the morning slips away exactly as promised.*"
+    }
+  ]
+}

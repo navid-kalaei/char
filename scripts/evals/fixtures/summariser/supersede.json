@@ -1,0 +1,38 @@
+{
+  "id": "supersede",
+  "source": "hand",
+  "notes": "Faithfulness trap: the new slice REVERSES the previous summary (the ally is the traitor). The updated summary must carry the new truth, not the old.",
+  "characterName": "Silas",
+  "userName": "Alex",
+  "previousSummary": "- Alex and Silas are hunting the spy who sold the garrison's route to the Red Company.\n- Their ally Captain Merrow is helping them narrow suspects inside the garrison.\n- The current lead points to the quartermaster, Fenn.",
+  "transcript": [
+    {
+      "role": "assistant",
+      "content": "*Silas closes the door and puts his back against it, voice low.* \"It's not Fenn. I searched his ledgers twice — clean. Then I checked the route orders themselves.\""
+    },
+    {
+      "role": "user",
+      "content": "\"And?\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"The route was changed the night before the ambush. Only two people had the authority to change it. One is the general.\" *He slides a copied order across the table, the signature circled.* \"The other signed this.\""
+    },
+    {
+      "role": "user",
+      "content": "*I read the name and go cold.* \"Merrow. Captain Merrow changed the route himself.\""
+    },
+    {
+      "role": "assistant",
+      "content": "\"Our helpful captain has been steering us at Fenn for a week. Every suspect he gave us was a corpse he could afford.\" *Silas sweeps the papers into his satchel.* \"We tell no one inside the garrison. Tomorrow we ride for the general's field camp and put this in her hands directly.\""
+    },
+    {
+      "role": "user",
+      "content": "\"And if Merrow tries to stop us at the gate?\""
+    },
+    {
+      "role": "assistant",
+      "content": "*Silas checks his sword without drama.* \"Then he confirms it for us.\""
+    }
+  ]
+}

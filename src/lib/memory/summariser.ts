@@ -60,6 +60,10 @@ interface SummariseArgs {
    *  Mirrors `TaskArgs.providerTimeoutMs` — a seam, not an env var, so the
    *  no-mystery-vars guard stays satisfied. No production caller passes it. */
   providerTimeoutMs?: number;
+  /** Eval-harness money rule (scripts/evals): run the MANAGED call on the
+   *  dedicated CHAR_PROMPT_TEST_API_KEY instead of the production catalog
+   *  credential (the playground precedent). No production caller passes it. */
+  testApiKey?: string;
 }
 
 /**
@@ -173,7 +177,7 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       stream: false,
     });
     // Managed key from the catalog credential, called directly → P5 routing pin.
-    res = await nonStreamNativeGenerate(conn, body, cred.apiKey, AbortSignal.timeout(timeoutMs), {
+    res = await nonStreamNativeGenerate(conn, body, args.testApiKey ?? cred.apiKey, AbortSignal.timeout(timeoutMs), {
       managed: true,
     });
   } else {
