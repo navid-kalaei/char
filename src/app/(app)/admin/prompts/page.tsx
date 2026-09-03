@@ -43,6 +43,7 @@ export default async function AdminPromptsPage() {
                 <th className="px-4 py-2 font-medium">Task</th>
                 <th className="px-4 py-2 font-medium">Active version</th>
                 <th className="px-4 py-2 font-medium">Acceptance</th>
+                <th className="px-4 py-2 font-medium">Invalid output</th>
                 <th className="px-4 py-2 font-medium">Last edited</th>
                 <th className="px-4 py-2" />
               </tr>
@@ -73,6 +74,15 @@ export default async function AdminPromptsPage() {
                   <td className="px-4 py-3 tabular-nums">
                     {r.acceptanceRate != null ? (
                       `${Math.round(r.acceptanceRate * 100)}%`
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 tabular-nums">
+                    {r.invalidOutputRate != null ? (
+                      <span className={r.invalidOutputRate > 0.05 ? "text-destructive" : undefined}>
+                        {Math.round(r.invalidOutputRate * 100)}%
+                      </span>
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}

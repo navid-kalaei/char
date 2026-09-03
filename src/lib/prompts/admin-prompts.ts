@@ -119,12 +119,20 @@ export interface PromptListRow {
   /** Acceptance rate of the ACTIVE version's runs (accepted / outcomes-known), or
    *  null when it has no scored runs yet. */
   acceptanceRate: number | null;
+  /** invalid_output share of the ACTIVE version's runs (audit §5 layer 4 — a
+   *  jump means the prompt/pin regressed in prod), or null with no runs. */
+  invalidOutputRate: number | null;
 }
 
 /** Per-prompt-version run aggregates, keyed by prompt_id. */
 async function runStatsByPrompt(
   task: LlmTask,
-): Promise<Map<string, { runCount: number; meanCostMicro: number | null; acceptanceRate: number | null }>> {
+): Promise<
+  Map<
+    string,
+    { runCount: number; meanCostMicro: number | null; acceptanceRate: number | null; invalidOutputRate: number | null }
+  >
+> {
   const rows = await db
     .select({
       promptId: llmTaskRun.promptId,
@@ -132,16 +140,21 @@ async function runStatsByPrompt(
       meanCost: sql<number | null>`avg(cost_micro)::float8`,
       accepted: sql<number>`(count(*) filter (where outcome = 'accepted'))::int`,
       known: sql<number>`(count(*) filter (where outcome is not null))::int`,
+      invalid: sql<number>`(count(*) filter (where failure_code = 'invalid_output'))::int`,
     })
     .from(llmTaskRun)
     .where(eq(llmTaskRun.task, task))
     .groupBy(llmTaskRun.promptId);
-  const map = new Map<string, { runCount: number; meanCostMicro: number | null; acceptanceRate: number | null }>();
+  const map = new Map<
+    string,
+    { runCount: number; meanCostMicro: number | null; acceptanceRate: number | null; invalidOutputRate: number | null }
+  >();
   for (const r of rows) {
     map.set(r.promptId, {
       runCount: r.runCount,
       meanCostMicro: r.meanCost,
       acceptanceRate: r.known > 0 ? r.accepted / r.known : null,
+      invalidOutputRate: r.runCount > 0 ? r.invalid / r.runCount : null,
     });
   }
   return map;
@@ -174,6 +187,7 @@ export async function getPromptsListView(): Promise<PromptListRow[]> {
       versionCount: versions.length,
       lastEditedAt: versions[0]?.createdAt ?? null,
       acceptanceRate: stats?.acceptanceRate ?? null,
+      invalidOutputRate: stats?.invalidOutputRate ?? null,
     });
   }
   return out;
