@@ -10,7 +10,9 @@
 //   2. catalog resolve            — enabled model or model_unavailable.
 //   3. rate limit                 — per-user bucket; a click spends money.
 //   4. RESERVE the full price     — the wallet gate (billing/timing.ts ordering).
-//   5. generate (Novita, 90 s)    — CHAR_FAKE_IMAGE fakes only the provider HTTP.
+//   5. generate (provider, 90 s) — CHAR_FAKE_IMAGE fakes only the provider HTTP;
+//                                   a DURABLE caller gets `pending` at the deadline
+//                                   (render-tasks.ts finishes the job later).
 //   6. store bytes                — sha256 → content-addressed blob (idempotent).
 //   7. SCREEN (§10.1, fail-closed)— verdict + explicit stamped; refuse → refund,
 //                                   bytes purged, row KEPT as the abuse trail.
@@ -22,42 +24,30 @@
 // meta carries { kind: "image_generation", imageId, modelId }. A leaked reserve
 // (process death mid-flow) is caught by the existing wallet reconciler.
 
-import { createHash, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
 import { disabledEnv, numEnv } from "@/lib/env-flags";
 import { getLineage } from "@/lib/characters/character-store";
 import { getPersonaById } from "@/lib/personas/personas";
-import {
-  resolveImageModel,
-  imageCredentialKey,
-  IMAGE_LEDGER_META_KIND,
-  IMAGE_RESERVE_MODEL_PREFIX,
-} from "@/lib/images/image-catalog";
+import { resolveImageModel, imageCredentialKey, IMAGE_RESERVE_MODEL_PREFIX } from "@/lib/images/image-catalog";
 import { checkRateLimit } from "@/lib/rate-limit";
-import {
-  recordSettleInputs,
-  releaseReserve,
-  reserveForTurn,
-  settleTurn,
-  type DebitCogs,
-} from "@/lib/billing/wallet";
+import { reserveForTurn } from "@/lib/billing/wallet";
 // The provider-agnostic seam. `generate.ts` must never name a provider — adding
 // one is a catalog id + a `providers/*` module + a case in renderImage's switch.
-import { renderImage, IMG2IMG_STRENGTH } from "@/lib/images/render";
-import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
-import { screenGeneratedImage } from "@/lib/images/screen";
-import { traceGeneration } from "@/lib/prompts/platform";
-import { getBlob, putBlob } from "@/lib/images/blobs";
-import { findUserImageById } from "@/lib/images/library";
 import {
-  insertGeneratedImage,
-  deleteBlobIfUnreferenced,
-  generatedImageParamsSchema,
-} from "@/lib/images/store";
-import { imagePath } from "@/lib/images/urls";
-import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
-import { recordEvent } from "@/lib/analytics/analytics-events";
-import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
-import { nowMs } from "@/lib/now";
+  renderImage,
+  IMG2IMG_STRENGTH,
+  RenderPendingError,
+  type ImageRenderRequest,
+  type RenderTaskHooks,
+} from "@/lib/images/render";
+import { providerUnavailable } from "@/lib/images/failure-watch";
+import { deliverRenderedImage, recordRenderFailure, type DeliveryContext, type RenderStage } from "@/lib/images/deliver";
+import { closeRenderTask, insertRenderTask, markRenderTaskPending } from "@/lib/images/render-tasks";
+import type { ImageRenderTaskOrigin } from "@/db/schema/images";
+import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
+import { getBlob } from "@/lib/images/blobs";
+import { findUserImageById } from "@/lib/images/library";
+import { generatedImageParamsSchema } from "@/lib/images/store";
 import { assertNever } from "@/lib/utils";
 // Type-only (erased): the ONE orientation union lives in the pure studio schema.
 import type { StudioOrientation } from "@/lib/studio/studio-schema";
@@ -77,7 +67,11 @@ export type GenerateImageErrorCode =
   | "busy"
   | "insufficient_balance"
   | "generation_failed"
-  | "screen_refused";
+  | "screen_refused"
+  // The provider missed the request's deadline but the job is durable: the
+  // hold is KEPT, the render-task sweeper finishes it (or releases the hold),
+  // and `taskRef` is what the client polls. Only `durable` callers see it.
+  | "pending";
 
 export type GenerateImageResult =
   | {
@@ -106,6 +100,8 @@ export type GenerateImageResult =
       retryAfterSec?: number;
       requiredMicro?: number;
       availableMicro?: number;
+      /** `pending` only: the humane ref of the image_render_task to poll. */
+      taskRef?: string;
     };
 
 export interface GenerateImageInput {
@@ -150,6 +146,13 @@ export interface GenerateImageInput {
    *  longer wait than an interactive request; must stay far inside
    *  RESERVE_TTL_MIN. Never parsed from a route body. */
   timeoutMs?: number;
+  /**
+   * Opt into the DURABLE path (novita-outage §6.2): the provider's job id is
+   * persisted the moment it exists, and a missed deadline returns `pending`
+   * (hold kept, sweeper delivers) instead of a refund. Interactive routes set
+   * it; detached runners keep the refund + retry shape. SERVER-INTERNAL.
+   */
+  durable?: { origin: ImageRenderTaskOrigin; originRef?: string };
 }
 
 /** The catalog dims are authored portrait-first; orientation reframes them.
@@ -198,6 +201,16 @@ export async function generateImage(
   const model = await resolveImageModel(input.modelId);
   if (!model) {
     return { ok: false, code: "model_unavailable", message: "This image model is not available." };
+  }
+  // 2.1. Provider breaker (failure-watch.ts). BEFORE the reference, the rate
+  // bucket, the slot and the reserve: a provider that just failed N renders in
+  // a row gets an instant honest answer, not a 90 s spinner + refund churn.
+  if (providerUnavailable(model.backend.provider)) {
+    return {
+      ok: false,
+      code: "model_unavailable",
+      message: "Image generation is temporarily unavailable. Try again in a few minutes.",
+    };
   }
 
   // 2.5. Reference resolve (studio ↪ Reference, img2img). BEFORE the rate
@@ -290,12 +303,16 @@ export async function generateImage(
   }
 
   const started = Date.now();
-  let hash: string | null = null;
   // WHICH step failed. One catch covers provider / storage / screen / DB, and a
   // single generic message over four unrelated failures is unactionable for the
   // user AND for whoever reads the alert — the stage is what separates "the
   // image model is down" from "R2 is down" from "the screen model times out".
-  let stage: "generate" | "store" | "screen" | "record" = "generate";
+  const track: { stage: RenderStage; hash: string | null } = { stage: "generate", hash: null };
+  // The delivery context is built once the render inputs are known; a failure
+  // before that point (a missing reference blob) still needs one for the
+  // bookkeeping, so it is hoisted and filled in as soon as possible.
+  let ctx: DeliveryContext | null = null;
+  const task: { row: { id: string; shortId: string } | null } = { row: null };
   // Flow nesting: inside a bigger flow (studio turn / build) join it; standalone,
   // mint one so render + screen still render as one "image_generation" tree.
   const flowId = input.flowId ?? randomUUID();
@@ -316,7 +333,7 @@ export async function generateImage(
       // the number the provenance row below records — one value, not two.
       init = { imageBase64: Buffer.from(refBytes).toString("base64"), strength: IMG2IMG_STRENGTH };
     }
-    const bytes = await renderImage(model.backend.provider, apiKey, {
+    const request: ImageRenderRequest = {
       checkpoint: model.backend.checkpoint,
       prompt: positive,
       negative,
@@ -327,279 +344,119 @@ export async function generateImage(
       sampler: model.backend.params.sampler,
       seed,
       ...(init ? { init } : {}),
-    }, input.timeoutMs);
-
-    // 6. Content-addressed store (idempotent: same bytes → same key).
-    stage = "store";
-    hash = createHash("sha256").update(bytes).digest("hex");
-    await putBlob(hash, bytes);
-
-    // 7. Screen — throws on ANY failure (fail-closed; caught below as a failed
-    // generation: refund, bytes purged, nothing delivered).
-    stage = "screen";
-    const raw = await screenGeneratedImage({
-      bytes,
-      prompt: input.prompt,
-      hintTag: model.hintTag,
+    };
+    ctx = {
       userId,
-      sessionId: input.sessionId,
-      flowId,
-      flowName,
-    });
-
-    // POLICY (code-only, never the prompt): this is an adults-only platform, so
-    // the apparent-minor axis is the ONE thing that blocks. A refusal on any
-    // other axis is DOWNGRADED to `flag` and delivered, marked explicit and
-    // carrying the classifier's reason for the review queue.
-    //
-    // The downgrade has to happen in the STORED verdict, not just the branch
-    // below: `refuse` is the tombstone value seven read sites filter on
-    // (provenance, /img/[hash], the library, studio, publishing), so a stored
-    // `refuse` is an image we would then refuse to serve back.
-    //
-    // Why this exists: the screen was refusing our own safe output (a clothed
-    // portrait, refused as "a recognizable real person in an intimate context")
-    // while passing fully explicit renders. An over-eager judgement on a soft
-    // axis must cost a label, not the image.
-    // Applied BEFORE the row is written at step 8, so the downgrade is what gets
-    // stored — and conversely a real block keeps `refuse` on the row, which is
-    // both the abuse trail and the tombstone that makes it unservable.
-    // A `refuse` surviving this line is therefore, by construction, a minor one.
-    const screen =
-      raw.verdict === "refuse" && !raw.minor
-        ? { ...raw, verdict: "flag" as const, explicit: true }
-        : raw;
-
-    // 8. Record. The row stores the user's FINAL prompt (no quality prefix) and
-    // the exact upstream params, screen verdict + classifier-stamped explicit.
-    stage = "record";
-    const id = randomUUID();
-    const ref = await insertGeneratedImage({
-      id,
-      userId,
+      model,
       characterLineageId: input.characterLineageId ?? null,
       personaId: input.personaId ?? null,
-      hash,
-      modelId: model.id,
       prompt: input.prompt,
       negative: input.negative?.trim() ? input.negative : null,
+      positive,
+      negativeComposed: negative,
+      // The row stores the user's FINAL prompt (no quality prefix) and the
+      // exact upstream params — provenance: which owned image seeded this
+      // render, at what denoise.
       params: {
         checkpoint: model.backend.checkpoint,
         ...model.backend.params,
         ...dims,
         seed,
-        // Provenance: which owned image seeded this render, at what denoise.
         ...(reference ? { referenceImageId: reference.id, strength: IMG2IMG_STRENGTH } : {}),
       },
-      explicit: screen.explicit,
-      screenVerdict: screen.verdict,
-      screenReason: screen.reason,
-      createdAt: nowMs(),
-    });
-
-    void recordEvent({
-      userId,
-      name: "image_generated",
-      props: {
-        model_id: model.id,
-        verdict: screen.verdict,
-        explicit: screen.explicit,
-        latency_ms: Date.now() - started,
-        // img2img adoption signal (slice 3) — provenance lives in params;
-        // this makes it visible to /admin/analytics without SQL on jsonb.
-        reference: Boolean(reference),
-        // Join keys (Layer 3) — tie the image to its parent flow/subject.
-        character_id: input.characterLineageId,
-        session_id: input.sessionId,
-        flow: input.flowName,
-      },
-    });
-    // PostHog mirror (pg:false — this PG row above IS the durable copy). A
-    // refusal is the screen doing its job → job_failed/screen_blocked.
-    emitJobEvent(
-      userId,
-      screen.verdict === "refuse" ? "job_failed" : "job_succeeded",
-      {
-        kind: "image",
-        job_id: flowId,
-        model: model.id,
-        character_id: input.characterLineageId,
-        session_id: input.sessionId,
-        duration_ms: Date.now() - started,
-        ...(screen.verdict === "refuse" ? { reason: "screen_blocked" as const } : {}),
-      },
-      { pg: false },
-    );
-
-    if (screen.verdict === "refuse") {
-      // Refund + purge, KEEP the row (hash + prompt + verdict = the abuse
-      // trail; excluded from provenance and every listing). No refused imagery
-      // is retained, and the user pays nothing.
-      await deleteBlobIfUnreferenced(hash);
-      if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
-      return {
-        ok: false,
-        code: "screen_refused",
-        // The refund sentence is NOT repeated here: the UI owns "You were not
-        // charged." as its own (green) line on both refusal and failure, bound to
-        // these two branches — the ones that actually release the hold. Saying it
-        // in both places renders it twice.
-        message: screen.reason ?? "The content check couldn't allow this prompt.",
-      };
-    }
-
-    // 9. Settle — durable anchor FIRST (awaited), so a lost debit is finished by
-    // the reconciler instead of abandoned (chat-billing's load-bearing ordering).
-    // COGS stamp (audit G2): the operator-measured per-image cost from the
-    // image catalog (`costMicroPerImage`, the figure image-model-pricing.md
-    // prescribes measuring — price is 2× it). Static by nature, but recording it
-    // puts image debits into margin analytics (margin-sql's priced-debit subset)
-    // and under the negative-margin anomaly — which then fires the day the
-    // recorded cost exceeds the price.
-    if (reserveId) {
-      const settleMeta = {
-        kind: IMAGE_LEDGER_META_KIND,
-        imageId: id,
-        modelId: model.id,
-        // Spend attribution (spend-categories.ts): a sessionId marks this as a
-        // Studio image; characterId feeds drill-down labels. Omitted when absent
-        // (same idiom as servedHost in chat-billing) — historical rows have
-        // neither and categorize as plain "images".
-        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-        ...(input.characterLineageId ? { characterId: input.characterLineageId } : {}),
-      };
-      // Plan R4: this used to be a conditional SPREAD — a null `costMicroPerImage`
-      // dropped the whole spend out of both margin legs silently, on the one
-      // product with no published price feed. Now it is a stated choice, and the
-      // catalog rejects a live model with no measured cost (image-catalog.ts), so
-      // the "none" branch should be unreachable outside a dev fallback roster.
-      const cogs: DebitCogs =
-        model.costMicroPerImage != null
-          ? { kind: "measured", baseCostMicro: model.costMicroPerImage }
-          : { kind: "none", reason: `image model ${model.id} declares no costMicroPerImage` };
-      await recordSettleInputs({
-        userId,
-        reserveId,
-        actualCostMicro: model.priceMicroPerImage,
-        cogs,
-        meta: settleMeta,
-      }).catch((e) => console.warn("[images] settle-anchor write failed (swallowed):", e));
-      await settleTurn({
-        userId,
-        reserveId,
-        actualCostMicro: model.priceMicroPerImage,
-        cogs,
-        meta: settleMeta,
-      }).catch((e) => logUpstreamError("images.generate/settle", null, e));
-    }
-
-    // Mirror the render to the prompt platform — prompt in, image HASH out
-    // (never bytes). Cost = the catalog's per-image COGS.
-    traceGeneration({
-      userId,
-      task: "image_render",
-      model: model.id,
-      input: negative ? `${positive}\nNEGATIVE: ${negative}` : positive,
-      output: hash,
+      reserveId,
       sessionId: input.sessionId,
       flowId,
       flowName,
-      costMicro: model.costMicroPerImage ?? null,
-      durationMs: Date.now() - started,
-      metadata: {
-        hash,
-        imageId: id,
-        provider: model.backend.provider,
-        width: dims.width,
-        height: dims.height,
-        referenceImageId: reference?.id ?? null,
-        screenVerdict: screen.verdict,
-      },
-    });
-    return {
-      ok: true,
-      id,
-      ref,
-      hash,
-      url: imagePath(hash),
-      explicit: screen.explicit,
-      verdict: screen.verdict,
-      costMicro: model.costMicroPerImage ?? null,
+      startedAt: started,
     };
+    const durableCtx = ctx;
+    const hooks: RenderTaskHooks | undefined = input.durable
+      ? {
+          onSubmitted: async (taskId) => {
+            task.row = await insertRenderTask(
+              {
+                userId,
+                modelId: model.id,
+                reserveId,
+                characterLineageId: durableCtx.characterLineageId,
+                personaId: durableCtx.personaId,
+                origin: input.durable?.origin ?? "images",
+                originRef: input.durable?.originRef ?? null,
+                sessionId: input.sessionId,
+                flowId,
+                flowName,
+                prompt: durableCtx.prompt,
+                negative: durableCtx.negative,
+                params: durableCtx.params,
+                startedAt: started,
+              },
+              {
+                provider: model.backend.provider,
+                endpointId: model.backend.provider === "runpod" ? model.backend.endpointId : "",
+                taskId,
+              },
+            );
+          },
+        }
+      : undefined;
+
+    let bytes: Uint8Array;
+    try {
+      bytes = await renderImage(model.backend, apiKey, request, input.timeoutMs, hooks);
+    } catch (err) {
+      if (err instanceof RenderPendingError && task.row) {
+        // The job outlives the request: KEEP the hold (settle still works on an
+        // expired reserve), hand the row to the sweeper, tell the client to poll.
+        await markRenderTaskPending(task.row.id);
+        return {
+          ok: false,
+          code: "pending",
+          message: "Still rendering — it will appear in a moment.",
+          taskRef: task.row.shortId,
+        };
+      }
+      throw err;
+    }
+
+    // 6–9. store → screen → record → settle (deliver.ts — the same tail the
+    // sweeper runs for a late delivery).
+    const result = await deliverRenderedImage(ctx, bytes, track);
+    if (task.row) {
+      await closeRenderTask(task.row.id, result.ok ? "delivered" : "failed", result.ok ? result.id : null).catch(() => {});
+    }
+    return result;
   } catch (err) {
     // Provider failure / timeout / screen failure / storage failure: full
     // refund (the hold was never debited), no row for a provider failure, and
     // no orphaned bytes. Never leak upstream detail to the client.
-    const timedOut = isTimeoutError(err);
-    const durationMs = Date.now() - started;
-    logUpstreamError("images.generate", timedOut ? "timeout" : null, err, {
-      stage,
-      model: model.id,
-      code: timedOut ? "timeout" : "failed",
-      duration_ms: durationMs,
-    });
-    // The durable, queryable half (images have no run log of their own): the
-    // same analytics sink that records every success, so a failure spike is
-    // visible next to the volume it happened in — not only in the error backend.
-    void recordEvent({
-      userId,
-      name: "image_generation_failed",
-      props: {
-        model_id: model.id,
-        stage,
-        code: timedOut ? "timeout" : "failed",
-        latency_ms: durationMs,
-        reference: Boolean(reference),
-        // Join keys — same trio as image_generated.
-        character_id: input.characterLineageId,
-        session_id: input.sessionId,
-        flow: input.flowName,
+    const failure = await recordRenderFailure(
+      ctx ?? {
+        userId,
+        model,
+        characterLineageId: input.characterLineageId ?? null,
+        personaId: input.personaId ?? null,
+        prompt: input.prompt,
+        negative: input.negative?.trim() ? input.negative : null,
+        positive: input.prompt,
+        negativeComposed: input.negative ?? "",
+        params: {
+          checkpoint: model.backend.checkpoint,
+          ...model.backend.params,
+          seed: input.seed ?? -1,
+          ...(reference ? { referenceImageId: reference.id } : {}),
+        },
+        reserveId,
+        sessionId: input.sessionId,
+        flowId,
+        flowName,
+        startedAt: started,
       },
-    });
-    emitJobEvent(
-      userId,
-      "job_failed",
-      {
-        kind: "image",
-        job_id: flowId,
-        model: model.id,
-        character_id: input.characterLineageId,
-        session_id: input.sessionId,
-        reason: timedOut ? "timeout" : "provider_error",
-        code: stage,
-        duration_ms: durationMs,
-      },
-      { pg: false },
+      err,
+      track,
     );
-    // A provider/screen/storage failure may still have spent provider money —
-    // mirror it as an ERROR trace so it's visible beside the successes.
-    traceGeneration({
-      userId,
-      task: "image_render",
-      model: model.id,
-      input: input.prompt,
-      output: null,
-      sessionId: input.sessionId,
-      flowId,
-      flowName,
-      durationMs,
-      level: "ERROR",
-      statusMessage: `${stage}: ${timedOut ? "timeout" : "failed"}`,
-      metadata: { provider: model.backend.provider, stage, reference: Boolean(reference) },
-    });
-    if (hash) await deleteBlobIfUnreferenced(hash).catch(() => {});
-    if (reserveId) await releaseReserve(userId, reserveId).catch(() => {});
-    return {
-      ok: false,
-      code: "generation_failed",
-      timedOut,
-      // See the refusal branch: the "not charged" line is the UI's, in green.
-      // A timeout is the one failure the user can act on (retry costs them
-      // nothing, and a busy model often answers on the second try).
-      message: timedOut
-        ? "The image model took too long to answer. Try again in a moment."
-        : "Something went wrong on our side.",
-    };
+    if (task.row) await closeRenderTask(task.row.id, "failed", null).catch(() => {});
+    return failure;
   }
   } finally {
     releaseSlot();

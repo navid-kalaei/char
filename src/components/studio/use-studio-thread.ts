@@ -8,13 +8,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mutate as globalMutate } from "swr";
-import { apiSend, ApiError, parseApiErrorBody } from "@/lib/api-client";
+import { apiGet, apiSend, ApiError, parseApiErrorBody } from "@/lib/api-client";
 import { decodeError, decodeLiveText } from "@/lib/inference/protocol";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { imageListKey } from "@/components/images/image-library";
 import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
 import { setActivity } from "@/lib/analytics/analytics-client";
-import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
+import { BalanceResponseSchema, ImageTaskResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
 import {
   StudioOpenerResponseSchema,
   StudioSessionDetailResponseSchema,
@@ -24,7 +24,7 @@ import {
   type StudioTurnWire,
 } from "@/lib/studio/studio-schema";
 import { z } from "zod";
-import { BILLING_BALANCE_API, studioSessionApi, studioOpenerApi, studioTurnImagesApi, studioTurnsApi } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, imageTaskApi, studioSessionApi, studioOpenerApi, studioTurnImagesApi, studioTurnsApi } from "@/lib/api-urls";
 
 /** Wait out a minute-window rate brake; longer windows surface as failure. */
 const RETRY_MAX_SEC = 120;
@@ -32,6 +32,21 @@ const RETRY_MAX_SEC = 120;
 const IMAGE_RETRIES = 2;
 /** Poll cadence while a queued turn is waiting on payment / the runner. */
 const QUEUE_POLL_MS = 3_000;
+
+/** Poll a 202 render task (images/render-tasks.ts) until it resolves —
+ *  delivered → the image pair, failed/expired/aborted → null. */
+async function awaitImageTask(taskId: string, signal: AbortSignal): Promise<{ id: string; url: string } | null> {
+  for (;;) {
+    await new Promise<void>((res) => {
+      const t = setTimeout(res, QUEUE_POLL_MS);
+      signal.addEventListener("abort", () => { clearTimeout(t); res(); }, { once: true });
+    });
+    if (signal.aborted) return null;
+    const task = await apiGet(imageTaskApi(taskId), ImageTaskResponseSchema, { signal });
+    if (task.status === "pending") continue;
+    return task.status === "delivered" ? task.image : null;
+  }
+}
 /** Keep polling this long after the last queued sighting — covers the runner
  *  filling a just-unqueued turn's images server-side. */
 const QUEUE_POLL_TAIL_MS = 3 * 60_000;
@@ -216,6 +231,16 @@ export function useStudioThread(args: {
               StudioTurnImageResponseSchema,
               { signal: controller.signal },
             );
+            if ("pending" in res) {
+              // 202: the job outlived the request; the sweeper appends the image
+              // to the turn server-side. Poll the task so the tile resolves in
+              // place instead of waiting for the next detail revalidate.
+              const image = await awaitImageTask(res.taskId, controller.signal);
+              if (controller.signal.aborted) return;
+              if (image) attachImage(turnId, image);
+              else void mutate(); // failed/expired: the persisted failure entry shows
+              return;
+            }
             attachImage(turnId, res.image);
             return;
           } catch (err) {

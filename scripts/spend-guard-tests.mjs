@@ -64,6 +64,10 @@ const METERING = [
 // route-guard-tests.
 const ALLOWLIST = new Map([
   [
+    "src/lib/images/generate.ts",
+    "the image flow's reserve gate; every render it dispatches settles or releases through deliver.ts (deliverRenderedImage / recordRenderFailure), shared with the render-task sweeper",
+  ],
+  [
     "src/app/api/connection/test/route.ts",
     "BYOK connection probe — user-triggered test on the user's own key (their money); one tiny call",
   ],

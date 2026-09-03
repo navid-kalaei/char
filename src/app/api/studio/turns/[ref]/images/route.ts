@@ -29,11 +29,17 @@ const STATUS: Record<Code, number> = {
   insufficient_balance: 402,
   generation_failed: 502,
   screen_refused: 422,
+  pending: 202,
 };
 
 export const POST = withUser(async (_req, ctx: Ctx, userId) => {
   const { ref } = await ctx.params;
-  const result = await generateStudioTurnImage(userId, ref);
+  const result = await generateStudioTurnImage(userId, ref, { durable: true });
+  if (!result.ok && result.code === "pending" && "taskRef" in result && result.taskRef) {
+    // The sweeper appends the image to the turn on delivery; the client's
+    // turn poll (turnWireById) picks it up like any other image.
+    return NextResponse.json({ pending: true, taskId: result.taskRef }, { status: STATUS.pending });
+  }
   if (result.ok) {
     return NextResponse.json({ image: result.image, imageCount: result.imageCount });
   }

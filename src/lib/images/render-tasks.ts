@@ -1,0 +1,326 @@
+// Durable render tasks — the §6.2 reclaim design (novita-outage-2026-08-28.md):
+// a provider job id persisted the moment it exists, a `pending` handoff when the
+// request's deadline passes, and a reconcile-tick sweeper that finishes the job
+// through the SAME delivery tail (deliver.ts) the in-request path uses.
+//
+// Money rules the sweeper relies on (verified in wallet.ts): settleTurn debits a
+// `held` OR `expired` reserve (only released/settled are skipped), and the
+// reconciler abandons an unsettled reserve after DEFAULT_ABANDON_MIN (60 min).
+// So a late delivery inside that window bills normally; releaseReserve on an
+// already-expired hold is a no-op by construction.
+//
+// Runs under the reconcile loop's advisory lock (instrumentation-node.ts), so
+// one instance sweeps at a time; rows are additionally leased with
+// FOR UPDATE SKIP LOCKED (the studio-queue shape) so a slow poll never blocks
+// the tick.
+
+import { randomUUID } from "crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "@/db/index";
+import {
+  generatedImage,
+  imageRenderTask,
+  type ImageRenderTaskOrigin,
+  type ImageRenderTaskStatus,
+} from "@/db/schema/images";
+import { releaseReserve } from "@/lib/billing/wallet";
+import { numEnv } from "@/lib/env-flags";
+import { deliverRenderedImage, recordRenderFailure, type DeliveryContext, type RenderStage } from "@/lib/images/deliver";
+import { imageCredentialKey, loadImageCatalog, type ImageModel } from "@/lib/images/image-catalog";
+import { cancelRenderTask, pollRenderTask } from "@/lib/images/render";
+import { generatedImageParamsSchema, type GeneratedImageParams } from "@/lib/images/store";
+import { imagePath } from "@/lib/images/urls";
+import { nowMs } from "@/lib/now";
+import { newPublicId } from "@/lib/short-id";
+import { attachDeliveredStudioImage } from "@/lib/studio/turns";
+import { postDiscordBilling, reportError } from "@/lib/report-error";
+
+/** How long a task may stay open before the sweeper cancels it and releases
+ *  the hold. Runpod keeps async results 30 min after completion; the reserve
+ *  is abandoned at 60 min — this must sit inside both. */
+const TASK_RETENTION_MS = numEnv(process.env.CHAR_IMAGE_TASK_RETENTION_MS, 25 * 60_000);
+/** A `running` row whose request should long have finished (crashed replica,
+ *  killed process) is adopted by the sweeper after the request budget + grace. */
+const RUNNING_ADOPT_MS = numEnv(process.env.CHAR_IMAGE_TASK_ADOPT_MS, 4 * 60_000);
+/** Lease per poll — a slow provider read must not double-deliver. */
+const LEASE_MS = 60_000;
+/** Rows one tick will touch. Cheap polls; the delivery tail dominates. */
+const SWEEP_BATCH = 20;
+
+export interface RenderTaskContext {
+  userId: string;
+  modelId: string;
+  reserveId: string | null;
+  characterLineageId: string | null;
+  personaId: string | null;
+  origin: ImageRenderTaskOrigin;
+  originRef: string | null;
+  sessionId: string | undefined;
+  flowId: string;
+  flowName: string | undefined;
+  prompt: string;
+  negative: string | null;
+  params: GeneratedImageParams;
+  startedAt: number;
+}
+
+/** Written by the render seam's `onSubmitted` hook — the job id is durable
+ *  from this line on. Returns the row's internal id. */
+export async function insertRenderTask(
+  ctx: RenderTaskContext,
+  job: { provider: string; endpointId: string; taskId: string },
+): Promise<{ id: string; shortId: string }> {
+  const id = randomUUID();
+  const shortId = newPublicId();
+  const now = nowMs();
+  await db.insert(imageRenderTask).values({
+    id,
+    shortId,
+    provider: job.provider,
+    taskId: job.taskId,
+    endpointId: job.endpointId,
+    userId: ctx.userId,
+    modelId: ctx.modelId,
+    reserveId: ctx.reserveId,
+    characterLineageId: ctx.characterLineageId,
+    personaId: ctx.personaId,
+    origin: ctx.origin,
+    originRef: ctx.originRef,
+    sessionId: ctx.sessionId ?? null,
+    flowId: ctx.flowId,
+    flowName: ctx.flowName ?? null,
+    prompt: ctx.prompt,
+    negative: ctx.negative,
+    params: ctx.params,
+    status: "running" satisfies ImageRenderTaskStatus,
+    attempts: 0,
+    // Adopted only if the request dies without a verdict (see RUNNING_ADOPT_MS).
+    nextPollAt: ctx.startedAt + RUNNING_ADOPT_MS,
+    imageId: null,
+    error: null,
+    submittedAt: now,
+    updatedAt: now,
+  });
+  return { id, shortId };
+}
+
+/** The request hit its deadline: hand the job to the sweeper. */
+export async function markRenderTaskPending(id: string): Promise<void> {
+  const now = nowMs();
+  await db
+    .update(imageRenderTask)
+    .set({ status: "pending" satisfies ImageRenderTaskStatus, nextPollAt: now, updatedAt: now })
+    .where(eq(imageRenderTask.id, id));
+}
+
+/** The request finished on its own (delivered or failed inside the request):
+ *  close the row so the sweeper never touches it. */
+export async function closeRenderTask(id: string, status: "delivered" | "failed", imageId: string | null): Promise<void> {
+  await db
+    .update(imageRenderTask)
+    .set({ status, imageId, nextPollAt: null, updatedAt: nowMs() })
+    .where(eq(imageRenderTask.id, id));
+}
+
+export type RenderTaskView =
+  | { status: "pending" }
+  | { status: "delivered"; image: { id: string; url: string } }
+  | { status: "failed" | "expired"; message: string };
+
+/** The client's poll — userId-scoped, so a foreign ref is the same null as an
+ *  unknown one (isolation rule 6). Resolves the delivered image to its humane
+ *  ref + URL the way POST /api/images would have. */
+export async function findUserRenderTask(userId: string, ref: string): Promise<RenderTaskView | null> {
+  const rows = await db
+    .select({ status: imageRenderTask.status, imageId: imageRenderTask.imageId, error: imageRenderTask.error })
+    .from(imageRenderTask)
+    .where(and(eq(imageRenderTask.userId, userId), eq(imageRenderTask.shortId, ref)))
+    .limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  switch (row.status as ImageRenderTaskStatus) {
+    case "running":
+    case "pending":
+      return { status: "pending" };
+    case "delivered": {
+      if (!row.imageId) return { status: "failed", message: "Something went wrong on our side." };
+      const imgs = await db
+        .select({ shortId: generatedImage.shortId, hash: generatedImage.hash })
+        .from(generatedImage)
+        .where(and(eq(generatedImage.userId, userId), eq(generatedImage.id, row.imageId)))
+        .limit(1);
+      const img = imgs[0];
+      if (!img) return { status: "failed", message: "Something went wrong on our side." };
+      return { status: "delivered", image: { id: img.shortId, url: imagePath(img.hash) } };
+    }
+    case "failed":
+      return { status: "failed", message: row.error ?? "Something went wrong on our side." };
+    case "expired":
+      return { status: "expired", message: "The image model took too long to answer. Try again in a moment." };
+  }
+}
+
+type TaskRow = typeof imageRenderTask.$inferSelect;
+
+/** Lease one due row (studio-queue shape): running rows past their adoption
+ *  time, pending rows past their next poll. */
+async function leaseDueTask(now: number): Promise<TaskRow | null> {
+  const res = await db.execute<TaskRow>(sql`
+    UPDATE ${imageRenderTask}
+    SET next_poll_at = ${now + LEASE_MS}, attempts = attempts + 1, updated_at = ${now}
+    WHERE id = (
+      SELECT id FROM ${imageRenderTask}
+      WHERE status IN ('running', 'pending') AND next_poll_at IS NOT NULL AND next_poll_at <= ${now}
+      ORDER BY next_poll_at
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING *
+  `);
+  const raw = res.rows[0];
+  if (!raw) return null;
+  // db.execute returns snake_case columns — map the few the sweeper reads.
+  const r = raw as unknown as Record<string, unknown>;
+  return {
+    id: String(r.id),
+    shortId: String(r.short_id),
+    provider: String(r.provider),
+    taskId: String(r.task_id),
+    endpointId: String(r.endpoint_id),
+    userId: String(r.user_id),
+    modelId: String(r.model_id),
+    reserveId: (r.reserve_id as string | null) ?? null,
+    characterLineageId: (r.character_lineage_id as string | null) ?? null,
+    personaId: (r.persona_id as string | null) ?? null,
+    origin: String(r.origin),
+    originRef: (r.origin_ref as string | null) ?? null,
+    sessionId: (r.session_id as string | null) ?? null,
+    flowId: String(r.flow_id),
+    flowName: (r.flow_name as string | null) ?? null,
+    prompt: String(r.prompt),
+    negative: (r.negative as string | null) ?? null,
+    params: r.params,
+    status: String(r.status),
+    attempts: Number(r.attempts),
+    nextPollAt: r.next_poll_at == null ? null : Number(r.next_poll_at),
+    imageId: (r.image_id as string | null) ?? null,
+    error: (r.error as string | null) ?? null,
+    submittedAt: Number(r.submitted_at),
+    updatedAt: Number(r.updated_at),
+  };
+}
+
+function contextOf(row: TaskRow, model: ImageModel, params: GeneratedImageParams): DeliveryContext {
+  return {
+    userId: row.userId,
+    model,
+    characterLineageId: row.characterLineageId,
+    personaId: row.personaId,
+    prompt: row.prompt,
+    negative: row.negative,
+    positive: [model.qualityPrefix, row.prompt].filter(Boolean).join(", "),
+    negativeComposed: [model.negativeDefault, row.negative].filter(Boolean).join(", "),
+    params,
+    reserveId: row.reserveId,
+    sessionId: row.sessionId ?? undefined,
+    flowId: row.flowId,
+    flowName: row.flowName ?? undefined,
+    startedAt: row.submittedAt,
+  };
+}
+
+async function finish(row: TaskRow, status: ImageRenderTaskStatus, imageId: string | null, error: string | null): Promise<void> {
+  await db
+    .update(imageRenderTask)
+    .set({ status, imageId, error, nextPollAt: null, updatedAt: nowMs() })
+    .where(eq(imageRenderTask.id, row.id));
+}
+
+export interface RenderTaskSweepResult {
+  polled: number;
+  delivered: number;
+  failed: number;
+  expired: number;
+}
+
+/** One tick. Never throws (the reconcile tick must survive it). */
+export async function sweepImageRenderTasks(now = nowMs()): Promise<RenderTaskSweepResult> {
+  const out: RenderTaskSweepResult = { polled: 0, delivered: 0, failed: 0, expired: 0 };
+  for (let i = 0; i < SWEEP_BATCH; i++) {
+    let row: TaskRow | null;
+    try {
+      row = await leaseDueTask(now);
+    } catch (err) {
+      console.error("[image-render-tasks] lease failed (will retry next tick):", err);
+      return out;
+    }
+    if (!row) break;
+    out.polled += 1;
+    try {
+      const outcome = await sweepOne(row, now);
+      out[outcome] += 1;
+    } catch (err) {
+      // Left leased; the next tick retries after LEASE_MS.
+      reportError("images.render-tasks/sweep", err, { taskId: row.taskId, provider: row.provider });
+    }
+  }
+  return out;
+}
+
+async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "failed" | "expired" | "polled"> {
+  const cfg = await loadImageCatalog();
+  const model = cfg?.catalog.find((m) => m.id === row.modelId);
+  const params = generatedImageParamsSchema.safeParse(row.params);
+  if (!model || !params.success) {
+    // Nothing to deliver against — release the hold, record the failure.
+    if (row.reserveId) await releaseReserve(row.userId, row.reserveId).catch(() => {});
+    await finish(row, "failed", null, "Something went wrong on our side.");
+    reportError("images.render-tasks/orphan", new Error(`task ${row.id}: model ${row.modelId} gone or params unparseable`));
+    return "failed";
+  }
+  const ctx = contextOf(row, model, params.data);
+  const track: { stage: RenderStage; hash: string | null } = { stage: "generate", hash: null };
+  const apiKey = await imageCredentialKey(model);
+
+  if (now - row.submittedAt > TASK_RETENTION_MS) {
+    await cancelRenderTask(model.backend, apiKey, row.taskId).catch(() => {});
+    const timeout = new Error("Runpod generation timed out (task expired)");
+    timeout.name = "TimeoutError";
+    await recordRenderFailure(ctx, timeout, track);
+    await finish(row, "expired", null, null);
+    postDiscordBilling(
+      `⏱ **[${process.env.CHAR_ENV || "dev"}] image task expired** — provider ${row.provider} job ${row.taskId} never completed in ${Math.round(TASK_RETENTION_MS / 60_000)} min; hold released.`,
+    );
+    return "expired";
+  }
+
+  const poll = await pollRenderTask(model.backend, apiKey, row.taskId);
+  if (poll.state === "pending") return "polled";
+  if (poll.state === "failed") {
+    await recordRenderFailure(ctx, new Error(poll.reason), track);
+    await finish(row, "failed", null, "Something went wrong on our side.");
+    return "failed";
+  }
+
+  // COMPLETED: the same tail as an in-request delivery.
+  let result: Awaited<ReturnType<typeof deliverRenderedImage>>;
+  try {
+    result = await deliverRenderedImage(ctx, poll.bytes, track);
+  } catch (err) {
+    const failure = await recordRenderFailure(ctx, err, track);
+    await finish(row, "failed", null, failure.message);
+    return "failed";
+  }
+  if (!result.ok) {
+    // screen_refused: refunded + purged inside the tail; surface the reason.
+    await finish(row, "failed", null, result.message);
+    return "failed";
+  }
+  await finish(row, "delivered", result.id, null);
+  if (row.origin === "studio_turn" && row.originRef) {
+    await attachDeliveredStudioImage(row.userId, row.originRef, result.id).catch((err: unknown) =>
+      reportError("images.render-tasks/attach", err, { turnId: row.originRef }),
+    );
+  }
+  return "delivered";
+}

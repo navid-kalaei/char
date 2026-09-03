@@ -23,6 +23,9 @@
 const USER_ID_TABLES = [
   "user_secret",
   "character_pointer",
+  // image_render_task references generated_image.id (no FK) and the subject
+  // tables (FK cascade) — wipe it before the image rows it points at.
+  "image_render_task",
   "generated_image",
   "chat_memory_job",
   // studio_turn cascades off studio_session.id, but both carry user_id — wipe

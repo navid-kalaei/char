@@ -13,13 +13,14 @@
 // result card so its own skeleton tiles resolve independently of a sibling card.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiSend, ApiError } from "@/lib/api-client";
+import { apiGet, apiSend, ApiError } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { beginImageGeneration, endImageGeneration } from "@/lib/images/generation-activity";
-import { BILLING_BALANCE_API, IMAGES_API } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, IMAGES_API, imageTaskApi } from "@/lib/api-urls";
 import {
   BalanceResponseSchema,
   GenerateImageResponseSchema,
+  ImageTaskResponseSchema,
   RateLimitedBodySchema,
   type GenerateImageResponse,
   type PublicImageModel,
@@ -32,6 +33,30 @@ export type ImageSubject = { characterRef: string } | { personaRef: string };
 /** The money/safety notices. Generation is not a phase but a COUNT: Generate
  *  stays live during a run and every extra press queues more requests. */
 export type ImageNotice = "idle" | "failed" | "refused" | "insufficient";
+
+/** Poll cadence for a durable render task (server-side sweeper runs every few
+ *  minutes; the job itself usually lands within one). */
+const TASK_POLL_MS = 3_000;
+
+/** Poll a 202 task until it resolves. Delivered → the image (hash/verdict are
+ *  not on the task read, and no consumer of `onDelivered` needs them beyond the
+ *  id + url); failed/expired → null with the server's message applied by the
+ *  caller; aborted → null. */
+async function awaitImageTask(taskId: string, signal: AbortSignal): Promise<GenerateImageResponse | null> {
+  for (;;) {
+    await new Promise<void>((res) => {
+      const t = setTimeout(res, TASK_POLL_MS);
+      signal.addEventListener("abort", () => { clearTimeout(t); res(); }, { once: true });
+    });
+    if (signal.aborted) return null;
+    const task = await apiGet(imageTaskApi(taskId), ImageTaskResponseSchema, { signal });
+    if (task.status === "pending") continue;
+    if (task.status === "delivered") {
+      return { id: task.image.id, url: task.image.url, hash: "", explicit: false, verdict: "allow" };
+    }
+    return null;
+  }
+}
 
 /** A queued generation that trips the rate brake waits out the server's
  *  Retry-After and resumes. Only up to this ceiling: a minute-window 429 is a
@@ -114,13 +139,23 @@ export function useImageGeneration(
       try {
         for (;;) {
           try {
-            const image = await apiSend(
+            const res = await apiSend(
               "POST",
               IMAGES_API,
               { modelId: model.id, subject, prompt: promptText },
               GenerateImageResponseSchema,
               { signal: controller.signal },
             );
+            // 202: the provider job outlived the request (novita-outage §6.2).
+            // The hold is kept server-side; poll the task until it resolves.
+            // The tile stays up the whole time — nothing was lost, only late.
+            const image = "pending" in res ? await awaitImageTask(res.taskId, controller.signal) : res;
+            if (!image) {
+              if (controller.signal.aborted) return;
+              setMessage("The image model took too long to answer. Try again in a moment.");
+              setNotice("failed");
+              break;
+            }
             await deliveredRef.current?.(image, tag);
             break;
           } catch (err) {

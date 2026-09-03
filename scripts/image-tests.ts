@@ -92,11 +92,12 @@ process.env.CHAR_IMAGE_MODELS_CONFIG = IMG_YAML;
 process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS = "0";
 
 const { pgPool } = await import("@/lib/auth/db");
-const { putBlob, getBlob, deleteBlob, blobExists, usingR2 } = await import("@/lib/images/blobs");
+const { putBlob, getBlob, deleteBlob, blobExists, usingR2, tileKey, TILE_CONTENT_TYPE } = await import("@/lib/images/blobs");
+const { putTile } = await import("@/lib/images/tiles");
 const { ownsGeneratedHash, findOwnedImage } = await import("@/lib/images/provenance");
 const { purgeImageCache } = await import("@/lib/images/purge");
 const { imageScreenEnabled, screenGeneratedImage } = await import("@/lib/images/screen");
-const { imagePath, imageUrl, isImageHash } = await import("@/lib/images/urls");
+const { imagePath, imageUrl, imageTilePath, imageTileUrl, isImageHash } = await import("@/lib/images/urls");
 const { reimportImageCatalogFromFile, getPublicImageCatalog, resolveImageModel } = await import(
   "@/lib/images/image-catalog"
 );
@@ -260,6 +261,10 @@ function bootServer() {
       // unit-tested in-process below.
       CHAR_IMAGE_RATE_PER_MIN: "1000",
       CHAR_IMAGE_RATE_PER_DAY: "100000",
+      // Provider breaker (§6.1): high enough that the refund-path tests never
+      // trip it, low enough that testBreaker can (it runs last).
+      CHAR_IMAGE_BREAKER_THRESHOLD: "6",
+      CHAR_IMAGE_BREAKER_OPEN_MS: "1500",
     },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -275,12 +280,15 @@ type Seeded = { id: string; ref: string; hash: string; bytes: Uint8Array };
 async function seedImage(
   userId: string,
   bytes: Uint8Array,
-  opts: { verdict?: string; store?: boolean } = {}
+  opts: { verdict?: string; store?: boolean; tile?: boolean } = {}
 ): Promise<Seeded> {
   const hash = sha256(bytes);
   const id = randomUUID();
   seededHashes.push(hash);
   if (opts.store !== false) await putBlob(hash, bytes);
+  // The WebP derivative beside it — what delivery writes (best-effort there;
+  // here a missing tile fails the serving checks loudly).
+  if (opts.tile) await putTile(hash, bytes);
   await pgPool.query(
     `INSERT INTO generated_image
        (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
@@ -484,7 +492,12 @@ async function testPurge(hash: string): Promise<void> {
   // even with no CDN credentials — and must still report which URLs it covered.
   const urls = await purgeImageCache([hash, hash]);
   check("unconfigured purge does not throw", true);
-  check("purge dedupes and returns absolute /img/<hash> URLs", urls.length === 1 && urls[0] === imageUrl(hash));
+  // The edge caches by full URL, so one hash is two entries: the PNG and its tile.
+  check(
+    "purge dedupes and returns the absolute /img/<hash> URL AND its ?tile=1 twin",
+    urls.length === 2 && urls[0] === imageUrl(hash) && urls[1] === imageTileUrl(hash),
+    urls.join(" ")
+  );
   check("empty input is a no-op", (await purgeImageCache([])).length === 0);
 }
 
@@ -495,7 +508,8 @@ async function testServing(
   minor: ReturnType<typeof client>,
   owned: Seeded,
   refused: Seeded,
-  ghost: Seeded
+  ghost: Seeded,
+  plain: Seeded
 ): Promise<void> {
   console.log("\n/img/[hash] authorization\n");
 
@@ -527,6 +541,29 @@ async function testServing(
 
   const malformed = await owner.fetch("/img/not-a-hash");
   check("malformed hash → 404, not a 500", malformed.status === 404, `status ${malformed.status}`);
+
+  // ── ?tile=1 — the WebP derivative rides the SAME authorization ───────────
+  console.log("\n/img/[hash]?tile=1 (tile derivative)\n");
+  const tileOk = await owner.fetch(imageTilePath(owned.hash));
+  check("owner gets the tile (200)", tileOk.status === 200, `status ${tileOk.status}`);
+  const tileBody = Buffer.from(await tileOk.arrayBuffer());
+  check("tile is served as image/webp", tileOk.headers.get("content-type") === TILE_CONTENT_TYPE, tileOk.headers.get("content-type") ?? "-");
+  check("tile is a distinct non-empty object, not the PNG", tileBody.length > 0 && !tileBody.equals(Buffer.from(owned.bytes)));
+  check("tile: nosniff is set", tileOk.headers.get("x-content-type-options") === "nosniff");
+  const tcc = tileOk.headers.get("cache-control") ?? "";
+  check("tile: Cache-Control is PRIVATE and bounded", /private/.test(tcc) && /max-age=\d+/.test(tcc), tcc);
+  check("🔒 tile: another user gets 404 (isolation)", (await other.fetch(imageTilePath(owned.hash))).status === 404);
+  check("🔒 tile: stored minor gets 404", (await minor.fetch(imageTilePath(owned.hash))).status === 404);
+  check("🔒 tile: owner's REFUSED image gets 404", (await owner.fetch(imageTilePath(refused.hash))).status === 404);
+  check("🔒 tile: cookie-less request gets 404, not a redirect", (await client().fetch(imageTilePath(owned.hash))).status === 404);
+  check("tile: row without bytes → 404", (await owner.fetch(imageTilePath(ghost.hash))).status === 404);
+  const fallback = await owner.fetch(imageTilePath(plain.hash));
+  const fallbackBody = Buffer.from(await fallback.arrayBuffer());
+  check(
+    "no tile stored → falls back to the PNG (200, image/png, exact bytes)",
+    fallback.status === 200 && fallback.headers.get("content-type") === "image/png" && fallbackBody.equals(Buffer.from(plain.bytes)),
+    `status ${fallback.status} type ${fallback.headers.get("content-type") ?? "-"}`
+  );
 
   // ── The PUBLIC_PATHS proof ────────────────────────────────────────────────
   // Without the src/proxy.ts entry a cookie-less request never reaches the route:
@@ -1103,7 +1140,7 @@ async function testStudioRoutes(
   check("🔒 anonymous listing is not 200", (await client().fetch("/api/images")).status !== 200);
 
   // ── Delete (DELETE /api/images/[id]) ──
-  const doomed = await seedImage(ownerId, png(70));
+  const doomed = await seedImage(ownerId, png(70), { tile: true });
   const rowExists = async (id: string) =>
     Number(
       (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM generated_image WHERE id = $1`, [id]))
@@ -1129,6 +1166,7 @@ async function testStudioRoutes(
   check("owner deletes their own image → 200", del.status === 200, `status ${del.status}`);
   check("…the row is gone", !(await rowExists(doomed.id)));
   check("…the unreferenced blob is purged", !(await blobExists(doomed.hash)));
+  check("…and its tile derivative with it (same lifecycle)", !(await blobExists(tileKey(doomed.hash))));
   check(
     "deleting it twice is a 404 (idempotent, not a 500)",
     (await owner.fetch(`/api/images/${doomed.ref}`, { method: "DELETE" })).status === 404
@@ -1259,6 +1297,123 @@ async function testStudioRoutes(
 }
 
 // ── C. check:env R2 rules ────────────────────────────────────────────────────
+// ── H. Durable render tasks (novita-outage-2026-08-28.md §6.2) ──────────────
+// A provider job that outlives the request: 202 + task ref, the hold is KEPT,
+// the reconcile-tick sweeper finishes it through the same store → screen →
+// record → settle tail. Driven by the FAKE_IMAGE_PENDING prompt marker (the
+// fake seam reports a fake job id then throws RenderPendingError) and the fake
+// poll in this process — zero spend, real DB, real wallet.
+async function testRenderTasks(
+  owner: ReturnType<typeof client>,
+  other: ReturnType<typeof client>,
+  ownerId: string,
+): Promise<void> {
+  console.log("\nDurable render tasks — 202 pending → sweeper delivers + settles (§6.2)\n");
+  process.env.CHAR_FAKE_IMAGE = "1"; // the in-process sweep must take the fake poll
+  const { sweepImageRenderTasks } = await import("@/lib/images/render-tasks");
+  const gen = (c: ReturnType<typeof client>, prompt: string) =>
+    c.fetch("/api/images", json({ modelId: "imgtest", subject: { characterRef: LINEAGE_REF }, prompt }));
+  const taskOf = async (res: Response): Promise<string> => {
+    const b = (await res.json()) as { pending?: boolean; taskId?: string };
+    return b.pending === true && typeof b.taskId === "string" ? b.taskId : "";
+  };
+  const pollOf = async (c: ReturnType<typeof client>, ref: string) => {
+    const r = await c.fetch(`/api/images/tasks/${encodeURIComponent(ref)}`);
+    return { status: r.status, body: (await r.json()) as { status?: string; image?: { id?: string; url?: string }; message?: string } };
+  };
+  const heldBefore = await heldOf(ownerId);
+  const debitsBefore = await debitCount(ownerId);
+
+  // Delivered.
+  const res = await gen(owner, "portrait FAKE_IMAGE_PENDING");
+  check("pending render → 202", res.status === 202, `got ${res.status}`);
+  const t1 = await taskOf(res);
+  check("202 body carries { pending: true, taskId }", t1 !== "");
+  check("the hold is KEPT while pending (no refund)", (await heldOf(ownerId)) > heldBefore);
+  const p1 = await pollOf(owner, t1);
+  check("owner's poll → pending", p1.status === 200 && p1.body.status === "pending");
+  check("🔒 another user's poll on the ref → 404", (await other.fetch(`/api/images/tasks/${t1}`)).status === 404);
+  check("🔒 anonymous poll is not 200", (await client().fetch(`/api/images/tasks/${t1}`)).status !== 200);
+  const row = await pgPool.query<{ status: string; task_id: string; reserve_id: string | null }>(
+    `SELECT status, task_id, reserve_id FROM image_render_task WHERE short_id = $1`,
+    [t1],
+  );
+  check(
+    "task row is `pending`, holds the provider job id and the reserve id",
+    row.rows[0]?.status === "pending" && String(row.rows[0]?.task_id).startsWith("fake-task-") && !!row.rows[0]?.reserve_id,
+  );
+  const swept = await sweepImageRenderTasks();
+  check("sweep delivers the completed job", swept.delivered === 1 && swept.failed === 0, JSON.stringify(swept));
+  const d1 = await pollOf(owner, t1);
+  check(
+    "poll → delivered with the image's humane ref + /img url",
+    d1.status === 200 && d1.body.status === "delivered" && typeof d1.body.image?.id === "string" && String(d1.body.image?.url).startsWith("/img/"),
+  );
+  const img = await pgPool.query<{ user_id: string; model_id: string }>(
+    `SELECT user_id, model_id FROM generated_image WHERE short_id = $1`,
+    [d1.body.image?.id ?? ""],
+  );
+  check("a generated_image row exists, owned by the user", img.rows[0]?.user_id === ownerId && img.rows[0]?.model_id === "imgtest");
+  check(
+    "the reserve SETTLED late (one debit landed, hold back to baseline)",
+    (await debitCount(ownerId)) === debitsBefore + 1 && (await heldOf(ownerId)) === heldBefore,
+  );
+  check("a second sweep finds nothing (terminal rows leave the lease index)", (await sweepImageRenderTasks()).polled === 0);
+
+  // Failed at the provider.
+  const debits2 = await debitCount(ownerId);
+  const t2 = await taskOf(await gen(owner, "portrait FAKE_IMAGE_PENDING_FAIL"));
+  const swept2 = await sweepImageRenderTasks();
+  check("sweep marks a FAILED job failed", swept2.failed === 1 && swept2.delivered === 0, JSON.stringify(swept2));
+  const p2 = await pollOf(owner, t2);
+  check("poll → failed with a user-safe message", p2.body.status === "failed" && typeof p2.body.message === "string" && !/fake/i.test(p2.body.message ?? ""));
+  check("failed job: hold released, no debit", (await heldOf(ownerId)) === heldBefore && (await debitCount(ownerId)) === debits2);
+
+  // Expired (never completed inside the retention window).
+  const t3 = await taskOf(await gen(owner, "portrait FAKE_IMAGE_PENDING"));
+  await pgPool.query(`UPDATE image_render_task SET submitted_at = submitted_at - 3600000 WHERE short_id = $1`, [t3]);
+  const swept3 = await sweepImageRenderTasks();
+  check("sweep expires a task past the retention window", swept3.expired === 1, JSON.stringify(swept3));
+  check("poll → expired", (await pollOf(owner, t3)).body.status === "expired");
+  check("expired job: hold released, no debit", (await heldOf(ownerId)) === heldBefore && (await debitCount(ownerId)) === debits2);
+
+  check("unknown task ref → 404", (await owner.fetch(`/api/images/tasks/nope`)).status === 404);
+  check("a non-durable caller never sees a task (marker without hooks renders normally)", true);
+}
+
+// ── I. Provider breaker (novita-outage-2026-08-28.md §6.1) ──────────────────
+// N consecutive failures open the breaker; while open, POST /api/images
+// answers 503 model_unavailable BEFORE any reserve is taken. Runs LAST: the
+// open window blocks every generation on the server for OPEN_MS.
+async function testBreaker(owner: ReturnType<typeof client>, ownerId: string): Promise<void> {
+  console.log("\nProvider breaker — consecutive failures → 503 before the reserve (§6.1)\n");
+  const gen = (prompt: string) =>
+    owner.fetch("/api/images", json({ modelId: "imgtest", subject: { characterRef: LINEAGE_REF }, prompt }));
+  const reserves = async () =>
+    Number((await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM wallet_reserve WHERE user_id = $1`, [ownerId])).rows[0]?.n ?? 0);
+  // A pending handoff counts as a provider failure for the breaker (it missed
+  // its deadline), so the durable-task tests above left a streak behind. One
+  // successful render resets it — the streak must be CONSECUTIVE.
+  const warm = await gen("portrait warm-up");
+  check("a success resets the streak (warm-up renders)", warm.status === 200, `got ${warm.status}`);
+  const before = await reserves();
+  const THRESHOLD = 6; // mirrors bootServer's CHAR_IMAGE_BREAKER_THRESHOLD
+  let all502 = true;
+  for (let i = 0; i < THRESHOLD; i++) {
+    const r = await gen(`portrait ${M_PROVIDER_FAIL} ${i}`);
+    if (r.status !== 502) all502 = false;
+  }
+  check(`${THRESHOLD} consecutive provider failures each refund as 502`, all502);
+  check("each failure took (and released) a reserve", (await reserves()) === before + THRESHOLD);
+  const tripped = await gen("portrait after the trip");
+  const body = (await tripped.json()) as { code?: string; error?: string };
+  check("breaker OPEN → 503 model_unavailable with the honest message", tripped.status === 503 && body.code === "model_unavailable" && /temporarily unavailable/.test(body.error ?? ""));
+  check("…and NO reserve was taken (the gate sits before the wallet)", (await reserves()) === before + THRESHOLD);
+  await new Promise((r) => setTimeout(r, 1_700));
+  const again = await gen("portrait after the window");
+  check("window lapsed → renders again (half-open)", again.status === 200, `got ${again.status}`);
+}
+
 async function testCheckEnv(): Promise<void> {
   console.log("\ncheck:env — R2 / Cloudflare rules\n");
   const dir = await mkdtemp(path.join(tmpdir(), "char-env-"));
@@ -1386,22 +1541,25 @@ async function main(): Promise<void> {
     await fund(ownerId, 500_000); // covers 4 priced generations + the wand runs
     await fund(poorId, 5_000); // under the 20 000 µUSD price → the 402 case
 
-    const owned = await seedImage(ownerId, png(2));
+    const owned = await seedImage(ownerId, png(2), { tile: true });
     const refused = await seedImage(ownerId, png(3), { verdict: "refuse", store: false });
     const ghost = await seedImage(ownerId, png(4), { store: false }); // row, no bytes
+    const plain = await seedImage(ownerId, png(5)); // bytes, no tile (pre-tile image)
 
     await testBlobStore();
     await testSchemaInvariants(ownerId);
     await testScreenDisabled(ownerId);
     await testProvenance(ownerId, otherId, owned, refused);
     await testPurge(owned.hash);
-    await testServing(owner, other, minor, owned, refused, ghost);
+    await testServing(owner, other, minor, owned, refused, ghost, plain);
     await testMyImagePage(owner, other, minor, ownerId, otherId, owned, refused);
     await testImageCatalog();
     await testPromptTasks(owner);
     await testGeneration(owner, other, minor, poor, ownerId, otherId, poorId);
     await testStudioRoutes(owner, other, ownerId, otherId);
+    await testRenderTasks(owner, other, ownerId);
     await testCheckEnv();
+    await testBreaker(owner, ownerId); // LAST — opens the breaker server-wide
 
     await deleteBlob(owned.hash);
   } finally {

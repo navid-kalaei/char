@@ -11,10 +11,77 @@
 // Runs on the reconcile loop's tick (advisory-locked to one instance, so the
 // in-process cooldown holds fleet-wide).
 
+//
+// Second job (novita-outage-2026-08-28.md §6.1): the PER-PROVIDER BREAKER. A
+// stalled provider used to make every user watch a 90 s spinner before a
+// refund. N consecutive failures from the render seam open the breaker for a
+// window; while open, generate.ts answers "temporarily unavailable" BEFORE any
+// reserve is taken — an instant honest answer and no reserve/release churn.
+// The window lapsing resets the streak (half-open by construction: N fresh
+// failures re-trip it). ponytail: per-replica counter (prod is one host); move
+// the streak onto the analytics_event query above if the fleet grows.
+
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { numEnv } from "@/lib/env-flags";
+import type { ImageProvider } from "@/lib/images/image-catalog";
 import { postDiscordBilling, reportError } from "@/lib/report-error";
+
+/** Consecutive render failures that open the breaker. `0` = breaker off. */
+const BREAKER_THRESHOLD = numEnv(process.env.CHAR_IMAGE_BREAKER_THRESHOLD, 3);
+/** How long an opened breaker refuses renders before it half-opens. */
+const BREAKER_OPEN_MS = numEnv(process.env.CHAR_IMAGE_BREAKER_OPEN_MS, 5 * 60_000);
+
+export interface BreakerStreak {
+  failures: number;
+  /** Set when the streak reached the threshold; null while closed. */
+  openedAt: number | null;
+}
+
+const streaks = new Map<ImageProvider, BreakerStreak>();
+const streakOf = (p: ImageProvider): BreakerStreak => {
+  const cur = streaks.get(p);
+  if (cur) return cur;
+  const fresh: BreakerStreak = { failures: 0, openedAt: null };
+  streaks.set(p, fresh);
+  return fresh;
+};
+
+/** PURE — the unit test's target (EXTRACTION_FAILURE_BREAKER pattern): is a
+ *  streak in its open window at `now`? Mutates nothing. */
+export function breakerOpen(s: BreakerStreak, now: number, threshold: number, openMs: number): boolean {
+  if (threshold <= 0 || s.openedAt === null) return false;
+  return now - s.openedAt < openMs;
+}
+
+/** Record one render outcome for a provider. Called by the render seam on
+ *  every path (fake included). Trips → one alert per trip. */
+export function noteProviderRender(provider: ImageProvider, outcome: "ok" | "failed", now = Date.now()): void {
+  const s = streakOf(provider);
+  if (outcome === "ok") {
+    s.failures = 0;
+    s.openedAt = null;
+    return;
+  }
+  // A lapsed window starts a fresh count — half-open, not permanently open.
+  if (s.openedAt !== null && !breakerOpen(s, now, BREAKER_THRESHOLD, BREAKER_OPEN_MS)) {
+    s.failures = 0;
+    s.openedAt = null;
+  }
+  s.failures += 1;
+  if (BREAKER_THRESHOLD > 0 && s.openedAt === null && s.failures >= BREAKER_THRESHOLD) {
+    s.openedAt = now;
+    const msg = `image provider "${provider}" failed ${s.failures} renders in a row — breaker OPEN for ${Math.round(BREAKER_OPEN_MS / 1000)}s; users get "temporarily unavailable" before any reserve`;
+    reportError("images.provider-breaker", new Error(msg));
+    postDiscordBilling(`🚨 **[${process.env.CHAR_ENV || "dev"}] image breaker open** — ${msg}`);
+    console.error(`[image-failure-watch] ${msg}`);
+  }
+}
+
+/** The gate generate.ts consults before spending anything. */
+export function providerUnavailable(provider: ImageProvider, now = Date.now()): boolean {
+  return breakerOpen(streakOf(provider), now, BREAKER_THRESHOLD, BREAKER_OPEN_MS);
+}
 
 /** Failures within this window trip the alert. */
 const WINDOW_MINUTES = 15;
@@ -73,7 +140,8 @@ export async function sweepImageFailureSpike(now = Date.now()): Promise<FailureS
   }
 }
 
-/** Test seam: reset the in-process cooldown. */
+/** Test seam: reset the in-process cooldown and every breaker streak. */
 export function __resetFailureWatchForTest(): void {
   lastAlertAt = 0;
+  streaks.clear();
 }

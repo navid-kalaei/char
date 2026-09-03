@@ -365,6 +365,12 @@ export function imageApi(id: string): string {
   return `${IMAGES_API}/${encodeURIComponent(id)}`;
 }
 
+/** The durable render task a 202 from POST /api/images points at
+ *  (images/render-tasks.ts): polled until delivered / failed / expired. */
+export function imageTaskApi(taskRef: string): string {
+  return `${IMAGES_API}/tasks/${encodeURIComponent(taskRef)}`;
+}
+
 /** The §10.3 crossover: COPY this image's bytes into the character's avatar
  *  store. A copy, never a pointer — the avatar must survive the image's delete. */
 export function imageAvatarApi(id: string): string {

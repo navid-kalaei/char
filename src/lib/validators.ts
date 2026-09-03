@@ -425,14 +425,28 @@ export const ImageListResponseSchema = z.object({
 /** POST /api/images (use-image-generation) — one delivered image. `refuse` never reaches here
  *  (it is a 422 with the refusal reason), so the verdict union is the delivered
  *  pair only. */
-export const GenerateImageResponseSchema = z.object({
+export const GeneratedImageDeliveredSchema = z.object({
   id: z.string(),
   hash: z.string(),
   url: z.string(),
   explicit: z.boolean(),
   verdict: z.enum(["allow", "flag"]),
 });
-export type GenerateImageResponse = z.infer<typeof GenerateImageResponseSchema>;
+/** 202: the provider job outlived the request (novita-outage §6.2). The
+ *  client polls `imageTaskApi(taskId)` until it resolves. */
+export const GenerateImagePendingSchema = z.object({ pending: z.literal(true), taskId: z.string() });
+export const GenerateImageResponseSchema = z.union([GenerateImagePendingSchema, GeneratedImageDeliveredSchema]);
+export type GenerateImageResponse = z.infer<typeof GeneratedImageDeliveredSchema>;
+
+/** GET /api/images/tasks/[ref] — the durable-task poll. `delivered` carries the
+ *  same image shape the POST would have returned minus hash/verdict (the
+ *  library read owns those). */
+export const ImageTaskResponseSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("pending") }),
+  z.object({ status: z.literal("delivered"), image: z.object({ id: z.string(), url: z.string() }) }),
+  z.object({ status: z.enum(["failed", "expired"]), message: z.string() }),
+]);
+export type ImageTaskResponse = z.infer<typeof ImageTaskResponseSchema>;
 
 // ── usage log ────────────────────────────────────────────────────────────────
 

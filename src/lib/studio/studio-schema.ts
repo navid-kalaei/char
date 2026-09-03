@@ -111,11 +111,16 @@ export const StudioTurnResponseSchema = z.object({
   queued: z.boolean(),
 });
 
-/** POST /api/studio/turns/[id]/images response. */
-export const StudioTurnImageResponseSchema = z.object({
-  image: z.object({ id: z.string(), url: z.string() }),
-  imageCount: z.number(),
-});
+/** POST /api/studio/turns/[id]/images response — delivered, or 202 `pending`
+ *  when the provider job outlived the request (the sweeper attaches the image
+ *  to the turn; the client polls `imageTaskApi(taskId)`). */
+export const StudioTurnImageResponseSchema = z.union([
+  z.object({ pending: z.literal(true), taskId: z.string() }),
+  z.object({
+    image: z.object({ id: z.string(), url: z.string() }),
+    imageCount: z.number(),
+  }),
+]);
 
 /** POST /api/studio/sessions/[ref]/opener response — null on any failure
  *  (the client keeps its deterministic fallback). */

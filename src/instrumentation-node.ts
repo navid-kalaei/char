@@ -85,6 +85,15 @@ export function startReconcileLoop() {
         // user side is fully refunded, so only this notices). Never throws.
         const { sweepImageFailureSpike } = await import("./lib/images/failure-watch");
         await sweepImageFailureSpike();
+        // Durable render tasks (§6.2 reclaim): finish provider jobs that outlived
+        // their request — deliver + settle, or release the hold. Never throws.
+        const { sweepImageRenderTasks } = await import("./lib/images/render-tasks");
+        const tasks = await sweepImageRenderTasks();
+        if (tasks.polled) {
+          console.warn(
+            `[reconcile-loop] image tasks polled=${tasks.polled} delivered=${tasks.delivered} failed=${tasks.failed} expired=${tasks.expired}`
+          );
+        }
       } finally {
         await client.query("SELECT pg_advisory_unlock($1)", [RECONCILE_LOCK_KEY]).catch(() => {});
       }

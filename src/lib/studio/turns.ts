@@ -550,6 +550,7 @@ export type TurnImageResult =
 export async function generateStudioTurnImage(
   userId: string,
   turnRef: string,
+  opts: { durable?: boolean } = {},
 ): Promise<TurnImageResult> {
   const rows = await db
     .select({ turn: studioTurn, session: studioSession })
@@ -583,6 +584,9 @@ export async function generateStudioTurnImage(
     // ↪ Reference: re-resolved (ownership + liveness) inside generateImage —
     // a since-deleted image fails as generation_failed, charging nothing.
     ...(turn.referenceImageId ? { referenceImageId: turn.referenceImageId } : {}),
+    // The interactive POST goes durable (a late delivery is attached to the
+    // turn by the sweeper); the queue runner keeps refund + retry.
+    ...(opts.durable ? { durable: { origin: "studio_turn" as const, originRef: turn.id } } : {}),
   });
 
   if (!result.ok) {
@@ -592,27 +596,49 @@ export async function generateStudioTurnImage(
     return result;
   }
 
-  const imageCount = await withChatTx(studioLockKey(userId, turn.sessionId), async (tx) => {
-    const fresh = await tx
-      .select({ imageIds: studioTurn.imageIds })
-      .from(studioTurn)
-      .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turn.id)))
-      .limit(1);
-    const current = imageIdListSchema.parse(fresh[0]?.imageIds ?? []);
-    const next = [...current, result.id];
-    await tx
-      .update(studioTurn)
-      .set({ imageIds: next })
-      .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turn.id)));
-    await tx
-      .update(studioSession)
-      .set({ updatedAt: nowMs() })
-      .where(and(eq(studioSession.userId, userId), eq(studioSession.id, turn.sessionId)));
-    return next.length;
-  });
+  const imageCount = await appendTurnImage(userId, turn.id, turn.sessionId, result.id);
 
   // The wire carries the humane ref; `image_ids` above stored the internal id.
   return { ok: true, image: { id: result.ref, url: result.url }, imageCount };
+}
+
+/** Append a delivered image to the turn under the session lock; returns the
+ *  new count. The ONE write path for `image_ids`, shared by the in-request
+ *  delivery above and the late (render-task sweeper) delivery below. */
+async function appendTurnImage(userId: string, turnId: string, sessionId: string, imageId: string): Promise<number> {
+  return withChatTx(studioLockKey(userId, sessionId), async (tx) => {
+    const fresh = await tx
+      .select({ imageIds: studioTurn.imageIds })
+      .from(studioTurn)
+      .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turnId)))
+      .limit(1);
+    const current = imageIdListSchema.parse(fresh[0]?.imageIds ?? []);
+    const next = [...current, imageId];
+    await tx
+      .update(studioTurn)
+      .set({ imageIds: next })
+      .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turnId)));
+    await tx
+      .update(studioSession)
+      .set({ updatedAt: nowMs() })
+      .where(and(eq(studioSession.userId, userId), eq(studioSession.id, sessionId)));
+    return next.length;
+  });
+}
+
+/** A render task that went `pending` inside the studio's image POST and was
+ *  delivered later by the sweeper (images/render-tasks.ts): attach the image
+ *  to its turn exactly as the in-request path would have. userId-scoped —
+ *  a turn that is gone (or foreign) is a no-op, never a throw. */
+export async function attachDeliveredStudioImage(userId: string, turnId: string, imageId: string): Promise<void> {
+  const rows = await db
+    .select({ sessionId: studioTurn.sessionId })
+    .from(studioTurn)
+    .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turnId)))
+    .limit(1);
+  const sessionId = rows[0]?.sessionId;
+  if (!sessionId) return;
+  await appendTurnImage(userId, turnId, sessionId, imageId);
 }
 
 export async function recordTurnFailure(

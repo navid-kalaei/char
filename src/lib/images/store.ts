@@ -21,6 +21,8 @@ export const generatedImageParamsSchema = z.object({
   steps: z.number().int(),
   guidance: z.number(),
   sampler: z.string(),
+  /** ComfyUI-backed rows only (runpod): the KSampler scheduler sent. */
+  scheduler: z.string().optional(),
   /** -1 = provider-chose-random (we don't read the realized seed back). */
   seed: z.number().int(),
   /** img2img only (studio ↪ Reference): the owned image used as init, and the

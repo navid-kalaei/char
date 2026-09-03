@@ -71,6 +71,9 @@ const STATUS: Record<GenerateImageErrorCode, number> = {
   insufficient_balance: 402,
   generation_failed: 502,
   screen_refused: 422,
+  // The job outlived the request (novita-outage §6.2): the client polls
+  // GET /api/images/tasks/[ref] — see ImageTaskResponseSchema.
+  pending: 202,
 };
 
 /**
@@ -94,7 +97,13 @@ export const POST = withUser(async (req, _ctx, userId) => {
     prompt,
     negative,
     seed,
+    // Interactive caller: a provider job that misses the deadline goes
+    // durable (202 + task ref) instead of a refund + spinner.
+    durable: { origin: "images" },
   });
+  if (!result.ok && result.code === "pending" && result.taskRef) {
+    return NextResponse.json({ pending: true, taskId: result.taskRef }, { status: STATUS.pending });
+  }
   if (result.ok) {
     return NextResponse.json({
       // The humane ref (§10 A2) — what every later call about this image takes.
