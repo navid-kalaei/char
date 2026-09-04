@@ -174,6 +174,8 @@ docs/
 - [ssrf-request-filtering-agent-migration.md](roadmap/engineering/ssrf-request-filtering-agent-migration.md) — **unstarted**: replace the custom import-URL SSRF guard with `request-filtering-agent` (closes the rebinding TOCTOU)
 - [character-consistency-lora.md](roadmap/engineering/character-consistency-lora.md) — **parked**: per-character likeness LoRAs (traits = prompt anchoring, identity = LoRA), the base-family binding rule, the seed-set → train → load flow, and the two cheap dev-pod tests to run first
 - [runpod-image-generation.md](roadmap/engineering/runpod-image-generation.md) — the image provider is Runpod serverless (ComfyUI worker + `char-vol`) since 2026-09-01: architecture, the 7-row roster + verified samplers, the volume layout, endpoint knobs, measured cold/warm timings, the licensing posture, what's still open
+- [llm-prompt-flow-audit-and-optimization.md](roadmap/engineering/llm-prompt-flow-audit-and-optimization.md) — **the LLM prompt inventory**: every model call site and how its request is built, a flow-by-flow assessment with stable finding IDs (C1, F2, ST1…), the symptom→root-cause table, the plan (all shipped) and **§4.1 what is still open**; re-verified 2026-09-04
+- [llm-audit-execution-sessions.md](roadmap/engineering/llm-audit-execution-sessions.md) — the audit's execution log: the status board (sessions 1–10c, all ✅) plus each session's paste-able prompt, measured results and leftovers
 - [dependency-upgrades-phase-2.md](roadmap/engineering/dependency-upgrades-phase-2.md) — **unstarted**: the Phase 2 isolated leaf-major bumps (transformers, sharp, lucide, js-yaml, TS 6); re-check §2.5 toolchain compat against Next 16 first
 
 ### roadmap/monetization/ — pricing & monetization strategy *(none of it is built)*

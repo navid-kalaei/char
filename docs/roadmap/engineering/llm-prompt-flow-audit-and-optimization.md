@@ -6,12 +6,20 @@ the dev database, and the actual provider-request builders — not from
 `docs/architecture/prompts.md` or any other doc. Where a claim is inferred rather than
 executed it is marked *(needs runtime confirmation)*.
 
-This document has four parts:
+**Re-verified 2026-09-04 against HEAD** — the execution map, the model pins and every
+finding status below match the code as of that date. The **live status board** is
+`llm-audit-execution-sessions.md` (sessions 1–10c, all ✅ DONE): that document owns
+per-session detail and leftovers; this one owns the findings and the plan.
+
+This document has five parts:
 
 1. [The execution map](#1-execution-map) — every LLM/image call site and how its request is built.
 2. [Flow-by-flow assessment](#2-flow-by-flow) — inventory, flaws, and fixes per flow.
 3. [Cross-cutting findings](#3-cross-cutting-findings) — defects shared by many flows, incl. the symptom→root-cause table.
-4. [The optimization plan](#4-plan) and [the eval/verification strategy](#5-evals).
+4. [The optimization plan](#4-plan) — with **§4.1 what is still open** — and
+   [the eval/verification strategy](#5-evals).
+5. [Post-audit changes](#6-post-audit-changes-to-these-flows-not-audit-findings) —
+   what landed on these flows after the audit was written.
 
 ---
 
@@ -28,7 +36,7 @@ by an exhaustive sweep of `src/` and `scripts/` is listed; nothing else calls a 
 (`src/lib/inference/provider.ts`). Post-reply, fire-and-forget:
 `maybeSummarise` (pre-compose, co-gated) and `maybeExtractEntities` (post-reply).
 
-### 1.2 The `runTask` spine (24-task registry)
+### 1.2 The `runTask` spine (27-task registry)
 
 `src/lib/prompts/tasks.ts` defines the closed task set; seeds live in code and are
 synced into `llm_prompt` (admin-editable, versioned, one active row per task).
@@ -55,19 +63,34 @@ OpenAI `json_schema` strict / Anthropic forced tool / OpenRouter passthrough):
 | `studio/opener.ts` | `studio_opener` | char-prime | 0.8 | fail-open to client fallback |
 | `characters/creator-build.ts` (build stages) | `creator_build_*` | char-concept (glm-5.2) | 0.8 | reasoning-off first, retry with reasoning; model-switching retries |
 | `characters/creator-deal.ts` | `creator_suggestion` | char-concept | 0.9 | reasoning off; 8 fixed angles; near-twin dedupe **disabled 2026-08-18** |
+| `characters/card-moderation.ts` | `card_screen` | char-screen | 0 | added by F1's fix (2026-08-27); policy YAML, chunked at 60k chars, fail-open only on provider infra failure |
 
 ### 1.4 Image renders
 
-`images/generate.ts` → `renderImage` → `providers/novita.ts` (async txt2img/img2img,
-submit→poll→download). Positive = catalog `qualityPrefix` + user prompt; negative =
+`images/generate.ts` → `renderImage` (`images/render.ts` — the provider-INDEPENDENT
+seam) → **`providers/novita.ts` or `providers/runpod.ts`**, dispatched on the catalog
+row's `backend.provider`. Positive = catalog `qualityPrefix` + user prompt; negative =
 catalog `negativeDefault` + user negative. Params (checkpoint/steps/guidance/sampler/
 dims) all from `image_catalog`. Every delivered image passes `image_screen` first.
+
+*(Post-audit — the audit was written when Novita was the only provider. After Novita
+stopped scheduling `/v3/async/txt2img` (`docs/operations/novita-outage-2026-08-28.md`)
+the **Runpod serverless provider + ComfyUI workflow builder** shipped, with durable
+render tasks, a delivery tail and a per-provider circuit breaker;
+`docs/roadmap/engineering/runpod-image-generation.md` is the architecture doc.
+**In production every Novita row is now `enabled: false` — dormant failover — and the
+live roster is two Runpod rows** (`realistic-v2` = cyberrealisticPony, `anime-soft-v2`
+= novaAnimeXL; the rest parked after the eval matrix). Both are `promptFormat: booru`,
+so §2.5/§2.6's booru assessment still applies row-for-row. `modelsForTier`
+(`studio/tier.ts`) makes an empty quality tier fall back to every enabled model
+instead of failing `model_unavailable`.)*
 
 ### 1.5 Everything else
 
 - **Summariser** (`memory/summariser.ts`) — direct non-stream call **on the chat's own
   model** (managed primary backend or BYOK), temp 0.3, output cap = budget-derived
-  ≤600 tokens. Prompt = `SUMMARISER_PERSONA` system + user-configurable
+  ≤600 tokens. *(Session 9 added a `summaryModelId` catalog pin + refusal escalation;
+  it **ships UNSET**, so "the chat's own model" is still what runs — see §4.1.)* Prompt = `SUMMARISER_PERSONA` system + user-configurable
   `settings.summaryPrompt` user turn.
 - **Entity extraction** (`entity-extraction/`) — structured output where capable, else
   tolerant free-text parse; temp 0.2; runs on `char-extract` (mistral-small-24b) with
@@ -91,10 +114,10 @@ dims) all from `image_catalog`. Every delivered image passes `image_screen` firs
 
 | Branded id | Backend | Used by |
 |---|---|---|
-| char-prime | aion-labs/aion-2.0 (**reasoning mandatory**, ctx 131k) | chat default, all wand tasks, `studio_turn`, `studio_opener` |
-| char-concept | z-ai/glm-5.2 (reasoning, ctx 202k, **no defaultSampling**) | creator deal + build + rerolls |
-| char-screen | qwen/qwen2.5-vl-72b (ctx 32k, **no defaultSampling**) | both screens |
-| char-extract | mistral-small-24b (ctx 32k, **no defaultSampling**) | entity extraction |
+| char-prime | aion-labs/aion-2.0 (**reasoning mandatory**, ctx 131k) | chat default, all wand tasks, `studio_opener`; `studio_turn`'s outage fallback |
+| char-concept | z-ai/glm-5.2 (reasoning, ctx 202k, **no defaultSampling**) | creator deal + build + rerolls, and **`studio_turn`** (repinned session 7) |
+| char-screen | qwen/qwen2.5-vl-72b (ctx 32k, **no defaultSampling**) | all THREE screens — `image_screen`, `publish_screen`, `card_screen` |
+| char-extract | mistral-small-24b (ctx 32k, **no defaultSampling**) | entity extraction; also the summariser's *evaluated* candidate (`summaryModelId` ships UNSET) |
 | char-deep/-flash/-glm/… | user-selectable chat models | chat, and whatever the user binds tasks to |
 
 ---
@@ -108,7 +131,10 @@ dims) all from `image_catalog`. Every delivered image passes `image_screen` firs
 The wire request is `{model, messages, temperature, max_tokens, top_p,
 frequency_penalty, presence_penalty, stop[≤4], stream, stream_options}` — sampling
 resolved model-default → user connection → character card (`resolveEffectiveSampling`),
-`max_tokens` clamped to the budget, stop strings = `\n{{user}}:` variants + custom.
+`max_tokens` from `resolveReplyCap` (`billing/reply-cap.ts`, 2026-09-03: per-chat
+override → user default, `0` = model max, bounded by `REPLY_TOKENS_CEILING` and the
+context budget, then widened by the model's reasoning multiplier so thinking tokens
+don't eat the visible reply), stop strings = `\n{{user}}:` variants + custom.
 `messages` is, in order:
 
 1. **One big `system` head message**, labeled blocks joined by `\n\n`:
@@ -137,7 +163,8 @@ real security property, and every turn is traced to Langfuse with real cost.
 
 **Flaws:**
 
-- **C1 — No prompt caching, and the prompt is cache-hostile by construction.**
+- **C1 (FIXED 2026-08-28, session 8) — No prompt caching, and the prompt is
+  cache-hostile by construction.**
   Nothing anywhere sets a caching directive: no Anthropic `cache_control`
   breakpoints (`providerOptions` is never passed in `generateParts`), no OpenRouter
   `cache_control` passthrough, and `ProviderUsage` never reads
@@ -161,6 +188,12 @@ real security property, and every turn is traced to Langfuse with real cost.
   breakpoint after the stable prefix for the `claude` BYOK source. History-window
   shedding still moves the tail — that's inherent — but the expensive prefix (cards
   routinely dominate) becomes cacheable.
+  *(Shipped: the head is split into a stable system message + a volatile one
+  (lorebook hits, memory book, summary) placed after it; `cachedTokens` is captured
+  end-to-end — `inference/provider.ts` → `sse.ts` → `billing/usage-log.ts`; the
+  byte-identity guard is `src/lib/prompts/prompt-composer.cache-prefix.test.ts` and
+  it PASSES. New head content must now pick a side — see the memory
+  `prompt-cache-split`.)*
 - **C2 — `DEFAULT_SYSTEM_PROMPT` contains a nonsense phrase.**
   `src/lib/prompts/defaults.ts:9`: *"Use \*asterisks\* for actions and **reserved
   language for thoughts**."* "Reserved language" means nothing to a model; the
@@ -170,7 +203,8 @@ real security property, and every turn is traced to Langfuse with real cost.
   **Fix:** rewrite the default (e.g. *"…actions in \*asterisks\*, dialogue in
   "double quotes", inner thoughts in \`backticks\`…"* or drop the thoughts clause),
   and de-duplicate against `buildStyleGuard` so formatting rules live once.
-- **C3 — Mid-conversation `system` roles are provider-dependent.**
+- **C3 (VERIFIED 2026-09-03, session 10b) — Mid-conversation `system` roles are
+  provider-dependent.**
   `allowSystemInMessages: true` sends `system` messages interleaved with history
   (depth injections, memory, scene, continuity). OpenAI-compatible hosts behind
   OpenRouter vary in how they treat non-leading system messages (some coerce to
@@ -179,9 +213,19 @@ real security property, and every turn is traced to Langfuse with real cost.
   meant to prevent. **Fix:** add a per-host probe (§5) asserting the trailing system
   blocks actually steer the reply (the continuity reminder is easy to test:
   mid-scene counter continuation).
-- **C4 — Style guard hardcodes "1–3 short paragraphs"** for every model and every
-  chat. Length preference is a user/product knob; on long-form models users may want
-  more. Low priority; consider a setting with the current text as default.
+  *(Shipped: `npm run probe:system-role` (`scripts/evals/probe-system-role.ts`) —
+  17 chat hosts × 2 runs of the counting-lesson shape. **15/17 fully obey**;
+  `char-aion3` 1/2 (repeated the count) and `char-mimo-pro` 1/2 (empty reply —
+  likely its reasoning ate the 400-token probe cap; rerun higher before calling it
+  disobedience). Gated live probe, real spend, `CHAR_PROMPT_TEST_API_KEY` only.)*
+- **C4 (STILL OPEN) — Style guard hardcodes "1–3 short paragraphs"** for every model
+  and every chat. Length preference is a user/product knob; on long-form models users
+  may want more. Low priority; consider a setting with the current text as default.
+  Session 4 confirmed it and left the text byte-identical; a `ponytail:` comment on
+  `buildStyleGuard` (`prompts/composer.ts`) records the idea. Note the 2026-09-03
+  reply-cap work is the *token* knob (per-chat reply length, `0` = model max), not
+  this prose instruction — the style guard still says "1–3 short paragraphs" to a
+  model whose cap the user just raised, so the two can now disagree.
 
 ### 2.2 Summariser
 
@@ -224,8 +268,11 @@ output capped, idempotent billing.
   char-extract came back in exactly the budget rule's priority order —
   scene/location, present, pinned facts, unresolved threads — in 138 completion
   tokens.)*
-- **S3 — Quality never measured** (user symptom #5 applies here too). §5 defines the
-  faithfulness eval.
+- **S3 (MEASURED 2026-09-03, session 10b) — Quality never measured** (user symptom #5
+  applies here too). §5's faithfulness eval exists: `npm run eval -- summariser`.
+  Baseline on the *candidate* char-extract pin (S1 still UNSET): coverage 0.58 ·
+  faithfulness 0.90 · success 1.00 (`scripts/evals/baselines.json`). **Pinning
+  `summaryModelId` is now a measured decision and is the open action.**
 
 ### 2.3 Entity extraction & memory tier
 
@@ -234,14 +281,22 @@ stop-reason classification, truncation recovery, slice-scaled output caps, chunk
 backlogs, refusal escalation, circuit breaker, relevance-ranked roster, scene state).
 The *machinery* is in better shape than any prompt that feeds it.
 
-- **M1 — The system prompt is one ~350-word run-on sentence.**
+- **M1 (FIXED 2026-09-03, session 10b) — The system prompt is one ~350-word run-on
+  sentence.**
   `buildExtractorSystemPrompt` chains a dozen rules with semicolons, with scene rules
   mid-sentence. mistral-small-24b is exactly the class of model that drops
   mid-sentence rules. The shape-hint derivation from the parser schema is great —
   keep it — but restructure the prose into numbered rules (`1. Extend, don't
   duplicate… 2. state = current mutable status… 3. Scene: …`). Cheap, and the golden
   byte-pin in `scripts/memory-tests.ts` forces the change to be deliberate.
-- **M2 — Output quality is unmeasured** (the explicit symptom). The probes
+  *(Shipped: numbered rules + a new faithfulness clause on rule 3 ("record only what
+  the messages state"), golden pin updated deliberately. Measured across 5 paid eval
+  runs: precision 0.74→0.81, forbidden-content adherence 0.86→0.90.)*
+- **M2 (MEASURED 2026-09-03, session 10b) — Output quality is unmeasured** (the
+  explicit symptom). Now `npm run eval -- memory`: precision 0.81 · recall 0.93 ·
+  faithfulness 0.84 · forbidden 0.90 · scene 0.67 (treat `scene` as noise — one
+  labeled fixture). Five golden labels still await owner adjudication (listed under
+  session 10b's leftovers). The probes
   (`probe:roster`, `probe:structured-nsfw`, `probe:combined-memory`,
   `probe:presence`) exercise the plumbing, not extraction *quality* — nothing scores
   precision/recall of entities against labeled transcripts. §5 defines it.
@@ -262,7 +317,8 @@ Solid family: shared canon rule, draft rule, fenced untrusted vars, live-probed
 system/user split with recency reinforcement, per-task caps, outcome telemetry
 (accept/regen/edit) already wired to prompt versions.
 
-- **W1 (symptom #1) — No dialogue-quote convention anywhere in the family.**
+- **W1 (symptom #1 — FIXED for the wand family 2026-08-26; ENFORCED for the creator
+  build 2026-09-04) — No dialogue-quote convention anywhere in the family.**
   `generate_dialogue_examples`, `generate_first_message`, `generate_alternate_greeting`
   specify `*asterisks*` for actions and `{{user}}:`/`{{char}}:` labels — but never
   which quote style dialogue uses. The chat runtime *demands* `"double quotes"` (style
@@ -284,6 +340,19 @@ system/user split with recency reinforcement, per-task caps, outcome telemetry
   creator-built cards pending a deterministic normalize or a repin. The wand
   family on char-prime obeys it. Validator: `singleQuotedDialogue` in
   `scripts/evals/validators.ts`, asserted live in `scripts/task-live.ts`.)*
+  *(Residue measured 2026-09-03, session 10b: the chargen baseline's
+  **`validator_pass` is 0.60** — glm-5.2 still single-quotes ~⅓ of greeting/opening
+  attempts on ornate voices despite the rule. Closed 2026-09-04 the only way that
+  holds on a pin that ignores the ask: a DETERMINISTIC normalizer on the way into
+  the card — `src/lib/prompts/dialogue-quotes.ts` (one span-finder, two costumes:
+  `singleQuotedDialogue` reports for the eval, `normalizeDialogueQuotes` rewrites)
+  called by `enforceDialogueQuotes` in `creator-build.ts:applyCardStage`, rewriting
+  only the fields that stage actually changed. The rewriter is deliberately
+  recall-shy — an unpunctuated `'Get out'` ships single-quoted rather than risk the
+  mangling that corrupted a live card (`mornin'` paired as a closer). The OTHER miss
+  direction — speech with **no quote marks at all**, 2/3 of live `first_mes` — cannot
+  be rewritten safely; `missingDialogueQuotes` detects it and
+  `creator_build_opening` names the marks at the point of the requirement.)*
 - **W2 (FIXED 2026-08-27, session 7) — No fallback models pinned** (`fallbackModels: []` on every wand task) — one
   aion outage = every wand dead. Pin char-concept (or char-flash) as fallback in
   /admin/prompts; the chain machinery already exists. *(Shipped: all 9 wand tasks
@@ -311,8 +380,8 @@ prompt-pinned, quality tags explicitly delegated to the platform.
 
 ### 2.6 Image rendering (both entry points) — catalog params
 
-- **I2 (symptom #2) — The eight Pony-family checkpoints ship with no anatomy
-  negatives.** Their `negativeDefault` is only
+- **I2 (symptom #2 — FIXED 2026-08-27, session 1) — The eight Pony-family checkpoints
+  ship with no anatomy negatives.** Their `negativeDefault` is only
   `score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager` —
   no `bad anatomy / bad hands / extra fingers / extra limbs / deformed / watermark`.
   Meanwhile `anime-classic` (Animagine) and all four prose models DO carry full
@@ -322,6 +391,18 @@ prompt-pinned, quality tags explicitly delegated to the platform.
   missing limb, malformed, mutated, watermark, signature, text` to the eight Pony
   rows, then A/B with the fixed-seed render matrix (§5) before/after. While there:
   the Illustrious rows' negatives are quality-only too — same treatment.
+  *(Shipped: one shared `&pony_negative` anchor carries the anatomy/watermark set
+  across the Pony + Illustrious rows in all three catalogs, and the Runpod `-v2` rows
+  inherit it. **The Novita-era before/after A/B never ran** — that "before" is
+  unrecoverable — but the matrix DID run on the Runpod roster (2026-09-02, 7 rows ×
+  6 fixtures × 3 seeds, `renders/image-eval/`, written up in
+  `runpod-image-generation.md`): six rows CLEAN 0.94–1.00, and it caught two real
+  prompt defects the negatives alone would not have — an Illustrious `qualityPrefix`
+  carrying `mature female` (every male fixture rendered as a woman, gender 0.83 →
+  1.00 after removal: **subject gender belongs to the anchor, never the prefix**) and
+  speech bubbles on the group fixture (3/3 → 1/3 seeds after adding `speech bubble,
+  dialogue, japanese text`). So symptoms 2–3 are measured on the CURRENT roster,
+  just never against the old one.)*
 - **I3 (symptom #3, creator path) — `portraitPrompt` fights the checkpoint.**
   *(FIXED 2026-08-27, session 3. One premise below was wrong and the fix accounts
   for it: `pickStudioModel` resolves the user's `studioQuality`, which defaults to
@@ -330,7 +411,13 @@ prompt-pinned, quality tags explicitly delegated to the platform.
   goes to a PROSE photoreal checkpoint, not a booru Pony one; only `ultra` users hit
   the Pony rows. `subjectTag` is therefore format-aware — `1girl, adult woman` for
   booru, the bare `adult woman` for prose — because a danbooru count tag on a
-  photoreal checkpoint is the same category of mistake as "painterly lighting".)*
+  photoreal checkpoint is the same category of mistake as "painterly lighting".
+  **That tier premise inverted with the Runpod migration**: the prose row (`quick`)
+  is disabled with the rest of the Novita roster, both live rows are booru, and
+  `modelsForTier` falls an empty `standard` tier back to every enabled model — so the
+  default first portrait now lands on a BOORU checkpoint. Format-aware `subjectTag`
+  is what makes that a no-op; the fix survived the migration, the note's example
+  did not.)*
   `creator-build.ts:1893` renders the first portrait as
   `"Portrait of <name> — <look line>, painterly lighting, head and shoulders"` on
   whatever `pickStudioModel` returns — usually a **booru** Pony checkpoint. Three
@@ -494,44 +581,63 @@ exists and is provider-aware); keep free-text for prose tasks. At minimum, strip
 wrapping code fence before the output-contract parse (3 lines, kills a whole
 failure class).
 
-**F6 — No prompt caching / no cache observability** — see C1. *(cost, biggest lever)*
+**F6 — No prompt caching / no cache observability** — see C1. — ✅ **FIXED 2026-08-28**
+(session 8): stable/volatile head split, `cachedTokens` captured into `ProviderUsage`
+→ usage log, byte-identity guard test green.
 
-**F7 — Quote convention absent across all dialogue-producing prompts** — W1/CR1.
+**F7 — Quote convention absent across all dialogue-producing prompts** — W1/CR1. — ✅
+**FIXED**: asked in the templates 2026-08-26 (session 2), and — because `char-concept`
+ignores the ask — **enforced deterministically at the creator's card write 2026-09-04**
+(`prompts/dialogue-quotes.ts`). The unrewritable half (speech with no quote marks) is
+detected, not fixed: `missingDialogueQuotes` + a prompt clause.
 
-**F8 — Image subject anchoring absent; Pony negatives incomplete** — I1–I3.
+**F8 — Image subject anchoring absent; Pony negatives incomplete** — I1–I3. — ✅
+**FIXED 2026-08-27** (sessions 1 + 3). Caveat: no before/after render matrix ever ran
+(Novita outage), so the improvement is reasoned, not measured.
 
 **F9 — No scored evals anywhere.** Rich infra exists (Langfuse traces with prompt
 versions, `llm_task_run` outcomes, playground replay with stored variables, probe
 scripts, fake seams) but nothing produces a number that a prompt edit must not
-regress. §5.
+regress. §5. — ✅ **BUILT 2026-09-03** (sessions 10a/10b/10c): layer 0/1 validators +
+drift guards (`npm run test:evals`), layer 2 `npm run eval -- chargen|memory|summariser`
+with checked-in baselines, layer 3 `npm run eval:images` (**baseline run still
+blocked on the image provider**), layer 4's `invalid_output` rate on /admin/prompts.
+Runbook: `docs/operations/evals.md`. Remaining: screens / chat-turn / studio golden
+sets, and the activate-gate integration.
 
 ### Symptom → root cause
 
-| Reported symptom | Root cause | Finding |
-|---|---|---|
-| 1. Single-quoted dialogue in generated cards | No quote convention in any generation prompt (chat runtime demands double) | W1/CR1 |
-| 2. Extra hands/limbs | Pony checkpoints' `negativeDefault` has no anatomy negatives | I2 |
-| 3. Wrong gender / lost attributes | No subject gender/age anchoring in prompt-derivation rules; creator portrait = genderless `look` line as prose on a booru checkpoint; studio sheet lacks look/identity | I1, I3, ST2 |
-| 4. Low-quality studio suggestions | Reasoning-mandatory model at temp 1, flat cap (truncation), and the assistant never sees its prior image prompts | ST1, ST3, F2–F4 |
-| 5. Memory extraction unverified | No quality evals exist (machinery is solid) | M1, M2, §5 |
-| 6. Chat-flow opacity | Fully mapped in §2.1; system prompts ARE consistent; caching is absent and the current construction defeats it | C1–C4 |
+| Reported symptom | Root cause | Finding | Status |
+|---|---|---|---|
+| 1. Single-quoted dialogue in generated cards | No quote convention in any generation prompt (chat runtime demands double) | W1/CR1 | ✅ asked (08-26) + enforced at the card write (09-04) |
+| 2. Extra hands/limbs | Pony checkpoints' `negativeDefault` has no anatomy negatives | I2 | ✅ fixed 08-27; measured on the Runpod roster 09-02 (CLEAN 0.94–1.00), never vs. the old one |
+| 3. Wrong gender / lost attributes | No subject gender/age anchoring in prompt-derivation rules; creator portrait = genderless `look` line as prose on a booru checkpoint; studio sheet lacks look/identity | I1, I3, ST2 | ✅ fixed 08-27; render matrix 09-02 caught a second cause (gender in the `qualityPrefix`) — gender 0.83 → 1.00 |
+| 4. Low-quality studio suggestions | Reasoning-mandatory model at temp 1, flat cap (truncation), and the assistant never sees its prior image prompts | ST1, ST3, F2–F4 | ✅ fixed 08-27 (repin + knobs + history); no studio eval set yet |
+| 5. Memory extraction unverified | No quality evals exist (machinery is solid) | M1, M2, §5 | ✅ measured 09-03: P 0.81 / R 0.93 / faith 0.84 |
+| 6. Chat-flow opacity | Fully mapped in §2.1; system prompts ARE consistent; caching is absent and the current construction defeats it | C1–C4 | ✅ C1/C2/C3 fixed; **C4 open** |
 
 ---
 
 ## 4. Plan (prioritized)
 
+**Every numbered item below has shipped** (sessions 1–10c, `llm-audit-execution-sessions.md`).
+What is still open is collected in **§4.1** after the list.
+
 **P0 — symptom killers, each ≤ a day, independently shippable**
 
-1. **Image catalog negatives** (I2): append anatomy/watermark negatives to the 8 Pony
-   + 3 Illustrious rows (`npm run catalog:edit`, no deploy). Verify with the §5
-   render matrix.
-2. **Quote convention** (W1/CR1): one shared sentence into the wand family + creator
-   voice/opening/greetings/dialogue/blueprint templates (code seeds + re-activate in
-   /admin/prompts), plus the double-quote grader in §5.
-3. **Subject anchoring** (I1/I3): rules text in `IMAGE_PROMPT_CONTENT_RULES` + the
-   studio prompt; deterministic pronoun→subject-tag prepend in `portraitPrompt`;
-   gender+age required in the blueprint `look` contract.
-4. **`DEFAULT_SYSTEM_PROMPT` fix** (C2) + de-dup with the style guard.
+1. ~~**Image catalog negatives** (I2)~~ — ✅ **DONE 2026-08-27** (session 1): anatomy/
+   watermark negatives on the Pony + Illustrious rows in all three catalogs via one
+   shared YAML anchor. The Novita-era A/B could not run (provider outage); the matrix
+   later ran on the Runpod roster and added two more negatives from measurement.
+2. ~~**Quote convention** (W1/CR1)~~ — ✅ **DONE 2026-08-26** (session 2) in the
+   templates, **completed 2026-09-04** by the deterministic card-write normalizer
+   (`prompts/dialogue-quotes.ts`) — asking alone does not hold on `char-concept`.
+3. ~~**Subject anchoring** (I1/I3)~~ — ✅ **DONE 2026-08-27** (session 3): rules text in
+   `IMAGE_PROMPT_CONTENT_RULES` + the studio prompt, format-aware `subjectTag` prepend
+   in `portraitPrompt`, gender+age required in the blueprint `look` contract.
+4. ~~**`DEFAULT_SYSTEM_PROMPT` fix** (C2)~~ — ✅ **DONE 2026-08-27** (session 4): role-only
+   default, all reply mechanics owned by `buildStyleGuard`, migration `0074` rewriting
+   the stale literal in existing `user_settings` rows. C4 was confirmed, not changed.
 5. ~~**Card moderation reroute** (F1)~~ — ✅ **DONE 2026-08-27**: internal
    `card_screen` task on the `char-screen` pin, platform-paid, fail-open narrowed
    to provider infra, `npm run test:card-moderation`.
@@ -543,27 +649,58 @@ regress. §5.
 7. ~~`TaskDef.disableReasoning` + reasoning-aware cap stretch (F3/F4);
    fence-stripping (F5)~~ — ✅ **DONE 2026-08-27** (session 6). `TaskDef.structured`
    (F5's full version) deliberately NOT done — see F5.
-8. Repin `studio_turn` → char-concept; enrich studio history with stored image
+8. ~~Repin `studio_turn` → char-concept; enrich studio history with stored image
    prompts (ST1) and the sheet with look/identity (ST2). Trim the stale dedupe text
-   (CR2). Wand fallback pins (W2).
+   (CR2). Wand fallback pins (W2).~~ — ✅ **DONE 2026-08-27** (session 7): pinned
+   char-concept @ temp 0.6, reasoning off, char-prime as the outage fallback;
+   measured 208–229 completion tokens/turn vs a 607-token char-prime average.
 
 **P2 — chat-turn caching, ~3–5 days, biggest COGS win**
 
-9. Stable-prefix/volatile-suffix composer split (C1) with a byte-identity guard test;
-   `cached_tokens` capture into `ProviderUsage` → usage log → admin analytics;
-   measure hit-rate before/after; optional Anthropic breakpoint for BYOK claude.
-10. Summary model pin + single length instruction (S1/S2). ✅ session 9.
+9. ~~Stable-prefix/volatile-suffix composer split (C1) with a byte-identity guard test;
+   `cached_tokens` capture into `ProviderUsage` → usage log → admin analytics~~ — ✅
+   **DONE 2026-08-28** (session 8). The optional Anthropic `cache_control` breakpoint
+   for BYOK claude was NOT built, and no before/after hit-rate has been reported.
+10. Summary model pin + single length instruction (S1/S2). ✅ session 9 — but the pin
+    **ships UNSET**; §4.1.
 
 **P3 — the eval program (§5), then iterate prompts against it**
 
-11. Harness + golden sets + graders; wire "run evals before activate" into
-    /admin/prompts; memory-quality scored suite; screen-verdict graded set;
+11. ~~Harness + golden sets + graders; memory-quality scored suite;
     mid-list-system-role host probe (C3); extractor prompt restructure (M1) validated
-    by the new evals.
+    by the new evals~~ — ✅ **DONE 2026-09-03** (sessions 10a/10b/10c). Not done:
+    "run evals before activate" wired into /admin/prompts, and the screen-verdict
+    graded set; §4.1.
+
+### 4.1 Still open (as of 2026-09-04)
+
+| Open item | Where it came from |
+|---|---|
+| **Pin `summaryModelId`** — the eval S1 waited for exists (coverage 0.58 · faithfulness 0.90 on char-extract); the pin still ships unset, so the summariser still runs on the chat's own model at the chat's price | S1 / session 9 + 10b |
+| **No saved image baseline file** — `npm run eval:images` is built and has run repeatedly on the Runpod roster (`renders/image-eval/`, findings folded into the catalog), but `scripts/evals/image-baseline.json` was never written with `--save-baseline`, so runs are compared by hand | I2/I3 / session 10c + the Runpod migration |
+| **W1 residue is a number, not zero** — chargen `validator_pass` 0.60; the card-write normalizer covers the creator build, but the wand/studio paths and the no-quotes-at-all miss are prompt-side only | W1 / 10b + 09-04 |
+| **C4** — style guard hardcodes "1–3 short paragraphs" for every model, and can now contradict a raised per-chat reply cap | C4 / session 4 |
+| **Activate-gate integration** — /admin/prompts still gates on one playground call, not "flow eval ≥ baseline" (needs a product decision on which tasks are gated) | §5 / session 10b |
+| **Missing golden sets** — screens (the graded verdict set), chat-turn compose snapshots, studio replay | §5 layer 2 / 10b |
+| **5 golden labels await owner adjudication**, incl. whether the extractor should always extract the principals | M2 / 10b |
+| **`TaskDef.structured`** — deliberately not built (different transport, breaks studio streaming); fence-stripping shipped instead | F5 / session 6 |
+| **`char-mimo-pro` / `char-aion3` system-role obedience** — 1/2 each in the C3 probe; rerun with a higher cap before concluding | C3 / 10b |
 
 ---
 
 ## 5. Mechanical verification & eval strategy
+
+> **Built 2026-09-03** (sessions 10a/10b/10c) — this section is now a description of
+> what exists, not a proposal. Runbook: **`docs/operations/evals.md`**.
+> Layer 3's matrix has been run repeatedly against the Runpod roster (its findings
+> are in `runpod-image-generation.md`); what is missing is a saved baseline FILE.
+> Layer 0/1 → `npm run test:evals` (+ `scripts/evals/validators.ts`,
+> `prompts/dialogue-quotes.ts`); layer 2 → `npm run eval -- chargen|memory|summariser`
+> (`scripts/evals/run.ts`, 29 fixture cases, judges, Langfuse dataset runs, baselines
+> in `scripts/evals/baselines.json`); layer 3 → `npm run eval:images`
+> (**no saved baseline file yet**); layer 4 → the `invalid_output`
+> column on /admin/prompts. Total build spend ≈ $1.05. Still missing: the screens,
+> chat-turn and studio golden sets, and the activate-gate integration (§4.1).
 
 Principle: every flow gets (a) **zero-spend contract checks** that run in CI, and
 (b) a **paid, scored eval** run on demand before/after any prompt, model-pin, or
@@ -577,13 +714,15 @@ render→vision-critique loop, and the existing `probe:*` scripts.
 fragments (`scripts/memory-tests.ts`, context-budget pins), task-flag snapshot tests,
 route/spend guards. Extend with: a **cache-prefix guard** — compose two consecutive
 turns of a fixture chat (lorebook hit on turn 2, summary refresh between) and assert
-the stable-prefix message is byte-identical (this is the regression test for C1 and
-it fails today, by design).
+the stable-prefix message is byte-identical (this is the regression test for C1).
+*(Shipped with C1: `src/lib/prompts/prompt-composer.cache-prefix.test.ts` — green.)*
 
 **Layer 1 — output validators (zero/near-zero spend, pure functions).** One
 `scripts/evals/validators.ts` with per-flow checks, usable three ways: as eval
 graders, as CI assertions over recorded fixtures, and (selectively) as soft runtime
-checks:
+checks. *(Built. The dialogue-quote pair moved to `src/lib/prompts/dialogue-quotes.ts`
+when the creator build started REWRITING as well as reporting — one span-finder,
+two costumes, so grader and rewriter cannot disagree.)*
 - *Dialogue quotes:* any `messageExample`/`firstMessage`/greeting line whose dialogue
   is single-quoted → fail (symptom 1's permanent regression check).
 - *Image prompts:* booru output starts with a subject tag (`1girl|1boy|…`); exactly
@@ -646,3 +785,37 @@ prompt version, failure codes, Langfuse cost/latency. Add: `cached_tokens` ratio
 or image-catalog prompt field ships with its eval run linked — the /admin/prompts
 activate flow already has a test-gate; extend it from "one playground call" to "the
 flow's eval set passes at ≥ baseline".
+
+---
+
+## 6. Post-audit changes to these flows (not audit findings)
+
+Landed after 2026-08-28 and folded into §1–§2 above; listed here so the map is
+complete and so a reader knows which text is newer than the audit itself.
+
+- **Per-turn reply cap** (2026-09-03, `billing/reply-cap.ts` + the ⋯ chat menu):
+  `resolveReplyCap` is the ONE place a reply-length setting becomes `max_tokens`. It
+  returns two numbers — `visible` (composer reserve, wallet hold, token readout) and
+  `provider` (`visible` widened by the model's reasoning multiplier, after 255 of a
+  300-token cap went to DeepSeek's hidden thinking and cut the reply mid-sentence).
+  Precedence: per-chat override → user default; `0` = model max under
+  `REPLY_TOKENS_CEILING` (16 384). Interacts with **C4**: the style guard's
+  "1–3 short paragraphs" is unaware of the cap the user just raised.
+- **Image provider migration** (roster live 2026-09-01, code merged 2026-09-03):
+  Runpod serverless + a ComfyUI workflow builder, durable render tasks, a delivery
+  tail and a per-provider circuit breaker; the Novita rows are kept as **dormant
+  failover** (`enabled: false`) and the live roster is two booru `-v2` rows;
+  `modelsForTier` falls an empty quality tier back to every enabled model. Prompt
+  composition is unchanged — §2.5/§2.6 still apply row-for-row, and §2.6's I3 tier
+  example inverted (see the note there).
+- **Entity-extraction budgeting hardening** (2026-09-03, beyond M1's prompt rewrite):
+  the world-tier output reserve is capped and no longer scales with slice size (it
+  tracks entity density), the extractor window fills to 85 % to leave room for the
+  provider's own token pre-flight, a failed chunk is HALVED rather than resent, a
+  length-truncated response that repeats a roster name is detected as a loop (the
+  unique prefix commits instead of being held as truncation), and roster-echo upserts
+  carrying no new information are dropped. Fixed a real imported-chat backfill that
+  overflowed a 32k window, then deadline-timed-out, then looped.
+- **Layer-4 telemetry** (2026-09-03): the `invalid_output` rate per active prompt
+  version now renders on /admin/prompts beside acceptance — §5's "a jump means the
+  prompt or pin regressed in prod".
