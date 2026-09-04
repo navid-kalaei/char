@@ -23,6 +23,10 @@ interface Payload {
   jobs: JobView[];
 }
 
+/** How often the progress readout re-reads the pointer while a build is live. The
+ *  worker commits a chunk every few seconds; anything much faster is wasted GETs. */
+const LIVE_POLL_MS = 5_000;
+
 function formatCost(usd: number): string {
   // Sub-cent estimates are the norm for a cheap extraction model; "$0.00" would read
   // as free, which is a lie. Show the smallest honest figure instead.
@@ -84,15 +88,26 @@ export function MemoryBackfillPanel({ chatRef, refreshKey }: { chatRef: string; 
     }
   }
 
-  if (!data) return null;
-
-  const { estimate, jobs } = data;
   // Judge state by the LATEST backfill job only (readJobsForChat is ordered
   // oldest→newest). A rebuild leaves the older rows behind, and matching ANY
   // failed row kept a long-since-recovered chat showing "Memory build stopped".
-  const latest = jobs.filter((j) => j.kind === "memory_backfill").at(-1);
+  const latest = data?.jobs.filter((j) => j.kind === "memory_backfill").at(-1);
   const live = latest && (latest.status === "queued" || latest.status === "running") ? latest : undefined;
   const failed = latest?.status === "failed" ? latest : undefined;
+  const isLive = live !== undefined;
+
+  // While a build is live, keep re-reading the pointer — without this the readout
+  // froze at whatever it was when the drawer opened ("0 of 237" for a whole build).
+  // The interval is torn down on unmount / when the job leaves the live state.
+  useEffect(() => {
+    if (!isLive) return;
+    const timer = setInterval(() => void load(), LIVE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [isLive, load]);
+
+  if (!data) return null;
+
+  const { estimate } = data;
 
   // In progress — the work is queued, so this survives a reload and a server restart.
   if (live) {
