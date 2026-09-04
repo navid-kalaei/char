@@ -218,14 +218,28 @@ real security property, and every turn is traced to Langfuse with real cost.
   `char-aion3` 1/2 (repeated the count) and `char-mimo-pro` 1/2 (empty reply —
   likely its reasoning ate the 400-token probe cap; rerun higher before calling it
   disobedience). Gated live probe, real spend, `CHAR_PROMPT_TEST_API_KEY` only.)*
-- **C4 (STILL OPEN) — Style guard hardcodes "1–3 short paragraphs"** for every model
-  and every chat. Length preference is a user/product knob; on long-form models users
-  may want more. Low priority; consider a setting with the current text as default.
-  Session 4 confirmed it and left the text byte-identical; a `ponytail:` comment on
-  `buildStyleGuard` (`prompts/composer.ts`) records the idea. Note the 2026-09-03
-  reply-cap work is the *token* knob (per-chat reply length, `0` = model max), not
-  this prose instruction — the style guard still says "1–3 short paragraphs" to a
-  model whose cap the user just raised, so the two can now disagree.
+- **C4 (FIXED 2026-09-04) — the style guard's length rule is derived from the reply
+  cap.** It used to hardcode "1–3 short paragraphs" for every model and every chat, so
+  the 2026-09-03 reply-cap work (the *token* knob) moved only a ceiling the model never
+  reached: measured on a model-max chat, replies were 53–104 VISIBLE tokens (completion
+  824–900, of which 720–847 was DeepSeek reasoning), every one ending on a complete
+  sentence. Nothing was truncated — the prompt was the limiter, and the setting could
+  not touch it. `buildStyleGuard` now takes the turn's resolved
+  `resolveReplyCap().visible` (already carried by `ComposeArgs.reservedReplyTokens`, so
+  no route plumbing) and renders one `REPLY_LENGTH_CHOICES` clause.
+  **Same day, second pass:** the first table was invented and measured ~4× off, and the
+  clause had the wrong SHAPE. Recalibrated against 515 real character replies (words
+  p10 139 · p25 203 · p50 260 · p75 331 · p90 422 · p99 588, ~1.4 tokens/word) and
+  restated as a **ceiling, not a target** ("at most about N words") — a target range
+  makes the model pad a one-line beat up to quota. "Paragraph" was dropped as a unit: a
+  newline block here is ~37 words, not what a model means by the word. The six steps are
+  now the whole UI: ONE `ReplyLengthPicker` (`src/components/reply-length-picker.tsx`)
+  is mounted by both the chat ⋯ menu and Settings → Connection, replacing two raw
+  0–16,384 number inputs that advertised a resolution the system never had. Live
+  benchmark on char-deep-0813 (3 samples × 6 steps, real spend): medians 95 → 127 → 150
+  → 273 → 412 words (Max 350), every ceiling honoured, 18/18 replies ending cleanly.
+  Pinned by `npm run test:context-budget` and `npm run test:reply-length`
+  (dry-run wiring free; `--real` re-runs the calibration).
 
 ### 2.2 Summariser
 
@@ -679,7 +693,7 @@ What is still open is collected in **§4.1** after the list.
 | **Pin `summaryModelId`** — the eval S1 waited for exists (coverage 0.58 · faithfulness 0.90 on char-extract); the pin still ships unset, so the summariser still runs on the chat's own model at the chat's price | S1 / session 9 + 10b |
 | **No saved image baseline file** — `npm run eval:images` is built and has run repeatedly on the Runpod roster (`renders/image-eval/`, findings folded into the catalog), but `scripts/evals/image-baseline.json` was never written with `--save-baseline`, so runs are compared by hand | I2/I3 / session 10c + the Runpod migration |
 | **W1 residue is a number, not zero** — chargen `validator_pass` 0.60; the card-write normalizer covers the creator build, but the wand/studio paths and the no-quotes-at-all miss are prompt-side only | W1 / 10b + 09-04 |
-| **C4** — style guard hardcodes "1–3 short paragraphs" for every model, and can now contradict a raised per-chat reply cap | C4 / session 4 |
+| **C4** — FIXED 2026-09-04: the guard's length clause is derived from the resolved reply cap (`REPLY_LENGTH_BANDS`) | C4 / session 4 |
 | **Activate-gate integration** — /admin/prompts still gates on one playground call, not "flow eval ≥ baseline" (needs a product decision on which tasks are gated) | §5 / session 10b |
 | **Missing golden sets** — screens (the graded verdict set), chat-turn compose snapshots, studio replay | §5 layer 2 / 10b |
 | **5 golden labels await owner adjudication**, incl. whether the extractor should always extract the principals | M2 / 10b |
@@ -799,8 +813,10 @@ complete and so a reader knows which text is newer than the audit itself.
   `provider` (`visible` widened by the model's reasoning multiplier, after 255 of a
   300-token cap went to DeepSeek's hidden thinking and cut the reply mid-sentence).
   Precedence: per-chat override → user default; `0` = model max under
-  `REPLY_TOKENS_CEILING` (16 384). Interacts with **C4**: the style guard's
-  "1–3 short paragraphs" is unaware of the cap the user just raised.
+  `REPLY_TOKENS_CEILING` (16 384). **C4 (2026-09-04) completed it**: the cap alone was
+  invisible — the style guard told every chat "1–3 short paragraphs" no matter what the
+  user set, so the knob moved a ceiling and nothing else. The guard's length clause now
+  derives from the same resolved `visible` number.
 - **Image provider migration** (roster live 2026-09-01, code merged 2026-09-03):
   Runpod serverless + a ComfyUI workflow builder, durable render tasks, a delivery
   tail and a per-provider circuit breaker; the Novita rows are kept as **dormant
