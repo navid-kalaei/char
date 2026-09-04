@@ -18,7 +18,7 @@ import { SavedConnections } from "./connection-saved";
 import { Field, NumberField, ProviderFieldInput } from "./connection-form-fields";
 import { ApiKeyField, ByokModelPicker, CharModelPicker } from "./connection-form-sections";
 import { CONNECTION_KEY_API, SETTINGS_API } from "@/lib/api-urls";
-import { REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
+import { ReplyLengthPicker } from "@/components/reply-length-picker";
 
 export function ConnectionForm({
   initial,
@@ -383,19 +383,23 @@ export function ConnectionForm({
         {showAdvanced ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <NumberField label="Temperature" step={0.05} min={0} max={2} value={form.temperature} onChange={(v) => update("temperature", v)} />
-            <NumberField
-              label="Reply length (tokens)"
-              step={1}
-              min={0}
-              max={REPLY_TOKENS_CEILING}
-              value={form.maxTokens}
-              // Clamp as you type: the field can never hold a value the server
-              // would reject (0..ceiling), so a typo snaps instead of failing on Save.
-              onChange={(v) =>
-                update("maxTokens", Number.isFinite(v) ? Math.min(REPLY_TOKENS_CEILING, Math.max(0, Math.floor(v))) : 0)
-              }
-              hint={`Visible reply cap — the model usually stops well before it. 0 = let the model decide, up to ${REPLY_TOKENS_CEILING.toLocaleString("en-US")}. Reasoning models get extra room for thinking on top. Defaults to 0; a chat can override this from its ⋯ menu.`}
-            />
+            {/* The SAME picker the chat ⋯ menu mounts — no "Default" pill,
+                because this screen IS the default. It writes one of the six
+                values that exist; the server still accepts any int in range, so
+                a legacy stored cap keeps working and shows as the step it
+                actually behaves like. */}
+            <div className="sm:col-span-2 flex flex-col gap-2">
+              <span className="text-sm font-medium">Reply length</span>
+              <ReplyLengthPicker
+                value={form.maxTokens}
+                onPick={(v) => update("maxTokens", v ?? 0)}
+                idPrefix="settings-reply-length"
+              />
+              <p className="text-xs text-muted-foreground">
+                The ceiling, not a target — a short beat stays short. Reasoning models get extra
+                room for thinking on top. A chat can override this from its ⋯ menu.
+              </p>
+            </div>
             <NumberField label="Top P" step={0.01} min={0} max={1} value={form.topP} onChange={(v) => update("topP", v)} />
             <NumberField label="Frequency penalty" step={0.05} min={-2} max={2} value={form.frequencyPenalty} onChange={(v) => update("frequencyPenalty", v)} />
             <NumberField label="Presence penalty" step={0.05} min={-2} max={2} value={form.presencePenalty} onChange={(v) => update("presencePenalty", v)} />

@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input";
 import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { chatExportApi, chatSessionApi } from "@/lib/api-urls";
-import { REPLY_TOKENS_CEILING, REPLY_TOKENS_MODEL_MAX } from "@/lib/prompts/context-budget";
+import { replyLengthLabel } from "@/lib/prompts/composer";
+import { ReplyLengthPicker } from "@/components/reply-length-picker";
 
 /** Reply length as the menu sees it: this chat's override (null = inherit) and
  *  the user's default (settings.connection.maxTokens). Both in VISIBLE tokens;
@@ -16,10 +17,6 @@ import { REPLY_TOKENS_CEILING, REPLY_TOKENS_MODEL_MAX } from "@/lib/prompts/cont
 export interface ReplyTokensInfo {
   override: number | null;
   default: number;
-}
-
-function replyLengthLabel(value: number): string {
-  return value === REPLY_TOKENS_MODEL_MAX ? "Model max" : value.toLocaleString("en-US");
 }
 
 /** PATCH/DELETE /api/chats/{chatRef} — the chat session mutation API. */
@@ -81,18 +78,16 @@ export function ChatMenu({
   // saved value so the right-hint updates the instant a save lands.
   const [editingLength, setEditingLength] = useState(false);
   const [override, setOverride] = useState<number | null>(replyTokens.override);
-  const [lengthDraft, setLengthDraft] = useState("");
-  const lengthInputRef = useRef<HTMLInputElement | null>(null);
-  const inlineForm = renaming || editingLength;
+  // Only Rename holds a text input now — the reply-length pane is pills, so
+  // Escape there should close the whole menu like any other menu pane.
+  const inlineForm = renaming;
   // Escape closes the menu — disabled while an inline form is open so Escape
   // there only exits that form (the input's own handler), not the whole menu.
   useEscapeToClose(open && !inlineForm, () => setOpen(false));
 
   function startLength() {
-    setLengthDraft(override === null ? "" : String(override));
     setError(null);
     setEditingLength(true);
-    requestAnimationFrame(() => lengthInputRef.current?.select());
   }
 
   /** Save the per-chat override; `null` means "use the default". */
@@ -110,23 +105,6 @@ export function ChatMenu({
     } finally {
       setBusy(false);
     }
-  }
-
-  function submitLength() {
-    const raw = lengthDraft.trim();
-    if (raw === "") {
-      void commitLength(null);
-      return;
-    }
-    const n = Number(raw);
-    if (!Number.isInteger(n) || n < 0 || n > REPLY_TOKENS_CEILING) {
-      setError(
-        `Enter a whole number from 0 to ${REPLY_TOKENS_CEILING.toLocaleString("en-US")} (0 = model max), or leave it blank for the default.`
-      );
-      lengthInputRef.current?.focus();
-      return;
-    }
-    void commitLength(n);
   }
 
   function startRename() {
@@ -277,68 +255,24 @@ export function ChatMenu({
                 </div>
               </form>
             ) : editingLength ? (
-              <form
-                className="flex flex-col gap-2 p-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  submitLength();
-                }}
-              >
-                <label htmlFor="chat-reply-length" className="text-xs font-medium text-muted-foreground">
+              <div className="flex flex-col gap-2 p-3">
+                <span className="text-xs font-medium text-muted-foreground">
                   Reply length for this chat
-                </label>
-                <Input
-                  id="chat-reply-length"
-                  name="replyTokens"
-                  ref={lengthInputRef}
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={REPLY_TOKENS_CEILING}
-                  step={1}
-                  value={lengthDraft}
-                  onChange={(e) => setLengthDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.preventDefault();
-                      setEditingLength(false);
-                    }
-                  }}
-                  placeholder={`Default · ${replyLengthLabel(replyTokens.default)}`}
-                  aria-describedby="chat-reply-length-hint"
-                  aria-invalid={error ? true : undefined}
-                  className="h-9"
-                  disabled={busy}
+                </span>
+                <ReplyLengthPicker
+                  value={override}
+                  defaultValue={replyTokens.default}
+                  showDefault
+                  busy={busy}
+                  onPick={(v) => void commitLength(v)}
+                  idPrefix="chat-reply-length"
                 />
-                <p id="chat-reply-length-hint" className="text-xs text-muted-foreground">
-                  Visible tokens per reply. 0 = model max (up to {REPLY_TOKENS_CEILING.toLocaleString("en-US")}). Blank = the default from Settings.
-                </p>
                 {error ? (
                   <p className="text-xs text-destructive" role="alert">
                     {error}
                   </p>
                 ) : null}
-                <div className="flex flex-wrap justify-end gap-2">
-                  {override !== null ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void commitLength(null)}
-                      disabled={busy}
-                      className="mr-auto"
-                    >
-                      Use default
-                    </Button>
-                  ) : null}
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setEditingLength(false)} disabled={busy}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" size="sm" disabled={busy}>
-                    {busy ? "…" : "Save"}
-                  </Button>
-                </div>
-              </form>
+              </div>
             ) : (
               <>
                 <button
