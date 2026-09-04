@@ -35,7 +35,7 @@ import { useChatMessages } from "@/lib/hooks/use-chat-messages";
 import { useInlineEdit } from "@/lib/hooks/use-inline-edit";
 import { useChatScroll } from "@/lib/hooks/use-chat-scroll";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
-import { ChatMenu } from "./chat-menu";
+import { ChatMenu, type ReplyTokensInfo } from "./chat-menu";
 import { ChatPublishModals, type ChatPublishInfo } from "./publish-chat";
 import { MessageRow } from "./message-row";
 import { HistoryDropdown, type SiblingChatRef } from "./history-dropdown";
@@ -142,6 +142,8 @@ interface ChatPanelProps {
   chatId: string;
   /** The chat's humane SHORT ref — what every `/api/chats/…` call addresses. */
   chatRef: string;
+  /** Reply length: this chat's override (null = inherit) + the user's default, for the ⋯ menu. */
+  replyTokens: ReplyTokensInfo;
   characterName: string;
   avatarPath: string;
   /** One-line trait/scenario summary for the portrait scrim. */
@@ -188,6 +190,7 @@ export function ChatPanel({
   currentVersion,
   chatId,
   chatRef,
+  replyTokens,
   characterName,
   avatarPath,
   shortDescription,
@@ -612,6 +615,7 @@ export function ChatPanel({
       chatRef={chatRef}
       currentTitle={currentTitle}
       currentModel={conn.model}
+      replyTokens={replyTokens}
       onOpenConnection={() => setConnOpen(true)}
       onChanged={() => router.refresh()}
       published={

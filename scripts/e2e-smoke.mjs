@@ -283,6 +283,40 @@ async function runSmoke() {
     check("POST persona non-image avatar → 415", (await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`, { method: "POST", body: pBad })).status === 415);
   }
 
+  // ── Per-chat reply length (PATCH replyTokens) + the settings default ────────
+  // The per-chat override and the user default both allow 0 ("model max") and
+  // reject anything above the platform ceiling. Wrong shapes are 400s, a
+  // cookieless hit is a 401, and the value must survive a reload.
+  if (chatRef) {
+    console.log("\nReply length — per-chat override + settings default");
+    const patch = (body) => f(`/api/chats/${encodeURIComponent(chatRef)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r600 = await patch({ replyTokens: 600 });
+    const r600Body = r600.ok ? await r600.json() : {};
+    check("PATCH replyTokens:600 → 200 and echoes the override", r600.status === 200 && r600Body?.chat?.replyTokensOverride === 600, `status ${r600.status}`);
+    const reloaded = await (await f(`/api/chats/${encodeURIComponent(chatRef)}`)).json();
+    check("override persisted after reload (from PG)", reloaded?.chat?.replyTokensOverride === 600, JSON.stringify(reloaded?.chat?.replyTokensOverride));
+    const r0 = await patch({ replyTokens: 0 });
+    check("PATCH replyTokens:0 (model max) → 200, stored as 0", r0.status === 200 && (await r0.json())?.chat?.replyTokensOverride === 0, `status ${r0.status}`);
+    const rNull = await patch({ replyTokens: null });
+    check("PATCH replyTokens:null clears the override", rNull.status === 200 && (await rNull.json())?.chat?.replyTokensOverride === null, `status ${rNull.status}`);
+    for (const [label, bad] of [["negative", -1], ["above ceiling", 99_999], ["fractional", 1.5], ["string", "600"]]) {
+      const res = await patch({ replyTokens: bad });
+      check(`PATCH replyTokens ${label} → 400`, res.status === 400, `status ${res.status}`);
+    }
+    const noCookie = await fetch(`${BASE}/api/chats/${encodeURIComponent(chatRef)}`, { method: "PATCH", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify({ replyTokens: 600 }) });
+    check("PATCH replyTokens without a session → 401", noCookie.status === 401, `status ${noCookie.status}`);
+
+    // The settings default: 0 must round-trip as 0 (it used to be coerced to 1).
+    const put0 = await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connection: { maxTokens: 0 } }) });
+    check("PUT settings connection.maxTokens:0 → 200", put0.status === 200, `status ${put0.status}`);
+    const s0 = await (await f("/api/settings")).json();
+    check("maxTokens 0 persisted as 0 (not coerced to 1)", s0?.settings?.connection?.maxTokens === 0, JSON.stringify(s0?.settings?.connection?.maxTokens));
+    const putBig = await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connection: { maxTokens: 99_999 } }) });
+    check("PUT settings connection.maxTokens above the ceiling → 400", putBig.status === 400, `status ${putBig.status}`);
+    const putBack = await f("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connection: { maxTokens: 1024 } }) });
+    check("PUT settings connection.maxTokens:1024 → 200 (restore)", putBack.status === 200, `status ${putBack.status}`);
+  }
+
   // ── Archive / restore ────────────────────────────────────────────────────────
   if (chatRef && characterRef) {
     console.log("\nArchive / restore round-trip");

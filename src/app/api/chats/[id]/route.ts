@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { readJsonBody } from "@/lib/validation";
+import { REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
 import {
   addSwipe,
   clearChat,
@@ -13,6 +14,7 @@ import {
   resolveChatRef,
   selectSwipe,
   setAuthorsNote,
+  setReplyTokensOverride,
   setMessageHidden,
   setSwipes,
   truncateMessages,
@@ -47,6 +49,8 @@ const PatchBodySchema = z.object({
   clear: z.boolean().optional(),
   /** Per-chat author's note override; "" clears it so the settings default applies. */
   authorsNote: z.string().optional(),
+  /** Per-chat reply length (visible tokens): null clears (inherit), 0 = model max. */
+  replyTokens: z.number().int().min(0).max(REPLY_TOKENS_CEILING).nullable().optional(),
   /** Archive (true) or restore (false) the chat — reversible, char-side only. */
   archived: z.boolean().optional(),
   /** Replace the text of the message at `editIndex`. */
@@ -162,6 +166,10 @@ export const PATCH = withUser(async (
     }
     if (typeof body.authorsNote === "string") {
       const chat = await setAuthorsNote(userId, chatId, body.authorsNote);
+      return NextResponse.json({ chat });
+    }
+    if (body.replyTokens !== undefined) {
+      const chat = await setReplyTokensOverride(userId, chatId, body.replyTokens);
       return NextResponse.json({ chat });
     }
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });

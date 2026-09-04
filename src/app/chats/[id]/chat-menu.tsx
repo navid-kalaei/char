@@ -8,6 +8,19 @@ import { Input } from "@/components/ui/input";
 import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { chatExportApi, chatSessionApi } from "@/lib/api-urls";
+import { REPLY_TOKENS_CEILING, REPLY_TOKENS_MODEL_MAX } from "@/lib/prompts/context-budget";
+
+/** Reply length as the menu sees it: this chat's override (null = inherit) and
+ *  the user's default (settings.connection.maxTokens). Both in VISIBLE tokens;
+ *  0 = "model max". Resolved for the turn by resolveReplyCap (server). */
+export interface ReplyTokensInfo {
+  override: number | null;
+  default: number;
+}
+
+function replyLengthLabel(value: number): string {
+  return value === REPLY_TOKENS_MODEL_MAX ? "Model max" : value.toLocaleString("en-US");
+}
 
 /** PATCH/DELETE /api/chats/{chatRef} — the chat session mutation API. */
 function patchSession(chatRef: string, body: unknown): Promise<unknown> {
@@ -28,6 +41,7 @@ export function ChatMenu({
   chatRef,
   currentTitle,
   currentModel,
+  replyTokens,
   onOpenConnection,
   onChanged,
   published,
@@ -42,6 +56,8 @@ export function ChatMenu({
   currentTitle: string;
   /** The live model, shown as the right-hint on "Connection & model…". */
   currentModel: string;
+  /** Reply length (override + default) — the "Reply length…" item and its inline form. */
+  replyTokens: ReplyTokensInfo;
   /** Opens the existing connection/model switcher dialog. */
   onOpenConnection: () => void;
   onChanged: () => void;
@@ -61,9 +77,57 @@ export function ChatMenu({
   const [renaming, setRenaming] = useState(false);
   const [titleDraft, setTitleDraft] = useState(currentTitle);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
-  // Escape closes the menu — disabled while renaming so Escape there only
-  // exits rename mode (the input's own handler), not the whole menu.
-  useEscapeToClose(open && !renaming, () => setOpen(false));
+  // Reply length — same inline-form pattern as Rename. `override` mirrors the
+  // saved value so the right-hint updates the instant a save lands.
+  const [editingLength, setEditingLength] = useState(false);
+  const [override, setOverride] = useState<number | null>(replyTokens.override);
+  const [lengthDraft, setLengthDraft] = useState("");
+  const lengthInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineForm = renaming || editingLength;
+  // Escape closes the menu — disabled while an inline form is open so Escape
+  // there only exits that form (the input's own handler), not the whole menu.
+  useEscapeToClose(open && !inlineForm, () => setOpen(false));
+
+  function startLength() {
+    setLengthDraft(override === null ? "" : String(override));
+    setError(null);
+    setEditingLength(true);
+    requestAnimationFrame(() => lengthInputRef.current?.select());
+  }
+
+  /** Save the per-chat override; `null` means "use the default". */
+  async function commitLength(value: number | null) {
+    setBusy(true);
+    setError(null);
+    try {
+      await patchSession(chatRef, { replyTokens: value });
+      setOverride(value);
+      setEditingLength(false);
+      setOpen(false);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn’t save the reply length.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submitLength() {
+    const raw = lengthDraft.trim();
+    if (raw === "") {
+      void commitLength(null);
+      return;
+    }
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 0 || n > REPLY_TOKENS_CEILING) {
+      setError(
+        `Enter a whole number from 0 to ${REPLY_TOKENS_CEILING.toLocaleString("en-US")} (0 = model max), or leave it blank for the default.`
+      );
+      lengthInputRef.current?.focus();
+      return;
+    }
+    void commitLength(n);
+  }
 
   function startRename() {
     setTitleDraft(currentTitle);
@@ -93,6 +157,7 @@ export function ChatMenu({
   function closeMenu() {
     setOpen(false);
     setRenaming(false);
+    setEditingLength(false);
   }
 
   async function deleteCurrent() {
@@ -211,6 +276,69 @@ export function ChatMenu({
                   </Button>
                 </div>
               </form>
+            ) : editingLength ? (
+              <form
+                className="flex flex-col gap-2 p-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitLength();
+                }}
+              >
+                <label htmlFor="chat-reply-length" className="text-xs font-medium text-muted-foreground">
+                  Reply length for this chat
+                </label>
+                <Input
+                  id="chat-reply-length"
+                  name="replyTokens"
+                  ref={lengthInputRef}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={REPLY_TOKENS_CEILING}
+                  step={1}
+                  value={lengthDraft}
+                  onChange={(e) => setLengthDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setEditingLength(false);
+                    }
+                  }}
+                  placeholder={`Default · ${replyLengthLabel(replyTokens.default)}`}
+                  aria-describedby="chat-reply-length-hint"
+                  aria-invalid={error ? true : undefined}
+                  className="h-9"
+                  disabled={busy}
+                />
+                <p id="chat-reply-length-hint" className="text-xs text-muted-foreground">
+                  Visible tokens per reply. 0 = model max (up to {REPLY_TOKENS_CEILING.toLocaleString("en-US")}). Blank = the default from Settings.
+                </p>
+                {error ? (
+                  <p className="text-xs text-destructive" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap justify-end gap-2">
+                  {override !== null ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void commitLength(null)}
+                      disabled={busy}
+                      className="mr-auto"
+                    >
+                      Use default
+                    </Button>
+                  ) : null}
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setEditingLength(false)} disabled={busy}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" disabled={busy}>
+                    {busy ? "…" : "Save"}
+                  </Button>
+                </div>
+              </form>
             ) : (
               <>
                 <button
@@ -224,6 +352,14 @@ export function ChatMenu({
                   <span className="min-w-0 flex-1">Connection & model…</span>
                   <span className="max-w-[45%] truncate text-xs text-muted-foreground">
                     {currentModel}
+                  </span>
+                </button>
+                <button className={`${item} flex items-center gap-3`} onClick={startLength} disabled={busy}>
+                  <span className="min-w-0 flex-1">Reply length…</span>
+                  <span className="max-w-[45%] truncate text-xs text-muted-foreground">
+                    {override === null
+                      ? `Default · ${replyLengthLabel(replyTokens.default)}`
+                      : `This chat · ${replyLengthLabel(override)}`}
                   </span>
                 </button>
                 <div className="border-t" />
