@@ -4,6 +4,7 @@ import { defaultCatalogModel, defaultCatalogModelId } from "@/lib/billing/char-c
 import { hasAnySecret } from "@/lib/connection/secrets";
 import { seedManagedSampling } from "@/lib/inference/sampling";
 import { isManagedSource, MANAGED_SOURCE } from "@/lib/connection/providers";
+import { DEFAULT_REPLY_TOKENS, REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
 import {
   AppSettingsSchema,
   DEFAULT_CONNECTION,
@@ -395,7 +396,10 @@ export async function writeSettings(
   next.connection.topP = clamp(next.connection.topP, 0, 1, 1);
   next.connection.frequencyPenalty = clamp(next.connection.frequencyPenalty, -2, 2, 0);
   next.connection.presencePenalty = clamp(next.connection.presencePenalty, -2, 2, 0);
-  next.connection.maxTokens = Math.max(1, Math.floor(next.connection.maxTokens || 1));
+  // 0 is a real value here ("model max") — clamp to [0, ceiling], never coerce it up.
+  next.connection.maxTokens = Number.isFinite(next.connection.maxTokens)
+    ? clamp(Math.floor(next.connection.maxTokens), 0, REPLY_TOKENS_CEILING, DEFAULT_REPLY_TOKENS)
+    : DEFAULT_REPLY_TOKENS;
   next.maxContextTokens = Math.max(1024, Math.floor(next.maxContextTokens || DEFAULT_SETTINGS.maxContextTokens));
   next.vectorQueryMessageCount = Math.max(1, Math.floor(next.vectorQueryMessageCount || 3));
   next.vectorRetrieveTopK = Math.max(0, Math.floor(next.vectorRetrieveTopK ?? 4));

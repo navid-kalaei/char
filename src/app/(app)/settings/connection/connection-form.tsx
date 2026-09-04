@@ -18,6 +18,7 @@ import { SavedConnections } from "./connection-saved";
 import { Field, NumberField, ProviderFieldInput } from "./connection-form-fields";
 import { ApiKeyField, ByokModelPicker, CharModelPicker } from "./connection-form-sections";
 import { CONNECTION_KEY_API, SETTINGS_API } from "@/lib/api-urls";
+import { DEFAULT_REPLY_TOKENS, REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
 
 export function ConnectionForm({
   initial,
@@ -379,7 +380,19 @@ export function ConnectionForm({
         {showAdvanced ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <NumberField label="Temperature" step={0.05} min={0} max={2} value={form.temperature} onChange={(v) => update("temperature", v)} />
-            <NumberField label="Max tokens" step={1} min={1} value={form.maxTokens} onChange={(v) => update("maxTokens", v)} hint="Reply length cap. Too low (under ~150) cuts replies off mid-sentence. SillyTavern's default is 300." />
+            <NumberField
+              label="Reply length (tokens)"
+              step={1}
+              min={0}
+              max={REPLY_TOKENS_CEILING}
+              value={form.maxTokens}
+              // Clamp as you type: the field can never hold a value the server
+              // would reject (0..ceiling), so a typo snaps instead of failing on Save.
+              onChange={(v) =>
+                update("maxTokens", Number.isFinite(v) ? Math.min(REPLY_TOKENS_CEILING, Math.max(0, Math.floor(v))) : 0)
+              }
+              hint={`Visible reply cap — the model usually stops well before it. 0 = let the model decide, up to ${REPLY_TOKENS_CEILING.toLocaleString("en-US")}. Reasoning models get extra room for thinking on top. Default ${DEFAULT_REPLY_TOKENS.toLocaleString("en-US")}; a chat can override this from its ⋯ menu.`}
+            />
             <NumberField label="Top P" step={0.01} min={0} max={1} value={form.topP} onChange={(v) => update("topP", v)} />
             <NumberField label="Frequency penalty" step={0.05} min={-2} max={2} value={form.frequencyPenalty} onChange={(v) => update("frequencyPenalty", v)} />
             <NumberField label="Presence penalty" step={0.05} min={-2} max={2} value={form.presencePenalty} onChange={(v) => update("presencePenalty", v)} />

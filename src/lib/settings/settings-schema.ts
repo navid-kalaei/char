@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { PERSONA_POSITION, PERSONA_ROLE } from "@/lib/personas/persona-types";
 import { numEnv } from "@/lib/env-flags";
+import { DEFAULT_REPLY_TOKENS, REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
 import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "@/lib/text-limits";
 import { DEFAULT_SYSTEM_PROMPT, DEFAULT_SUMMARY_PROMPT } from "@/lib/prompts/defaults";
 import { DEFAULT_SUGGESTION_CAP } from "@/lib/characters/creator-schema";
@@ -31,7 +32,14 @@ export const ConnectionSchema = z.object({
   // DEPRECATED legacy trigger — retained so old docs still parse; nothing reads it.
   managed: z.boolean().optional(),
   temperature: z.number().default(() => numEnv(process.env.CHAR_DEFAULT_TEMPERATURE, 0.9)),
-  maxTokens: z.number().default(() => numEnv(process.env.CHAR_DEFAULT_MAX_TOKENS, 300)),
+  // Reply length in VISIBLE tokens. 0 = "model max" (bounded by the platform
+  // ceiling); resolved per turn by resolveReplyCap (billing/reply-cap.ts).
+  maxTokens: z
+    .number()
+    .int()
+    .min(0)
+    .max(REPLY_TOKENS_CEILING)
+    .default(() => numEnv(process.env.CHAR_DEFAULT_MAX_TOKENS, DEFAULT_REPLY_TOKENS)),
   topP: z.number().default(1),
   frequencyPenalty: z.number().default(0),
   presencePenalty: z.number().default(0),
