@@ -455,7 +455,6 @@ export default async function PublishedChatPage(props: PageProps) {
                   <div className="rounded-2xl rounded-br-4 bg-chat-user-bg px-3.5 py-2 text-chat-user-fg">
                     <MessageContent
                       text={m.content}
-                      variant="user"
                       className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
                     />
                   </div>
@@ -492,7 +491,6 @@ export default async function PublishedChatPage(props: PageProps) {
                   </div>
                   <MessageContent
                     text={m.content}
-                    variant="character"
                     className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
                   />
                   <div className="mt-1.5 flex flex-wrap items-center gap-1">{footer}</div>

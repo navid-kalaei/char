@@ -273,7 +273,6 @@ export function BuildReady({
               // the one line the whole screen exists to sell.
               <MessageContent
                 text={applyTemplating(c.firstMessage, c.name, viewer.personaName)}
-                variant="character"
                 className="text-[12.5px]"
               />
             ) : (

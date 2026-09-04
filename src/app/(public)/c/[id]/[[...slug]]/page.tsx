@@ -641,7 +641,6 @@ export default async function CharacterPage(props: PageProps) {
                     narration) — the preview must read like the product. */}
                 <MessageContent
                   text={openingLine}
-                  variant="character"
                   className="line-clamp-4 text-[13px] leading-relaxed"
                 />
               </div>
@@ -913,7 +912,6 @@ export default async function CharacterPage(props: PageProps) {
                   <blockquote className="flex-1">
                     <MessageContent
                       text={h.content}
-                      variant="character"
                       className="line-clamp-4 whitespace-pre-wrap text-[13px] leading-relaxed"
                     />
                   </blockquote>

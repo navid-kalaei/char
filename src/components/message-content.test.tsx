@@ -75,4 +75,14 @@ describe("MessageContent — hostile imported content renders inert", () => {
     expect(screen.getByText("Bold")).toBeInTheDocument();
     expect(screen.getByText("code")).toBeInTheDocument();
   });
+
+  // Regression: the user's own turn used to render as flat unstyled text —
+  // no amber dialogue, no muted narration. Every turn is roleplay prose.
+  it("styles quoted dialogue and *asterisk* narration", () => {
+    const c = renderText('*She smiles.* "Hello there."');
+    expect(c.querySelector("em")?.className).toContain("text-chat-em");
+    const quote = screen.getByText('"Hello there."');
+    expect(quote.className).toContain("text-chat-quote");
+  });
 });
+

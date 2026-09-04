@@ -71,7 +71,6 @@ function transformQuotes(text: string): string {
 
 interface MessageContentProps {
   text: string;
-  variant?: "character" | "user";
   className?: string;
 }
 
@@ -138,14 +137,12 @@ function buildComponents(): Components {
     },
     // Quoted speech (<q>) — warm amber, like ST's --SmartThemeQuoteColor.
     // Suppress the browser's automatic curly quotes so the originals survive.
-    // `not-italic` resets the character variant's italic narration base —
-    // dialogue is upright amber against italic prose (Nav Hi-Fi 5b).
     q({ node, className, children, ...rest }) {
       void node;
       return (
         <span
           className={cn(
-            "font-medium not-italic text-chat-quote [quotes:none] before:content-none after:content-none",
+            "font-medium text-chat-quote [quotes:none] before:content-none after:content-none",
             className
           )}
           {...rest}
@@ -348,27 +345,16 @@ const REMARK_PLUGINS = [remarkGfm] as const;
 
 export const MessageContent = memo(function MessageContent({
   text,
-  variant = "character",
   className,
 }: MessageContentProps) {
-  // Nav Hi-Fi 5b (chosen treatment): the CHARACTER turn is open prose —
-  // un-quoted narration renders italic in --chat-body, quoted dialogue upright
-  // amber (<q>, via wrapQuotes), *asterisk* attributions italic --chat-em. The
-  // USER pill stays plain: no quote-amber, no italic — short lines read as
-  // replies, not chapters.
-  const isCharacter = variant === "character";
-  const prepared = useMemo(
-    () => (isCharacter ? wrapQuotes(text) : text),
-    [text, isCharacter]
-  );
+  // Nav Hi-Fi 5b: plain narration is UPRIGHT --chat-body, quoted dialogue amber
+  // (<q>, via wrapQuotes), *asterisk* actions italic --chat-em. Only the two
+  // marked forms are styled — italic is what the author asked for with
+  // asterisks, so an italic base left unmarked prose slanted with nothing to
+  // contrast against. Applies to EVERY turn; the user's lines are roleplay too.
+  const prepared = useMemo(() => wrapQuotes(text), [text]);
   return (
-    <div
-      className={cn(
-        "text-sm leading-relaxed",
-        isCharacter && "italic text-chat-body",
-        className
-      )}
-    >
+    <div className={cn("text-sm leading-relaxed text-chat-body", className)}>
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS as never}
         rehypePlugins={REHYPE_PLUGINS as never}

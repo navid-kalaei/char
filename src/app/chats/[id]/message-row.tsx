@@ -349,7 +349,6 @@ export function MessageRow({
           >
             <MessageContent
               text={message.content}
-              variant="user"
               className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
             />
           </div>
@@ -422,7 +421,6 @@ export function MessageRow({
         ) : (
           <MessageContent
             text={message.content}
-            variant="character"
             className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
           />
         )}
