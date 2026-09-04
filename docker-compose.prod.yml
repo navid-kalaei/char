@@ -193,7 +193,10 @@ services:
       CHAR_DEFAULT_SOURCE: ${CHAR_DEFAULT_SOURCE:-openrouter}
       CHAR_DEFAULT_MODEL: ${CHAR_DEFAULT_MODEL:-openai/gpt-4o-mini}
       CHAR_DEFAULT_TEMPERATURE: ${CHAR_DEFAULT_TEMPERATURE:-0.9}
-      CHAR_DEFAULT_MAX_TOKENS: ${CHAR_DEFAULT_MAX_TOKENS:-300}
+      # No literal here on purpose: blank passes through and the code default
+      # (DEFAULT_REPLY_TOKENS, context-budget.ts) applies. test:context-budget fails
+      # if a number creeps back in.
+      CHAR_DEFAULT_MAX_TOKENS: ${CHAR_DEFAULT_MAX_TOKENS:-}
       CHAR_MAX_CONTEXT_TOKENS: ${CHAR_MAX_CONTEXT_TOKENS:-8192}
       CHAR_MODELS_CONFIG: ${CHAR_MODELS_CONFIG:-data/char-models.yaml}
       CHAR_MODELS_RELOAD_TTL_MS: ${CHAR_MODELS_RELOAD_TTL_MS:-5000}

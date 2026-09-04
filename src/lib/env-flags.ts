@@ -34,6 +34,10 @@ export function disabledEnv(value: string | undefined): boolean {
 // Route every numeric env read through numEnv so ONLY a non-finite parse (NaN/±Infinity,
 // i.e. garbage or unset) falls back, and a legitimate 0 or negative survives untouched.
 export function numEnv(value: string | undefined, fallback: number): number {
+  // A BLANK value is "unset", not zero: `Number("")` is 0, so without this guard a
+  // compose pass-through (`${X:-}`) or an empty `X=` line in an env file silently
+  // became an explicit 0 — "worker off" for an interval, "model max" for a cap.
+  if (value === undefined || value.trim() === "") return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }

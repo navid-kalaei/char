@@ -599,10 +599,14 @@ webhook URLs use your real domain in place of `char.chat`.
 > managed in `/admin` settings (persisted in the `char-data` volume) once the
 > app has booted. `CHAR_DEFAULT_SOURCE`, `CHAR_DEFAULT_MODEL`,
 > `CHAR_DEFAULT_TEMPERATURE`, `CHAR_DEFAULT_MAX_TOKENS`, and
-> `CHAR_MAX_CONTEXT_TOKENS` only seed the **first-boot** value of those
-> settings — set them in `.env.production` to change the out-of-the-box
-> default before the first user signs up; after that, `/admin` is the source
-> of truth and the env vars are ignored. `CHAR_MODELS_CONFIG` (default
+> `CHAR_MAX_CONTEXT_TOKENS` only seed the value a **new user's** settings start
+> with — set them in `.env.production` to change the out-of-the-box default;
+> existing users keep whatever is stored in their settings doc, so changing an
+> env var never moves them. **Leave `CHAR_DEFAULT_MAX_TOKENS` blank** unless you
+> mean it: blank = the code default (`DEFAULT_REPLY_TOKENS`, 1024 visible tokens);
+> `0` = "model max" (bounded by the 16384 platform ceiling); `check:env` rejects
+> anything above the ceiling. The compose file deliberately carries no literal
+> fallback for it (`test:context-budget` fails if one returns). `CHAR_MODELS_CONFIG` (default
 > `data/char-models.yaml`, resolved against the app's `/app` cwd — i.e. the
 > mounted `char-data` volume) and `CHAR_MODELS_RELOAD_TTL_MS` (default `5000`)
 > control the managed-model catalog file — see

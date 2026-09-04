@@ -252,6 +252,24 @@ if (set("CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT")) {
     E(`CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT=${v} must be an integer >= 0 (0 = uncapped)`);
 }
 
+// ── Inference seed defaults (optional; blank = code default) ─────────────────
+// CHAR_DEFAULT_MAX_TOKENS seeds NEW users' reply length in VISIBLE tokens. 0 is a
+// real value ("model max", bounded by the platform ceiling); anything above the
+// ceiling would be clamped silently per user, so refuse it here instead. The
+// ceiling literal MUST equal REPLY_TOKENS_CEILING (src/lib/prompts/context-budget.ts)
+// — test:context-budget pins the two together.
+const REPLY_TOKENS_CEILING = 16384;
+if (set("CHAR_DEFAULT_MAX_TOKENS")) {
+  const v = env.CHAR_DEFAULT_MAX_TOKENS;
+  if (!/^\d+$/.test(v) || Number(v) > REPLY_TOKENS_CEILING)
+    E(`CHAR_DEFAULT_MAX_TOKENS=${v} must be an integer 0..${REPLY_TOKENS_CEILING} (0 = model max; blank = code default)`);
+}
+if (set("CHAR_MAX_CONTEXT_TOKENS")) {
+  const v = env.CHAR_MAX_CONTEXT_TOKENS;
+  if (!/^\d+$/.test(v) || Number(v) < 1024)
+    E(`CHAR_MAX_CONTEXT_TOKENS=${v} must be an integer >= 1024 (the settings clamp floors it there anyway)`);
+}
+
 // ── PostHog analytics (optional) ─────────────────────────────────────────────
 // A project key is `phc_` + base64ish chars — full-string check so a paste
 // artifact (trailing space, wrapped quote, doubled prefix) fails the deploy

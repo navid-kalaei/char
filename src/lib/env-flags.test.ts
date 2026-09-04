@@ -104,12 +104,14 @@ describe("numEnv", () => {
     expect(numEnv(undefined, 8192)).toBe(8192);
   });
 
-  it("treats an empty string as a literal 0 (preserving the prior `Number(x)` semantics)", () => {
-    // `Number("")` is 0, which is finite — so an explicitly-empty env var reads as 0,
-    // NOT the fallback. This exactly matches the code we replaced (`Number(env ?? d)`
-    // gave 0 for "" too, since `??` only catches undefined). Documented so a future
-    // reader doesn't "fix" it into a fallback and silently change behavior.
-    expect(numEnv("", 8192)).toBe(0);
+  it("treats a BLANK string as unset → fallback (changed 2026-09-03)", () => {
+    // `Number("")` is 0, so the old behaviour read an explicitly-empty env var as a
+    // literal 0. That bit twice in one afternoon: a compose pass-through
+    // (`${X:-}`) or a blank `X=` line in an env file made a reply cap mean
+    // "model max" and would make a worker interval mean "off". A blank var is
+    // "not configured", and not configured means the default.
+    expect(numEnv("", 8192)).toBe(8192);
+    expect(numEnv("   ", 8192)).toBe(8192);
   });
 
   it("falls back on non-finite numbers", () => {
