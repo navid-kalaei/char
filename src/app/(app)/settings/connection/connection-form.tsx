@@ -174,6 +174,9 @@ export function ConnectionForm({
 
   const save = useAsyncAction(async (opts?: { asNewProfileName?: string }) => {
     setTest((t) => (t.kind === "error" ? { kind: "idle" } : t));
+    // A stale "Saved" line must not outlive a failed re-save (it would also hide
+    // the footer error, which shows only while nothing is marked saved).
+    setSaved(null);
     // Will this connection have usable credentials once saved? Captured up
     // front because the key input is cleared after a successful write.
     const hasKey = Boolean(apiKey.trim()) || Boolean(activeSecret);
@@ -410,6 +413,14 @@ export function ConnectionForm({
       </section>
 
       <div className="flex items-center justify-end gap-3 rounded-xl border bg-card p-4">
+        {/* A rejected save must be visible HERE too: the StatusPill lives in the
+            BYOK key section, which a managed (Char) connection doesn't render, so
+            without this a 400 from PUT /api/settings failed silently. */}
+        {test.kind === "error" && saved === null ? (
+          <span className="text-sm text-destructive" role="alert">
+            {test.message}
+          </span>
+        ) : null}
         {saved === "live" ? (
           <span className="text-sm text-success">Saved — this connection is now live.</span>
         ) : saved === "no-key" ? (
