@@ -87,6 +87,7 @@ import {
   type Character,
 } from "@/lib/characters/characters";
 import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/characters/character-card";
+import { normalizeDialogueQuotes } from "@/lib/prompts/dialogue-quotes";
 import { getLineage } from "@/lib/characters/character-store";
 import { createCastMember, getIdea } from "@/lib/characters/creator-store";
 import {
@@ -390,7 +391,12 @@ function fakeStageResult(
         ? null
         : {
             alternateGreetings: [
-              "Fake alternate greeting one, padded out to clear the completeness floor of the greetings schema.",
+              // Deliberately SINGLE-quoted: this is the live glm-5.2 miss the
+              // card write normalizes (enforceDialogueQuotes). A fake that only
+              // ever emits the compliant shape proves the path and not the
+              // payload — creator-build-tests.ts asserts this comes back
+              // double-quoted.
+              "Fake alternate greeting one, padded out to clear the floor. 'You came back,' she says.",
               "Fake alternate greeting two, padded out to clear the completeness floor of the greetings schema.",
             ],
           };
@@ -760,6 +766,39 @@ async function mergeSection(
  * apply this same module serializes; a second conflict means a real outside
  * edit won the race, and losing to it is correct. Returns false on failure.
  */
+/**
+ * The `"double quotes"` convention, enforced on the way into the card rather
+ * than asked for a fourth time. The build's `char-concept` pin (glm-5.2) ignores
+ * `QUOTE_RULE` in prose — 3/3 single-quoted on the ACTIVE creator_build_opening
+ * prompt, live 2026-09-03 — so every model-written greeting shipped against the
+ * chat runtime's own style guard.
+ *
+ * Only fields THIS stage actually changed are rewritten, so a value the user
+ * typed earlier in the build rides through untouched on a later stage's write
+ * (every stage spreads the whole card, so most fields arrive here unchanged).
+ * Non-dialogue fields are never touched: an apostrophe in a description is just
+ * an apostrophe.
+ */
+function enforceDialogueQuotes(
+  before: CharacterCardInput,
+  next: CharacterCardInput,
+): CharacterCardInput {
+  return {
+    ...next,
+    firstMessage:
+      next.firstMessage === before.firstMessage
+        ? next.firstMessage
+        : normalizeDialogueQuotes(next.firstMessage),
+    messageExample:
+      next.messageExample === before.messageExample
+        ? next.messageExample
+        : normalizeDialogueQuotes(next.messageExample),
+    alternateGreetings: next.alternateGreetings.map((g, i) =>
+      g === before.alternateGreetings[i] ? g : normalizeDialogueQuotes(g),
+    ),
+  };
+}
+
 async function applyCardStage(
   userId: string,
   lineageId: string,
@@ -769,7 +808,9 @@ async function applyCardStage(
     const c = await getCharacterById(userId, lineageId);
     if (!c) return false; // character deleted mid-build → canceled
     try {
-      await updateCharacterCard(userId, lineageId, mutate(characterToCardInput(c)), null, c.cardId);
+      const before = characterToCardInput(c);
+      const next = enforceDialogueQuotes(before, mutate(before));
+      await updateCharacterCard(userId, lineageId, next, null, c.cardId);
       return true;
     } catch (err) {
       if (err instanceof CharacterEditConflict) continue;

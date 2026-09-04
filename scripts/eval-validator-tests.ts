@@ -10,6 +10,7 @@ import {
   blueprintProblems,
   blueprintWordCount,
   booruSubjectTag,
+  missingDialogueQuotes,
   openingAngleTwins,
   placeholderProblems,
   promptFormatArtifacts,
@@ -19,6 +20,7 @@ import {
   subjectGenderMismatch,
   taskOutputProblem,
 } from "./evals/validators.ts";
+import { normalizeDialogueQuotes } from "../src/lib/prompts/dialogue-quotes.ts";
 import type { CreatorBlueprintResult } from "../src/lib/characters/creator-schema.ts";
 
 let pass = 0;
@@ -604,6 +606,93 @@ check(
 check(
   "fewer than two angles is vacuously fine",
   (await openingAngleTwins(["one"])).length === 0,
+);
+
+console.log("\n  normalizeDialogueQuotes — rewrites exactly what the grader flags:");
+const normalized = (s: string) => normalizeDialogueQuotes(s);
+check(
+  "straight single-quoted dialogue becomes double-quoted",
+  normalized("*She looks up.* 'You came back,' she says.") ===
+    '*She looks up.* "You came back," she says.',
+);
+check(
+  "typographic single quotes too",
+  normalized("‘You came back,’ she says.") === '"You came back," she says.',
+);
+check(
+  // The live glm-5.2 miss: internal apostrophes must survive the rewrite.
+  "apostrophes inside the span are untouched",
+  normalized("Her jaw eases. 'You're not drowned. That's the bar cleared.'") ===
+    'Her jaw eases. "You\'re not drowned. That\'s the bar cleared."',
+);
+check(
+  "two spans on one line, both rewritten",
+  normalized("'Sit up if you can.' She shrugs. 'Tea\'s in four minutes.'") ===
+    '"Sit up if you can." She shrugs. "Tea\'s in four minutes."',
+);
+check(
+  "a multi-line messageExample block",
+  normalized("<START>\n{{user}}: 'Where were you?'\n{{char}}: *shrugs* 'Out there.'") ===
+    '<START>\n{{user}}: "Where were you?"\n{{char}}: *shrugs* "Out there."',
+);
+check(
+  "already-correct output is returned IDENTICALLY",
+  normalized('*She looks up.* "You came back," she says.') ===
+    '*She looks up.* "You came back," she says.',
+);
+check(
+  "possessives and contractions are never rewritten",
+  normalized("She left the girls' room. Don't wait up. It'd been a long '90s.") ===
+    "She left the girls' room. Don't wait up. It'd been a long '90s.",
+);
+check(
+  "single quotes nested inside double quotes stay nested",
+  normalized(`"He said 'no' and left," she reports.`) ===
+    `"He said 'no' and left," she reports.`,
+);
+// The live corruption this rule exists to stop: glm-5.2's dialect voice writes
+// `mornin'`/`talkin'`, and the first pass paired the OPENER with that elision —
+// shipped on character_card `Colleen Dickey`, 2026-09-04.
+check(
+  "a trailing elision inside the span is not mistaken for the closing mark",
+  normalized(`'Well, mornin', sugarfoot. Sheryl and Rick left early.'`) ===
+    `"Well, mornin', sugarfoot. Sheryl and Rick left early."`,
+  normalized(`'Well, mornin', sugarfoot. Sheryl and Rick left early.'`),
+);
+check(
+  "… mid-sentence too",
+  normalized(`'I told you I'm not talkin' about this right now, Darren.'`) ===
+    `"I told you I'm not talkin' about this right now, Darren."`,
+  normalized(`'I told you I'm not talkin' about this right now, Darren.'`),
+);
+check(
+  "a LEADING elision does not open a span that swallows the real dialogue",
+  normalized(`Give 'em hell, sugarfoot. 'Get out.'`) ===
+    `Give 'em hell, sugarfoot. "Get out."`,
+  normalized(`Give 'em hell, sugarfoot. 'Get out.'`),
+);
+
+console.log("\n  missingDialogueQuotes — the miss the single-quote grader is blind to:");
+check(
+  "unquoted speech run into the narration is flagged",
+  missingDialogueQuotes(
+    "She tilts her head, slow. Well sugarfoot, you just gonna stand there, or you gonna let me through?",
+  ).length === 1,
+);
+check(
+  "straight double quotes pass",
+  missingDialogueQuotes(`*She looks up.* "You came back," she says.`).length === 0,
+);
+check(
+  "typographic double quotes pass",
+  missingDialogueQuotes(`*She looks up.* “You came back,” she says.`).length === 0,
+);
+
+check(
+  "every flagged span is rewritten — nothing left for the grader",
+  singleQuotedDialogue(
+    normalized("'It is late,' she says. Don't wait up. 'Go home.'"),
+  ).length === 0,
 );
 
 console.log(`\n  ${pass} passed, ${fail} failed\n`);

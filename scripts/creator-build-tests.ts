@@ -382,6 +382,15 @@ async function main() {
   check("card: story landed in scenario", Boolean(c1?.scenario?.includes("fake story")));
   check("card: first message landed", Boolean(c1?.firstMessage?.includes("fake first message")));
   check("card: exactly the 2 fake alternate greetings", c1?.alternateGreetings.length === 2);
+  // The build's model pin ignores QUOTE_RULE in prose, so the `"double quotes"`
+  // convention is enforced on the card write, not asked for — the fake greeting
+  // is single-quoted on purpose.
+  check(
+    "card: single-quoted model dialogue is normalized to double quotes",
+    c1?.alternateGreetings[0]?.includes('"You came back,"') === true &&
+      c1?.alternateGreetings[0]?.includes("'You came back,'") === false,
+    c1?.alternateGreetings[0],
+  );
   check("card: sample dialogue landed", Boolean(c1?.messageExample?.includes("<START>")));
   check("card: identity extras landed", c1?.identity?.age === "34" && c1?.identity?.pronouns === "she/her");
   // Phase 4: the canon document persists on the row — resume and retry read it

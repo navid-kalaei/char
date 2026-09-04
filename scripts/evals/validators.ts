@@ -25,61 +25,11 @@ import {
 } from "@/lib/characters/creator-schema";
 import { embedMany } from "@/lib/memory/embedder";
 
-/** A quote mark that OPENS speech: nothing or an opener to its left, a word
- *  character to its right. `'You` matches; the apostrophe in `You're` does not
- *  (letter on the left), and neither does `girls'` (space on the right). */
-const OPENS = /(?<![\p{L}\p{N}])['‘](?=[\p{L}\p{N}])/gu;
-/** A quote mark that CLOSES speech: a word character or sentence punctuation to
- *  its left, nothing or a separator to its right. `cleared.'` and `walk?'` match;
- *  `You're` does not. `girls'` does — which is why a close only counts when an
- *  open is already pending on the same line. */
-const CLOSES = /(?<=[\p{L}\p{N}.,!?;:…])['’](?![\p{L}\p{N}])/gu;
-
-/**
- * The permanent regression check for symptom #1: dialogue written in
- * `'single quotes'` instead of the `"double quotes"` the chat runtime demands
- * (`DEFAULT_SYSTEM_PROMPT`, `buildStyleGuard`) and every dialogue-producing
- * generation prompt now specifies (`QUOTE_RULE` in src/lib/prompts/tasks.ts).
- *
- * Returns the offending single-quoted spans, in order — empty means the output
- * passes. Method: drop correctly double-quoted spans (whatever they contain is
- * already compliant, including legitimately nested `'no'`), then pair
- * open-position marks with close-position marks WITHIN ONE LINE. Position, not
- * span content, is what separates a quote from an apostrophe — matching a
- * `'…'` span outright misses the common real case
- * (`'You're not drowned. That's the bar cleared.'` — glm-5.2, live 2026-08-26),
- * whose internal apostrophes break any naive span match.
- *
- * English apostrophes are safe by construction: word-internal (`don't`) is
- * neither an open nor a close, and a trailing possessive (`the girls' room`) is
- * a close with no pending open, so it is ignored.
- *
- * Known ceiling: scare quotes ('fine') read as dialogue and are flagged, and a
- * line that opens a quote and later carries an unrelated possessive pairs them.
- * That is the safe direction for a grader — a flagged span is reviewed, a missed
- * one is a shipped card. ponytail: two regexes and a per-line scan, not a
- * parser; upgrade only if the false-positive rate on real fixtures hurts.
- */
-export function singleQuotedDialogue(output: string): string[] {
-  const spans: string[] = [];
-  for (const rawLine of output.split("\n")) {
-    // Strip correctly double-quoted spans (straight and typographic) first.
-    const line = rawLine.replace(/"[^"]*"/g, " ").replace(/“[^”]*”/g, " ");
-    const opens = new Set([...line.matchAll(OPENS)].map((m) => m.index));
-    const closes = new Set([...line.matchAll(CLOSES)].map((m) => m.index));
-    let openAt: number | null = null;
-    for (let i = 0; i < line.length; i++) {
-      if (openAt !== null && closes.has(i)) {
-        const inner = line.slice(openAt + 1, i);
-        if (inner.length >= 2) spans.push(inner);
-        openAt = null;
-      } else if (openAt === null && opens.has(i)) {
-        openAt = i;
-      }
-    }
-  }
-  return spans;
-}
+// The `"double quotes"` dialogue convention lives in src/lib/prompts — the
+// rewriter the creator build applies and the grader below must never disagree
+// about what a dialogue quote is (rule 3). Re-exported so callers keep importing
+// their validators from one place.
+export { missingDialogueQuotes, singleQuotedDialogue } from "@/lib/prompts/dialogue-quotes";
 
 /** The leading subject tag a booru checkpoint keys on: an explicit count glued
  *  to a subject noun, at the very start of the prompt. `1girl`, `2boys`,

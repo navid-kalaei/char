@@ -57,7 +57,7 @@ import {
   voiceVerdictSchema,
   type Judge,
 } from "./judges.ts";
-import { placeholderProblems, singleQuotedDialogue } from "./validators.ts";
+import { missingDialogueQuotes, placeholderProblems, singleQuotedDialogue } from "./validators.ts";
 
 // ── args (before any src import runs its env reads) ──────────────────────────
 
@@ -260,24 +260,24 @@ function assertJudgeDisjoint(judge: Judge, underTest: { id: string; backend: str
 // ── chargen ──────────────────────────────────────────────────────────────────
 
 /** Which output fields carry dialogue (quote-convention + placeholder rules). */
-function chargenTexts(task: ChargenCase["task"], output: string): { all: string; dialogue: string[]; requireUser: boolean } {
+function chargenTexts(task: ChargenCase["task"], output: string): { all: string; dialogue: string[]; requireUser: boolean; requireQuoted: boolean } {
   const parse = <T>(schema: z.ZodType<T>): T => schema.parse(JSON.parse(output));
   switch (task) {
     case "creator_build_profile": {
       const o = parse(creatorProfileResultSchema);
-      return { all: `${o.description}\n${o.personality}`, dialogue: [], requireUser: false };
+      return { all: `${o.description}\n${o.personality}`, dialogue: [], requireUser: false, requireQuoted: false };
     }
     case "creator_build_opening": {
       const o = parse(creatorOpeningResultSchema);
-      return { all: `${o.story}\n${o.firstMessage}`, dialogue: [o.firstMessage], requireUser: true };
+      return { all: `${o.story}\n${o.firstMessage}`, dialogue: [o.firstMessage], requireUser: true, requireQuoted: true };
     }
     case "creator_build_greetings": {
       const o = parse(creatorGreetingsResultSchema);
-      return { all: o.alternateGreetings.join("\n"), dialogue: o.alternateGreetings, requireUser: true };
+      return { all: o.alternateGreetings.join("\n"), dialogue: o.alternateGreetings, requireUser: true, requireQuoted: true };
     }
     case "creator_build_dialogue": {
       const o = parse(creatorDialogueResultSchema);
-      return { all: o.messageExample, dialogue: [o.messageExample], requireUser: true };
+      return { all: o.messageExample, dialogue: [o.messageExample], requireUser: true, requireQuoted: false };
     }
   }
 }
@@ -334,7 +334,12 @@ async function runChargen(judge: Judge): Promise<{ dataset: string; runName: str
       issues.push(...r.issues);
       if (r.passed && r.output) {
         const texts = chargenTexts(c.task, r.output);
-        for (const d of texts.dialogue) issues.push(...singleQuotedDialogue(d));
+        for (const d of texts.dialogue) {
+          issues.push(...singleQuotedDialogue(d));
+          // The miss the single-quote grader is blind to: speech with no marks
+          // at all, which is how an unquoted first_mes shipped (2/3 live).
+          if (texts.requireQuoted) issues.push(...missingDialogueQuotes(d));
+        }
         issues.push(...placeholderProblems(texts.all, texts.requireUser ? ["user"] : []));
         metrics.validator_pass = issues.length === 0 ? 1 : 0;
 

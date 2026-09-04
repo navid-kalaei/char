@@ -301,7 +301,15 @@ const DRAFT_RULE =
  *  sentence, shared by every template that produces spoken lines (fragility
  *  rule 3): the wand voice family AND the creator's voice/opening/greetings/
  *  dialogue stages and the blueprint's calibration line. Mechanical check:
- *  `singleQuotedDialogue` in scripts/evals/validators.ts. */
+ *  `singleQuotedDialogue` in prompts/dialogue-quotes.ts.
+ *
+ *  ASKING IS NOT ENOUGH ON EVERY PIN. char-prime obeys (asserted live in
+ *  scripts/task-live.ts); char-concept/glm-5.2 — what the creator BUILD runs on
+ *  — does not, 3/3 single-quoted on the active creator_build_opening prompt,
+ *  live 2026-09-03. So the build additionally ENFORCES the convention on the
+ *  card write (`enforceDialogueQuotes` in characters/creator-build.ts). Keep the
+ *  rule in the template anyway: it costs nothing and holds wherever the pin
+ *  obeys. */
 const QUOTE_RULE = `Write spoken dialogue in "double quotes" — never 'single quotes'.`;
 
 /** The fixed user turn for EVERY task call. The rendered template (instructions +
@@ -1591,7 +1599,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
-      `Write TWO sections that must fit each other exactly WITHOUT overlapping. (1) "story": the character's STORY & SCENARIO, grown from the blueprint's scenario_seed — where they are, what has just happened or hangs unresolved, where the reader ("you") fits; one or two short paragraphs ending on the open tension a first conversation walks into. (2) "firstMessage": the opening message of a fresh chat, set INSIDE that story at the opening angle below — 3 to 6 sentences of present-moment scene plus at least one line of spoken dialogue in the character's exact voice. The firstMessage must NEVER restate or paraphrase the story text — the story explains the situation, the firstMessage lives one concrete moment of it. Write {{user}} literally wherever the reader's name belongs. ${QUOTE_RULE}`,
+      `Write TWO sections that must fit each other exactly WITHOUT overlapping. (1) "story": the character's STORY & SCENARIO, grown from the blueprint's scenario_seed — where they are, what has just happened or hangs unresolved, where the reader ("you") fits; one or two short paragraphs ending on the open tension a first conversation walks into. (2) "firstMessage": the opening message of a fresh chat, set INSIDE that story at the opening angle below — 3 to 6 sentences of present-moment scene plus at least one line of spoken dialogue, wrapped in "double quotes", in the character's exact voice. The firstMessage must NEVER restate or paraphrase the story text — the story explains the situation, the firstMessage lives one concrete moment of it. Write {{user}} literally wherever the reader's name belongs. ${QUOTE_RULE}`,
       "",
       jsonOnly('"story", "firstMessage"'),
       "",
