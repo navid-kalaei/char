@@ -603,7 +603,7 @@ webhook URLs use your real domain in place of `char.chat`.
 > with — set them in `.env.production` to change the out-of-the-box default;
 > existing users keep whatever is stored in their settings doc, so changing an
 > env var never moves them. **Leave `CHAR_DEFAULT_MAX_TOKENS` blank** unless you
-> mean it: blank = the code default (`DEFAULT_REPLY_TOKENS`, 1024 visible tokens);
+> mean it: blank = the code default (`DEFAULT_REPLY_TOKENS`, now `0` = model max);
 > `0` = "model max" (bounded by the 16384 platform ceiling); `check:env` rejects
 > anything above the ceiling. The compose file deliberately carries no literal
 > fallback for it (`test:context-budget` fails if one returns). `CHAR_MODELS_CONFIG` (default

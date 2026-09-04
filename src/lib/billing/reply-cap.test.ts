@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { resolveReplyCap } from "@/lib/billing/reply-cap";
-import { DEFAULT_REPLY_TOKENS, REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
+import { REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
 
-const base = { userMaxTokens: DEFAULT_REPLY_TOKENS, chatOverride: null, maxContextTokens: 200_000, modelMaxOutput: null, charModel: null };
+// An explicit 1024: the shipped default is now 0 (= model max), covered below.
+const base = { userMaxTokens: 1024, chatOverride: null, maxContextTokens: 200_000, modelMaxOutput: null, charModel: null };
 const reasoning = { reasoning: true, reasoningReserveMultiplier: 3 };
 
 describe("resolveReplyCap", () => {
-  it("default: visible = user setting, provider = visible on a non-reasoning model", () => {
+  it("explicit setting: visible = user setting, provider = visible on a non-reasoning model", () => {
     expect(resolveReplyCap(base)).toEqual({ visible: 1024, provider: 1024, source: "default" });
   });
   it("a reasoning model gets thinking room on the PROVIDER cap only", () => {

@@ -623,7 +623,7 @@ console.log("\n§11.17: tokenizer preload is awaited before the budget reads exa
 // context-budget.ts; compose and the example must NOT carry a competing number.
 console.log("\nReply length — single-sourced default + ceiling, no env literals");
 {
-  check("DEFAULT_REPLY_TOKENS === 1024", DEFAULT_REPLY_TOKENS === 1024);
+  check("DEFAULT_REPLY_TOKENS === 0 (model max)", DEFAULT_REPLY_TOKENS === REPLY_TOKENS_MODEL_MAX);
   check("REPLY_TOKENS_CEILING === 16384", REPLY_TOKENS_CEILING === 16_384);
   check("REPLY_TOKENS_MODEL_MAX is the 0 sentinel", REPLY_TOKENS_MODEL_MAX === 0);
   check("default sits under the ceiling", DEFAULT_REPLY_TOKENS < REPLY_TOKENS_CEILING);

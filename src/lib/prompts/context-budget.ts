@@ -21,9 +21,9 @@ export const SAFETY_MARGIN_HEURISTIC = 256;
 // Connection form, the chat menu, check-env's rule and the drift guard in
 // scripts/context-budget-tests.ts. The resolver that turns a setting into a
 // per-turn cap is `resolveReplyCap` (src/lib/billing/reply-cap.ts).
-/** Seed default for a NEW user's reply length (visible tokens). Was 300 — a
- *  2k-context-era number that a reasoning model's hidden thinking ate whole. */
-export const DEFAULT_REPLY_TOKENS = 1024;
+/** Seed default for a NEW user's reply length (visible tokens). 0 = the model
+ *  max sentinel below — any fixed number (300, then 1024) truncated replies. */
+export const DEFAULT_REPLY_TOKENS = 0;
 /** Platform ceiling on VISIBLE reply tokens. Bounds the wallet hold and the
  *  worst-case cost of one looping reply; "0 = model max" resolves under it. */
 export const REPLY_TOKENS_CEILING = 16_384;

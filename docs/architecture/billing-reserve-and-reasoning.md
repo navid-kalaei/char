@@ -69,7 +69,8 @@ const maxCostMicro = Math.ceil(base.costMicro * RESERVE_PAD);
   - `0` = **model max**: the model's real `max_completion_tokens` (cached OpenRouter
     caps, min across catalog backends; BYOK caps otherwise), bounded by the ceiling.
     Never truly uncapped — the hold and a looping reply stay bounded.
-  - Default is `DEFAULT_REPLY_TOKENS` (1024) for NEW users; `CHAR_DEFAULT_MAX_TOKENS`
+  - Default is `DEFAULT_REPLY_TOKENS` (`0` = model max, since 2026-09-03; was 1024)
+    for NEW users; `CHAR_DEFAULT_MAX_TOKENS`
     seeds it (blank = code default; `check:env` rejects values above the ceiling) and
     `test:context-budget` fails if compose or `.env.production.example` reintroduce a
     literal. Unit: `reply-cap.test.ts`; store + isolation: `test:chat-store`; HTTP:

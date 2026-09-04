@@ -18,7 +18,7 @@ import { SavedConnections } from "./connection-saved";
 import { Field, NumberField, ProviderFieldInput } from "./connection-form-fields";
 import { ApiKeyField, ByokModelPicker, CharModelPicker } from "./connection-form-sections";
 import { CONNECTION_KEY_API, SETTINGS_API } from "@/lib/api-urls";
-import { DEFAULT_REPLY_TOKENS, REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
+import { REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
 
 export function ConnectionForm({
   initial,
@@ -394,7 +394,7 @@ export function ConnectionForm({
               onChange={(v) =>
                 update("maxTokens", Number.isFinite(v) ? Math.min(REPLY_TOKENS_CEILING, Math.max(0, Math.floor(v))) : 0)
               }
-              hint={`Visible reply cap — the model usually stops well before it. 0 = let the model decide, up to ${REPLY_TOKENS_CEILING.toLocaleString("en-US")}. Reasoning models get extra room for thinking on top. Default ${DEFAULT_REPLY_TOKENS.toLocaleString("en-US")}; a chat can override this from its ⋯ menu.`}
+              hint={`Visible reply cap — the model usually stops well before it. 0 = let the model decide, up to ${REPLY_TOKENS_CEILING.toLocaleString("en-US")}. Reasoning models get extra room for thinking on top. Defaults to 0; a chat can override this from its ⋯ menu.`}
             />
             <NumberField label="Top P" step={0.01} min={0} max={1} value={form.topP} onChange={(v) => update("topP", v)} />
             <NumberField label="Frequency penalty" step={0.05} min={-2} max={2} value={form.frequencyPenalty} onChange={(v) => update("frequencyPenalty", v)} />
