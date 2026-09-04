@@ -116,6 +116,26 @@ async function main() {
   // Ownership scoping.
   check("readChatById is user-scoped (B can't read A's)", (await c.readChatById(userB, chat.id)) === null);
 
+  // ── Per-chat reply-length override (resolveReplyCap input) ──────────────────
+  check("new chat has no reply-length override (inherits the default)", got?.replyTokensOverride === null);
+  await c.setReplyTokensOverride(userA, chat.id, 600);
+  check("setReplyTokensOverride(600) round-trips", (await c.readChatById(userA, chat.id))?.replyTokensOverride === 600);
+  await c.setReplyTokensOverride(userA, chat.id, 0);
+  check("an override of 0 (model max) is stored as 0, not coerced", (await c.readChatById(userA, chat.id))?.replyTokensOverride === 0);
+  await c.setReplyTokensOverride(userA, chat.id, 99_999);
+  check("an over-ceiling value is clamped at the store too", (await c.readChatById(userA, chat.id))?.replyTokensOverride === 16_384);
+  // Isolation: B can't set A's — and A's value is untouched afterwards.
+  let crossUserThrew = false;
+  try {
+    await c.setReplyTokensOverride(userB, chat.id, 5);
+  } catch {
+    crossUserThrew = true;
+  }
+  check("setReplyTokensOverride is user-scoped (B on A's chat throws)", crossUserThrew);
+  check("…and A's override is unchanged", (await c.readChatById(userA, chat.id))?.replyTokensOverride === 16_384);
+  await c.setReplyTokensOverride(userA, chat.id, null);
+  check("null clears the override (inherit again)", (await c.readChatById(userA, chat.id))?.replyTokensOverride === null);
+
   // listChatsForCharacter assembles messages.
   const list = await c.listChatsForCharacter(userA, lineageId);
   check("listChatsForCharacter assembles messages", list.length === 1 && list[0]?.messages.length === 2);

@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
 import { and, asc, eq, gte, inArray, max, sql } from "drizzle-orm";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import { lineageRefsById } from "@/lib/characters/character-store";
@@ -127,6 +128,9 @@ export interface ChatSession {
    * app settings. Position/depth/role always come from settings.
    */
   authorsNote: string;
+  /** Per-chat reply-length override (visible tokens); null = inherit the user
+   *  default, 0 = model max. See resolveReplyCap. */
+  replyTokensOverride: number | null;
   /**
    * SHA-256 of the SillyTavern .jsonl this chat was imported from; null for a chat
    * created natively. So: non-null ⟺ "this chat was imported", which is what the
@@ -194,6 +198,7 @@ function rowToChat(r: ChatRow): ChatSession {
     version: r.version,
     archived: false,
     authorsNote: r.authorsNote,
+    replyTokensOverride: r.replyTokensOverride,
     sourceHash: r.sourceHash,
   };
 }
@@ -367,6 +372,7 @@ function newChatShell(characterId: string, lineageId: string): ChatSession {
     version: 0,
     archived: false,
     authorsNote: "",
+    replyTokensOverride: null,
     sourceHash: null, // natively created — only an import sets this
   };
 }
@@ -467,6 +473,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
       extractedThrough: chat.extractedThrough,
       extractionFailures: chat.extractionFailures,
       authorsNote: chat.authorsNote,
+      replyTokensOverride: chat.replyTokensOverride,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
       version: 0,
@@ -483,6 +490,7 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
         extractedThrough: chat.extractedThrough,
         extractionFailures: chat.extractionFailures,
         authorsNote: chat.authorsNote,
+        replyTokensOverride: chat.replyTokensOverride,
         updatedAt: chat.updatedAt,
         version: sql`${chatTable.version} + 1`,
       },
@@ -805,6 +813,7 @@ export async function createImportedChat(
       version: 0,
       archived: false,
       authorsNote: input.authorsNote,
+      replyTokensOverride: null,
       // The idempotency key AND the "this chat was imported" signal the memory-backfill
       // affordance keys off (memory-backfill.ts).
       sourceHash: input.sourceHash,
@@ -856,6 +865,7 @@ async function insertChatWithMessages(
     extractedThrough: shell.extractedThrough,
     extractionFailures: shell.extractionFailures,
     authorsNote: shell.authorsNote,
+    replyTokensOverride: shell.replyTokensOverride,
     createdAt: shell.createdAt,
     updatedAt: shell.updatedAt,
     version: 0,
@@ -1526,6 +1536,23 @@ export async function renameChat(
 }
 
 /** Set (or clear, with "") this chat's author's note override. */
+/**
+ * Per-chat reply-length override. `null` clears it (inherit the user default);
+ * `0` = model max. Validated to [0, REPLY_TOKENS_CEILING] by the PATCH schema;
+ * re-clamped here so no other caller can persist a nonsense value.
+ */
+export async function setReplyTokensOverride(
+  userId: string,
+  chatId: string,
+  value: number | null
+): Promise<ChatSession> {
+  return mutateChat(userId, chatId, async (chat, tx) => {
+    chat.replyTokensOverride =
+      value === null ? null : Math.min(REPLY_TOKENS_CEILING, Math.max(0, Math.floor(value)));
+    return persistChatTx(tx, userId, chat, { syncMessages: false });
+  });
+}
+
 export async function setAuthorsNote(
   userId: string,
   chatId: string,

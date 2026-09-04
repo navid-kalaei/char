@@ -19,6 +19,7 @@
 // is finished exactly by reconcileUnsettledReserves.
 
 import { resolveCatalogModel, type CharModel } from "@/lib/billing/char-catalog";
+import { resolveReplyCap } from "@/lib/billing/reply-cap";
 import { maybeNotifyLowBalance } from "@/lib/billing/notify";
 import {
   cogsFromQuote,
@@ -260,11 +261,16 @@ export async function resolveChatCreditGate(
   const charModel = await resolveCatalogModel(settings.connection.model);
   if (!charModel) return { blocked: false };
 
-  const requiredMicro = reserveMicro(
-    charModel.price,
-    MIN_TURN_PROMPT_TOKENS,
-    settings.connection.maxTokens
-  );
+  // Resolve the cap the way the turn will (a raw 0 here would price the gate at
+  // "model max = nothing"); no chat exists yet, so no per-chat override applies.
+  const cap = resolveReplyCap({
+    userMaxTokens: settings.connection.maxTokens,
+    chatOverride: null,
+    maxContextTokens: settings.maxContextTokens,
+    modelMaxOutput: null,
+    charModel,
+  });
+  const requiredMicro = reserveMicro(charModel.price, MIN_TURN_PROMPT_TOKENS, cap.visible);
   const { availableMicro } = await getBalance(userId);
   if (availableMicro >= requiredMicro) return { blocked: false };
   return {

@@ -13,6 +13,7 @@ import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getModelContextLimit, preloadTokenizer } from "@/lib/prompts/tokenizer";
 import { resolveCatalogModel, catalogTokenizerId } from "@/lib/billing/char-catalog";
 import { isManagedSource } from "@/lib/connection/providers";
+import { resolveReplyCap } from "@/lib/billing/reply-cap";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -106,6 +107,16 @@ export const POST = withUser(async (req, _ctx, userId) => {
   // prompt matches what generation will actually assemble.
   const cardOverridesTrusted = !(await isImported(userId, lineageId));
 
+  // Same reply-cap resolution as the chat route (per-chat override included), so
+  // the readout reserves exactly what generation will.
+  const reservedReply = resolveReplyCap({
+    userMaxTokens: settings.connection.maxTokens,
+    chatOverride: chat?.replyTokensOverride ?? null,
+    maxContextTokens: settings.maxContextTokens,
+    modelMaxOutput: null,
+    charModel,
+  }).visible;
+
   const composed = compose({
     character,
     persona,
@@ -115,7 +126,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     summary: chat?.summary ?? "",
     summarisedThrough: chat?.summarisedThrough ?? 0,
     maxContextTokens: settings.maxContextTokens,
-    reservedReplyTokens: settings.connection.maxTokens,
+    reservedReplyTokens: reservedReply,
     model: settings.connection.model,
     tokenizer: turnTokenizerId ?? undefined,
     cardOverridesTrusted,
@@ -134,11 +145,8 @@ export const POST = withUser(async (req, _ctx, userId) => {
     total: composed.budget.estimatedTokens,
     budgetLimit: settings.maxContextTokens,
     modelContextLimit,
-    reservedReply: settings.connection.maxTokens,
-    remaining: Math.max(
-      0,
-      windowTokens - composed.budget.estimatedTokens - settings.connection.maxTokens
-    ),
+    reservedReply,
+    remaining: Math.max(0, windowTokens - composed.budget.estimatedTokens - reservedReply),
     includedHistory: composed.budget.includedHistory,
     droppedForBudget: composed.budget.droppedForBudget,
     // True once the chat no longer fits verbatim: a summary has replaced older

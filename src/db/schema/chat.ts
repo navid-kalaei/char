@@ -50,6 +50,10 @@ export const chat = pgTable(
     // committed success/empty turn and on any pointer rewind (edit/truncate).
     extractionFailures: integer("extraction_failures").default(0).notNull(),
     authorsNote: text("authors_note").default("").notNull(),
+    // Per-chat reply-length override (visible tokens). NULL = inherit the user's
+    // connection.maxTokens; 0 = "model max" (bounded by REPLY_TOKENS_CEILING).
+    // Resolved per turn by resolveReplyCap (billing/reply-cap.ts).
+    replyTokensOverride: integer("reply_tokens_override"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
     // Optimistic-concurrency guard for the metadata row (item #15). Every

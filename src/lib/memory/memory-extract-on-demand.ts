@@ -5,7 +5,7 @@ import { getActivePersona } from "@/lib/personas/personas";
 import { resolveCatalogModel, catalogTokenizerId, type CharModel } from "@/lib/billing/char-catalog";
 import { getModelCapabilities } from "@/lib/connection/model-capabilities";
 import { resolveContextWindow, computeContextBudget } from "@/lib/prompts/context-budget";
-import { effectiveMaxCompletion } from "@/lib/billing/usage-pricing";
+import { resolveReplyCap } from "@/lib/billing/reply-cap";
 import { preloadTokenizer, isExactTokenizer } from "@/lib/prompts/tokenizer";
 import { maybeExtractEntities, type ExtractionPassOutcome } from "@/lib/entity-extraction";
 import { isManagedSource } from "@/lib/connection/providers";
@@ -76,7 +76,13 @@ export async function runManualExtraction(
   const contextBudget = computeContextBudget({
     contextWindow,
     maxOutput: charModel?.contextWindow ?? byokCaps?.maxOutput ?? contextWindow,
-    targetReply: effectiveMaxCompletion(settings.connection.maxTokens, settings.maxContextTokens),
+    targetReply: resolveReplyCap({
+      userMaxTokens: settings.connection.maxTokens,
+      chatOverride: chat.replyTokensOverride,
+      maxContextTokens: settings.maxContextTokens,
+      modelMaxOutput: byokCaps?.maxOutput ?? null,
+      charModel,
+    }).visible,
     reasoningReserveMultiplier: charModel?.reasoningReserveMultiplier ?? 1,
     exactTokenizer: isExactTokenizer(settings.connection.model, turnTokenizerId),
   });

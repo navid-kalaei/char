@@ -26,11 +26,8 @@ import { getModelCapabilities } from "@/lib/connection/model-capabilities";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 import { recordUsage } from "@/lib/billing/usage-log";
 import { MANAGED_SOURCE } from "@/lib/connection/providers";
-import {
-  estimateCost,
-  effectiveMaxCompletion,
-  MICRO_PER_USD,
-} from "@/lib/billing/usage-pricing";
+import { estimateCost, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { modelMaxOutputFor, resolveReplyCap } from "@/lib/billing/reply-cap";
 import { releaseReserve } from "@/lib/billing/wallet";
 import { resolveUpstream } from "@/lib/inference/chat-inference";
 import { acquireChatSlot, CHAT_BUSY_RETRY_AFTER_SEC } from "@/lib/inference/chat-concurrency";
@@ -137,14 +134,9 @@ async function runTurn(
     ? null
     : getModelCapabilities(settings.connection.source, settings.connection.model);
   const importedPending = isImported(userId, lineageId);
-
-  // Completion cap for this turn: a user's maxTokens has no hard upper bound, so
-  // clamp it to the context budget. Used for the reply reservation, the reserve
-  // ceiling, and the provider's max_tokens so all three agree.
-  const effMaxTokens = effectiveMaxCompletion(
-    settings.connection.maxTokens,
-    settings.maxContextTokens
-  );
+  // The model's real output limit (for "0 = model max" and to bound the reasoning
+  // headroom) — managed: cached OpenRouter caps per backend; BYOK: folded into caps.
+  const modelMaxPending = charModel ? modelMaxOutputFor(charModel, null) : null;
 
   // === P0: model-capability-aware context budget (memory doc §3.1). =========
   // Derive the input budget from the model ABOUT TO BE CALLED, every turn — so
@@ -161,7 +153,19 @@ async function runTurn(
   // reasoningReserveMultiplier the billing reserve uses.
   // Both in-flight since the top. Awaiting the tokenizer HERE is load-bearing:
   // `isExactTokenizer` below is synchronous and reads the map it populates.
-  const [, byokCaps] = await Promise.all([tokenizerReady, capsPending]);
+  const [, byokCaps, managedMaxOutput] = await Promise.all([tokenizerReady, capsPending, modelMaxPending]);
+  // Reply cap for this turn (billing/reply-cap.ts): `visible` is the user's reply
+  // length — the composer reserve, the wallet's targetReply (reserveTurn widens it
+  // by the reasoning multiplier ITSELF, so never hand it `provider`) — and
+  // `provider` is the max_tokens the model is sent, with thinking room on top.
+  const replyCap = resolveReplyCap({
+    userMaxTokens: settings.connection.maxTokens,
+    chatOverride: chat.replyTokensOverride,
+    maxContextTokens: settings.maxContextTokens,
+    modelMaxOutput: charModel ? managedMaxOutput : (byokCaps?.maxOutput ?? null),
+    charModel,
+  });
+  const effMaxTokens = replyCap.visible;
   const detected = charModel?.contextWindow ?? byokCaps?.contextWindow ?? null;
   const contextWindow = resolveContextWindow({
     detected,
@@ -326,6 +330,7 @@ async function runTurn(
   const trace =
     `[chat:budget] user=${userId} model=${settings.connection.model} src=${settings.connection.source} ` +
     `window=${contextWindow}(${windowSrc}) override=${settings.connection.contextWindowOverride} maxOut=${maxOutput} ` +
+    `cap=${replyCap.visible}/${replyCap.provider}(${replyCap.source}) ` +
     `est=${composed.budget.estimatedTokens} history=${composed.budget.includedHistory} ` +
     `trimmed=depth:${composed.budget.depthTrimmed},history:${composed.budget.historyTrimmed} ` +
     `degraded=[${composed.budget.degraded.join(",")}]`;
@@ -444,7 +449,7 @@ async function runTurn(
       connection: settings.connection,
       messages: composed.messages,
       stop,
-      effMaxTokens,
+      effMaxTokens: replyCap.provider,
       fakeOverride: body.fakeInference,
     });
 

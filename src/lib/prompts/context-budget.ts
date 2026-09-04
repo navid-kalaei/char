@@ -15,6 +15,22 @@ export const SAFETY_MARGIN_EXACT = 64;
 // MIN_TOKEN_BLOCK below — a different concept. Do NOT dedup the two (audit #8).
 export const SAFETY_MARGIN_HEURISTIC = 256;
 
+// ── Reply length (the user's `connection.maxTokens`) ─────────────────────────
+// Three constants, ONE home (client-safe leaf), every consumer imports them:
+// the settings schema default, the settings clamp, the PATCH body schema, the
+// Connection form, the chat menu, check-env's rule and the drift guard in
+// scripts/context-budget-tests.ts. The resolver that turns a setting into a
+// per-turn cap is `resolveReplyCap` (src/lib/billing/reply-cap.ts).
+/** Seed default for a NEW user's reply length (visible tokens). Was 300 — a
+ *  2k-context-era number that a reasoning model's hidden thinking ate whole. */
+export const DEFAULT_REPLY_TOKENS = 1024;
+/** Platform ceiling on VISIBLE reply tokens. Bounds the wallet hold and the
+ *  worst-case cost of one looping reply; "0 = model max" resolves under it. */
+export const REPLY_TOKENS_CEILING = 16_384;
+/** The "let the model decide" sentinel: resolves to the model's real output
+ *  limit, bounded by REPLY_TOKENS_CEILING (never truly uncapped). */
+export const REPLY_TOKENS_MODEL_MAX = 0;
+
 // ── Shared token/reserve constants (audit #8: "the dangerous kind") ──────────
 // These were each duplicated across files that must stay in sync. This leaf
 // module imports nothing, so it's the cycle-safe single home; consumers

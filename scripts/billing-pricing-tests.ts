@@ -16,9 +16,10 @@ import {
   quoteFromTokensPriceMicro,
   quoteBaseCostMicro,
   estimateCost,
-  effectiveMaxCompletion,
   MICRO_PER_USD,
 } from "../src/lib/billing/usage-pricing.ts";
+import { resolveReplyCap } from "../src/lib/billing/reply-cap.ts";
+import { REPLY_TOKENS_CEILING } from "../src/lib/prompts/context-budget.ts";
 
 let pass = 0;
 let fail = 0;
@@ -117,19 +118,21 @@ console.log("\nTEST 5 — unknown model is flagged (fail-safe), token-debit fall
   );
 }
 
-console.log("\nTEST 6 — effectiveMaxCompletion clamps maxTokens to the context budget");
+console.log("\nTEST 6 — resolveReplyCap bounds the reply reserve (replaces effectiveMaxCompletion)");
 {
-  // Absurd maxTokens is bounded by the context budget (the abuse case).
-  check("1e6 maxTokens clamped to 8192 budget", effectiveMaxCompletion(1_000_000, 8192) === 8192);
+  const cap = (userMaxTokens: number, maxContextTokens: number) =>
+    resolveReplyCap({ userMaxTokens, chatOverride: null, maxContextTokens, modelMaxOutput: null, charModel: null }).visible;
+  // Absurd maxTokens is bounded by BOTH the context budget and the platform ceiling.
+  check("1e6 maxTokens clamped to 8192 budget", cap(1_000_000, 8192) === 8192);
+  check("1e6 maxTokens under a huge budget still hits the platform ceiling", cap(1_000_000, 2_000_000) === REPLY_TOKENS_CEILING);
   // A modest value under the budget is untouched.
-  check("300 under 8192 budget → 300", effectiveMaxCompletion(300, 8192) === 300);
-  // High-context model: operator raised the budget → larger completions allowed.
-  check("64000 under 200000 budget → 64000", effectiveMaxCompletion(64000, 200000) === 64000);
-  // No/zero budget configured → raw value (lower-clamped to ≥1).
-  check("no budget → raw value", effectiveMaxCompletion(5000, 0) === 5000);
-  check("zero/garbage maxTokens floored to 1", effectiveMaxCompletion(0, 8192) === 1);
+  check("300 under 8192 budget → 300", cap(300, 8192) === 300);
+  // No/zero budget configured → raw value (ceiling still applies).
+  check("no budget → raw value", cap(5000, 0) === 5000);
+  // 0 is "model max": with no known model limit it resolves to the ceiling, then the budget.
+  check("0 = model max → ceiling, then clamped to the budget", cap(0, 8192) === 8192 && cap(0, 0) === REPLY_TOKENS_CEILING);
   // The clamp can only LOWER the reserve, never raise it (can't cause under-reserve).
-  const clamped = quoteMaxMicro("gpt-4o", 1000, effectiveMaxCompletion(1_000_000, 8192), 0).costMicro;
+  const clamped = quoteMaxMicro("gpt-4o", 1000, cap(1_000_000, 8192), 0).costMicro;
   const raw = quoteMaxMicro("gpt-4o", 1000, 1_000_000, 0).costMicro;
   check("clamped reserve ≤ unclamped reserve", clamped <= raw, `${clamped} vs ${raw}`);
 }

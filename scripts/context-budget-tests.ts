@@ -19,6 +19,7 @@ import {
   MAX_REASONING_MULTIPLIER,
   SUMMARY_MAX_TOKENS,
 } from "../src/lib/prompts/context-budget.ts";
+import { DEFAULT_REPLY_TOKENS, REPLY_TOKENS_CEILING, REPLY_TOKENS_MODEL_MAX } from "../src/lib/prompts/context-budget.ts";
 import { EXTRACT_WINDOW_FILL, MAX_EXTRACTION_OUTPUT_TOKENS, MAX_EXTRACTION_SLICE_TOKENS, sliceCapForAttempt } from "../src/lib/entity-extraction/budgeting.ts";
 import { compose } from "../src/lib/prompts/prompt-composer.ts";
 import { toWireRole } from "../src/lib/inference/message-roles.ts";
@@ -613,6 +614,50 @@ console.log("\n§11.17: tokenizer preload is awaited before the budget reads exa
     "route: the imported-card lookup is awaited where it is used",
     readsImported >= 0 && awaitTok >= 0 && readsImported > awaitTok
   );
+}
+
+// ── Reply length: ONE default, ONE ceiling, no stray literals (2026-09-03) ────
+// The seed default used to be a bare `300` in three places — the schema, the prod
+// compose fallback (`${CHAR_DEFAULT_MAX_TOKENS:-300}`) and .env.production.example
+// — so changing one silently left the others. The constants now live in
+// context-budget.ts; compose and the example must NOT carry a competing number.
+console.log("\nReply length — single-sourced default + ceiling, no env literals");
+{
+  check("DEFAULT_REPLY_TOKENS === 1024", DEFAULT_REPLY_TOKENS === 1024);
+  check("REPLY_TOKENS_CEILING === 16384", REPLY_TOKENS_CEILING === 16_384);
+  check("REPLY_TOKENS_MODEL_MAX is the 0 sentinel", REPLY_TOKENS_MODEL_MAX === 0);
+  check("default sits under the ceiling", DEFAULT_REPLY_TOKENS < REPLY_TOKENS_CEILING);
+
+  const compose = readFileSync(new URL("../docker-compose.prod.yml", import.meta.url), "utf8");
+  const composeLine = compose.split("\n").find((l) => /^\s*CHAR_DEFAULT_MAX_TOKENS:/.test(l)) ?? "";
+  check("compose passes CHAR_DEFAULT_MAX_TOKENS through (present)", composeLine.length > 0);
+  check(
+    "compose carries NO numeric fallback for CHAR_DEFAULT_MAX_TOKENS (blank = code default)",
+    composeLine.length > 0 && !/:-\s*\d/.test(composeLine),
+    composeLine.trim()
+  );
+
+  const example = readFileSync(new URL("../.env.production.example", import.meta.url), "utf8");
+  const exampleLine = example.split("\n").find((l) => /^CHAR_DEFAULT_MAX_TOKENS=/.test(l)) ?? "";
+  const exampleValue = exampleLine.replace(/^CHAR_DEFAULT_MAX_TOKENS=/, "").trim();
+  check(
+    ".env.production.example leaves CHAR_DEFAULT_MAX_TOKENS blank or equal to the code default",
+    exampleLine.length > 0 && (exampleValue === "" || Number(exampleValue) === DEFAULT_REPLY_TOKENS),
+    exampleLine
+  );
+
+  // check-env's rule re-types the ceiling (it cannot import TS); pin the two together.
+  const checkEnv = readFileSync(new URL("./check-env.mjs", import.meta.url), "utf8");
+  check(
+    "check-env.mjs REPLY_TOKENS_CEILING literal matches the code constant",
+    checkEnv.includes(`const REPLY_TOKENS_CEILING = ${REPLY_TOKENS_CEILING};`)
+  );
+
+  // The legacy helper is gone: every consumer resolves through reply-cap.ts.
+  const srcHits = ["../src/app/api/chats/[id]/messages/route.ts", "../src/lib/billing/usage-pricing.ts", "../src/lib/memory/memory-extract-on-demand.ts"]
+    .map((f) => readFileSync(new URL(f, import.meta.url), "utf8"))
+    .filter((src) => src.includes("effectiveMaxCompletion"));
+  check("effectiveMaxCompletion no longer exists in the consumers", srcHits.length === 0);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -154,24 +154,6 @@ export function estimateCost(
 /** Integer micro-USD per whole USD. $1.00 = 1_000_000 µUSD; $10.00 = 10_000_000. */
 export const MICRO_PER_USD = 1_000_000;
 
-/**
- * Effective completion-token cap for a turn. A user's `connection.maxTokens` has
- * no hard upper bound, so an absurd value (e.g. 1e6) would inflate the pre-flight
- * reserve and produce an invalid provider `max_tokens`. Completion can't sanely
- * exceed the whole context budget, so we clamp to `maxContextTokens` — the
- * existing admin-tunable knob (operators raise it for high-context models, so
- * there's no single hardcoded limit and nothing per-model to maintain). This is
- * NOT the over-spend defense (the reserve gate is) — it only bounds the
- * pathological case. Returns the raw value when no context budget is configured.
- */
-export function effectiveMaxCompletion(
-  connectionMaxTokens: number,
-  maxContextTokens: number
-): number {
-  const requested = Math.max(1, Math.floor(connectionMaxTokens || 1));
-  if (!maxContextTokens || maxContextTokens <= 0) return requested;
-  return Math.min(requested, Math.floor(maxContextTokens));
-}
 
 /** Apply the global commission to a base USD figure. The one multiplier. */
 function withCommission(baseUsd: number, commissionPercent: number): number {

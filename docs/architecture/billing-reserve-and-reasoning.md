@@ -51,6 +51,29 @@ const base = quoteMaxFromPriceMicro(charModel.price, estPrompt, reserveCompletio
 const maxCostMicro = Math.ceil(base.costMicro * RESERVE_PAD);
 ```
 
+- **Where `effMaxTokens` comes from (2026-09-03): `resolveReplyCap`**
+  (`src/lib/billing/reply-cap.ts`) — the ONE resolver every consumer uses (the chat
+  route, the credit gate, the token readout, the on-demand extractor). It turns the
+  user's reply length into two numbers that are deliberately different:
+  - `visible` — what the user asked for: the composer's reply reserve and the hold's
+    `effMaxTokens` (reserveTurn multiplies it by the reasoning multiplier ITSELF, so it
+    is never handed `provider`). Precedence: the chat's `replyTokensOverride` (⋯ menu →
+    "Reply length…") → `connection.maxTokens` (Settings → Connection). Bounded by the
+    `maxContextTokens` budget, the model's real output limit when known, and the
+    platform ceiling `REPLY_TOKENS_CEILING` (16 384, `prompts/context-budget.ts`).
+  - `provider` — the `max_tokens` the model is sent: `visible` widened by the same
+    `reasoningReserveMultiplier` the hold uses (`reasoningOutputCap`), clamped to the
+    model's output limit. This is what stopped a reasoning model's hidden thinking
+    from eating the visible reply (255 of a 300 cap went to DeepSeek's reasoning; the
+    reply was cut mid-sentence and then trimmed away).
+  - `0` = **model max**: the model's real `max_completion_tokens` (cached OpenRouter
+    caps, min across catalog backends; BYOK caps otherwise), bounded by the ceiling.
+    Never truly uncapped — the hold and a looping reply stay bounded.
+  - Default is `DEFAULT_REPLY_TOKENS` (1024) for NEW users; `CHAR_DEFAULT_MAX_TOKENS`
+    seeds it (blank = code default; `check:env` rejects values above the ceiling) and
+    `test:context-budget` fails if compose or `.env.production.example` reintroduce a
+    literal. Unit: `reply-cap.test.ts`; store + isolation: `test:chat-store`; HTTP:
+    `test:e2e:smoke` ("Reply length" block).
 - **Real-tokenizer prompt estimate** — the settle uses the provider's real token
   count; estimating the reserve with the same tokenizer keeps the two aligned.
   (The branded catalog id, e.g. `char-prime`, resolves to no tokenizer, so without
