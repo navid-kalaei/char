@@ -1509,13 +1509,12 @@ async function main() {
   console.log("\nMemory — eval harness: output-cap sizing + truncation recovery (Concern 5)");
   {
     // ── O.1 the cap is sized off the slice, bounded by the budget, never 800 ────
+    // The cap no longer scales with the slice: output tracks entity DENSITY, not
+    // transcript length, and a shrunken retry chunk with a shrunken cap could never
+    // finish a looping model's roster copy, so the loop went undetected (2026-09-03).
     check(
-      "CAP: a denser slice yields a larger output cap (sized off the slice)",
-      extractionOutputCap(4000, 8000) > extractionOutputCap(300, 8000)
-    );
-    check(
-      "CAP: the cap is bounded ABOVE by the budget ceiling (no magic 800)",
-      extractionOutputCap(1_000_000, 4000) === 4000 && extractionOutputCap(1_000_000, 8000) === 8000
+      "CAP: the cap IS the budget ceiling regardless of slice size",
+      extractionOutputCap(4000) === 4000 && extractionOutputCap(8000) === 8000
     );
     // The floor is 512, not 128. Output need scales with how many ENTITIES a scene
     // introduces, not with how long it is — and an opening scene is entity-dense. At
@@ -1523,10 +1522,10 @@ async function main() {
     // A live chat hid that (the window grows, so the cap grows), but the chat-import
     // BACKFILL has a FIXED window, so the same slice re-truncated forever and the
     // backfill could never finish. See MIN_EXTRACTION_OUTPUT_TOKENS.
-    check("CAP: a tiny slice still gets a non-trivial floor", extractionOutputCap(4, 8000) === 512);
+    check("CAP: a starved ceiling still gets the floor", extractionOutputCap(4) === 512);
     check(
       "CAP: the floor is big enough for an entity-dense opening scene (the backfill deadlock)",
-      extractionOutputCap(250, 8000) >= 512
+      extractionOutputCap(250) >= 512
     );
 
     // ── O.2 a truncated (length) response recovers complete objects ─────────────

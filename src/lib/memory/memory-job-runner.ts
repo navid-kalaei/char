@@ -11,6 +11,7 @@ import { getCharacterById } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { insertMessages, type MemoryItem } from "@/lib/memory/vector-memory";
 import { runManualExtraction } from "@/lib/memory/memory-extract-on-demand";
+import { sliceCapForAttempt } from "@/lib/entity-extraction/budgeting";
 import {
   completeJob,
   failJob,
@@ -180,7 +181,10 @@ async function runExtractionSlice(job: MemoryJob): Promise<SliceOutcome> {
   if (before.extractedThrough >= before.messages.length)
     return { done: true, totalMessages: before.messages.length };
 
-  const outcome = await runManualExtraction(userId, chatId);
+  // A retry gets a SMALLER chunk (halved per attempt): the chunk that just failed
+  // — truncated at the output cap or timed out — fails the same way at the same
+  // size, so re-sending it verbatim only burns the remaining attempts.
+  const outcome = await runManualExtraction(userId, chatId, { sliceTokensCap: sliceCapForAttempt(job.attempts) });
   if (!outcome.ok) {
     // "disabled" = the user turned memory off; that's an answer, not a failure.
     if (outcome.reason === "disabled") return { done: true };

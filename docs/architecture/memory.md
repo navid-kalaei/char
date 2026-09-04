@@ -327,6 +327,17 @@ sequenceDiagram
     **HELD** (retried next turn, not burned) — and the window is **not** billed.
     (Pre-1b a single `refused` boolean collapsed all four and advanced the pointer
     anyway, permanently losing a failed window's facts.)
+- **Loop ≠ cut (Concern 5b, 2026-09-03).** A `length` finish whose recovered objects
+  already REPEAT a name — or consist ONLY of roster echoes (unchanged restatements,
+  which `dropEchoes` strips from every response as no-ops) — is classified
+  `extracted`/`empty` (the unique non-echo prefix), not `truncation`:
+  a small extractor handed a large roster can re-emit the roster as upserts and cycle
+  until any cap (Mistral Small 3 did — 24 objects, then the same 24 again — on a
+  two-message chunk), and holding the pointer on that retries the identical chunk
+  until the job parks while each retry's recovered objects grow the roster it copies.
+  Backfill retries also SHRINK the chunk per attempt (`sliceCapForAttempt`) and the
+  extractor's output reserve/window fill are bounded (`budgeting.ts`). Unit:
+  `classification.test.ts`; pins: `test:context-budget` §8c.
 - **Circuit-breaker + refund (Concern 7).** `chat.extraction_failures` counts
   *consecutive* failures (any `failed` outcome **or** a hard error). At the
   breaker threshold (**admin-settable** `extractionFailureBreaker`, default 3 — an

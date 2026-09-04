@@ -9,7 +9,7 @@
 import type { z } from "zod";
 import type { CompletionResponse } from "@/lib/inference/completion-response";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
-import type { EntityUpsert, SceneState } from "@/lib/memory/chat-memory-entities";
+import type { EntityUpsert, MemoryEntity, SceneState } from "@/lib/memory/chat-memory-entities";
 import {
   toScene,
   toUpserts,
@@ -70,6 +70,28 @@ export function readFinishReason(json: GenerateResponse): FinishReason {
   return normalizeFinishReason(raw);
 }
 
+const nameKey = (s: string): string => s.trim().toLowerCase();
+
+/**
+ * An upsert that restates a roster entry UNCHANGED — same name, and whatever
+ * description/state it gives equal the stored ones. It carries no information (the
+ * prompt says to omit these), so it is dropped before anything downstream sees it.
+ * A model that emits them is copying the roster back — the loop signature.
+ */
+export function isRosterEcho(u: EntityUpsert, roster: MemoryEntity[]): boolean {
+  if (u.op === "forget") return false;
+  const key = nameKey(u.name);
+  const e = roster.find((r) => nameKey(r.name) === key);
+  if (!e) return false;
+  const same = (given: string | undefined, stored: string): boolean =>
+    given === undefined || given.trim() === stored.trim();
+  return same(u.description, e.description) && same(u.state, e.state);
+}
+
+export function dropEchoes(upserts: EntityUpsert[], roster: MemoryEntity[]): EntityUpsert[] {
+  return roster.length === 0 ? upserts : upserts.filter((u) => !isRosterEcho(u, roster));
+}
+
 /**
  * Turn (stop reason, parse) into the tri-state — STRUCTURAL detection only:
  *   content_filter → failed(refusal)    · length → failed(truncation)
@@ -85,24 +107,46 @@ export function readFinishReason(json: GenerateResponse): FinishReason {
 export function classifyExtraction(
   finishReason: FinishReason,
   parsed: ParsedExtraction | null,
-  recovered: EntityUpsert[] = []
+  recovered: EntityUpsert[] = [],
+  roster: MemoryEntity[] = []
 ): ClassifiedExtraction {
   // A failed response's scene is never trusted — a refused/truncated/drifted body
   // may carry a half-written or hallucinated scene, and a wrong `present` list
   // would flip the presence gate. Scene only flows through on a clean parse.
   if (finishReason === "content_filter")
     return { outcome: "failed", reason: "refusal", upserts: [], scene: null };
-  if (finishReason === "length")
-    return { outcome: "failed", reason: "truncation", upserts: recovered, scene: null };
+  if (finishReason === "length") {
+    // A LOOP is not a cut. A small model handed a large roster can start re-emitting
+    // the roster as upserts and cycle until any cap (Mistral Small 3 did exactly
+    // that on a two-message chunk: 24 unique objects, then the same 24 again —
+    // 2026-09-03). Holding the pointer on that "truncation" retries the identical
+    // chunk forever, and every retry's recovered objects grow the roster it
+    // copies. Once a name repeats, the model has left the new-content regime, so
+    // the unique prefix IS the complete answer: commit it and advance.
+    //
+    // The same verdict when EVERYTHING it managed to emit was a roster echo: a
+    // response made only of copies carried nothing, and a copying model does not
+    // get to new content by being cut later — it gets there by not copying.
+    const loopAt = firstRepeatedName(recovered);
+    const prefix = loopAt === -1 ? recovered : recovered.slice(0, loopAt);
+    const fresh = dropEchoes(prefix, roster);
+    if (loopAt !== -1 || (recovered.length > 0 && fresh.length === 0)) {
+      return fresh.length > 0
+        ? { outcome: "extracted", reason: null, upserts: fresh, scene: null }
+        : { outcome: "empty", reason: null, upserts: [], scene: null };
+    }
+    return { outcome: "failed", reason: "truncation", upserts: fresh, scene: null };
+  }
   if (!parsed) return { outcome: "failed", reason: "drift", upserts: [], scene: null };
   // Parsed cleanly. Explicit nothing_new, or an empty result with no status, is a
   // legitimate empty turn — not a failure. Any entities → extracted. Either way
   // the scene update (if any) is kept: "they walked to the cellar, nothing new to
   // remember" is exactly a scene-only turn.
-  if (parsed.status === "nothing_new" || parsed.upserts.length === 0) {
+  const fresh = dropEchoes(parsed.upserts, roster);
+  if (parsed.status === "nothing_new" || fresh.length === 0) {
     return { outcome: "empty", reason: null, upserts: [], scene: parsed.scene };
   }
-  return { outcome: "extracted", reason: null, upserts: parsed.upserts, scene: parsed.scene };
+  return { outcome: "extracted", reason: null, upserts: fresh, scene: parsed.scene };
 }
 
 /** Classify the STRUCTURED-output path (Concern 1) into the same tri-state the
@@ -110,13 +154,25 @@ export function classifyExtraction(
  *  clean stop) or null on a filtered/failed generation — in which case the
  *  provider stop reason (content_filter/length) is the definitive signal. Reuses
  *  `classifyExtraction` so the two paths are provably identical past the parse. */
+/** Index of the first upsert whose (case-folded) name already appeared, or -1. */
+export function firstRepeatedName(upserts: EntityUpsert[]): number {
+  const seen = new Set<string>();
+  for (let i = 0; i < upserts.length; i++) {
+    const key = upserts[i]?.name.trim().toLowerCase() ?? "";
+    if (seen.has(key)) return i;
+    seen.add(key);
+  }
+  return -1;
+}
+
 export function classifyStructured(
   finishReason: FinishReason,
   object: z.infer<typeof StructuredExtractionSchema> | null,
-  recovered: EntityUpsert[] = []
+  recovered: EntityUpsert[] = [],
+  roster: MemoryEntity[] = []
 ): ClassifiedExtraction {
   const parsed: ParsedExtraction | null = object
     ? { upserts: toUpserts(object.entities), status: object.status, scene: toScene(object.scene) }
     : null;
-  return classifyExtraction(finishReason, parsed, recovered);
+  return classifyExtraction(finishReason, parsed, recovered, roster);
 }

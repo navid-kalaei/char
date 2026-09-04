@@ -32,7 +32,8 @@ export type ManualExtractionOutcome =
  */
 export async function runManualExtraction(
   userId: string,
-  chatId: string
+  chatId: string,
+  opts: { sliceTokensCap?: number } = {}
 ): Promise<ManualExtractionOutcome> {
   const chat = await readChatById(userId, chatId);
   if (!chat) return { ok: false, reason: "not_found" };
@@ -93,6 +94,7 @@ export async function runManualExtraction(
     model: settings.connection.model,
     dryRun: false,
     manual: true,
+    sliceTokensCap: opts.sliceTokensCap,
   });
 
   return { ok: true, pass };

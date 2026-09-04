@@ -45,16 +45,49 @@ export const EXTRACTION_PROMPT_OVERHEAD_TOKENS = 48;
  *  paying for calls we threw away. Raising it costs nothing when the room isn't needed
  *  — only tokens actually emitted are billed. */
 export const MIN_EXTRACTION_OUTPUT_TOKENS = 512;
-/** Output tokens allowed per input-slice token. Extraction JSON is a fraction of
- *  the transcript it distills; ~0.5 leaves headroom for verbose descriptions
- *  without letting a huge slice demand an unbounded completion. */
-const OUTPUT_CAP_SLICE_RATIO = 0.5;
 /** Output CEILING when no context budget is supplied (older callers/tests that
  *  can't derive a budget-driven bound). This is the UPPER BOUND fed into
  *  `extractionOutputCap()`, NOT a final value — distinct from
  *  FALLBACK_EXTRACTION_OUTPUT_TOKENS below (the value used when a direct caller
  *  skips the cap computation entirely). Replaces the old hard-coded 800 clamp. */
 export const DEFAULT_EXTRACTION_OUTPUT_CAP = 800;
+/** Hard ceiling on the output reserve chunk planning sets aside. Without it the
+ *  ceiling is the allocator's world tier, which clamps at 8000 — a quarter of a
+ *  32k extractor spent on JSON that is a few hundred tokens long, and the direct
+ *  cause of a 25k-input chunk 400ing on char-extract (2026-09-03 backfill). Also
+ *  bounded by the 60 s deadline: at the ~70 tok/s a Mistral Small host sustains,
+ *  4096 tokens of output IS the deadline — a chunk that hit that cap (55 s) and
+ *  then timed out on retry is what pinned this at 2048 (~30 s worst case). */
+export const MAX_EXTRACTION_OUTPUT_TOKENS = 2048;
+/** Fraction of the EXTRACTOR window a chunk may fill (input + output). A flat
+ *  64/256-token margin is not enough: OpenRouter pre-flights with its OWN rough
+ *  estimator ("you requested about N tokens"), so even an exact local tokenizer
+ *  drifts by ~1–2% on a 25k chunk and a brim-full plan is rejected before the
+ *  provider sees it. Proportional headroom absorbs that drift at every window size. */
+export const EXTRACT_WINDOW_FILL = 0.85;
+/** Cap on a chunk's transcript regardless of window. The context window says what
+ *  FITS; the flat 60 s call deadline (EXTRACTION_TIMEOUT_MS) says what FINISHES —
+ *  and a window-sized 23k-token chunk with a 4k JSON allowance did not: both the
+ *  structured call and its free-text fallback timed out on every attempt
+ *  (2026-09-03, right after the overflow fix). 8k of transcript is a few dozen
+ *  messages — prefill is seconds and the JSON stays short — so a backfill drains
+ *  as more, smaller, visibly-progressing chunks instead of two calls that never
+ *  return. Raise the deadline, not this, if a slow host still trips it. */
+export const MAX_EXTRACTION_SLICE_TOKENS = 8192;
+
+/**
+ * Slice cap for the Nth RETRY of a backfill job: halve per attempt, floored. A
+ * chunk the model cannot finish (a fact-dense explicit stretch emitting a "fact"
+ * per sensation until the output cap, or a slow host) is deterministic at a fixed
+ * size — retrying the identical chunk five times just parks the job. Halving the
+ * transcript halves the entities per call, so the retry actually differs. The
+ * pointer advances per committed chunk, so no work is repeated.
+ */
+export function sliceCapForAttempt(attempts: number): number {
+  // Division, not `>>`: a JS shift count is taken mod 32, so `>> 99` would shift
+  // by 3 and hand a late retry a BIGGER chunk than an earlier one.
+  return Math.max(MIN_EXTRACTION_SLICE_TOKENS, Math.floor(MAX_EXTRACTION_SLICE_TOKENS / 2 ** Math.max(0, attempts)));
+}
 /** Final output cap used ONLY when a direct/test caller omits `maxOutputTokens`
  *  (the production path always passes a slice-sized, budget-bounded cap — see
  *  `maybeExtractEntities`). Deliberately below DEFAULT_EXTRACTION_OUTPUT_CAP: that
@@ -67,16 +100,17 @@ export const EXTRACTION_TEMPERATURE = 0.2;
 
 
 /**
- * Size the output cap off the slice (Concern 5): scale with the slice's token
- * density, floored so a tiny slice still fits one object and ceiled by the
- * budget-derived bound (its world tier) so it can never exceed what the context
- * allocator set aside. Exported for a direct unit assertion (denser slice → larger
- * cap; bounded by the ceiling; floored). Pure + synchronous.
+ * The output cap for one chunk: the budget-derived ceiling (its world tier, bounded
+ * by MAX_EXTRACTION_OUTPUT_TOKENS upstream), floored at MIN_EXTRACTION_OUTPUT_TOKENS.
+ * It deliberately does NOT scale with the slice any more: output need tracks how
+ * many ENTITIES a slice touches, not how long it is (see the floor's note above),
+ * and the old ×0.5 scaling handed a shrunken retry chunk a 512-token cap — which a
+ * looping model's roster copy never finished inside, so the loop could not even be
+ * DETECTED (2026-09-03). Reserving the full ceiling costs nothing: only tokens
+ * actually emitted are billed, and planning already subtracts the ceiling.
  */
-export function extractionOutputCap(sliceTokens: number, ceiling: number): number {
-  const top = Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.floor(ceiling));
-  const scaled = Math.floor(Math.max(0, sliceTokens) * OUTPUT_CAP_SLICE_RATIO);
-  return Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.min(top, scaled));
+export function extractionOutputCap(ceiling: number): number {
+  return Math.max(MIN_EXTRACTION_OUTPUT_TOKENS, Math.floor(ceiling));
 }
 
 /**

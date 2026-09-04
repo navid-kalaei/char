@@ -18,7 +18,6 @@ import {
   loadCharConfig,
   getCredentialFrom,
   resolveExtractionModel,
-  catalogTokenizerId,
   type CharModel,
 } from "@/lib/billing/char-catalog";
 import { isFakeInferenceEnabled, resolveFakeConfig, fakeSummaryResponse } from "@/lib/billing/fake-inference";
@@ -53,8 +52,6 @@ import {
   type ContextBudget,
   splitElastic,
   SUMMARY_MAX_TOKENS,
-  SAFETY_MARGIN_EXACT,
-  SAFETY_MARGIN_HEURISTIC,
 } from "@/lib/prompts/context-budget";
 import { cogsFromQuote, debit as debitWallet } from "@/lib/billing/wallet";
 import { recordUsage } from "@/lib/billing/usage-log";
@@ -75,7 +72,7 @@ import {
 } from "@/lib/billing/usage-pricing";
 import { traceGeneration } from "@/lib/prompts/platform";
 import { randomUUID } from "node:crypto";
-import { isExactTokenizer, preloadTokenizer } from "@/lib/prompts/tokenizer";
+import { preloadTokenizer } from "@/lib/prompts/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 import { truthyEnv } from "@/lib/env-flags";
 // ── the split-out halves of this module (schema/classification/parsing/budgeting/
@@ -102,6 +99,9 @@ import { fakeStructuredObject, parseCombined, parseUpserts, recoverPartialUpsert
 import { completionText, readCompletionBody } from "@/lib/inference/completion-response";
 import {
   DEFAULT_EXTRACTION_OUTPUT_CAP,
+  EXTRACT_WINDOW_FILL,
+  MAX_EXTRACTION_OUTPUT_TOKENS,
+  MAX_EXTRACTION_SLICE_TOKENS,
   EXTRACTION_PROMPT_OVERHEAD_TOKENS,
   EXTRACTION_TEMPERATURE,
   FALLBACK_EXTRACTION_OUTPUT_TOKENS,
@@ -430,7 +430,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     const { outcome, reason, upserts, scene } = classifyExtraction(
       finishReason,
       combined ? (combinedParse?.parsed ?? null) : parseUpserts(text),
-      recovered
+      recovered,
+      roster
     );
     const u = json.usage;
     const providerUsage =
@@ -498,7 +499,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       const { outcome, reason, upserts, scene } = classifyExtraction(
         fr,
         parseUpserts(process.env.CHAR_FAKE_EXTRACTION as string),
-        rec
+        rec,
+        roster
       );
       return finalize({
         upserts,
@@ -529,7 +531,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     // JSON, whichever real path it stands in for.
     if (combined) {
       const c = parseCombined(text);
-      const { outcome, reason, upserts, scene } = classifyExtraction(finishReason, c?.parsed ?? null, recovered);
+      const { outcome, reason, upserts, scene } = classifyExtraction(finishReason, c?.parsed ?? null, recovered, roster);
       return finalize({
         upserts,
         outcome,
@@ -544,8 +546,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       });
     }
     const { outcome, reason, upserts, scene } = useStructured
-      ? classifyStructured(finishReason, fakeStructuredObject(text), recovered)
-      : classifyExtraction(finishReason, parseUpserts(text), recovered);
+      ? classifyStructured(finishReason, fakeStructuredObject(text), recovered, roster)
+      : classifyExtraction(finishReason, parseUpserts(text), recovered, roster);
     return finalize({
       upserts,
       outcome,
@@ -616,7 +618,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       const { outcome, reason, upserts, scene } = classifyStructured(
         sg.finishReason,
         entityObj,
-        sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : []
+        sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : [],
+        roster
       );
       return finalize({
         upserts,
@@ -661,7 +664,8 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       const { outcome, reason, upserts, scene } = classifyStructured(
         sg.finishReason,
         sg.object,
-        sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : []
+        sg.finishReason === "length" ? recoverPartialUpserts(sg.text) : [],
+        roster
       );
       return finalize({
         upserts,
@@ -721,6 +725,12 @@ export interface MaybeExtractArgs {
    * and `dryRun` still gate it (a disabled/preview chat never extracts).
    */
   manual?: boolean;
+  /**
+   * Tighter transcript cap for THIS pass (≤ MAX_EXTRACTION_SLICE_TOKENS). The
+   * backfill job passes `sliceCapForAttempt(attempts)` so a retry shrinks the chunk
+   * instead of re-sending the one that just failed. Omitted → the default cap.
+   */
+  sliceTokensCap?: number;
   /**
    * TEST SEAM (prod omits it → strict no-op). The usage-record + wallet-debit are
    * intentionally fire-and-forget off the reply critical path, so a caller has no
@@ -922,7 +932,9 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
     // (world = lorebook + dynamic entities), replacing the magic 60-entity cap;
     // per-chunk relevance selection happens inside extractEntities (selectRoster).
     const worldTier = budget ? splitElastic(budget, 0).world : 0;
-    const outputCeiling = budget ? worldTier : DEFAULT_EXTRACTION_OUTPUT_CAP;
+    const outputCeiling = budget
+      ? Math.min(worldTier, MAX_EXTRACTION_OUTPUT_TOKENS)
+      : DEFAULT_EXTRACTION_OUTPUT_CAP;
     const rosterBudget = budget ? Math.max(MIN_ROSTER_TOKENS, worldTier) : DEFAULT_ROSTER_TOKENS;
 
     // A resolved extraction target — the model to CALL plus the id it's billed and
@@ -1134,19 +1146,18 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
       );
       // …and the EXTRACTOR-side ceiling (see `extractWindow`): the same
       // fixed+slice+output arithmetic against the window of the model actually
-      // called, with the composer's tokenizer safety margin. min() with the
-      // turn-side budget so whichever model is smaller bounds the chunk.
+      // called, filled only to EXTRACT_WINDOW_FILL (proportional headroom, not the
+      // composer's flat margin — see budgeting.ts). min() with the turn-side
+      // budget so whichever model is smaller bounds the chunk.
       if (extractWindow != null) {
-        const margin = isExactTokenizer(
-          primary.modelId,
-          primary.charModel ? catalogTokenizerId(primary.charModel) : null
-        )
-          ? SAFETY_MARGIN_EXACT
-          : SAFETY_MARGIN_HEURISTIC;
         const extractSliceBudget =
-          extractWindow - margin - fixedTokens - outputCeiling - combinedSummaryOutput;
+          Math.floor(extractWindow * EXTRACT_WINDOW_FILL) - fixedTokens - outputCeiling - combinedSummaryOutput;
         sliceBudget = Math.max(MIN_EXTRACTION_SLICE_TOKENS, Math.min(sliceBudget, extractSliceBudget));
       }
+      // …and the DEADLINE-side cap: a chunk must finish inside EXTRACTION_TIMEOUT_MS,
+      // not just fit the window (see MAX_EXTRACTION_SLICE_TOKENS).
+      const sliceCap = Math.min(MAX_EXTRACTION_SLICE_TOKENS, args.sliceTokensCap ?? MAX_EXTRACTION_SLICE_TOKENS);
+      sliceBudget = Math.max(MIN_EXTRACTION_SLICE_TOKENS, Math.min(sliceBudget, sliceCap));
       ranges = planChunkRanges(history, fromSeq, total, sliceBudget, primary.modelId);
     } else {
       ranges = [{ from: fromSeq, to: total }];
@@ -1195,14 +1206,11 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
         return ok;
       }
 
-      // Concern 5 — size THIS chunk's output cap off its own slice density (denser
-      // chunk → larger, budget-bounded JSON allowance), rather than a fixed 800.
-      // The escalation reuses the same cap (same slice). Concern 6 — a combined pass
-      // also emits the prose summary, so add the summary tier's reserve on top so a
-      // dense slice doesn't truncate it (0 for a plain pass).
-      const cap =
-        extractionOutputCap(estimateMessagesTokens(chunkMsgs, primary.modelId), outputCeiling) +
-        combinedSummaryOutput;
+      // Concern 5 — the chunk's output cap is the budget-bounded ceiling (it no
+      // longer shrinks with the slice — see extractionOutputCap). The escalation
+      // reuses the same cap. Concern 6 — a combined pass also emits the prose
+      // summary, so add the summary tier's reserve on top (0 for a plain pass).
+      const cap = extractionOutputCap(outputCeiling) + combinedSummaryOutput;
 
       // Primary attempt. `committedTarget` tracks the target that produced the
       // result we bill (swapped on escalation); `escalation` remembers a failed

@@ -19,6 +19,7 @@ import {
   MAX_REASONING_MULTIPLIER,
   SUMMARY_MAX_TOKENS,
 } from "../src/lib/prompts/context-budget.ts";
+import { EXTRACT_WINDOW_FILL, MAX_EXTRACTION_OUTPUT_TOKENS, MAX_EXTRACTION_SLICE_TOKENS, sliceCapForAttempt } from "../src/lib/entity-extraction/budgeting.ts";
 import { compose } from "../src/lib/prompts/prompt-composer.ts";
 import { toWireRole } from "../src/lib/inference/message-roles.ts";
 import {
@@ -320,6 +321,34 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
       extractionRosterSrc.includes("MIN_ROSTER_TOKENS = MIN_TOKEN_BLOCK")
   );
   check("context-budget tier floors are not bare `min: 256`", !/min:\s*256/.test(cbSrc));
+
+  // 8c — the 2026-09-03 char-extract backfill overflow: a 32k extractor, ~700 fixed
+  // tokens, an 8000 world tier. The old plan (flat 64 margin + world-tier output
+  // reserve) sent 24977 in + 8000 out = 32977 > 32768 and 400ed five times. Pin that
+  // the new plan leaves the provider's ~2% pre-flight drift in hand.
+  {
+    const window = 32768, fixed = 700, worldTier = 8000, providerDrift = 1.02;
+    const outputCeiling = Math.min(worldTier, MAX_EXTRACTION_OUTPUT_TOKENS);
+    const slice = Math.floor(window * EXTRACT_WINDOW_FILL) - fixed - outputCeiling;
+    const total = Math.ceil(slice * providerDrift + fixed + outputCeiling);
+    check("extractor chunk (slice × drift + fixed + output) fits a 32k window", total < window, `slice=${slice} total=${total}`);
+    check("extractor slice is still a useful size (> 16k on a 32k window)", slice > 16_000, String(slice));
+    // The deadline cap binds BELOW the window-derived slice on a 32k extractor (a
+    // 23k chunk timed out twice per attempt), and stays a real multiple of the floor.
+    check(
+      "retry slice cap halves per attempt and floors",
+      sliceCapForAttempt(0) === MAX_EXTRACTION_SLICE_TOKENS &&
+        sliceCapForAttempt(1) === MAX_EXTRACTION_SLICE_TOKENS / 2 &&
+        sliceCapForAttempt(4) === MAX_EXTRACTION_SLICE_TOKENS / 16 &&
+        sliceCapForAttempt(99) === MIN_TOKEN_BLOCK,
+      `${sliceCapForAttempt(0)}/${sliceCapForAttempt(1)}/${sliceCapForAttempt(4)}/${sliceCapForAttempt(99)}`
+    );
+    check(
+      "deadline cap binds below the 32k-window slice and above the floor",
+      MAX_EXTRACTION_SLICE_TOKENS < slice && MAX_EXTRACTION_SLICE_TOKENS >= 8 * MIN_TOKEN_BLOCK,
+      `cap=${MAX_EXTRACTION_SLICE_TOKENS} slice=${slice}`
+    );
+  }
 
   // 8b — MAX_REASONING_MULTIPLIER (10): budget clamp + catalog on-load clamp (money).
   check("MAX_REASONING_MULTIPLIER === 10", MAX_REASONING_MULTIPLIER === 10);
