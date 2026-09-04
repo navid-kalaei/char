@@ -750,10 +750,14 @@ export function buildSystemParts(
     });
   }
 
-  // Style guard — single source of truth.
+  // Style guard — single source of truth. Its length rule is DERIVED from the
+  // turn's resolved reply cap (both chat routes pass `reservedReplyTokens` =
+  // resolveReplyCap().visible), so raising the setting lengthens the reply
+  // instead of only raising a ceiling the model never reached. Omitted (tests,
+  // probes) → 0 → "as long as the scene needs", the model-max sentinel.
   systemParts.push({
     label: "Style",
-    body: buildStyleGuard(charName, userName),
+    body: buildStyleGuard(charName, userName, args.reservedReplyTokens ?? 0),
     source: "composer.style",
   });
 

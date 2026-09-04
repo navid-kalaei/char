@@ -26,6 +26,10 @@ import { toWireRole } from "../src/lib/inference/message-roles.ts";
 import {
   PRECEDENCE_PREAMBLE,
   buildStyleGuard,
+  replyLengthPhrase,
+  replyLengthLabel,
+  replyLengthStep,
+  REPLY_LENGTH_CHOICES,
   buildSceneStateBlock,
   ABSENCE_DIRECTIVE,
   CONTINUITY_REMINDER,
@@ -176,9 +180,40 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("item#5 CONTINUITY_REMINDER byte-identical", CONTINUITY_REMINDER === GOLDEN_CONTINUITY);
   check(
     "item#5 buildStyleGuard byte-identical for known names",
-    buildStyleGuard("Mara", "Alex") ===
-      'The user\'s name is Alex. Reply as Mara. Keep replies tight (1–3 short paragraphs). Use *asterisks* for actions and "double quotes" for spoken dialogue. Never narrate Alex\'s actions or speech.'
+    buildStyleGuard("Mara", "Alex", 512) ===
+      'The user\'s name is Alex. Reply as Mara. Keep replies to at most about 300 words. Use *asterisks* for actions and "double quotes" for spoken dialogue. Never narrate Alex\'s actions or speech.'
   );
+  // The reply-length setting must reach the PROMPT, not just max_tokens: the
+  // guard's length clause is the only thing that makes a bigger number produce a
+  // longer reply (before this, every chat was told "1–3 short paragraphs" and a
+  // model-max chat still wrote 53–104 visible tokens).
+  //
+  // It is a CEILING, never a target — "at most about N words", so a short beat
+  // stays short. A range would make the model pad to quota.
+  check("the clause is an upper bound, never a target", REPLY_LENGTH_CHOICES.every((c) =>
+    c.words === 0 || replyLengthPhrase(c.tokens) === `at most about ${c.words} words`));
+  check("reply length 0 (model max) sets no word ceiling", replyLengthPhrase(0) === "as long as the scene needs");
+  check("above the top step is unbounded too", replyLengthPhrase(16_384) === "as long as the scene needs");
+  check("192 is the shortest step", replyLengthPhrase(192) === "at most about 100 words");
+  check("193 has moved up a step", replyLengthPhrase(193) === "at most about 200 words");
+  check("1280 is the longest bounded step", replyLengthPhrase(1_280) === "at most about 700 words");
+  // A stored value BETWEEN two steps (every legacy cap, e.g. the 300 shipped as a
+  // default for months) must resolve to a real step — a picker that showed
+  // nothing checked would be hiding the behaviour the user actually gets.
+  check("a legacy 300 resolves up to the 200-word step", replyLengthPhrase(300) === "at most about 200 words");
+  check("replyLengthStep and the label agree", replyLengthLabel(300) === "200" && replyLengthLabel(0) === "Max");
+  check("a bigger setting never asks for a shorter reply", (() => {
+    const order = [1, 192, 193, 384, 385, 512, 513, 768, 769, 1_280, 1_281, 16_384];
+    const words = order.map((n) => replyLengthStep(n).words);
+    // Monotonic until the unbounded step, which is 0 = no ceiling.
+    const bounded = words.filter((w) => w > 0);
+    return bounded.every((w, i) => i === 0 || w >= (bounded[i - 1] ?? 0)) && new Set(words).size === 6;
+  })());
+  // The token cap must clear the word ceiling it advertises, or the model is
+  // told to write more than it is allowed to emit (~1.4 tokens/word measured).
+  check("every step's token cap clears its word ceiling", REPLY_LENGTH_CHOICES.every((c) =>
+    c.words === 0 || c.tokens >= Math.ceil(c.words * 1.4)));
+  check("the guard's length clause tracks the cap", buildStyleGuard("Mara", "Alex", 768).includes("Keep replies to at most about 450 words."));
   check("item#5 DEFAULT_SYSTEM_PROMPT is the settings default", DEFAULT_SETTINGS.systemPrompt === DEFAULT_SYSTEM_PROMPT);
   check("item#5 DEFAULT_SUMMARY_PROMPT is the settings default", DEFAULT_SETTINGS.summaryPrompt === DEFAULT_SUMMARY_PROMPT);
 
@@ -188,7 +223,11 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   // preamble leads the stable prefix, the style guard tails the volatile message.
   const sys5 = c5.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
   check("item#5 composed head embeds the precedence preamble", sys5.includes(PRECEDENCE_PREAMBLE));
-  check("item#5 composed head embeds the style guard", sys5.includes(buildStyleGuard(character.name, "User")) || sys5.includes("Keep replies tight (1–3 short paragraphs)"));
+  check("item#5 composed head embeds the style guard", sys5.includes(buildStyleGuard(character.name, "User", 0)));
+  // Composed WITH a reply cap, the head must carry that band — the wiring from
+  // ComposeArgs.reservedReplyTokens (= resolveReplyCap().visible) to the prompt.
+  const c5long = compose({ character, persona: null, settings, lorebooks: [], history: [{ id: "m0", role: "user", content: "hi" }] as ChatMessage[], summary: "", budget: big, reservedReplyTokens: 768 });
+  check("the composed head carries the RESOLVED reply length", c5long.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n").includes("Keep replies to at most about 450 words."));
 
   const composerSrc5 = readFileSync(new URL("../src/lib/prompts/prompt-composer.ts", import.meta.url), "utf8");
   check("item#5 composer no longer inlines the preamble literal", !composerSrc5.includes("The sections below describe a fictional character for you to roleplay."));

@@ -154,7 +154,9 @@ describe("cache-prefix guard (audit §5 layer 0)", () => {
     expect(stable).toContain(character.description);
     expect(stable).toContain(persona.description);
     expect(stable).toContain("Example dialogue");
-    const style = buildStyleGuard("Mara", "Alex");
+    // The fixture composes without `reservedReplyTokens`, i.e. the 0 = model-max
+    // sentinel — the guard's length rule follows the same input here as in a turn.
+    const style = buildStyleGuard("Mara", "Alex", 0);
     expect(volatile.endsWith(style)).toBe(true);
   });
 
