@@ -55,6 +55,16 @@ const SUITES = [
     "self-boot",
   ],
   [
+    // Self-boot, same reason as test:studio: it needs CHAR_PROMPT_INSPECTOR=1 for
+    // the dry-run door (a prod-forbidden flag the shared server must not carry).
+    // FREE by default — dry-run only, no model is called; `--real` is the paid
+    // calibration benchmark and is never what CI runs.
+    "test:reply-length",
+    "the reply-length setting reaching the PROMPT: each step's ceiling clause in the composed system message, and Default following the account setting (the knob was inert for months — only max_tokens moved)",
+    [],
+    "self-boot",
+  ],
+  [
     "test:route-contract",
     "the ideas tree + admin catalog/prompt doors over HTTP: the admin gate matrix on all five doors, §10 A10 no-oracle on ideaRef, and the route-file/method/param probes a store test cannot make",
     [],

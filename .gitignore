@@ -93,3 +93,4 @@ docs/design_handoff_image_studio/assets/
 # Owner's local design documents (2026-08-13) — the WHOLE folder stays out of
 # git, unlike the packs above where the .dc.html frames are tracked.
 docs/design_handoff_character_creator/
+reply-length-samples-*.json
