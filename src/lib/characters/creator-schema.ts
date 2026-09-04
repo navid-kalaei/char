@@ -130,15 +130,12 @@ export const SUGGESTION_PRICES_MICRO: Record<
   string,
   { priceMicro: number; costMicro: number }
 > = {
-  // The default: glm-5.2, measured 2026-08-12 (see SUGGESTION_PRICE_MICRO).
+  // The ONLY offer: glm-5.2, measured 2026-08-12 (see SUGGESTION_PRICE_MICRO).
+  // char-prime (aion-2.0) was dropped 2026-09-04 (owner decision) — a single
+  // entry is also what hides the "written by" picker, since one choice is no
+  // choice. A hand dealt on it keeps its frozen quote, and a stale binding to
+  // it is ineligible → resolveTaskExecution falls through to the admin pin.
   "char-concept": { priceMicro: SUGGESTION_PRICE_MICRO, costMicro: SUGGESTION_COST_MICRO },
-  // Measured 2026-08-16: one REAL 6-card deal on aion-2.0 (dev, or-primary,
-  // provider-reported cost per card $0.000787–$0.003169, mean $0.002294 —
-  // aion's MANDATORY reasoning bills as completion, which is why this is ~3.3×
-  // glm's per-card cost, not the 2× the old A/B suggested). 3 × 2,294 = 6,883,
-  // up to the dime = 6,900. Hands dealt before this reprice keep their frozen
-  // quote (creator_deal.price_micro) — that under-margin is ours by design.
-  "char-prime": { priceMicro: 6_900, costMicro: 2_295 },
 };
 
 /** What the Spark / "＋ more" button needs to render "Suggest up to N · est. ✦ X".
