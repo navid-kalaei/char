@@ -224,3 +224,41 @@ The partition (`reasoningBudget` → `reasoning.max_tokens`) stays in for models
 that keep reasoning on; its comment now says what it is — a nudge — and the
 reply-cut notice is what tells the user when the pot still ran out.
 
+## Addendum 4: second re-pin, in the shipped shape (reasoning OFF)
+
+Turning chat reasoning off changed the host question: the earlier gate had
+rejected Sail Research because it *skipped* reasoning the app was asking for.
+With the app no longer asking, all three candidates were re-run in the shipped
+shape (`--reasoning off`, stops on, n=16, two prompts):
+
+| host | long prompt: TTFT / total / leaks | normal prompt: TTFT / total / leaks | uptime 30m |
+|---|---|---|---|
+| **baseten/fp4** | **0.86 s** / 4.6 s / 0 | **0.95 s** / 4.5 s / 0 | 100% |
+| **sail-research/fp4** | 1.23 s / **4.2 s** / 0 | 1.28 s / **4.3 s** / 0 | 100% |
+| parasail/fp8 (was primary) | 1.00 s / 6.4 s / 0 | 0.81 s / 5.4 s / **1** | 99.5% |
+
+Parasail is the slowest to finish and the only host to leak boilerplate in the
+shipped shape; Sail is clean and fastest to finish but 0.3–0.4 s behind BaseTen
+to first token. Pin → `[baseten/fp4, sail-research/fp4]` (dev, staging,
+production), price unchanged (same $1.32/$3.96 tier). Live through the app:
+4/4 turns 3.7–4.7 s, first byte 1.0–1.8 s, `servedHost` BaseTen on every turn
+that reported one (one turn's usage chunk carried no provider — a known gap).
+
+## Addendum 5: the other tail blocks, ablated (Phase 5)
+
+`npm run prompt:ab --drop-system '<regex>'` removes one composer block from
+the real prompt. Normal-length turn, BaseTen, reasoning off, stops on, n=16:
+
+| prompt | empties | leaks | finish | TTFT / total | reply chars |
+|---|---|---|---|---|---|
+| as composed (scene + continuity) | 0/16 | 0/16 | stop 16 | 0.95 s / 4.5 s | 1195 |
+| without `[Scene state]` | 0/16 | 0/16 | stop 16 | 0.71 s / 3.9 s | 1184 |
+| without `[Continuity]` | 0/16 | 0/16 | stop 16 | 0.76 s / 4.2 s | 1279 |
+
+Neither block raises empties, leaks or cut-offs; removing one saves ~0.2–0.3 s
+of input processing. Both stay — they carry a product purpose (scene tracking,
+anti-reset) that this harness does not score, and they cost nothing it does.
+The memory-recall block (`Relevant earlier moments`) was not present on this
+turn and is untested; ablate it the same way on a chat that has recalled
+memories before touching it.
+

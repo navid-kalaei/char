@@ -1,7 +1,7 @@
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:jMCETtDXXNdWSw==,iv:y3ArjssXbPAzVbqypeSZibp2xx/B679+zFR2jNf/8hE=,tag:WC3p2xjobv/4yc2yYzz+kg==,type:str]
-        apiKey: ENC[AES256_GCM,data:rdspIqtvvI7shH8pceGWWTZr8DNx8IDTEuw8t2MMRNal4ZAH46awureYBEj/rTYnLpkGi98c3INBIPxnYaW6e2zpJlHWgbPivA==,iv:AODYCZTWUOVDm3XgvIShAFfKjJ6sido44WU2fZD2nVE=,tag:PmFm0OiscB4+xE7YPHeEgw==,type:str]
+        provider: ENC[AES256_GCM,data:dIjbia+oeNZgVQ==,iv:J8vyxQHweIfehkPtyuueBWMcUolzMktG+FwKow/xhD8=,tag:Kz/sePpGcyivZmWj+tx87w==,type:str]
+        apiKey: ENC[AES256_GCM,data:OI6EzObcoY7x9GjpVEU11MOCkiUISV4C4L4WmqClDlC+0Y/UFd0g83DyI9pmjOmCtNepyAGGmTCaED1UcuX0T45iOUG+sxZQtQ==,iv:EzvR1LZc7oNgFLh4zH3R9CNVVg1FVhl9TdUqLOqelMA=,tag:IUYNRYsf26/+QumEr1GACw==,type:str]
 defaultModelId: char-deep-0813
 extractionModelId: char-extract
 catalog:
@@ -158,8 +158,8 @@ catalog:
           # widen the preference.
           providerPrefs:
             order:
-                - parasail/fp8 # re-pinned 2026-09-05: deepseek is removed by this account's OpenRouter guardrails (never served); alibaba slowest measured + drifted to $1.12/$3.37; sail/coreweave leaked prompt boilerplate when the host skips reasoning. Gate = price/context/uptime/latency + output-quality replay. See docs/archive/benchmarks/deepseek-v4-pro-provider-survey-2026-09-05.md
-                - baseten/fp4
+                - baseten/fp4 # re-pinned 2026-09-05 (second pass, chat reasoning OFF): baseten 0.9s TTFT / 4.5s, sail 1.3s / 4.2s, parasail 5.4–6.4s + 1/16 leak. See deepseek-v4-pro-provider-survey-2026-09-05.md addendum 4
+                - sail-research/fp4
           cost:
             inputPerMillion: 1.32
             outputPerMillion: 3.96
@@ -688,14 +688,14 @@ sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBYay9rckJvVWl5UHVEVG9K
-            bU1rNVl5aEtTTVc2N2JvNWFsQ2Z3Tzc1NFhvCjh6aU1rWFNaOTQ5KzQ1RmtCNnVa
-            b3NmaFRLRDBtdVhYbFBudWlxVm9QMzQKLS0tIHJINmVnSEUvV05rbjFhK3RPRTJ1
-            aWlZTmhYSGt1dG9jYy9CR0Z6WG5WY0EK4/+l7YH/n2LOzCKlO1VA8ohAx+UFHisk
-            vTXwEI5WDkuQRcCff90pZcb3nnmE3EJvBLeny0QpkktN/RKVMZzCmA==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBOck1PUGs5cURnWmRMRWtU
+            R1N4eU94NldSWDJITWtKRlJUbUsrRDlHL3pNCnJRbTl5bDR4NmRZUklJWkZCMGdz
+            aDZKazYrb0t3RWhoM09TZmZTZnIvS1UKLS0tIC9aNTlGS2VTSyt0UFhpQXJwTzZC
+            QTFEMjIrdUtNN0NsbmJpbnVMK2hLb1UK3Oy72YjHZ7jXUA0DzEpFlC6EJVXB4rXx
+            Nge0NgkYfilngZkRGUchatJrwAkoK80MG0qwOlLUkcUqmxeCM1irnQ==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-05T06:39:53Z"
-    mac: ENC[AES256_GCM,data:WbXX8NEr6M/McqZz1Ga4hj55NlkEU2zCO61g/gszYvlov2VqNRiD6ApOBmYVFsBzETN9vQvcpWf70fN7Ru5D0PLuD8M9wI0BqYzQ4exAMKVK7cwK3zmS4XGUqgO08c3z1QGnvXtB+pwiKiPzOtRxRrf66aUM82G1wdniKAwGCmw=,iv:9WYdPnvlul96Lyj9H91hysmit1o74vVvQptaXjxVi9o=,tag:6aZJnTo3PkS4W+RaxrBBKg==,type:str]
+    lastmodified: "2026-09-05T06:48:14Z"
+    mac: ENC[AES256_GCM,data:5sE+gjJSHOc+pMzVsXMHX/G3eo9ZIOEhq5SivGyyix2i04MjLqM7BY0zC/8ehgIjq/j8TQpX+8v0I36lca+B1B2hIpubpftfW4laSNdvpDRNfj8A/odMQyN219P2c1qTHbrzOVmkN+OsVlpZCDb6JTapSMA30CiznrsAouLgjeo=,iv:lA3ekUPxx2czespKaj4C2HJz+v1VWkh/80Syk+Y2S1E=,tag:7bEkzFT2haewOUnpmQKXPQ==,type:str]
     version: 3.13.3
