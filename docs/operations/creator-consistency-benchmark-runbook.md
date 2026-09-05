@@ -56,7 +56,17 @@ the want in direct language; the wholesome seed must land `register:
 "wholesome"`, `desire.kinks: []`, `presence.heat_voice: null` and no sexual
 content anywhere. `npm run eval -- chargen` scores the same thing as
 `register_fidelity` on the hand fixtures (the `*-cassandra` cases are the
-explicit ones). Siblings
+explicit ones).
+
+**The visual check (since 2026-09-06).** The same blueprints must carry a
+`visual` block (age_look/hair/eyes/skin/build/marks/outfit) in short tag-like
+phrases with no lighting/backdrop/pose; `build` carries the figure ONLY at
+sensual/explicit register. Render it both ways in your head or via
+`renderVisualIdentity` — the first words must be the bare subject tag. Image
+side: `npm run eval:images -- --fixtures identity-female,identity-male --seeds 3`
+scores `identity_match` (same person across seeds, one vision call per group);
+a renderer or template change must not regress it against
+`scripts/evals/image-baseline.json`. Siblings
 must still read as distinct — differing in what the character wants, what the
 role costs them, their power stance, register and entry moment. Append the hand
 to the benchmark doc (the 2026-09-04 section is the worked example).
