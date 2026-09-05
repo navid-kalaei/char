@@ -239,16 +239,19 @@ for (const m of models) {
   const blockRe = new RegExp(
     `(- id:\\s*${m.id}\\b[\\s\\S]*?price:\\s*\\n\\s+inputPerMillion:\\s*)([0-9.]+)(\\s*\\n\\s+outputPerMillion:\\s*)([0-9.]+)`
   );
-  const before = out;
-  out = out.replace(blockRe, (_all, p1: string, _i: string, p3: string, _o: string) =>
-    `${p1}${m.price.inputPerMillion}${p3}${m.price.outputPerMillion}`
-  );
-  if (out === before && changed > 0) {
-    // Never silently skip a model: a price left un-rewritten is a catalog that
-    // claims to be at target and is not.
+  // Never silently skip a model: a price left un-rewritten is a catalog that
+  // claims to be at target and is not. The test is "did the block MATCH" — not
+  // "did the text change": a model already at target rewrites to identical
+  // bytes, and reading that as a failure aborted every run in which any OTHER
+  // model needed raising (2026-09-05: "could not rewrite … char-deep" while
+  // char-deep was untouched and two other rows were waiting).
+  if (!blockRe.test(out)) {
     console.error(`✗ could not rewrite the price block for "${m.id}" — aborting, nothing written.`);
     process.exit(1);
   }
+  out = out.replace(blockRe, (_all, p1: string, _i: string, p3: string, _o: string) =>
+    `${p1}${m.price.inputPerMillion}${p3}${m.price.outputPerMillion}`
+  );
 }
 writeFileSync(path, out, "utf8");
 if (encrypted) execFileSync("sops", ["--encrypt", "--in-place", path], { stdio: "inherit" });
