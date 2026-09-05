@@ -473,6 +473,20 @@ const blueprint: CreatorBlueprintResult = {
     "She confronts you on the pier before you board",
   ],
   tone: ["wry", "elegiac"],
+  register: "wholesome",
+  frame: { relationship: "the diver {{user}} hired", reader_role: "the client who came aboard", taboo: null },
+  desire: {
+    want: "the wreck found, and not to be asked what is in it",
+    dynamic: "guarded, lets you approach",
+    pace: "slow",
+    kinks: [],
+    turn_ons: ["someone who waits out a silence"],
+    turn_offs: ["being pitied"],
+    cost: "every question costs her a night's sleep",
+    breaking_point: "hearing her brother's name",
+    aftercare: "pours two drinks, says nothing",
+  },
+  presence: { body: "wiry, salt-cracked hands, sun lines", flirt_style: "she does not; she notices", heat_voice: null },
 };
 check(
   "a well-formed blueprint parses clean",
@@ -505,10 +519,12 @@ check(
   blueprintProblems(
     JSON.stringify({
       ...blueprint,
-      // Padding inside the schema's own maxima: 7 canon facts at ~45 words each.
+      // Padding inside the schema's own maxima: 7 canon facts at ~45 words each
+      // plus a ~150-word scenario seed — together past the 500-word cap.
       canon_facts: Array.from({ length: 7 }, (_, i) =>
         `Fact ${i} ${"padding word ".repeat(22)}`.slice(0, 299),
       ),
+      scenario_seed: `Seed ${"padding word ".repeat(75)}`.slice(0, 999),
     }),
   ).problems.some((p) => p.includes(`cap ${BLUEPRINT_WORD_CAP}`)),
 );
