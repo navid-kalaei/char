@@ -1,0 +1,21 @@
+{
+  "kind": "identity",
+  "id": "identity-male",
+  "note": "Male counterpart of identity-female — checkpoints drift differently on male faces.",
+  "pronouns": "he/him",
+  "visual": {
+    "age_look": "mid forties",
+    "hair": "short grey hair, close-cropped beard",
+    "eyes": "brown eyes",
+    "skin": "dark brown skin",
+    "build": "broad-shouldered, heavyset",
+    "marks": [
+      "round tortoiseshell glasses"
+    ],
+    "outfit": "navy wool coat"
+  },
+  "scene": {
+    "booru": "standing on a train platform, overcast light, looking at viewer, upper body",
+    "prose": "standing on a train platform in overcast light, looking at the viewer, upper body in frame"
+  }
+}

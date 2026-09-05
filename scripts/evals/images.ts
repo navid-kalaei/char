@@ -8,7 +8,12 @@
 //
 // Matrix = every ENABLED catalog checkpoint × a checked-in fixture prompt set
 // (male / female / androgynous subjects, hands-visible poses, group-adjacent
-// phrasing) × a FIXED seed set. Each render goes out exactly as production
+// phrasing) × a FIXED seed set. Two fixture KINDS: "anatomy" (the original
+// per-image defect review) and "identity" (2026-09-06, visual consistency): a
+// pinned VisualIdentity + a neutral scene, rendered through the SAME renderer
+// production uses (src/lib/images/visual-identity.ts), whose N seeds are then
+// judged TOGETHER — `identity_match` = does the same person appear in every
+// render. That is the number a renderer/template change must not regress. Each render goes out exactly as production
 // composes it (`generate.ts`: qualityPrefix + prompt / negativeDefault, catalog
 // render params) so the score measures the CATALOG, not this script.
 //
@@ -27,6 +32,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
 import { z } from "zod";
+import {
+  composeImagePrompt,
+  renderVisualIdentity,
+  visualIdentitySchema,
+} from "../../src/lib/images/visual-identity.ts";
 // The catalog row schema is imported, never re-typed: a new field or a changed
 // param shape must reach this runner as a compile error (fragility rule 3/11).
 import { imageModelSchema, type ImageModel, type RunpodBackend } from "../../src/lib/images/image-catalog.ts";
@@ -83,14 +93,17 @@ const SEEDS = [101, 202, 303, 404, 505, 606].slice(0, seedCount);
 // ── fixtures ─────────────────────────────────────────────────────────────────
 
 const GENDERS = ["male", "female", "androgynous"] as const;
-const fixtureSchema = z
+const specSchema = z.object({
+  people: z.number().int().positive(),
+  genders: z.array(z.enum(GENDERS)).min(1),
+});
+/** The original per-image defect fixture. */
+const anatomyFixtureSchema = z
   .object({
+    kind: z.literal("anatomy").default("anatomy"),
     id: z.string().min(1),
     note: z.string().default(""),
-    spec: z.object({
-      people: z.number().int().positive(),
-      genders: z.array(z.enum(GENDERS)).min(1),
-    }),
+    spec: specSchema,
     /** Booru-tag form, for `promptFormat: "booru"` rows. */
     booru: z.string().min(1),
     /** Natural-language form, for `promptFormat: "prose"` rows. */
@@ -99,14 +112,69 @@ const fixtureSchema = z
   .refine((f) => f.spec.genders.length === f.spec.people, {
     message: "spec.genders must have one entry per expected person",
   });
-export type ImageFixture = z.infer<typeof fixtureSchema>;
+/** A pinned visual identity + a neutral scene: the prompt is DERIVED here with
+ *  production's renderer, so the eval measures the renderer + checkpoint, not a
+ *  hand-written prompt. The schema is imported, never re-typed (rule 11). */
+const identityFixtureSchema = z.object({
+  kind: z.literal("identity"),
+  id: z.string().min(1),
+  note: z.string().default(""),
+  pronouns: z.string().min(1),
+  visual: visualIdentitySchema,
+  scene: z.object({ booru: z.string().min(1), prose: z.string().min(1) }),
+});
+const fixtureFileSchema = z.union([identityFixtureSchema, anatomyFixtureSchema]);
+
+/** One internal shape for both kinds — every downstream step (compose, judge,
+ *  score) reads `spec`/`booru`/`prose`; identity cells additionally join the
+ *  group judge. */
+export interface ImageFixture {
+  kind: "anatomy" | "identity";
+  id: string;
+  note: string;
+  spec: z.infer<typeof specSchema>;
+  booru: string;
+  prose: string;
+}
+
+/** `subjectTag`'s gender reading, for the per-image judge's spec. */
+function genderOf(pronouns: string): (typeof GENDERS)[number] {
+  switch (pronouns.trim().toLowerCase().split("/")[0]?.trim()) {
+    case "she":
+    case "her":
+    case "female":
+    case "woman":
+      return "female";
+    case "he":
+    case "him":
+    case "male":
+    case "man":
+      return "male";
+    default:
+      return "androgynous";
+  }
+}
+
+export function normalizeFixture(raw: z.infer<typeof fixtureFileSchema>): ImageFixture {
+  if (raw.kind === "anatomy") return raw;
+  const line = (format: "booru" | "prose") =>
+    composeImagePrompt(renderVisualIdentity(raw.visual, raw.pronouns, format, { outfit: true }), raw.scene[format], format);
+  return {
+    kind: "identity",
+    id: raw.id,
+    note: raw.note,
+    spec: { people: 1, genders: [genderOf(raw.pronouns)] },
+    booru: line("booru"),
+    prose: line("prose"),
+  };
+}
 
 export function loadImageFixtures(dir = FIXTURE_DIR): ImageFixture[] {
   const files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
   return files.map((f) => {
-    const parsed = fixtureSchema.safeParse(JSON.parse(readFileSync(path.join(dir, f), "utf8")));
+    const parsed = fixtureFileSchema.safeParse(JSON.parse(readFileSync(path.join(dir, f), "utf8")));
     if (!parsed.success) throw new Error(`${f}: ${parsed.error.issues.map((i) => i.message).join("; ")}`);
-    return parsed.data;
+    return normalizeFixture(parsed.data);
   });
 }
 
@@ -202,6 +270,92 @@ async function judgeRender(imgPath: string, fixture: ImageFixture): Promise<Verd
   }
 }
 
+// ── identity judge (visual consistency) ──────────────────────────────────────
+
+const identityVerdictSchema = z.object({
+  same_person: z.boolean(),
+  /** One short phrase per trait that differs across the images (hair, eyes,
+   *  skin, build, apparent age, marks). Empty when they read as one person. */
+  differences: z.array(z.string()),
+});
+type IdentityVerdict = z.infer<typeof identityVerdictSchema>;
+
+const IDENTITY_SYSTEM =
+  "You are a technical QA inspector comparing several AI-generated images that were meant to depict the SAME fictional person. " +
+  "Judge identity only: hair colour/length/style, eye colour, skin tone, body build, apparent age, and fixed marks or accessories. " +
+  "Ignore pose, expression, outfit, lighting, background and image quality. Never describe or comment on sexual content. Respond with compact JSON only.";
+
+function identityUser(n: number): string {
+  return (
+    `${n} images follow, all generated from one description of one person. Return JSON ONLY, no prose:\n` +
+    `{"same_person":<true if every image plausibly shows the same person, else false>,` +
+    `"differences":[<one short phrase per identity trait that differs between any two images, e.g. "hair colour: auburn vs black", "eye colour differs", "age reads 30s vs 50s". Empty array when consistent>]}`
+  );
+}
+
+/** ONE call, all N renders of a (checkpoint, identity fixture) group. */
+async function judgeIdentity(files: string[]): Promise<IdentityVerdict | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), JUDGE_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${OR_BASE}/chat/completions`, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: { "content-type": "application/json", authorization: `Bearer ${OR_KEY}` },
+      body: JSON.stringify({
+        model: VISION_MODEL,
+        temperature: 0,
+        max_tokens: 600,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: IDENTITY_SYSTEM },
+          {
+            role: "user",
+            content: [
+              { type: "text", text: identityUser(files.length) },
+              ...files.map((f) => ({
+                type: "image_url" as const,
+                image_url: { url: `data:image/png;base64,${readFileSync(f).toString("base64")}` },
+              })),
+            ],
+          },
+        ],
+      }),
+    });
+    if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const body: unknown = await res.json();
+    const text = z
+      .object({ choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1) })
+      .safeParse(body);
+    if (!text.success) return null;
+    return parseIdentityVerdict(text.data.choices[0]?.message.content ?? "");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function parseIdentityVerdict(text: string): IdentityVerdict | null {
+  const candidates = [text, /\{[\s\S]*\}/.exec(text)?.[0]].filter((s): s is string => typeof s === "string");
+  for (const c of candidates) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(c);
+    } catch {
+      continue;
+    }
+    const parsed = identityVerdictSchema.safeParse(raw);
+    if (parsed.success) return parsed.data;
+  }
+  return null;
+}
+
+/** Deterministic zero-spend group verdict for --dry-run. */
+export function fakeIdentityVerdict(groupKey: string): IdentityVerdict {
+  const h = createHash("sha256").update(groupKey).digest();
+  const same = (h[0] ?? 0) % 5 !== 0;
+  return { same_person: same, differences: same ? [] : ["hair colour differs"] };
+}
+
 /** Vision models wrap JSON in prose often enough that a bare JSON.parse loses
  *  renders we already paid for; fall back to the first balanced object. */
 export function parseVerdict(text: string): Verdict | null {
@@ -250,13 +404,17 @@ export interface RenderRecord {
   verdict: Verdict | null;
   anomalyCount: number | null;
   metrics: MetricBag;
+  /** Identity fixtures only: the group judge's trait differences. */
+  identityDifferences?: string[];
 }
 
 /** All metrics are 0–1 and HIGHER IS BETTER, so a baseline delta reads the same
  *  way here as in the layer-2 runner. Raw anomaly counts are reported separately
  *  (they are lower-is-better and would invert the regression check). */
 export function scoreRender(fixture: ImageFixture, verdict: Verdict | null): MetricBag {
-  if (!verdict) return { count_match: null, gender_match: null, anomaly_free: null, watermark_free: null, clean: null };
+  // `identity_match` is a GROUP metric (all seeds of one identity fixture on one
+  // checkpoint, judged together) — filled in after the pool; null here.
+  if (!verdict) return { count_match: null, gender_match: null, anomaly_free: null, watermark_free: null, clean: null, identity_match: null };
   const count = verdict.people === fixture.spec.people;
   const gender = gendersMatch(fixture.spec.genders, verdict.genders);
   const anomalyFree = verdict.hand_limb_anomalies.length === 0;
@@ -267,6 +425,7 @@ export function scoreRender(fixture: ImageFixture, verdict: Verdict | null): Met
     anomaly_free: anomalyFree ? 1 : 0,
     watermark_free: watermarkFree ? 1 : 0,
     clean: count && gender && anomalyFree && watermarkFree ? 1 : 0,
+    identity_match: null,
   };
 }
 
@@ -467,6 +626,31 @@ async function main(): Promise<void> {
   // The pool finishes out of order; a stable artifact makes two runs diffable.
   records.sort((a, b) => a.modelId.localeCompare(b.modelId) || a.fixtureId.localeCompare(b.fixtureId) || a.seed - b.seed);
 
+  // ── identity groups: N seeds of one identity fixture on one checkpoint, ONE
+  // judge call. A group needs ≥ 2 rendered files to mean anything.
+  const identityFixtures = fixtures.filter((f) => f.kind === "identity");
+  for (const m of models) {
+    for (const f of identityFixtures) {
+      const group = records.filter((r) => r.modelId === m.id && r.fixtureId === f.id && (dryRun || r.file !== null));
+      if (group.length < 2) continue;
+      const groupKey = `${m.id}__${f.id}`;
+      let verdict: IdentityVerdict | null = null;
+      if (dryRun) verdict = fakeIdentityVerdict(groupKey);
+      else {
+        try {
+          verdict = await judgeIdentity(group.map((r) => path.join(process.cwd(), r.file ?? "")));
+        } catch (e) {
+          process.stderr.write(`   identity judge failed for ${groupKey}: ${e instanceof Error ? e.message : String(e)}\n`);
+        }
+      }
+      if (!verdict) continue;
+      for (const r of group) {
+        r.metrics.identity_match = verdict.same_person ? 1 : 0;
+        r.identityDifferences = verdict.differences;
+      }
+    }
+  }
+
   // ── scoreboard ─────────────────────────────────────────────────────────────
   const baselines: Record<string, BaselineEntry> = existsSync(BASELINE_PATH)
     ? (JSON.parse(readFileSync(BASELINE_PATH, "utf8")) as Record<string, BaselineEntry>)
@@ -496,18 +680,18 @@ async function main(): Promise<void> {
     };
   });
   const overall = aggregate(records.map((r) => r.metrics));
-  const METRICS = ["gender_match", "count_match", "anomaly_free", "watermark_free", "clean"] as const;
+  const METRICS = ["gender_match", "count_match", "anomaly_free", "watermark_free", "clean", "identity_match"] as const;
 
   const lines: string[] = [];
   lines.push(`${runName} — ${models.length} checkpoints × ${fixtures.length} fixtures × ${SEEDS.length} seeds`);
   lines.push("");
-  lines.push(`${"checkpoint".padEnd(16)} ${"fmt".padEnd(6)} ok/n    gender count  hands  clean-wm  CLEAN  anom/img`);
+  lines.push(`${"checkpoint".padEnd(16)} ${"fmt".padEnd(6)} ok/n    gender count  hands  clean-wm  CLEAN  anom/img  ident`);
   for (const r of [...rows].sort((a, b) => (b.agg.clean?.mean ?? 0) - (a.agg.clean?.mean ?? 0))) {
     lines.push(
       `${r.modelId.padEnd(16)} ${r.promptFormat.padEnd(6)} ${String(r.rendered).padStart(2)}/${String(r.n).padEnd(3)} ` +
         `  ${cell(r.agg.gender_match)}  ${cell(r.agg.count_match)}  ` +
         `${cell(r.agg.anomaly_free)}  ${cell(r.agg.watermark_free)}      ` +
-        `${cell(r.agg.clean)}   ${r.rendered ? r.meanAnomalies.toFixed(2) : "  —  "}`,
+        `${cell(r.agg.clean)}   ${r.rendered ? r.meanAnomalies.toFixed(2) : "  —  "}     ${cell(r.agg.identity_match)}`,
     );
   }
   lines.push("");
