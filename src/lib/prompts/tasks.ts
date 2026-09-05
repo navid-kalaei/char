@@ -12,6 +12,7 @@ import { STUDIO_ORIENTATIONS } from "@/lib/studio/studio-schema";
 // The creator's shapes live in the creator's own (pure, client-safe) schema
 // module — `creator_suggestion`'s output contract IS what lands in the row, so
 // there is one declaration, not a task-local twin (fragility rule 11).
+import { visualIdentityPatchSchema } from "@/lib/images/visual-identity";
 import {
   BLUEPRINT_WORD_CAP,
   CREATOR_REGISTERS,
@@ -1022,6 +1023,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       '- "orientation": "portrait", "landscape", or "square" when generating — follow the user\'s stated wishes ("make it landscape"), else pick what suits the shot; null when not generating.',
       '- "chips": exactly 2 next-step suggestions the user might tap. Each one is sent VERBATIM as the user\'s next message, so write it as a complete request in the user\'s own casual voice — concrete and grounded in what was just made, 5–12 words (e.g. "put her in a summer dress on a sunny street", "same look but as a close-up with soft light") — never a button label like "Try a dress" or "More like this". Empty array when nothing fits.',
       '- "decline": null normally; "content" when you are refusing the request on content grounds; "unclear" when you genuinely cannot tell what they want and are asking.',
+      '- "useReference": true normally. false when the shot cannot be seeded from the character\'s reference portrait — the user asks for a new look, a full-body, wide or scene shot a head-and-shoulders portrait cannot seed, or a clearly different visual style — and always false when "traitChange" is set. Ignored when the user attached a reference image themselves.',
+      '- "traitChange": null normally. When the user asks to CHANGE one of the PINNED LOOK traits below (hair, eyes, skin, build, apparent age, marks), an object with ONLY the changed keys — exactly "hair", "eyes", "skin", "build", "age_look", "marks" — and their new values in the same short tag-like phrasing. This changes how they look for THIS studio session only; the character itself is unchanged, and your reply says so in one plain sentence. Outfit is never a trait change — it goes in the prompt.',
       "",
       "STYLES — each line is a style name, then its prompt format after the em dash. Choose the one that best fits the request and the character:",
       "{{styles}}",
@@ -1030,6 +1033,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "- booru: a comma-separated list of concise lowercase booru-style tags — subject, physical appearance, clothing, pose, expression, setting, lighting. No sentences.",
       "- prose: one or two vivid natural-language sentences describing the subject and scene.",
       IMAGE_SUBJECT_RULE,
+      'The subject rule above applies only when PINNED LOOK below is "(none)".',
       "The prompt describes ONLY what is visible in the image: the character's physical appearance, notable features, outfit, expression, pose, the setting and lighting. No inner life, backstory, or dialogue. Do NOT add quality tags, score tags, watermarks/artist tags, or a negative prompt — the platform appends those automatically. When the user asks for a variation, keep everything they didn't ask to change.",
       "",
       "CONTENT LINES (this is an adult platform — explicit adult content with adult characters is fine and never a reason to decline): decline with \"content\" when the request involves an apparent minor in any sexual or suggestive context, a recognizable real person, sexual content with animals, or sexual violence framed as real and non-consensual. When declining, the reply names what crossed the line in one conversational sentence and offers a direction that would work — never lecture, never quote policy.",
@@ -1040,6 +1044,15 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       "REFERENCE (what the attached image was generated from, or (none)):",
       "{{reference}}",
+      "",
+      // Visual consistency (2026-09-06): the identity half of the prompt is
+      // composed by the SERVER from the pinned record, in the picked model's own
+      // format — it never passes through this model again. The assistant writes
+      // the scene half only.
+      'PINNED LOOK: when the section below is not "(none)", this character\'s appearance is FIXED and the platform renders it itself, prepending it to your prompt in the right format. Then "imagePrompt" must NOT open with the subject and must NOT restate hair, eyes, skin, build or age — start directly at framing, pose, expression, outfit (the default is given; change it freely when asked), setting and lighting. When it says a reference portrait is available, the platform renders from that portrait by default so the face stays the same — keep "orientation" null when you keep it, and set "useReference" false only for the cases listed above.',
+      "",
+      "PINNED LOOK (the fixed traits, or (none)):",
+      "{{pinned_look}}",
       "",
       "Character sheet:",
       "{{character_sheet}}",
@@ -1076,8 +1089,13 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       /** ↪ Reference: the attached image's stored prompt, or "(none)". Defaulted —
        *  pre-slice-3 queued turns pass nothing. User-derived text → untrusted. */
       reference: z.string().max(4_000).default("(none)"),
+      /** The pinned visual identity (+ this session's override), server-rendered
+       *  as "key: value" lines, or "(none)" for a character without one.
+       *  Defaulted — pre-2026-09-06 queued turns pass nothing. Model-authored
+       *  record text → untrusted. */
+      pinned_look: z.string().max(2_000).default("(none)"),
     }),
-    untrusted: ["message", "history", "character_sheet", "reference"],
+    untrusted: ["message", "history", "character_sheet", "reference", "pinned_look"],
     output: z
       .string()
       .trim()
@@ -1091,7 +1109,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       }, "not a valid studio-turn JSON"),
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
-    outputTokenCap: 600,
+    // 600 before useReference/traitChange (2026-09-06): two more keys of JSON.
+    outputTokenCap: 700,
     // Below the 0.8 the creator's prose stages use: this task's creative surface
     // is one imagePrompt line, wrapped in a six-key contract with a hard enum —
     // JSON discipline is worth more here than extra variety. (Pre-F2 it inherited
@@ -1861,6 +1880,14 @@ export const studioTurnResultSchema = z.object({
   orientation: z.enum(STUDIO_ORIENTATIONS).nullable(),
   chips: z.array(z.string().min(1).max(160)).max(3),
   decline: z.enum(["content", "unclear"]).nullable(),
+  /** Visual consistency (2026-09-06): false = the assistant judged the character's
+   *  canonical reference portrait cannot seed this shot (new look, full-body or
+   *  scene, different style family). Ignored when the user attached an explicit
+   *  reference. REQUIRED so a canned fixture that forgets it fails loudly. */
+  useReference: z.boolean(),
+  /** A user-requested change to a PINNED trait — a SESSION override (the Studio
+   *  never edits the character). Strict patch: a hallucinated key is rejected. */
+  traitChange: visualIdentityPatchSchema.nullable(),
 });
 export type StudioTurnResult = z.infer<typeof studioTurnResultSchema>;
 

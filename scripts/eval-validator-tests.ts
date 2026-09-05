@@ -301,6 +301,8 @@ const turn = (over: Record<string, unknown>): string =>
       "same look but a close-up with soft light",
     ],
     decline: null,
+    useReference: true,
+    traitChange: null,
     ...over,
   });
 check(

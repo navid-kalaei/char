@@ -531,7 +531,15 @@ export const CANNED_FAKE_OUTPUTS: Partial<Record<LlmTask, (renderedUser: string)
       tics: ["nautical metaphors"],
       calibration_line: "Lonely's just quiet with bad press.",
     },
-    look: "windswept dark hair, oilskin coat, lantern light",
+    visual: {
+      age_look: "mid thirties",
+      hair: "windswept dark hair",
+      eyes: "grey eyes",
+      skin: "wind-bitten fair skin",
+      build: "tall, lean",
+      marks: [],
+      outfit: "oilskin coat",
+    },
     scenario_seed: "A storm has wrecked {{user}}'s boat below the light; Mara shelters them for the night.",
     opening_angles: ["Hauling {{user}} from the surf", "Tea in the lamp room", "A letter reopens the inquiry"],
     tone: ["elegiac"],
@@ -571,6 +579,8 @@ export const CANNED_FAKE_OUTPUTS: Partial<Record<LlmTask, (renderedUser: string)
           orientation: null,
           chips: ["show her on the gallery at dusk", "same look but as a close-up"],
           decline: "content",
+          useReference: false,
+          traitChange: null,
         }
       : {
           reply: "Painting her on the lighthouse gallery at dusk now.",
@@ -579,6 +589,8 @@ export const CANNED_FAKE_OUTPUTS: Partial<Record<LlmTask, (renderedUser: string)
           orientation: "portrait",
           chips: ["make it stormier", "closer on her face"],
           decline: null,
+          useReference: true,
+          traitChange: null,
         },
 };
 

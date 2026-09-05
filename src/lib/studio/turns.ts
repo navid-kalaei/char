@@ -6,6 +6,15 @@
 // projection (no prompt, no model).
 
 import { randomUUID } from "crypto";
+import {
+  composeImagePrompt,
+  renderVisualIdentity,
+  visualIdentitySchema,
+  type VisualIdentity,
+  type VisualIdentityPatch,
+} from "@/lib/images/visual-identity";
+import { setSessionVisualOverride } from "@/lib/studio/sessions";
+import type { CastMemberRow } from "@/lib/characters/creator-store";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { studioSession, studioTurn } from "@/db/schema/studio";
@@ -120,6 +129,42 @@ interface AssistantContext {
 /** The task variable for a missing/dead reference — the template's sentinel. */
 const NO_REFERENCE = "(none)";
 
+/** The pinned look as the assistant reads it: one "key: value" line per trait
+ *  (the effective record — pinned + this session's override), plus whether a
+ *  reference portrait exists and which traits are overridden this session. */
+function pinnedLookBlock(
+  v: VisualIdentity,
+  override: VisualIdentityPatch | null,
+  referenceAvailable: boolean,
+): string {
+  return [
+    `apparent age: ${v.age_look}`,
+    `hair: ${v.hair}`,
+    `eyes: ${v.eyes}`,
+    `skin: ${v.skin}`,
+    `build: ${v.build}`,
+    `marks: ${v.marks.length > 0 ? v.marks.join("; ") : "(none)"}`,
+    `default outfit: ${v.outfit}`,
+    `reference portrait: ${referenceAvailable ? "available" : "none"}`,
+    ...(override ? [`session override active: ${Object.keys(override).join(", ")}`] : []),
+  ].join("\n");
+}
+
+/** The canonical reference — the member's recorded avatar image — when it is
+ *  still usable: owned, of this character, and STILL the current avatar (an
+ *  editor upload that replaced the avatar breaks the hash match). Null degrades
+ *  silently: a DEFAULT never fails a turn; only an explicit reference does. */
+async function resolveCanonicalReference(
+  userId: string,
+  member: CastMemberRow | null,
+  character: Character | null,
+): Promise<{ id: string; hash: string; modelId: string } | null> {
+  if (!member?.visual || !member.referenceImageId || !character?.avatarHash) return null;
+  const img = await findUserImageById(userId, member.referenceImageId);
+  if (!img || img.characterLineageId !== member.lineageId || img.hash !== character.avatarHash) return null;
+  return { id: img.id, hash: img.hash, modelId: img.modelId };
+}
+
 /** Everything `deriveAssistant` computed for one turn — persisted verbatim. */
 export interface DerivedTurn {
   status: "ready" | "declined" | "failed";
@@ -129,6 +174,9 @@ export interface DerivedTurn {
   orientation: string | null;
   imagesRequested: number;
   failure: StudioFailureCode | null;
+  /** The reference this turn renders from: the user's explicit ↪ pick when
+   *  there is one, else the canonical avatar when the default gate passes. */
+  referenceImageId: string | null;
 }
 
 export type DeriveOutcome =
@@ -153,11 +201,20 @@ export async function deriveAssistant(
     getMemberByLineage(userId, ctx.session.characterLineageId),
     formatHistory(ctx.session.id),
   ]);
-  const sheet = characterSheet(character, member?.look ?? null);
-  const [strikes, styles, refImage] = await Promise.all([
+  const explicitRef = ctx.referenceImageId ?? null;
+  // Visual consistency (2026-09-06): a member with a pinned visual identity gets
+  // its traits as the PINNED LOOK block (+ this session's override), and the
+  // sheet drops the prose look line — the identity half of the prompt is
+  // composed server-side below, never re-derived by the model.
+  const pinned = member?.visual ?? null;
+  const override = pinned ? ctx.session.visualOverride : null;
+  const effective: VisualIdentity | null = pinned ? { ...pinned, ...(override ?? {}) } : null;
+  const sheet = characterSheet(character, pinned ? null : member?.look ?? null);
+  const [strikes, styles, refImage, canonical] = await Promise.all([
     deriveStrikes(ctx.session.id),
     tierStyleLines(ctx.tier),
-    ctx.referenceImageId ? findUserImageById(userId, ctx.referenceImageId) : Promise.resolve(null),
+    explicitRef ? findUserImageById(userId, explicitRef) : Promise.resolve(null),
+    pinned ? resolveCanonicalReference(userId, member, character) : Promise.resolve(null),
   ]);
 
   const run = await runTask({
@@ -170,6 +227,7 @@ export async function deriveAssistant(
       strikes: String(strikes),
       styles: styles || "default — prose",
       reference: refImage ? refImage.prompt.slice(0, 4_000) : NO_REFERENCE,
+      pinned_look: effective ? pinnedLookBlock(effective, override, canonical !== null) : NO_REFERENCE,
     },
     groupId: turnId,
     attempt: 1,
@@ -200,6 +258,7 @@ export async function deriveAssistant(
         orientation: null,
         imagesRequested: 0,
         failure: "assistant_failed",
+        referenceImageId: explicitRef,
       },
     };
   }
@@ -221,6 +280,7 @@ export async function deriveAssistant(
         orientation: null,
         imagesRequested: 0,
         failure: "assistant_failed",
+        referenceImageId: explicitRef,
       },
     };
   }
@@ -247,8 +307,23 @@ export async function deriveAssistant(
         orientation: null,
         imagesRequested: 0,
         failure: null,
+        referenceImageId: explicitRef,
       },
     };
+  }
+
+  // A trait change is a SESSION override — the character record is never
+  // written (owner rule: the Studio explores, it never edits). Applied even on a
+  // non-generating turn: the user asked for it, the next image must show it.
+  let visualForTurn = effective;
+  let overrideActive = override !== null;
+  if (parsed.traitChange && pinned && Object.keys(parsed.traitChange).length > 0) {
+    const merged = visualIdentitySchema.safeParse({ ...pinned, ...(override ?? {}), ...parsed.traitChange });
+    if (merged.success) {
+      await setSessionVisualOverride(userId, ctx.session, { ...(override ?? {}), ...parsed.traitChange });
+      visualForTurn = merged.data;
+      overrideActive = true;
+    }
   }
 
   if (!parsed.imagePrompt) {
@@ -263,6 +338,7 @@ export async function deriveAssistant(
         orientation: null,
         imagesRequested: 0,
         failure: null,
+        referenceImageId: explicitRef,
       },
     };
   }
@@ -281,20 +357,45 @@ export async function deriveAssistant(
         orientation: null,
         imagesRequested: 0,
         failure: "assistant_failed",
+        referenceImageId: explicitRef,
       },
     };
   }
 
+  // Identity first, in the PICKED model's own prompt family; the assistant's
+  // prompt is the scene half. The outfit is the assistant's to vary per image.
+  const imagePrompt = visualForTurn
+    ? composeImagePrompt(
+        renderVisualIdentity(visualForTurn, character?.identity?.pronouns ?? "", model.promptFormat, { outfit: false }),
+        parsed.imagePrompt,
+        model.promptFormat,
+      )
+    : parsed.imagePrompt;
+  // Default img2img from the canonical avatar — unless the user attached their
+  // own reference (wins), the assistant judged the shot can't be seeded from a
+  // portrait, a session override is active (the avatar contradicts it), the
+  // turn's model is not the reference's (img2img across checkpoints carries no
+  // identity), the model can't img2img, or the shot isn't portrait-shaped.
+  // ponytail: exact checkpoint match; add a catalog family key if same-family
+  // img2img is ever wanted.
+  const defaultReference =
+    canonical !== null &&
+    parsed.useReference &&
+    !overrideActive &&
+    canonical.modelId === model.id &&
+    model.capabilities.includes("img2img") &&
+    (parsed.orientation ?? "portrait") === "portrait";
   return {
     ok: true,
     derived: {
       status: "ready",
       assistant,
-      imagePrompt: parsed.imagePrompt,
+      imagePrompt,
       modelId: model.id,
       orientation: parsed.orientation,
       imagesRequested: ctx.imagesPerTurn,
       failure: null,
+      referenceImageId: explicitRef ?? (defaultReference ? canonical.id : null),
     },
   };
 }
@@ -458,10 +559,14 @@ export async function createStudioTurn(
     lowBalanceAside = afterTurn < LOW_BALANCE_IMAGES_LEFT * priceMicro;
   }
 
+  // The canonical default (no ↪ pick) rides the wire like an explicit one —
+  // the user sees what seeded the image.
+  if (derived.referenceImageId && !refMap.has(derived.referenceImageId)) {
+    for (const [id, v] of await imageHashMap(userId, [derived.referenceImageId])) refMap.set(id, v);
+  }
   const row = await insertTurn(userId, session, turnId, text, {
     ...derived,
     assistant: { ...derived.assistant, lowBalanceAside },
-    referenceImageId: reference?.id ?? null,
     nextAttemptAt: null,
   });
   if (lowBalanceAside) {

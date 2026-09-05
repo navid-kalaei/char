@@ -136,6 +136,8 @@ describe("stripCodeFence — the wrapping fence (F5)", () => {
       orientation: null,
       decline: null,
       chips: ["closer", "wider"],
+      useReference: true,
+      traitChange: null,
     });
     expect(TASK_DEFS.studio_turn.output.safeParse("```json\n" + payload + "\n```").success).toBe(false);
     expect(TASK_DEFS.studio_turn.output.safeParse(stripCodeFence("```json\n" + payload + "\n```")).success).toBe(true);

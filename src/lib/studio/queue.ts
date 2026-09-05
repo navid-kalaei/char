@@ -11,6 +11,7 @@
 // after STALE_MS fails as payment_timeout (nothing was ever charged).
 
 import { and, eq, lte, sql } from "drizzle-orm";
+import { toSessionRow } from "@/lib/studio/sessions";
 import { db } from "@/db/index";
 import { studioSession, studioTurn } from "@/db/schema/studio";
 import { getBalance } from "@/lib/billing/wallet";
@@ -91,7 +92,7 @@ async function sessionForTurn(turn: StudioTurnRow): Promise<StudioSessionRow | n
     .where(and(eq(studioSession.userId, turn.userId), eq(studioSession.id, turn.sessionId)))
     .limit(1);
   const row = rows[0];
-  return row ? { ...row } : null;
+  return row ? toSessionRow(row) : null;
 }
 
 async function updateQueuedTurn(
@@ -186,6 +187,8 @@ export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
       modelId: derived.modelId,
       orientation: derived.orientation,
       imagesRequested: derived.imagesRequested,
+      // The explicit ↪ pick survives; a canonical default is decided here too.
+      referenceImageId: derived.referenceImageId,
       nextAttemptAt: null,
       ...(derived.failure ? { failures: [...turn.failures, { code: derived.failure, at: nowMs() }] } : {}),
     });
@@ -216,8 +219,8 @@ export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
     // burning the per-slot retries below on guaranteed misses. Nothing was
     // reserved, so nothing to refund; the turn stays ready with its failure
     // entry (the delivered-short Retry UI, same as the HTTP path).
-    if (turn.referenceImageId) {
-      const ref = await findUserImage(turn.userId, turn.referenceImageId);
+    if (derived.referenceImageId) {
+      const ref = await findUserImage(turn.userId, derived.referenceImageId);
       if (!ref || ref.characterLineageId !== session.characterLineageId) {
         await recordTurnFailure(turn.userId, turn, "generation_failed");
         return;

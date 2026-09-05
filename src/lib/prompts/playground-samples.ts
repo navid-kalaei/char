@@ -46,7 +46,15 @@ const BLUEPRINT = JSON.stringify({
     tics: ["nautical metaphors", "deflects with weather talk"],
     calibration_line: "Lonely's just quiet with bad press.",
   },
-  look: "windswept dark hair, oilskin coat, lantern light, grey sea behind",
+  visual: {
+    age_look: "mid thirties",
+    hair: "windswept dark hair",
+    eyes: "grey eyes",
+    skin: "wind-bitten fair skin",
+    build: "tall, lean",
+    marks: [],
+    outfit: "oilskin coat",
+  },
   scenario_seed:
     "A storm has wrecked {{user}}'s boat below the light. Mara shelters them for the night; the wreck report that ruined her sits open on the desk between them.",
   opening_angles: [

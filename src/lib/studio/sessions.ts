@@ -8,6 +8,7 @@
 // but generated images are referenced by id (no FK) and always survive.
 
 import { randomUUID } from "crypto";
+import { visualIdentityPatchSchema, type VisualIdentityPatch } from "@/lib/images/visual-identity";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { studioActive, studioSession, studioTurn } from "@/db/schema/studio";
@@ -54,6 +55,10 @@ export interface StudioSessionRow {
   lastSelectedImageId: string | null;
   /** The LLM lore-hook opener, once generated — see studio.ts. */
   openerText: string | null;
+  /** This session's trait override over the character's pinned visual identity
+   *  ("give her silver hair") — layered at prompt time, never written to the
+   *  character. Null = none. Parsed at the row boundary (rule 4). */
+  visualOverride: VisualIdentityPatch | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -86,8 +91,27 @@ const statusSchema = z.enum(["queued", "ready", "declined", "failed"]);
 type RawTurn = typeof studioTurn.$inferSelect;
 type RawSession = typeof studioSession.$inferSelect;
 
-function toSessionRow(r: RawSession): StudioSessionRow {
-  return { ...r, titleLocked: r.titleLocked };
+export function toSessionRow(r: RawSession): StudioSessionRow {
+  const override = visualIdentityPatchSchema.safeParse(r.visualOverride);
+  return {
+    ...r,
+    titleLocked: r.titleLocked,
+    visualOverride: override.success && Object.keys(override.data).length > 0 ? override.data : null,
+  };
+}
+
+/** Record a studio trait change on THIS session only — the Studio explores, it
+ *  never edits the character (creator_cast_member.visual is untouched). The
+ *  canonical reference is not used while an override is active (turns.ts). */
+export async function setSessionVisualOverride(
+  userId: string,
+  session: StudioSessionRow,
+  patch: VisualIdentityPatch,
+): Promise<void> {
+  await db
+    .update(studioSession)
+    .set({ visualOverride: patch, updatedAt: nowMs() })
+    .where(and(eq(studioSession.userId, userId), eq(studioSession.id, session.id)));
 }
 
 export function toTurnRow(r: RawTurn): StudioTurnRow {
@@ -227,6 +251,7 @@ export async function createStudioSession(
     lowBalanceWarnedAt: null,
     lastSelectedImageId: null,
     openerText: null,
+    visualOverride: null,
     createdAt: now,
     updatedAt: now,
   };

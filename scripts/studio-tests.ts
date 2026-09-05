@@ -60,6 +60,10 @@ process.env.CHAR_FAKE_IMAGE = "1";
 // The suite fires many assistant tasks for ONE user in seconds — the per-user
 // task brake (default 10/min) is not what's under test and must not flake it.
 process.env.CHAR_LLM_TASK_RATE_PER_MIN = "1000";
+// The visual-consistency section renders in-process (generateImage reads its
+// per-user bucket at module load) — same raise the booted server gets below.
+process.env.CHAR_IMAGE_RATE_PER_MIN = "1000";
+process.env.CHAR_IMAGE_RATE_PER_DAY = "100000";
 
 /** One canned studio_turn JSON per phase — the test process swaps its OWN env
  *  between in-process calls; the booted server keeps READY for the whole run. */
@@ -70,6 +74,8 @@ const REPLY_READY = JSON.stringify({
   orientation: "portrait",
   chips: ["More like this"],
   decline: null,
+  useReference: true,
+  traitChange: null,
 });
 const REPLY_DECLINE = JSON.stringify({
   reply: "I can't make it that graphic — want me to adjust it?",
@@ -78,6 +84,8 @@ const REPLY_DECLINE = JSON.stringify({
   orientation: null,
   chips: ["A calmer scene", "A different outfit"],
   decline: "content",
+  useReference: true,
+  traitChange: null,
 });
 // 3 chips on purpose: the live probe showed real models drift past "exactly 2"
 // at strike ≥ 2, so deriveAssistant clamps — this reply proves the clamp.
@@ -88,6 +96,8 @@ const REPLY_DECLINE_3CHIPS = JSON.stringify({
   orientation: null,
   chips: ["A calmer scene", "A different outfit", "A new setting"],
   decline: "content",
+  useReference: true,
+  traitChange: null,
 });
 // A generating reply that drifts to 3 chips — the READY half of the ST4 clamp.
 const REPLY_READY_3CHIPS = JSON.stringify({
@@ -97,6 +107,8 @@ const REPLY_READY_3CHIPS = JSON.stringify({
   orientation: "portrait",
   chips: ["put her by the water", "same look in the rain", "a wider shot of the quay"],
   decline: null,
+  useReference: true,
+  traitChange: null,
 });
 const REPLY_FAILGEN = JSON.stringify({
   reply: "On it.",
@@ -105,6 +117,8 @@ const REPLY_FAILGEN = JSON.stringify({
   orientation: null,
   chips: [],
   decline: null,
+  useReference: true,
+  traitChange: null,
 });
 const fakeEnv = (reply: string) => `prompt=200;completion=80;cost=0.0005;reply=${reply}`;
 process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
@@ -292,7 +306,7 @@ async function seedCharacter(
  *  `message` — the server-assembled strings audit ST1/ST2 are about. Read off
  *  `llm_task_run.variables`, where the executor records the validated set; keyed
  *  on the message because that is what makes ONE turn identifiable from outside. */
-async function taskVariables(message: string): Promise<{ history: string; character_sheet: string }> {
+async function taskVariables(message: string): Promise<{ history: string; character_sheet: string; pinned_look: string }> {
   const { rows } = await pgPool.query<{ variables: Record<string, string> | null }>(
     `SELECT variables FROM llm_task_run
       WHERE task = 'studio_turn' AND variables->>'message' = $1
@@ -300,7 +314,7 @@ async function taskVariables(message: string): Promise<{ history: string; charac
     [message],
   );
   const v = rows[0]?.variables ?? {};
-  return { history: v.history ?? "", character_sheet: v.character_sheet ?? "" };
+  return { history: v.history ?? "", character_sheet: v.character_sheet ?? "", pinned_look: v.pinned_look ?? "" };
 }
 
 /** Raw catalog seed (the character-publish suite's pattern): a published
@@ -1447,6 +1461,133 @@ async function run(): Promise<void> {
   }
 
   // ── LLM lore-hook opener (slice 5) ──────────────────────────────────────
+  // ── Visual consistency (2026-09-06): pinned look → server-composed identity,
+  // default img2img from the canonical avatar, session-scoped trait override ──
+  console.log("\nVisual consistency — pinned look, default reference, session override\n");
+  {
+    const { pickStudioModel } = await import("@/lib/studio/models");
+    const { generateImage } = await import("@/lib/images/generate");
+    const { applyImageAsAvatar, deleteUserImage } = await import("@/lib/images/library");
+    const { getMemberByLineage } = await import("@/lib/characters/creator-store");
+    const { setSessionVisualOverride } = await import("@/lib/studio/sessions");
+    const { renderVisualIdentity } = await import("@/lib/images/visual-identity");
+    const { readSettings } = await import("@/lib/settings/settings");
+
+    const vChar = await seedCharacter(ownerId, "vi", "Vera", { age: "31", pronouns: "she/her", hook: "she owes you" });
+    const { idea: vIdea } = await createOrReopenIdea(ownerId, `studio visual ${RUN}`);
+    const vMember = await createCastMember(ownerId, { lineageId: vChar.lineageId, ideaId: vIdea.id });
+    if (!vMember) throw new Error("visual cast member insert failed");
+    const VISUAL = { age_look: "early thirties", hair: "cropped silver hair", eyes: "grey eyes", skin: "pale skin", build: "tall, wiry", marks: ["harbour tattoo"], outfit: "oilskin coat" };
+    // No product path writes a pinned visual except the blueprint (creator-build); the
+    // suite pins it directly, the way the build would have.
+    await pgPool.query(`UPDATE creator_cast_member SET visual = $2::jsonb WHERE id = $1`, [vMember.id, JSON.stringify(VISUAL)]);
+
+    // The canonical portrait: rendered on the model the READY reply's style resolves
+    // to (the default-reference gate requires the turn's model to match it), then
+    // picked as the avatar — which is what records the reference.
+    const vTier = (await readSettings(ownerId)).studioQuality;
+    const vModel = await pickStudioModel(vTier, "photorealistic");
+    if (!vModel) throw new Error("no studio model for the visual tests");
+    const canon = await generateImage(ownerId, { modelId: vModel.id, characterLineageId: vChar.lineageId, prompt: "canonical portrait", orientation: "portrait" });
+    check("visual: canonical portrait rendered", canon.ok, canon.ok ? "" : canon.code);
+    if (!canon.ok) throw new Error("canonical render failed");
+    const picked = await applyImageAsAvatar(ownerId, canon.ref, { kind: "character", characterLineageId: vChar.lineageId });
+    check("visual: picking the avatar records the canonical reference on the member", picked.ok && (await getMemberByLineage(ownerId, vChar.lineageId))?.referenceImageId === canon.id);
+
+    const vCreated = await asJson(await owner.fetch("/api/studio/sessions", json({ characterRef: vChar.shortId })));
+    const vSess = await resolveStudioSession(ownerId, (vCreated.session as { id: string }).id);
+    if (!vSess) throw new Error("visual session vanished");
+    const identity = (v: typeof VISUAL) => renderVisualIdentity(v, "she/her", vModel.promptFormat, { outfit: false });
+    const turnRow = async (ref: string) =>
+      (await pgPool.query<{ reference_image_id: string | null; image_prompt: string | null }>(
+        `SELECT reference_image_id, image_prompt FROM studio_turn WHERE id = $1`, [await turnUuid(ref)],
+      )).rows[0];
+
+    // 1. Default reference + server-composed identity.
+    process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
+    const v1 = await createStudioTurn(ownerId, vSess, "smile at the camera");
+    check("default reference: the turn renders img2img from the canonical avatar", v1.ok && v1.turn.reference?.id === canon.ref);
+    const r1 = v1.ok ? await turnRow(v1.turn.id) : undefined;
+    check("default reference: persisted on the turn row", r1?.reference_image_id === canon.id);
+    check(
+      "pinned look: identity composed SERVER-side in the model's format, the assistant's scene after it",
+      r1?.image_prompt?.startsWith(identity(VISUAL)) === true && (r1?.image_prompt?.includes("a striking portrait, warm light") ?? false),
+      r1?.image_prompt ?? "",
+    );
+    const vVars = await taskVariables("smile at the camera");
+    check("pinned look: the assistant saw the traits + reference availability, and no prose Look line", vVars.pinned_look.includes("hair: cropped silver hair") && vVars.pinned_look.includes("reference portrait: available") && !vVars.character_sheet.includes("Look:"));
+    check("pinned look: a member WITHOUT a visual still gets (none)", (await taskVariables("a portrait on the quay")).pinned_look === "(none)");
+    if (v1.ok) {
+      const img1 = await generateStudioTurnImage(ownerId, v1.turn.id);
+      const p1 = img1.ok
+        ? (await pgPool.query<{ params: { referenceImageId?: string; strength?: number } }>(`SELECT params FROM generated_image WHERE id = $1`, [await imageUuid(img1.image.id)])).rows[0]?.params
+        : undefined;
+      check(
+        "default reference: the render's provenance carries the canonical id + strength",
+        p1?.referenceImageId === canon.id && typeof p1?.strength === "number",
+        img1.ok ? JSON.stringify(p1) : `${img1.code}: ${img1.message}`,
+      );
+    }
+
+    // 2. The assistant judges the shot can't be seeded → no reference.
+    process.env.CHAR_FAKE_INFERENCE = fakeEnv(JSON.stringify({ ...JSON.parse(REPLY_READY), useReference: false }));
+    const v2 = await createStudioTurn(ownerId, vSess, "full body on the beach");
+    check("useReference:false → txt2img (no reference), still ready", v2.ok && v2.turn.status === "ready" && v2.turn.reference === null);
+
+    // 3. A non-portrait shot → no reference.
+    process.env.CHAR_FAKE_INFERENCE = fakeEnv(JSON.stringify({ ...JSON.parse(REPLY_READY), orientation: "landscape" }));
+    const v3 = await createStudioTurn(ownerId, vSess, "a wide shot of the quay");
+    check("landscape orientation → no default reference", v3.ok && v3.turn.reference === null);
+
+    // 4. A trait change is a SESSION override: the member is untouched, this and the
+    // next turn render the changed trait, and the avatar reference is dropped.
+    process.env.CHAR_FAKE_INFERENCE = fakeEnv(JSON.stringify({ ...JSON.parse(REPLY_READY), useReference: false, traitChange: { hair: "long red hair" } }));
+    const v4 = await createStudioTurn(ownerId, vSess, "give her long red hair");
+    const r4 = v4.ok ? await turnRow(v4.turn.id) : undefined;
+    check("trait change: this turn renders the changed trait and no reference", r4?.image_prompt?.includes("long red hair") === true && !r4.image_prompt.includes("cropped silver hair") && r4.reference_image_id === null, r4?.image_prompt ?? "");
+    check("trait change: the session carries the override", (await resolveStudioSession(ownerId, vSess.shortId))?.visualOverride?.hair === "long red hair");
+    check("trait change: the CHARACTER is unchanged (the Studio never edits it)", (await getMemberByLineage(ownerId, vChar.lineageId))?.visual?.hair === "cropped silver hair");
+    process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
+    const vSessAfter = await resolveStudioSession(ownerId, vSess.shortId);
+    if (!vSessAfter) throw new Error("visual session vanished after override");
+    const v5 = await createStudioTurn(ownerId, vSessAfter, "smile again");
+    const r5 = v5.ok ? await turnRow(v5.turn.id) : undefined;
+    check("trait change: the NEXT turn in the session keeps the override and skips the avatar reference", r5?.image_prompt?.includes("long red hair") === true && r5.reference_image_id === null);
+    check("trait change: the assistant is told which traits are overridden", (await taskVariables("smile again")).pinned_look.includes("session override active: hair"));
+
+    // 5. A NEW session on the same character starts from the pinned record.
+    const vCreated2 = await asJson(await owner.fetch("/api/studio/sessions", json({ characterRef: vChar.shortId })));
+    const vSess2 = await resolveStudioSession(ownerId, (vCreated2.session as { id: string }).id);
+    if (!vSess2) throw new Error("second visual session vanished");
+    const v6 = await createStudioTurn(ownerId, vSess2, "a quiet portrait");
+    const r6 = v6.ok ? await turnRow(v6.turn.id) : undefined;
+    check("new session: no override — pinned hair and the avatar reference are back", r6?.image_prompt?.includes("cropped silver hair") === true && r6.reference_image_id === canon.id);
+
+    // 6. An explicit ↪ reference wins over the gate, even when useReference is false.
+    process.env.CHAR_FAKE_INFERENCE = fakeEnv(JSON.stringify({ ...JSON.parse(REPLY_READY), useReference: false }));
+    const v7 = await createStudioTurn(ownerId, vSess2, "same face, stormier", canon.ref);
+    check("explicit reference wins over useReference:false", v7.ok && v7.turn.reference?.id === canon.ref);
+    process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
+
+    // 7. Isolation: another user cannot override this session; the look route is 409 on a pinned member.
+    await setSessionVisualOverride(otherId, vSess2, { hair: "green hair" });
+    check("🔒 a foreign override write is a no-op", (await resolveStudioSession(ownerId, vSess2.shortId))?.visualOverride === null);
+    const lookPinned = await owner.fetch(`/api/ideas/${vIdea.shortId}/cast/${vMember.shortId}/look`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ look: "anything" }) });
+    const lookPinnedBody = await asJson(lookPinned);
+    check("look route: 409 visual_pinned on a pinned member", lookPinned.status === 409 && lookPinnedBody.code === "visual_pinned", `${lookPinned.status} ${JSON.stringify(lookPinnedBody)}`);
+    const lookLegacy = await owner.fetch(`/api/ideas/${idea.shortId}/cast/${memberRef.shortId}/look`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ look: "a legacy look line" }) });
+    check("look route: still 200 on a pre-visual member", lookLegacy.status === 200, `${lookLegacy.status} ${JSON.stringify(await asJson(lookLegacy))}`);
+
+    // 8. The avatar replaced by other bytes (hash mismatch) → no default; the canonical
+    // image deleted → txt2img, the turn still ready (a default never fails a turn).
+    await pgPool.query(`UPDATE character_card SET avatar_hash = 'deadbeef' WHERE card_id = (SELECT current_card_id FROM character_lineage WHERE id = $1)`, [vChar.lineageId]);
+    const v8 = await createStudioTurn(ownerId, vSess2, "one more");
+    check("avatar replaced (hash mismatch) → no default reference", v8.ok && v8.turn.reference === null);
+    await deleteUserImage(ownerId, canon.ref);
+    const v9 = await createStudioTurn(ownerId, vSess2, "and another");
+    check("canonical image deleted → txt2img, turn still ready", v9.ok && v9.turn.status === "ready" && v9.turn.reference === null);
+  }
+
   console.log("\nLLM lore-hook opener\n");
 
   // char2Sess (seeded earlier for the cross-character reference test) never
