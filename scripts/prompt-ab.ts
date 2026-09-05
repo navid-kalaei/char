@@ -48,6 +48,13 @@ const { values: args } = parseArgs({
     user: { type: "string", default: "User" },
     model: { type: "string", default: "char-deep-0813" },
     "max-tokens": { type: "string", default: "900" },
+    /** `off` sends reasoning:{enabled:false} — the ONLY lever that actually
+     *  changes DeepSeek V4 Pro's thinking through OpenRouter (2026-09-05:
+     *  reasoning.max_tokens 100 → 220–625 tokens; effort low/high → no change). */
+    reasoning: { type: "string", default: "on" },
+    /** Write every sample's full reply text to this JSON file — the input for
+     *  the runbook's blind pairwise quality judge (§5). */
+    dump: { type: "string" },
   },
 });
 
@@ -147,6 +154,7 @@ async function main(): Promise<void> {
   console.log(`host=${HOST} n=${N} stops=${args.stops}${stop.length ? ` ${JSON.stringify(stop)}` : ""} max_tokens=${MAX_TOKENS} bound=${BOUND ?? "none"} model=${backend.model}\n`);
 
   const rows: { ms: number; ttft: number | null; len: number; finish: string | null; reason: number; leak: boolean; head: string }[] = [];
+  const texts: string[] = [];
   for (let i = 0; i < N; i++) {
     const t0 = Date.now();
     const payload = { messages, stream: true, stop, max_tokens: MAX_TOKENS, temperature: 1, top_p: 1 } as Parameters<typeof streamNativeGenerate>[1];
@@ -155,6 +163,7 @@ async function main(): Promise<void> {
       managed: true,
       providerPrefs: { order: [HOST], allowFallbacks: false },
       reasoningMaxTokens: BOUND,
+      disableReasoning: args.reasoning === "off",
     });
     if (!resp.ok || !resp.body) {
       console.log(`#${String(i).padStart(2)} HTTP ${resp.status}`);
@@ -171,6 +180,7 @@ async function main(): Promise<void> {
       } else if (ev.type === "finish") finish = ev.rawReason;
       else if (ev.type === "usage") reason = ev.reasoningTokens ?? 0;
     }
+    texts.push(text);
     const head = text.trim().slice(0, 300);
     const row = { ms: Date.now() - t0, ttft, len: text.length, finish, reason, leak: LEAK.test(head), head: head.slice(0, 80).replace(/\n/g, "⏎") };
     rows.push(row);
@@ -187,9 +197,14 @@ async function main(): Promise<void> {
   for (const r of rows) finishes[r.finish ?? "none"] = (finishes[r.finish ?? "none"] ?? 0) + 1;
   const empties = rows.filter((r) => r.len === 0).length;
   const leaks = rows.filter((r) => r.len > 0 && r.leak).length;
-  console.log(`\n== ${HOST} · ${VARIANT} · stops=${args.stops} · bound=${BOUND ?? "none"} ==`);
+  console.log(`\n== ${HOST} · ${VARIANT} · stops=${args.stops} · bound=${BOUND ?? "none"} · reasoning=${args.reasoning} ==`);
   console.log(`samples=${rows.length} EMPTY=${empties}/${rows.length} LEAK=${leaks}/${rows.length} finish=${JSON.stringify(finishes)}`);
   console.log(`ttft_med=${med(rows.map((r) => r.ttft ?? 0))}ms total_med=${med(rows.map((r) => r.ms))}ms reasoning_med=${med(rows.map((r) => r.reason))} len_med=${med(rows.map((r) => r.len))}`);
+  if (args.dump) {
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(args.dump, JSON.stringify({ host: HOST, variant: VARIANT, stops: args.stops, bound: BOUND ?? null, reasoning: args.reasoning, texts }, null, 2));
+    console.log(`dumped ${texts.length} replies → ${args.dump}`);
+  }
   await pgPool.end();
 }
 

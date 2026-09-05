@@ -180,3 +180,47 @@ needed raising ("could not rewrite the price block for char-deep" while
 char-deep was untouched): it read an unchanged block as an unmatched one. Fixed
 to test the match, not the text change.
 
+## Addendum 3: the reasoning bound is a nudge; chat now runs with reasoning OFF
+
+Phase 3 of the follow-up plan set out to lower `reasoning.max_tokens` 600 → 300.
+It does not do what the partition assumed:
+
+| host | `reasoning.max_tokens` | thinking tokens (4 samples) | median |
+|---|---|---|---|
+| BaseTen | 100 | 220, 546, 231, 625 | 388 |
+| BaseTen | 2000 | 528, 501, 308, 404 | 452 |
+| BaseTen | none | 577, 223, 612, 564 | 570 |
+| Parasail | 100 | 636, 304, 297, 380 | 342 |
+| Parasail | none | 289, 356, 768, 940 | 562 |
+
+`effort` low / medium / high: 383 / 420 / 465 — noise. `effort` + `max_tokens`
+together: HTTP 400. **`reasoning:{enabled:false}`: 0 thinking tokens, every
+reply `stop`.** The only lever that moves DeepSeek V4 Pro's thinking through
+OpenRouter is off/on.
+
+Harness, n=16, shipped pin, stops on:
+
+| | reasoning ON (bound 600) | reasoning OFF |
+|---|---|---|
+| long-answer prompt, BaseTen — `length` / empties / leaks | 13/16 / 0 / 0 | **0/16** / 0 / 0 |
+| long-answer prompt, BaseTen — TTFT / total | 4.9 s / 8.3 s | **0.86 s / 4.6 s** |
+| normal prompt, BaseTen — TTFT / total / reply chars | 4.1 s / 7.5 s / 1289 | **0.95 s / 4.5 s** / 1195 |
+| long-answer prompt, Parasail — TTFT / total | 7.8 s / 13.6 s | **1.0 s / 6.4 s** |
+
+Quality (runbook §5 pairwise gate, 4 blinded pairs on the normal prompt, fresh
+judge each, order randomised): **2–2**, margins 2–3 both ways — no detectable
+difference; both losing replies in each direction were continuity slips, not
+prose. Owner decision: chat turns on `char-deep-0813` run with reasoning OFF.
+
+Shipped: catalog `reasoningInChat: false` (dev, staging, production); the chat
+route derives `forChatTurn(model)` — reasoning false, multiplier 1 — and hands
+that ONE view to the reply cap, the hold and the timeout, and sends
+`reasoning:{enabled:false}`. Task paths (creator, studio, screens) unchanged.
+Live through the app, 8 turns: `cap=768/768`, thinking 0, `stop` 8/8, 0 errors,
+0 retries, first byte 1.1–2.0 s (was 4–8 s), turn 4.4–6.4 s (was 7–18 s), and
+no thinking tokens billed to the user.
+
+The partition (`reasoningBudget` → `reasoning.max_tokens`) stays in for models
+that keep reasoning on; its comment now says what it is — a nudge — and the
+reply-cut notice is what tells the user when the pot still ran out.
+
