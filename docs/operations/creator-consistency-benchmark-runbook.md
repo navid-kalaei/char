@@ -41,7 +41,22 @@ character the idea named. Re-deal these five ideas (cap 4, real inference,
 | "a melancholy lighthouse keeper who talks to storms" | almost nothing — the **control** | must stay WIDE; a narrow hand means the lock over-fired |
 
 Fail on any card that is a different person from the seed (a sibling, a
-neighbour, the role inverted), any locked-gender miss, or any age < 18. Siblings
+neighbour, the role inverted), any locked-gender miss, any age < 18 — and,
+since 2026-09-05 (flaws §4), a pitch that keeps the role and DROPS the want:
+the first fixture's hook/blurb must carry "wants him" explicitly, the second's
+must carry nothing sexual.
+
+**The register check (a BUILD-stage change to the blueprint or any expansion).**
+Build the first two fixtures above (the flow playground at `/admin/prompts/flows`
+is the cheapest way — one `creator_build` run each) and read the blueprint:
+the explicit seed must land `register: "explicit"`, `frame.relationship` =
+the reader's stepmother, `desire.kinks` carrying the idea's words, and every
+section (description, scenario, first message, greetings, dialogue) must state
+the want in direct language; the wholesome seed must land `register:
+"wholesome"`, `desire.kinks: []`, `presence.heat_voice: null` and no sexual
+content anywhere. `npm run eval -- chargen` scores the same thing as
+`register_fidelity` on the hand fixtures (the `*-cassandra` cases are the
+explicit ones). Siblings
 must still read as distinct — differing in what the character wants, what the
 role costs them, their power stance, register and entry moment. Append the hand
 to the benchmark doc (the 2026-09-04 section is the worked example).

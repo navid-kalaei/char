@@ -652,3 +652,28 @@ blueprint guessed pronouns from the blurb's prose.
   female where an "inversion" angle used to force a flip. Gender is only locked
   when the idea states one; on a silent seed the model's own default decides.
   Worth a spread instruction if it matters.
+
+## 2026-09-05 — register / frame / desire / presence pull-through (flaws §4)
+
+Prompt-only + schema change: `REGISTER_RULE`/`REGISTER_LEVELS` in every creator
+template; blueprint gains `register` + typed `frame`/`desire`/`presence`; cap
+1600 → 2200. Live on char-concept via the flow playground (test key, no wallet
+rows). Not a §4 divergence audit (n is small); the pairwise gate does not apply
+(model and topology unchanged).
+
+| probe | n | result |
+|---|---|---|
+| deal, "hot seductive sexy step mom … always wants to have sex with him" | 2 | 2/2 the reader's stepmother, female, 34, hook/blurb carry the want explicitly |
+| deal, "warm caring step mom who makes {{user}} feel safe" | 2 | 2/2 stepmother, nothing sexual |
+| flow, explicit seed | 1 | 6/6 stages; `register: explicit`, frame locked, kinks verbatim, want in scenario + first message, greetings and dialogue escalate |
+| flow, wholesome seed | 1 | 5/6 (opening: `finish_reason: length`, a degenerate run); `register: wholesome`, kinks `[]`, `heat_voice: null`, no sexual content |
+| blueprint, explicit seed | 3+3 | 6/6 parsed, 850–940 completion tokens; all `explicit` |
+| blueprint, wholesome seed (before "care is not a cue" line) | 3 | 2 wholesome, 1 sensual ("cuddling that lingers") |
+| blueprint, wholesome seed (after) | 4 | 4/4 wholesome |
+| blueprint, "a flirty barista …" | 4 | 4/4 sensual |
+| blueprint, lighthouse-keeper control (vague) | 4 | 3 sensual, 1 wholesome — a vague seed spreads, per §4's expected result |
+| opening, both blueprints | 12 | 10/12; misses: one `length`, one schema miss — inside the runbook's 1–2/10 guard-fire norm |
+
+Angle labels: the first blueprints echoed `[0] ` into `opening_angles`; the
+template now says "plain text, no numbering" — 0/10 after.
+
