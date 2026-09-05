@@ -1,7 +1,7 @@
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:k3Ytdde1FiDoXQ==,iv:iIr2ZvPpCU0bCKrW2J/HNvdMPZ3nAL3GW774Pd3oerc=,tag:NlCBYxlDMQKnO1HMMt7WUw==,type:str]
-        apiKey: ENC[AES256_GCM,data:PWAffblaTeOf+sbKVmxp+8yf5/0QtA/Il/Qxuyj5HyX6Xg92FpocmH25pQA/8AKlJeP/e9RouIOC/CBF05ctw03dJPvbYpet8g==,iv:EqPY6N+Q6R5UBgn18SJlUDinIMQvb5knWdDdcfR02+8=,tag:dJ5fzlUexG50DKhDiIFfdg==,type:str]
+        provider: ENC[AES256_GCM,data:xOQTnqwzzHjVBw==,iv:9V70FdoeURXTxjp4+F9g9HSNbFqJKHzqIymVgEkZqds=,tag:aSXUAUcI+7C1NGatii9x4w==,type:str]
+        apiKey: ENC[AES256_GCM,data:GDbU0WTYqXrFi+PLLcilBGA6nCqMsPZQjfnvFQjkzxl9lMO6kz/YB8RKQWmca72ELULY0zagsya8cFXRvpTyNBsK4mrx5TZlYg==,iv:gaNvM2a+cyrpOEUkBBJC/9wqtAjyvWS1SASXuJQmSo4=,tag:WXgjTPo0Elxn2a++xDC5sQ==,type:str]
 defaultModelId: char-deep-0813
 extractionModelId: char-extract
 catalog:
@@ -599,8 +599,8 @@ catalog:
       # Backend real cost 2026-08-05 (OpenRouter): in $0.25/M, out $0.75/M — the
       # old 0.3/0.3 sat BELOW output cost (audit F2's first live catch).
       price:
-        inputPerMillion: 0.8
-        outputPerMillion: 2.3
+        inputPerMillion: 2.4
+        outputPerMillion: 3
       # 32000, not 32768: Nebius serves qwen2.5-vl-72b at 32000 and allow_fallbacks
       # means it can take the call. The old 32768 was read off the MODEL-level max
       # and would 502 a full prompt on Nebius — and the screen fails CLOSED, so that
@@ -616,6 +616,9 @@ catalog:
         # + image-part; a model swap here is an /admin/prompts repin away.
         - credential: or-primary
           model: qwen/qwen2.5-vl-72b-instruct
+          cost:
+            inputPerMillion: 0.8
+            outputPerMillion: 1
           priority: 1
     - id: char-extract
       name: 'Mistral: Mistral Small 3'
@@ -650,8 +653,8 @@ catalog:
       # Priced at ~2× backend cost (house rule, cf. image-model-pricing.md).
       # Backend real cost 2026-08-12 (OpenRouter list): in $0.50/M, out $3.15/M.
       price:
-        inputPerMillion: 1.5
-        outputPerMillion: 9.5
+        inputPerMillion: 3.6
+        outputPerMillion: 12
       contextWindow: 202752
       structuredOutput: true
       # GLM-5.2 IS a reasoning backend, so the flag + multiplier are set even though
@@ -673,8 +676,8 @@ catalog:
           priority: 1
           # Real backend COGS (Item 11 seam) — OpenRouter list price 2026-08-12.
           cost:
-            inputPerMillion: 0.77
-            outputPerMillion: 2.56
+            inputPerMillion: 1.2
+            outputPerMillion: 4
           providerPrefs:
             order:
                 - deepinfra
@@ -684,14 +687,14 @@ sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBiQUI3SWhIYmZTMXRWRFFV
-            UEJNTU5TbXZaayttaTE1SFRjTXdzb1JiTmdFCnA4ZGtIOFk5T0VUdzgrN2psT0dD
-            RUs1NXA5UkV3V1NJbWxOZk1PaSs5RHMKLS0tIGs3NmpaaDdJSVpLYklJK3U0VkJC
-            SnJiRUNEZkpGNWZ4N2xDL25VUTFpa0UK0q4M51FEu9F39wlwriOMMptByAYSKbXh
-            O6lbbjwEDEfLXFm+rJ6Is3ETs3066dlX+UYM+r3uTeXzW3HAU00W/w==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAxcjVTOGN6NmxzdC9VVS9p
+            ZldQaWlpUDFGRXQ0bER4NHNZVXBjV1F0V3dNCjd5VjMrWGVQUjQ5c2RteVpkbDdq
+            dUdCQWdoRTNuekJ3NXduQjc1aUNpc00KLS0tIFVZQk44N2w3NGlrR2JZY1htOThL
+            UzQwVFRnTGxvT21jZ0dQUlhLY0xqRmcKWDcNbz23AS33z7p+tmmuXfERACc+oVED
+            ACqCsE9GRgrkku0qJ5JhBP/iALI48p6RlUB4JG04d0OtatBzDzEg1A==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-05T02:35:44Z"
-    mac: ENC[AES256_GCM,data:Av0lIYLcJ5h5MuyoEigctdIGJy6BnIiscyTS7VqMw3LMbg/fEUirWAI3tDIRLgT+wFDtCjVgMD2DjroVbILBAp2XTEC/6HluJSGcOmZsXYb2d7T20ST9ypenpsy28CL8Gh/Kcq8SokuAd/bjo2IOeqS6No0Jz44+qyZV9j9XDNQ=,iv:UCPRhkZFR4oWCu/WVzJnUcWFCKexMkU9peu7WlNTADY=,tag:9kBGrXVm9DoQFh6pBsvCwQ==,type:str]
+    lastmodified: "2026-09-05T06:06:34Z"
+    mac: ENC[AES256_GCM,data:80vsljcjL7LxD01VzW1S6CXxMvryl0jqRUvdVbqsNcaxkOCXDOurDWncChQ2741W2XwKcdS/ltKJOlpSLtwU07gm9g7Ayn4h03NBAH5zG5V2htc8IKfq8Snx25owpQJvWB8w+pmWnnrwBzoLSVECKQg3VCl3O8lUvu86Rl1PXcc=,iv:/4h8qQ8Tbls30450fLpplQE9CsadnQ3zT+ZJM4YrngM=,tag:R3P9tXqUZxEOSjK2ohJS/g==,type:str]
     version: 3.13.3

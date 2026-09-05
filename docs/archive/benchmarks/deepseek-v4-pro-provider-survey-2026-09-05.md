@@ -154,3 +154,29 @@ channel says `reply_budget_exhausted` with the fix in the copy.
 (a refusal) or `length` (budget), never under a diagnosed mid-stream error or a
 gone client, and meters exactly one turn.
 
+## Addendum 2: the two THIN rows, repriced (same day, owner decision)
+
+`catalog:reprice` had flagged `char-screen` (1.00×) and `char-concept` (1.95×).
+Root cause on both was the cost basis, not the price: `char-concept` carried
+Decart's *promo* rate ($0.77/$2.56) as its declared cost — the price-drift.md
+failure mode, a discount baked into cost — and `char-screen` declared none, so
+the guard compared against OpenRouter's live figure. Per the header rule (worst
+PINNED host, UNDISCOUNTED): `char-concept` cost → $1.20/$4.00 (Decart's list;
+DeepInfra is $0.75/$2.40 — dropping Decart from the pin would price at
+$2.30/$7.20, a pin decision left open), price → **$3.60/$12.00**;
+`char-screen` cost declared $0.80/$1.00 (its one host), price → **$2.40/$3.00**.
+Applied to dev (seeded), staging and production catalogs; `check:catalog` now
+99/99 with 0 MARGIN warnings.
+
+Both models are `showToUsers: false`. The creator's flat card/build prices are
+pinned to their own MEASURED per-card COGS (`SUGGESTION_COST_MICRO`,
+`creator-schema.test.ts`), not to these rows, so they did not move — but a
+higher cost basis means the 2026-08-12 measurement (688 µUSD/card) is due for
+the documented re-measure (one real deal, provider-reported cost). Pending the
+managed dev key's daily limit.
+
+`catalog:reprice --write` had a bug that aborted every run in which any row
+needed raising ("could not rewrite the price block for char-deep" while
+char-deep was untouched): it read an unchanged block as an unmatched one. Fixed
+to test the match, not the text change.
+
