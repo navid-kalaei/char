@@ -23,6 +23,7 @@
 // doesn't exist.
 
 import { randomUUID } from "crypto";
+import { visualIdentitySchema, type VisualIdentity } from "@/lib/images/visual-identity";
 import { and, asc, count, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import {
@@ -577,6 +578,28 @@ export interface CastMemberRow {
    *  before it lands. Read by the portrait batches AND by the studio's
    *  character sheet (audit ST2). */
   look: string | null;
+  /** The pinned visual identity (images/visual-identity.ts); null on a
+   *  pre-visual build. The studio renders its prompts' identity half from it. */
+  visual: VisualIdentity | null;
+  /** The canonical reference image (the current avatar's generated_image id),
+   *  or null. Resolved — ownership, liveness, hash — at use, never trusted raw. */
+  referenceImageId: string | null;
+}
+
+/** Record which generated image is the member's canonical reference — called
+ *  from the ONE avatar-apply core (images/library.ts applyImageAsAvatar). 0 rows
+ *  for a hand-made/imported character (no cast member) is the expected no-op. */
+export async function setMemberReferenceImage(
+  userId: string,
+  lineageId: string,
+  imageId: string,
+): Promise<boolean> {
+  const rows = await db
+    .update(creatorCastMember)
+    .set({ referenceImageId: imageId, updatedAt: nowMs() })
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.lineageId, lineageId)))
+    .returning({ id: creatorCastMember.id });
+  return rows.length > 0;
 }
 
 export async function getMember(userId: string, memberId: string): Promise<CastMemberRow | null> {
@@ -616,6 +639,11 @@ function castMemberRow(row: typeof creatorCastMember.$inferSelect | undefined): 
     status: row.status,
     sections: buildSectionsSchema.parse(row.sections),
     look: row.look,
+    visual: (() => {
+      const v = visualIdentitySchema.safeParse(row.visual);
+      return v.success ? v.data : null;
+    })(),
+    referenceImageId: row.referenceImageId,
   };
 }
 

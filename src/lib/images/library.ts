@@ -28,6 +28,7 @@ import { publishedImageUrl } from "@/lib/community/urls";
 import { imagePath, imageTilePath } from "@/lib/images/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { getCharacterById, characterToCardInput, updateCharacterCard } from "@/lib/characters/characters";
+import { setMemberReferenceImage } from "@/lib/characters/creator-store";
 import { getPersona, saveAvatar } from "@/lib/personas/personas";
 import type { GeneratedImageView } from "@/lib/validators";
 
@@ -172,6 +173,10 @@ export async function listUserImages(
 export interface OwnedImageRow {
   id: string;
   hash: string;
+  /** Catalog model the image was rendered on — the studio's default-reference
+   *  gate requires the turn's model to match it (img2img across checkpoints
+   *  does not carry identity). */
+  modelId: string;
   characterLineageId: string | null;
   personaId: string | null;
   /** Raw params jsonb — safeParse with generatedImageParamsSchema at use sites. */
@@ -190,6 +195,7 @@ export async function findUserImage(userId: string, ref: string): Promise<OwnedI
     .select({
       id: generatedImage.id,
       hash: generatedImage.hash,
+      modelId: generatedImage.modelId,
       characterLineageId: generatedImage.characterLineageId,
       personaId: generatedImage.personaId,
       params: generatedImage.params,
@@ -219,6 +225,7 @@ export async function findUserImageById(userId: string, id: string): Promise<Own
     .select({
       id: generatedImage.id,
       hash: generatedImage.hash,
+      modelId: generatedImage.modelId,
       characterLineageId: generatedImage.characterLineageId,
       personaId: generatedImage.personaId,
       params: generatedImage.params,
@@ -326,6 +333,9 @@ export async function applyImageAsAvatar(
   // Already the current avatar (the §10.3 copy makes the card's avatarHash the
   // generation's hash) → idempotent no-op: no re-save, no CAS window to lose.
   if (character.avatarHash === image.hash) {
+    // Still (re)record the canonical reference: a pre-visual row, or a pick of
+    // the image whose bytes already ARE the avatar, must end up pointing at it.
+    await setMemberReferenceImage(userId, target.characterLineageId, image.id);
     return { ok: true, kind: "character", avatarUrl: character.avatarPath, version: null, changed: false };
   }
   // Re-save the CURRENT card content with the new avatar. `character.cardId` is
@@ -338,6 +348,9 @@ export async function applyImageAsAvatar(
     new File([new Uint8Array(bytes)], "avatar.png", { type: "image/png" }),
     character.cardId,
   );
+  // The picked image is now the character's canonical reference: studio turns
+  // img2img from it by default (studio/turns.ts). No-op without a cast member.
+  await setMemberReferenceImage(userId, target.characterLineageId, image.id);
   return {
     ok: true,
     kind: "character",

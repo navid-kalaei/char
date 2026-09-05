@@ -300,7 +300,9 @@ export function blueprintWordCount(bp: CreatorBlueprintResult): number {
       bp.voice.register,
       ...bp.voice.tics,
       bp.voice.calibration_line,
-      bp.look,
+      ...(bp.visual
+        ? [bp.visual.age_look, bp.visual.hair, bp.visual.eyes, bp.visual.skin, bp.visual.build, ...bp.visual.marks, bp.visual.outfit]
+        : []),
       bp.scenario_seed,
       ...bp.opening_angles,
       ...(bp.lore_seeds ?? []).flatMap((s) => [s.title, ...s.keys, s.gist]),

@@ -464,7 +464,15 @@ const blueprint: CreatorBlueprintResult = {
     calibration_line:
       '"Forty metres down, nothing lies to you. Up here is the problem."',
   },
-  look: "windswept dark hair, oilskin coat, lantern light, grey sea behind",
+  visual: {
+    age_look: "mid thirties",
+    hair: "windswept dark hair",
+    eyes: "grey eyes",
+    skin: "wind-bitten fair skin",
+    build: "tall, lean",
+    marks: [],
+    outfit: "oilskin coat",
+  },
   scenario_seed:
     "The Tessera is tied off at Kell Point and {{user}} has just come aboard with a name she did not want to hear again.",
   opening_angles: [

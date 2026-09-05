@@ -76,6 +76,12 @@ import { generateImage } from "@/lib/images/generate";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { applyImageAsAvatar } from "@/lib/images/library";
 import { resolveImageModel, type ImageModel } from "@/lib/images/image-catalog";
+import {
+  renderVisualIdentity,
+  subjectTag,
+  visualIdentitySchema,
+  type PromptFormat,
+} from "@/lib/images/visual-identity";
 import { pickStudioModel } from "@/lib/studio/models";
 import { addEntry, createLorebook, deleteEntry, getLorebook } from "@/lib/lorebooks/lorebooks";
 import {
@@ -99,6 +105,7 @@ import {
   PORTRAIT_BATCH_SIZE,
   blueprintDriftWarnings,
   creatorBlueprintResultSchema,
+  storedBlueprintSchema,
   creatorDescriptionResultSchema,
   creatorDialogueResultSchema,
   creatorGreetingsResultSchema,
@@ -110,6 +117,7 @@ import {
   creatorStoryResultSchema,
   creatorVoiceResultSchema,
   type CreatorBlueprintResult,
+  type StoredBlueprint,
   type CreatorBuildDetailWire,
   type CreatorBuildSection,
   type CreatorBuildSections,
@@ -357,7 +365,18 @@ function fakeStageResult(
               tics: ["storm metaphors", "trailing ellipses"],
               calibration_line: '"The sea heard you first." (fake calibration)',
             },
-            look: "windswept dark hair, oilskin coat, lantern light, grey sea behind",
+            visual: {
+              age_look: "early forties",
+              hair: "windswept dark hair",
+              eyes: "grey eyes",
+              skin: "wind-bitten pale skin",
+              build: "tall, lean",
+              marks: ["salt-stiff braid"],
+              // The suites used to steer the fake image provider through the
+              // user-editable look line; the look is derived now, so a
+              // FAKE_IMAGE_* marker in the IDEA rides into the pinned outfit.
+              outfit: `${/FAKE_IMAGE_[A-Z_]+/.exec(vars.idea ?? "")?.[0] ?? "patched"} oilskin coat`,
+            },
             scenario_seed:
               "The light has been dark four years; tonight it is burning again and {{user}} came to ask why. (fake seed)",
             opening_angles: [
@@ -366,6 +385,30 @@ function fakeStageResult(
               "mid-storm, higher stakes",
             ],
             tone: ["melancholy", "wry"],
+            // The wholesome control: empty kinks, null heat — the register
+            // shape a non-sexual seed must build to (flaws audit §4).
+            register: "wholesome",
+            frame: {
+              relationship: "the keeper {{user}} keeps coming back to",
+              reader_role: "the visitor who asks about the light",
+              taboo: null,
+            },
+            desire: {
+              want: "to be asked why the light is burning, and not to answer",
+              dynamic: "guarded, lets you approach",
+              pace: "slow, across visits",
+              kinks: [],
+              turn_ons: ["someone who waits out a silence"],
+              turn_offs: ["being pitied"],
+              cost: "every visitor is a chance she has to refuse",
+              breaking_point: "being told the wreck was her fault",
+              aftercare: "makes tea without asking, says nothing about it",
+            },
+            presence: {
+              body: "tall, wind-bitten, salt in the seams of everything she owns",
+              flirt_style: "she does not; she notices, and lets you see her notice",
+              heat_voice: null,
+            },
           };
     }
     case "creator_build_profile":
@@ -1444,8 +1487,10 @@ export async function runBuild(build: BuildRow): Promise<void> {
     // section depends on another — a failed section never blocks a sibling,
     // and its free retry re-runs only its own call(s).
 
-    const storedBp = creatorBlueprintResultSchema.safeParse(build.blueprint);
-    let blueprint: CreatorBlueprintResult | null = storedBp.success ? storedBp.data : null;
+    // The lenient READ contract: a pre-visual stored row parses with
+    // `visual: null` and keeps rendering from its `look` line (creator-schema.ts).
+    const storedBp = storedBlueprintSchema.safeParse(build.blueprint);
+    let blueprint: StoredBlueprint | null = storedBp.success ? storedBp.data : null;
 
     const takeCost = (gen: StageGen<unknown>): void => {
       money.costMicro += gen.baseCostMicro;
@@ -1482,14 +1527,17 @@ export async function runBuild(build: BuildRow): Promise<void> {
           .update(creatorCastMember)
           .set({
             blueprint: gen.object,
-            // The look line lands ONCE and is user-editable after — a re-derived
-            // blueprint never clobbers a tuned look (wireframe §04).
-            ...(build.look ? {} : { look: gen.object.look }),
+            // The visual identity lands ONCE (the Studio never writes it), and the
+            // legacy `look` line lands ONCE as its prose rendering — a re-derived
+            // blueprint never clobbers either (wireframe §04).
+            ...(build.visual ? {} : { visual: gen.object.visual }),
+            ...(build.look ? {} : { look: derivedLook(gen.object) }),
             updatedAt: nowMs(),
           })
           .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
         build.blueprint = gen.object;
-        if (!build.look) build.look = gen.object.look;
+        if (!build.visual) build.visual = gen.object.visual;
+        if (!build.look) build.look = derivedLook(gen.object);
       }
       if (!idDone) {
         const id = blueprint.identity;
@@ -1889,9 +1937,9 @@ async function runFirstPortrait(
       sessionId: `build:${build.id}`,
       flowId: build.id,
       flowName: "creator_build",
-      prompt: portraitPrompt(
+      prompt: memberPortraitPrompt(
+        build,
         character?.name ?? "",
-        build.look ?? "",
         character?.identity?.pronouns ?? "",
         portraitModel.promptFormat,
       ),
@@ -1922,53 +1970,36 @@ async function runFirstPortrait(
   await mark("portrait", "done");
 }
 
-/** Pronouns → the leading subject the checkpoint keys on (audit I3).
- *  Deterministic, no LLM: the blueprint already pinned the pronouns, and the
- *  opening tokens are what decide the rendered gender and age — leave them out
- *  and the checkpoint's own bias decides instead (a she/her character came back
- *  a man). Matched on the FIRST pronoun token so "she/they" is still 1girl;
- *  anything unmapped or blank stays genderless rather than inventing one, but
- *  still carries `adult` (the 18+ platform rule the age drift breaks).
- *
- *  Format-aware for the same reason "painterly lighting" had to go: the count
- *  tag (`1girl`) is booru vocabulary, and the standard tier — every new
- *  character's default — is a PROSE photoreal checkpoint, where a danbooru
- *  token pulls toward illustration. The gender+age half, which carries the
- *  actual signal, is in both branches.
- *  Exported for creator-deal.test.ts (the §5.4 mapping cases). */
-export function subjectTag(pronouns: string, format: ImageModel["promptFormat"]): string {
-  const booru = format === "booru";
-  switch (pronouns.trim().toLowerCase().split("/")[0]?.trim()) {
-    // Not just pronouns: this field is filled from the concept's locked
-    // `gender` as well as from `identity.pronouns`, and callers legitimately
-    // hand it "her" / "female" / "woman". Matching only she/he/they sent all of
-    // those to the genderless default, which is a WRONG-gender portrait rather
-    // than a neutral one (flaws audit §5.4).
-    case "she":
-    case "her":
-    case "female":
-    case "woman":
-      return booru ? "1girl, adult woman" : "adult woman";
-    case "he":
-    case "him":
-    case "male":
-    case "man":
-      return booru ? "1boy, adult man" : "adult man";
-    case "they":
-    case "them":
-    case "nonbinary":
-    case "non-binary":
-      return booru ? "1person, androgynous, adult" : "androgynous adult";
-    default:
-      return booru ? "1person, adult" : "adult person";
-  }
-}
+// `subjectTag` moved to images/visual-identity.ts (it is an image concern shared
+// with the studio); re-exported for creator-deal.test.ts and the probe script.
+export { subjectTag };
+
 
 /** The rail's prompt: the subject tag, then the human-readable look line. The
  *  catalog's quality prefix/negatives are appended inside generateImage — never
  *  here, and that is also where STYLE lives, so no "painterly lighting" of our
  *  own to fight a photoreal checkpoint with.
  *  Exported for `probe:image-subject`, which renders one for real off it. */
+/** The ONE portrait prompt for a cast member — first avatar AND every "↻ 2
+ *  more" batch: the pinned visual identity rendered in the model's own prompt
+ *  family, or the legacy `look` line for a pre-visual member. */
+function memberPortraitPrompt(
+  build: Pick<BuildRow, "look" | "visual">,
+  name: string,
+  pronouns: string,
+  format: PromptFormat,
+): string {
+  const visual = visualIdentitySchema.safeParse(build.visual);
+  if (!visual.success) return portraitPrompt(name, build.look ?? "", pronouns, format);
+  return `${renderVisualIdentity(visual.data, pronouns, format, { outfit: true })}, Portrait of ${name.trim() || "the character"}, head and shoulders`;
+}
+
+/** The legacy `look` column, derived from the blueprint's visual block — what
+ *  the cast rail shows read-only and what a pre-visual reader still expects. */
+function derivedLook(bp: Pick<CreatorBlueprintResult, "visual" | "identity">): string {
+  return renderVisualIdentity(bp.visual, bp.identity.pronouns, "prose", { outfit: true });
+}
+
 export function portraitPrompt(
   name: string,
   look: string,
@@ -2456,9 +2487,9 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
       return;
     }
     const character = await getCharacterById(batch.userId, build.lineageId);
-    const prompt = portraitPrompt(
+    const prompt = memberPortraitPrompt(
+      build,
       character?.name ?? "",
-      build.look ?? "",
       character?.identity?.pronouns ?? "",
       model.promptFormat,
     );
@@ -2632,6 +2663,7 @@ export async function getMemberDetail(
     status: build.status,
     sections: buildSectionsSchema.parse(build.sections),
     look: build.look,
+    visualPinned: visualIdentitySchema.safeParse(build.visual).success,
     loreRestorable: prevLoreSchema.safeParse(build.prevLore).success,
     charge: build.charge,
     portraitBatch: latest
