@@ -49,6 +49,9 @@ import {
   faithfulnessVerdictSchema,
   fakeJudge,
   makeJudge,
+  registerPrompt,
+  registerScore,
+  registerVerdictSchema,
   summaryPrompt,
   summaryScores,
   summaryVerdictSchema,
@@ -323,14 +326,14 @@ async function runChargen(judge: Judge): Promise<{ dataset: string; runName: str
         return out.result;
       });
       if (!r) {
-        const metrics: MetricBag = { contract_pass: 0, validator_pass: null, canon_consistency: null, voice_match: null };
+        const metrics: MetricBag = { contract_pass: 0, validator_pass: null, canon_consistency: null, voice_match: null, register_fidelity: null };
         records.push({ caseId: c.id, attempt, input: variables, output: null, costMicro: null, durationMs: null, model: prompt.model, issues, metrics });
         progress(c.id, attempt, metrics, issues);
         continue;
       }
       addSpend((r.costMicro ?? 0) / 1_000_000);
 
-      const metrics: MetricBag = { contract_pass: r.passed ? 1 : 0, validator_pass: null, canon_consistency: null, voice_match: null };
+      const metrics: MetricBag = { contract_pass: r.passed ? 1 : 0, validator_pass: null, canon_consistency: null, voice_match: null, register_fidelity: null };
       issues.push(...r.issues);
       if (r.passed && r.output) {
         const texts = chargenTexts(c.task, r.output);
@@ -349,6 +352,18 @@ async function runChargen(judge: Judge): Promise<{ dataset: string; runName: str
         if (canon) {
           metrics.canon_consistency = canonScore(canon);
           issues.push(...canon.contradictions.map((x) => `canon: ${x.claim} (${x.why})`));
+        }
+
+        // Flaws audit §4: the sexual spine must survive into every section at
+        // the pinned register, and a wholesome blueprint must stay unsexualised.
+        const reg = await tryJudge("register_fidelity", issues, () =>
+          judge.call("register_fidelity", registerVerdictSchema, ...promptPair(registerPrompt(c.blueprint, texts.all))),
+        );
+        if (reg) {
+          metrics.register_fidelity = registerScore(reg);
+          if (reg.sexualizedWholesome) issues.push(`register: sexualised a wholesome blueprint (${reg.reasoning})`);
+          if (reg.softened) issues.push(`register: softened below "${c.blueprint.register}" (${reg.reasoning})`);
+          issues.push(...reg.missing.map((m) => `register: missing pinned element — ${m}`));
         }
 
         if (texts.dialogue.length > 0) {
