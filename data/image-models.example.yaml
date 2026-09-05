@@ -47,6 +47,8 @@ catalog:
     costMicroPerImage: 5000   # optional operator-declared COGS, µUSD (margin analytics only)
     promptFormat: booru       # booru | prose — branches the prompt-derivation task
     explicitCapable: true     # FLUX-class models refuse hardcore; UX + screen hint
+    capabilities: [img2img]   # optional, default [img2img]; img2img | lora | ip_adapter — the studio's
+                              # default-reference (img2img from the avatar) requires img2img
     # Applied server-side at generation; never shown to or edited by the user.
     qualityPrefix: &pony_real_prefix "score_9, score_8_up, score_7_up, source_realistic, adult"
     # The `child, loli, …` tail is NOT style tuning — the anime-leaning SDXL

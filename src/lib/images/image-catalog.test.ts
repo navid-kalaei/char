@@ -21,6 +21,7 @@ const model = (over: Partial<ImageModel>): ImageModel => ({
   costMicroPerImage: 10_000,
   promptFormat: "prose",
   explicitCapable: true,
+  capabilities: ["img2img"],
   backend: {
     provider: "novita",
     credential: "novita",
