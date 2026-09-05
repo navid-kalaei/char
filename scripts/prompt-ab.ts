@@ -55,6 +55,10 @@ const { values: args } = parseArgs({
     /** Write every sample's full reply text to this JSON file — the input for
      *  the runbook's blind pairwise quality judge (§5). */
     dump: { type: "string" },
+    /** Ablation: drop every SYSTEM message whose content matches this regex
+     *  (e.g. "^\\[Scene state\\]" or "^\\[Continuity\\]") before sending — the
+     *  with/without contrast for one composer block. */
+    "drop-system": { type: "string" },
   },
 });
 
@@ -126,7 +130,10 @@ function reshape(messages: Msg[], variant: string): Msg[] {
 
 async function main(): Promise<void> {
   const { messages: composed, from } = await loadPrompt();
-  const messages = reshape(composed, VARIANT);
+  const dropRe = args["drop-system"] ? new RegExp(args["drop-system"]) : null;
+  const kept = dropRe ? composed.filter((m) => !(m.role === "system" && dropRe.test(m.content))) : composed;
+  if (dropRe) console.log(`drop-system /${args["drop-system"]}/ removed ${composed.length - kept.length} system message(s)`);
+  const messages = reshape(kept, VARIANT);
   const tailRoles = messages.slice(-3).map((m) => m.role);
 
   const { loadCharConfig, getCredentialFrom } = await import("@/lib/billing/char-catalog");
