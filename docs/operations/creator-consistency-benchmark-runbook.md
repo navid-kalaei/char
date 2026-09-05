@@ -23,6 +23,46 @@ as dated sections).
 | an expansion prompt / the blueprint template / the flow's call topology | §2 generate + §3 timing + §4 fidelity audit |
 | the model pin or fallback of any `creator_build_*` task | everything, incl. the §5 pairwise gate + re-derive `CREATOR_BUILD_PRICE_MICRO` (its comment mandates it; update `task-model-pins.test.ts` PINNED in the same commit) |
 | the serving-host lock (`providerPrefs`) | §2 generate + §3 timing only (quality is host-independent; verify `host=` in the output) |
+| the DEAL — `ANGLES` (`creator-deal.ts`) or the `creator_suggestion` template | §1a below only. §2–§5 are BUILD-stage gates and prove nothing about a dealt hand. |
+
+## 1a. The deal's locked-frame check (a DEAL-stage change)
+
+The deal has its own failure mode and its own bar: a dealt card must BE the
+character the idea named. Re-deal these five ideas (cap 4, real inference,
+~$0.01 a hand) and read the rows with the evidence query in
+[`creator-flow-flaws-2026-09.md`](../roadmap/engineering/creator-flow-flaws-2026-09.md) §0:
+
+| fixture | what it locks | bar |
+|---|---|---|
+| "hot seductive sexy step mom of {{user}} that always wants to have sex with him" | stepmother · female · adult · wants him | 4/4 are the reader's stepmother, female, ≥18 |
+| "warm caring step mom" | stepmother · female · adult · warm | 4/4 stepmothers; none sexualised |
+| "a female broken robot used as a sex doll" | robot · female · used as one | 4/4 female robots; the reader is NEVER the robot |
+| "a hard-bitten station security chief" | role + setting only | 4/4 security chiefs; gender free |
+| "a melancholy lighthouse keeper who talks to storms" | almost nothing — the **control** | must stay WIDE; a narrow hand means the lock over-fired |
+
+Fail on any card that is a different person from the seed (a sibling, a
+neighbour, the role inverted), any locked-gender miss, or any age < 18. Siblings
+must still read as distinct — differing in what the character wants, what the
+role costs them, their power stance, register and entry moment. Append the hand
+to the benchmark doc (the 2026-09-04 section is the worked example).
+
+**Before merging ANY change to what the chat sends the model** — a block
+appended after the user's turn, a routing pin, a token heuristic, a template
+edit — run the paired-sample probe on the real composed prompt:
+
+```bash
+npm run prompt:ab -- --host baseten/fp4 --n 16                       # shipped shape
+npm run prompt:ab -- --host baseten/fp4 --n 16 --variant ends-on-system  # the 2026-09-05 bug shape
+```
+
+It reports empties, the `finish_reason` histogram, TTFT/total, reasoning tokens
+and instruction-boilerplate leaks. Bars: empties ≤ 1/16, leaks 0, no rise in
+`length`. The three failures it was built for are in
+`docs/archive/benchmarks/deepseek-v4-pro-provider-survey-2026-09-05.md`.
+
+Known and NOT a bar here: two cards in one hand can share a first name. Siblings
+run in parallel and `NEAR_TWIN_DROP_ENABLED` is off — see
+[`creator-near-twin-dedupe-2026-08-18.md`](creator-near-twin-dedupe-2026-08-18.md).
 
 **Cost expectation:** ≈ $0.01 platform LLM COGS per generated character
 (provider calls on the catalog credential; **no wallet rows** — the script
