@@ -32,6 +32,7 @@ import { releaseReserve } from "@/lib/billing/wallet";
 import { resolveUpstream } from "@/lib/inference/chat-inference";
 import type { FinishReason } from "@/lib/inference/finish-reason";
 import { assertNever } from "@/lib/utils";
+import { chatReasoningDisabled, forChatTurn } from "@/lib/billing/char-catalog";
 import { acquireChatSlot, CHAT_BUSY_RETRY_AFTER_SEC } from "@/lib/inference/chat-concurrency";
 import { reserveTurn, settleMeteredTurn } from "@/lib/billing/chat-billing";
 import { pumpTurn, type PumpResult } from "@/lib/inference/pump";
@@ -100,7 +101,7 @@ async function runTurn(
     settings,
     lorebooks,
     chat,
-    charModel,
+    charModel: catalogModel,
     isManaged,
     history,
     swipeIndex,
@@ -108,6 +109,12 @@ async function runTurn(
     continueBase,
     scene,
   } = prep.ctx;
+  // The model as THIS turn sees it: with `reasoningInChat: false` the reply
+  // cap, the hold and the timeout below all treat it as non-reasoning, and the
+  // provider call is sent with reasoning disabled. One derivation for all of
+  // them (char-catalog.ts `forChatTurn`).
+  const charModel = catalogModel ? forChatTurn(catalogModel) : null;
+  const disableReasoning = chatReasoningDisabled(catalogModel);
 
   // Item 13 SITE B — the tokenizer for THIS turn. For a managed turn
   // `settings.connection.model` is the BRANDED id (e.g. "char-prime"), which no
@@ -453,6 +460,7 @@ async function runTurn(
       stop,
       effMaxTokens: replyCap.provider,
       reasoningMaxTokens: replyCap.reasoningBudget,
+      disableReasoning,
       fakeOverride: body.fakeInference,
     });
 
@@ -877,6 +885,7 @@ async function runTurn(
         stop,
         effMaxTokens: replyCap.provider,
         reasoningMaxTokens: replyCap.reasoningBudget,
+        disableReasoning,
         fakeOverride: body.fakeInference,
       });
       return retry.upstream;

@@ -141,16 +141,15 @@ export interface BuildModelOptions {
    */
   disableReasoning?: boolean;
   /**
-   * Cap the provider's hidden thinking at this many tokens (OpenRouter
-   * `reasoning.max_tokens`; other SDKs ignore it). The chat path's reply-cap
-   * PARTITION (reply-cap.ts `reasoningBudget`): `max_tokens` is one shared pot,
-   * and a thinking model spends it on reasoning first — unbounded, DeepSeek V4
-   * Pro thinks 300–1400 tokens regardless of how short a reply was asked for,
-   * so a 900-token pot returned 43 tokens of reply. With the bound the same
-   * model thought 40–90 tokens and finished every reply (survey 2026-09-05).
-   * It also selects hosts that HONOUR the request: hosts that skip the thinking
-   * phase regurgitate instruction boilerplate instead of a reply. Ignored when
-   * `disableReasoning` is set; 0/undefined sends nothing.
+   * Ask the provider to bound its hidden thinking at this many tokens
+   * (OpenRouter `reasoning.max_tokens`; other SDKs ignore it). The chat path's
+   * reply-cap partition (reply-cap.ts `reasoningBudget`). A NUDGE, not a cap:
+   * measured 2026-09-05 on DeepSeek V4 Pro, a bound of 100 still produced
+   * 220–625 thinking tokens, `effort` low/high changed nothing, and sending both
+   * is a 400. Where thinking must actually stop eating the reply budget the
+   * answer is `disableReasoning` (catalog `reasoningInChat: false` → the chat
+   * route sets it). Ignored when `disableReasoning` is set; 0/undefined sends
+   * nothing.
    */
   reasoningMaxTokens?: number;
 }

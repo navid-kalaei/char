@@ -7,15 +7,19 @@
 //              model's reasoning multiplier, so hidden thinking has its own room
 //              instead of eating the reply (2026-09-03: 255 of a 300 cap went to
 //              DeepSeek's reasoning and the visible reply was cut mid-sentence).
-//   reasoningBudget — the PARTITION of that widening: sent as OpenRouter's
-//              `reasoning.max_tokens`, so thinking is capped at `provider −
-//              visible` and the reply keeps its `visible` room by contract.
-//              Widening alone was not enough (2026-09-05): one `max_tokens` is a
-//              SHARED pot, and reasoning length does not track the reply target
-//              (measured p50 727 / p90 1008 tokens at any setting), so 857 of a
-//              900 pot went to thinking and 43 tokens of reply came back. The
-//              partition does not change `provider`, so the wallet hold — the
-//              same `visible × multiplier` — is untouched.
+//   reasoningBudget — `provider − visible`, sent as OpenRouter's
+//              `reasoning.max_tokens`. Widening alone was not enough (2026-09-05):
+//              one `max_tokens` is a SHARED pot, and reasoning length does not
+//              track the reply target (p50 727 / p90 1008 tokens at any setting),
+//              so 857 of a 900 pot went to thinking and 43 tokens of reply came
+//              back. KNOW WHAT THIS IS NOT: on DeepSeek V4 Pro via OpenRouter the
+//              bound is a soft nudge, not a cap (bound 100 → 220–625 thinking
+//              tokens measured; `effort` changes nothing). The lever that works
+//              is the catalog's `reasoningInChat: false`, which makes the chat
+//              route hand THIS resolver a non-reasoning view of the model
+//              (char-catalog.ts `forChatTurn`) — provider == visible, budget 0,
+//              and the provider is told `reasoning:{enabled:false}`. The budget
+//              never changes `provider`, so the wallet hold is untouched.
 // `0` means "model max": the model's real output limit, bounded by the ceiling.
 // Precedence: per-chat override → user default. Pure apart from the async
 // model-limit lookup, so it is unit-tested by value.

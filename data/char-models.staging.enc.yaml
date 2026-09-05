@@ -1,7 +1,7 @@
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:L5VkKCdBCfBzeQ==,iv:io/81kG+dYFqmofTxZxOKZvGn8wmarTRC/x0mgFofnw=,tag:H/Ezv07W1Wxa12sgnnBzgQ==,type:str]
-        apiKey: ENC[AES256_GCM,data:S9KfAaGvWZPJOl2F7Onkj9mvpbAzRYxpB6fUjpMHKKXphtC7G9nI9m1ba6DMqFpDhzmFJZ/gSlAhP8lvy1cdzGPmyNFvd1CMmA==,iv:8RIKnm93ku/exXQGthEPCaD/Jx5vkYEWhGMhRccnkAI=,tag:KOu4lfsYfU4D4MaBo8SHqw==,type:str]
+        provider: ENC[AES256_GCM,data:pbS1ZjWfSdCyHA==,iv:61FnGpb1ye262Trv3jUWOHdcErDly7j5N4IbIJK9Rjc=,tag:yLy8MihnR81JgF3CmvunhQ==,type:str]
+        apiKey: ENC[AES256_GCM,data:cjom1rwJdJTT/C2xyiepAtv2SJm+ubRqeM/e3vxcmhPWQl13bIqXJo/IThnBXFYjJQtvr981EGlCPOJNo/FbaipqqydztueoNQ==,iv:WoJucfYpp7VLmWRdmxqFOeqN31aVptx5beQ45Jb+cJE=,tag:2gDVMbhG8eQydhGaejEL8Q==,type:str]
 defaultModelId: char-deep-0813
 extractionModelId: char-extract
 catalog:
@@ -116,6 +116,7 @@ catalog:
       contextWindow: 1000000
       reasoning: true
       reasoningReserveMultiplier: 3
+      reasoningInChat: false # chat turns run with reasoning OFF (2026-09-05): thinking is not boundable via OpenRouter; see deepseek-v4-pro-provider-survey-2026-09-05.md
       defaultSampling:
         temperature: 1
         topP: 1
@@ -687,14 +688,14 @@ sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBaakRaT0hEUmdtaDVhZEhO
-            WjIyL29PTkE3RFJzVGYxMnErUm82K25vY2xrCi9pdDJXelZVQUhJWjJjb0x5SnVW
-            bHB2bTgvTHhZWVZ4YTU5VDRhUll0am8KLS0tIFVkMXlkYWVHQkN1T3MrM0pBeEZw
-            amVjSzlxekZtOXFzNzNSa2xFMEhXTDQKyb+NiBD4kWD7CRn5UQmm1fIETDBnPfVB
-            eq1AxeHDxxAHhlXMqJR0yZ1h6zInGSImlnKGX4V+ldMlJmk4k1UF2w==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBXbE4zLzRzL2kxc3lzc251
+            U3dVdnBmTTY2cEJJR2JPVktuNW13VmRPZzJZCnRaczFleVBGL2NXSHlSS294eFJT
+            cEJ5VnpUM3VCdnB2eDVQcU95VWorV0UKLS0tIEk1UXhSczdsZ0Z4MnQ5bUx5Sy9i
+            cE05VmFTemx3REVTcGp1eGdVRVRES1kKSQoD6m88j6kIUlZfbpDI7LumAoTq41KN
+            2wvmZzSGegUfrYhlEzTLyeEDHJ3Y5+g8FwjnRUNX9k3MeOzAyu42HQ==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-05T06:06:33Z"
-    mac: ENC[AES256_GCM,data:Dan1gVWRrEr9o2Gawavs3emFrVogfx54/SzPsPLS48pDDzeUzt6ybaLQPSO6kOYNbd2nzHvIMdErJ3DEbw71J5U1E/CxUSpJoAR/31gqs25/JuV6v+LWL35r5nrqIJ8tlRypLusG9Q5avMjLM4OW8cJ2GXX3ny3n6cw7cnnnM3I=,iv:zndzzUaogKS6DAGmsWXAw9Pa/KVvIBtj6IfAI6bx+Co=,tag:FrekSt1Rihxx8NF7uCP99Q==,type:str]
+    lastmodified: "2026-09-05T06:39:50Z"
+    mac: ENC[AES256_GCM,data:i1tCKPf4Z+uNNB7HUat7tKpkmFYsidSfKP+bsn4SJTbBcXgy/2MwZSG6Qv/gM+u2TnysehMDNzYlYvhqTSzs1BgmSGzr/pa2C5/QpH+l3JwGo6/FnUnI0hJeQY3EvP4KOFbI4Qpjj3l2ONsbw7gfFYuEohSU5SYAPkF8AdMgVcs=,iv:sQZSnFvICYMclsLjizqZdqBH8vWyGqU9gFUP9K8Zv/g=,tag:3HcnxOEH4mJN9PpVn4fAQg==,type:str]
     version: 3.13.3

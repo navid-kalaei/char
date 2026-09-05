@@ -85,6 +85,9 @@ export interface ResolveUpstreamArgs {
   /** Thinking allowance inside `effMaxTokens` (reply-cap.ts `reasoningBudget`),
    *  sent as the provider's reasoning bound on managed calls; 0 = send nothing. */
   reasoningMaxTokens?: number;
+  /** Send `reasoning:{enabled:false}` on the managed call (catalog
+   *  `reasoningInChat: false` — see char-catalog.ts `chatReasoningDisabled`). */
+  disableReasoning?: boolean;
   /** Dev/test fake-inference override (body.fakeInference). */
   fakeOverride?: FakeInferenceOverride;
 }
@@ -165,6 +168,7 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
             managed: true,
             providerPrefs: backend.providerPrefs, // backend-scoped override of the pin
             reasoningMaxTokens: args.reasoningMaxTokens,
+            disableReasoning: args.disableReasoning,
           });
         }
       } catch (err) {

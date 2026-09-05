@@ -301,9 +301,12 @@ ignores these rules opens a hole**. Full detail + rationale:
 > - **Keep the model's behaviour visible through every layer we add:**
 >   `finish_reason`, `reasoningTokens`, `servedHost`, `attempts` land on every
 >   `chat_reply` trace. A new seam must not drop them.
-> - A prompt must **end on the user's turn** (`pushTail()` in `prompt-composer.ts`);
->   a managed reasoning model gets `reasoning.max_tokens = provider − visible`
->   (`reply-cap.ts`), never a bare widened `max_tokens`.
+> - A prompt must **end on the user's turn** (`pushTail()` in `prompt-composer.ts`).
+>   A reasoning model's thinking is NOT boundable through OpenRouter
+>   (`reasoning.max_tokens` and `effort` measured inert on DeepSeek V4 Pro) — the
+>   only lever is off/on. Chat turns on `char-deep-0813` run with reasoning OFF
+>   (catalog `reasoningInChat: false` → `forChatTurn()` in `char-catalog.ts`);
+>   never widen `max_tokens` "for thinking room" and call it a fix.
 
 ## Where code lives in `src/lib`
 

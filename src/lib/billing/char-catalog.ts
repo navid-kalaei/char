@@ -115,6 +115,23 @@ export interface CharModel {
    */
   reasoning?: boolean;
   /**
+   * `false` ⇒ CHAT turns on this model are sent with the provider's reasoning
+   * DISABLED (`reasoning:{enabled:false}`), and the reply cap / wallet hold /
+   * timeout for those turns are computed as for a non-reasoning model (see
+   * `forChatTurn`). Task runs (creator, studio, screens) are untouched — they
+   * carry their own per-task `disableReasoning`. Default: reasoning stays on.
+   *
+   * Why this exists (2026-09-05, DeepSeek V4 Pro via OpenRouter): the model's
+   * thinking length is NOT controllable — `reasoning.max_tokens` 100 still
+   * produced 220–625 tokens, `effort` low/high changed nothing, and the two
+   * combined are a 400. Thinking ate 400–850 of every reply budget (13/16
+   * `length` cut-offs on long asks, 4 s to first token) and blind pairwise
+   * judges scored replies with and without it 2–2. Off: 0/16 cut-offs, 0.9 s
+   * TTFT, half the turn time, no hidden tokens billed. Measured with
+   * `npm run prompt:ab`; survey doc deepseek-v4-pro-provider-survey-2026-09-05.md.
+   */
+  reasoningInChat?: boolean;
+  /**
    * EXPLICIT tokenizer for this branded model (Item 13, SITE B). Managed turns
    * resolve their tokenizer from THIS field first, then fall back to name-sniffing
    * the primary backend's real model id, then to the char/4 heuristic — so a
@@ -353,6 +370,7 @@ function validateConfig(parsed: unknown): CharConfig {
       // Item 13 SITE A — lenient boolean like structuredOutput (absent = false, so
       // no existing catalog breaks); the boot gate reads it.
       reasoning: o.reasoning === true,
+      reasoningInChat: o.reasoningInChat === false ? false : undefined,
       // Item 13 SITE B — an ENUM, so validate STRICTLY: an unknown tokenizer id
       // fails LOUD on load (a silent bad value would mis-count every managed turn).
       tokenizer:
@@ -579,6 +597,25 @@ export function catalogTokenizerId(m: CharModel): TokenizerId | null {
 export function providerTimeoutMsFor(m: CharModel, baseMs: number, ceilingMs: number): number {
   const stretched = m.reasoning ? baseMs * Math.max(1, m.reasoningReserveMultiplier ?? 1) : baseMs;
   return Math.round(Math.min(stretched, ceilingMs));
+}
+
+/**
+ * The model as a CHAT turn sees it. With `reasoningInChat: false` the turn is
+ * sent with reasoning disabled, so for the reply cap, the wallet hold and the
+ * provider timeout it IS a non-reasoning model: no widening, no partition, no
+ * ×multiplier hold. One derivation, consumed by every one of those, so the cap
+ * we send and the money we reserve for it cannot disagree about whether the
+ * model will think. Identity for every other model.
+ */
+export function forChatTurn<M extends Pick<CharModel, "reasoning" | "reasoningInChat" | "reasoningReserveMultiplier">>(m: M): M {
+  return m.reasoning && m.reasoningInChat === false
+    ? { ...m, reasoning: false, reasoningReserveMultiplier: 1 }
+    : m;
+}
+
+/** True when a chat turn on this model must send `reasoning:{enabled:false}`. */
+export function chatReasoningDisabled(m: Pick<CharModel, "reasoning" | "reasoningInChat"> | null): boolean {
+  return Boolean(m && m.reasoning && m.reasoningInChat === false);
 }
 
 /**

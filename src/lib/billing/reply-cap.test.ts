@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveReplyCap } from "@/lib/billing/reply-cap";
+import { chatReasoningDisabled, forChatTurn } from "@/lib/billing/char-catalog";
 import { REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
 
 // An explicit 1024: the shipped default is now 0 (= model max), covered below.
@@ -62,5 +63,27 @@ describe("resolveReplyCap", () => {
       const r = resolveReplyCap({ ...base, userMaxTokens: visible, charModel: reasoning });
       expect(r.provider).toBe(Math.ceil(visible * reasoning.reasoningReserveMultiplier));
     }
+  });
+
+  // 2026-09-05: DeepSeek V4 Pro's thinking is not boundable through OpenRouter,
+  // so chat turns on it run with reasoning OFF. The chat route derives ONE view
+  // of the model and hands it to the cap, the hold and the timeout, so none of
+  // them can widen for thinking that is not going to happen.
+  describe("reasoningInChat: false", () => {
+    const off = { reasoning: true, reasoningReserveMultiplier: 3, reasoningInChat: false };
+    it("the chat view is a non-reasoning model with a ×1 hold", () => {
+      expect(forChatTurn(off)).toEqual({ ...off, reasoning: false, reasoningReserveMultiplier: 1 });
+      expect(forChatTurn(reasoning)).toBe(reasoning); // identity when reasoning stays on
+    });
+    it("no widening, no partition — the whole pot is the reply", () => {
+      const r = resolveReplyCap({ ...base, userMaxTokens: 300, charModel: forChatTurn(off) });
+      expect(r).toMatchObject({ visible: 300, provider: 300, reasoningBudget: 0 });
+    });
+    it("the provider call is told to disable reasoning, only then", () => {
+      expect(chatReasoningDisabled(off)).toBe(true);
+      expect(chatReasoningDisabled(reasoning)).toBe(false);
+      expect(chatReasoningDisabled({ reasoning: false, reasoningInChat: false })).toBe(false);
+      expect(chatReasoningDisabled(null)).toBe(false);
+    });
   });
 });
