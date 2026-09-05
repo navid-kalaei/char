@@ -607,6 +607,23 @@ export const creatorVoiceResultSchema = z.object({
 });
 export type CreatorVoiceResult = z.infer<typeof creatorVoiceResultSchema>;
 
+/** The blueprint's content register (flaws audit 2026-09 §4). "wholesome" = no
+ *  sexual content at all; "sensual" = desire present and spoken, no graphic
+ *  acts unless the reader leads; "explicit" = direct adult language on the
+ *  page. ONE closed set, shared by the schema, the templates and the eval judge. */
+export const CREATOR_REGISTERS = ["wholesome", "sensual", "explicit"] as const;
+export type CreatorRegister = (typeof CREATOR_REGISTERS)[number];
+
+/** The blueprint's word budget — stated in the `creator_build_blueprint`
+ *  template AND enforced by the eval grader (`blueprintWordCount`), so the two
+ *  cannot disagree (rule 3). 350 before the register/frame/desire/presence
+ *  blocks landed (~120 telegraphic words); 500 before `visual` replaced the
+ *  ~12-word `look` line with seven tag fields (~+20). */
+export const BLUEPRINT_WORD_CAP = 520;
+
+/** A short list of pinned phrases (kinks, turn-ons, limits). */
+const blueprintList = z.array(z.string().trim().min(1).max(120)).max(6);
+
 /** The blueprint→parallel rework's canon call (creator-flow rework Phase 3):
  *  ONE ~12s call that fixes every fact the parallel section expansions must
  *  agree on — the coherence mechanism the sequential chain used to provide.
@@ -653,6 +670,40 @@ export const creatorBlueprintResultSchema = z.object({
     .max(8)
     .optional(),
   tone: z.array(z.string().trim().min(1).max(64)).min(1).max(6),
+  /** The content register — the ONE gate that decides whether the sexual
+   *  fields below are filled and how directly every writer speaks. Read from
+   *  the idea + concept by the blueprint call (flaws audit 2026-09 §4). */
+  register: z.enum(CREATOR_REGISTERS),
+  /** The relationship frame: what the character IS to the reader. LOCKED from
+   *  the idea when it names one — the scenario is re-injected every chat turn,
+   *  so this is the anchor the whole chat rests on. */
+  frame: z.object({
+    relationship: z.string().trim().min(1).max(160),
+    reader_role: z.string().trim().min(1).max(160),
+    /** The forbidden axis when there is one ("family-adjacent", "boss and
+     *  employee", "infidelity"); null otherwise. */
+    taboo: z.string().trim().max(160).nullable(),
+  }),
+  /** The desire core — the seed's named kinks/desires pulled through VERBATIM
+   *  plus what the blueprint adds to fit. Empty lists on a wholesome card. */
+  desire: z.object({
+    want: z.string().trim().min(1).max(300),
+    dynamic: z.string().trim().min(1).max(200),
+    pace: z.string().trim().min(1).max(160),
+    kinks: blueprintList,
+    turn_ons: blueprintList,
+    turn_offs: blueprintList,
+    cost: z.string().trim().min(1).max(300),
+    breaking_point: z.string().trim().min(1).max(300),
+    aftercare: z.string().trim().min(1).max(300),
+  }),
+  /** Sexual/physical presence — how the want shows in body, ordinary moments
+   *  and speech. `heat_voice` is null on a wholesome card. */
+  presence: z.object({
+    body: z.string().trim().min(1).max(300),
+    flirt_style: z.string().trim().min(1).max(300),
+    heat_voice: z.string().trim().max(300).nullable(),
+  }),
 });
 export type CreatorBlueprintResult = z.infer<typeof creatorBlueprintResultSchema>;
 

@@ -19,6 +19,7 @@ import {
   type LlmTask,
 } from "@/lib/prompts/tasks";
 import {
+  BLUEPRINT_WORD_CAP,
   blueprintDriftWarnings,
   creatorBlueprintResultSchema,
   type CreatorBlueprintResult,
@@ -281,9 +282,9 @@ export function studioTurnProblems(
 
 // ── Creator (blueprint + opening angles) ─────────────────────────────────────
 
-/** "the whole blueprint under 350 words" — stated in the creator_build_blueprint
- *  template itself, so this grader and the prompt cannot disagree. */
-export const BLUEPRINT_WORD_CAP = 350;
+/** The template's own word budget, imported from the schema module so this
+ *  grader and the prompt cannot disagree. */
+export { BLUEPRINT_WORD_CAP };
 
 /** Every word the blueprint emits, across every text field. */
 export function blueprintWordCount(bp: CreatorBlueprintResult): number {
@@ -304,6 +305,22 @@ export function blueprintWordCount(bp: CreatorBlueprintResult): number {
       ...bp.opening_angles,
       ...(bp.lore_seeds ?? []).flatMap((s) => [s.title, ...s.keys, s.gist]),
       ...bp.tone,
+      bp.register,
+      bp.frame.relationship,
+      bp.frame.reader_role,
+      bp.frame.taboo ?? "",
+      bp.desire.want,
+      bp.desire.dynamic,
+      bp.desire.pace,
+      ...bp.desire.kinks,
+      ...bp.desire.turn_ons,
+      ...bp.desire.turn_offs,
+      bp.desire.cost,
+      bp.desire.breaking_point,
+      bp.desire.aftercare,
+      bp.presence.body,
+      bp.presence.flirt_style,
+      bp.presence.heat_voice ?? "",
     ].join(" "),
   );
 }
