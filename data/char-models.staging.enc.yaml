@@ -1,7 +1,7 @@
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:wYGgtmYVxKqCaw==,iv:SSqW32l62/ASjoTegiXmYahGwRpKaYnYKdoWrilsGi8=,tag:3HrpR5CHDY/X2TXLJjbnhA==,type:str]
-        apiKey: ENC[AES256_GCM,data:rZMCFhM/4+sUt131PPF6C5bo1vqF3xxRv2FUPAjiuFaowY6tRBp4qypESAFWsnqLtUpAnEmZr0sy4Nf5MB1QoBjAG4mrIxMIpQ==,iv:egOtctlcdZvjeMtjFmAWH7N562cVbHNus+8sSGouSZ4=,tag:JDwsk2BVP7T6E//xjeHijw==,type:str]
+        provider: ENC[AES256_GCM,data:LDCWI12AO7C64w==,iv:Zrkr0qiY00WhY5qvrp3NqoVXf/6/kfjzrGS2OAQKrmg=,tag:IxXxh+5gnUj+haQ09k/STg==,type:str]
+        apiKey: ENC[AES256_GCM,data:JNbuTXz4/keBkDqS6tFx8DVeqHWcLfRMS+AbI6Pv0bIasfhYsi7ZiS3yYE8d0atMKg+XuUmzgF3iV8BMwEUQ7ieMWGr8kNWbKA==,iv:itOwi9X15FqviYJ1d4NIIHAzGp+Qcovm2ws3gEFOE8I=,tag:TDzwEzO0uJlRT3abu/U4kw==,type:str]
 defaultModelId: char-deep-0813
 extractionModelId: char-extract
 catalog:
@@ -107,8 +107,8 @@ catalog:
       # 1M-class window. That is a host-distribution artifact, not a quality
       # statement: see the pin note below.
       price:
-        inputPerMillion: 2
-        outputPerMillion: 6
+        inputPerMillion: 4
+        outputPerMillion: 11.9
       # 1000000, set by Alibaba — the 48576 tokens given up against char-deep's
       # 1048576 are worth the second host. Same saturated-turn warning as char-deep
       # (raw history is resent every turn): ~$2.00 of input per turn here, against
@@ -157,11 +157,11 @@ catalog:
           # widen the preference.
           providerPrefs:
             order:
-                - deepseek
-                - alibaba
+                - parasail/fp8 # re-pinned 2026-09-05: deepseek is removed by this account's OpenRouter guardrails (never served); alibaba slowest measured + drifted to $1.12/$3.37; sail/coreweave leaked prompt boilerplate when the host skips reasoning. Gate = price/context/uptime/latency + output-quality replay. See docs/archive/benchmarks/deepseek-v4-pro-provider-survey-2026-09-05.md
+                - baseten/fp4
           cost:
-            inputPerMillion: 0.66
-            outputPerMillion: 1.98
+            inputPerMillion: 1.32
+            outputPerMillion: 3.96
     - id: char-flash
       name: 'DeepSeek: DeepSeek V4 Flash'
       version: "0423"
@@ -684,14 +684,14 @@ sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBGRlFMM2JjdjBxUEt6MENH
-            WGdhRkFrUnpGbEhlYnJFelB6YWxsREZTU2lNCmxpcGNsRmxOUWpEN3FHbUdWUklV
-            encwODg2bTE1NUFwd0M5S0VFaU0rMW8KLS0tIHIvYUZ6SEY3WCt1WkszczZCdnBB
-            b05kV1dBL0J0ZHprK3R1NWUyM1R5b2sKJvbze9dIEJzl5XXSeYu5t9+wf2BIAAU2
-            Hyqzc4nmPeaRCREKZ2txqWeYydSv/fc3GwgLxsxeFiCpfi1KTKxdGA==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBDdlBXVHM0WnRsTDBZOUZl
+            dkNCcnpoSnRyNitNWDlLWU5yTlFKWGNsQkRVCnFoR1NwL0VBMkhmZGs0aTVlZ2ly
+            UXlqcXJHczdtWVA3R3V5VjFnUnZJOXcKLS0tIFVyd1RjWjBGSmI2cGhmUTVGM1hh
+            dmV0QlBuUkNRUEVLVzZER1ZVRGQvK1UKxyBCd4PjDDR/QRblZD8KVMjFkya8w3rZ
+            FOoycPnkK+Ehv0BUlFsL60WO5aFvmmHGHNJ+A+NzJzpU1kPXwqW1AQ==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-08-25T23:07:20Z"
-    mac: ENC[AES256_GCM,data:9YTWmcudeBvbTWEqPx5LJwQfii5ub4OoqGo+nHvxrAE0tNoK9VvVfKZygoVKiazfG8W3GG7IUvlFNDI8m8YZZkDEmlQrqVEovEsX3lliHZY9H8awxJv94jXhUUIxdHESTr1JpAGTxZfbZf0qjrXzK26jccA1fQTUiB0C7d8QiYg=,iv:GgC6+b8WhBG/bfo+n2pzn0xk7rtFbsBsAynKHGKDqvM=,tag:6PPYEEJ0pQwRTv4MVXDoOg==,type:str]
+    lastmodified: "2026-09-05T02:35:44Z"
+    mac: ENC[AES256_GCM,data:SksaZFfd0SO9WPcTVtJ8b8CnaEHt7e7otgW56BTP1WSnyoacheg66T3piqImIx6gfpZDL1N+KE1Ja8l6N47XHCbX8wTgTAENbPGxpQwKzJE7nh7uGLB5oDcTc6/7DQYwl/Ln+AGeqPoPiSOS+UQyuLlameWvd+r0AmsfMphnLxE=,iv:YNVB/DxyBStHVsGQKAuW9d86d/zNo9UM/tBGBjliR7Q=,tag:Wle8SO3sWmrRSQ4ASQFr3w==,type:str]
     version: 3.13.3

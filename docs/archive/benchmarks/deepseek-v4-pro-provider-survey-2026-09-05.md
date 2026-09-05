@@ -1,0 +1,156 @@
+# deepseek-v4-pro-0813 OpenRouter provider survey (2026-09-05)
+
+Same method as [`glm-5.2-provider-benchmark.md`](glm-5.2-provider-benchmark.md)
+(undiscounted list price, full declared context, uptime, and — decisive — live
+latency), applied to the DEFAULT chat model `char-deep-0813`. Prompted by a
+truncated-reply investigation that showed every turn served by one slow host.
+
+## Why the previous pin was wrong
+
+`order: [deepseek, alibaba]` (pinned 2026-08-25 on price shape, never
+latency-probed):
+
+- **`deepseek` is unroutable on this account.** Forcing `order:["deepseek"]`
+  (`allow_fallbacks:false`) 404s in every spelling. OpenRouter's routing funnel
+  in the error body: `Initial Endpoints 19 → Filter by Guardrails 18 → Filter by
+  Fallback 0`. All 18 other hosts route when forced, so the endpoint removed by
+  the account's guardrails is DeepSeek's own (its data policy trains on inputs).
+  **Identical on the dev, staging and production keys.** No catalog check can
+  see an account guardrail; `check:catalog` reported a clean 3.03× throughout.
+- **`alibaba` served 100% of real traffic** (ledger: 24/24 turns) and was the
+  slowest host measured in chat shape. It had also drifted from $0.58/$1.74
+  (08-25) to $1.12/$3.37 — at the $2/$6 sell price that is a 1.79× list-rate
+  margin, under the 2× `MARGIN_WARN` floor, invisible to `check:catalog`
+  because the row's `cost` still carried DeepSeek's $0.66/$1.98.
+
+## Method
+
+- Table: `GET /api/v1/models/deepseek/deepseek-v4-pro-0813/endpoints` (unauthenticated).
+- Latency A (the glm method): one-word reply, `max_tokens:10`, `temperature:0`,
+  `reasoning:{enabled:false}`, forced host, **3 samples**, median.
+- Latency B (chat shape): streamed ~200-word in-character reply, `max_tokens:900`,
+  **`reasoning:{max_tokens:600}`**, forced host, 2 samples; TTFT = first content
+  delta.
+- **Quality C (the gate the glm method lacked):** the EXACT composed prompt of a
+  real chat turn (13 messages, 8.7k chars, pulled from the Langfuse `chat_reply`
+  trace input), forced per host, 4–8 samples, in two shapes — with a reasoning
+  bound and with **no `reasoning` field at all (the app's current shape)** —
+  scored for instruction boilerplate in the reply (`Do not…`, `Never…`,
+  `Use *asterisks*…`, "point of view", …). Total survey cost ≈ $0.60 on the
+  dev key.
+
+## Table (sorted by chat-shape TTFT)
+
+| Host | Tag | In/Out $/M | Disc | Ctx | Max out | Uptime 30m | A: 10-tok median | B: TTFT / total |
+|---|---|---|---|---|---|---|---|---|
+| Sail Research | `sail-research/fp4` | 1.32 / 3.96 | 0% | 1.05M | 384K | 100% | 0.61 s | **0.93–1.01 / 1.9 s** |
+| CoreWeave | `coreweave/fp8` | 1.31 / 3.96 | 0% | 1.05M | 944K | 99.84% | **0.38 s** | 1.02–1.09 / 2.6–3.4 s |
+| **BaseTen** | `baseten/fp4` | 1.32 / 3.96 | 0% | 1.05M | 262K | 100% | 0.59–0.63 s | 1.27–2.22 / 2.9–3.1 s |
+| DigitalOcean | `digitalocean` | 1.32 / 3.96 | 0% | 1.05M | 944K | 100% | 0.60 s | 1.55–5.01 / 3.1–8.0 s |
+| **Parasail** | `parasail/fp8` | 1.32 / 3.96 | 0% | 1.05M | 944K | 99.52% | 0.60 s | 1.70–1.88 / 3.2–3.6 s |
+| Together | `together` | 1.32 / 3.96 | 0% | 1.05M | 944K | 97.36% ⚠️ | 0.67 s | 1.56–2.40 / 4.3–5.2 s |
+| Cloudflare | `cloudflare` | 1.32 / 3.96 | 0% | 1.05M | 944K | 100% | 0.82 s | 2.65–4.22 / 4.1–5.7 s |
+| Fireworks | `fireworks` | 1.32 / 3.96 | 0% | 1.05M | 944K | 100% | 0.67 s | 2.85 / 6.1 s (+1× 429) |
+| **Alibaba (old pin)** | `alibaba` | 1.12 / 3.37 | 0% | 1.00M | 393K | 100% | 1.22 s | **2.41–3.10 / 6.3–6.4 s** |
+| Baidu | `baidu/fp8` | 1.32 / 3.96 | 0% | 1.05M | 393K | 100% | 1.07 s | — |
+| SiliconFlow | `siliconflow/fp8` | 1.32 / 3.96 | 0% | 1.05M | 393K | 100% | 1.44 s | — |
+| StreamLake | `streamlake` | 1.12 / 3.36 | 15% | 1.02M | 384K | 99.94% | 1.69 s | — |
+| Novita | `novita/fp8` | 1.11 / 3.33 | 16% | 1.05M | 393K | 100% | 1.71 s | — |
+| Phala | `phala` | 1.45 / 4.36 | 0% | 1.05M | 393K | 100% | 1.42 s | — |
+| GMICloud | `gmicloud/fp8` | 1.12 / 3.37 | 15% | 1.05M | 944K | 99.93% | 2.56 s | — |
+| NextBit | `nextbit/fp8` | 1.32 / 3.96 | 0% | 1.05M | 944K | 100% | 2.70 s | — |
+| DeepInfra | `deepinfra/fp8` | 1.30 / 2.60 | 0% | 1.05M | **16K** | 99.52% | 429 ×3 | — |
+| DeepSeek (old primary) | `deepseek` | 0.66 / 1.98 | 0% | 1.05M | 384K | 99.99% | **404 — guardrail** | — |
+
+## Findings
+
+1. **Price is flat, latency is not.** Twelve hosts sit on one undiscounted
+   $1.32/$3.96 tier and span 0.38–2.70 s on the 10-token probe and 0.9–4.2 s
+   TTFT in chat shape — the glm survey's Finding 2, again.
+2. **Latency alone picks broken hosts.** The two fastest hosts by A/B —
+   Sail Research and CoreWeave — failed Quality C. Replaying the real prompt:
+
+   | host | reasoning tokens (no field / bounded) | boilerplate leak (no field) | leak (bounded) |
+   |---|---|---|---|
+   | sail-research/fp4 | 0 / 46–80 | **4/8** | 0/12 |
+   | coreweave/fp8 | 0 / 0 (ignores the request) | **4/8** (+1 `length`) | 1/4 |
+   | digitalocean | 0 / 0 | — | **3/4** |
+   | **parasail/fp8** | 48 / 64 | 0/4 | 0/12 |
+   | **baseten/fp4** | 17 / 40–48 | 0/8 | 0/12 |
+   | alibaba (old) | 250–500 / 345 | 0/4 | 0/4 |
+
+   The pattern: a host that skips DeepSeek V4 Pro's thinking phase regurgitates
+   instruction-style text ("Do not narrate User's actions…", "Use *asterisks*
+   for actions…", most of it not even in our prompt) instead of a reply. Sail
+   only reasons when asked; CoreWeave and DigitalOcean never do. **A pinnable
+   host must honour the reasoning request** — that column is now part of the
+   method.
+3. **The reasoning bound works on every honouring host.** With
+   `reasoning:{max_tokens:600}` every such host finished `stop` with full text
+   at 40–90 reasoning tokens instead of the 333–1397 measured unbounded. This is
+   the shape of the reply-truncation fix (`reply-cap.ts`), and it is what makes
+   Sail a candidate again — re-run Quality C before pinning it.
+4. **The account guardrail is the failure `check:catalog` cannot see.** A pin
+   can be silently dead while every static check passes; `servedHost` on the
+   settle ledger is the only record of who really serves.
+
+## Acted on 2026-09-05
+
+`order: [parasail/fp8, baseten/fp4]` — the two hosts that passed all three
+gates in BOTH shapes — `allow_fallbacks` on, `cost` $1.32/$3.96 (worst pinned,
+undiscounted), price **$4.00/$11.90** via `npm run catalog:reprice` (house 3×).
+(A first pick of sail-research → coreweave, made on latency alone, was reversed
+the same hour by Quality C before any deploy.) Applied to `data/char-models.yaml` (dev,
+seeded with `catalog:seed --force`), and to the staging + production encrypted
+catalogs (ships on the next deploy of each). Verified with each env's key:
+unforced production-shape call → the pinned host in ~0.6 s; a live turn through the dev app persisted a clean in-character reply.
+
+Not done here: the two pre-existing THIN rows the reprice tool also wants to
+raise (`char-screen` 1.00×, `char-concept` 1.95×) and five stale declared costs
+it flagged — separate decisions, left as reported.
+
+## Caveats
+
+- 2–3 samples per host at one hour on one day; uptime is OpenRouter's 30-minute
+  window. Re-probe before treating any single number as a contract.
+- `deepseek` could not be timed (guardrail). If the account setting is changed,
+  re-run Latency A/B on it before considering it — it is the cheapest host but
+  an unmeasured one.
+- The dev managed key carries a **$2/day** OpenRouter spend limit (seen on
+  `/api/v1/auth/key`); not a survey concern, but a dev-env ceiling to know.
+
+## Addendum (same day): the empty-stream root cause was OURS, not the host's
+
+Chasing the "provider is not responding" turns through the new diagnostics
+(`finish_reason` now flows from the SSE synthesizer; `servedHost` and
+`attempts` land on every trace) led away from the hosts entirely:
+
+- Through the app, empties appeared on Alibaba, Parasail AND BaseTen; direct
+  raw probes never showed them — until the prompt was the app's real one.
+- Paired 16×16 on the exact composed prompt of a live turn: **ending on a
+  `system` message empties 6/16 (BaseTen) and 5/16 (Parasail); the same blocks
+  moved to just before the final `user` message empties 1/16 and 0/16.** The
+  composer pushed memory-recall, scene and continuity as trailing `system`
+  messages, so every card without post-history instructions ended on `system`
+  — and DeepSeek V4 Pro then thinks and emits EOS with no content ~1/3 of the
+  time. (A prior 0/7 "direct is clean" sample was noise; 12×12 paired showed
+  5/12 vs 3/12.)
+- Fix: `prompt-composer.ts` `pushTail()` slots those three blocks before the
+  user's newest message when the prompt ends on a user turn. Live through the
+  app afterwards: 8/8 turns, 0 errors, 1 retry.
+
+**Reply-cap partition (the half-finished reply):** `reply-cap.ts` now returns
+`reasoningBudget = provider − visible`, sent as OpenRouter `reasoning.max_tokens`
+on managed calls; the wallet hold is untouched (`provider` unchanged — pinned by
+a drift-guard test). At the 300-token setting that cut 43 tokens of reply,
+thinking is now bounded to 600 and every reply finished (`stop`, or `length`
+with the reply's own room used up — which now surfaces as a **reply-cut
+notice** on the chip instead of a silently trimmed sentence). Below the
+picker's smallest step (a legacy 64-token override) the whole pot can still go
+to thinking: that turn is no longer retried (deterministic) and the error
+channel says `reply_budget_exhausted` with the fix in the copy.
+
+**Retry gates:** the empty-stream retry runs once, never over `content_filter`
+(a refusal) or `length` (budget), never under a diagnosed mid-stream error or a
+gone client, and meters exactly one turn.
+

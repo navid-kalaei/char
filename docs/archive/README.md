@@ -19,6 +19,7 @@
 ## benchmarks/ — one-off measurements, not maintained pipelines
 - `creator-build-benchmark-2026-08-18.md` — the creator-pipeline baseline: per-stage latency/cost/reliability of aion-2.0 vs GLM-5.2 with real spend, plus the blueprint→parallel prototype runs. The **living** re-run procedure is `../../operations/creator-consistency-benchmark-runbook.md`
 - `glm-5.2-provider-benchmark.md` — a survey of every OpenRouter host serving `z-ai/glm-5.2` (price, discount volatility, uptime, latency); price and latency turned out uncorrelated (2026-08-14)
+- `deepseek-v4-pro-provider-survey-2026-09-05.md` — the same survey for the DEFAULT chat model: the `deepseek` pin was dead (account guardrail, 404 on every key), Alibaba served 100% and was the slowest host; the fastest hosts leaked prompt boilerplate when they skipped reasoning; re-pinned to parasail/fp8 → baseten/fp4 on a price/latency/quality gate and repriced to house rule (2026-09-05)
 
 ## cicd/ — the staging + CI/CD bring-up (done)
 - `cicd-devops-proposal.md` — the confirmed CI/CD design (requirements R1–R13 → mechanisms), implemented 2026-07-26. Still cited by `deploy-staging.yml` and `docker-compose.prod.yml` for the §13.4 runner-isolation invariant and the §4 one-compose-file rule
