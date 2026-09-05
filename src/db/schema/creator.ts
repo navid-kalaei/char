@@ -272,6 +272,16 @@ export const creatorCastMember = pgTable(
      *  (same checkpoint; params.seed also lands on every generated_image row). */
     portraitModelId: text("portrait_model_id"),
     portraitSeed: integer("portrait_seed"),
+    // The PINNED visual identity (images/visual-identity.ts VisualIdentity) —
+    // lands ONCE from the blueprint; the Studio never writes it (a studio trait
+    // change is a session override, studio_session.visual_override). NULL on
+    // pre-visual builds (no backfill): those keep rendering from `look`.
+    visual: jsonb(),
+    // The canonical reference: the generated_image whose bytes are the CURRENT
+    // avatar (set by applyImageAsAvatar). Studio turns img2img from it by
+    // default. NO FK — same rationale as studio_turn.reference_image_id: a
+    // deleted image simply fails to resolve and the turn falls back to txt2img.
+    referenceImageId: text("reference_image_id"),
     /** The lorebook the Lore stage authored, and exactly which entry ids it
      *  wrote — a lore reroll replaces THOSE rows and no others (user-added or
      *  edited entries survive). `prev_lore` stashes the replaced entries so
