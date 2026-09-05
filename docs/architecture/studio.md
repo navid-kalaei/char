@@ -227,7 +227,10 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
 
 - `studio_session` — per-character conversation: `short_id` (humane URL ref),
   `title` + `title_locked` (auto-title = first user message; a manual rename
-  locks it forever), `low_balance_warned_at` (the one-time aside gate).
+  locks it forever), `low_balance_warned_at` (the one-time aside gate), and
+  `visual_override` JSONB (migration 0079 — a `VisualIdentity` PATCH the user
+  asked for in THIS session, layered over the character's pinned look at prompt
+  time; never written to the character).
 - `studio_turn` — one user message + everything derived from it:
   `status ∈ queued|ready|declined|failed` (DB CHECK), `assistant` JSONB
   (reply/chips/decline/lowBalanceAside), **`image_prompt` + `model_id` +
@@ -286,6 +289,38 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
   template's "when the user asks for a variation, keep everything they didn't ask
   to change" was unanswerable — the model had never been shown the thing it was
   meant to keep. Both are server-side only; the client is sent no history at all.
+- **The character's look is pinned; the Studio explores it, never edits it**
+  (visual consistency, 2026-09-06). A creator-built character carries a
+  structured `VisualIdentity` on `creator_cast_member.visual` (age look, hair,
+  eyes, skin, build, marks, default outfit — `src/lib/images/visual-identity.ts`)
+  plus `reference_image_id`, the generated image whose bytes are the CURRENT
+  avatar (recorded by `applyImageAsAvatar`, the one avatar-apply core). On a
+  studio turn for such a character:
+  - the assistant is shown the traits as the `pinned_look` variable (and NO prose
+    `Look:` line) and told to write only the SCENE half — framing, pose,
+    expression, outfit, setting, lighting;
+  - the SERVER composes the final `image_prompt` = `renderVisualIdentity(...)` in
+    the picked model's `promptFormat` + the assistant's scene
+    (`composeImagePrompt`). The identity half never passes through the LLM
+    again — that is what keeps a face stable across turns AND across booru/prose
+    checkpoints;
+  - **default img2img from the canonical avatar** when: no explicit ↪ reference
+    (an explicit pick always wins), the assistant returned `useReference: true`,
+    no session override is active, the turn's model id equals the reference's
+    `model_id` (img2img across checkpoints carries no identity), the model's
+    catalog `capabilities` include `img2img`, and the shot is portrait-shaped
+    (orientation null/portrait). The canonical reference resolves silently to
+    "none" when the image is gone or the avatar was replaced by other bytes
+    (`hash !== avatarHash`) — a DEFAULT never fails a turn;
+  - a `traitChange` in the assistant's output ("give her silver hair") is merged
+    into `studio_session.visual_override` — this session's later turns render the
+    changed trait and skip the avatar reference; `creator_cast_member.visual`
+    is never written, a new session starts from the pinned record, and the cast
+    page's look editor is read-only (`PATCH …/look` → 409 `visual_pinned`).
+  Hand-made/imported characters (no cast member) and pre-2026-09-06 builds
+  (no `visual`) keep the old behaviour end to end. Suite: `test:studio`
+  "Visual consistency"; eval: `npm run eval:images` identity fixtures
+  (`identity_match`).
 - **No balance figure anywhere in the studio.** Money speaks through the ⚙
   pill's amber tint, ONE dashed aside per session (server-stamped, fixed
   copy), and the send button's ✦ Top up morph — the composer never locks.

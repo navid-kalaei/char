@@ -245,6 +245,16 @@ async function main() {
     if (sections) process.env[builder.FAKE_BUILD_FAIL_ENV] = sections;
     else delete process.env[builder.FAKE_BUILD_FAIL_ENV];
   };
+  /** Steer the fake image provider on a PINNED member: the look line is derived
+   *  and read-only now, so the marker goes into the pinned outfit directly (no
+   *  product path edits a pinned visual — by decision, the Studio only overrides
+   *  per session). */
+  const setVisualOutfit = async (memberId: string, outfit: string): Promise<void> => {
+    await pgPool.query(
+      `UPDATE creator_cast_member SET visual = jsonb_set(visual, '{outfit}', to_jsonb($2::text)) WHERE id = $1`,
+      [memberId, outfit],
+    );
+  };
   const debitsOf = async (userId: string) =>
     (await wallet.getLedger(userId, { limit: 200 })).filter((e) => e.kind === "debit");
   const notifCount = async (userId: string, targetId: string) =>
@@ -432,6 +442,21 @@ async function main() {
     "portrait: the prompt opens on the pronoun-derived subject tag",
     images1[0]?.prompt.startsWith("adult woman, ") === true,
     images1[0]?.prompt.slice(0, 60),
+  );
+  // Visual identity (2026-09-06): pinned once from the blueprint, the look line
+  // derived from it, the portrait rendered from it, and the applied avatar
+  // recorded as the member's canonical reference (the studio's img2img default).
+  const mv1 = await store.getMember(USER_A, b1.id);
+  check("visual: pinned on the member from the blueprint", mv1?.visual?.hair === "windswept dark hair" && mv1.visual.marks.length === 1);
+  check("visual: the look line is DERIVED from it (prose, outfit included)", typeof mv1?.look === "string" && mv1.look.startsWith("adult woman, ") && mv1.look.includes("wearing"));
+  check("visual: the portrait prompt carries the pinned hair", images1[0]?.prompt.includes("windswept dark hair") === true);
+  // The wire view's `id` is the humane short id; the reference stores the row id.
+  const portraitRow = await imageLib.findUserImage(USER_A, images1[0]?.id ?? "");
+  check("visual: the applied avatar is the canonical reference", Boolean(portraitRow?.id) && mv1?.referenceImageId === portraitRow?.id);
+  check(
+    "visual(isolation): B cannot point A's member at an image",
+    (await store.setMemberReferenceImage(USER_B, b1.lineageId, portraitRow?.id ?? "")) === false &&
+      (await store.getMember(USER_A, b1.id))?.referenceImageId === portraitRow?.id,
   );
   check(
     "portrait: no booru count tag on a prose checkpoint",
@@ -680,14 +705,15 @@ async function main() {
   // a failed portrait never strands a finished character as a draft; its retry
   // still works on the ready member and lands the avatar. ---------------------
   {
-    failEnv("identity"); // first pass lands nothing → look column stays NULL...
-    const ideaP = (await store.createOrReopenIdea(USER_A, "a build whose portrait breaks")).idea;
+    failEnv("identity"); // first pass lands nothing → visual/look columns stay NULL...
+    // The FAKE_IMAGE_FAIL marker rides the IDEA into the fake blueprint's pinned
+    // outfit (the look line is derived from the visual now, not typed).
+    const ideaP = (await store.createOrReopenIdea(USER_A, "a build whose portrait breaks FAKE_IMAGE_FAIL")).idea;
     const kickedP = await builder.enqueueBuilds(USER_A, ideaP.id, { asWritten: true });
     const bP = await memberOf(USER_A, kickedP.ok ? kickedP.members[0]?.memberRef : undefined);
     if (!bP) throw new Error("portrait-gate build failed to enqueue");
     await drain();
-    // ...so a user-tuned look set NOW survives the blueprint (look lands once)
-    await builder.updateBuildLook(USER_A, bP.id, "FAKE_IMAGE_FAIL broken look");
+    check("portrait-gate: nothing landed → no pinned visual yet", (await store.getMember(USER_A, bP.id))?.visual === null);
     failEnv("");
     const retriedP = await builder.retryBuildSection(USER_A, bP.id, "identity");
     check("portrait-gate: retry accepted", retriedP.ok === true);
@@ -708,7 +734,7 @@ async function main() {
       "portrait-gate: no avatar yet",
       !(await chars.getCharacterById(USER_A, bP.lineageId))?.avatarHash,
     );
-    await builder.updateBuildLook(USER_A, bP.id, "a fixed look line");
+    await setVisualOutfit(bP.id, "a fixed oilskin coat");
     const retriedPP = await builder.retryBuildSection(USER_A, bP.id, "portrait");
     check("portrait-gate: portrait retry accepted on a READY member", retriedPP.ok === true);
     await drain();
@@ -728,12 +754,11 @@ async function main() {
   // answers — the build must land the portrait with no human tap.
   {
     failEnv("identity");
-    const ideaT = (await store.createOrReopenIdea(USER_A, "a build whose portrait is slow")).idea;
+    const ideaT = (await store.createOrReopenIdea(USER_A, "a build whose portrait is slow FAKE_IMAGE_TIMEOUT_ONCE")).idea;
     const kickedT = await builder.enqueueBuilds(USER_A, ideaT.id, { asWritten: true });
     const bT = await memberOf(USER_A, kickedT.ok ? kickedT.members[0]?.memberRef : undefined);
     if (!bT) throw new Error("timeout build failed to enqueue");
     await drain();
-    await builder.updateBuildLook(USER_A, bT.id, "FAKE_IMAGE_TIMEOUT_ONCE slow look");
     failEnv("");
     check("timeout: retry accepted", (await builder.retryBuildSection(USER_A, bT.id, "identity")).ok === true);
     await drain();
@@ -1072,7 +1097,7 @@ async function main() {
   if (rearm.ok) {
     // A failing look → both renders fail → nothing charged, batch failed.
     const beforeFailBatch = await wallet.getBalance(USER_A);
-    await builder.updateBuildLook(USER_A, b1.id, "FAKE_IMAGE_FAIL broken look");
+    await setVisualOutfit(b1.id, "FAKE_IMAGE_FAIL broken coat");
     await drain();
     const afterFailBatch = await wallet.getBalance(USER_A);
     check(
@@ -1084,7 +1109,7 @@ async function main() {
       [rearm.batchId],
     );
     check("batch: the failed batch is terminal (slot freed)", failedRow.rows[0]?.status === "failed");
-    await builder.updateBuildLook(USER_A, b1.id, "windswept dark hair, oilskin coat");
+    await setVisualOutfit(b1.id, "patched oilskin coat");
   }
   // --- 9. isolation ------------------------------------------------------------
   check("isolation: B cannot read A's build", (await builder.getMemberDetail(USER_B, b1.id)) === null);
@@ -1225,10 +1250,14 @@ async function main() {
       logline: "l",
       canon_facts: ["Stole the Tessera Diamond from the Hessler estate"],
       voice: { register: "r", tics: ["t"], calibration_line: "c" },
-      look: "dark coat",
+      visual: null, // a pre-visual stored blueprint — the lenient read shape
       scenario_seed: "The Tessera sits in a velvet case.",
       opening_angles: ["a", "b", "c"],
       tone: ["noir"],
+      register: "wholesome" as const,
+      frame: { relationship: "r", reader_role: "r", taboo: null },
+      desire: { want: "w", dynamic: "d", pace: "p", kinks: [], turn_ons: [], turn_offs: [], cost: "c", breaking_point: "b", aftercare: "a" },
+      presence: { body: "b", flirt_style: "f", heat_voice: null },
     };
     const drifted = blueprintDriftWarnings(
       bp,

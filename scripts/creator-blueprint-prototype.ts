@@ -353,7 +353,7 @@ async function main() {
       alternate_greetings: greetings.alternateGreetings,
       mes_example: dialogue.messageExample,
       lore,
-      look: bp.look,
+      visual: bp.visual,
       tone: bp.tone,
     };
     writeFileSync(path.join(OUT_DIR, `blueprint-${i + 1}.json`), JSON.stringify(card, null, 2));

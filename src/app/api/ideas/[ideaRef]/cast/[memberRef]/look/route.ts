@@ -39,6 +39,15 @@ export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
     decodeURIComponent(memberRef),
   );
   if (!member) return NextResponse.json({ error: "Cast member not found." }, { status: 404 });
+  // A pinned visual identity is the ONE source every image renders from; a
+  // free-text edit here would be silently ignored by the renderer, so refuse it
+  // honestly. The Studio explores other looks (session-scoped), never edits.
+  if (member.visual) {
+    return NextResponse.json(
+      { error: "This character's look is pinned — explore other looks in the Studio.", code: "visual_pinned" },
+      { status: 409 },
+    );
+  }
   const ok = await updateBuildLook(userId, member.id, parsed.data.look);
   if (!ok) return NextResponse.json({ error: "Cast member not found." }, { status: 404 });
   return NextResponse.json({ ok: true });

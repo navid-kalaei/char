@@ -54,6 +54,8 @@ const REPLY = JSON.stringify({
   orientation: "portrait",
   chips: ["More like this"],
   decline: null,
+  useReference: true,
+  traitChange: null,
 });
 
 let pass = 0;

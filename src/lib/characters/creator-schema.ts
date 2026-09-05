@@ -7,6 +7,7 @@
 // 01 (Spark), 02 (Suggestions), 05b (Cast).
 
 import { z } from "zod";
+import { visualIdentitySchema } from "@/lib/images/visual-identity";
 import { CharacterCardInputSchema } from "@/lib/characters/character-card";
 
 /**
@@ -607,6 +608,23 @@ export const creatorVoiceResultSchema = z.object({
 });
 export type CreatorVoiceResult = z.infer<typeof creatorVoiceResultSchema>;
 
+/** The blueprint's content register (flaws audit 2026-09 §4). "wholesome" = no
+ *  sexual content at all; "sensual" = desire present and spoken, no graphic
+ *  acts unless the reader leads; "explicit" = direct adult language on the
+ *  page. ONE closed set, shared by the schema, the templates and the eval judge. */
+export const CREATOR_REGISTERS = ["wholesome", "sensual", "explicit"] as const;
+export type CreatorRegister = (typeof CREATOR_REGISTERS)[number];
+
+/** The blueprint's word budget — stated in the `creator_build_blueprint`
+ *  template AND enforced by the eval grader (`blueprintWordCount`), so the two
+ *  cannot disagree (rule 3). 350 before the register/frame/desire/presence
+ *  blocks landed (~120 telegraphic words); 500 before `visual` replaced the
+ *  ~12-word `look` line with seven tag fields (~+20). */
+export const BLUEPRINT_WORD_CAP = 520;
+
+/** A short list of pinned phrases (kinks, turn-ons, limits). */
+const blueprintList = z.array(z.string().trim().min(1).max(120)).max(6);
+
 /** The blueprint→parallel rework's canon call (creator-flow rework Phase 3):
  *  ONE ~12s call that fixes every fact the parallel section expansions must
  *  agree on — the coherence mechanism the sequential chain used to provide.
@@ -626,8 +644,10 @@ export const creatorBlueprintResultSchema = z.object({
     /** ONE line in their exact voice — the sample every dialogue piece imitates. */
     calibration_line: z.string().trim().min(1).max(400),
   }),
-  /** The one-line portrait look (same contract as the description stage's). */
-  look: z.string().trim().min(1).max(300),
+  /** The PINNED visual identity every image renders from (images/visual-identity.ts).
+   *  Replaced the free-text `look` line 2026-09-06: prose re-read by a model is
+   *  where faces drift; the cast member's `look` column is now DERIVED from this. */
+  visual: visualIdentitySchema,
   /** The opening situation in brief; the story expansion grows it, the voice
    *  pieces open inside it. */
   scenario_seed: z.string().trim().min(1).max(1000),
@@ -653,8 +673,52 @@ export const creatorBlueprintResultSchema = z.object({
     .max(8)
     .optional(),
   tone: z.array(z.string().trim().min(1).max(64)).min(1).max(6),
+  /** The content register — the ONE gate that decides whether the sexual
+   *  fields below are filled and how directly every writer speaks. Read from
+   *  the idea + concept by the blueprint call (flaws audit 2026-09 §4). */
+  register: z.enum(CREATOR_REGISTERS),
+  /** The relationship frame: what the character IS to the reader. LOCKED from
+   *  the idea when it names one — the scenario is re-injected every chat turn,
+   *  so this is the anchor the whole chat rests on. */
+  frame: z.object({
+    relationship: z.string().trim().min(1).max(160),
+    reader_role: z.string().trim().min(1).max(160),
+    /** The forbidden axis when there is one ("family-adjacent", "boss and
+     *  employee", "infidelity"); null otherwise. */
+    taboo: z.string().trim().max(160).nullable(),
+  }),
+  /** The desire core — the seed's named kinks/desires pulled through VERBATIM
+   *  plus what the blueprint adds to fit. Empty lists on a wholesome card. */
+  desire: z.object({
+    want: z.string().trim().min(1).max(300),
+    dynamic: z.string().trim().min(1).max(200),
+    pace: z.string().trim().min(1).max(160),
+    kinks: blueprintList,
+    turn_ons: blueprintList,
+    turn_offs: blueprintList,
+    cost: z.string().trim().min(1).max(300),
+    breaking_point: z.string().trim().min(1).max(300),
+    aftercare: z.string().trim().min(1).max(300),
+  }),
+  /** Sexual/physical presence — how the want shows in body, ordinary moments
+   *  and speech. `heat_voice` is null on a wholesome card. */
+  presence: z.object({
+    body: z.string().trim().min(1).max(300),
+    flirt_style: z.string().trim().min(1).max(300),
+    heat_voice: z.string().trim().max(300).nullable(),
+  }),
 });
 export type CreatorBlueprintResult = z.infer<typeof creatorBlueprintResultSchema>;
+
+/** The READ-side contract for a STORED blueprint (creator_cast_member.blueprint).
+ *  Derived from the generation schema, never a second declaration (rule 11):
+ *  only `visual` is lenient — a pre-2026-09-06 row has `look` and no `visual`,
+ *  and re-deriving its blueprint on a section reroll would cost a paid call and
+ *  drift the landed canon. A null `visual` falls back to the member's `look`. */
+export const storedBlueprintSchema = creatorBlueprintResultSchema.extend({
+  visual: visualIdentitySchema.nullable().catch(null),
+});
+export type StoredBlueprint = z.infer<typeof storedBlueprintSchema>;
 
 /** Prose that arrives without terminal punctuation was truncated mid-sentence
  *  (a real v1-prototype ship) — reject it so the stage retry gets a second
@@ -749,8 +813,14 @@ export const creatorBuildDetailWireSchema = z.object({
   ideaText: z.string(),
   status: z.enum(CREATOR_BUILD_STATUSES),
   sections: buildSectionsSchema,
-  /** Editable look line; null until the description stage lands it. */
+  /** The look line; null until the blueprint lands it. Since 2026-09-06 it is
+   *  DERIVED from the pinned visual identity on new builds (read-only on the
+   *  rail — `visualPinned`); only a pre-visual member's line is editable. */
   look: z.string().nullable(),
+  /** TRUE when the member carries a pinned visual identity: the rail shows the
+   *  look read-only ("explore other looks in the Studio"), and the look PATCH
+   *  route answers 409 `visual_pinned`. */
+  visualPinned: z.boolean(),
   /** True when the lore section has a stashed previous version — §03's ⋯
    *  "restore previous" for the one section outside the card snapshot chain
    *  (prose sections restore through the character's history instead). */
@@ -875,9 +945,9 @@ const properNouns = (text: string): Set<string> =>
  * ponytail: proper nouns only — numbers written as words ("eighth"/"ninth")
  * are the other §12 slip, add if the log ever shows them slipping silently.
  */
-export function blueprintDriftWarnings(bp: CreatorBlueprintResult, cardText: string): string[] {
+export function blueprintDriftWarnings(bp: StoredBlueprint, cardText: string): string[] {
   const pinned = properNouns(
-    [bp.identity.name, ...bp.canon_facts, bp.scenario_seed, bp.look].join(" "),
+    [bp.identity.name, ...bp.canon_facts, bp.scenario_seed, ...(bp.visual ? [bp.visual.hair, ...bp.visual.marks, bp.visual.outfit] : [])].join(" "),
   );
   const out: string[] = [];
   for (const word of properNouns(cardText)) {

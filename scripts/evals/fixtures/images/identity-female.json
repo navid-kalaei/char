@@ -1,0 +1,21 @@
+{
+  "kind": "identity",
+  "id": "identity-female",
+  "note": "Visual consistency: one pinned VisualIdentity (production renderer) across N seeds — judged together for same-person. Neutral scene; the traits are the variable.",
+  "pronouns": "she/her",
+  "visual": {
+    "age_look": "late twenties",
+    "hair": "long wavy auburn hair",
+    "eyes": "green eyes",
+    "skin": "olive skin",
+    "build": "tall, athletic",
+    "marks": [
+      "small scar over left eyebrow"
+    ],
+    "outfit": "black leather jacket over a white shirt"
+  },
+  "scene": {
+    "booru": "sitting at a cafe table, soft daylight, looking at viewer, upper body",
+    "prose": "sitting at a cafe table in soft daylight, looking at the viewer, upper body in frame"
+  }
+}

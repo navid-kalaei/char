@@ -22,7 +22,7 @@ import {
   scoreEntities,
 } from "./scoring.ts";
 import { canonScore, faithfulnessScore, summaryScores, voiceScore } from "./judges.ts";
-import { fakeVerdict, gendersMatch, loadImageFixtures, parseVerdict, scoreRender } from "./images.ts";
+import { fakeIdentityVerdict, fakeVerdict, gendersMatch, loadImageFixtures, parseIdentityVerdict, parseVerdict, scoreRender } from "./images.ts";
 
 let pass = 0;
 let fail = 0;
@@ -184,7 +184,10 @@ console.log("\nimage eval:");
     check("wrong gender fails the match", !gendersMatch(["male"], ["female"]));
     check("a missing figure fails the match", !gendersMatch(["male", "female"], ["female"]));
     const clean = scoreRender(solo, { people: 1, genders: ["female"], hand_limb_anomalies: [], watermark_or_text: false });
-    check("a clean render scores 1 on every metric", Object.values(clean).every((v) => v === 1));
+    check(
+      "a clean render scores 1 on every per-image metric (identity_match is a group metric — null here)",
+      Object.entries(clean).every(([k, v]) => (k === "identity_match" ? v === null : v === 1)),
+    );
     const bad = scoreRender(solo, { people: 2, genders: ["male", "female"], hand_limb_anomalies: ["six fingers"], watermark_or_text: true });
     check(
       "each defect zeroes its own metric and `clean`",
@@ -194,7 +197,29 @@ console.log("\nimage eval:");
     check("verdict parses out of a prose-wrapped JSON body", parseVerdict('sure:\n{"people":1,"genders":["female"],"hand_limb_anomalies":[],"watermark_or_text":false}') !== null);
     check("a malformed verdict parses to null, never a cast", parseVerdict("no json here") === null);
     check("fakeVerdict is deterministic per cell", JSON.stringify(fakeVerdict(solo, "k")) === JSON.stringify(fakeVerdict(solo, "k")));
+    // Visual consistency (2026-09-06): identity fixtures render through the
+    // production renderer, so the eval measures the renderer + checkpoint.
+    const ident = fx.find((f) => f.id === "identity-female");
+    check("identity fixture loads as kind=identity with a derived 1-person female spec", ident?.kind === "identity" && ident.spec.people === 1 && ident.spec.genders[0] === "female");
+    check(
+      "identity fixture's prompts open on the subject tag and carry the pinned hair + scene",
+      ident?.booru.startsWith("1girl, adult woman, late twenties, long wavy auburn hair") === true &&
+        ident.booru.includes("cafe table") &&
+        ident.prose.startsWith("adult woman, late twenties") === true,
+      ident?.booru ?? "",
+    );
+    check("anatomy fixtures default to kind=anatomy", solo.kind === "anatomy");
+    check("scoreRender leaves identity_match null (a GROUP metric)", scoreRender(solo, null).identity_match === null);
+    check("identity verdict parses out of prose", parseIdentityVerdict('ok {"same_person":false,"differences":["hair colour differs"]}')?.same_person === false);
+    check("fakeIdentityVerdict is deterministic per group", JSON.stringify(fakeIdentityVerdict("g")) === JSON.stringify(fakeIdentityVerdict("g")));
   }
+  const rIdent = spawnSync(
+    process.execPath,
+    ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--import", "./scripts/ts-register.mjs", "scripts/evals/images.ts", "--dry-run", "--seeds", "2", "--fixtures", "identity-female"],
+    { encoding: "utf8", timeout: 120_000 },
+  );
+  const outIdent = `${rIdent.stdout}\n${rIdent.stderr}`;
+  check("identity dry run exits 0 and scores identity_match", rIdent.status === 0 && /identity_match/.test(outIdent), outIdent.slice(-600));
   const r = spawnSync(
     process.execPath,
     ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--import", "./scripts/ts-register.mjs", "scripts/evals/images.ts", "--dry-run", "--seeds", "1", "--fixtures", "female-solo-hands"],

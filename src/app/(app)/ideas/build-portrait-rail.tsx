@@ -97,7 +97,7 @@ export function BuildPortraitRail({
 
       {images.length === 0 ? (
         <div className="flex aspect-[3/4] flex-col items-center justify-center gap-3 rounded-[13px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)] p-4 text-center">
-          <LookLine look={detail.look} pronouns={detail.character.pronouns} onSave={onSaveLook} />
+          <LookLine look={detail.look} pinned={detail.visualPinned} pronouns={detail.character.pronouns} onSave={onSaveLook} />
           {phase === "failed" ? (
             <SectionFailed onRetry={onRetry} busy={busyRetry} />
           ) : firstRendering ? (
@@ -110,7 +110,7 @@ export function BuildPortraitRail({
         <>
           <PortraitCandidateGrid detail={detail} images={images} onChoose={onChoose} />
           {phase === "failed" ? <SectionFailed onRetry={onRetry} busy={busyRetry} /> : null}
-          <LookLine look={detail.look} pronouns={detail.character.pronouns} onSave={onSaveLook} />
+          <LookLine look={detail.look} pinned={detail.visualPinned} pronouns={detail.character.pronouns} onSave={onSaveLook} />
         </>
       )}
 
@@ -349,10 +349,14 @@ export function OrderPortraitsButton({
  *  (edits apply to the next batch; the server allows it mid-flight). */
 function LookLine({
   look,
+  pinned,
   pronouns,
   onSave,
 }: {
   look: string | null;
+  /** A pinned visual identity renders read-only: every image derives from the
+   *  record, so a free-text edit would be a lie (the route answers 409). */
+  pinned: boolean;
   pronouns: string;
   onSave: (look: string) => Promise<void>;
 }) {
@@ -362,6 +366,19 @@ function LookLine({
       <p className="font-mono text-[10.5px] text-muted-foreground">
         the look line arrives with the description…
       </p>
+    );
+  }
+  if (pinned) {
+    return (
+      <div className="flex w-full flex-col gap-1.5">
+        <span className="text-[11px] text-muted-foreground">{possessive(pronouns)} look, pinned:</span>
+        <p className="w-full rounded-[9px] border bg-muted/40 px-2.5 py-2 text-center font-mono text-[10.5px] leading-relaxed text-foreground/85">
+          {look}
+        </p>
+        <span className="text-[10.5px] text-muted-foreground">
+          every image renders from this — explore other looks in the Studio
+        </span>
+      </div>
     );
   }
   return (

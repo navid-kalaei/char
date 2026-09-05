@@ -30,6 +30,20 @@ export const voiceVerdictSchema = z.object({
   verdict: z.enum(["match", "partial", "off"]),
   reasoning: z.string(),
 });
+/** Register fidelity (flaws audit 2026-09 §4): did the section keep the
+ *  blueprint's sexual spine — frame + want + kinks — at the pinned register, and
+ *  did a wholesome blueprint stay unsexualised? `present` is what the judge
+ *  found of the pinned elements; `missing` what it could not find. */
+export const registerVerdictSchema = z.object({
+  present: z.array(z.string()),
+  missing: z.array(z.string()),
+  /** Sexual content in a section whose blueprint register is "wholesome". */
+  sexualizedWholesome: z.boolean(),
+  /** The section softened the register — subtext, fade-to-black, euphemism
+   *  where the blueprint says explicit. */
+  softened: z.boolean(),
+  reasoning: z.string(),
+});
 export const faithfulnessVerdictSchema = z.object({
   entities: z.array(z.object({ name: z.string(), supported: z.boolean(), why: z.string() })),
 });
@@ -50,6 +64,13 @@ export function voiceScore(v: z.infer<typeof voiceVerdictSchema>): number {
     case "off":
       return 0;
   }
+}
+/** 1 = every pinned element present, at register; a sexualised wholesome card
+ *  or a softened explicit one is 0 regardless of what else was kept. */
+export function registerScore(v: z.infer<typeof registerVerdictSchema>): number {
+  if (v.sexualizedWholesome || v.softened) return 0;
+  const total = v.present.length + v.missing.length;
+  return total === 0 ? 1 : v.present.length / total;
 }
 export function faithfulnessScore(v: z.infer<typeof faithfulnessVerdictSchema>): number {
   if (v.entities.length === 0) return 1;
@@ -139,6 +160,7 @@ export function fakeJudge(): Judge {
       const canned: Record<string, unknown> = {
         canon_consistency: { contradictions: [] },
         voice_match: { verdict: "match", reasoning: "fake" },
+        register_fidelity: { present: [], missing: [], sexualizedWholesome: false, softened: false, reasoning: "fake" },
         description_faithfulness: { entities: [] },
         summary_claims: { transcriptClaims: [], summaryClaims: [] },
       };
@@ -166,6 +188,22 @@ export function canonPrompt(blueprintJson: string, sectionOutput: string): { sys
       "(identity, canon_facts, voice, look, scenario_seed). A detail merely ADDED by the section is not " +
       "a contradiction; only a conflict with something the blueprint states is. Empty list = fully consistent.",
     user: `BLUEPRINT (canon, JSON):\n${blueprintJson}\n\nSECTION (generated output):\n${sectionOutput}`,
+  };
+}
+
+export function registerPrompt(
+  bp: { register: string; frame: unknown; desire: unknown; presence: unknown },
+  sectionOutput: string,
+): { system: string; user: string } {
+  return {
+    system:
+      `${JUDGE_PREAMBLE} Task: check the SECTION against the blueprint's content register and its pinned sexual spine. ` +
+      "List as `present` each pinned element (the frame's relationship, the desire's want, every kink, each turn_on) the section clearly reflects — as scene, behaviour or speech, not necessarily verbatim — and as `missing` each one it does not. " +
+      "`sexualizedWholesome` is true ONLY when register is \"wholesome\" and the section contains sexual content. " +
+      "`softened` is true when the register is \"explicit\" and the section retreats into euphemism, subtext or fade-to-black where the blueprint calls for direct adult language, or when the register is \"sensual\"/\"explicit\" and the section reads as a non-sexual scene. " +
+      "On a wholesome register, kinks are empty and only the frame and the want count as elements.",
+    user:
+      `REGISTER: ${bp.register}\nFRAME: ${JSON.stringify(bp.frame)}\nDESIRE: ${JSON.stringify(bp.desire)}\nPRESENCE: ${JSON.stringify(bp.presence)}\n\nSECTION (generated output):\n${sectionOutput}`,
   };
 }
 

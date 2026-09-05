@@ -96,6 +96,13 @@ export type ImageProvider = ImageBackend["provider"];
 export const IMAGE_RESERVE_MODEL_PREFIX = "image:";
 export const IMAGE_LEDGER_META_KIND = "image_generation";
 
+/** What a backend can do beyond txt2img. `img2img` is what every current row
+ *  supports (the studio's reference path); `lora` / `ip_adapter` are declared
+ *  now so the renderer can branch on them later without a schema change —
+ *  nothing reads them yet. */
+export const IMAGE_MODEL_CAPABILITIES = ["img2img", "lora", "ip_adapter"] as const;
+export type ImageModelCapability = (typeof IMAGE_MODEL_CAPABILITIES)[number];
+
 export const imageModelSchema = z.object({
   /** Branded catalog id, e.g. "realistic". */
   id: z.string().min(1),
@@ -120,6 +127,9 @@ export const imageModelSchema = z.object({
   qualityPrefix: z.string().optional(),
   /** Appended server-side to the negative prompt. */
   negativeDefault: z.string().optional(),
+  /** Defaulted so existing DB docs and YAML rows need no edit. The studio's
+   *  default-reference gate requires `img2img`. */
+  capabilities: z.array(z.enum(IMAGE_MODEL_CAPABILITIES)).default(["img2img"]),
   // ponytail: single backend per model; add a priority list when a second image
   // provider exists.
   backend: imageBackendSchema,

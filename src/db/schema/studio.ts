@@ -58,6 +58,11 @@ export const studioSession = pgTable(
     // visit to an empty thread. Null = not yet generated (or generation
     // failed) — the client renders its own deterministic fallback text.
     openerText: text("opener_text"),
+    // A trait change the user asked for IN THIS SESSION ("give her silver
+    // hair"): a VisualIdentity patch layered over the character's pinned
+    // record for every later turn of this session, and nowhere else — the
+    // Studio explores, it never edits the character. NULL = no override.
+    visualOverride: jsonb("visual_override"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },

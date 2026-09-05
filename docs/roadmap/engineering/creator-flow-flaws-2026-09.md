@@ -347,6 +347,28 @@ price and charges nothing; the sheet's copy says exactly that.
 
 ## 4. Cards are plain — the NSFW intent of the idea is erased
 
+> **SHIPPED 2026-09-05** (typed-field variant). `REGISTER_RULE` + `REGISTER_LEVELS`
+> (`tasks.ts`) are in every creator template — deal, blueprint, the five
+> expansions and the six chained reroll twins (guard: `creator-register.test.ts`).
+> The blueprint schema gained `register` (`wholesome|sensual|explicit`) plus
+> typed `frame` / `desire` / `presence` blocks instead of the `locked_elements`
+> string array proposed below — the parallel writers get the exact fields they
+> need, and a required typed block cannot be silently dropped the way a hopeful
+> list can. The idea is NOT re-injected into `_opening`/`_dialogue`: with the
+> spine typed and required on the blueprint, the drop it guarded against can't
+> happen silently (add it if the benchmark ever shows a locked element missing
+> from the blueprint itself). Eval: `register_fidelity` judge + the
+> `*-cassandra` explicit fixtures in `scripts/evals/fixtures/chargen/`. Live
+> check 2026-09-05 (flow playground, char-concept): the step-mom seed built
+> `register: explicit` with the frame locked, kinks verbatim, the want stated in
+> the scenario, a charged first message, escalating greetings + dialogue; the
+> wholesome control built `register: wholesome`, kinks `[]`, `heat_voice: null`,
+> nothing sexual in any section. Blueprint 6/6 parsed at 750–940 completion
+> tokens (cap 1600 → 2200); opening 10/12 (the two misses are the runbook's
+> normal guard-fire rate). One of three wholesome blueprints came back
+> "sensual" before the register line was tightened to "warmth/care is not a
+> cue" — re-sampled clean after, see the benchmark doc.
+
 **Symptom.** The Cassandra Voss card built from *"… always wants to have sex with
 him"*:
 
@@ -490,8 +512,8 @@ at all. A vague seed spreads across registers.
 1. ~~§1 angles + gender field~~ — **DONE 2026-09-04** (with riders 5.2, 5.4).
    Results: benchmark doc §2026-09-04; re-run procedure: runbook §1a.
 2. §3 retry wiring + copy (one prop, one line each).
-3. §4 register/pull-through block + blueprint `locked_elements` (prompt-only,
-   verify with the benchmark runbook).
+3. ~~§4 register/pull-through block + blueprint `locked_elements`~~ — **DONE
+   2026-09-05** as typed `register`/`frame`/`desire`/`presence` blocks (see §4 note).
 4. §2 portrait tag derivation + default-model pin + look variety.
 5. §5.1 newline refine, §5.5 run rows, §5.2 tags, §5.7 judge sample.
 
