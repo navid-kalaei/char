@@ -140,6 +140,19 @@ export interface BuildModelOptions {
    * opt-in per call site, never a global change to how chat runs.
    */
   disableReasoning?: boolean;
+  /**
+   * Cap the provider's hidden thinking at this many tokens (OpenRouter
+   * `reasoning.max_tokens`; other SDKs ignore it). The chat path's reply-cap
+   * PARTITION (reply-cap.ts `reasoningBudget`): `max_tokens` is one shared pot,
+   * and a thinking model spends it on reasoning first — unbounded, DeepSeek V4
+   * Pro thinks 300–1400 tokens regardless of how short a reply was asked for,
+   * so a 900-token pot returned 43 tokens of reply. With the bound the same
+   * model thought 40–90 tokens and finished every reply (survey 2026-09-05).
+   * It also selects hosts that HONOUR the request: hosts that skip the thinking
+   * phase regurgitate instruction boilerplate instead of a reply. Ignored when
+   * `disableReasoning` is set; 0/undefined sends nothing.
+   */
+  reasoningMaxTokens?: number;
 }
 
 /**
@@ -196,7 +209,9 @@ export function buildModel(
         // effort/max_tokens beside `enabled`; both halves say the same thing.
         ...(opts?.disableReasoning
           ? { reasoning: { enabled: false, effort: "none" as const } }
-          : {}),
+          : opts?.reasoningMaxTokens && opts.reasoningMaxTokens > 0
+            ? { reasoning: { max_tokens: Math.floor(opts.reasoningMaxTokens) } }
+            : {}),
       });
     case "anthropic":
       return createAnthropic({ apiKey: key, ...(proxyUrl ? { baseURL: proxyUrl } : {}) })(modelId);
@@ -465,11 +480,16 @@ export async function partsToSseResponse(parts: AsyncGenerator<GenPart>): Promis
         } else if (part.type === "error") {
           // Mid-stream error (text already sent) → inline error chunk, as ST does.
           controller.enqueue(sse({ error: { message: part.message } }));
+        } else if (part.type === "finish") {
+          // The stop reason, OpenAI-shaped, on an empty delta. Until 2026-09-05 this
+          // was deliberately dropped ("the reader has no finish_reason consumer"),
+          // which blinded the chat route to the two failures it now has to tell
+          // apart: `length` (the reply was cut at the cap — the half-finished-reply
+          // bug) and `content_filter` (a refusal, which the empty-stream retry must
+          // NOT re-run). The empty delta is inert to parseSseStream (no text event),
+          // so the wire is unchanged for everything that ignores the field.
+          controller.enqueue(sse({ choices: [{ delta: {}, finish_reason: part.finishReason }] }));
         }
-        // `finish` is deliberately NOT written to the SSE stream: the chat route's
-        // reader has no finish_reason consumer, and adding a `choices` chunk with an
-        // empty delta would change the wire for every streamed turn. The JSON path
-        // (partsToJsonResponse) is the one that needs it.
       };
       if (!first.done) write(first.value);
       try {

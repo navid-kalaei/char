@@ -8,7 +8,7 @@ const reasoning = { reasoning: true, reasoningReserveMultiplier: 3 };
 
 describe("resolveReplyCap", () => {
   it("explicit setting: visible = user setting, provider = visible on a non-reasoning model", () => {
-    expect(resolveReplyCap(base)).toEqual({ visible: 1024, provider: 1024, source: "default" });
+    expect(resolveReplyCap(base)).toEqual({ visible: 1024, provider: 1024, reasoningBudget: 0, source: "default" });
   });
   it("a reasoning model gets thinking room on the PROVIDER cap only", () => {
     const r = resolveReplyCap({ ...base, charModel: reasoning });
@@ -38,5 +38,29 @@ describe("resolveReplyCap", () => {
   });
   it("never returns less than 1", () => {
     expect(resolveReplyCap({ ...base, userMaxTokens: 0.4 }).visible).toBe(1);
+  });
+
+  // The 2026-09-05 half-finished reply: one shared max_tokens pot, 857 of 900
+  // spent thinking, 43 left for the reply. The partition is what fixes it.
+  it("partitions the widening into a reasoning budget so the reply keeps its room", () => {
+    const r = resolveReplyCap({ ...base, userMaxTokens: 300, charModel: reasoning });
+    expect(r).toMatchObject({ visible: 300, provider: 900, reasoningBudget: 600 });
+    expect(r.visible + r.reasoningBudget).toBe(r.provider);
+  });
+  it("sends no reasoning budget on a non-reasoning model", () => {
+    expect(resolveReplyCap({ ...base, userMaxTokens: 300 }).reasoningBudget).toBe(0);
+  });
+  it("shrinks the reasoning budget, never the reply, when the model's output limit binds", () => {
+    const r = resolveReplyCap({ ...base, userMaxTokens: 1024, charModel: reasoning, modelMaxOutput: 2000 });
+    expect(r).toMatchObject({ visible: 1024, provider: 2000, reasoningBudget: 976 });
+  });
+  // DRIFT GUARD: the wallet hold reserves ceil(visible × multiplier) for the
+  // completion (chat-billing.ts reserveTurn). The provider cap must be that same
+  // number — the partition must never widen what is sent past what is held.
+  it("the provider cap equals the wallet hold's completion reserve", () => {
+    for (const visible of [1, 192, 300, 512, 768, 1280]) {
+      const r = resolveReplyCap({ ...base, userMaxTokens: visible, charModel: reasoning });
+      expect(r.provider).toBe(Math.ceil(visible * reasoning.reasoningReserveMultiplier));
+    }
   });
 });

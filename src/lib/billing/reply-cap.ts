@@ -7,6 +7,15 @@
 //              model's reasoning multiplier, so hidden thinking has its own room
 //              instead of eating the reply (2026-09-03: 255 of a 300 cap went to
 //              DeepSeek's reasoning and the visible reply was cut mid-sentence).
+//   reasoningBudget — the PARTITION of that widening: sent as OpenRouter's
+//              `reasoning.max_tokens`, so thinking is capped at `provider −
+//              visible` and the reply keeps its `visible` room by contract.
+//              Widening alone was not enough (2026-09-05): one `max_tokens` is a
+//              SHARED pot, and reasoning length does not track the reply target
+//              (measured p50 727 / p90 1008 tokens at any setting), so 857 of a
+//              900 pot went to thinking and 43 tokens of reply came back. The
+//              partition does not change `provider`, so the wallet hold — the
+//              same `visible × multiplier` — is untouched.
 // `0` means "model max": the model's real output limit, bounded by the ceiling.
 // Precedence: per-chat override → user default. Pure apart from the async
 // model-limit lookup, so it is unit-tested by value.
@@ -18,6 +27,9 @@ import { REPLY_TOKENS_CEILING, REPLY_TOKENS_MODEL_MAX } from "@/lib/prompts/cont
 export interface ReplyCap {
   visible: number;
   provider: number;
+  /** `provider − visible`: the thinking allowance sent as `reasoning.max_tokens`
+   *  on a managed reasoning model; 0 (send nothing) otherwise. */
+  reasoningBudget: number;
   /** Where `visible` came from — the chat menu's right-hint. */
   source: "default" | "chat" | "model_max";
 }
@@ -61,7 +73,11 @@ export function resolveReplyCap(a: ReplyCapInput): ReplyCap {
     ? reasoningOutputCap(a.charModel as CharModel, visible)
     : visible;
   if (a.modelMaxOutput != null && a.modelMaxOutput > 0) provider = Math.min(provider, a.modelMaxOutput);
-  return { visible, provider: Math.max(1, provider), source };
+  provider = Math.max(1, provider);
+  // Only a reasoning model gets a partition; on anything else provider ==
+  // visible and the budget is 0 by construction (nothing is sent).
+  const reasoningBudget = a.charModel?.reasoning ? Math.max(0, provider - visible) : 0;
+  return { visible, provider, reasoningBudget, source };
 }
 
 /**

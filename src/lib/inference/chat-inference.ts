@@ -82,6 +82,9 @@ export interface ResolveUpstreamArgs {
   stop: string[];
   /** Completion cap (clamped to the context budget). */
   effMaxTokens: number;
+  /** Thinking allowance inside `effMaxTokens` (reply-cap.ts `reasoningBudget`),
+   *  sent as the provider's reasoning bound on managed calls; 0 = send nothing. */
+  reasoningMaxTokens?: number;
   /** Dev/test fake-inference override (body.fakeInference). */
   fakeOverride?: FakeInferenceOverride;
 }
@@ -161,6 +164,7 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
           resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey, undefined, {
             managed: true,
             providerPrefs: backend.providerPrefs, // backend-scoped override of the pin
+            reasoningMaxTokens: args.reasoningMaxTokens,
           });
         }
       } catch (err) {

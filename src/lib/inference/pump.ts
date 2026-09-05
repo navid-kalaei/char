@@ -12,6 +12,7 @@
 
 import { FINAL_MARKER, encodeError } from "@/lib/inference/protocol";
 import { parseSseStream, type ProviderUsage } from "@/lib/inference/sse";
+import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
 
 /** What a finished turn produced — handed to `meterTurn` for usage + settle. */
 export interface PumpResult {
@@ -37,6 +38,13 @@ export interface PumpResult {
    * persisted) — lets the route's lifecycle event tell "user left" apart from
    * "provider produced nothing". */
   clientGone: boolean;
+  /** The provider's normalized stop reason for the LAST attempt, or null when it
+   * reported none. On an empty stream this is the whole diagnosis:
+   * `content_filter` is a refusal (retrying just refuses again), anything else
+   * is a host that went quiet. */
+  finishReason: FinishReason | null;
+  /** How many upstream attempts this turn consumed (1 = no retry). */
+  attempts: number;
 }
 
 export interface PumpHooks {
@@ -64,15 +72,23 @@ export interface PumpHooks {
   classifyMidStreamError(rawMessage: string): { code: string; message: string };
   /** Classify + log a transport exception while reading the stream. */
   classifyTransportError(err: unknown): { code: string; message: string };
+  /** The user-safe error for a turn that ended EMPTY with a known stop reason —
+   * `length` (the whole pot went to hidden thinking; the reply-length setting is
+   * too small for this model) or `content_filter` (a refusal). Null ⇒ nothing
+   * specific to say; the client falls back to its generic "no response". Kept a
+   * hook so the copy lives with the route, not here. */
+  emptyFinishError?(finishReason: FinishReason): { code: string; message: string } | null;
 }
 
 /** Optional per-turn extras appended to the stream. */
 export interface PumpOptions {
-  /** A pre-built truncation-notice suffix (encodeNotice, §11.19) appended AFTER
-   * FINAL_MARKER + the reply, or "" / omitted when nothing was shortened. The
-   * pump forwards it verbatim — building it (and the trim policy) stays in the
-   * route, keeping this file provider/DB-agnostic. */
-  notice?: string;
+  /** The truncation-notice suffix (encodeNotice, §11.19) appended AFTER
+   * FINAL_MARKER + the reply, or "" for nothing to say. A FUNCTION of the
+   * provider's stop reason because half of what it reports — the reply itself
+   * being cut at the cap (`length`) — is only known once the stream has ended.
+   * Building it (trim policy + copy) stays in the route, keeping this file
+   * provider/DB-agnostic; the pump only forwards the result verbatim. */
+  notice?: (finishReason: FinishReason | null) => string;
   /** Called ONCE when the model's stream is over — the release half of a
    *  resource the route held for the stream's duration (today: the chat
    *  concurrency slot, chat-concurrency.ts). Runs on every termination path,
@@ -82,6 +98,24 @@ export interface PumpOptions {
    *  streaming phase, which is over here, and releasing after close would race a
    *  client that starts its next turn the instant the stream ends. */
   onStreamEnd?: () => void;
+  /**
+   * Reopen the upstream for ONE more attempt after a stream that produced no
+   * text at all. Returns a fresh streamable response, or null when there is
+   * nothing to retry with.
+   *
+   * Why here and not in the failover loop: `resolveUpstream` picks a backend on
+   * the RESPONSE HEADERS (`resp.ok && resp.body`) and breaks on the first
+   * streamable 200, so a host that accepts the request and then sends zero
+   * content looks like success at the only point failover can act — and so does
+   * it to OpenRouter's own `order`/`allow_fallbacks` routing one layer below.
+   * The emptiness is only knowable here, after the body is drained. Nothing was
+   * emitted to the client and nothing was billed, so re-running the call is
+   * transparent: the user just waits longer.
+   *
+   * NOT called when the provider said `content_filter` — that is a refusal, and
+   * it will refuse again. See docs/architecture/... (empty-stream retry).
+   */
+  reopen?: () => Promise<Response | null>;
 }
 
 /**
@@ -124,10 +158,13 @@ export function pumpTurn(
           ttftMs: null,
           durationMs: 0,
           clientGone: false,
+          // A bodyless upstream never streamed, so there is no stop reason to
+          // report and the one attempt is the one that failed.
+          finishReason: null,
+          attempts: 1,
         });
         return;
       }
-      const reader = upstream.body.getReader();
       // Server-observed timing. streamStart = "began reading the response body"
       // (headers already received); firstTokenAt = first content delta; the end
       // is stamped in finally. All best-effort observability — never gates output.
@@ -135,6 +172,11 @@ export function pumpTurn(
       let firstTokenAt: number | null = null;
       let assembled = "";
       let providerUsage: ProviderUsage | null = null;
+      let finishReason: FinishReason | null = null;
+      let attempts = 0;
+      // Set when a mid-stream provider error was already surfaced to the client:
+      // that turn is diagnosed and must NOT be silently retried underneath it.
+      let sawStreamError = false;
       // True once the client disconnects. We stop forwarding bytes but keep
       // draining upstream so the FULL reply is still persisted.
       let clientGone = false;
@@ -150,8 +192,21 @@ export function pumpTurn(
         }
       };
 
-      try {
-        for await (const ev of parseSseStream(reader)) {
+      // The reader of the attempt currently being drained — the `finally` below
+      // cancels + releases it, so a retry must hand it the NEW reader (the first
+      // attempt's is already exhausted by then).
+      // A ref, not a bare `let`: assigned only inside `drain`'s closure, which
+      // control-flow analysis cannot see — a plain local narrows to `never` by
+      // the time the `finally` reads it.
+      const readerRef: { current: ReadableStreamDefaultReader<Uint8Array> | null } = {
+        current: null,
+      };
+
+      /** Drain ONE upstream body into the accumulators above. */
+      const drain = async (body: ReadableStream<Uint8Array>): Promise<void> => {
+        attempts += 1;
+        readerRef.current = body.getReader();
+        for await (const ev of parseSseStream(readerRef.current)) {
           if (ev.type === "text") {
             if (firstTokenAt === null) firstTokenAt = Date.now();
             assembled += ev.text;
@@ -160,13 +215,49 @@ export function pumpTurn(
             // Latest usage chunk wins (arrives last, empty choices — no collision).
             // The event IS a ProviderUsage (plus its discriminant) — no re-spelling.
             providerUsage = ev;
+          } else if (ev.type === "finish") {
+            finishReason = normalizeFinishReason(ev.rawReason);
           } else if (ev.type === "error") {
             // Mid-stream provider error → classified message on the error channel.
             // parseSseStream returns after this, ending the loop.
+            sawStreamError = true;
             const friendly = hooks.classifyMidStreamError(ev.rawMessage);
             emit(encodeError(friendly.code, friendly.message));
           }
           // "done": loop ends naturally.
+        }
+      };
+
+      try {
+        await drain(upstream.body);
+        // An empty stream is a host that accepted the request and then sent
+        // nothing. Retry ONCE — but never over a refusal (it refuses again), a
+        // diagnosed mid-stream error, or a client that already left.
+        // Not over `length` either: an empty stream that ran out of budget is
+        // deterministic (the model's minimum think exceeds the pot) — re-running
+        // it just repeats the wait. Measured 2026-09-05 at a 64-token ceiling.
+        if (
+          assembled === "" &&
+          !sawStreamError &&
+          !clientGone &&
+          finishReason !== "content_filter" &&
+          finishReason !== "length" &&
+          options.reopen
+        ) {
+          const retry = await options.reopen();
+          if (retry?.body) {
+            // Timing/usage restart with the attempt that actually produced text;
+            // the first attempt contributed no tokens and nothing billable.
+            providerUsage = null;
+            finishReason = null;
+            await drain(retry.body);
+          }
+        }
+        // Still empty, with a stop reason that explains it: say so on the error
+        // channel instead of leaving the client to guess "no response".
+        if (assembled === "" && !sawStreamError && !clientGone && finishReason) {
+          const friendly = hooks.emptyFinishError?.(finishReason);
+          if (friendly) emit(encodeError(friendly.code, friendly.message));
         }
       } catch (err) {
         const friendly = hooks.classifyTransportError(err);
@@ -197,7 +288,7 @@ export function pumpTurn(
           // what we stored — no stale raw stream lingering until reload. The
           // truncation notice (§11.19), if any, trails the reply: the client
           // strips it from the displayed text and routes it to the notice chip.
-          emit(FINAL_MARKER + finalText + (options.notice ?? ""));
+          emit(FINAL_MARKER + finalText + (options.notice?.(finishReason) ?? ""));
         }
         try {
           if (!clientGone) controller.close();
@@ -216,13 +307,15 @@ export function pumpTurn(
         // moment `upstream` is ever a raw provider Response (see
         // docs/archive/code-quality/code-fragility-audit.md §24). cancel() rejects on an already-errored
         // stream (the transport path) — swallow it.
+        // Null only if the first getReader() itself threw — nothing to reclaim.
+        const lastReader = readerRef.current;
         try {
-          await reader.cancel();
+          await lastReader?.cancel();
         } catch {
           // stream already errored/closed — nothing left to reclaim.
         }
         try {
-          reader.releaseLock();
+          lastReader?.releaseLock();
         } catch {
           // reader may already be released if upstream errored.
         }
@@ -241,6 +334,8 @@ export function pumpTurn(
           ttftMs: firstTokenAt !== null ? firstTokenAt - streamStart : null,
           durationMs,
           clientGone,
+          finishReason,
+          attempts,
         });
       }
     },

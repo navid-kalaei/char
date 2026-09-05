@@ -30,6 +30,8 @@ import { estimateCost, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { modelMaxOutputFor, resolveReplyCap } from "@/lib/billing/reply-cap";
 import { releaseReserve } from "@/lib/billing/wallet";
 import { resolveUpstream } from "@/lib/inference/chat-inference";
+import type { FinishReason } from "@/lib/inference/finish-reason";
+import { assertNever } from "@/lib/utils";
 import { acquireChatSlot, CHAT_BUSY_RETRY_AFTER_SEC } from "@/lib/inference/chat-concurrency";
 import { reserveTurn, settleMeteredTurn } from "@/lib/billing/chat-billing";
 import { pumpTurn, type PumpResult } from "@/lib/inference/pump";
@@ -450,6 +452,7 @@ async function runTurn(
       messages: composed.messages,
       stop,
       effMaxTokens: replyCap.provider,
+      reasoningMaxTokens: replyCap.reasoningBudget,
       fakeOverride: body.fakeInference,
     });
 
@@ -492,6 +495,8 @@ async function runTurn(
       | "ttftMs"
       | "durationMs"
       | "clientGone"
+      | "finishReason"
+      | "attempts"
     >,
   ): Promise<void> {
     if (args.cleaned) {
@@ -570,6 +575,11 @@ async function runTurn(
           ttftMs: args.ttftMs,
           cachedTokens: args.providerUsage?.cachedTokens ?? null,
           source: charModel ? MANAGED_SOURCE : settings.connection.source,
+          // `length` here IS the half-finished-reply bug: the cap ran out. With
+          // reasoning_tokens from usage, the trace shows who ate the pot.
+          finishReason: args.finishReason,
+          reasoningTokens: args.providerUsage?.reasoningTokens ?? null,
+          attempts: args.attempts,
         },
       });
       // Managed: settle the reserve — debit the ACTUAL cost, release the unused
@@ -610,12 +620,29 @@ async function runTurn(
         flowName: "chat_turn",
         durationMs: args.durationMs,
         level: "ERROR",
-        statusMessage: "empty_or_aborted_stream",
+        // The stop reason splits the two causes that used to look identical: a
+        // provider that REFUSED the turn (`content_filter` — retrying refuses
+        // again, and this is a content decision) versus a host that accepted and
+        // went quiet (anything else — retried once, see the pump's `reopen`).
+        statusMessage:
+          args.finishReason === "content_filter"
+            ? "provider_refused_content_filter"
+            : args.finishReason === "length"
+              ? "reply_budget_exhausted"
+              : "empty_or_aborted_stream",
         metadata: {
           chatId: chatIdForPersist,
           characterId,
           mode: swipe ? "swipe" : continueTurn ? "continue" : "append",
           source: charModel ? MANAGED_SOURCE : settings.connection.source,
+          finishReason: args.finishReason,
+          // Which upstream went quiet. Only known when the host sent a usage
+          // chunk despite the empty completion; null means it said nothing at
+          // all, which is itself the useful signal.
+          servedHost: args.providerUsage?.servedHost ?? null,
+          servedModel: servedBackend?.model ?? null,
+          // 2 ⇒ the empty-stream retry ran and still produced nothing.
+          attempts: args.attempts,
         },
       });
       // No billable output (empty/aborted before any text) — release the hold
@@ -629,8 +656,11 @@ async function runTurn(
         promptTokens: 0,
         completionTokens: 0,
         providerCostUsd: null,
-        servedBackend: null,
-        servedHost: null,
+        servedBackend,
+        // Was hardcoded null: a host that sends a usage chunk with an empty
+        // completion DOES name itself, and that is the only record of which
+        // upstream produced nothing.
+        servedHost: args.providerUsage?.servedHost ?? null,
         chatId: chatIdForPersist,
         characterId,
       });
@@ -645,7 +675,12 @@ async function runTurn(
           chat_id: chatIdForPersist,
           character_id: characterId,
           reason: args.clientGone ? "client_disconnected" : "provider_error",
-          code: "empty_or_aborted_stream",
+          code:
+            args.finishReason === "content_filter"
+              ? "provider_refused_content_filter"
+              : args.finishReason === "length"
+                ? "reply_budget_exhausted"
+                : "empty_or_aborted_stream",
           duration_ms: args.durationMs,
         },
       );
@@ -707,10 +742,18 @@ async function runTurn(
   if (composed.budget.historyTrimmed > 0) trimmedSources.push("message");
   if (composed.budget.fixedTrimmed > 0) trimmedSources.push("card");
   if (composed.budget.depthTrimmed > 0) trimmedSources.push("notes");
-  const truncationNotice =
-    trimmedSources.length > 0
-      ? encodeNotice({ model: settings.connection.model, trimmed: trimmedSources })
-      : "";
+  // The notice is built AFTER the stream: its second half — the reply itself
+  // cut at the cap (`finish_reason: length`) — is only knowable then. Nothing to
+  // say ⇒ "" ⇒ no marker on the wire.
+  const truncationNotice = (finishReason: FinishReason | null): string => {
+    const replyCut = finishReason === "length";
+    if (trimmedSources.length === 0 && !replyCut) return "";
+    return encodeNotice({
+      model: settings.connection.model,
+      trimmed: trimmedSources,
+      ...(replyCut ? { replyCut: true } : {}),
+    });
+  };
 
   // From here the PUMP owns the concurrency slot: it is released the moment the
   // model's stream ends (onStreamEnd), on every termination path including a
@@ -769,6 +812,27 @@ async function runTurn(
       const friendly = handleUpstreamError("chat/stream", null, rawMessage);
       return { code: friendly.code, message: friendly.message };
     },
+    // An EMPTY turn with a stop reason the user can act on. `length` here is not
+    // the provider's fault: the reply-length setting is below what this model
+    // needs to think, so the partition left nothing for the reply.
+    emptyFinishError(finishReason) {
+      switch (finishReason) {
+        case "length":
+          return {
+            code: "reply_budget_exhausted",
+            message:
+              "The model used the whole reply budget thinking and had nothing left to write. Raise the reply length in the ⋯ menu and try again.",
+          };
+        case "content_filter":
+          return { code: "content_filter", message: "The model declined to answer this turn. Try rephrasing, or pick a different model." };
+        case "stop":
+        case "tool_calls":
+        case "other":
+          return null;
+        default:
+          return assertNever(finishReason);
+      }
+    },
     classifyTransportError(err) {
       logUpstreamError("chat/stream", null, err);
       return {
@@ -780,7 +844,7 @@ async function runTurn(
     // never awaits this). Ordering is load-bearing — the memory pass only starts
     // once settlement has resolved, and only for a billable reply, so a failed
     // settle takes the memory work with it.
-    async meterTurn({ assembled, cleaned, providerUsage, messageId, swipeId, ttftMs, durationMs, clientGone }) {
+    async meterTurn({ assembled, cleaned, providerUsage, messageId, swipeId, ttftMs, durationMs, clientGone, finishReason, attempts }) {
       await settleBilling({
         assembled,
         cleaned,
@@ -790,10 +854,34 @@ async function runTurn(
         ttftMs,
         durationMs,
         clientGone,
+        finishReason,
+        attempts,
       });
       if (cleaned) scheduleMemoryMaintenance();
     },
-  }, { notice: truncationNotice, onStreamEnd: releaseSlot });
+  }, {
+    notice: truncationNotice,
+    onStreamEnd: releaseSlot,
+    // ONE more attempt when the host accepted the request and then streamed
+    // nothing. Re-running resolveUpstream re-enters the whole backend/failover
+    // path, so a second host can serve it. Safe to repeat: no text reached the
+    // client, nothing was persisted, and the wallet hold is still open (the
+    // settle happens once, after the pump finishes). Returning null aborts the
+    // retry and leaves the original empty result standing.
+    reopen: async () => {
+      const retry = await resolveUpstream({
+        userId,
+        charModel,
+        connection: settings.connection,
+        messages: composed.messages,
+        stop,
+        effMaxTokens: replyCap.provider,
+        reasoningMaxTokens: replyCap.reasoningBudget,
+        fakeOverride: body.fakeInference,
+      });
+      return retry.upstream;
+    },
+  });
 
   // Lifecycle: the stream is live — the reply "job" has started. Terminal
   // events come from settleBilling (succeeded / failed / canceled-by-leave).

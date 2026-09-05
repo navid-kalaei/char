@@ -56,24 +56,37 @@ export function ChatTruncationNotice({
   // The loudest case: the user watched the model answer a truncated copy of
   // their own message. Reassure them the full text is still stored.
   const messageTrimmed = notice.trimmed.includes("message");
+  // The other half of the advisory: nothing was trimmed going IN, the model ran
+  // past the reply length coming OUT. Same chip, its own sentence — the fix is
+  // the reply-length picker, not a larger model.
+  const replyCut = notice.replyCut === true;
+  const trimmedAnything = notice.trimmed.length > 0;
   return (
     <div
       role="status"
       className="mx-4 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-warning/30 bg-warning/5 px-3.5 py-2.5 text-xs text-warning"
     >
       <span>
-        {sentence} {verb} shortened to fit{" "}
-        <span className="font-medium">{notice.model}</span>’s context window.
-        {messageTrimmed ? " Your full message is saved in the chat." : ""}
+        {trimmedAnything ? (
+          <>
+            {sentence} {verb} shortened to fit{" "}
+            <span className="font-medium">{notice.model}</span>’s context window.
+            {messageTrimmed ? " Your full message is saved in the chat." : ""}{" "}
+          </>
+        ) : null}
+        {replyCut ? "The reply was cut short at your reply-length setting — raise it in the ⋯ menu for longer answers." : ""}
       </span>
-      {/* Blue, not amber: the one next-step action reads as a link (Nav Hi-Fi 4b). */}
-      <button
-        type="button"
-        onClick={onUseLargerModel}
-        className="font-medium text-primary underline-offset-2 hover:underline"
-      >
-        Use a larger model →
-      </button>
+      {/* Blue, not amber: the one next-step action reads as a link (Nav Hi-Fi 4b).
+          Only for a context trim — a larger model is no answer to a reply cut. */}
+      {trimmedAnything ? (
+        <button
+          type="button"
+          onClick={onUseLargerModel}
+          className="font-medium text-primary underline-offset-2 hover:underline"
+        >
+          Use a larger model →
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={onDismiss}

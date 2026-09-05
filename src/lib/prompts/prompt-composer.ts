@@ -1215,17 +1215,38 @@ export function assembleMessages(
   // Recalled memories: inject only those NOT already shown verbatim. The first
   // verbatim message sits at this index; anything earlier has aged out of the
   // raw window (summarised or budget-dropped), so recalling it adds real value.
+  // ── Tail placement (2026-09-05) ───────────────────────────────────────────
+  // The three tail blocks below (recalled memories, scene state, continuity)
+  // used to be pushed AFTER the user's newest message, so unless the card had a
+  // post-history nudge the prompt ENDED ON A SYSTEM TURN. Measured on the real
+  // composed prompt of a live turn, forced per host, 16 paired samples each:
+  // DeepSeek V4 Pro returned an EMPTY completion (thinks, then EOS, no content)
+  // 6/16 on BaseTen and 5/16 on Parasail when the prompt ended on `system`, and
+  // 1/16 + 0/16 with the SAME blocks moved to just before the final user turn.
+  // That was every "provider not responding" the chat had shown that day, on
+  // every host. So the tail blocks now sit BEFORE the user's newest message —
+  // still the last instructions the model reads before the user's words, still
+  // after all history — and the prompt ends on the user turn. When the final
+  // message is not a user turn (nothing to slot behind), they append as before.
+  // The cacheable head (indexes 0–1, audit C1) is untouched.
+  const pushTail = (msg: ComposedMessage): void => {
+    const last = annotated[annotated.length - 1];
+    if (last && last.role === "user" && annotated.length > 2) {
+      annotated.splice(annotated.length - 1, 0, msg);
+    } else {
+      annotated.push(msg);
+    }
+  };
+
   const includedStartIndex = includedHistory[0]?.originalIndex ?? history.length;
   const injectMemories = memoryCandidates
     .filter((m) => m.index < includedStartIndex)
     .sort((a, b) => a.index - b.index);
   if (injectMemories.length > 0) {
-    // Each bullet carries its rough position so conflicting recalls can be ordered
-    // (audit M3). Sorted oldest→newest already, so the numbers read as a timeline.
     const bulletList = injectMemories
       .map((m) => `- (earlier, turn ~${recallTurnOf(m.index)}) ${tmpl(m.text)}`)
       .join("\n");
-    annotated.push({
+    pushTail({
       role: "system",
       content: block(
         "Relevant earlier moments (recalled from this conversation)",
@@ -1235,19 +1256,18 @@ export function assembleMessages(
     });
   }
 
-  // Roadmap P2 — the scene-state block rides at low depth right before the reply
-  // (design doc §4), immediately ahead of the continuity reminder it conditions.
-  // Must-send: clamped at build, never dropped.
+  // Roadmap P2 — the structured scene block, clamped and never dropped (see
+  // sceneBlock above). Tail-placed with the continuity reminder.
   if (sceneBlock) {
-    annotated.push({
+    pushTail({
       role: "system",
       content: sceneBlock,
       source: "composer.scene",
     });
   }
 
-  // Continuity reminder rides at the very end — right before the model replies.
-  annotated.push({
+  // Continuity reminder — the last instruction before the user's words.
+  pushTail({
     role: "system",
     content: continuityReminder,
     source: "composer.continuity",

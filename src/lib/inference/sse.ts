@@ -15,6 +15,14 @@ export interface SseDelta {
     delta?: { content?: string };
     message?: { content?: string };
     text?: string;
+    // The stop reason, on the LAST choice chunk. Parsed because an empty stream
+    // is otherwise indistinguishable from a safety refusal: a provider that
+    // blocks the turn returns 200, streams no content, and says WHY only here
+    // (finish-reason.ts). `native_*` is OpenRouter's passthrough of the
+    // upstream's own spelling, kept as the fallback for hosts that leave the
+    // normalized field null.
+    finish_reason?: string | null;
+    native_finish_reason?: string | null;
   }>;
   // Final chunk when stream_options.include_usage is honoured: empty choices
   // plus the provider's exact token accounting (includes hidden reasoning
@@ -94,10 +102,23 @@ function extractDeltaText(payload: SseDelta): string {
 /** A normalized event off the SSE stream. The pump turns these into bytes +
  * persistence + billing; this layer carries no policy. Provider error text is
  * passed through RAW (`rawMessage`) — the caller classifies + redacts it. */
+/** The raw stop reason on a choice chunk, or null. `native_finish_reason` is the
+ *  fallback: some OpenRouter hosts leave the normalized field null and only
+ *  report their own spelling. */
+function extractFinishReason(payload: SseDelta): string | null {
+  const choice = payload.choices?.[0];
+  if (!choice) return null;
+  return choice.finish_reason ?? choice.native_finish_reason ?? null;
+}
+
 export type StreamEvent =
   | { type: "text"; text: string }
   | ({ type: "usage" } & ProviderUsage)
   | { type: "error"; rawMessage: string }
+  /** The provider's stop reason, raw. Emitted at most once, when a choice chunk
+   *  carries one. The caller normalizes (finish-reason.ts) — this layer stays
+   *  policy-free. */
+  | { type: "finish"; rawReason: string }
   | { type: "done" };
 
 /**
@@ -153,6 +174,10 @@ export async function* parseSseStream(
       }
       const delta = extractDeltaText(json);
       if (delta) yield { type: "text", text: delta };
+      // AFTER the text: the final chunk of a normal stream carries both the last
+      // delta and the stop reason, and the text must not be held up behind it.
+      const rawReason = extractFinishReason(json);
+      if (rawReason) yield { type: "finish", rawReason };
     }
   }
 }
