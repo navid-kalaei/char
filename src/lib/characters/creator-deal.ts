@@ -106,16 +106,29 @@ const RATE_PER_DAY = numEnv(process.env.CHAR_CREATOR_DEAL_RATE_PER_DAY, 150);
  * see each other's output, so with an identical prompt they converge and dedupe
  * throws most of the batch away — at platform cost, since drops aren't billed.
  * Indexed by card position, so a cap-8 deal needs at least 8 of them.
+ *
+ * Every lens is INTERIOR: it varies how the character feels from inside — what
+ * they want, what it costs them, how they push, the register, where you meet
+ * them — and never WHO they are. The previous set diversified by reassigning
+ * identity ("an inversion… the power, age, or motive flipped", "a supporting
+ * figure from the edge of that world", "the antagonist of the obvious reading"),
+ * which is what dealt a stepDAD and the stepmother's SISTER for the idea "step
+ * mom", and made the user the robot for "a female broken robot" (flaws audit
+ * 2026-09-04 §1). A batch stays diverse through the interior spread plus the
+ * prompt's `avoid` list — never by changing the seed's character.
+ *
+ * Exported for the drift guard in creator-deal.test.ts, which fails if an
+ * identity-changing lens comes back.
  */
-const ANGLES: readonly string[] = [
+export const ANGLES: readonly string[] = [
   "the most obvious, straight reading of the idea — the character the user probably pictured",
-  "an inversion: the same premise with the power, age, or motive flipped",
-  "a supporting figure from the edge of that world rather than its centre",
-  "an outsider who has just arrived and does not belong there yet",
-  "someone a generation older or younger than the obvious choice, with the history that implies",
-  "the antagonist of the obvious reading — someone with a reason to be in the user's way",
-  "a warmer, quieter version: the same world, a domestic or ordinary life inside it",
-  "the strangest defensible reading — lean into the uncanny or mythic edge of the premise",
+  "what they privately want from the reader and would never say out loud",
+  "what this role costs them — what they resent, hide, or gave up to hold it",
+  "their power stance toward the reader: commanding, used to being obeyed, no apology in it",
+  "their power stance toward the reader: sideways — need, guilt, favours and leverage rather than force",
+  "a warmer, softer emotional register: the same want carried as affection and care",
+  "a sharper, hungrier emotional register: appetite stated plainly, little pretence",
+  "the entry moment — an unusual time, place or interruption to first meet them in",
 ];
 
 // ── Dedupe ───────────────────────────────────────────────────────────────────
@@ -237,6 +250,10 @@ function fakeConcept(index: number, idea: string): CreatorSuggestionConcept | nu
     name: name ?? `Fake ${index}`,
     hook: `fake hook ${index}`,
     blurb: `fake blurb ${index}`,
+    // Alternating so a fake hand exercises both subject anchors, and a fixed
+    // adult age so the 18+ floor is never the thing a fake test trips on.
+    gender: index % 2 === 0 ? "female" : "male",
+    age: 30 + (index % 5),
     tags,
   };
 }

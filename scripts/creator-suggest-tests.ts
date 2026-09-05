@@ -128,6 +128,24 @@ async function main() {
   const settled = await store.listIdeas(USER_A, { ideaId: ideaA.id });
   check("deal: `dealing` clears when the batch finishes", settled[0]?.dealing === false);
 
+  // The locked gender/age (flaws audit §1.2) have to survive the ROUND TRIP —
+  // they are read back off the row at BUILD time, long after the deal, and that
+  // is the only thing that stops the blueprint guessing a gender from prose.
+  // Asserted against the DB, not the concept object: a column the writer forgets
+  // typechecks fine and loses the lock silently.
+  const rows = (
+    await pgPool.query<{ gender: string | null; age: number | null }>(
+      `select gender, age from creator_suggestion where user_id = $1 and idea_id = $2`,
+      [USER_A, ideaA.id],
+    )
+  ).rows;
+  check("lock: every dealt row persisted a gender", rows.length > 0 && rows.every((r) => r.gender !== null));
+  check(
+    "lock: every dealt row persisted an adult age",
+    rows.length > 0 && rows.every((r) => r.age !== null && r.age >= 18),
+    JSON.stringify(rows.map((r) => r.age)),
+  );
+
   // Sections 2–5 test the near-twin drop, which is TEMPORARILY DISABLED (see
   // NEAR_TWIN_DROP_ENABLED in creator-deal.ts + the backlog doc). They gate on
   // the flag so flipping it back re-arms them without touching this file; while

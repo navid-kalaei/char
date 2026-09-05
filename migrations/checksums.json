@@ -76,5 +76,6 @@
   "0074_default_system_prompt.sql": "5630da766a4b26e4ee9c17b6d6f4aa9fed776fa2b83a733ab6d1ed526c311650",
   "0075_cached_tokens.sql": "e841d56bff8695bd5805ce888904f69d3814a09905b8c4f0a3150cc8a92ad8d6",
   "0076_image_render_task.sql": "3e64a7e054c64283364b4917c1820b4968be863996595b6947596a2fbfd9d8bf",
-  "0077_reply_tokens_override.sql": "5f170acc405efa4ffcb310f0f27d54cd314690da5d3202d391d1c7d115747fc1"
+  "0077_reply_tokens_override.sql": "5f170acc405efa4ffcb310f0f27d54cd314690da5d3202d391d1c7d115747fc1",
+  "0078_orange_famine.sql": "24089b360cd3b84f0df78c94bd4a8126ac90c7003009d0946af930c84a163018"
 }

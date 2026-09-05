@@ -137,7 +137,7 @@ export const PLAYGROUND_SAMPLES: Record<LlmTask, Record<string, string>> = {
   studio_opener: { name: NAME, description: DESCRIPTION },
   creator_suggestion: {
     idea: "a lighthouse keeper with a secret",
-    angle: "the rescuer who resents needing company",
+    angle: "what this role costs them — what they resent, hide, or gave up to hold it",
     avoid: "",
   },
   creator_build_identity: {

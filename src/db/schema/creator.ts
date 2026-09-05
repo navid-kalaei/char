@@ -102,6 +102,14 @@ export const creatorSuggestion = pgTable(
     /** The italic you↔character angle; later seeds the scenario field. */
     hook: text().notNull(),
     blurb: text().notNull(),
+    /** "female" | "male" | "nonbinary", pinned at deal time from the idea's
+     *  locked frame — what `identity.pronouns` inherits at blueprint time and
+     *  what the portrait's subject anchor is built from (flaws audit §1.2).
+     *  NULLABLE only because rows dealt before 0078 have neither this nor `age`;
+     *  every new row has both (creatorSuggestionConceptSchema requires them). */
+    gender: text(),
+    /** Whole years, always ≥ 18 on a new row (the 18+ platform floor). */
+    age: integer(),
     /** string[] — the 2-3 flavor chips (suggestionTagsSchema on read). */
     tags: jsonb().$type<string[]>().default([]).notNull(),
     /** CreatorSuggestionStatus — dealt | picked | skipped | dropped_dup. */

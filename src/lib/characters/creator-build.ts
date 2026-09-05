@@ -443,13 +443,31 @@ const STAGE_TASKS: Record<TextSection, LlmTask> = {
   voice: "creator_build_voice",
 };
 
-/** The suggestion pitch as one prompt block, or "" for "build as written". */
-function conceptBlock(
-  s: { name: string; hook: string; blurb: string; tags: string[] } | null,
+/** The suggestion pitch as one prompt block, or "" for "build as written".
+ *
+ *  LINE 1 IS LOAD-BEARING: the fake-inference identity fixture parses it back
+ *  out with `.split("\n")[0]?.split(" — ")` (see the CHAR_FAKE_INFERENCE branch
+ *  above), so `Name — hook` stays exactly where it is. Anything new goes below.
+ *
+ *  `gender`/`age` are what the blueprint's `identity` inherits instead of
+ *  guessing (flaws audit §1.2); both are nullable for rows dealt before
+ *  migration 0078, and such a row renders exactly as it did before.
+ *  Exported for creator-deal.test.ts, which pins line 1's format. */
+export function conceptBlock(
+  s: {
+    name: string;
+    hook: string;
+    blurb: string;
+    tags: string[];
+    gender?: string | null;
+    age?: number | null;
+  } | null,
 ): string {
   if (!s) return "";
+  const who = [s.gender?.trim() || null, s.age != null ? `${s.age}` : null].filter(Boolean);
+  const whoLine = who.length > 0 ? `\n${who.join(", ")}` : "";
   const tags = s.tags.length > 0 ? `\ntags: ${s.tags.join(", ")}` : "";
-  return `${s.name} — ${s.hook}\n${s.blurb}${tags}`;
+  return `${s.name} — ${s.hook}\n${s.blurb}${whoLine}${tags}`;
 }
 
 /** The landed identity as one prompt line — what "parented from idea +
@@ -1390,6 +1408,8 @@ export async function runBuild(build: BuildRow): Promise<void> {
             name: creatorSuggestion.name,
             hook: creatorSuggestion.hook,
             blurb: creatorSuggestion.blurb,
+            gender: creatorSuggestion.gender,
+            age: creatorSuggestion.age,
             tags: creatorSuggestion.tags,
           })
           .from(creatorSuggestion)
@@ -1914,15 +1934,30 @@ async function runFirstPortrait(
  *  tag (`1girl`) is booru vocabulary, and the standard tier — every new
  *  character's default — is a PROSE photoreal checkpoint, where a danbooru
  *  token pulls toward illustration. The gender+age half, which carries the
- *  actual signal, is in both branches. */
-function subjectTag(pronouns: string, format: ImageModel["promptFormat"]): string {
+ *  actual signal, is in both branches.
+ *  Exported for creator-deal.test.ts (the §5.4 mapping cases). */
+export function subjectTag(pronouns: string, format: ImageModel["promptFormat"]): string {
   const booru = format === "booru";
   switch (pronouns.trim().toLowerCase().split("/")[0]?.trim()) {
+    // Not just pronouns: this field is filled from the concept's locked
+    // `gender` as well as from `identity.pronouns`, and callers legitimately
+    // hand it "her" / "female" / "woman". Matching only she/he/they sent all of
+    // those to the genderless default, which is a WRONG-gender portrait rather
+    // than a neutral one (flaws audit §5.4).
     case "she":
+    case "her":
+    case "female":
+    case "woman":
       return booru ? "1girl, adult woman" : "adult woman";
     case "he":
+    case "him":
+    case "male":
+    case "man":
       return booru ? "1boy, adult man" : "adult man";
     case "they":
+    case "them":
+    case "nonbinary":
+    case "non-binary":
       return booru ? "1person, androgynous, adult" : "androgynous adult";
     default:
       return booru ? "1person, adult" : "adult person";
@@ -2106,6 +2141,8 @@ export async function rerollSection(
           name: creatorSuggestion.name,
           hook: creatorSuggestion.hook,
           blurb: creatorSuggestion.blurb,
+          gender: creatorSuggestion.gender,
+          age: creatorSuggestion.age,
           tags: creatorSuggestion.tags,
         })
         .from(creatorSuggestion)

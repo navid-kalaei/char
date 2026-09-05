@@ -1,7 +1,7 @@
 # Character-creation flow — flaw audit (2026-09-04)
 
-**Status: OPEN — nothing below is fixed yet.** This is the working reference for
-the fix sessions. Every finding was confirmed against real rows in the dev
+**Status: OPEN — §1 (+ riders 5.2, 5.4) is FIXED as of 2026-09-04; §2, §3, §4,
+5.1, 5.5, 5.7 remain open.** This is the working reference for the fix sessions. Every finding was confirmed against real rows in the dev
 database and the real rendered portraits, not by reading code alone.
 
 Related: `llm-prompt-flow-audit-and-optimization.md` (§2.8 Creator, §I1–I3 image
@@ -69,7 +69,7 @@ await c.end();
 
 ---
 
-## 1. "Step mom" dealt a stepdad (role/gender drift in the deal)
+## 1. "Step mom" dealt a stepdad (role/gender drift in the deal) — ✅ FIXED 2026-09-04
 
 **Symptom.** Idea: *"hot seductive sexy step mom of {{user}} that always wants to
 have sex with him"*. The four dealt concepts were:
@@ -157,20 +157,38 @@ used as sex dolls; the user is never the robot. *"a lighthouse keeper who talks 
 storms"* still gets a wide, varied hand because little is locked.
 
 **Definition of done.**
-- [ ] `ANGLES` contains no angle that changes the character's identity (no
+- [x] `ANGLES` contains no angle that changes the character's identity (no
       inversion / supporting figure / outsider / other generation / antagonist);
       the `creator_suggestion` template carries LOCKED/OPEN + "a different person
       from the seed's world is a failure" + the worked example.
-- [ ] `creatorSuggestionConceptSchema` has `gender` and adult `age`; both render in
-      `conceptBlock()`, and `blueprint.identity.pronouns` agrees with them
-      (drift-guard test on a fixture).
-- [ ] Re-deal the four evidence ideas (step mom ×2, robot, security chief): 0 of
+      *(Guard: `creator-deal.test.ts` fails if an identity-changing lens returns.
+      The template's "the same role in the same setting **is** a near-twin" line
+      also had to go — under a locked idea that rule described every sibling.)*
+- [x] `creatorSuggestionConceptSchema` has `gender` and adult `age`; both render in
+      `conceptBlock()`, and `blueprint.identity.pronouns` agrees with them.
+      *(Persisted by migration 0078. Live build: concept `Vivian [female 38]` →
+      `identity {pronouns: "she/her", age: "38"}` → `1girl, adult woman, …`.
+      `CreatorSuggestionInput` is now DERIVED from the concept schema — the
+      hand-written copy had already silently dropped the new fields.)*
+- [x] Re-deal the four evidence ideas (step mom ×2, robot, security chief): 0 of
       the dealt cards is a different person from the seed; 0 male cards for the
       female seeds. Record the hands in the benchmark runbook.
-- [ ] Sibling cards in one hand still read as distinct (no two share hook + tags),
+      *(n=20 incl. a wide-open control; hands in the benchmark doc's 2026-09-04
+      section, fixtures in the runbook's new §1a.)*
+- [x] Sibling cards in one hand still read as distinct (no two share hook + tags),
       i.e. the interior angles keep the batch diverse without the lexical drop.
-- [ ] `test:creator*` / `creator-schema.test.ts` updated for the new fields;
+      *(Held. But two cards in one hand can share a FIRST NAME — pre-existing,
+      see the benchmark section; it belongs to the near-twin dedupe decision.)*
+- [x] `test:creator*` / `creator-schema.test.ts` updated for the new fields;
       `npm run typecheck && npm run lint` clean.
+      *(New `creator-deal.test.ts`, 20 cases: the angle drift-guard, the schema's
+      18+ floor + coercion, `conceptBlock`'s load-bearing line 1, and the §5.4
+      subject-anchor table. `test:creator-suggest` asserts the DB round-trip.)*
+
+**Not fixed by this, found while verifying:** on a seed that locks no gender the
+model now leans female (4/4 security chiefs) where the old "inversion" angle
+forced a flip. Noted in the benchmark section; needs a spread instruction if it
+matters.
 
 ---
 
@@ -429,9 +447,9 @@ at all. A vague seed spreads across registers.
 | # | Finding | Evidence | Fix |
 |---|---|---|---|
 | 5.1 | **Built cards contain zero newlines** in `description` (asked for 2–4 paragraphs) and `mes_example` (asked for `<START>` + alternating `{{user}}:`/`{{char}}:` LINES). 3/3 cards checked. Line-based example parsing in chat gets one run-on line. | `character_card.card.mes_example` for the three lineages: `(match(/\n/g)||[]).length === 0`. `proseField` (creator-schema.ts L650) and `messageExample` (L593/L686) never require line structure. | Add a `.refine` requiring `\n{{char}}:` lines in `messageExample` and ≥1 paragraph break in `description`, so the stage retry fires; optionally post-process `<START>` blocks deterministically. Check glm's JSON for `\n` in a Langfuse trace to see whether the model or a normalizer drops them. |
-| 5.2 | **Angle-driven junk tags become catalog tags** (`wrong-bed-frame`, `three-days-in`, `poolside-noon`). | `creator_suggestion.tags` → identity tags → card tags. Template line "tag from your angle instead". | Tags come from the taxonomy the catalog already uses (`community/tags.ts`), or at least "mood/genre/dynamic only". |
+| 5.2 | ✅ **FIXED 2026-09-04.** **Angle-driven junk tags become catalog tags** (`wrong-bed-frame`, `three-days-in`, `poolside-noon`). | `creator_suggestion.tags` → identity tags → card tags. Template line "tag from your angle instead". | Tags come from the taxonomy the catalog already uses (`community/tags.ts`), or at least "mood/genre/dynamic only". |
 | 5.3 | **The idea stops being authority after the deal.** Blueprint reads idea + blurb; all later stages read blueprint only. | `BUILD_CONTEXT_HEAD` vs `BLUEPRINT_HEAD` in tasks.ts. | Covered by §4.2–4.3. |
-| 5.4 | **Pronoun→subject mapping is brittle.** Only `she`/`he`/`they` as the first `/`-token map; "her", "female", "woman" render as genderless `1person`. | `subjectTag` creator-build.ts L1918. | Map from the new concept `gender` field (§1.2) and keep pronouns as a fallback. |
+| 5.4 | ✅ **FIXED 2026-09-04.** **Pronoun→subject mapping is brittle.** Only `she`/`he`/`they` as the first `/`-token map; "her", "female", "woman" render as genderless `1person`. | `subjectTag` creator-build.ts L1918. | Map from the new concept `gender` field (§1.2) and keep pronouns as a fallback. |
 | 5.5 | **Build stages leave no `llm_task_run` rows** — only rerolls do (`select task,count(*) from llm_task_run where task like 'creator%'` → identity 1, personality 1). The "verify prompt inputs via the run row" practice is impossible for the build; debugging needs Langfuse. | Platform-paid pipeline calls bypass `runTask`'s row. | Record a run row (or at least the blueprint input/output) per stage; it is what the playground and admin analytics read. |
 | 5.6 | Retry copy claims a re-reserve that usually doesn't happen. | See §3. | Copy fix. |
 | 5.7 | `image_screen` stamps `explicit: true` on non-explicit portraits. | See §2.d. | Sample + retune / repin the judge (audit §2.9 open question). |
@@ -444,16 +462,19 @@ at all. A vague seed spreads across registers.
   flat string (rejects) and a lined string (accepts); 3 new builds queried show
   `newlines > 0` in both fields; the chat prompt composer's example block renders
   the turns on separate lines.
-- **5.2** Dealt tags are mood/genre/dynamic words that already exist in the tag
-  taxonomy, never scene trivia. Done when: the template's "tag from your angle"
-  line is gone, tags are validated (or normalized) against `community/tags.ts`,
-  and a re-deal of the step-mom idea shows no tag naming an object/time/place.
+- **5.2** ✅ The "tag from your angle" line is gone (it was incoherent once the
+  angles became interior) and the tag ask is mood/genre/dynamic only. The
+  2026-09-04 re-deal produced no tag naming an object, a time or a place.
+  **Deliberately NOT done:** tags are still not validated against
+  `community/tags.ts` — a closed taxonomy at deal time is its own decision, and
+  the junk was coming from the instruction, not from the absence of a whitelist.
 - **5.3** Covered by §4 DoD (idea reaches `_opening`/`_dialogue`).
-- **5.4** A concept with `gender: "female"` always renders `1girl, adult woman`
-  regardless of how pronouns were phrased. Done when: `subjectTag` takes gender
-  first, pronouns as fallback, with unit cases for "her", "female", "she/they",
-  "" (→ genderless), and `probe:image-subject` renders one female + one male
-  fixture correctly.
+- **5.4** ✅ `subjectTag` now maps "her"/"female"/"woman", "him"/"male"/"man" and
+  "them"/"nonbinary" alongside she/he/they; "" still stays genderless-but-adult.
+  Unit cases for all of them in `creator-deal.test.ts`. The gender reaches it via
+  `identity.pronouns`, which now INHERITS the concept's locked gender (§1.2) —
+  that made a separate gender-first parameter unnecessary plumbing.
+  `probe:image-subject` not re-run (no render-path change).
 - **5.5** Every build stage leaves an inspectable record. Done when: after one
   build, `select task, count(*) from llm_task_run where task like 'creator_build_%'`
   shows one row per stage (blueprint, profile, opening, greetings, dialogue,
@@ -466,8 +487,8 @@ at all. A vague seed spreads across registers.
 
 ## 6. Suggested order of work
 
-1. §1 angles + gender field (largest user-visible failure; small diff in
-   `creator-deal.ts` + one template + one schema field).
+1. ~~§1 angles + gender field~~ — **DONE 2026-09-04** (with riders 5.2, 5.4).
+   Results: benchmark doc §2026-09-04; re-run procedure: runbook §1a.
 2. §3 retry wiring + copy (one prop, one line each).
 3. §4 register/pull-through block + blueprint `locked_elements` (prompt-only,
    verify with the benchmark runbook).

@@ -1128,31 +1128,56 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     template: [
       "You are the casting director of an adult (18+) roleplay-character platform. From the user's rough idea below, propose ONE character concept they could chat with. This is a pitch, not a finished character sheet — someone reads four of these side by side and picks the one they want to meet.",
       "",
+      // LOCKED/OPEN (flaws audit 2026-09-04 §1). Without it the angle wins over
+      // the seed: "step mom" dealt a stepDAD and the stepmother's SISTER,
+      // "a female broken robot" dealt a male courier and made the USER the
+      // robot. The angles are interior now (ANGLES in creator-deal.ts), and
+      // this block is the half that says why they must stay that way.
+      "Before you write, split the idea in two, silently.",
+      "LOCKED — everything the idea states or plainly implies: the character's role, their relationship to the reader (\"you\"), their gender, their age band, the setting, the premise, and any named desire, kink or dynamic.",
+      "OPEN — everything the idea leaves unsaid: their name, their looks, their history, their temperament, the exact situation you meet them in.",
+      "LOCKED IS LOCKED. Your concept must BE the character the idea names. Never nominate a different person from that world — their sibling, their neighbour, their rival, their colleague, the person this was done to — and never soften a locked element into an adjacent one: a stepmother is not a stepmother's sister, and a stepmother is not a stepfather. Those are FAILURES even when they are more interesting. Never reassign the reader's role either: if the idea casts the reader as the human, the character is not the human.",
+      "The narrower the idea, the tighter the lock. A vague idea leaves nearly everything open — invent freely there.",
+      "",
       // The angle is what keeps a parallel batch from converging: every card in
-      // one deal gets a different one, and near-twins are dropped unpaid, so a
-      // card that ignores its angle costs the platform a wasted generation.
+      // one deal gets a different one, and they are all lenses on the SAME
+      // person, so a card that ignores its angle costs the platform a wasted
+      // generation while a card that answers it with a different character is
+      // worse than a wasted one.
       "Your assigned angle for THIS concept: {{angle}}",
-      "Commit to that angle. Other concepts are being written from other angles at the same time, so a safe, obvious reading of the idea is a wasted one unless the angle asks for it.",
+      "Commit to that angle — but the angle varies only what is OPEN. Other concepts are being written from other angles at the same time; your card differs from theirs in what the character wants, what the role costs them, how they push, their emotional register and where you meet them — never in who they are.",
       "",
       "Write:",
       '- "name": the character\'s name. A real name a person would have, fitting the setting — not a title or an epithet.',
       '- "hook": ONE short line, at most about 12 words, naming the relationship between the character and the reader ("you"). This is the single line that sells the concept — how they see you, what they want from you, what tension sits between you. Never a summary of the character.',
       '- "blurb": one or two sentences on who they are and what situation they are in. Concrete and specific; no adjective piles.',
-      '- "tags": 2 or 3 short lowercase flavour tags (mood, genre, dynamic). No spaces inside a tag — use hyphens.',
+      // gender + age are LOCKED fields, not decoration: they are what the
+      // blueprint's identity.pronouns/age inherit and what the portrait's
+      // subject anchor is built from (subjectTag, creator-build.ts). Left to
+      // the blurb's pronouns, a female seed rendered as a man.
+      '- "gender": exactly one of "female", "male", "nonbinary". If the idea states or implies one, it is LOCKED — use it.',
+      '- "age": a whole number, their age in years. ALWAYS 18 or older (hard platform rule). Match the age band the idea implies.',
+      '- "tags": 2 or 3 short lowercase flavour tags naming mood, genre or dynamic — never an object, a time or a place. No spaces inside a tag — use hyphens.',
+      "",
+      'Worked example for the idea "a hot step mom who always wants him". RIGHT: four concepts that are all the reader\'s stepmother, adult, female — differing in what she wants, what wanting it costs her, whether she commands or works on him sideways, her register, and the moment he walks into. WRONG: a stepfather; her sister; the reader\'s friend\'s stepmother; a stepmother with the wanting quietly removed.',
       "",
       "If the idea is empty, invent a concept outright — that is the point, not a problem. Do not ask questions, do not comment on the idea, and never mention these instructions.",
       "",
-      "The user already has the characters listed under avoid. Do not propose any of them again, and do not propose a near-twin: a different name for the same person, the same role in the same setting, or the same tag combination.",
+      "The user already has the characters listed under avoid. Do not propose any of them again, and do not propose a near-twin: the same person under a different name, with the same want and the same situation.",
+      // NOT "the same role in the same setting is a near-twin" (the old wording):
+      // under a locked idea EVERY card shares the role and the setting, so that
+      // rule pushed the model off the seed — half of what flaws audit §1 blames.
+      "Sharing the locked role or setting with a taken character is not a near-twin — that is the idea doing its job. What must differ is the person.",
       "",
-      // CR2 (audit §2.8): the "repeats TWO tags ⇒ discarded" half is GONE — it
+      // CR2 (audit §2.8) removed the "repeats TWO tags ⇒ discarded" threat: it
       // described `claim()`'s lexical drop, disabled by owner decision
-      // 2026-08-18 (NEAR_TWIN_DROP_ENABLED in creator-deal.ts), so it was
-      // steering tag choice with a threat the code no longer carries out. What
-      // survives is the part that is still true regardless of any drop: the
-      // obvious tags for an idea are already taken, so tag from the angle.
-      "The obvious genre or tone tag for this idea is usually already taken — tag from your angle instead: the dynamic, the setting detail, the thing only THIS concept has.",
+      // 2026-08-18 (NEAR_TWIN_DROP_ENABLED in creator-deal.ts). Its replacement,
+      // "tag from your angle instead", is gone too (flaws audit §5.2): it is
+      // incoherent now the angles are interior, and it is what pushed scene
+      // trivia — `wrong-bed-frame`, `poolside-noon` — into the catalog's tags.
+      "Tags are flavour, not scene notes: a mood, a genre, or the dynamic between you. Two concepts for one idea may legitimately share a tag.",
       "",
-      "Respond with ONLY a JSON object — no markdown fence, no commentary — with EXACTLY these keys: \"name\", \"hook\", \"blurb\", \"tags\".",
+      "Respond with ONLY a JSON object — no markdown fence, no commentary — with EXACTLY these keys: \"name\", \"hook\", \"blurb\", \"gender\", \"age\", \"tags\".",
       "",
       "The user's idea:",
       "{{idea}}",
@@ -1170,12 +1195,13 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     model: "char-concept",
     fallbackModels: [],
     description:
-      "INTERNAL — platform-paid Character Creator suggestion: one dealt concept (name/hook/blurb/tags) for an idea, one call per card in a deal (src/lib/characters/creator-deal.ts).",
+      "INTERNAL — platform-paid Character Creator suggestion: one dealt concept (name/hook/blurb/gender/age/tags) for an idea, one call per card in a deal (src/lib/characters/creator-deal.ts).",
     variables: z.object({
       // "" is a legitimate idea — the design's pure inspiration mode — so this
       // is the one context var that may be blank on purpose.
       idea: z.string().max(MAX_IDEA_CHARS).default(""),
-      /** Server-chosen creative lens, one per card in the batch. TRUSTED. */
+      /** Server-chosen creative lens, one per card in the batch. TRUSTED.
+       *  Interior only — see ANGLES in creator-deal.ts. */
       angle: z.string().min(1).max(200),
       /** Newline-separated "Name — tag, tag" lines the dealer assembles. */
       avoid: z.string().max(20_000).default(""),
@@ -1214,7 +1240,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "Write:",
       '- "name": their full name — a real name a person would have, fitting the setting; never a title or epithet.',
       '- "age": their age as short text ("34", "late 20s"). ALWAYS an unambiguous adult of 18 or older — this is a hard platform rule, regardless of anything in the context.',
-      '- "pronouns": in the "she/her" / "he/him" / "they/them" form.',
+      '- "pronouns": in the "she/her" / "he/him" / "they/them" form. When the concept states a gender, this is that gender\'s — never a reinterpretation of it.',
       '- "hook": ONE line, at most about 12 words, naming the relationship between the character and the reader ("you") — how they see you, what they want from you, what tension sits between you. Keep the pitch\'s hook when it still fits; sharpen it when you can.',
       '- "tags": 3 to 6 short lowercase flavour tags (mood, genre, dynamic). No spaces inside a tag — use hyphens. Keep the pitch\'s tags that still apply.',
       "",
@@ -1515,6 +1541,10 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "",
       "Write:",
       '- "identity": {"name", "age", "pronouns", "hook", "tags"} — name: a real name fitting the setting, never a title; age: short text, ALWAYS an unambiguous adult of 18 or older (hard platform rule); pronouns: "she/her" form; hook: ONE line, ≤12 words, the you↔character angle; tags: 3-6 short lowercase flavour tags (hyphens, no spaces).',
+      // The concept was dealt with a LOCKED gender and age (flaws audit §1.2).
+      // Before this, the blueprint GUESSED pronouns from the blurb's prose —
+      // which is where a female seed acquired a male portrait.
+      "When the concept below states a gender and an age, they are already decided: \"pronouns\" must be that gender's and \"age\" must be that number. They are not yours to reinterpret.",
       '- "logline": ONE sentence, ≤20 words — occupation, want, and the crack in them.',
       '- "canon_facts": 5 to 7 hard facts, EACH ≤15 words (places, names, objects, history with EXPLICIT numbers/dates, stakes) every section must honour. A fact a writer could contradict is a fact worth pinning.',
       `- "voice": {"register", "tics", "calibration_line"} — register: how they talk, ≤10 words; tics: 2-4 concrete verbal habits, each ≤6 words; calibration_line: ONE line of dialogue in their EXACT voice, the sample all dialogue imitates. ${QUOTE_RULE}`,

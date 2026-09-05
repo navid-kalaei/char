@@ -52,6 +52,7 @@ import {
   type CreatorChargeState,
   type CreatorIdeaDetailWire,
   type CreatorIdeaWire,
+  type CreatorSuggestionConcept,
   type CreatorSuggestionStatus,
   type CreatorSuggestionWire,
 } from "@/lib/characters/creator-schema";
@@ -95,15 +96,14 @@ export interface CreatorIdeaRow {
   lastOpenedAt: number;
 }
 
-export interface CreatorSuggestionInput {
-  name: string;
-  hook: string;
-  blurb: string;
-  tags: string[];
+/** A dealt concept plus where it landed. DERIVED from the concept schema, never
+ *  re-typed (fragility rule 11): the two copies had to agree, and the day the
+ *  concept gained `gender`/`age` the hand-written copy silently dropped them. */
+export type CreatorSuggestionInput = CreatorSuggestionConcept & {
   /** `dealt` for a card that reached the user, `dropped_dup` for one the dealer
    *  suppressed before display (recorded, never charged). */
   status: Extract<CreatorSuggestionStatus, "dealt" | "dropped_dup">;
-}
+};
 
 // ── Ideas ────────────────────────────────────────────────────────────────────
 
@@ -307,6 +307,8 @@ export async function recordSuggestion(
     name: input.name,
     hook: input.hook,
     blurb: input.blurb,
+    gender: input.gender,
+    age: input.age,
     tags: input.tags,
     status: input.status,
     createdAt: nowMs(),

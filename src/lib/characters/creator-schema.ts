@@ -326,6 +326,19 @@ export const creatorSuggestionConceptSchema = z.object({
   /** The italic you↔character angle. Later seeds the scenario field. */
   hook: z.string().trim().min(1).max(200),
   blurb: z.string().trim().min(1).max(600),
+  /**
+   * LOCKED from the idea whenever it states or implies one — and REQUIRED, which
+   * is the one place this schema is deliberately strict rather than lenient: a
+   * card with no pinned gender is the bug (flaws audit 2026-09-04 §1.2), not a
+   * near miss worth dealing. It is what `identity.pronouns` inherits at blueprint
+   * time and what the portrait's subject anchor is built from — left implicit on
+   * the blurb's pronouns, a female seed rendered as a man (§5.4).
+   */
+  gender: z.enum(["female", "male", "nonbinary"]),
+  /** The 18+ platform floor, pinned at deal time. `coerce` because a model
+   *  returns "44" as readily as 44; a card under 18 is worth losing, not
+   *  clamping — clamping would invent an adult the pitch never described. */
+  age: z.coerce.number().int().min(18).max(120),
   tags: z.array(z.string().trim().min(1).max(32)).min(1).max(3),
 });
 export type CreatorSuggestionConcept = z.infer<typeof creatorSuggestionConceptSchema>;

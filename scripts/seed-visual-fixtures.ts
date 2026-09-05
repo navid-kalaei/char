@@ -1285,24 +1285,32 @@ async function seedIdeas(richId: string): Promise<void> {
       hook: "Draws coastlines that the sea has already taken back.",
       blurb:
         "A surveyor who keeps working a shoreline nobody else will admit has moved. Her charts are wrong on purpose and she can tell you exactly how wrong.",
+      gender: "female" as const,
+      age: 41,
       tags: ["melancholy", "coastal", "obsessive"],
     },
     {
       name: "The Registrar",
       hook: "Files the places people stop believing in.",
       blurb: "Neither cruel nor kind. Simply extremely thorough about what is allowed to be forgotten.",
+      gender: "nonbinary" as const,
+      age: 55,
       tags: ["uncanny", "bureaucratic"],
     },
     {
       name: "Yusuf Bell",
       hook: "Sells maps to countries that were never there.",
       blurb: "Charming, entirely dishonest, and better at cartography than anyone who has caught him.",
+      gender: "male" as const,
+      age: 36,
       tags: ["rogue", "warm", "unreliable"],
     },
     {
       name: "Ninth",
       hook: "The archive itself, if it could talk.",
       blurb: "Speaks in inventory. Remembers everything and volunteers nothing.",
+      gender: "nonbinary" as const,
+      age: 120,
       tags: ["strange", "vast"],
     },
   ];

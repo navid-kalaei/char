@@ -100,6 +100,8 @@ async function main() {
       name,
       hook: `she thinks you're the storm — ${name}`,
       blurb: "Last keeper of a decommissioned light.",
+      gender: "female",
+      age: 34,
       tags: ["melancholy", "coastal-gothic"],
       status,
     });
@@ -116,6 +118,8 @@ async function main() {
       name: "Trespasser",
       hook: "h",
       blurb: "b",
+      gender: "female",
+      age: 34,
       tags: [],
       status: "dealt",
     })) === null

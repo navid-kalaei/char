@@ -268,6 +268,8 @@ async function main() {
     name: "Maren Voss",
     hook: "she thinks you're the storm that finally answered back",
     blurb: "Last keeper of a decommissioned light.",
+    gender: "female",
+    age: 34,
     tags: ["melancholy", "coastal-gothic"],
     status: "dealt",
   });
@@ -520,6 +522,8 @@ async function main() {
     name: "Ilya Petrov",
     hook: "his newest letters are about you",
     blurb: "Young replacement keeper.",
+    gender: "female",
+    age: 34,
     tags: ["anxious", "soft"],
     status: "dealt",
   });
@@ -805,6 +809,8 @@ async function main() {
     name: "One",
     hook: "h",
     blurb: "b",
+    gender: "female",
+    age: 34,
     tags: ["t1"],
     status: "dealt",
   });
@@ -812,6 +818,8 @@ async function main() {
     name: "Two",
     hook: "h",
     blurb: "b",
+    gender: "female",
+    age: 34,
     tags: ["t2"],
     status: "dealt",
   });
@@ -1168,6 +1176,8 @@ async function main() {
           name: n,
           hook: "h",
           blurb: "b",
+          gender: "female",
+          age: 34,
           tags: ["t"],
           status: "dealt",
         })) ?? "",

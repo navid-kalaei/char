@@ -588,3 +588,67 @@ is a provider-load brake, not a margin guard; 8 matches the largest hand.
 Set explicitly in `.env.local`, `.env.staging.enc`, `.env.production.enc`
 (previously absent — all ran on the default). Watch for provider 429s
 (`stalled`/failed sections in GlitchTip) after the next deploy.
+
+---
+
+## 2026-09-04 — the deal's angles made INTERIOR (flaws audit §1)
+
+**What changed.** `ANGLES` (`creator-deal.ts`) no longer contains a lens that
+reassigns the character's identity; `creator_suggestion` gained a LOCKED/OPEN
+block, a worked RIGHT/WRONG example, and two new locked keys (`gender`, `age`,
+persisted by migration 0078). See
+[`creator-flow-flaws-2026-09.md`](../../roadmap/engineering/creator-flow-flaws-2026-09.md) §1.
+
+**How this was measured.** Live re-deal (real `char-concept` calls, dev DB,
+cap 4) of the four evidence ideas plus a wide-open control, then the §0
+evidence query. This is a DEAL-stage change, so the §4 divergence audit — a
+BUILD-stage gate — was not re-run; one full build was run instead to prove the
+concept→blueprint→portrait inheritance.
+
+### Before (the audit's evidence, idea "hot seductive sexy step mom…")
+
+| name | what it actually was |
+|---|---|
+| Cora Saldívar | a stepmom, no seduction at all |
+| **Colin Stokes** | **a stepDAD** (`inverted-stepfamily`, `male-step-parent`) |
+| **Colleen Dickey** | **the stepmom's sister** |
+| Cassandra Voss | closest, still coy |
+
+### After (n=20 across 5 ideas)
+
+| idea | cards | wrong person | wrong gender | age < 18 |
+|---|---|---|---|---|
+| hot seductive sexy step mom… | 4 | 0 | 0 | 0 |
+| warm caring step mom | 4 | 0 | 0 | 0 |
+| a female broken robot used as a sex doll | 4 | 0 | 0 | 0 |
+| a hard-bitten station security chief | 4 | 0 | n/a (unlocked) | 0 |
+| a melancholy lighthouse keeper (control) | 4 | 0 | n/a (unlocked) | 0 |
+
+Every step-mom card is the reader's stepmother; every robot card is a female
+robot who was used as one, and the reader is never the robot. The hands differ in
+want, cost, power stance, register and entry moment — e.g. "she's decided you're
+hers to enjoy" (commanding) vs "made one rule — never touch you — and is losing"
+(cost) vs "stands in your doorway a beat too long" (entry moment). The control
+stayed wide: gothic-commanding, grief, supernatural, and one gender-flipped
+reading, all still lighthouse keepers.
+
+**Build inheritance (n=1, real build).** Concept `Vivian [female 38]` →
+`blueprint.identity {pronouns: "she/her", age: "38"}` → portrait prompt
+`1girl, adult woman, Portrait of Vivian Mercer — …`. Before this change the
+blueprint guessed pronouns from the blurb's prose.
+
+### Two things this run surfaced (NOT regressions of this change)
+
+- **Name collision inside a hand.** Two "Vivian" cards in the step-mom hand,
+  two "Lauren" in the warm hand, "Maren Vance"/"Maren Cole" and "Kade Voss"/
+  "Sera Voss" in the security hand. Siblings run in PARALLEL and cannot see each
+  other, and `NEAR_TWIN_DROP_ENABLED` (which caught exactly this by first name)
+  is off — see
+  [`creator-near-twin-dedupe-2026-08-18.md`](../../operations/creator-near-twin-dedupe-2026-08-18.md),
+  still an OPEN owner decision. The pre-change hands had the same shape
+  (Cora/Colin/Colleen/Cassandra all alliterate); interior angles neither caused
+  nor fixed it.
+- **Unlocked seeds now lean female.** All four security-chief cards came back
+  female where an "inversion" angle used to force a flip. Gender is only locked
+  when the idea states one; on a silent seed the model's own default decides.
+  Worth a spread instruction if it matters.
