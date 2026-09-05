@@ -280,6 +280,31 @@ ignores these rules opens a hole**. Full detail + rationale:
 
 ---
 
+> ### ⚠️ What reaches the model is measured, not reasoned about (2026-09-05)
+> Four failures shipped past typecheck, lint, 900+ tests, `check:catalog` and the
+> margin sweep, and each was visible within 16 paired samples on the real model:
+> a `[Continuity]` block appended AFTER the user's turn made DeepSeek V4 Pro
+> return an empty completion on ⅓ of turns; a host pin was dead at the OpenRouter
+> ACCOUNT level (guardrail) so 100% of traffic ran on the slowest host under the
+> margin floor; a "thinking room" multiplier assumed reasoning scales with reply
+> length (it doesn't) and cut replies to 43 tokens; the two fastest hosts by a
+> 10-token probe regurgitated prompt boilerplate on the real prompt. Therefore:
+> - **Anything that changes what is sent to the model** — a block appended after
+>   the user's newest message, a routing pin (`providerPrefs`), a token/reasoning
+>   heuristic, a prompt-template edit — **runs `npm run prompt:ab` on the real
+>   composed prompt before merge** (bars: empties ≤ 1/16, instruction leaks 0,
+>   no rise in `length`). Method + the three failure classes:
+>   `docs/archive/benchmarks/deepseek-v4-pro-provider-survey-2026-09-05.md`.
+> - **`servedHost` on the settle ledger is the only truth about who serves.**
+>   `check:catalog` cannot see an account guardrail or a host that drifted;
+>   a pin can be silently dead while every static check passes.
+> - **Keep the model's behaviour visible through every layer we add:**
+>   `finish_reason`, `reasoningTokens`, `servedHost`, `attempts` land on every
+>   `chat_reply` trace. A new seam must not drop them.
+> - A prompt must **end on the user's turn** (`pushTail()` in `prompt-composer.ts`);
+>   a managed reasoning model gets `reasoning.max_tokens = provider − visible`
+>   (`reply-cap.ts`), never a bare widened `max_tokens`.
+
 ## Where code lives in `src/lib`
 
 `src/lib` is organized **by domain folder**, not as a flat dump — a new module goes
