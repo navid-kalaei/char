@@ -303,6 +303,14 @@ export const creatorCastMember = pgTable(
     /** Last time the owner's Build sheet polled this build — the "watching
      *  client tells the server" half of notification suppression (§05b). */
     watchedAt: bigint("watched_at", { mode: "number" }),
+    /** First runner pass, stamped ONCE (COALESCE — `job_started` fires per pass,
+     *  so a resumed build must keep its first start). `created_at → started_at`
+     *  is the queue wait. NULL = never leased. */
+    startedAt: bigint("started_at", { mode: "number" }),
+    /** The draft→ready flip. `created_at → ready_at` is the build's wall clock —
+     *  the ONE end-to-end latency number. NULL = never finished (still building,
+     *  or abandoned). No backfill: pre-2026-09 rows stay NULL. */
+    readyAt: bigint("ready_at", { mode: "number" }),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },

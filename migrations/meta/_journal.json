@@ -561,6 +561,13 @@
       "when": 1788598754039,
       "tag": "0079_visual_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1788680180634,
+      "tag": "0080_wealthy_blink",
+      "breakpoints": true
     }
   ]
 }
