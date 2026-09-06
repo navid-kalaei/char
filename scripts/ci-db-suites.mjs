@@ -34,6 +34,7 @@ const SUITES = [
   ["test:card-moderation", {}],
   ["test:validation", {}],
   ["test:analytics", {}],
+  ["test:host-health", {}],
   ["test:prompt-store", {}],
   ["test:task-exec", {}],
   ["test:task-outcome", {}],

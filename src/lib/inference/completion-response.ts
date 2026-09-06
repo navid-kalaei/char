@@ -50,6 +50,9 @@ export const completionResponseSchema = z.looseObject({
       total_tokens: optionalNumber,
       /** OpenRouter's own billed cost in USD (with usage:{include:true}). */
       cost: optionalNumber,
+      /** The host that ACTUALLY served (partsToJsonResponse writes it beside
+       *  cost) — per-host attribution for task runs (2026-09-06). */
+      provider: z.string().optional().catch(undefined),
     })
     .optional()
     .catch(undefined),

@@ -59,6 +59,7 @@ async function queryTrending(): Promise<string[]> {
                  ) AS prior_users
           ${USAGE_BY_CHARACTER}
            WHERE ue.kind = ${USAGE_KIND_CHAT}
+             AND ue.completion_tokens > 0
              AND ue.card_id IS NOT NULL
              AND ue.card_id <> ''
              AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)

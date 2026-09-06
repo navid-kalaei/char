@@ -383,6 +383,53 @@ export function startCreatorBuildLoop() {
 // channel that only ever speaks on failure is indistinguishable from a dead
 // channel. The daily cadence IS the "re-alert while still underwater"
 // mechanism; the per-debit alerts in wallet.ts remain the instant detector.
+// ── Host-health sweep (provider-selection.md §10; plan 2026-09-06 Phase 3) ────
+// Nightly: per (model, backend, serving host) over 7 days of usage_event, find
+// the hosts that are outliers against their peers (empties, refusals, cut-offs,
+// retries, p90 TTFT) and QUARANTINE them — out of routing for QUARANTINE_DAYS —
+// under the guardrails in host-health-watch.ts. Fleet-locked like the margin
+// sweep. ON by default; CHAR_HOST_HEALTH_INTERVAL_MS=0 opts out.
+export const HOST_HEALTH_LOCK_KEY = 4915_2036;
+const DEFAULT_HOST_HEALTH_INTERVAL_MS = 86_400_000; // 24h
+const HOST_HEALTH_WARMUP_MS = 600_000; // first sweep ~10 min after boot
+
+export function startHostHealthLoop() {
+  const intervalMs = numEnv(process.env.CHAR_HOST_HEALTH_INTERVAL_MS, DEFAULT_HOST_HEALTH_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    const { pgPool } = await import("./lib/auth/db");
+    const client = await pgPool.connect();
+    try {
+      const { rows } = await client.query<{ got: boolean }>("SELECT pg_try_advisory_lock($1) AS got", [HOST_HEALTH_LOCK_KEY]);
+      if (!rows[0]?.got) return;
+      try {
+        const { runHostHealthSweep } = await import("./lib/inference/host-health-watch");
+        const res = await runHostHealthSweep();
+        console.log(
+          `[host-health] ${res.ok ? "swept" : "FAILED"} ${res.hosts} host row(s) — ${res.outliers.length} outlier(s), ${res.quarantined.length} quarantined, ${res.skipped.length} skipped`
+        );
+      } finally {
+        await client.query("SELECT pg_advisory_unlock($1)", [HOST_HEALTH_LOCK_KEY]).catch(() => {});
+      }
+    } catch (err) {
+      console.error("[host-health] tick failed (will retry next tick):", err);
+    } finally {
+      client.release();
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), HOST_HEALTH_WARMUP_MS);
+  warmup.unref?.();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(`[host-health] loop started (every ${intervalMs}ms, first in ${HOST_HEALTH_WARMUP_MS}ms)`);
+}
+
 export const REALIZED_MARGIN_LOCK_KEY = 4915_2034;
 const DEFAULT_REALIZED_MARGIN_INTERVAL_MS = 86_400_000; // 24h
 const REALIZED_MARGIN_WARMUP_MS = 360_000; // first sweep ~6 min after boot

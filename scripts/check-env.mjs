@@ -617,9 +617,11 @@ if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
   if (gallery === "" || OFF_TOKENS.has(gallery))
     W(`CHAR_GALLERY is off/unset — the /i browse surface is OFF (its launch default; set "on" to open it)`);
 }
-// `file` skips the Postgres catalog, so admin "Char models" edits go invisible.
+// `file` skips the Postgres catalog, so admin "Char models" edits go invisible —
+// and so do the host-health sweep's quarantines (they are merged at load from
+// the DB), i.e. the routing automation is silently OFF.
 if ((env.CHAR_CATALOG_SOURCE ?? "").trim() === "file")
-  W(`CHAR_CATALOG_SOURCE=file forces the YAML-only catalog (skips Postgres) — admin catalog edits won't apply; leave unset in prod`);
+  W(`CHAR_CATALOG_SOURCE=file forces the YAML-only catalog (skips Postgres) — admin catalog edits and host quarantines won't apply; leave unset in prod`);
 // The routing policy is a rollout flag: unset means the catalog's hand pins
 // (or the legacy global pin) route every managed call, with no price ceiling.
 // Fine on a fresh environment; on prod after cutover it means the safety net

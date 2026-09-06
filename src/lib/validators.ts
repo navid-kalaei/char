@@ -486,6 +486,11 @@ export const UsageRowSchema = z.object({
   task: z.string().nullable(),
   servedModel: z.string().nullable(),
   servedCredential: z.string().nullable(),
+  // Per-HOST attribution + outcome (2026-09-06) — nullable: older rows, BYOK,
+  // and sources that name no host. `attempts` 2 = the empty-stream retry ran.
+  servedHost: z.string().nullable(),
+  finishReason: z.string().nullable(),
+  attempts: z.number().nullable(),
 });
 export type UsageRow = z.infer<typeof UsageRowSchema>;
 

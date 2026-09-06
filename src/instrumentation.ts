@@ -175,6 +175,7 @@ export async function register() {
       startBalanceIntegrityLoop,
       startRetentionPruneLoop,
       startRealizedMarginLoop,
+      startHostHealthLoop,
       startPaymentWatchLoop,
       startNowpaymentsReconcileLoop,
       startProviderSnapshotLoop,
@@ -227,6 +228,12 @@ export async function register() {
     // daily cap, and a Monday heartbeat line — one tick, one advisory lock.
     // ON by default; CHAR_REALIZED_MARGIN_INTERVAL_MS=0 opts out.
     startRealizedMarginLoop();
+
+    // Nightly host-health sweep: quarantines OpenRouter hosts that are outliers
+    // against their peers on the same model (empties, refusals, cut-offs, p90
+    // TTFT), under the guardrails in lib/inference/host-health-watch.ts. ON by
+    // default; CHAR_HOST_HEALTH_INTERVAL_MS=0 opts out.
+    startHostHealthLoop();
 
     // Hourly payment-pattern watch: stuck top-ups (webhook never arrived),
     // top-up velocity (card-testing), clawback rate (the account-termination

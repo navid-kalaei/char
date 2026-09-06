@@ -267,6 +267,9 @@ interface InferenceRaw {
   /** True when the token counts are the provider's (else tokenizer estimates) —
    * feeds usage_event.tokenSource (G3). */
   hasProviderUsage: boolean;
+  /** Which OpenRouter host served (usage.provider), null when unreported —
+   * usage_event.served_host, the host-health sweep's axis (2026-09-06). */
+  servedHost: string | null;
 }
 
 /**
@@ -738,6 +741,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       promptTokens: served.promptTokens,
       completionTokens: served.completionTokens,
       tokenSource: served.hasProviderUsage ? "provider" : "estimated",
+      servedHost: served.servedHost,
       costUsd: served.costUsd ?? base.costMicro / MICRO_PER_USD,
       priceKnown: base.priceKnown,
       generationDurationMs: durationMs,
@@ -1107,6 +1111,7 @@ export async function parseInferenceResponse(
       completionTokens: u.completion_tokens,
       costUsd: typeof u.cost === "number" && Number.isFinite(u.cost) && u.cost >= 0 ? u.cost : null,
       hasProviderUsage: true,
+      servedHost: typeof u.provider === "string" && u.provider.trim() ? u.provider.trim() : null,
     };
   }
   await preloadTokenizer(tokModel, tokId).catch(() => null);
@@ -1116,5 +1121,6 @@ export async function parseInferenceResponse(
     completionTokens: estimateTokens(text, tokModel, tokId),
     costUsd: null,
     hasProviderUsage: false,
+    servedHost: null,
   };
 }

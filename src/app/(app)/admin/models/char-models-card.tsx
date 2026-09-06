@@ -18,6 +18,14 @@ import {
 } from "./char-models-editor";
 import type { AdminCatalogView } from "@/lib/billing/char-catalog";
 import type { BillingMode } from "@/lib/billing/billing-mode";
+import { bareSlug } from "@/lib/inference/routing-policy";
+
+/** The hosts in the EFFECTIVE ignore list that the operator did NOT declare —
+ *  i.e. what the host-health sweep quarantined (the only other writer). */
+function quarantinedHosts(b: AdminCatalogView["catalog"][number]["backends"][number]): string[] {
+  const declared = new Set((b.providerPrefs?.ignore ?? []).map(bareSlug));
+  return (b.routing?.ignore ?? []).filter((slug) => !declared.has(slug));
+}
 
 /** "pin baseten/fp4→sail-research/fp4 · ignore together · latency · ceiling $2/$5.95"
  *  — the one-line read of what a managed call on this backend sends. */
@@ -269,6 +277,14 @@ export function ModelCard({
               {b.routing && (
                 <span className="text-xs text-muted-foreground" title="Effective OpenRouter routing (policy + declared prefs + quarantines + price ceiling)">
                   {routingSummary(b.routing)}
+                </span>
+              )}
+              {quarantinedHosts(b).length > 0 && (
+                <span
+                  className="text-xs text-amber-700 dark:text-amber-400"
+                  title="Taken out of routing by the nightly host-health sweep (expires after 7 days; release early with npm run host:quarantine -- --release <id>)"
+                >
+                  quarantined: {quarantinedHosts(b).join(", ")}
                 </span>
               )}
               {bh &&

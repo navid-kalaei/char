@@ -511,9 +511,11 @@ type CatalogSource = "db" | "file";
 interface CatalogCache {
   config: CharConfig | null;
   source: CatalogSource;
-  /** Freshness token: the DB doc's updated_at (db), or the file mtime (file);
-   *  null when the file was absent. */
-  token: number | null;
+  /** Freshness token: `<doc updated_at | file mtime>:<active-quarantine hash>`.
+   *  The quarantine half moves on insert, release AND expiry, so a quarantine
+   *  that lapsed is dropped from routing within RELOAD_TTL_MS like any other
+   *  change (host-quarantine.ts quarantineVersion). */
+  token: string;
 }
 let cache: CatalogCache | null = null;
 let lastCheckAt = 0;
@@ -562,13 +564,41 @@ async function probeDbVersion(): Promise<number | null> {
 
 /** Read + decrypt + validate the persisted doc. A present-but-malformed doc
  *  throws LOUD (same discipline as a malformed YAML). */
-async function readDbConfig(): Promise<CharConfig> {
+async function readDbConfig(routing?: RoutingInputs): Promise<CharConfig> {
   const { readDoc } = await import("@/lib/db/doc-store");
   const stored = await readDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY);
   if (!stored) throw new Error("char_catalog doc vanished between probe and read");
-  return validateConfig(fromStoredDoc(stored));
+  return validateConfig(fromStoredDoc(stored), routing);
 }
 
+// --- host quarantines (the sweep's routing input; own table, own try/catch) ---
+
+/** The active-set version, or "" when unreadable (pre-migration, DB down,
+ *  file-only mode). A failure here must never take the catalog down — routing
+ *  simply runs without quarantines, and says so once. */
+async function quarantineVersionSafe(): Promise<string> {
+  if (FILE_ONLY) return "";
+  try {
+    const { quarantineVersion } = await import("@/lib/inference/host-quarantine");
+    return await quarantineVersion();
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42P01") console.warn("[char-catalog] quarantine probe failed; routing without quarantines:", err);
+    return "";
+  }
+}
+
+/** The active quarantines as the derivation's lookup; empty on any failure. */
+async function quarantineInputsSafe(): Promise<RoutingInputs> {
+  if (FILE_ONLY) return {};
+  try {
+    const { listActiveQuarantines, quarantinedByBackend, quarantineKey } = await import("@/lib/inference/host-quarantine");
+    const by = quarantinedByBackend(await listActiveQuarantines());
+    return { quarantined: (modelId, backendModel) => by.get(quarantineKey(modelId, backendModel)) ?? [] };
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42P01") console.warn("[char-catalog] quarantine read failed; routing without quarantines:", err);
+    return {};
+  }
+}
 
 // --- file source (seed + fallback) -------------------------------------------
 
@@ -581,9 +611,9 @@ async function statMtime(): Promise<number | null> {
   }
 }
 
-async function readAndValidate(): Promise<CharConfig | null> {
+async function readAndValidate(routing?: RoutingInputs): Promise<CharConfig | null> {
   const raw = await readRawFromFile();
-  return raw ? validateConfig(raw) : null;
+  return raw ? validateConfig(raw, routing) : null;
 }
 
 /** Parse the YAML seed file into the raw config object, or null if absent. */
@@ -711,23 +741,28 @@ export function loadCharConfig(): Promise<CharConfig | null> {
     lastCheckAt = now;
 
     // Source of truth: the DB doc when present (and not forced file-only). The
-    // probe is a tiny SELECT updated_at; only re-read + re-validate on change.
+    // probe is a tiny SELECT updated_at (+ the active-quarantine hash); only
+    // re-read + re-validate on change. Quarantines are an input to BOTH sources
+    // (2026-09-06): a replica on the YAML fallback still routes by them.
+    const qv = await quarantineVersionSafe();
     if (!FILE_ONLY) {
       const dbVersion = await probeDbVersion();
       if (dbVersion !== null) {
-        if (cache && cache.source === "db" && cache.token === dbVersion) return cache.config;
+        const token = `${dbVersion}:${qv}`;
+        if (cache && cache.source === "db" && cache.token === token) return cache.config;
         // A malformed doc throws here; cache untouched → recovers after a fix.
-        const config = await readDbConfig();
-        cache = { config, source: "db", token: dbVersion };
+        const config = await readDbConfig(await quarantineInputsSafe());
+        cache = { config, source: "db", token };
         return config;
       }
     }
 
     // Fallback: the YAML seed file (pre-seed / unmigrated / DB down / forced).
     const mtimeMs = await statMtime();
-    if (cache && cache.source === "file" && cache.token === mtimeMs) return cache.config;
-    const config = await readAndValidate();
-    cache = { config, source: "file", token: mtimeMs };
+    const token = `${mtimeMs ?? "absent"}:${qv}`;
+    if (cache && cache.source === "file" && cache.token === token) return cache.config;
+    const config = await readAndValidate(await quarantineInputsSafe());
+    cache = { config, source: "file", token };
     return config;
   })().finally(() => {
     inflight = null;

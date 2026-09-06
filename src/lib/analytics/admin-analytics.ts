@@ -5,7 +5,7 @@
 // rows fall back to the id. Everything is admin-only (callers are gated) and
 // read-only.
 
-import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql, type SQL, gt } from "drizzle-orm";
 import { chat as chatTable, db, usageEvent } from "@/db/index";
 import { asNumOr0 as num, asNumOrNull, asStrArray, reqNum } from "@/db/coerce";
 import {
@@ -152,7 +152,7 @@ export async function memoryMaintenance(r: Range): Promise<MemoryMaintenance> {
     sum_calls: string;
     ext_calls: string;
   }>(
-    sql`SELECT count(*) FILTER (WHERE kind = ${USAGE_KIND_CHAT}) AS turns,
+    sql`SELECT count(*) FILTER (WHERE kind = ${USAGE_KIND_CHAT} AND completion_tokens > 0) AS turns,
                coalesce(sum(cost_usd) FILTER (WHERE kind = 'summary'), 0) AS sum_cost,
                coalesce(sum(cost_usd) FILTER (WHERE kind = 'extraction'), 0) AS ext_cost,
                count(*) FILTER (WHERE kind = 'summary') AS sum_calls,
@@ -827,7 +827,10 @@ export async function chatModelTimelines(userId: string): Promise<ModelTimeline>
       and(
         eq(usageEvent.userId, userId),
         isNotNull(usageEvent.model),
-        eq(usageEvent.kind, USAGE_KIND_CHAT)
+        eq(usageEvent.kind, USAGE_KIND_CHAT),
+        // An EMPTY turn (2026-09-06: recorded so the host-health sweep can blame
+        // a quiet host) produced no reply and is not a model switch.
+        gt(usageEvent.completionTokens, 0)
       )
     )
     .orderBy(asc(usageEvent.chatId), asc(usageEvent.createdAt));

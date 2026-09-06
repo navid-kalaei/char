@@ -11,7 +11,7 @@
 // raw-pgPool pattern in lib/auth/auth.ts.
 
 import { randomUUID } from "crypto";
-import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql, type SQL, gt } from "drizzle-orm";
 import { db, usageEvent } from "@/db/index";
 import { quoteBaseCostMicro, MICRO_PER_USD, type CatalogPrice } from "@/lib/billing/usage-pricing";
 import { MANAGED_SOURCE } from "@/lib/connection/providers";
@@ -43,6 +43,13 @@ export interface UsageEvent {
   task?: string | null;
   servedModel?: string | null;
   servedCredential?: string | null;
+  /** Per-HOST attribution + outcome (2026-09-06): which OpenRouter host served
+   * (usage.provider), the stop reason, and the attempt count (2 = the
+   * empty-stream retry ran). The host-health sweep quarantines on these. Null
+   * when the source names no host / the path has no stop reason. */
+  servedHost?: string | null;
+  finishReason?: string | null;
+  attempts?: number | null;
   chatId?: string | null;
   /** The exact message this generation produced (ChatMessage.id), so the export
    * can attach per-message token/latency metrics. Null for the summariser and
@@ -141,6 +148,9 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
         priceKnown: e.priceKnown,
         metered: e.metered,
         dedupKey: e.dedupKey ?? null,
+        servedHost: e.servedHost ?? null,
+        finishReason: e.finishReason ?? null,
+        attempts: e.attempts != null ? Math.max(0, Math.round(e.attempts)) : null,
       })
       // A re-processed window (same dedupKey) is a no-op — matches the wallet
       // debit's (source, refId) idempotency so the usage log can't double-count.
@@ -150,6 +160,10 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
     // Deduped: the row already existed, so the denormalized user totals were
     // already incremented for it — don't add them a second time.
     if (inserted.length === 0) return;
+    // A platform-paid or EMPTY row (metered=false — screens, probes, a turn that
+    // produced nothing) is not the user's spend and must not move the lifetime
+    // token counters the admin list sorts by.
+    if (!e.metered) return;
     // Keep the denormalized lifetime totals on the user row fresh (admin list
     // reads/sorts these as columns). Incremental += — no recompute. Separate,
     // still best-effort: a missing user row or column just no-ops/logs, and the
@@ -283,6 +297,9 @@ function rowFrom(r: Record<string, unknown>): UsageRow {
     task: asStrOrNull(r.task),
     servedModel: asStrOrNull(r.served_model),
     servedCredential: asStrOrNull(r.served_credential),
+    servedHost: asStrOrNull(r.served_host),
+    finishReason: asStrOrNull(r.finish_reason),
+    attempts: asNumOrNull(r.attempts),
   };
 }
 
@@ -334,6 +351,9 @@ export async function chatUsageRowsForUser(userId: string): Promise<ChatUsageRow
       and(
         eq(usageEvent.userId, userId),
         eq(usageEvent.kind, USAGE_KIND_CHAT),
+        // Empty turns (completion 0, recorded for the host-health sweep) would
+        // read as phantom generations in the export.
+        gt(usageEvent.completionTokens, 0),
         isNotNull(usageEvent.chatId),
         isNotNull(usageEvent.model)
       )

@@ -277,6 +277,7 @@ services:
       # Monday heartbeat, all on one tick. Same empty-string trap → same
       # explicit default (DEFAULT_REALIZED_MARGIN_INTERVAL_MS). =0 turns it off.
       CHAR_REALIZED_MARGIN_INTERVAL_MS: ${CHAR_REALIZED_MARGIN_INTERVAL_MS:-86400000}
+      CHAR_HOST_HEALTH_INTERVAL_MS: ${CHAR_HOST_HEALTH_INTERVAL_MS:-}
       # Payment-pattern watch — hourly sweep (stuck top-ups / velocity /
       # clawback rate) + burst-counter thresholds. Same empty-string trap: the
       # explicit defaults mirror payment-watch.ts (an empty threshold would

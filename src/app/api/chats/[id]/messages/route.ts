@@ -556,6 +556,11 @@ async function runTurn(
         generationDurationMs: args.durationMs,
         costUsd: cost.costUsd,
         priceKnown: cost.priceKnown,
+        // Per-HOST attribution + outcome (2026-09-06) — the host-health sweep's
+        // input. Used to live on the Langfuse trace only.
+        servedHost: args.providerUsage?.servedHost ?? null,
+        finishReason: args.finishReason ?? null,
+        attempts: args.attempts,
       });
       // Mirror the turn to the prompt platform (Langfuse) — the chat reply is
       // the app's biggest prompt surface. One trace per TURN (failover attempts
@@ -652,6 +657,36 @@ async function runTurn(
           // 2 ⇒ the empty-stream retry ran and still produced nothing.
           attempts: args.attempts,
         },
+      });
+      // The EMPTY turn also lands in usage_event (2026-09-06): metered=false,
+      // cost 0, completion 0, with the host that went quiet, the stop reason and
+      // the attempt count — so the host-health sweep can blame a host from
+      // Postgres. Every product read (Discover, the export, admin turn counts)
+      // filters completion_tokens > 0, so this row is never "a chat".
+      void recordUsage({
+        metered: false,
+        userId,
+        kind: "chat",
+        provider: charModel ? MANAGED_SOURCE : settings.connection.source,
+        model,
+        servedModel: servedBackend?.model ?? (charModel ? null : settings.connection.model),
+        servedCredential: servedBackend?.credential ?? null,
+        chatId: chatIdForPersist,
+        characterId,
+        cardId,
+        characterName: character?.name ?? null,
+        promptTokens: args.providerUsage?.promptTokens ?? 0,
+        completionTokens: 0,
+        reasoningTokens: args.providerUsage?.reasoningTokens ?? null,
+        cachedTokens: args.providerUsage?.cachedTokens ?? null,
+        tokenSource: args.providerUsage ? "provider" : "estimated",
+        ttftMs: args.ttftMs,
+        generationDurationMs: args.durationMs,
+        costUsd: 0,
+        priceKnown: true,
+        servedHost: args.providerUsage?.servedHost ?? null,
+        finishReason: args.finishReason ?? null,
+        attempts: args.attempts,
       });
       // No billable output (empty/aborted before any text) — release the hold
       // so the reserved credit returns to available immediately.
