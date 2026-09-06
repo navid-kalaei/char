@@ -87,7 +87,7 @@ catalog:
                 - alibaba
                 - venice
           # Real backend COGS (Item 11 seam) = DeepInfra's list rate 2026-08-19 —
-          # DeepInfra is the FIRST host in MANAGED_PROVIDER_ORDER, and its 0%
+          # DeepInfra led the (since-removed) legacy global pin, and its 0%
           # discount means this number cannot move when a promotion lapses (the
           # cheaper StreamLake/GMICloud tiers sit behind a 70%/20% discount and
           # would bake a promo into our sell price). allow_fallbacks stays on, so a
@@ -743,6 +743,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-06T20:12:51Z"
-    mac: ENC[AES256_GCM,data:DcokU5akL4FV/xK4/V54b4pwebHURD5uEzn+Y9qctu6Ws/9hvWGwQh2mD6+o2Wfg7Zd93JamHB7hZss6M6LCxw2drPclDHpGgxSVQoT0vt5HcEQNiTyUqlHx9ZSJmD0sRro9V/e2PvMkjaCOVHI2UKSNe4QnZDMwRzV5QIXhVGw=,iv:f57VD73DnqWd9MwKkB2MHEViD40riuHOtgSjV4uyzps=,tag:5Q2Ax7x2zhEd0p/mjmkPdg==,type:str]
+    lastmodified: "2026-09-06T20:20:50Z"
+    mac: ENC[AES256_GCM,data:PRIq/a0LciDIN+pXOQkIvMS7VK/xLAyhvvsAMVGRo9PCIzGxL1Ihtg1PZIXPiTolRJP6en53SqPFqLu/1DxBEz/quurUEI3/IEONhE+dprLCHgTVmFrOwCEWYVOroLdu0lSfro/It0m4TSGym6GSXTLoyu5xGIhz9SyyhkDEnsA=,iv:evPZGExEnvwn+C9uzYQyAGObeP8bRqAOhO2jYFCnGfg=,tag:UEGg73pErrMtJ1N+lCNdZQ==,type:str]
     version: 3.13.3
