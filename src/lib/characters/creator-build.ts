@@ -1451,7 +1451,11 @@ export async function runBuild(build: BuildRow): Promise<void> {
       if (!reservation.ok) {
         const blocking = TEXT_SECTIONS.find((s) => sections[s]?.state === "pending");
         if (blocking) await mark(blocking, "failed", "insufficient_balance");
-        await quiesce(userId, lineageId);
+        // memberId, NOT lineageId: quiesce addresses the cast-member row by its
+        // own id, so the lineage matched zero rows. Harmless in practice — the
+        // finally block quiesces with the right id — but a no-op call that LOOKS
+        // load-bearing is the next reader's trap.
+        await quiesce(userId, memberId);
         emitJobEvent(userId, "job_failed", {
           kind: "creator_build",
           job_id: memberId,
@@ -1463,7 +1467,12 @@ export async function runBuild(build: BuildRow): Promise<void> {
       }
       money.charge = "held";
       money.reserveId = reservation.reserveId;
-      await setCharge(userId, lineageId, "held", reservation.reserveId);
+      // Same id fix, and this one HAS an effect: with the lineage id the row kept
+      // charge/reserve_id NULL for the whole pass. A normal pass repairs it at
+      // settleOrRelease, but a process death in between leaves a resumed pass
+      // seeing `charge === null` — so it reserves a SECOND time and the first
+      // hold hangs to the 60-min abandon-release.
+      await setCharge(userId, memberId, "held", reservation.reserveId);
     }
 
     const suggestion = build.suggestionId
