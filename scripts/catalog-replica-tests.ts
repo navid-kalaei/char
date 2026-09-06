@@ -70,7 +70,17 @@ async function main() {
   const cat = await import("../src/lib/billing/char-catalog.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
-  // Start from a clean doc, then seed the catalog into Postgres from the YAML.
+  // Start from a clean doc, then seed the catalog into Postgres from the YAML —
+  // after SNAPSHOTTING the doc the DB holds (a dev DB's real catalog), restored
+  // at the end; this suite used to leave the app on the YAML fallback.
+  const snapshot = (await pgPool.query<{ data: unknown; updated_at: string }>("SELECT data, updated_at FROM char_catalog WHERE id = 'global'")).rows[0] ?? null;
+  const restoreCatalog = async () => {
+    await pgPool.query("DELETE FROM char_catalog WHERE id = 'global'").catch(() => {});
+    if (snapshot)
+      await pgPool
+        .query("INSERT INTO char_catalog (id, data, updated_at) VALUES ('global', $1::jsonb, $2)", [JSON.stringify(snapshot.data), snapshot.updated_at])
+        .catch((e) => console.warn("could not restore the pre-test catalog doc:", e));
+  };
   await pgPool.query("DELETE FROM char_catalog WHERE id = 'global'");
   await cat.reimportCatalogFromFile();
 
@@ -440,6 +450,7 @@ async function main() {
   // Clean up: drop the doc + temp file.
   await pgPool.query("DELETE FROM char_catalog WHERE id = 'global'");
   rmSync(cfgPath, { force: true });
+  await restoreCatalog();
   await pgPool.end();
 
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
