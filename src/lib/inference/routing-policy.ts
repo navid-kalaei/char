@@ -16,8 +16,8 @@
 // Quality cannot be delegated — that is the nightly host-health sweep, which
 // hands this function the hosts it has quarantined (merged into `ignore`).
 //
-// Everything here is PURE: no db, no env, no fetch. `routingPolicyEnabled()` is
-// the only env read and lives beside it so the flag has one name.
+// Everything here is PURE: no db, no env, no fetch. The policy is unconditional
+// since the 2026-09-06 cutover (the `CHAR_ROUTING_POLICY` rollout flag is gone).
 //
 // Measured semantics this encodes (docs/archive/benchmarks/
 // openrouter-routing-semantics-2026-09.md): `max_price` is USD per MILLION
@@ -28,7 +28,6 @@
 import { MARGIN_TARGET, PRICE_CEILING_FACTOR } from "@/lib/billing/margin-policy";
 import type { CatalogPrice } from "@/lib/billing/usage-pricing";
 import type { OpenRouterProviderPrefs, OpenRouterRouting } from "@/lib/connection/providers";
-import { truthyEnv } from "@/lib/env-flags";
 
 /** Policy defaults applied to every managed call that does not override them. */
 export const ROUTING_POLICY = {
@@ -37,12 +36,6 @@ export const ROUTING_POLICY = {
   /** Only applied when no `order` is pinned — `order` wins anyway (measured). */
   sort: "latency",
 } as const;
-
-/** Rollout flag. Off ⇒ `deriveRouting` returns the declared prefs untouched
- *  (today's behaviour); on ⇒ the policy above is applied. Deleted at cutover. */
-export function routingPolicyEnabled(): boolean {
-  return truthyEnv(process.env.CHAR_ROUTING_POLICY);
-}
 
 /**
  * The request SHAPES the app sends, and the OpenRouter parameter names each one
@@ -92,21 +85,15 @@ export interface DeriveRoutingInput {
   estimate?: CatalogPrice;
   /** Host slugs the host-health sweep has quarantined for this backend. */
   quarantined?: readonly string[];
-  /** {@link routingPolicyEnabled}, passed explicitly so this stays pure. */
-  enabled: boolean;
 }
 
 /**
- * The effective routing for one managed backend.
- *
- * Returns `undefined` when the policy is off AND nothing was declared — the
- * caller then keeps today's fallback (the global MANAGED_PROVIDER_ORDER pin).
- * With the policy off, declared prefs pass through untouched.
+ * The effective routing for one managed backend: the policy, the declared
+ * overrides, the quarantines and the estimate's ceiling. Always defined — a
+ * backend that declares nothing gets the policy alone.
  */
-export function deriveRouting(input: DeriveRoutingInput): OpenRouterRouting | undefined {
+export function deriveRouting(input: DeriveRoutingInput): OpenRouterRouting {
   const declared = input.declared;
-  if (!input.enabled) return declared;
-
   const routing: OpenRouterRouting = { ...declared };
   const pinned = new Set([...(declared?.order ?? []), ...(declared?.only ?? [])].map(bareSlug));
 

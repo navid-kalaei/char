@@ -46,9 +46,9 @@ const estPrompt = estimateMessagesTokens(messages, realModel);
 // completion tokens: the cap, widened for reasoning models (see §4).
 const reserveCompletion = Math.ceil(effMaxTokens * reasoningReserveMultiplier);
 
-// hold = the padded estimate (usage-pricing reserveMicro: quote × RESERVE_PAD) —
-// and under CHAR_BILLING_MODE=cost_plus that × PRICE_CEILING_FACTOR, the most a
-// turn can be charged (cost-plus.ts managedReserveMicro).
+// hold = the padded estimate (usage-pricing reserveMicro: quote × RESERVE_PAD)
+// × PRICE_CEILING_FACTOR — the most a cost-plus turn can be charged
+// (cost-plus.ts managedReserveMicro).
 const maxCostMicro = managedReserveMicro(charModel.price, estPrompt, reserveCompletion);
 ```
 
@@ -330,8 +330,7 @@ settle` on every run, charge always exact.
 | `tokenizer` | per-model in `data/char-models.yaml` | *(sniffed)* | Explicit tokenizer id for managed budget math (Item 13); one of `o200k_base`/`cl100k_base`/`llama3`/`llama`/`mistral`, else falls back to sniffing the primary backend. |
 | `RESERVE_PAD` | `src/lib/billing/usage-pricing.ts` | `1.3` | Flat margin on the whole reserve for tokenizer/count drift. |
 | `PRICE_CEILING_FACTOR` | `src/lib/billing/margin-policy.ts` | `1.5` | Cost-plus (2026-09-06): the hold and the charge clamp are this × the estimate; OpenRouter `max_price` is this × the estimate's cost basis. |
-| `CHAR_BILLING_MODE` | env | `fixed` | `cost_plus`: charge = provider cost × `MARGIN_TARGET` (clamped), hold = ceiling; `fixed`: the branded price × tokens. Rollout flag (price-drift.md §2). |
-| catalog `price` | per-model | — | Branded all-in price (USD per 1M in/out tokens) — the charge basis under `fixed`; the ESTIMATE (hold + ceiling basis) under `cost_plus`. |
+| catalog `price` | per-model | — | The ESTIMATE (USD per 1M in/out tokens): the hold and ceiling basis under cost-plus (charge = provider cost × `MARGIN_TARGET`, clamped at `PRICE_CEILING_FACTOR` × this); tracks the market nightly (`provider-selection.md` §5). |
 | `CHAR_PAYMENT_WATCH_INTERVAL_MS` | env | `3600000` (1h) | Payment-pattern sweep cadence; `0` disables the loop (burst counters stay live). |
 | `CHAR_PAYWATCH_STUCK_HOURS` | env | `25` | Age at which a non-terminal `payment_topup` row alerts `topup-stuck` (default clears Stripe's 24h session expiry). |
 | `CHAR_PAYWATCH_TOPUPS_PER_HOUR` | env | `5` | Checkout creations per user per hour that alert `topup-velocity`. |

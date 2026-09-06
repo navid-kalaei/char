@@ -22,7 +22,6 @@ vi.mock("@/lib/api-client", () => ({ apiSend: vi.fn() }));
 const VIEW: AdminCatalogView = {
   ok: true,
   present: true,
-  billingMode: "fixed",
   defaultModelId: "char-a",
   credentials: [
     { name: "or-primary", provider: "openrouter", hasKey: true, hasReverseProxy: false, hasProxyPassword: false },

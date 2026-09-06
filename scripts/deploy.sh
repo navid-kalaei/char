@@ -128,7 +128,6 @@ if [ -f "$ENC_IMAGE_CATALOG" ]; then
 fi
 CHAR_ENV="$CHAR_ENV" \
   OPENROUTER_MANAGED_KEY="$(envval OPENROUTER_MANAGED_KEY)" \
-  CHAR_ROUTING_POLICY="$(envval CHAR_ROUTING_POLICY)" \
   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs "$CATALOG_FILE"
 # The IMAGE catalog gets the same gate. It was previously synced into the volume
 # without ever being validated, so a scaffolded roster (placeholder Novita key)

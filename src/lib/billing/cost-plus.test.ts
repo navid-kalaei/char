@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { COST_PLUS_COMMISSION_PERCENT, MARGIN_TARGET, PRICE_CEILING_FACTOR } from "@/lib/billing/margin-policy";
 import { maxPriceFor } from "@/lib/inference/routing-policy";
 import { costPlusChargeMicro, managedChargeMicro, managedReserveMicro, reserveCeilingMicro } from "@/lib/billing/cost-plus";
@@ -67,49 +67,29 @@ describe("reserveCeilingMicro (pure)", () => {
   });
 });
 
-describe("managedChargeMicro / managedReserveMicro — the mode switch", () => {
-  const original = process.env.CHAR_BILLING_MODE;
+describe("managedChargeMicro / managedReserveMicro", () => {
   beforeEach(() => alert.mockClear());
-  afterEach(() => {
-    if (original === undefined) delete process.env.CHAR_BILLING_MODE;
-    else process.env.CHAR_BILLING_MODE = original;
-  });
 
-  it("fixed (default): the branded price × tokens, basis 'fixed', no alert, hold unchanged", () => {
-    delete process.env.CHAR_BILLING_MODE;
-    const c = managedChargeMicro({ providerCostUsd: 0.01, price, ...tokens, model: "m", scope: "chat" });
-    expect(c).toEqual({ costMicro: quoteFromTokensPriceMicro(price, tokens.promptTokens, tokens.completionTokens).costMicro, basis: "fixed" });
-    expect(alert).not.toHaveBeenCalled();
-    expect(managedReserveMicro(price, 8_000, 1_200)).toBe(reserveMicro(price, 8_000, 1_200));
-  });
-
-  it("cost_plus: provider cost × target, hold widened to the ceiling, no alert on the normal path", () => {
-    process.env.CHAR_BILLING_MODE = "cost_plus";
+  it("provider cost × target, hold widened to the ceiling, no alert on the normal path", () => {
     const c = managedChargeMicro({ providerCostUsd: 0.01, price, ...tokens, model: "m", scope: "chat" });
     expect(c.basis).toBe("provider_cost");
     expect(alert).not.toHaveBeenCalled();
     expect(managedReserveMicro(price, 8_000, 1_200)).toBe(reserveCeilingMicro(price, 8_000, 1_200));
+    expect(managedReserveMicro(price, 8_000, 1_200)).toBeGreaterThan(reserveMicro(price, 8_000, 1_200));
   });
 
-  it("cost_plus: a missing provider cost charges the estimate and raises the per-model anomaly", () => {
-    process.env.CHAR_BILLING_MODE = "cost_plus";
+  it("a missing provider cost charges the estimate and raises the per-model anomaly", () => {
     const c = managedChargeMicro({ providerCostUsd: null, price, ...tokens, model: "char-x", scope: "task:studio_turn" });
     expect(c.basis).toBe("estimate");
     expect(alert).toHaveBeenCalledWith("cost-plus-margin-no-provider-cost", expect.objectContaining({ model: "char-x", scope: "task:studio_turn" }));
   });
 
-  it("cost_plus: the clamp is informational — charged at the ceiling, alerted with the uncapped figure", () => {
-    process.env.CHAR_BILLING_MODE = "cost_plus";
+  it("the clamp is informational — charged at the ceiling, alerted with the uncapped figure", () => {
     const c = managedChargeMicro({ providerCostUsd: 1, price, ...tokens, model: "char-x", scope: "chat" });
     expect(c.basis).toBe("ceiling");
     expect(alert).toHaveBeenCalledWith(
       "cost-plus-margin-clamped",
       expect.objectContaining({ model: "char-x", chargedMicro: c.costMicro, uncappedMicro: Math.round(1 * MARGIN_TARGET * MICRO_PER_USD) })
     );
-  });
-
-  it("garbage mode runs FIXED", () => {
-    process.env.CHAR_BILLING_MODE = "costplus";
-    expect(managedChargeMicro({ providerCostUsd: 0.01, price, ...tokens, model: "m", scope: "chat" }).basis).toBe("fixed");
   });
 });

@@ -95,13 +95,11 @@ register("./ts-resolve-hook.mjs", import.meta.url);
 const { MARGIN_WARN } = await import("../src/lib/billing/margin-policy.ts");
 // The routing POLICY (docs/operations/provider-selection.md §4) and the ONE
 // /endpoints reader every host-level check shares with provider:survey and the
-// host-health sweep. Deriving here from the RAW yaml (no quarantines — this is a
-// static check outside the app) with the flag the deploy env passes through.
+// host-health sweep. Derived here from the RAW yaml (no quarantines, no auto
+// costs — this is a static check outside the app).
 const { deriveRouting, eligibleHosts, deadPins, costBasisFromRoster } = await import("../src/lib/inference/routing-policy.ts");
 const { fetchEndpoints } = await import("../src/lib/inference/openrouter-endpoints.ts");
 const { REPLY_TOKENS_CEILING } = await import("../src/lib/prompts/context-budget.ts");
-const { truthyEnv } = await import("../src/lib/env-flags.ts");
-const ROUTING_POLICY_ON = truthyEnv(process.env.CHAR_ROUTING_POLICY);
 // Provider content-policy classes (adult_ok / sfw_only / absent=unverified) —
 // single-sourced from the app's provider catalog, same rule as MARGIN_WARN.
 const { getProvider } = await import("../src/lib/connection/providers.ts");
@@ -407,7 +405,6 @@ function routingFor(model, backend) {
     declared: backend?.providerPrefs && typeof backend.providerPrefs === "object" ? backend.providerPrefs : undefined,
     estimate,
     quarantined: [],
-    enabled: ROUTING_POLICY_ON,
   });
 }
 
@@ -491,7 +488,7 @@ async function main() {
   const or = await loadOpenRouterMeta();
   if (or.ok) console.log(`  ℹ OpenRouter metadata loaded (${or.map.size} models) — authoritative for openrouter backends.`);
   else warns.push(`OpenRouter API unreachable (${or.error}) — falling back to the static name list for ALL backends. Online re-verify before going live.`);
-  console.log(`  ℹ routing policy ${ROUTING_POLICY_ON ? "ON" : "OFF"} (CHAR_ROUTING_POLICY) — host eligibility judged as the app will route; quarantines (DB) are not visible here.`);
+  console.log(`  ℹ host eligibility judged under the routing policy as the app will route; quarantines and auto costs (DB) are not visible here.`);
 
   for (const model of catalog) {
     const id = model?.id ?? "(unnamed)";
@@ -814,7 +811,7 @@ async function main() {
                 `"${id}" backend "${bm}" [${shape}] — its only host is ineligible under its routing (${summarizeReasons(reasons)}): every ${shape} request 404s. A parameter miss on a single host has nothing to filter — set providerPrefs.requireParameters: false (data_collection/sort/max_price still apply); a price miss needs catalog:reprice.`
               );
           } else {
-            oks.push(`"${id}" [${shape}] — ${eligible.length}/${n} hosts eligible under routing (policy ${ROUTING_POLICY_ON ? "ON" : "OFF"}).`);
+            oks.push(`"${id}" [${shape}] — ${eligible.length}/${n} hosts eligible under routing.`);
           }
           const smallOut = eligible.filter((h) => h.maxCompletionTokens != null && h.maxCompletionTokens < REPLY_TOKENS_CEILING);
           if (smallOut.length)

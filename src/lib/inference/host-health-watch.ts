@@ -39,7 +39,7 @@ import {
   quarantineKey,
   recentlyReleased,
 } from "@/lib/inference/host-quarantine";
-import { bareSlug, deriveRouting, eligibleHosts, routingPolicyEnabled } from "@/lib/inference/routing-policy";
+import { bareSlug, deriveRouting, eligibleHosts } from "@/lib/inference/routing-policy";
 import { alertPaymentAnomaly } from "@/lib/report-error";
 
 /** Trailing window, in days — the same 7 the margin sweep uses. */
@@ -262,7 +262,6 @@ export async function runHostHealthSweep(deps: SweepDeps = {}): Promise<HostHeal
     const activeRows = await listActiveQuarantines();
     const activeBy = quarantinedByBackend(activeRows);
     const fetchRoster = deps.endpoints ?? ((m, key) => fetchEndpoints(m, { apiKey: key }));
-    const policyOn = routingPolicyEnabled();
     const rosterCache = new Map<string, EndpointsResult>();
 
     for (const o of outliers) {
@@ -337,7 +336,6 @@ export async function runHostHealthSweep(deps: SweepDeps = {}): Promise<HostHeal
         declared: backend.providerPrefs,
         estimate: model.price,
         quarantined: [...already, slug],
-        enabled: policyOn,
       });
       const { eligible } = eligibleHosts(roster.endpoints, routingAfter, {
         shape: "chat",

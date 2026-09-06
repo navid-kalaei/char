@@ -63,20 +63,21 @@ multiplier survives that. What limits damage is **how fast we hear about it** an
 
 ---
 
-## 2. Why the price is a constant (and should stay one)
+## 2. Why the FLAT prices are constants — and why the token estimate is not
 
-> **2026-09-06 — per-token managed turns are COST-PLUS (owner decision).** Under
-> `CHAR_BILLING_MODE=cost_plus` a chat/task/summary/extraction turn is charged
-> the provider's OWN reported cost × `MARGIN_TARGET` (3×), clamped at
+> **2026-09-06 — per-token managed turns are COST-PLUS (owner decision;
+> unconditional since the cutover).** A chat/task/summary/extraction turn is
+> charged the provider's OWN reported cost × `MARGIN_TARGET` (3×), clamped at
 > `PRICE_CEILING_FACTOR` (1.5×) × the estimate; the catalog `price` is the
 > published **estimate**, the basis of the hold and of OpenRouter's `max_price`
 > ceiling, no longer the charge (`src/lib/billing/cost-plus.ts`;
 > [`provider-selection.md`](provider-selection.md) §4b/§5). The margin is then
-> exact on every host by construction, and this section's "raise price / repin"
-> loop applies to the ESTIMATE (§5a still sets it) rather than to money at risk.
-> Everything below about the FLAT prices (creator, images) is unchanged — they
-> remain product prices quoted before commit. Under `fixed` (the default until
-> cutover) this section reads exactly as written.
+> exact on every host by construction, and the estimate **tracks the market
+> nightly** (§5a note; `provider-selection.md` §5) — a stale estimate is an
+> availability risk, not a margin one, so it is allowed to move where the
+> charge is not. Everything below about the FLAT prices (creator, images) is
+> unchanged — they remain product prices quoted before commit, and the
+> arguments that follow are about THEM.
 
 Auto-repricing off live provider costs is the tempting fix and the wrong one:
 
@@ -441,8 +442,10 @@ choosing a lever, not running an investigation. Plan P1/P2 own this
   $1.40/M list-price tier), and caught a host's `pricing.discount` changing
   mid-session, a live example of this doc's thesis.
 
-  > **NARROWED 2026-08-16 (plan P5).** `MANAGED_PROVIDER_ORDER = ["deepinfra",
-  > "decart"]` with `allow_fallbacks: true` now rides every **managed** call
+  > **NARROWED 2026-08-16 (plan P5) — and REPLACED 2026-09-06** by the routing
+  > policy (`provider-selection.md` §4b); the global pin is gone. As written then:
+  > `MANAGED_PROVIDER_ORDER = ["deepinfra",
+  > "decart"]` with `allow_fallbacks: true` rode every **managed** call
   > (`BuildModelOptions.managed`; a BYOK user's own OpenRouter key is
   > deliberately left unpinned — their routing is not ours to constrain).
   > Verified live: three managed calls all served by DeepInfra, three unpinned

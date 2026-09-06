@@ -17,7 +17,6 @@ import {
   type Model,
 } from "./char-models-editor";
 import type { AdminCatalogView } from "@/lib/billing/char-catalog";
-import type { BillingMode } from "@/lib/billing/billing-mode";
 import { bareSlug } from "@/lib/inference/routing-policy";
 
 /** The hosts in the EFFECTIVE ignore list that the operator did NOT declare —
@@ -58,26 +57,25 @@ export type BackendPanel = { modelId: string; index: number };
 /** The parent's quick-action wrapper around its throwing `submitEdit`. */
 export type EditAction = AsyncAction<[Record<string, unknown>]>;
 
+/** The catalog price is an ESTIMATE (cost-plus billing, 2026-09-06): users pay
+ *  the provider's actual cost × MARGIN_TARGET, at most PRICE_CEILING_FACTOR × this. */
 function Price({
   inputPerMillion,
   outputPerMillion,
-  pricing,
   declared,
 }: {
   inputPerMillion: number;
   outputPerMillion: number;
-  pricing: BillingMode;
   /** The YAML price, when the estimate shown was auto-priced from the market. */
   declared?: { inputPerMillion: number; outputPerMillion: number };
 }) {
-  const estimate = pricing === "cost_plus";
   return (
     <span
       className="text-sm tabular-nums"
-      title={estimate ? "Estimate under cost-plus billing: users pay the provider's actual cost × MARGIN_TARGET, at most PRICE_CEILING_FACTOR × this (cost-plus.ts)." : undefined}
+      title="Estimate under cost-plus billing: users pay the provider's actual cost × MARGIN_TARGET, at most PRICE_CEILING_FACTOR × this (cost-plus.ts)."
     >
-      {estimate ? "~" : ""}${inputPerMillion.toFixed(2)} in / ${outputPerMillion.toFixed(2)} out
-      <span className="text-muted-foreground"> per 1M tok{estimate ? " · estimate" : ""}</span>
+      ~${inputPerMillion.toFixed(2)} in / ${outputPerMillion.toFixed(2)} out
+      <span className="text-muted-foreground"> per 1M tok · estimate</span>
       {declared && (
         <span className="text-muted-foreground" title="Auto-priced from the market-tracking cost basis (cost-auto.ts); the YAML price is the fallback.">
           {" "}
@@ -90,7 +88,6 @@ function Price({
 
 export function ModelCard({
   model,
-  pricing,
   isFirst,
   isLast,
   isDefault,
@@ -106,8 +103,6 @@ export function ModelCard({
   onOpenBackend,
 }: {
   model: Model;
-  /** The catalog's billing mode — labels the price an estimate under cost-plus. */
-  pricing: BillingMode;
   isFirst: boolean;
   isLast: boolean;
   isDefault: boolean;
@@ -152,7 +147,7 @@ export function ModelCard({
               <span className="text-xs text-red-600 dark:text-red-500">● unavailable</span>
             ))}
         </div>
-        <Price inputPerMillion={model.inputPerMillion} outputPerMillion={model.outputPerMillion} pricing={pricing} declared={model.declaredPrice} />
+        <Price inputPerMillion={model.inputPerMillion} outputPerMillion={model.outputPerMillion} declared={model.declaredPrice} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Button

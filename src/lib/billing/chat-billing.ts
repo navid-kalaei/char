@@ -149,11 +149,10 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
   const { userId, charModel, isManaged, reserveId, billable } = args;
   if (billable) {
     // Managed: settle the reserve — debit the ACTUAL cost, release the unused
-    // hold. Idempotent on reserveId. Charge = the billing mode's rule
-    // (cost-plus.ts): the provider's cost × MARGIN_TARGET clamped at the
-    // ceiling, or under CHAR_BILLING_MODE=fixed the branded price × tokens
-    // independent of which backend served; base cost = char's REAL backend
-    // spend, so per-turn margin = actual − base stays exact either way.
+    // hold. Idempotent on reserveId. Charge = cost-plus (cost-plus.ts): the
+    // provider's cost × MARGIN_TARGET clamped at the ceiling, whichever backend
+    // served; base cost = char's REAL backend spend, so per-turn margin =
+    // actual − base stays exact.
     if (charModel && reserveId) {
       const charge = managedChargeMicro({
         providerCostUsd: args.providerCostUsd,

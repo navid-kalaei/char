@@ -113,8 +113,8 @@ catalog:
     # serving-host prefs for THIS backend: `order` (a preference; `allowFallbacks:
     # false` makes it a closed pin), `ignore` (a denylist that keeps fallbacks
     # ON), `only`, `quantizations`, and the routing-policy overrides `sort`,
-    # `requireParameters`, `dataCollection`, `zdr`. With CHAR_ROUTING_POLICY on,
-    # what a call SENDS is the derived routing: these prefs + the policy
+    # `requireParameters`, `dataCollection`, `zdr`. What a call SENDS is the
+    # derived routing: these prefs + the policy
     # (require_parameters, data_collection=deny, sort=latency) + a max_price
     # ceiling from the model's `price` — docs/operations/provider-selection.md §4b.
     # `maxPrice` cannot be authored here. Backend-scoped on purpose — a host

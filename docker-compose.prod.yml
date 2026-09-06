@@ -200,10 +200,6 @@ services:
       CHAR_MAX_CONTEXT_TOKENS: ${CHAR_MAX_CONTEXT_TOKENS:-8192}
       CHAR_MODELS_CONFIG: ${CHAR_MODELS_CONFIG:-data/char-models.yaml}
       CHAR_MODELS_RELOAD_TTL_MS: ${CHAR_MODELS_RELOAD_TTL_MS:-5000}
-      # Routing policy rollout flag (provider-selection.md §4) — check:env warns when unset.
-      CHAR_ROUTING_POLICY: ${CHAR_ROUTING_POLICY:-}
-      # Billing mode rollout flag (price-drift.md §2) — check:env warns while fixed.
-      CHAR_BILLING_MODE: ${CHAR_BILLING_MODE:-}
       # Image-generation catalog (slice 2b) — same seed-then-Postgres mechanics.
       CHAR_IMAGE_MODELS_CONFIG: ${CHAR_IMAGE_MODELS_CONFIG:-data/image-models.yaml}
       CHAR_IMAGE_MODELS_RELOAD_TTL_MS: ${CHAR_IMAGE_MODELS_RELOAD_TTL_MS:-5000}

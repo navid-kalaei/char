@@ -9,7 +9,7 @@ import { CharModelPicker } from "./connection-form-sections";
 afterEach(cleanup);
 
 const MODELS = [
-  { id: "char-a", name: "Char A", description: "Test", pricing: "fixed" as const, inputPerMillion: 1, outputPerMillion: 2 },
+  { id: "char-a", name: "Char A", description: "Test", inputPerMillion: 1, outputPerMillion: 2 },
 ];
 
 function props(over: Partial<Parameters<typeof CharModelPicker>[0]> = {}) {

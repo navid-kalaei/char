@@ -295,7 +295,7 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   composed prompt before merge** (bars: empties ≤ 1/16, instruction leaks 0,
 >   no rise in `length`). Method + the three failure classes:
 >   `docs/archive/benchmarks/deepseek-v4-pro-provider-survey-2026-09-05.md`.
-> - **Managed turns are cost-plus under `CHAR_BILLING_MODE=cost_plus`** (provider
+> - **Managed turns are cost-plus** (provider
 >   cost × `MARGIN_TARGET`, clamped at `PRICE_CEILING_FACTOR` × the estimate —
 >   `src/lib/billing/cost-plus.ts` is the ONE seam every charge/hold site calls;
 >   never `quoteFromTokensPriceMicro` a managed charge directly).

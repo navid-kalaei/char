@@ -24,9 +24,8 @@ import {
   type OpenRouterRouting,
   type OpenRouterSort,
 } from "@/lib/connection/providers";
-import { deriveRouting, routingPolicyEnabled } from "@/lib/inference/routing-policy";
+import { deriveRouting } from "@/lib/inference/routing-policy";
 import { numEnv } from "@/lib/env-flags";
-import { billingMode, type BillingMode } from "@/lib/billing/billing-mode";
 import type { CatalogPrice } from "@/lib/billing/usage-pricing";
 import { estimatePriceFor } from "@/lib/billing/margin-policy";
 import { resolveTokenizerId, TOKENIZER_IDS, type TokenizerId } from "@/lib/prompts/tokenizer";
@@ -330,12 +329,10 @@ function asProviderPrefs(v: unknown, where: string): OpenRouterProviderPrefs {
 
 /**
  * Inputs the routing derivation needs that are NOT in the raw config: the
- * rollout flag (defaults to the env) and, once the host-health sweep exists,
- * the quarantined host slugs per backend. Passed explicitly so a pure test can
- * exercise both flag states without touching `process.env`.
+ * quarantined host slugs and the applied auto costs per backend (the two
+ * automation tables). Passed explicitly so a pure test can inject them.
  */
 export interface RoutingInputs {
-  enabled?: boolean;
   /** Quarantined host slugs for (catalog model id, backend model id). */
   quarantined?: (modelId: string, backendModel: string) => readonly string[];
   /** The applied market-tracking cost for (catalog model id, backend model id). */
@@ -343,7 +340,6 @@ export interface RoutingInputs {
 }
 
 function validateConfig(parsed: unknown, routingInputs?: RoutingInputs): CharConfig {
-  const routingEnabled = routingInputs?.enabled ?? routingPolicyEnabled();
   const root = asObject(parsed, "config root");
 
   // Credentials.
@@ -427,7 +423,6 @@ function validateConfig(parsed: unknown, routingInputs?: RoutingInputs): CharCon
         declared: b.providerPrefs,
         estimate: price,
         quarantined: routingInputs?.quarantined?.(id, b.model) ?? [],
-        enabled: routingEnabled,
       }),
     }));
     backends.sort((a, b) => a.priority - b.priority);
@@ -958,9 +953,6 @@ export interface AdminCatalogView {
   ok: boolean;
   /** Whether a config file exists at all (false = feature simply off). */
   present: boolean;
-  /** How managed turns are charged right now (CHAR_BILLING_MODE) — the card
-   *  labels prices "estimate" under cost-plus. */
-  billingMode: BillingMode;
   /** Validation/parse error message when ok is false. */
   error?: string;
   defaultModelId?: string;
@@ -986,20 +978,18 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
     return {
       ok: false,
       present: true,
-      billingMode: billingMode(),
       error: err instanceof Error ? err.message : String(err),
       credentials: [],
       catalog: [],
     };
   }
   if (!cfg) {
-    return { ok: false, present: false, billingMode: billingMode(), credentials: [], catalog: [] };
+    return { ok: false, present: false, credentials: [], catalog: [] };
   }
   const loaded = cfg; // non-null after the guard; captured so the nested map closure below narrows without `!`
   return {
     ok: true,
     present: true,
-    billingMode: billingMode(),
     defaultModelId: cfg.defaultModelId,
     extractionModelId: cfg.extractionModelId,
     summaryModelId: cfg.summaryModelId,
@@ -1054,7 +1044,6 @@ export async function getPublicCatalog(): Promise<PublicCharModel[]> {
       name: m.name,
       version: m.version,
       description: m.description,
-      pricing: billingMode(),
       inputPerMillion: m.price.inputPerMillion,
       outputPerMillion: m.price.outputPerMillion,
       contextWindow: m.contextWindow,

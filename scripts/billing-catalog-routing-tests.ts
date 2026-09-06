@@ -283,9 +283,7 @@ async function main() {
       // Realistic synthetic cost: $0.0003 for 1550 tokens → × 3 = 900 µUSD, under
       // the ceiling (1.5 × 1125 = 1688). Under cost-plus the fallback backend
       // does NOT bill "the same branded amount" — it bills what it cost × 3.
-      const prev = process.env.CHAR_BILLING_MODE;
-      process.env.CHAR_BILLING_MODE = "cost_plus";
-      try {
+      {
         const before = await bal();
         const r = await runManagedTurn({ failFirst: 2, failStatus: 503, costUsd: 0.0003 }, true);
         check("failed over to #2", r.served === 2);
@@ -307,9 +305,6 @@ async function main() {
         // cost=none → the estimate (today's branded arithmetic), never a free turn.
         const r3 = await runManagedTurn({ costUsd: null }, true);
         check("no provider cost → the estimate, basis estimate", r3.chargedMicro === expected && r3.basis === "estimate", `${r3.chargedMicro} ${r3.basis}`);
-      } finally {
-        if (prev === undefined) delete process.env.CHAR_BILLING_MODE;
-        else process.env.CHAR_BILLING_MODE = prev;
       }
     }
 

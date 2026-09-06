@@ -29,7 +29,6 @@ const cfgPath = path.join(os.tmpdir(), `char-hh-test-${process.pid}.yaml`);
 process.env.CHAR_MODELS_CONFIG = cfgPath;
 process.env.CHAR_MODELS_RELOAD_TTL_MS = "0";
 process.env.CHAR_CATALOG_SOURCE = "auto";
-process.env.CHAR_ROUTING_POLICY = "1";
 process.env.CHAR_SECRETS_KEY ??= "hh-tests-key";
 
 let pass = 0;
