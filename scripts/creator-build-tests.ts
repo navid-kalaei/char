@@ -364,6 +364,74 @@ async function main() {
     JSON.stringify(s1),
   );
   check("stages: build is ready", done1?.status === "ready");
+
+  // --- Latency instrumentation (the admin Builds tab reads exactly these) ----
+  {
+    const t = await pgPool.query<{ created_at: string; started_at: string | null; ready_at: string | null }>(
+      `SELECT created_at, started_at, ready_at FROM creator_cast_member WHERE id = $1`,
+      [b1.id],
+    );
+    const row = t.rows[0];
+    const created = Number(row?.created_at);
+    const started = row?.started_at === null || row?.started_at === undefined ? null : Number(row.started_at);
+    const ready = row?.ready_at === null || row?.ready_at === undefined ? null : Number(row.ready_at);
+    check(
+      "timing: started_at and ready_at are stamped, in order",
+      started !== null && ready !== null && created <= started && started <= ready,
+      JSON.stringify({ created, started, ready }),
+    );
+    // Every LANDED section carries its own wall clock; nothing that never ran does.
+    const landed = schema.CREATOR_BUILD_SECTIONS.filter((k) => s1[k]?.state === "done");
+    check(
+      "timing: every landed section carries a non-negative ms",
+      landed.length > 0 && landed.every((k) => typeof s1[k]?.ms === "number" && (s1[k]?.ms ?? -1) >= 0),
+      JSON.stringify(Object.fromEntries(landed.map((k) => [k, s1[k]?.ms]))),
+    );
+    // The end-to-end number the job_succeeded event carries must match the row.
+    const ev = await pgPool.query<{ duration_ms: string | null }>(
+      `SELECT props->>'duration_ms' AS duration_ms FROM analytics_event
+        WHERE user_id = $1 AND name = 'job_succeeded' AND props->>'kind' = 'creator_build'
+          AND props->>'job_id' = $2`,
+      [USER_A, b1.id],
+    );
+    const emitted = ev.rows[0]?.duration_ms;
+    check(
+      "timing: job_succeeded carries duration_ms matching ready_at - created_at",
+      emitted != null && ready !== null && Number(emitted) === ready - created,
+      JSON.stringify({ emitted, row: ready !== null ? ready - created : null }),
+    );
+
+    // Rule 15: the admin queries are raw SQL (jsonb_each, percentile_cont FILTER,
+    // width_bucket) — tsc cannot check them, only execution can.
+    const admin = await import("../src/lib/analytics/admin-analytics.ts");
+    const r = { from: null, to: null };
+    const lat = await admin.buildLatencyStats(r);
+    const stageRows = await admin.buildStageLatency(r);
+    const out = await admin.buildOutcomes(r);
+    const series = await admin.buildsDailySeries(r);
+    check(
+      "admin: buildLatencyStats measures the finished build",
+      lat.ready >= 1 && lat.p50Ms !== null && lat.p95Ms !== null && lat.waitP50Ms !== null,
+      JSON.stringify(lat),
+    );
+    check(
+      "admin: latency buckets total the measured builds",
+      lat.buckets.reduce((n, b) => n + b.count, 0) === lat.ready,
+      JSON.stringify(lat.buckets),
+    );
+    check(
+      "admin: buildStageLatency returns every stage, in pipeline order",
+      stageRows.length === schema.CREATOR_BUILD_SECTIONS.length &&
+        stageRows.every((x, i) => x.stage === schema.CREATOR_BUILD_SECTIONS[i]) &&
+        stageRows.some((x) => x.p50Ms !== null),
+      JSON.stringify(stageRows.map((x) => [x.stage, x.done, x.p50Ms])),
+    );
+    check(
+      "admin: buildOutcomes counts the ready build",
+      out.total >= 1 && out.ready >= 1 && series.length >= 1,
+      JSON.stringify({ out, days: series.length }),
+    );
+  }
   // Birth gate, READY half: the flip is the visibility event.
   // `Character.id` is the humane ref (§10 A2), so match on the lineage's ref,
   // not its uuid — the uuid never appears as an id on any surface.
@@ -872,6 +940,41 @@ async function main() {
     "402: no character row was created",
     (await store.listCast(USER_B, ideaB.id)).length === 0,
   );
+
+  // --- 6a. a wallet drained BETWEEN enqueue and run parks the build -----------
+  // The enqueue gate above refuses before a runner exists; this is the other
+  // door — funds gone by the time the runner reserves. The build must go IDLE
+  // (next_attempt_at NULL) and wait for a human, not spin on the lease.
+  // NOTE: this does NOT cover the sibling `setCharge` id fix in that branch —
+  // that one only shows after a process death mid-pass, which this harness has
+  // no seam to inject.
+  {
+    await fund(USER_E, PRICE);
+    const ideaE = (await store.createOrReopenIdea(USER_E, "drained idea")).idea;
+    const kickedE = await builder.enqueueBuilds(USER_E, ideaE.id, { asWritten: true });
+    check("drained: enqueued while funded", kickedE.ok === true, JSON.stringify(kickedE));
+    const refE = (await store.listCast(USER_E, ideaE.id))[0]?.memberRef;
+    const memberE = refE ? await store.resolveMemberRef(USER_E, refE) : null;
+    if (!memberE) throw new Error("drained build failed to enqueue");
+    // Spend the balance out from under the queued build.
+    await pgPool.query(`UPDATE wallet SET balance_micro = 0 WHERE user_id = $1`, [USER_E]);
+    await drain();
+    const parked = await pgPool.query<{ next_attempt_at: string | null; attempts: number }>(
+      `SELECT next_attempt_at, attempts FROM creator_cast_member WHERE id = $1`,
+      [memberE.id],
+    );
+    check(
+      "drained: the build is parked, not spinning",
+      parked.rows[0]?.next_attempt_at === null && Number(parked.rows[0]?.attempts) <= 2,
+      JSON.stringify(parked.rows[0]),
+    );
+    const mE = await store.getMember(USER_E, memberE.id);
+    check(
+      "drained: the blocking section says insufficient_balance",
+      Object.values(mE?.sections ?? {}).some((x) => x?.error === "insufficient_balance"),
+      JSON.stringify(mE?.sections),
+    );
+  }
 
   // --- 6b. the CLAIM is all-or-nothing, and preserves pick order ---------------
   // §6 never reaches the claim — it refuses on balance first. Fund USER_B
