@@ -93,6 +93,15 @@ import { pathToFileURL } from "node:url";
 // script here.
 register("./ts-resolve-hook.mjs", import.meta.url);
 const { MARGIN_WARN } = await import("../src/lib/billing/margin-policy.ts");
+// The routing POLICY (docs/operations/provider-selection.md §4) and the ONE
+// /endpoints reader every host-level check shares with provider:survey and the
+// host-health sweep. Deriving here from the RAW yaml (no quarantines — this is a
+// static check outside the app) with the flag the deploy env passes through.
+const { deriveRouting, eligibleHosts, deadPins } = await import("../src/lib/inference/routing-policy.ts");
+const { fetchEndpoints } = await import("../src/lib/inference/openrouter-endpoints.ts");
+const { REPLY_TOKENS_CEILING } = await import("../src/lib/prompts/context-budget.ts");
+const { truthyEnv } = await import("../src/lib/env-flags.ts");
+const ROUTING_POLICY_ON = truthyEnv(process.env.CHAR_ROUTING_POLICY);
 // Provider content-policy classes (adult_ok / sfw_only / absent=unverified) —
 // single-sourced from the app's provider catalog, same rule as MARGIN_WARN.
 const { getProvider } = await import("../src/lib/connection/providers.ts");
@@ -207,9 +216,9 @@ const dupes = [];
 for (const [name, c] of Object.entries(credentials)) {
   const key = credKey(c);
   if (key === null) continue;
-  const route = `${typeof c === "string" ? "" : (c.provider ?? "")} ${
+  const route = `${typeof c === "string" ? "" : (c.provider ?? "")}${
     typeof c === "string" ? "" : (c.reverseProxy ?? "")
-  } ${key}`;
+  }${key}`;
   const first = seen.get(route);
   if (first === undefined) seen.set(route, name);
   else dupes.push(`${name} = ${first}`);
@@ -371,36 +380,62 @@ const marginWarns = [];
  * default, see buildModel in src/lib/inference/provider.ts) ANY of them can take
  * a turn, so the real ceiling is the MINIMUM across the hosts allowed to serve.
  *
- * Cached per model id — one request per distinct backend model, not per check.
+ * Read through `fetchEndpoints` (src/lib/inference/openrouter-endpoints.ts) —
+ * the same normalized `HostEndpoint` rows the survey and the sweep use, priced
+ * at each host's WORST time-of-day slot. Cached per model id.
  */
 const endpointCache = new Map();
 async function loadEndpointLimits(modelId) {
   const hit = endpointCache.get(modelId);
   if (hit) return hit;
-  let result;
-  try {
-    const res = await fetch(`https://openrouter.ai/api/v1/models/${modelId}/endpoints`, {
-      headers: orKey ? { Authorization: `Bearer ${orKey}` } : {},
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    const eps = (json.data?.endpoints ?? []).map((e) => {
-      const ctx = Number(e.context_length);
-      return {
-        // `tag` is "<slug>" or "<slug>/<quant>"; the slug is the name that
-        // provider.order uses ("streamlake/fp8" → "streamlake").
-        slug: String(e.tag ?? "").split("/")[0],
-        name: typeof e.provider_name === "string" ? e.provider_name : "?",
-        contextLength: Number.isFinite(ctx) && ctx > 0 ? ctx : null,
-      };
-    });
-    result = { ok: eps.length > 0, endpoints: eps, error: null };
-  } catch (err) {
-    result = { ok: false, endpoints: [], error: String(err?.message ?? err) };
-  }
+  const res = await fetchEndpoints(modelId, { apiKey: orKey, timeoutMs: 15000 });
+  const result = res.ok
+    ? { ok: res.endpoints.length > 0, endpoints: res.endpoints, error: null }
+    : { ok: false, endpoints: [], error: res.error };
   endpointCache.set(modelId, result);
   return result;
+}
+
+/** The effective routing this backend will SEND — the raw yaml prefs through
+ *  the same derivation the app runs at load (minus quarantines, which live in
+ *  the DB this static check does not read). */
+function routingFor(model, backend) {
+  const pin = Number(model?.price?.inputPerMillion);
+  const pout = Number(model?.price?.outputPerMillion);
+  const estimate = Number.isFinite(pin) && Number.isFinite(pout) ? { inputPerMillion: pin, outputPerMillion: pout } : undefined;
+  return deriveRouting({
+    declared: backend?.providerPrefs && typeof backend.providerPrefs === "object" ? backend.providerPrefs : undefined,
+    estimate,
+    quarantined: [],
+    enabled: ROUTING_POLICY_ON,
+  });
+}
+
+/**
+ * The request SHAPES a catalog model is used in — what `require_parameters`
+ * holds its hosts to (routing-policy.ts REQUEST_PARAMS_BY_SHAPE): `chat` when
+ * users can pick it or it is the default, `structured` when a structured task
+ * pins it (TaskDef.structured) or it is the structured extraction model, else
+ * `text_task` for any other task pin. Exported PURE for the unit test.
+ */
+function modelShapes(model, id, root, taskSeeds) {
+  const shapes = new Set();
+  if (model?.showToUsers !== false || root?.defaultModelId === id) shapes.add("chat");
+  if (root?.summaryModelId === id) shapes.add("text_task");
+  if (root?.extractionModelId === id) shapes.add(model?.structuredOutput === true ? "structured" : "text_task");
+  for (const seed of Object.values(taskSeeds ?? {})) {
+    if (seed?.model === id || (Array.isArray(seed?.fallbackModels) && seed.fallbackModels.includes(id)))
+      shapes.add(seed.structured ? "structured" : "text_task");
+  }
+  return [...shapes];
+}
+
+/** "3 lack `stop`; 2 over max_price" — the reasons summary an ERROR line carries. */
+function summarizeReasons(reasons) {
+  const counts = new Map();
+  for (const why of reasons.values()) for (const r of why) counts.set(r, (counts.get(r) ?? 0) + 1);
+  const label = { ignored: "ignored", not_in_only: "outside `only`", not_in_order: "outside the closed `order`", context_too_small: "below the declared context window", missing_parameter: "missing a required parameter", over_max_price: "over max_price" };
+  return [...counts].map(([r, n]) => `${n} ${label[r] ?? r}`).join("; ");
 }
 
 /**
@@ -432,24 +467,23 @@ function displayedName(model) {
 }
 
 /**
- * Which hosts may serve this backend. Only an EXPLICIT `allowFallbacks: false`
- * narrows the set to the pinned `order` — buildModel sends `allow_fallbacks:
- * providerPrefs.allowFallbacks ?? true`, and the global MANAGED_PROVIDER_ORDER
- * pin likewise allows fallbacks, so in every other case the whole roster of
- * hosts is reachable and the minimum across ALL of them is the honest ceiling.
+ * Which hosts may serve this backend under its routing — ignore / only / a
+ * CLOSED order — with the parameter and price gates switched OFF, because this
+ * is the set the declared contextWindow must clear (a host filtered by price
+ * today can serve tomorrow when the estimate moves). Only an EXPLICIT
+ * `allowFallbacks: false` narrows to the pinned `order`; buildModel sends
+ * `allow_fallbacks: allowFallbacks ?? true`, so in every other case the whole
+ * roster is reachable and the minimum across ALL of them is the honest ceiling.
+ * Matches a pin by tag ("baseten/fp4") OR bare slug — the old slug-only match
+ * silently certified a model-level MAX for any quantized pin.
  */
-function servingHosts(endpoints, prefs) {
-  // `ignore` is a denylist and applies unconditionally — OpenRouter drops those
-  // hosts whether or not fallbacks are allowed, so they can never serve.
-  const ignore = Array.isArray(prefs?.ignore) ? prefs.ignore.map(String) : [];
-  const eligible = ignore.length > 0 ? endpoints.filter((e) => !ignore.includes(e.slug)) : endpoints;
-  const order = Array.isArray(prefs?.order) ? prefs.order.map(String) : null;
-  // `order` only narrows when fallbacks are OFF; with them on it is a preference,
-  // not a restriction, and every remaining host can still take a turn.
-  if (order && order.length > 0 && prefs?.allowFallbacks === false) {
-    return { hosts: eligible.filter((e) => order.includes(e.slug)), pinned: true };
-  }
-  return { hosts: eligible, pinned: ignore.length > 0 };
+function servingHosts(endpoints, routing) {
+  const open = { ...(routing ?? {}), requireParameters: false, maxPrice: undefined };
+  const { eligible } = eligibleHosts(endpoints, open, { shape: "chat", model: {} });
+  const pinned = Boolean(
+    routing?.ignore?.length || routing?.only?.length || (routing?.order?.length && routing.allowFallbacks === false)
+  );
+  return { hosts: eligible, pinned };
 }
 
 async function main() {
@@ -457,6 +491,7 @@ async function main() {
   const or = await loadOpenRouterMeta();
   if (or.ok) console.log(`  ℹ OpenRouter metadata loaded (${or.map.size} models) — authoritative for openrouter backends.`);
   else warns.push(`OpenRouter API unreachable (${or.error}) — falling back to the static name list for ALL backends. Online re-verify before going live.`);
+  console.log(`  ℹ routing policy ${ROUTING_POLICY_ON ? "ON" : "OFF"} (CHAR_ROUTING_POLICY) — host eligibility judged as the app will route; quarantines (DB) are not visible here.`);
 
   for (const model of catalog) {
     const id = model?.id ?? "(unnamed)";
@@ -681,7 +716,7 @@ async function main() {
           // §11.18b — the ceiling is the SMALLEST host that may serve this
           // backend, not the model-level maximum. See loadEndpointLimits.
           const ep = await loadEndpointLimits(bm);
-          const { hosts, pinned } = servingHosts(ep.endpoints, b?.providerPrefs);
+          const { hosts, pinned } = servingHosts(ep.endpoints, routingFor(model, b));
           const measured = hosts.filter((h) => h.contextLength != null);
           const lim = or.map.get(bm).contextLength;
           if (ep.ok && measured.length > 0) {
@@ -689,7 +724,7 @@ async function main() {
             known.push({
               backend: bm,
               limit: worst.contextLength,
-              detail: `${worst.name}${pinned ? ", pinned" : " — allow_fallbacks"}`,
+              detail: `${worst.providerName}${pinned ? ", pinned" : " — allow_fallbacks"}`,
             });
           } else if (lim != null) {
             // Endpoints unreachable: fall back to the model-level number but SAY
@@ -717,13 +752,81 @@ async function main() {
             .map((k) => `${k.backend}=${k.limit} (${k.detail})`)
             .join(
               ", "
-            )}]. The effective ceiling (smallest host that may serve) is ${ceiling}. resolveContextWindow() TRUSTS the declared window, so we would compose to ${declared} tokens and that host would reject the prompt (502 + a wasted wallet hold on a turn that can never fit). Lower contextWindow to ≤ ${ceiling}, or pin providerPrefs.order to hosts that carry the full window AND set allowFallbacks:false.`
+            )}]. The effective ceiling (smallest host that may serve) is ${ceiling}. resolveContextWindow() TRUSTS the declared window, so we would compose to ${declared} tokens and that host would reject the prompt (502 + a wasted wallet hold on a turn that can never fit). Lower contextWindow to ≤ ${ceiling}, or add the short-window hosts to providerPrefs.ignore (a denylist keeps fallbacks ON — provider-selection.md §4), or pin providerPrefs.order to hosts that carry the full window AND set allowFallbacks:false.`
         );
       } else if (known.length > 0) {
         const worst = known.reduce((a, k) => (k.limit < a.limit ? k : a));
         oks.push(
           `"${id}" — contextWindow ${declared} fits every host that may serve it (smallest: ${worst.limit}, ${worst.detail}).`
         );
+      }
+    }
+
+    // ROUTING (docs/operations/provider-selection.md §3–§4; 2026-09-06). Per
+    // OpenRouter backend, against the live roster: (1) a pinned name that is not
+    // an endpoint of the model — OpenRouter drops it silently, and the 2026-09-06
+    // audit found two; (2) fewer than TWO hosts eligible under the routing the
+    // app will send, per request SHAPE (require_parameters holds a host to what
+    // the shape carries; max_price to the estimate's ceiling) — P1, "two hosts,
+    // always"; (3) a host whose output cap is below the reply ceiling; (4) an
+    // estimate priced so low that max_price starves the model at its hosts'
+    // worst hour. Quarantines live in the DB and are invisible here — the
+    // runtime routing can only be NARROWER than what this certifies.
+    {
+      const declaredCtx =
+        Number.isFinite(Number(model?.contextWindow)) && Number(model.contextWindow) > 0 ? Number(model.contextWindow) : undefined;
+      const shapes = modelShapes(model, id, cfg, TASK_SEEDS);
+      for (const b of backends) {
+        const cred = credentials[b?.credential];
+        const bm = b?.model ?? "";
+        if (cred?.provider !== "openrouter" || !or.ok || !or.map.has(bm)) continue;
+        const ep = await loadEndpointLimits(bm);
+        if (!ep.ok) continue; // the contextWindow block already warned that the roster is unreadable
+        const routing = routingFor(model, b);
+        const closed = routing?.allowFallbacks === false;
+        const roster = ep.endpoints.map((h) => h.tag).join(", ");
+
+        const dead = deadPins(ep.endpoints, routing);
+        if (dead.length) {
+          const msg = `"${id}" backend "${bm}" pins [${dead.join(", ")}] but ${dead.length === 1 ? "that is not an endpoint" : "those are not endpoints"} of the model — OpenRouter drops an unknown name silently. Endpoints: ${roster}.`;
+          if (closed) errors.push(`${msg} With allowFallbacks:false the model has fewer live hosts than its pin claims.`);
+          else warns.push(msg);
+        }
+
+        const hostModel = { reasoning: model?.reasoning === true, contextWindow: declaredCtx };
+        const n = ep.endpoints.length;
+        if (n < 2)
+          warns.push(
+            `"${id}" backend "${bm}" is a SINGLE-HOST model (${n} endpoint on OpenRouter) — an outage there is a total outage of the model (provider-selection.md P1).`
+          );
+        for (const shape of shapes) {
+          const { eligible, reasons } = eligibleHosts(ep.endpoints, routing, { shape, model: hostModel });
+          if (eligible.length < 2) {
+            if (n >= 2)
+              errors.push(
+                `"${id}" backend "${bm}" [${shape}] — ${eligible.length} of ${n} hosts eligible under its routing (${summarizeReasons(reasons)}). P1 "two hosts, always" is broken before a single turn: drop the parameter no host supports, raise the estimate (catalog:reprice), widen the pin, or move the model to a shape it is not used in.`
+              );
+          } else {
+            oks.push(`"${id}" [${shape}] — ${eligible.length}/${n} hosts eligible under routing (policy ${ROUTING_POLICY_ON ? "ON" : "OFF"}).`);
+          }
+          const smallOut = eligible.filter((h) => h.maxCompletionTokens != null && h.maxCompletionTokens < REPLY_TOKENS_CEILING);
+          if (smallOut.length)
+            warns.push(
+              `"${id}" [${shape}] — ${smallOut.map((h) => `${h.tag}=${h.maxCompletionTokens}`).join(", ")} cap output BELOW the reply ceiling (${REPLY_TOKENS_CEILING}); the reply cap is clamped by /models top_provider, not by the serving host, so a "model max" reply can be cut or rejected there.`
+            );
+        }
+
+        if (routing?.maxPrice) {
+          const priced = eligibleHosts(ep.endpoints, { ...routing, maxPrice: undefined }, { shape: "chat", model: hostModel })
+            .eligible.filter((h) => h.listWorst)
+            .sort((a, b2) => a.listWorst.prompt - b2.listWorst.prompt);
+          const k = Math.min(3, priced.length);
+          const kth = priced[k - 1];
+          if (kth && (routing.maxPrice.prompt < kth.listWorst.prompt || routing.maxPrice.completion < kth.listWorst.completion))
+            warns.push(
+              `"${id}" estimate is stale-LOW: max_price $${routing.maxPrice.prompt}/$${routing.maxPrice.completion} per M sits below ${k === 1 ? "its only eligible host's" : `the ${k === 2 ? "2nd" : "3rd"}-cheapest eligible host's`} UNDISCOUNTED worst-slot list rate ($${kth.listWorst.prompt.toFixed(2)}/$${kth.listWorst.completion.toFixed(2)}, ${kth.tag}) — ${k === 1 ? "the model has no host" : `fewer than ${k} hosts stay`} under the ceiling at the most expensive hour. Re-declare the cost from \`npm run provider:survey\` and run catalog:reprice.`
+            );
+        }
       }
     }
 
@@ -860,7 +963,7 @@ async function main() {
 
   if (errors.length) {
     console.error(
-      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve, structuredOutput/vision capability, provider content-policy, contextWindow vs backend limit, and/or branded price below a DECLARED backend cost).`
+      `\n✗ catalog check FAILED: ${errors.length} error(s) — see the ✗ lines above (reasoning-reserve, structuredOutput/vision capability, provider content-policy, contextWindow vs backend limit, routing — a dead closed pin or fewer than two eligible hosts, and/or branded price below a DECLARED backend cost).`
     );
     process.exit(1);
   }
@@ -876,7 +979,7 @@ async function main() {
 // Exported PURE so the pin logic has a unit test that needs no network
 // (scripts/check-catalog-tests.mjs). It decides which hosts a declared
 // contextWindow must clear, so a silent change here silently weakens the gate.
-export { servingHosts, nameMatchesUpstream, displayedName };
+export { servingHosts, nameMatchesUpstream, displayedName, modelShapes, summarizeReasons };
 
 // Run only when invoked as the script, so importing it for the test above does
 // not execute a whole catalog check (and call process.exit).
