@@ -350,8 +350,8 @@ billing entirely (the cost lands on the user's own provider account).
   single pricing/commission seam keeps managed pricing consistent.
 
 Memory extraction and summarisation are metered the same way on managed chats, and
-are free on BYOK chats. Managed per-token turns bill **cost-plus** once
-`CHAR_BILLING_MODE=cost_plus` is on (2026-09-06): the provider's actual cost × 3,
+are free on BYOK chats. Managed per-token turns bill **cost-plus** (since
+2026-09-06): the provider's actual cost × 3,
 never more than 1.5× the catalog estimate shown in the picker — so a cheaper host
 is a cheaper reply, and a dearer one is refused rather than served. Deep dive:
 [`BILLING-RESERVE-AND-REASONING.md`](../architecture/billing-reserve-and-reasoning.md).

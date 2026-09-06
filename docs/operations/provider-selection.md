@@ -123,10 +123,10 @@ rejects it) — the ceiling the router enforces and the ceiling the charge clamp
 at are one number. `src/lib/inference/provider.ts` `toOpenRouterProviderBlock()`
 turns it into OpenRouter's `provider` block. Three facts:
 
-- **`MANAGED_PROVIDER_ORDER`** (same file) is the legacy global pin, used only
-  when the policy is OFF and a backend declares no `providerPrefs`. With the
-  policy ON an undeclared backend gets the policy alone. A declared block
-  **replaces** it — no merge.
+- **There is no global pin.** A backend that declares no `providerPrefs` gets
+  the policy alone; a declared block is merged INTO the policy (declared
+  overrides win). The legacy `MANAGED_PROVIDER_ORDER` was deleted at the
+  2026-09-06 cutover.
 - **BYOK calls are never pinned.** Pinning a user's own key to hosts we chose
   could make their key fail on a model those hosts don't serve, and moves
   their spend without their say.
@@ -159,37 +159,41 @@ happened or would happen.
 
 ---
 
-## 4. The two-host rule — primary, fallback, and `allow_fallbacks`
+## 4. The two-host rule — now a gate the router and the deploy check enforce
 
-**The minimum shape is two hosts that both pass §3**, in `order`, primary
-first. Then decide `allowFallbacks`:
+**The minimum shape is two hosts that both pass §3 and are ELIGIBLE under the
+backend's effective routing (§4b), in every request shape the model is used
+in.** Since the 2026-09-06 cutover that is not something a person curates:
+the policy admits every host that supports the request and sits under the
+price ceiling, the deploy gate counts them (`check:catalog` ERRORs below two
+when the model has two or more endpoints at all, and ERRORs when a
+single-host model's only host is ineligible — the model would 404 on every
+turn), and the nightly sweep (§10) never quarantines below two. What is left
+for a person:
 
-**`allowFallbacks: true` (the default).** `order` is a *preference*; every
-other host stays reachable. A pin can never take the model down. **This is the
-right shape for a user-facing default model** — *a default that can go down is
-a worse failure than a thin margin.* Two obligations follow:
-
-- **Declare `cost` off the worst host that MAY serve** — which with fallbacks
-  on is potentially any of them (§5). On `deepseek-v4-pro-0813` every other host
-  is the same $1.32/$3.96 tier, so a fallback turn still earns ~2.7–3× — say
-  so in the pin comment; "the fallback wall" is part of the decision.
-- **The declared `contextWindow` must fit the smallest reachable host.**
+- **`ignore` is the operator's lever, not `order`.** A handful of bad hosts —
+  short context, a wrong quantization, a host §7 measured as poor — go in the
+  backend's `ignore`; fallbacks stay ON, so a denylist can never take the
+  model down. Every non-default model runs this way (`char-deep` denies
+  `together, streamlake, alibaba, venice`).
+- **A hand `order` exists only where quality was measured (§7) and matters
+  enough to pin** — today the default chat model, `char-deep-0813`. With
+  `allowFallbacks: true` (always, for a user-facing default) `order` is a
+  *preference*: the ceiling still filters it (`max_price` applies BEFORE
+  `order`, measured), and every other eligible host stays reachable, so
+  **the declared `contextWindow` must fit the smallest eligible host** —
   `check:catalog` computes that minimum every deploy.
-
-**`allowFallbacks: false`.** Only the named hosts may serve. Use it **only when
-a gate demands it** — some reachable host would break the model (shorter
-context than declared, no `stop`, no `structured_outputs`, not NSFW-tolerant).
-Then:
-
-- **Count the REACHABLE pinned hosts, not the listed ones.** A dead name (G10)
-  does not count. `allowFallbacks: false` with one live host is P1 broken.
-  `provider:survey` warns on this.
-- **Re-check the list more often** (§10) — a closed set has no self-healing.
-
-**Prefer `ignore` over `allowFallbacks: false`** when the problem is a handful
-of bad hosts rather than a requirement only two can meet. `char-deep` does
-this (`ignore: [together, streamlake, alibaba, venice]`). `ignore` applies in
-both modes.
+- **`allowFallbacks: false` only when a gate demands it** — some eligible host
+  would break the model (not NSFW-tolerant, a §7 failure the policy cannot
+  see). Then count the REACHABLE pinned hosts, not the listed ones: a dead
+  name (G10) is an ERROR at deploy, and one live host is P1 broken. A closed
+  set has no self-healing; it is re-judged only when §10b says so.
+- **A single host that lacks a parameter the shape sends is dead under
+  `require_parameters`**, not thin — `aion-labs` and the like do not list
+  `stop`. The fix is `providerPrefs.requireParameters: false` on that backend
+  (nothing to filter with one host; `data_collection`, `sort` and `max_price`
+  still apply; the stop strings still trim client-side). Measured 2026-09-06:
+  "Filter by Parameters" 404 on every chat turn until this was set.
 
 **Same model on the fallback, always.** A fallback that is a *different model*
 changes the character's voice mid-conversation. Model-level failover is a
@@ -208,12 +212,13 @@ catalog-only change once the key exists.
 
 Twenty models × twenty hosts cannot be curated by hand, and the two things a
 pin was buying — capability and price safety — are things OpenRouter enforces
-per request. With `CHAR_ROUTING_POLICY=1` every managed backend's effective
-routing carries, unless the declared block overrides it:
+per request. Every managed backend's effective routing carries, unless the
+declared block overrides it (unconditional since the 2026-09-06 cutover; the
+`CHAR_ROUTING_POLICY` rollout flag is gone):
 
 | Field | Value | Enforces |
 |---|---|---|
-| `require_parameters` | `true` | G4/G5 mechanically — a host must support every parameter the request sends (`stop` for chat, `structured_outputs` for a structured task). The app omits zero-valued penalties so a no-op never narrows the set. Note: Azure lists `max_completion_tokens`, not `max_tokens`, so OpenAI-family models lose their Azure hosts under this flag. |
+| `require_parameters` | `true` | G4/G5 mechanically — a host must support every parameter the request sends (`stop` for chat, `structured_outputs` for a structured task). The app omits zero-valued penalties so a no-op never narrows the set. Note: Azure lists `max_completion_tokens`, not `max_tokens`, so OpenAI-family models lose their Azure hosts under this; a SINGLE-host model whose host lacks `stop` needs `requireParameters: false` (§4). |
 | `data_collection` | `"deny"` | no host that stores or trains on prompts (§6 layer 4) |
 | `sort` | `"latency"` when no `order` is pinned | replaces OpenRouter's price-weighted default, which is blind to the 10× latency spread at identical price. `order` beats `sort` (measured), so a pinned backend sends no sort. |
 | `max_price` | `estimate / MARGIN_TARGET × PRICE_CEILING_FACTOR`, $/M per leg | the **hard** price ceiling — no host above it may serve; over it the turn fails as `routing_unavailable` (a 404 with `failed_routing_step: "Filter by Max Price"`), never a debit. Filters BEFORE `order` (measured), so a pinned host over the ceiling is skipped, or 404s when `allowFallbacks:false`. |
@@ -234,7 +239,7 @@ host-health sweep (§10, plan Phase 3).
 
 ## 5. Price — the rule, and the four ways a price lies
 
-> **Cost-plus (2026-09-06, `CHAR_BILLING_MODE=cost_plus`).** The user is charged
+> **Cost-plus (2026-09-06; unconditional since the cutover).** The user is charged
 > the provider's reported cost × `MARGIN_TARGET`, clamped at
 > `PRICE_CEILING_FACTOR` × the estimate (`src/lib/billing/cost-plus.ts`); the
 > catalog `price` is that ESTIMATE, and `max_price` (§4b) is derived from it, so
@@ -386,6 +391,13 @@ turn** (G8 layer 2). ≈ $0.004 per sample on the managed key.
 ---
 
 ## 8. The runbook
+
+> **When to run this (since 2026-09-06).** The policy routes every model; this
+> runbook is for the ONE hand pin (`char-deep-0813`) and for the two moments a
+> person is asked for: the sweep alerts `host-health-pinned-host-bad` on a
+> pinned host, or a §10b trigger fires on the pinned model. For any other
+> model the answer to "which host?" is `ignore` (§4) after a §7 measurement —
+> never a new `order`.
 
 **1 · Survey.**
 
@@ -568,9 +580,11 @@ There is no calendar rule; none of these are periodic:
   the effective routing, per request shape the model is used in, is an ERROR
   (a single-host model is a WARN naming P1); an eligible host whose
   `max_completion_tokens` is below the reply ceiling is a WARN; an estimate so
-  low that `max_price` starves the model at its hosts' worst hour is a WARN.
-  Pins match a tag OR a bare slug. `deploy.sh` passes `CHAR_ROUTING_POLICY`
-  through, so the gate evaluates the mode the environment will run.
+  low that `max_price` starves the model at its hosts' worst hour is a WARN
+  (the nightly cost refresh raises the live estimate on its own; the YAML is
+  the fallback); a single-host model whose only host is ineligible is an
+  ERROR (every request 404s). Pins match a tag OR a bare slug. The gate
+  evaluates the policy exactly as the app routes.
 - **`check:catalog` reads the YAML, not the DB** — quarantines (§10) are
   invisible to it; runtime routing can only be NARROWER than what it certifies.
   `npm run host:quarantine -- --list` is the runtime view.

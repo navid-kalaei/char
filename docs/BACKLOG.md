@@ -143,7 +143,9 @@ Detail for every row is in the sections below (same order).
       `check:catalog` now ERRORs on a dead closed pin / < 2 eligible hosts per
       request shape and WARNs on `max_completion_tokens` below the reply ceiling
       and on a stale-low estimate, and the nightly host-health sweep quarantines
-      outlier hosts (`provider-selection.md` §4b, §10). Kept for the record: the first run
+      outlier hosts (`provider-selection.md` §4b, §10); the estimate tracks the
+      market nightly (§5); the rollout flags were deleted at the same day's
+      cutover (Phase 5). Kept for the record: the first run
       of `npm run provider:survey` over the whole catalog against the new
       [`operations/provider-selection.md`](operations/provider-selection.md)
       gates. None is a launch blocker; all are real:
