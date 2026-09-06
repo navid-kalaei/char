@@ -3,12 +3,15 @@
 //   • The bar's number is the one number the system fully controls — it counts
 //     YOUR picks and prices them from the SERVER estimate. Zero is disabled, one
 //     names the character, N counts them. A wrong figure here is a wrong charge.
+//     Every dealt card STARTS picked (selection is stored inverted), so a tap
+//     is an unpick and the deck is the offer.
 //   • Cards stream in while the deal runs, and a selected card must survive the
 //     arrival of its siblings — the whole screen re-renders from one polled
 //     payload, so "selection never moves" is a claim worth pinning down.
 //
-// Also covers what leaving the screen records: picking two of three builds those
-// two and SKIPS the third (the pick-rate signal), never the other way round.
+// Also covers what leaving the screen records: leaving two of three picked
+// builds those two and SKIPS the third (the pick-rate signal), never the other
+// way round.
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -91,9 +94,11 @@ beforeEach(() => {
 });
 
 describe("the bar counts your picks, honestly", () => {
-  it("is disabled with nothing picked, and quotes no price", () => {
+  it("is disabled once every card is unpicked, and quotes no price", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByText("Maren"));
+    fireEvent.click(screen.getByText("Ilya"));
     expect(bar()).toBeDisabled();
     expect(bar()).not.toHaveTextContent("✦");
   });
@@ -101,17 +106,15 @@ describe("the bar counts your picks, honestly", () => {
   it("names the character at one pick and prices one build", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByText("Maren"));
+    fireEvent.click(screen.getByText("Ilya")); // unpick one of the two
     expect(bar()).toBeEnabled();
     expect(bar()).toHaveTextContent(/Build Maren/);
     expect(bar()).toHaveTextContent("$0.034");
   });
 
-  it("counts them at several picks and multiplies the price", () => {
+  it("counts every dealt card by default and multiplies the price", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByText("Maren"));
-    fireEvent.click(screen.getByText("Ilya"));
     expect(bar()).toHaveTextContent(/Build 2 characters/);
     expect(bar()).toHaveTextContent("$0.068");
   });
@@ -220,22 +223,22 @@ describe("cards stream in", () => {
     expect(screen.getByText("Maren")).toBeInTheDocument();
   });
 
-  it("keeps a selected card selected when a sibling lands", () => {
+  it("picks a card that lands mid-deal, and keeps an unpick unpicked", () => {
     wire([card("s1", "Maren")], { dealing: true });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByText("Maren"));
-    expect(bar()).toHaveTextContent(/Build Maren/);
+    fireEvent.click(screen.getByText("Maren")); // deliberately out
+    expect(bar()).toBeDisabled();
 
-    // The poll returns a bigger hand — the pick must not be lost or re-counted.
+    // The poll returns a bigger hand — the new card is in, the unpick stands.
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
     rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    expect(bar()).toHaveTextContent(/Build Maren/);
+    expect(bar()).toHaveTextContent(/Build Ilya/);
     expect(bar()).toHaveTextContent("$0.034");
   });
 });
 
 describe("committing to a build", () => {
-  it("builds the picks and records the rest as skipped", async () => {
+  it("builds the picks and records the unpicked as skipped", async () => {
     wire([card("s1", "Maren"), card("s2", "Ilya"), card("s3", "Edda")]);
     apiSend.mockImplementation((_m: string, url: string) =>
       url.endsWith("/cast")
@@ -243,7 +246,8 @@ describe("committing to a build", () => {
         : Promise.resolve({}),
     );
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByText("Maren"));
+    fireEvent.click(screen.getByText("Ilya")); // unpick the two we don't want
+    fireEvent.click(screen.getByText("Edda"));
     fireEvent.click(bar());
 
     // Every build lands on the CAST PAGE — one page for a cast of 1 or 8.
@@ -286,7 +290,6 @@ describe("committing to a build", () => {
     wire([card("s1", "Maren")]);
     apiSend.mockRejectedValue(new ApiError(402, "Add credit to build characters."));
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByText("Maren"));
     fireEvent.click(bar());
 
     const notice = await screen.findByText(/nothing was charged/i);

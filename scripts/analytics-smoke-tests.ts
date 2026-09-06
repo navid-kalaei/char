@@ -293,6 +293,20 @@ async function main() {
     },
     (r) => isObj(r) && (r as { reason?: unknown }).reason === "user_canceled"
   );
+  // Latency: creator_build now carries the build's wall clock (the number the
+  // admin Builds tab cross-checks against creator_cast_member.ready_at).
+  await run(
+    "job_succeeded round-trips duration_ms",
+    async () => {
+      await E.recordEvent({
+        userId: EVT_UID,
+        name: "job_succeeded",
+        props: { kind: "creator_build", job_id: "m1", character_id: "lin_1", duration_ms: 91_234 },
+      });
+      return readBack("job_succeeded");
+    },
+    (r) => isObj(r) && (r as { duration_ms?: unknown }).duration_ms === 91_234
+  );
 
   // Discover search: the storage-design contract — recordEvent must land in the
   // DAILY ROLLUP (atomic upsert), never as a raw analytics_event row.

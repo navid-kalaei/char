@@ -61,7 +61,10 @@ export function buildBarLead(names: string[]): string {
 
 export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   const router = useRouter();
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  // Selection is stored INVERTED: every dealt card is picked by default (cards
+  // that stream in later included, with no seeding effect), and this holds only
+  // the ones the user deliberately unpicked.
+  const [unpicked, setUnpicked] = useState<ReadonlySet<string>>(() => new Set());
   // The hand this tab just asked for: how many cards were on the grid when we
   // tapped, and the ceiling the server accepted. That is all it takes to hold a
   // placeholder for every card still being written, from the tap onward —
@@ -124,7 +127,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       setHand(null);
     }
   }
-  const pickedCards = deck.filter((s) => picked.has(s.id));
+  const pickedCards = deck.filter((s) => !unpicked.has(s.id));
   // One placeholder per card still to come. Without a hand of our own (a deal
   // started in another tab, or a reload mid-deal) the count is unknowable, so
   // fall back to the single "another one is coming" card.
@@ -135,7 +138,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       : 0;
 
   function toggle(id: string) {
-    setPicked((prev) => {
+    setUnpicked((prev) => {
       const next = new Set(prev);
       if (!next.delete(id)) next.add(id);
       return next;
@@ -257,7 +260,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1.5">
           <h1 className="text-xl font-bold tracking-tight">
-            Suggestions for your idea — pick the ones you want
+            Suggestions for your idea — tap to drop any you don’t want
           </h1>
           <span className="font-mono text-[11px] text-muted-foreground">
             {idea?.text ? <>“{idea.text}”</> : <em>pure inspiration — no words</em>}{" "}
@@ -321,7 +324,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
           <SuggestionCard
             key={card.id}
             card={card}
-            selected={picked.has(card.id)}
+            selected={!unpicked.has(card.id)}
             onToggle={() => toggle(card.id)}
           />
         ))}

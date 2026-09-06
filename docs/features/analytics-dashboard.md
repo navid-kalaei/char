@@ -105,6 +105,46 @@ on that column. All six aggregates seq-scan at 200k synthetic rows (~12–35 ms,
 `npm run db:explain`); no index added — this is an admin-only page rendered on
 demand, the same trade the `usage_event` tabs make.
 
+### Builds sub-tab (`?tab=builds`)
+
+How long a cast member takes to build, which stage is slow, and how often a
+build never lands (`buildLatencyStats`, `buildStageLatency`, `buildOutcomes`,
+`buildsDailySeries`).
+
+**Source is the `creator_cast_member` ROW, not `analytics_event`** — deliberately.
+The row is durable, already user-scoped, has no retention prune, survives a
+PostHog outage, and makes the whole tab one table scan instead of a self-join of
+`job_enqueued`/`job_succeeded` on `props->>'job_id'`. Three timings live there:
+
+| Column | Answers |
+|---|---|
+| `created_at → started_at` | queue wait — stamped once, `COALESCE`d into the lease UPDATE (a build re-leases on every retry; we want when work FIRST began) |
+| `created_at → ready_at` | the build's wall clock, stamped in the same guarded UPDATE as the draft→ready flip, so it lands exactly once |
+| `sections->*->>'ms'` | per-stage wall clock — `mergeSection` computes it from the previous transition's `at` **inside** the UPDATE (a SET expression reads the old row, so no extra query and no read-modify-write) |
+
+Two honesty rules the panel keeps:
+
+- **`Outcomes.ready` counts `status='ready'`; the percentiles count `ready_at IS
+  NOT NULL`.** Builds that finished before these columns shipped (2026-09) are
+  still ready — they just aren't measured, which is why the p50 card says
+  "N measured". There is no backfill.
+- **Percentiles stay `null`, never 0, on an empty range** (fragility rule 7): an
+  admin must not read "no data" as "instant". Every query is `try`/`catch` → the
+  empty shape, the `chatRunStats` convention.
+
+Per-stage latency deliberately does **not** come from `usage_event` or
+`llm_task_run`: a build writes no `llm_task_run` rows at all (it bypasses
+`runTask`), and its `usage_event` rows carry a NULL `character_id`, so neither
+can be attributed to one build. The section `ms` also covers the stages that
+aren't a single LLM call (lore entry writes, the portrait).
+
+Cost at scale (`npm run db:explain`, 200k synthetic rows): the default 30-day
+range index-scans `creator_cast_member_idea_idx` (~4 ms); "All time" seq-scans —
+~50 ms for the latency aggregate, ~400 ms for the `jsonb_each` per-stage query
+(JIT-dominated). No index added: admin-only, rendered on demand, and an all-time
+aggregate is a full scan whatever we index. Same trade as the Images sub-tab.
+
+
 ---
 
 ## Phase 1 — Behavioral (partly landed; remainder pending)

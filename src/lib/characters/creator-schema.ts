@@ -278,6 +278,12 @@ export const creatorSectionSchema = z.object({
    *  inline "retry" affordance, never as a full-page error. */
   error: z.string().nullish(),
   at: z.number(),
+  /** Wall clock of the transition INTO this state, ms — stamped by
+   *  `mergeSection` when a section lands `done`/`failed`, from the previous
+   *  `at`. Null on `pending`/`running` (nothing has elapsed yet) and on rows
+   *  written before 2026-09. Internal latency metric: the admin Builds tab
+   *  reads it; nothing user-facing renders it. */
+  ms: z.number().nullish(),
 });
 export type CreatorSection = z.infer<typeof creatorSectionSchema>;
 

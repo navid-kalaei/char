@@ -18,6 +18,10 @@ import {
   imageSpend,
   imageReserveOutcomes,
   topImageCharacters,
+  buildLatencyStats,
+  buildStageLatency,
+  buildOutcomes,
+  buildsDailySeries,
   type Range,
 } from "@/lib/analytics/admin-analytics";
 import { IMAGE_SCREEN_VERDICTS } from "@/lib/community/types";
@@ -82,6 +86,7 @@ const TABS = [
   { key: "models", label: "Models" },
   { key: "prompts", label: "Prompts" },
   { key: "images", label: "Images" },
+  { key: "builds", label: "Builds" },
 ];
 
 const PALETTE = [
@@ -704,6 +709,111 @@ async function ImagesTab({ range }: { range: Range }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+/** Latency, honest about "not measured". Sub-minute keeps one decimal — a 2.4s
+ *  stage must not read "2s", and fmtDuration rounds to whole seconds. */
+const fmtLatency = (ms: number | null): string =>
+  ms == null ? "—" : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : fmtDuration(ms);
+
+/**
+ * Character builds — how long a cast member takes to build, which stage is
+ * slow, and how often a build never lands.
+ *
+ * Source is the `creator_cast_member` ROW (created_at / started_at / ready_at
+ * and the per-section `ms`), not `analytics_event`: durable, no retention
+ * prune, one table scan. Rows that finished before the timing columns shipped
+ * (2026-09) count in Outcomes but not in the percentiles — hence "measured".
+ */
+async function BuildsTab({ range }: { range: Range }) {
+  const [latency, stages, outcomes, daily] = await Promise.all([
+    buildLatencyStats(range),
+    buildStageLatency(range),
+    buildOutcomes(range),
+    buildsDailySeries(range),
+  ]);
+
+  // Rates are null, not 0, when there is nothing to divide by — an empty range
+  // must not read as a perfect success rate (fragility rule 7).
+  const failureRate = outcomes.total > 0 ? outcomes.refunded / outcomes.total : null;
+  const abandonRate = outcomes.total > 0 ? outcomes.abandoned / outcomes.total : null;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <StatCard
+          label="Builds"
+          value={fmtNum(outcomes.total)}
+          sub={`${fmtNum(outcomes.ready)} ready`}
+        />
+        <StatCard
+          label="Build time (p50)"
+          value={fmtLatency(latency.p50Ms)}
+          sub={`${fmtNum(latency.ready)} measured`}
+        />
+        <StatCard label="Build time (p95)" value={fmtLatency(latency.p95Ms)} sub="enqueue → ready" />
+        <StatCard
+          label="Queue wait (p50)"
+          value={fmtLatency(latency.waitP50Ms)}
+          sub={`p95 ${fmtLatency(latency.waitP95Ms)}`}
+        />
+        <StatCard
+          label="Refunded"
+          value={failureRate == null ? "—" : fmtPct(failureRate)}
+          sub={`${fmtNum(outcomes.refunded)} delivered nothing`}
+        />
+        <StatCard
+          label="Abandoned"
+          value={abandonRate == null ? "—" : fmtPct(abandonRate)}
+          sub={`${fmtNum(outcomes.abandoned)} drafts, nothing queued`}
+        />
+      </div>
+      <Grid>
+        <Card title="Builds over time" subtitle="Cast members enqueued per day">
+          <LineChart points={daily.map((d) => ({ label: d.day.slice(5), value: d.builds }))} />
+        </Card>
+        <Card title="How long a build takes" subtitle="Enqueue → ready, measured builds only">
+          <Breakdown
+            total={latency.ready}
+            emptyLabel="No measured builds in range"
+            items={latency.buckets.map((b) => ({ label: b.label, value: b.count }))}
+          />
+        </Card>
+        <Card title="By stage" subtitle="Which stage is slow — wall clock per section, not provider time">
+          <table className="w-full text-sm">
+            <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="py-1 font-medium">Stage</th>
+                <th className="py-1 text-right font-medium">Landed</th>
+                <th className="py-1 text-right font-medium">Failed</th>
+                <th className="py-1 text-right font-medium">p50</th>
+                <th className="py-1 text-right font-medium">p95</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {stages.map((s) => (
+                <tr key={s.stage}>
+                  <td className="py-1.5 pr-2 truncate">{s.label}</td>
+                  <td className="py-1.5 text-right tabular-nums">{fmtNum(s.done)}</td>
+                  <td className="py-1.5 text-right tabular-nums text-muted-foreground">
+                    {s.failed === 0 ? "—" : fmtNum(s.failed)}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums">{fmtLatency(s.p50Ms)}</td>
+                  <td className="py-1.5 text-right tabular-nums">{fmtLatency(s.p95Ms)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+        <Card title="Why a stage failed" subtitle="Classified error on every failed section">
+          <BarList
+            emptyLabel="No failed stages in range"
+            items={outcomes.byError.map((e) => ({ label: e.code, value: e.count }))}
+          />
+        </Card>
+      </Grid>
+    </div>
+  );
+}
+
 export default async function AdminAnalyticsPage(
   props: {
     searchParams: Promise<{ range?: string | string[]; tab?: string | string[] }>;
@@ -774,6 +884,7 @@ export default async function AdminAnalyticsPage(
       {tab === "models" && <ModelsTab range={range} rangeKey={rangeKey} />}
       {tab === "prompts" && <PromptsTab range={range} />}
       {tab === "images" && <ImagesTab range={range} />}
+      {tab === "builds" && <BuildsTab range={range} />}
     </main>
   );
 }
