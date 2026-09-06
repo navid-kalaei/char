@@ -249,6 +249,35 @@ backends[].cost = WORST-CASE list rate, per leg, over the hosts that MAY serve
 price           = MARGIN_TARGET × cost, via `npm run catalog:reprice` (never by hand)
 ```
 
+> **The estimate tracks the market (2026-09-06, Phase 4; `CHAR_COST_AUTO`,
+> default on).** Nobody re-pulls twenty costs by hand, so the nightly tick does
+> it (`src/lib/inference/cost-auto.ts`, first step of the §10 loop): per managed
+> OpenRouter backend it reads the live roster, keeps the hosts the routing policy
+> would accept (chat shape, quarantines applied, the OLD ceiling deliberately
+> removed), and takes **the 3rd-cheapest eligible host's undiscounted worst-slot
+> rate** as the cost basis — so ≥ 3 hosts sit under the ceiling that estimate
+> implies, at every hour. It applies **asymmetrically**: a rise > 10 % on either
+> leg applies at once (availability); a fall > 10 % applies only after 7
+> consecutive days of a lower observation and by ≤ 30 % per step (a price cut
+> users see waits for a stable market). The applied basis lives in its own
+> table (`catalog_cost_auto`, immune to `catalog:seed --force`); the catalog
+> loader prices the estimate from the DEAREST effective cost across the model's
+> backends (auto ?? declared) through the same `suggestedPriceMicro` formula
+> (§5a of `price-drift.md`), and `max_price` follows. The YAML price stays the
+> fallback, and YAML price ÷ `MARGIN_TARGET` is the baseline the first
+> observation is judged against (the price sets the ceiling, so the
+> estimate-implied cost is what matters — a model priced above 3× its declared
+> COGS is not "raised" for that); a market inside the band writes nothing.
+> Every move is a `cost-auto-margin-{init,raise,lower}` line in the billing
+> Discord carrying the revert: `npm run cost:auto -- --reset <model>`;
+> `--list` shows what is applied and what was last observed; `--run [model]`
+> refreshes now. A terminal `price-ceiling-margin-exhausted` (the ceiling
+> refused every host) also triggers an immediate per-model refresh, throttled
+> to one per 10 min, so a spike heals in minutes instead of at the next tick.
+> `/admin/models` shows "auto cost $x/$y since <date>" on the backend and
+> "auto (YAML $a/$b)" beside the price. `check:catalog` still judges the YAML
+> (its stale-LOW warning may already be superseded on a running replica).
+
 "Worst-case list rate" has four parts. Each has cost money or nearly did.
 
 1. **Undiscounted.** `pricing.prompt` is post-discount. List is

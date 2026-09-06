@@ -622,7 +622,10 @@ webhook URLs use your real domain in place of `char.chat`.
 > errors on a typo and warns while it is `fixed`. `CHAR_HOST_HEALTH_INTERVAL_MS`
 > (default 24 h, `0` = off) paces the nightly host-health sweep that quarantines
 > outlier OpenRouter hosts (`provider-selection.md` §10; migration 0081 adds
-> `usage_event.served_host/finish_reason/attempts` and `host_quarantine`).
+> `usage_event.served_host/finish_reason/attempts` and `host_quarantine`). The
+> same tick first lets the ESTIMATE track the market (`provider-selection.md`
+> §5; migration 0082 adds `catalog_cost_auto`) — `CHAR_COST_AUTO=off` disables
+> that refresh; `npm run cost:auto -- --list|--run|--reset` is the human side.
 > End users connect their own provider key (BYOK) in the app; nothing to set
 > server-side for that.
 
