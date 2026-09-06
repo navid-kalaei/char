@@ -289,6 +289,79 @@ catalog:
     await writeCfg(VALID); // restore
   }
 
+  console.log("\nTEST 8b — providerPrefs: the declared block round-trips, the policy derives the routing");
+  {
+    const PREFS = `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 3, outputPerMillion: 9 }
+    backends:
+      - credential: a
+        model: x/y
+        priority: 1
+        providerPrefs: { order: [baseten/fp4], ignore: [together], sort: throughput, requireParameters: false, dataCollection: allow, zdr: true }
+`;
+    const flag = process.env.CHAR_ROUTING_POLICY;
+    // Policy OFF: the declared block IS the routing, byte for byte — today's behaviour.
+    delete process.env.CHAR_ROUTING_POLICY;
+    let cfg = await writeCfg(PREFS);
+    let b = cfg!.catalog[0]!.backends[0]!;
+    check(
+      "declared prefs parse every allowed key and round-trip exactly",
+      JSON.stringify(b.providerPrefs) ===
+        JSON.stringify({ order: ["baseten/fp4"], ignore: ["together"], sort: "throughput", requireParameters: false, dataCollection: "allow", zdr: true }),
+      JSON.stringify(b.providerPrefs)
+    );
+    check("policy OFF → routing is the declared block, no ceiling", JSON.stringify(b.routing) === JSON.stringify(b.providerPrefs));
+    // Policy ON: declared overrides win, the ceiling is derived from the ESTIMATE
+    // (price / MARGIN_TARGET × PRICE_CEILING_FACTOR = 3/3×1.5 = 1.5 in, 9/3×1.5 = 4.5 out).
+    process.env.CHAR_ROUTING_POLICY = "1";
+    cfg = await writeCfg(PREFS);
+    b = cfg!.catalog[0]!.backends[0]!;
+    check("policy ON keeps the declared overrides", b.routing?.sort === undefined && b.routing?.requireParameters === false && b.routing?.dataCollection === "allow");
+    check("policy ON derives max_price from the estimate", b.routing?.maxPrice?.prompt === 1.5 && b.routing?.maxPrice?.completion === 4.5, JSON.stringify(b.routing?.maxPrice));
+    check("declared block is untouched by the derivation", !("maxPrice" in (b.providerPrefs ?? {})));
+    if (flag === undefined) delete process.env.CHAR_ROUTING_POLICY;
+    else process.env.CHAR_ROUTING_POLICY = flag;
+
+    await expectThrows("an unknown providerPrefs key throws", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: x, priority: 1, providerPrefs: { order: [a], bogus: true } }
+`);
+    // maxPrice is DERIVED ONLY — an authored ceiling would let the router and
+    // the charge clamp disagree.
+    await expectThrows("an authored maxPrice throws", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: x, priority: 1, providerPrefs: { maxPrice: { prompt: 1, completion: 2 } } }
+`);
+    await expectThrows("a bad sort value throws", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - { credential: a, model: x, priority: 1, providerPrefs: { sort: fastest } }
+`);
+    await writeCfg(VALID); // restore
+  }
+
   console.log("\nTEST 9 — Item 13: reasoning FLAG drives the boot gate (not a name regex)");
   {
     // `reasoning` parses (lenient boolean, default false); the boot gate

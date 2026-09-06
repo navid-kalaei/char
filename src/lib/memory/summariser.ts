@@ -176,9 +176,11 @@ export async function summariseSlice(args: SummariseArgs): Promise<SummariseResu
       maxTokens: sumCap,
       stream: false,
     });
-    // Managed key from the catalog credential, called directly → P5 routing pin.
+    // Managed key from the catalog credential, called directly → the backend's
+    // effective routing (policy + declared + quarantines + ceiling).
     res = await nonStreamNativeGenerate(conn, body, args.testApiKey ?? cred.apiKey, AbortSignal.timeout(timeoutMs), {
       managed: true,
+      routing: primary.routing,
     });
   } else {
     const body = buildGenerateBody(args.connection, {

@@ -45,7 +45,7 @@ catalog:
     name: Char Keep
     price: { inputPerMillion: 3, outputPerMillion: 4 }
     backends:
-      - { credential: or-primary, model: openai/gpt-4o, priority: 1 }
+      - { credential: or-primary, model: openai/gpt-4o, priority: 1, providerPrefs: { ignore: [azure] } }
 `;
 
 let pass = 0;
@@ -289,6 +289,19 @@ async function main() {
   check("duplicate model id rejected", dupRejected);
   await cat.adminDeleteModel("char-new");
   check("deleteModel removes it", !(await cat.reloadCharConfig())!.catalog.some((m) => m.id === "char-new"));
+
+  // Replacing a backend from the editor (which never shows providerPrefs) must
+  // keep the declared host prefs — rebuilding the entry used to drop them, so
+  // every admin save silently un-pinned the model (2026-09-06 review).
+  await cat.adminUpsertBackend("char-keep", 0, { credential: "or-primary", model: "openai/gpt-4o", costIn: 1, costOut: 2 });
+  {
+    const kept = (await cat.reloadCharConfig())!.catalog.find((m) => m.id === "char-keep")!.backends[0]!;
+    check("upsertBackend (replace) preserves providerPrefs", JSON.stringify(kept.providerPrefs) === JSON.stringify({ ignore: ["azure"] }), JSON.stringify(kept.providerPrefs));
+    check("…and the cost it was given", kept.cost?.inputPerMillion === 1 && kept.cost.outputPerMillion === 2);
+    const view = await cat.getAdminCatalogView();
+    const vb = view.catalog.find((m) => m.id === "char-keep")!.backends[0]!;
+    check("admin view carries declared prefs and the derived routing", JSON.stringify(vb.providerPrefs) === JSON.stringify({ ignore: ["azure"] }) && vb.routing !== undefined);
+  }
 
   // Add a failover backend, then delete it; the last backend can't be removed.
   await cat.adminUpsertBackend("char-fast", null, { credential: "or-primary", model: "openai/gpt-4o" });

@@ -20,7 +20,8 @@ import {
   type ModelInfo,
   type WireMessage,
 } from "@/lib/connection/connection";
-import { getProvider, type OpenRouterProviderPrefs } from "@/lib/connection/providers";
+import { getProvider, type OpenRouterRouting } from "@/lib/connection/providers";
+import { deriveRouting, routingPolicyEnabled } from "@/lib/inference/routing-policy";
 import { assertNever } from "@/lib/utils";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
 import type { ProviderUsage } from "@/lib/inference/sse";
@@ -120,14 +121,17 @@ export interface BuildModelOptions {
    */
   managed?: boolean;
   /**
-   * Per-BACKEND OpenRouter serving prefs (catalog `backends[].providerPrefs`) —
-   * when set on a managed call, replaces the global MANAGED_PROVIDER_ORDER pin
-   * for this attempt (order, quantization pin, allow-fallbacks). Backend-scoped
-   * because a host order tuned for one model is meaningless for another (the
-   * prototype's global `text_provider_order` had to be dropped to deny-only the
-   * moment a second model appeared). Ignored on BYOK and non-OpenRouter calls.
+   * The backend's EFFECTIVE OpenRouter routing (`CharBackend.routing` — the
+   * catalog's declared `providerPrefs` after `deriveRouting()` has applied the
+   * routing policy, merged quarantines and derived the price ceiling). When set
+   * on a managed call it replaces the global MANAGED_PROVIDER_ORDER pin for this
+   * attempt. Backend-scoped because a host order tuned for one model is
+   * meaningless for another (the prototype's global `text_provider_order` had
+   * to be dropped to deny-only the moment a second model appeared). Ignored on
+   * BYOK and non-OpenRouter calls. A managed call that passes none gets the
+   * policy alone when it is enabled, else the legacy global pin.
    */
-  providerPrefs?: OpenRouterProviderPrefs;
+  routing?: OpenRouterRouting;
   /**
    * Ask the provider NOT to spend reasoning tokens on this call (OpenRouter only
    * — other SDKs ignore it).
@@ -152,6 +156,56 @@ export interface BuildModelOptions {
    * nothing.
    */
   reasoningMaxTokens?: number;
+}
+
+/** The wire shape of OpenRouter's `provider` request block — exactly the subset
+ *  of @openrouter/ai-sdk-provider's `provider` setting we ever send. */
+export interface OpenRouterProviderBlock {
+  order?: string[];
+  only?: string[];
+  ignore?: string[];
+  quantizations?: string[];
+  sort?: OpenRouterRouting["sort"];
+  require_parameters?: boolean;
+  data_collection?: OpenRouterRouting["dataCollection"];
+  zdr?: boolean;
+  max_price?: { prompt: number; completion: number };
+  allow_fallbacks: boolean;
+}
+
+/**
+ * Our routing → OpenRouter's `provider` block. Pure and exported so the field
+ * mapping is unit-tested by value (test:inference) — before this the mapping
+ * lived inline in {@link buildModel}, where nothing asserted that a catalog
+ * `ignore` really became a wire `ignore`. Every field is copied only when set;
+ * `allow_fallbacks` always rides (default true — a pin without fallbacks is an
+ * availability risk, and OpenRouter's own default agrees).
+ */
+export function toOpenRouterProviderBlock(routing: OpenRouterRouting): OpenRouterProviderBlock {
+  return {
+    ...(routing.order?.length ? { order: routing.order } : {}),
+    ...(routing.only?.length ? { only: routing.only } : {}),
+    ...(routing.ignore?.length ? { ignore: routing.ignore } : {}),
+    ...(routing.quantizations?.length ? { quantizations: routing.quantizations } : {}),
+    ...(routing.sort ? { sort: routing.sort } : {}),
+    ...(routing.requireParameters !== undefined ? { require_parameters: routing.requireParameters } : {}),
+    ...(routing.dataCollection ? { data_collection: routing.dataCollection } : {}),
+    ...(routing.zdr !== undefined ? { zdr: routing.zdr } : {}),
+    ...(routing.maxPrice ? { max_price: { ...routing.maxPrice } } : {}),
+    allow_fallbacks: routing.allowFallbacks ?? true,
+  };
+}
+
+/**
+ * The block a MANAGED call sends: the backend's routing when the caller has it;
+ * otherwise the policy alone (flag on) or the legacy global host pin (flag
+ * off). Exported for the wire-mapping test.
+ */
+export function managedProviderBlock(routing: OpenRouterRouting | undefined): OpenRouterProviderBlock {
+  const effective = routing ?? deriveRouting({ enabled: routingPolicyEnabled() });
+  return effective
+    ? toOpenRouterProviderBlock(effective)
+    : { order: [...MANAGED_PROVIDER_ORDER], allow_fallbacks: true };
 }
 
 /**
@@ -188,22 +242,10 @@ export function buildModel(
       // historical `as unknown` cast this branch used to need is gone.
       return createOpenRouter({ apiKey: key }).chat(modelId, {
         usage: { include: true },
-        // P5: pin the serving host — MANAGED calls only (see BuildModelOptions.managed).
-        // A backend-scoped providerPrefs replaces the global pin for this attempt.
-        ...(opts?.managed
-          ? {
-              provider: opts.providerPrefs
-                ? {
-                    ...(opts.providerPrefs.order ? { order: opts.providerPrefs.order } : {}),
-                    ...(opts.providerPrefs.quantizations
-                      ? { quantizations: opts.providerPrefs.quantizations }
-                      : {}),
-                    ...(opts.providerPrefs.ignore ? { ignore: opts.providerPrefs.ignore } : {}),
-                    allow_fallbacks: opts.providerPrefs.allowFallbacks ?? true,
-                  }
-                : { order: [...MANAGED_PROVIDER_ORDER], allow_fallbacks: true },
-            }
-          : {}),
+        // P5: constrain the serving host — MANAGED calls only (see
+        // BuildModelOptions.managed). The backend's effective routing replaces
+        // the global pin for this attempt.
+        ...(opts?.managed ? { provider: managedProviderBlock(opts.routing) } : {}),
         // `effort: "none"` rides along because the provider's type requires one of
         // effort/max_tokens beside `enabled`; both halves say the same thing.
         ...(opts?.disableReasoning
@@ -293,10 +335,17 @@ async function* generateParts(
     temperature: payload.temperature,
     maxOutputTokens: payload.max_tokens,
     topP: payload.top_p,
-    // Anthropic rejects frequency/presence penalties — only send to OpenAI-style sources.
+    // Anthropic rejects frequency/presence penalties — only send to OpenAI-style
+    // sources, and only when NON-ZERO: 0 is the provider default, and under
+    // OpenRouter's `require_parameters` a `0` still counts as "specified"
+    // (measured 2026-09-06), which would exclude every host that doesn't list
+    // the penalty for a value that changes nothing.
     ...(isAnthropic
       ? {}
-      : { frequencyPenalty: payload.frequency_penalty, presencePenalty: payload.presence_penalty }),
+      : {
+          ...(payload.frequency_penalty ? { frequencyPenalty: payload.frequency_penalty } : {}),
+          ...(payload.presence_penalty ? { presencePenalty: payload.presence_penalty } : {}),
+        }),
     ...(payload.stop && payload.stop.length ? { stopSequences: payload.stop } : {}),
     abortSignal: signal,
   });
@@ -660,7 +709,16 @@ export async function structuredGenerate<T>(
   p: GeneratePayload,
   apiKey: string | null,
   schema: z.ZodType<T>,
-  opts?: { schemaName?: string; schemaDescription?: string; signal?: AbortSignal; managed?: boolean }
+  opts?: {
+    schemaName?: string;
+    schemaDescription?: string;
+    signal?: AbortSignal;
+    managed?: boolean;
+    /** The backend's effective routing — without it a managed structured call
+     *  took the GLOBAL host pin, i.e. memory extraction ran on two hosts chosen
+     *  for a different model (2026-09-06 review). */
+    routing?: OpenRouterRouting;
+  }
 ): Promise<StructuredGenerateResult<T>> {
   const source = p.chat_completion_source ?? connection.source;
   const modelId = p.model ?? connection.model;
@@ -670,7 +728,8 @@ export async function structuredGenerate<T>(
   // MockLanguageModelV3 with no live provider (scripts/memory-tests.ts, 1.2
   // gap-2). The structured-path analogue of fullStreamToParts' mock. `__set...`
   // is a no-op in production, so this is null there.
-  const model = __testStructuredModel ?? buildModel(source, modelId, apiKey, p, { managed: opts?.managed });
+  const model =
+    __testStructuredModel ?? buildModel(source, modelId, apiKey, p, { managed: opts?.managed, routing: opts?.routing });
   return structuredGenerateWithModel(model, {
     messages: p.messages,
     temperature: p.temperature,

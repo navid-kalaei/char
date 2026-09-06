@@ -16,6 +16,21 @@ import {
   type EditFn,
   type Model,
 } from "./char-models-editor";
+import type { AdminCatalogView } from "@/lib/billing/char-catalog";
+
+/** "pin baseten/fp4→sail-research/fp4 · ignore together · latency · ceiling $2/$5.95"
+ *  — the one-line read of what a managed call on this backend sends. */
+function routingSummary(r: NonNullable<AdminCatalogView["catalog"][number]["backends"][number]["routing"]>): string {
+  const bits: string[] = [];
+  if (r.order?.length) bits.push(`pin ${r.order.join("→")}${r.allowFallbacks === false ? " (closed)" : ""}`);
+  if (r.only?.length) bits.push(`only ${r.only.join(",")}`);
+  if (r.ignore?.length) bits.push(`ignore ${r.ignore.join(",")}`);
+  if (r.sort) bits.push(r.sort);
+  if (r.requireParameters) bits.push("require_parameters");
+  if (r.dataCollection === "deny") bits.push("no-train");
+  if (r.maxPrice) bits.push(`ceiling $${r.maxPrice.prompt}/$${r.maxPrice.completion}`);
+  return bits.length ? `routing: ${bits.join(" · ")}` : "routing: OpenRouter default";
+}
 
 /**
  * The open model-scoped panel — ONE slot per model, so opening the delete confirm
@@ -241,6 +256,11 @@ export function ModelCard({
               {b.cost && (
                 <span className="text-xs text-muted-foreground">
                   COGS ${b.cost.inputPerMillion}/{b.cost.outputPerMillion}
+                </span>
+              )}
+              {b.routing && (
+                <span className="text-xs text-muted-foreground" title="Effective OpenRouter routing (policy + declared prefs + quarantines + price ceiling)">
+                  {routingSummary(b.routing)}
                 </span>
               )}
               {bh &&

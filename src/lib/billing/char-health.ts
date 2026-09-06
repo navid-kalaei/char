@@ -76,11 +76,14 @@ async function probeBackend(
     });
     // Probe the SAME path a real turn takes: a direct provider call with the
     // catalog credential's key.
+    // …including its ROUTING: a probe that skips the host policy reports a
+    // green backend whose real turns may 404 on `max_price` or a dead pin.
     const res = await nonStreamNativeGenerate(
       conn,
       probeBody,
       cred.apiKey,
-      AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS)
+      AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS),
+      { managed: true, routing: backend.routing }
     );
     result.latencyMs = Date.now() - started;
     result.status = res.status;

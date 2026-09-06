@@ -164,7 +164,7 @@ export async function screenPublishText(args: PublishScreenArgs): Promise<Publis
     cred.apiKey,
     { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
     // catalog credential → P5 routing pin; backend-scoped prefs override it
-    { managed: true, providerPrefs: primary.providerPrefs },
+    { managed: true, routing: primary.routing },
   );
   const result = await structuredGenerateWithModel(languageModel, {
     messages,

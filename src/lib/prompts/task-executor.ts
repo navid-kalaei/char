@@ -983,7 +983,7 @@ async function callModel(
       {
         ...(disableReasoning ? { disableReasoning: true } : {}),
         managed: true, // catalog credential → P5 routing pin
-        providerPrefs: primary.providerPrefs, // backend-scoped override of the pin
+        routing: primary.routing, // backend-scoped override of the pin
       },
       onText,
     );

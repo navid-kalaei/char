@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
 import { SPEND_CATEGORIES } from "@/lib/billing/spend-categories";
+import { OPENROUTER_DATA_COLLECTION, OPENROUTER_SORTS } from "@/lib/connection/providers";
 // A pure leaf (imports nothing) — safe in the client bundle, and the shared
 // source for the entity vocabulary the memory store validates server-side.
 import { ENTITY_TYPES } from "@/lib/memory/entity-types";
@@ -573,12 +574,31 @@ const AdminCredentialViewSchema = z.object({
   reverseProxy: z.string().optional(),
   hasProxyPassword: z.boolean(),
 });
+// The operator's declared host prefs and the effective routing derived from
+// them — the same two shapes `connection/providers.ts` declares (rule 11: the
+// enums are imported, the object shapes mirror the interfaces field for field).
+const OpenRouterProviderPrefsSchema = z.object({
+  order: z.array(z.string()).optional(),
+  only: z.array(z.string()).optional(),
+  quantizations: z.array(z.string()).optional(),
+  ignore: z.array(z.string()).optional(),
+  allowFallbacks: z.boolean().optional(),
+  sort: z.enum(OPENROUTER_SORTS).optional(),
+  requireParameters: z.boolean().optional(),
+  dataCollection: z.enum(OPENROUTER_DATA_COLLECTION).optional(),
+  zdr: z.boolean().optional(),
+});
+const OpenRouterRoutingSchema = OpenRouterProviderPrefsSchema.extend({
+  maxPrice: z.object({ prompt: z.number(), completion: z.number() }).optional(),
+});
 const AdminBackendViewSchema = z.object({
   credential: z.string(),
   model: z.string(),
   priority: z.number(),
   credentialResolved: z.boolean(),
   cost: z.object({ inputPerMillion: z.number(), outputPerMillion: z.number() }).optional(),
+  providerPrefs: OpenRouterProviderPrefsSchema.optional(),
+  routing: OpenRouterRoutingSchema.optional(),
 });
 const AdminModelViewSchema = z.object({
   id: z.string(),

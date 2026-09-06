@@ -115,7 +115,7 @@ async function main() {
       {
         ...(disableReasoning ? { disableReasoning: true } : {}),
         managed: true,
-        providerPrefs: primary.providerPrefs,
+        routing: primary.routing,
       },
     );
   const mult = model.reasoningReserveMultiplier ?? 1;

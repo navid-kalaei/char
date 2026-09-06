@@ -122,7 +122,7 @@ export async function makeJudge(modelId: string, testApiKey: string): Promise<Ju
         primary.model,
         testApiKey,
         { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
-        { managed: true, providerPrefs: primary.providerPrefs },
+        { managed: true, routing: primary.routing },
       );
       const messages: ModelMessage[] = [
         { role: "system", content: system },

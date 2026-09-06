@@ -15,7 +15,16 @@
 import { promises as fs } from "fs";
 import path from "path";
 import yaml from "js-yaml";
-import { getProvider, type OpenRouterProviderPrefs } from "@/lib/connection/providers";
+import {
+  getProvider,
+  OPENROUTER_DATA_COLLECTION,
+  OPENROUTER_SORTS,
+  type OpenRouterDataCollection,
+  type OpenRouterProviderPrefs,
+  type OpenRouterRouting,
+  type OpenRouterSort,
+} from "@/lib/connection/providers";
+import { deriveRouting, routingPolicyEnabled } from "@/lib/inference/routing-policy";
 import { numEnv } from "@/lib/env-flags";
 import type { CatalogPrice } from "@/lib/billing/usage-pricing";
 import { resolveTokenizerId, TOKENIZER_IDS, type TokenizerId } from "@/lib/prompts/tokenizer";
@@ -71,12 +80,22 @@ export interface CharBackend {
    */
   cost?: CatalogPrice;
   /**
-   * OPTIONAL per-backend OpenRouter serving-host preferences — overrides the
-   * global MANAGED_PROVIDER_ORDER pin for THIS backend only (order, quantization
-   * pin, allow-fallbacks). Only meaningful on OpenRouter credentials; other
+   * OPTIONAL per-backend OpenRouter serving-host preferences AS DECLARED by the
+   * operator (YAML / admin) — order, ignore, quantization pin, allow-fallbacks,
+   * and the policy overrides. Only meaningful on OpenRouter credentials; other
    * providers ignore it. See OpenRouterProviderPrefs in connection/providers.ts.
+   * What a call actually SENDS is {@link routing}.
    */
   providerPrefs?: OpenRouterProviderPrefs;
+  /**
+   * The EFFECTIVE routing for this backend — `providerPrefs` after
+   * `deriveRouting()` (routing-policy.ts) applied the routing policy, merged
+   * quarantined hosts into `ignore`, and derived `maxPrice` from the model's
+   * estimate. Computed at load time on BOTH catalog sources, so a replica that
+   * fell back to the YAML still routes by policy. Undefined only when the
+   * policy flag is off and nothing was declared (→ the legacy global pin).
+   */
+  routing?: OpenRouterRouting;
 }
 
 /** A branded model the user sees and selects. */
@@ -254,26 +273,57 @@ function asProviderPrefs(v: unknown, where: string): OpenRouterProviderPrefs {
       fail(`${where}.${key} must be a list of non-empty strings`);
     return raw as string[];
   };
+  const bool = (raw: unknown, key: string): boolean | undefined =>
+    raw === undefined || raw === null
+      ? undefined
+      : raw === true || raw === false
+        ? raw
+        : fail(`${where}.${key} must be a boolean`);
+  const oneOf = <T extends string>(raw: unknown, key: string, allowed: readonly T[]): T | undefined => {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== "string" || !(allowed as readonly string[]).includes(raw))
+      fail(`${where}.${key} must be one of ${allowed.join(", ")}`);
+    return raw as T;
+  };
+  // `maxPrice` is deliberately NOT here: it is DERIVED from the model's estimate
+  // by deriveRouting(), never authored — so the ceiling the router enforces and
+  // the ceiling the charge clamps at cannot disagree.
+  const ALLOWED = ["order", "only", "quantizations", "ignore", "allowFallbacks", "sort", "requireParameters", "dataCollection", "zdr"];
   for (const key of Object.keys(o))
-    if (!["order", "quantizations", "ignore", "allowFallbacks"].includes(key))
-      fail(`${where} has unknown key "${key}" (allowed: order, quantizations, ignore, allowFallbacks)`);
+    if (!ALLOWED.includes(key)) fail(`${where} has unknown key "${key}" (allowed: ${ALLOWED.join(", ")})`);
   const prefs: OpenRouterProviderPrefs = {
     order: strings(o.order, "order"),
+    only: strings(o.only, "only"),
     quantizations: strings(o.quantizations, "quantizations"),
     ignore: strings(o.ignore, "ignore"),
-    allowFallbacks:
-      o.allowFallbacks === undefined || o.allowFallbacks === null
-        ? undefined
-        : o.allowFallbacks === true || o.allowFallbacks === false
-          ? o.allowFallbacks
-          : fail(`${where}.allowFallbacks must be a boolean`),
+    allowFallbacks: bool(o.allowFallbacks, "allowFallbacks"),
+    sort: oneOf<OpenRouterSort>(o.sort, "sort", OPENROUTER_SORTS),
+    requireParameters: bool(o.requireParameters, "requireParameters"),
+    dataCollection: oneOf<OpenRouterDataCollection>(o.dataCollection, "dataCollection", OPENROUTER_DATA_COLLECTION),
+    zdr: bool(o.zdr, "zdr"),
   };
-  if (!prefs.order && !prefs.quantizations && !prefs.ignore && prefs.allowFallbacks === undefined)
-    fail(`${where} is empty — omit the key instead`);
+  // Drop absent keys so the declared block round-trips (admin view, tests) as
+  // exactly what the operator wrote.
+  for (const key of Object.keys(prefs) as (keyof OpenRouterProviderPrefs)[])
+    if (prefs[key] === undefined) delete prefs[key];
+  if (Object.keys(prefs).length === 0) fail(`${where} is empty — omit the key instead`);
   return prefs;
 }
 
-function validateConfig(parsed: unknown): CharConfig {
+/**
+ * Inputs the routing derivation needs that are NOT in the raw config: the
+ * rollout flag (defaults to the env) and, once the host-health sweep exists,
+ * the quarantined host slugs per backend. Passed explicitly so a pure test can
+ * exercise both flag states without touching `process.env`.
+ */
+export interface RoutingInputs {
+  enabled?: boolean;
+  /** Quarantined host slugs for (catalog model id, backend model id). */
+  quarantined?: (modelId: string, backendModel: string) => readonly string[];
+}
+
+function validateConfig(parsed: unknown, routingInputs?: RoutingInputs): CharConfig {
+  const routingEnabled = routingInputs?.enabled ?? routingPolicyEnabled();
   const root = asObject(parsed, "config root");
 
   // Credentials.
@@ -307,15 +357,23 @@ function validateConfig(parsed: unknown): CharConfig {
     const backendsRaw = o.backends;
     if (!Array.isArray(backendsRaw) || backendsRaw.length === 0)
       fail(`catalog "${id}" must list at least one backend`);
+    // Parsed BEFORE the backends: the estimate is the basis of each backend's
+    // derived price ceiling (routing.maxPrice).
+    const price = asPrice(o.price, `catalog "${id}".price`);
     const backends: CharBackend[] = (backendsRaw as unknown[]).map((b, j) => {
       const bo = asObject(b, `catalog "${id}".backends[${j}]`);
       const credential = asString(bo.credential, `catalog "${id}".backends[${j}].credential`);
       if (!credentials[credential])
         fail(`catalog "${id}".backends[${j}] references unknown credential "${credential}"`);
       const priority = Number(bo.priority);
+      const model = asString(bo.model, `catalog "${id}".backends[${j}].model`);
+      const providerPrefs =
+        bo.providerPrefs !== undefined && bo.providerPrefs !== null
+          ? asProviderPrefs(bo.providerPrefs, `catalog "${id}".backends[${j}].providerPrefs`)
+          : undefined;
       return {
         credential,
-        model: asString(bo.model, `catalog "${id}".backends[${j}].model`),
+        model,
         priority: Number.isFinite(priority) ? priority : j + 1,
         // Optional real COGS for this backend (Item 11). Validated with the same
         // ≥0 price shape; absent → base cost falls back (provider-reported → table).
@@ -323,10 +381,16 @@ function validateConfig(parsed: unknown): CharConfig {
           bo.cost !== undefined && bo.cost !== null
             ? asPrice(bo.cost, `catalog "${id}".backends[${j}].cost`)
             : undefined,
-        providerPrefs:
-          bo.providerPrefs !== undefined && bo.providerPrefs !== null
-            ? asProviderPrefs(bo.providerPrefs, `catalog "${id}".backends[${j}].providerPrefs`)
-            : undefined,
+        providerPrefs,
+        // Effective routing: policy + declared + quarantines + the estimate's
+        // ceiling. Only OpenRouter credentials route by it; deriving it for the
+        // rest is harmless (buildModel ignores it off the openrouter branch).
+        routing: deriveRouting({
+          declared: providerPrefs,
+          estimate: price,
+          quarantined: routingInputs?.quarantined?.(id, model) ?? [],
+          enabled: routingEnabled,
+        }),
       };
     });
     backends.sort((a, b) => a.priority - b.priority);
@@ -338,7 +402,7 @@ function validateConfig(parsed: unknown): CharConfig {
       description: typeof o.description === "string" ? o.description : "",
       enabled: o.enabled !== false, // default true
       showToUsers: o.showToUsers !== false, // default true
-      price: asPrice(o.price, `catalog "${id}".price`),
+      price,
       // TRUSTED window: resolveContextWindow() (context-budget.ts) ranks this
       // declared value ABOVE every other signal, so the whole §11.3
       // budget/clamp/overflow chain composes to exactly this number. A value above
@@ -503,6 +567,7 @@ async function readDbConfig(): Promise<CharConfig> {
   if (!stored) throw new Error("char_catalog doc vanished between probe and read");
   return validateConfig(fromStoredDoc(stored));
 }
+
 
 // --- file source (seed + fallback) -------------------------------------------
 
@@ -781,6 +846,12 @@ interface AdminBackendView {
   credentialResolved: boolean;
   /** Operator-declared real COGS for this backend (Item 11), if set. */
   cost?: CatalogPrice;
+  /** The operator's DECLARED host prefs, exactly as written (what an edit
+   *  round-trips). */
+  providerPrefs?: OpenRouterProviderPrefs;
+  /** The EFFECTIVE routing a call sends (policy + declared + quarantines +
+   *  ceiling) — read-only, derived; shown so an admin sees what will happen. */
+  routing?: OpenRouterRouting;
 }
 interface AdminModelView {
   id: string;
@@ -880,6 +951,8 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
         priority: b.priority,
         credentialResolved: Boolean(loaded.credentials[b.credential]),
         cost: b.cost,
+        providerPrefs: b.providerPrefs,
+        routing: b.routing,
       })),
     })),
   };
@@ -1301,6 +1374,12 @@ export function adminUpsertBackend(
     if (index === null) arr.push(entry);
     else {
       if (index < 0 || index >= arr.length) throw new Error("backend index out of range");
+      // The editor posts credential/model/cost only; the host prefs it never
+      // showed must survive the save. Rebuilding the entry from scratch used to
+      // drop them — an admin clicking "save" silently un-pinned every host
+      // (2026-09-06 review).
+      const existing = arr[index];
+      if (existing?.providerPrefs !== undefined) entry.providerPrefs = existing.providerPrefs;
       arr[index] = entry;
     }
     arr.forEach((b, idx) => (b.priority = idx + 1));

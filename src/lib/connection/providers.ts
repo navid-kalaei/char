@@ -131,8 +131,29 @@ export interface ProviderDef {
  * moment two backends run different models — they are backend-scoped data.
  */
 export interface OpenRouterProviderPrefs {
-  /** Serving hosts to prefer, in order (OpenRouter `provider.order`). */
+  /** Serving hosts to prefer, in order (OpenRouter `provider.order`). Measured
+   *  2026-09-06: `order` beats `sort`, and `max_price` filters BEFORE `order`
+   *  (a pinned host over the ceiling is skipped, or 404s when
+   *  `allowFallbacks:false`). A tag ("baseten/fp4") or a bare slug both route. */
   order?: string[];
+  /** ALLOWLIST of serving hosts (OpenRouter `provider.only`). Prefer `order` +
+   *  fallbacks, or `ignore`; an allowlist makes an outage of the named hosts a
+   *  total outage of the model. */
+  only?: string[];
+  /** Host ranking when no `order` is pinned (OpenRouter `provider.sort`). The
+   *  routing policy defaults chat to "latency"; the default OpenRouter ranking
+   *  is price-weighted and blind to speed and quality. */
+  sort?: OpenRouterSort;
+  /** Route only to hosts that support EVERY parameter the request carries
+   *  (OpenRouter `provider.require_parameters`). Measured 2026-09-06: a
+   *  `frequency_penalty: 0` counts as specified, so the app omits zero-valued
+   *  penalties. */
+  requireParameters?: boolean;
+  /** "deny" excludes hosts that may store or train on prompts (OpenRouter
+   *  `provider.data_collection`). */
+  dataCollection?: OpenRouterDataCollection;
+  /** Restrict to zero-data-retention endpoints (OpenRouter `provider.zdr`). */
+  zdr?: boolean;
   /** Acceptable quantizations (OpenRouter `provider.quantizations`) — pin what
    *  users can feel; an fp8 fallback of a model users chose by name is a silent
    *  quality change, not an infra detail. */
@@ -146,6 +167,28 @@ export interface OpenRouterProviderPrefs {
   ignore?: string[];
   /** Default true — a pin without fallbacks is an availability risk. */
   allowFallbacks?: boolean;
+}
+
+/** OpenRouter `provider.sort` values. */
+export const OPENROUTER_SORTS = ["price", "throughput", "latency"] as const;
+export type OpenRouterSort = (typeof OPENROUTER_SORTS)[number];
+/** OpenRouter `provider.data_collection` values. */
+export const OPENROUTER_DATA_COLLECTION = ["allow", "deny"] as const;
+export type OpenRouterDataCollection = (typeof OPENROUTER_DATA_COLLECTION)[number];
+
+/**
+ * The EFFECTIVE routing sent on a managed call — the operator's declared
+ * `OpenRouterProviderPrefs` after `deriveRouting()` (src/lib/inference/
+ * routing-policy.ts) has applied the policy defaults, merged quarantined hosts
+ * into `ignore`, and derived the price ceiling. `maxPrice` is DERIVED ONLY: it
+ * is computed from the model's estimate and `PRICE_CEILING_FACTOR`, never
+ * authored in YAML (`asProviderPrefs` rejects it), so the ceiling the router
+ * enforces and the ceiling the charge clamps at cannot disagree.
+ */
+export interface OpenRouterRouting extends OpenRouterProviderPrefs {
+  /** OpenRouter `provider.max_price`, USD per MILLION tokens per leg
+   *  (measured 2026-09-06: `{prompt: 1}` ⇒ hosts at ≤ $1/M). */
+  maxPrice?: { prompt: number; completion: number };
 }
 
 const PROXY_FIELDS: ProviderField[] = [

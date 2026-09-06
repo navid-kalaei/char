@@ -7,6 +7,7 @@ import {
   MARGIN_WARN,
   MIN_ALERT_VOLUME_MICRO,
   PLATFORM_COGS_DAILY_CAP_MICRO,
+  PRICE_CEILING_FACTOR,
   suggestedPriceMicro,
 } from "@/lib/billing/margin-policy";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
@@ -48,6 +49,25 @@ describe("policy constants", () => {
     // ~2.9% + 30¢ is ≈4.4% of the $2 minimum top-up, so 1.0× is NOT safe and the
     // warn band must sit meaningfully above it, not at it.
     expect(MARGIN_WARN).toBeGreaterThan(MARGIN_FLOOR * 1.1);
+  });
+
+  it("pins the price ceiling between break-even and the target", () => {
+    // Owner decision 2026-09-06: a turn is served up to 1.5× the estimate, then
+    // fails. Below 1 it would refuse hosts AT the estimate; at or above the
+    // target it would let a user pay 3× what they were shown.
+    expect(PRICE_CEILING_FACTOR).toBe(1.5);
+    expect(PRICE_CEILING_FACTOR).toBeGreaterThan(MARGIN_FLOOR);
+    expect(PRICE_CEILING_FACTOR).toBeLessThan(MARGIN_TARGET);
+  });
+
+  it("keeps the ceiling identity: MARGIN_TARGET × max_price == estimate × ceiling factor", () => {
+    // deriveRouting sends max_price = estimate / MARGIN_TARGET × factor; the
+    // cost-plus charge is provider cost × MARGIN_TARGET clamped at
+    // estimate × factor. If the two ever disagree, a host that passes max_price
+    // can be clamped at settle — the clamp alarm would then page on non-bugs.
+    const estimate = 4.0; // $/M, any positive number
+    const maxPrice = (estimate / MARGIN_TARGET) * PRICE_CEILING_FACTOR;
+    expect(MARGIN_TARGET * maxPrice).toBeCloseTo(estimate * PRICE_CEILING_FACTOR, 12);
   });
 
   it("pins the volume floor and the platform-COGS daily cap", () => {

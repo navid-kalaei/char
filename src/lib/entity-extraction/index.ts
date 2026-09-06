@@ -46,7 +46,7 @@ import {
 } from "@/lib/memory/memory-maintenance";
 import { countMemoryJobs } from "@/lib/memory/memory-jobs";
 import { readSecretValue } from "@/lib/connection/secrets";
-import { getProvider, MANAGED_SOURCE } from "@/lib/connection/providers";
+import { getProvider, MANAGED_SOURCE, type OpenRouterRouting } from "@/lib/connection/providers";
 import type { AppSettings, ConnectionSettings } from "@/lib/settings/settings";
 import {
   type ContextBudget,
@@ -576,6 +576,10 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   // ONLY on that branch (a BYOK extraction uses the user's own OpenRouter key
   // and must stay unpinned). One flag for all five generate calls below.
   const managed = args.charModel != null;
+  // The backend's effective routing rides with `managed` on every call below —
+  // without it a managed extraction took the GLOBAL host pin, i.e. ran on two
+  // hosts chosen for a different model (2026-09-06 review).
+  let routing: OpenRouterRouting | undefined;
   if (args.charModel) {
     const cfg = await loadCharConfig();
     if (!cfg) throw new Error("Char catalog not configured");
@@ -585,6 +589,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     conn = resolveBackendConnection(args.connection, cred, primary, cap, args.charModel.defaultSampling);
     apiKey = args.testApiKey ?? cred.apiKey;
     genModel = primary.model;
+    routing = primary.routing;
   } else {
     conn = args.connection;
     const secretKey = getProvider(args.connection.source)?.secretKey ?? "";
@@ -636,7 +641,7 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     } catch (err) {
       // gap-3 — see the plain branch below. finishFromResponse is combined-aware.
       path = reportStructuredFallback(err, args, combined);
-      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS), { managed }));
+      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS), { managed, routing }));
     }
   }
 
@@ -680,11 +685,11 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
       });
     } catch (err) {
       path = reportStructuredFallback(err, args, combined);
-      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS), { managed }));
+      return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS), { managed, routing }));
     }
   }
 
-  return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS), { managed }));
+  return finishFromResponse(await nonStreamNativeGenerate(conn, body, apiKey, AbortSignal.timeout(EXTRACTION_TIMEOUT_MS), { managed, routing }));
 }
 
 export interface MaybeExtractArgs {

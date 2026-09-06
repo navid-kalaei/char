@@ -407,7 +407,7 @@ async function callProvider(
         {
           ...(disableReasoning ? { disableReasoning: true } : {}),
           managed: true,
-          providerPrefs: primary.providerPrefs,
+          routing: primary.routing,
         },
       );
       return structuredGenerateWithModel(lm, {
@@ -469,7 +469,7 @@ async function callProvider(
     const res = await nonStreamNativeGenerate(conn, body, key, AbortSignal.timeout(timeoutMs), {
       ...(disableReasoning ? { disableReasoning: true } : {}),
       managed: true,
-      providerPrefs: primary.providerPrefs,
+      routing: primary.routing,
     });
     return parseInferenceResponse(res, messages, primary.model, model.tokenizer ?? null);
   };
