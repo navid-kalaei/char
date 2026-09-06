@@ -86,9 +86,9 @@ Events: `job_enqueued` · `job_started` · `job_succeeded` · `job_failed` ·
 
 | kind | Instrumented at | Notes |
 |---|---|---|
-| `task` | `runTask` (`prompts/task-executor.ts`): claim → started; chain exhausted → failed (`taskFailureToReason`); settle → succeeded; pre-claim balance/rate refusals → failed | one seam covers studio derives, all creator sections, rerolls, deals, wand |
+| `task` | `runTask` (`prompts/task-executor.ts`): claim → started; chain exhausted → failed (`taskFailureToReason`); settle → succeeded; pre-claim balance/rate refusals → failed | studio derives, creator section **rerolls**, deals, wand. **Not** the creator build's own stages: `generateStageOnce` deliberately bypasses `runTask` (its settle would meter per-token on top of the flat build price), so a build writes **no `llm_task_run` rows** — see `creator_build` below |
 | `studio_turn` | enqueue (`studio/turns.ts`, reason `zero_balance`), queue terminal (`studio/queue.ts`), reaper → canceled `timeout`, session-delete cascade → canceled `user_canceled` | the turn row IS the queue |
-| `creator_build` | `enqueueBuilds` / `runBuild` pass / `flipReadyAndNotify` (fires exactly once) / stalled / balance-block / cascade-delete → canceled | per cast member; `job_id` = member id |
+| `creator_build` | `enqueueBuilds` / `runBuild` pass / `flipReadyAndNotify` (fires exactly once) / stalled / balance-block / cascade-delete → canceled | per cast member; `job_id` = member id. Terminal events carry `duration_ms` (enqueue → ready). **Latency truth is the row, not the event**: `creator_cast_member.started_at` / `ready_at` and the per-section `sections->*->>'ms'` — durable, no retention prune, and what `/admin/analytics?tab=builds` reads |
 | `portrait_batch`, `creator_deal` | enqueue + `finishBatch`/`finishDeal` + stale reapers | |
 | `memory_job` | real enqueue (insert, not the idempotent no-op) + terminal complete/park (`memory-jobs.ts`, `memory-job-runner.ts`) | **no `job_started`** — sliced jobs would emit one per slice; existing `memory_extraction`/`memory_backfill_done` events unchanged |
 | `chat_reply` | `chats/[id]/messages/route.ts`: stream start → started; billable settle → succeeded; empty+`clientGone` → canceled `client_disconnected`; empty otherwise → failed; 402/pre-stream → failed | `clientGone` is threaded out of `pump.ts` via `PumpResult` |
