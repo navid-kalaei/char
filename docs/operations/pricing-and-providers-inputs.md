@@ -62,7 +62,17 @@ figures buried in prose, which is what makes that assertion possible.
 **Fallbacks are still not implemented.** What changed today is only that the
 `credentials:` block no longer *claims* they are.
 
-### The current state, measured
+> **STALE, 2026-09-06.** The inventory below is the 2026-08-16 snapshot and is
+> no longer accurate: the catalog now holds **20 models**, and 13 backends carry
+> their own `providerPrefs` HOST pin (`char-deep-0813`, `char-flash`, …) — the
+> per-model routing that did not exist when this was written. The A-1/A-2
+> question it asks (a second *credential*, for failover) is still open and still
+> unanswered; the "one backend per model" picture around it is not. For how a
+> host pin is chosen and audited, see
+> [`provider-selection.md`](provider-selection.md); run
+> `npm run provider:survey` for the live inventory.
+
+### The current state, measured *(2026-08-16 snapshot — see the note above)*
 
 ```
 CREDENTIALS (staging + production)

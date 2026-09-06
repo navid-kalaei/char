@@ -295,6 +295,13 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   composed prompt before merge** (bars: empties ≤ 1/16, instruction leaks 0,
 >   no rise in `length`). Method + the three failure classes:
 >   `docs/archive/benchmarks/deepseek-v4-pro-provider-survey-2026-09-05.md`.
+> - **Managed turns are cost-plus under `CHAR_BILLING_MODE=cost_plus`** (provider
+>   cost × `MARGIN_TARGET`, clamped at `PRICE_CEILING_FACTOR` × the estimate —
+>   `src/lib/billing/cost-plus.ts` is the ONE seam every charge/hold site calls;
+>   never `quoteFromTokensPriceMicro` a managed charge directly).
+> - **Pinning or re-pinning a host follows `docs/operations/provider-selection.md`** —
+>   two hosts that both pass the gates, cost off the worst pinned host, an adult
+>   replay with zero `content_filter`, `npm run provider:survey` first.
 > - **`servedHost` on the settle ledger is the only truth about who serves.**
 >   `check:catalog` cannot see an account guardrail or a host that drifted;
 >   a pin can be silently dead while every static check passes.

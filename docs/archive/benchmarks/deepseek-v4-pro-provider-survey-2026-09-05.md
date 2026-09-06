@@ -1,5 +1,8 @@
 # deepseek-v4-pro-0813 OpenRouter provider survey (2026-09-05)
 
+> **The maintained method now lives in [`../../operations/provider-selection.md`](../../operations/provider-selection.md)**
+> (added 2026-09-06). This survey is the worked example it was distilled from.
+
 Same method as [`glm-5.2-provider-benchmark.md`](glm-5.2-provider-benchmark.md)
 (undiscounted list price, full declared context, uptime, and — decisive — live
 latency), applied to the DEFAULT chat model `char-deep-0813`. Prompted by a

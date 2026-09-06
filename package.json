@@ -198,7 +198,8 @@
     "smoke:release": "node scripts/smoke-release.mjs",
     "test:chat-import": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/chat-import-tests.ts",
     "test:chat-import:e2e": "node scripts/chat-import-e2e.mjs",
-    "test:chat-import:live": "node scripts/chat-import-live.mjs"
+    "test:chat-import:live": "node scripts/chat-import-live.mjs",
+    "provider:survey": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/provider-survey.mjs"
   },
   "overrides": {
     "kysely": "0.28.17"

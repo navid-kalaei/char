@@ -222,7 +222,9 @@ Then:
    model before deciding anything.
 3. **Pick one — in THIS order** (the ladder; repricing is the third rung, not
    the first — see §5a for the formula and why):
-   - **Repin the backend.** `char-concept` and every other internal task model
+   - **Repin the backend** — the how-to is
+     [`provider-selection.md`](provider-selection.md) (the gates, the survey
+     command, the pass bars). `char-concept` and every other internal task model
      are repinnable from `/admin/prompts` without touching the chat catalog —
      that decoupling exists for exactly this. A backend that doubled its price
      may simply no longer be the value pick — a model id spans ~30 hosts and
@@ -259,6 +261,11 @@ never a number typed here: it was 2× when this was written and is **3× since
 3.57 → **$3.60** (it was 2 × 1.19 = 2.38 → $2.40). Three choices inside it, each
 deliberate:
 
+0. **Worst SLOT, not the current one.** `pricing.overrides` prices some hosts
+   by UTC hour and day of week — DeepSeek's own endpoint swings $0.66 ↔ $1.32/M
+   across six of them. `pricing.prompt` shows only what this minute costs.
+   `npm run provider:survey` reports the worst slot; nothing else does
+   (`provider-selection.md` §5).
 1. **List rate, not realized discounted cost.** Not a contradiction of
    "measure, don't predict": the realized ledger cost *validates* (it tells
    you what you actually pay, and rung 0 of §5 uses it to confirm the move was
