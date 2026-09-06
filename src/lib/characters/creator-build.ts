@@ -808,12 +808,27 @@ async function mergeSection(
   section: CreatorBuildSection,
   state: { state: "pending" | "running" | "done" | "failed"; error?: string | null },
 ): Promise<void> {
-  const patch = { [section]: { state: state.state, error: state.error ?? null, at: nowMs() } };
+  const now = nowMs();
+  // Per-stage latency, computed IN the UPDATE: a SET expression reads the OLD
+  // row, so the previous transition's `at` is available without a second query
+  // and without a read-modify-write (fragility rule 8). Only a LANDING
+  // transition has elapsed time; pending/running reset `ms` to null.
+  // ponytail: a stage resumed after a crashed pass measures the stall too —
+  // wall clock is the honest number, and attempts > 1 marks those rows.
+  const landed = state.state === "done" || state.state === "failed";
+  const ms = landed
+    ? sql`${now}::bigint - COALESCE((${creatorCastMember.sections} -> ${section} ->> 'at')::bigint, ${now}::bigint)`
+    : sql`NULL::bigint`;
   await db
     .update(creatorCastMember)
     .set({
-      sections: sql`${creatorCastMember.sections} || ${JSON.stringify(patch)}::jsonb`,
-      updatedAt: nowMs(),
+      sections: sql`${creatorCastMember.sections} || jsonb_build_object(${section}::text, jsonb_build_object(
+        'state', ${state.state}::text,
+        'error', ${state.error ?? null}::text,
+        'at', ${now}::bigint,
+        'ms', ${ms}
+      ))`,
+      updatedAt: now,
     })
     .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
 }
@@ -1252,7 +1267,11 @@ export async function leaseDueBuild(): Promise<BuildRow | null> {
     // ever matters.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('creator_build:lease', 0))`);
     return tx.execute<Record<string, unknown>>(sql`
-      UPDATE ${creatorCastMember} SET next_attempt_at = ${now + BUILD_LEASE_MS}, attempts = attempts + 1
+      UPDATE ${creatorCastMember} SET next_attempt_at = ${now + BUILD_LEASE_MS}, attempts = attempts + 1,
+        -- Queue wait (created_at → started_at). COALESCE, not a plain set: a
+        -- build is re-leased on every retry and for a late portrait, and the
+        -- number we want is when work FIRST began. Free — this UPDATE runs anyway.
+        started_at = COALESCE(started_at, ${now})
       WHERE id = (
         SELECT cb.id FROM ${creatorCastMember} cb
         WHERE cb.next_attempt_at IS NOT NULL AND cb.next_attempt_at <= ${now}
@@ -1404,6 +1423,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
         character_id: lineageId,
         reason: "stalled",
         attempts: build.attempts,
+        duration_ms: nowMs() - build.createdAt,
       });
       return;
     }
@@ -1437,6 +1457,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
           job_id: memberId,
           character_id: lineageId,
           reason: "zero_balance",
+          duration_ms: nowMs() - build.createdAt,
         });
         return;
       }
@@ -1849,9 +1870,12 @@ async function quiesce(userId: string, memberId: string): Promise<void> {
  *  suppressed when the owner's sheet polled this build within the watch
  *  window (the card flipping IS the notification for a watcher). */
 async function flipReadyAndNotify(userId: string, memberId: string, lineageId: string): Promise<void> {
+  const readyAt = nowMs();
   const rows = await db
     .update(creatorCastMember)
-    .set({ status: "ready", updatedAt: nowMs() })
+    // `ready_at` rides the SAME guarded UPDATE as the flip, so the build's wall
+    // clock is stamped exactly once, by whoever won the draft→ready race.
+    .set({ status: "ready", readyAt, updatedAt: readyAt })
     .where(
       and(
         eq(creatorCastMember.userId, userId),
@@ -1859,7 +1883,7 @@ async function flipReadyAndNotify(userId: string, memberId: string, lineageId: s
         eq(creatorCastMember.status, "draft"),
       ),
     )
-    .returning({ watchedAt: creatorCastMember.watchedAt });
+    .returning({ watchedAt: creatorCastMember.watchedAt, createdAt: creatorCastMember.createdAt });
   const flipped = rows[0];
   if (!flipped) return;
   // Lifecycle: the flip is the ONE "this build is done" moment (guarded, so it
@@ -1868,6 +1892,7 @@ async function flipReadyAndNotify(userId: string, memberId: string, lineageId: s
     kind: "creator_build",
     job_id: memberId,
     character_id: lineageId,
+    duration_ms: readyAt - flipped.createdAt,
   });
   const watched = flipped.watchedAt !== null && nowMs() - flipped.watchedAt < WATCH_WINDOW_MS;
   if (watched) return;
