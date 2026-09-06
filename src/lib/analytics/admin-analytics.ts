@@ -7,7 +7,12 @@
 
 import { and, asc, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { chat as chatTable, db, usageEvent } from "@/db/index";
-import { asNumOr0 as num, asStrArray, reqNum } from "@/db/coerce";
+import { asNumOr0 as num, asNumOrNull, asStrArray, reqNum } from "@/db/coerce";
+import {
+  CREATOR_BUILD_SECTIONS,
+  CREATOR_STAGE_LABEL,
+  type CreatorBuildSection,
+} from "@/lib/characters/creator-schema";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 import { PLAYGROUND_USAGE_TASK } from "@/lib/prompts/playground";
 import {
@@ -1018,4 +1023,198 @@ export async function imageReserveOutcomes(r: Range): Promise<{ status: string; 
          GROUP BY 1`
   );
   return rows.map((x) => ({ status: String(x.status), count: num(x.n) }));
+}
+
+// ── Character builds (creator cast) ──────────────────────────────────────────
+// Latency truth is the `creator_cast_member` ROW, not analytics_event: the row
+// is durable, has no retention prune, survives a PostHog outage, and turns the
+// whole tab into one table scan instead of a self-join on props->>'job_id'.
+//   created_at → started_at  = queue wait (first lease)
+//   created_at → ready_at    = the build's wall clock
+//   sections->*->>'ms'       = per-stage wall clock (mergeSection stamps it)
+// The job_* events carry the same end-to-end duration_ms for PostHog parity.
+
+/** Build-scale duration buckets — minutes, not the hours `DURATION_BUCKETS` covers. */
+const BUILD_BUCKETS: { label: string; maxMs: number }[] = [
+  { label: "<30s", maxMs: 30_000 },
+  { label: "30–60s", maxMs: 60_000 },
+  { label: "1–2m", maxMs: 2 * 60_000 },
+  { label: "2–5m", maxMs: 5 * 60_000 },
+  { label: "5m+", maxMs: Infinity },
+];
+
+export interface BuildLatency {
+  /** Builds that reached ready in range — the denominator for every percentile. */
+  ready: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  /** created_at → started_at: how long a build sat before a runner leased it. */
+  waitP50Ms: number | null;
+  waitP95Ms: number | null;
+  buckets: { label: string; count: number }[];
+}
+
+const EMPTY_LATENCY: BuildLatency = {
+  ready: 0,
+  p50Ms: null,
+  p95Ms: null,
+  waitP50Ms: null,
+  waitP95Ms: null,
+  buckets: BUILD_BUCKETS.map((b) => ({ label: b.label, count: 0 })),
+};
+
+/**
+ * End-to-end build latency. Percentiles come back NULL on an empty range (and
+ * `wait_*` is NULL on rows predating `started_at`) — kept as null rather than
+ * coerced to 0, so "no data" never renders as "instant" (fragility rule 7).
+ */
+export async function buildLatencyStats(r: Range): Promise<BuildLatency> {
+  try {
+    const { rows } = await db.execute(
+      sql`SELECT count(*) AS ready,
+                 percentile_cont(0.5)  WITHIN GROUP (ORDER BY ready_at - created_at)::float8 AS p50,
+                 percentile_cont(0.95) WITHIN GROUP (ORDER BY ready_at - created_at)::float8 AS p95,
+                 percentile_cont(0.5)  WITHIN GROUP (ORDER BY started_at - created_at)::float8 AS wait_p50,
+                 percentile_cont(0.95) WITHIN GROUP (ORDER BY started_at - created_at)::float8 AS wait_p95
+            FROM creator_cast_member
+           WHERE ready_at IS NOT NULL AND ${rangeMsSql(r)}`
+    );
+    const bucketed = await db.execute(
+      sql`SELECT width_bucket(ready_at - created_at, ARRAY[${sql.join(
+        BUILD_BUCKETS.slice(0, -1).map((b) => sql`${b.maxMs}::bigint`),
+        sql`, `
+      )}]) AS b, count(*) AS n
+            FROM creator_cast_member
+           WHERE ready_at IS NOT NULL AND ${rangeMsSql(r)}
+           GROUP BY 1`
+    );
+    const counts = BUILD_BUCKETS.map((b) => ({ label: b.label, count: 0 }));
+    for (const x of bucketed.rows) {
+      const bucket = counts[num(x.b)];
+      if (bucket) bucket.count = num(x.n);
+    }
+    const row = rows[0];
+    if (!row) return EMPTY_LATENCY;
+    return {
+      ready: num(row.ready),
+      p50Ms: asNumOrNull(row.p50),
+      p95Ms: asNumOrNull(row.p95),
+      waitP50Ms: asNumOrNull(row.wait_p50),
+      waitP95Ms: asNumOrNull(row.wait_p95),
+      buckets: counts,
+    };
+  } catch {
+    return EMPTY_LATENCY;
+  }
+}
+
+export interface BuildStageRow {
+  stage: CreatorBuildSection;
+  label: string;
+  done: number;
+  failed: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+}
+
+/**
+ * Per-stage latency — the "which stage is slow" answer. `jsonb_each` fans the
+ * sections map into one row per (build, stage); `ms` is only present on a
+ * LANDED section, so the percentiles ignore stages still running.
+ *
+ * Ordered by CREATOR_BUILD_SECTIONS (the ONE pipeline order) rather than by the
+ * query, so a stage with no rows yet still holds its place in the table.
+ */
+export async function buildStageLatency(r: Range): Promise<BuildStageRow[]> {
+  let byStage = new Map<string, { done: number; failed: number; p50: number | null; p95: number | null }>();
+  try {
+    const { rows } = await db.execute(
+      sql`SELECT k AS stage,
+                 count(*) FILTER (WHERE v->>'state' = 'done')   AS done,
+                 count(*) FILTER (WHERE v->>'state' = 'failed') AS failed,
+                 percentile_cont(0.5)  WITHIN GROUP (ORDER BY (v->>'ms')::bigint)::float8 AS p50,
+                 percentile_cont(0.95) WITHIN GROUP (ORDER BY (v->>'ms')::bigint)::float8 AS p95
+            FROM creator_cast_member m, jsonb_each(m.sections) AS s(k, v)
+           WHERE ${rangeMsSql(r, sql`m.created_at`)}
+           GROUP BY 1`
+    );
+    byStage = new Map(
+      rows.map((x) => [
+        String(x.stage),
+        { done: num(x.done), failed: num(x.failed), p50: asNumOrNull(x.p50), p95: asNumOrNull(x.p95) },
+      ])
+    );
+  } catch {
+    /* leave every stage empty rather than render a partial table */
+  }
+  return CREATOR_BUILD_SECTIONS.map((stage) => {
+    const hit = byStage.get(stage);
+    return {
+      stage,
+      label: CREATOR_STAGE_LABEL[stage],
+      done: hit?.done ?? 0,
+      failed: hit?.failed ?? 0,
+      p50Ms: hit?.p50 ?? null,
+      p95Ms: hit?.p95 ?? null,
+    };
+  });
+}
+
+export interface BuildOutcomes {
+  total: number;
+  /** status='ready', NOT ready_at IS NOT NULL — builds that finished before the
+   *  timing columns shipped are still ready; they just aren't measured. The
+   *  latency denominator (`BuildLatency.ready`) is the measured subset. */
+  ready: number;
+  /** charge='refunded' — the money side of "this build delivered nothing". */
+  refunded: number;
+  /** A draft with nothing queued and no ready flip: the runner gave up on it. */
+  abandoned: number;
+  /** Failed sections by their classified error code. */
+  byError: { code: string; count: number }[];
+}
+
+const EMPTY_OUTCOMES: BuildOutcomes = { total: 0, ready: 0, refunded: 0, abandoned: 0, byError: [] };
+
+export async function buildOutcomes(r: Range): Promise<BuildOutcomes> {
+  try {
+    const [totals, errors] = await Promise.all([
+      db.execute(
+        sql`SELECT count(*) AS total,
+                   count(*) FILTER (WHERE status = 'ready')     AS ready,
+                   count(*) FILTER (WHERE charge = 'refunded')  AS refunded,
+                   count(*) FILTER (WHERE status = 'draft'
+                                      AND next_attempt_at IS NULL) AS abandoned
+              FROM creator_cast_member WHERE ${rangeMsSql(r)}`
+      ),
+      db.execute(
+        sql`SELECT COALESCE(v->>'error', 'unknown') AS code, count(*) AS n
+              FROM creator_cast_member m, jsonb_each(m.sections) AS s(k, v)
+             WHERE v->>'state' = 'failed' AND ${rangeMsSql(r, sql`m.created_at`)}
+             GROUP BY 1 ORDER BY n DESC`
+      ),
+    ]);
+    const row = totals.rows[0];
+    if (!row) return EMPTY_OUTCOMES;
+    return {
+      total: num(row.total),
+      ready: num(row.ready),
+      refunded: num(row.refunded),
+      abandoned: num(row.abandoned),
+      byError: errors.rows.map((x) => ({ code: String(x.code), count: num(x.n) })),
+    };
+  } catch {
+    return EMPTY_OUTCOMES;
+  }
+}
+
+/** Builds enqueued per day (every build, not just the ones that finished). */
+export async function buildsDailySeries(r: Range): Promise<{ day: string; builds: number }[]> {
+  const { rows } = await db.execute(
+    sql`SELECT to_char(date_trunc('day', to_timestamp(created_at / 1000.0)), 'YYYY-MM-DD') AS day,
+               count(*) AS builds
+          FROM creator_cast_member WHERE ${rangeMsSql(r)}
+         GROUP BY 1 ORDER BY 1`
+  );
+  return rows.map((x) => ({ day: String(x.day), builds: num(x.builds) }));
 }
