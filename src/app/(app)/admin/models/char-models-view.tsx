@@ -294,7 +294,6 @@ export function CharModelsView({
               <ModelCard
                 key={m.id}
                 model={m}
-                pricing={view.billingMode}
                 isFirst={mi === 0}
                 isLast={mi === view.catalog.length - 1}
                 isDefault={view.defaultModelId === m.id}

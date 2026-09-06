@@ -48,7 +48,7 @@ export const CHARGE_BASIS_KEY = "chargeBasis";
 
 /** Every value `chargeBasis` may hold — the ONE list the type, the SQL filter
  * and the ledger writer derive from (fragility rule 5).
- *   fixed          the branded price × tokens (CHAR_BILLING_MODE=fixed)
+ *   fixed          the branded price × tokens (rows from before the 2026-09-06 cost-plus cutover)
  *   provider_cost  provider-reported cost × MARGIN_TARGET (cost-plus, the normal case)
  *   ceiling        cost-plus, clamped at PRICE_CEILING_FACTOR × the estimate
  *   estimate       cost-plus, but the provider reported no cost → the estimate */

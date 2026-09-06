@@ -11,11 +11,9 @@
 // the clamp binding at settle is a SIGNAL (cache-write premiums, reasoning
 // overage, a max_price not enforced), which is why it alerts, informationally.
 //
-// Under CHAR_BILLING_MODE=fixed every function here is today's branded-price
-// arithmetic, so the four charge sites and three hold sites call these
-// unconditionally and the flag lives in billing-mode.ts alone.
+// Unconditional since the 2026-09-06 cutover (the `CHAR_BILLING_MODE` rollout
+// flag is gone): the four charge sites and three hold sites call these directly.
 
-import { billingMode } from "@/lib/billing/billing-mode";
 import { COST_PLUS_COMMISSION_PERCENT, PRICE_CEILING_FACTOR } from "@/lib/billing/margin-policy";
 import type { ChargeBasis } from "@/lib/billing/margin-sql";
 import {
@@ -61,7 +59,7 @@ export function reserveCeilingMicro(price: CatalogPrice, promptTokens: number, m
 }
 
 /**
- * The charge for a managed turn under the CURRENT billing mode. Every per-token
+ * The charge for a managed turn. Every per-token
  * charge site (chat settle, task settle, summariser, extractor) calls this and
  * writes `basis` into the ledger meta (CHARGE_BASIS_KEY), so the realized-margin
  * sweep can judge cost-plus rows by the drift band. `model` and `scope` label
@@ -71,8 +69,6 @@ export function reserveCeilingMicro(price: CatalogPrice, promptTokens: number, m
  * Both scopes contain "margin" so report-error throttles them per MODEL.
  */
 export function managedChargeMicro(input: ChargeInput & { model: string; scope: string }): Charge {
-  if (billingMode() === "fixed")
-    return { costMicro: quoteFromTokensPriceMicro(input.price, input.promptTokens, input.completionTokens).costMicro, basis: "fixed" };
   const charge = costPlusChargeMicro(input);
   if (charge.basis === "estimate") {
     alertPaymentAnomaly("cost-plus-margin-no-provider-cost", {
@@ -97,12 +93,10 @@ export function managedChargeMicro(input: ChargeInput & { model: string; scope: 
   return charge;
 }
 
-/** The hold for a managed turn under the CURRENT billing mode: the padded
- *  branded reserve (fixed), or that widened to the ceiling (cost-plus). Used by
- *  the chat reserve, the credit gate and the task reserve — NOT by the studio
- *  free grant, which is money given, not a hold, and stays on the estimate. */
+/** The hold for a managed turn: the padded estimate widened to the ceiling.
+ *  Used by the chat reserve, the credit gate and the task reserve — NOT by the
+ *  studio free grant, which is money given, not a hold, and stays on the
+ *  estimate (`reserveMicro`). */
 export function managedReserveMicro(price: CatalogPrice, promptTokens: number, maxCompletionTokens: number): number {
-  return billingMode() === "cost_plus"
-    ? reserveCeilingMicro(price, promptTokens, maxCompletionTokens)
-    : reserveMicro(price, promptTokens, maxCompletionTokens);
+  return reserveCeilingMicro(price, promptTokens, maxCompletionTokens);
 }

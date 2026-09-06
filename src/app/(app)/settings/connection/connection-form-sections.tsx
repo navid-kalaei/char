@@ -245,14 +245,9 @@ export function CharModelPicker({
                   </span>
                   <span
                     className="shrink-0 text-xs tabular-nums text-muted-foreground"
-                    title={
-                      m.pricing === "cost_plus"
-                        ? "Estimate. You pay the provider's actual cost ×3 for each reply — never more than 1.5× this."
-                        : undefined
-                    }
+                    title="Estimate. You pay the provider's actual cost ×3 for each reply — never more than 1.5× this."
                   >
-                    {m.pricing === "cost_plus" ? "~" : ""}${m.inputPerMillion.toFixed(2)} in / ${m.outputPerMillion.toFixed(2)} out per 1M
-                    {m.pricing === "cost_plus" ? " · est." : ""}
+                    ~${m.inputPerMillion.toFixed(2)} in / ${m.outputPerMillion.toFixed(2)} out per 1M · est.
                   </span>
                 </div>
                 {m.description ? (
