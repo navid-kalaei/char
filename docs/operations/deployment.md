@@ -611,6 +611,18 @@ webhook URLs use your real domain in place of `char.chat`.
 > mounted `char-data` volume) and `CHAR_MODELS_RELOAD_TTL_MS` (default `5000`)
 > control the managed-model catalog file — see
 > [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs).
+> `CHAR_ROUTING_POLICY=1` turns on the OpenRouter routing policy for managed
+> calls (`require_parameters`, `data_collection=deny`, `sort=latency`, a
+> `max_price` ceiling from the estimate — `docs/operations/provider-selection.md`
+> §4b); `deploy.sh` passes it to `check:catalog` so the gate judges host
+> eligibility in that mode, and `check:env` warns while it is unset. Staging
+> first; prod after seven quiet days. `CHAR_BILLING_MODE=cost_plus` (same
+> rollout shape, `price-drift.md` §2) bills managed turns the provider's cost ×
+> 3 clamped at 1.5× the estimate and widens holds to that ceiling; `check:env`
+> errors on a typo and warns while it is `fixed`. `CHAR_HOST_HEALTH_INTERVAL_MS`
+> (default 24 h, `0` = off) paces the nightly host-health sweep that quarantines
+> outlier OpenRouter hosts (`provider-selection.md` §10; migration 0081 adds
+> `usage_event.served_host/finish_reason/attempts` and `host_quarantine`).
 > End users connect their own provider key (BYOK) in the app; nothing to set
 > server-side for that.
 

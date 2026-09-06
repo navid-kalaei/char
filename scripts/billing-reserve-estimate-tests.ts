@@ -12,12 +12,15 @@
 //   node --import ./scripts/ts-register.mjs scripts/billing-reserve-estimate-tests.ts
 
 export {}; // module, not a global script (else top-level consts collide across suites)
+import { RESERVE_PAD, reserveMicro } from "../src/lib/billing/usage-pricing.ts";
+import { reserveCeilingMicro } from "../src/lib/billing/cost-plus.ts";
+import { PRICE_CEILING_FACTOR } from "../src/lib/billing/margin-policy.ts";
 
 const REAL_MODEL = "openai/gpt-4o-mini"; // a real backend model → o200k_base tokenizer
 const BRANDED_ID = "char-prime"; // no tokenizer → char/4 heuristic
 const PRICE = { inputPerMillion: 1.2, outputPerMillion: 2.4 };
 const EFF_MAX = 400; // completion cap (reserve holds this; settle ≤ this)
-const PAD = 1.3; // must match RESERVE_PROMPT_PAD in chat-billing.ts
+const PAD = RESERVE_PAD; // ONE constant (usage-pricing.ts) — a hand-typed 1.3 here drifted once already
 
 // A token-dense prompt: CJK + code + emoji, where chars/token ≪ 4.
 const DENSE = [
@@ -111,6 +114,16 @@ async function main() {
   const sniffed = estimateMessagesTokens(DENSE, UNKNOWN_BACKEND); // char/4 (degraded)
   const pinned = estimateMessagesTokens(DENSE, UNKNOWN_BACKEND, "o200k_base"); // explicit
   check("explicit tokenizer overrides a name that would sniff to char/4", pinned === realCount && pinned !== sniffed, `sniffed=${sniffed} pinned=${pinned} real=${realCount}`);
+
+  console.log("\nTEST — cost-plus hold covers the ceiling charge (2026-09-06)");
+  {
+    // The cost-plus hold is the padded estimate × PRICE_CEILING_FACTOR — the
+    // most a turn can be charged — so the same pad that covers token drift
+    // covers it at the ceiling price too.
+    const hold = reserveCeilingMicro(PRICE, 1000, EFF_MAX);
+    check("ceiling hold = ceil(padded reserve × factor)", hold === Math.ceil(reserveMicro(PRICE, 1000, EFF_MAX) * PRICE_CEILING_FACTOR), String(hold));
+    check("ceiling hold ≥ fixed hold × factor", hold >= reserveMicro(PRICE, 1000, EFF_MAX) * PRICE_CEILING_FACTOR);
+  }
 
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";
   console.log(`\n${color}=== ${pass} passed, ${fail} failed ===\x1b[0m`);

@@ -40,6 +40,30 @@ export const BASE_COST_KEY = "baseCostMicro";
  * realized-margin sweep and the negative-margin alert — one literal, no drift. */
 export const BASE_COST_ESTIMATED_KEY = "baseCostEstimated";
 
+/** The meta key naming HOW a per-token managed debit was priced (cost-plus,
+ * 2026-09-06). Written by `managedChargeMicro` (cost-plus.ts) at the four charge
+ * sites; read by the realized-margin sweep to know which groups the drift band
+ * applies to — one literal, no drift. */
+export const CHARGE_BASIS_KEY = "chargeBasis";
+
+/** Every value `chargeBasis` may hold — the ONE list the type, the SQL filter
+ * and the ledger writer derive from (fragility rule 5).
+ *   fixed          the branded price × tokens (CHAR_BILLING_MODE=fixed)
+ *   provider_cost  provider-reported cost × MARGIN_TARGET (cost-plus, the normal case)
+ *   ceiling        cost-plus, clamped at PRICE_CEILING_FACTOR × the estimate
+ *   estimate       cost-plus, but the provider reported no cost → the estimate */
+export const CHARGE_BASES = ["fixed", "provider_cost", "ceiling", "estimate"] as const;
+export type ChargeBasis = (typeof CHARGE_BASES)[number];
+/** The bases that mean "this row was priced cost-plus off a real provider cost". */
+export const COST_PLUS_CHARGE_BASES: readonly ChargeBasis[] = ["provider_cost", "ceiling"];
+
+/** How many of a group's priced debits were cost-plus — the drift band applies
+ * only once (nearly) all of them are. Splices literals from the closed list. */
+export function costPlusDebitsSql(alias: LedgerAlias = ""): string {
+  const list = COST_PLUS_CHARGE_BASES.map((b) => `'${b}'`).join(", ");
+  return `COUNT(*) FILTER (WHERE ${pricedDebitPredicateSql(alias)} AND ${alias}meta->>'${CHARGE_BASIS_KEY}' IN (${list}))`;
+}
+
 /**
  * The row subset all four money aggregates share: an inference debit that
  * recorded its provider cost. Both the revenue and the cost leg MUST filter on

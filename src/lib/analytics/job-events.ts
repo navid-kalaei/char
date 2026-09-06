@@ -88,6 +88,7 @@ export function taskFailureToReason(code: TaskFailureCode): JobReason {
     case "context_overflow":
     case "bad_request":
     case "provider_down":
+    case "routing_unavailable":
     case "backend_unreachable":
     case "unknown":
       return "provider_error";

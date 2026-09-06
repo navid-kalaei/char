@@ -10,6 +10,8 @@
 // under/over-charges systematically; unknown models are flagged.
 
 import {
+  quoteMaxFromPriceMicro,
+  reserveMicro,
   quoteMaxMicro,
   quoteFromProviderCostMicro,
   quoteFromTokensMicro,
@@ -18,6 +20,8 @@ import {
   estimateCost,
   MICRO_PER_USD,
 } from "../src/lib/billing/usage-pricing.ts";
+import { costPlusChargeMicro, reserveCeilingMicro } from "../src/lib/billing/cost-plus.ts";
+import { MARGIN_TARGET, PRICE_CEILING_FACTOR } from "../src/lib/billing/margin-policy.ts";
 import { resolveReplyCap } from "../src/lib/billing/reply-cap.ts";
 import { REPLY_TOKENS_CEILING } from "../src/lib/prompts/context-budget.ts";
 
@@ -243,6 +247,31 @@ console.log("\nTEST 10 — the USER charge is the branded price, independent of 
     "user charge does not read the COGS table at all",
     quoteFromTokensPriceMicro(price, 1000, 1000).costMicro === charge
   );
+}
+
+console.log("\nTEST 11 — cost-plus (2026-09-06): provider cost × MARGIN_TARGET, clamped at the ceiling");
+{
+  const price = { inputPerMillion: 4, outputPerMillion: 11.9 };
+  const p = 8_000;
+  const c = 400;
+  // $0.01 provider cost → × 3 = $0.03 = 30_000 µUSD; the estimate's ceiling for
+  // these tokens is 1.5 × ceil($0.03676) ≈ $0.0551 — no clamp.
+  const normal = costPlusChargeMicro({ providerCostUsd: 0.01, price, promptTokens: p, completionTokens: c });
+  check("provider cost × MARGIN_TARGET when under the ceiling", normal.costMicro === 30_000 && normal.basis === "provider_cost", JSON.stringify(normal));
+  const estimateCeil = quoteMaxFromPriceMicro(price, p, c).costMicro;
+  const ceiling = Math.ceil(estimateCeil * PRICE_CEILING_FACTOR);
+  const clamped = costPlusChargeMicro({ providerCostUsd: 0.05, price, promptTokens: p, completionTokens: c });
+  check("clamped at PRICE_CEILING_FACTOR × the estimate, rounded UP", clamped.costMicro === ceiling && clamped.basis === "ceiling", JSON.stringify({ clamped, ceiling }));
+  const estimate = quoteFromTokensPriceMicro(price, p, c).costMicro;
+  const none = costPlusChargeMicro({ providerCostUsd: null, price, promptTokens: p, completionTokens: c });
+  const zero = costPlusChargeMicro({ providerCostUsd: 0, price, promptTokens: p, completionTokens: c });
+  check("null OR 0 provider cost → the estimate (never a free turn)", none.costMicro === estimate && zero.costMicro === estimate && none.basis === "estimate" && zero.basis === "estimate");
+  // The ceiling identity: a host billing exactly max_price per token is never clamped.
+  const maxPrice = { prompt: (price.inputPerMillion / MARGIN_TARGET) * PRICE_CEILING_FACTOR, completion: (price.outputPerMillion / MARGIN_TARGET) * PRICE_CEILING_FACTOR };
+  const atCeiling = costPlusChargeMicro({ providerCostUsd: (p * maxPrice.prompt + c * maxPrice.completion) / 1e6, price, promptTokens: p, completionTokens: c });
+  check("a host at max_price is charged provider_cost, not clamped (router ceiling == charge ceiling)", atCeiling.basis === "provider_cost", JSON.stringify(atCeiling));
+  check("the hold widens to the ceiling by the same factor", reserveCeilingMicro(price, p, 1200) === Math.ceil(reserveMicro(price, p, 1200) * PRICE_CEILING_FACTOR));
+  check("the branded fixed-mode charge is untouched (TEST 10 still holds)", quoteFromTokensPriceMicro({ inputPerMillion: 5, outputPerMillion: 20 }, 1000, 1000).costMicro === 25_000);
 }
 
 console.log(

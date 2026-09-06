@@ -29,6 +29,7 @@ import {
 import { streamNativeGenerate } from "@/lib/inference";
 import { getProvider } from "@/lib/connection/providers";
 import { readSecretValue } from "@/lib/connection/secrets";
+import { alertPaymentAnomaly } from "@/lib/report-error";
 import type { ConnectionSettings } from "@/lib/settings/settings-schema";
 import {
   classifyUpstreamError,
@@ -166,7 +167,7 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
           // routing pin. The BYOK branch below deliberately does not.
           resp = await streamNativeGenerate(attemptConn, payload, cred.apiKey, undefined, {
             managed: true,
-            providerPrefs: backend.providerPrefs, // backend-scoped override of the pin
+            routing: backend.routing, // the backend's effective routing (policy + declared + quarantines)
             reasoningMaxTokens: args.reasoningMaxTokens,
             disableReasoning: args.disableReasoning,
           });
@@ -186,8 +187,20 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
       if (!resp.ok || !resp.body) {
         const detail = await resp.text().catch(() => "");
         logUpstreamError(tag, resp.status, detail);
-        if (isFailoverWorthy(resp.status) && hasNext) continue;
         const friendly = classifyUpstreamError(resp.status, detail);
+        // A routing miss (max_price ceiling, closed pin, guardrail) is a 404 no
+        // host on THIS backend can cure — but the next backend may route, and a
+        // miss costs nothing, so it fails over like infra. Alert only when it is
+        // the terminal answer: that is the price ceiling refusing the model.
+        const routingMiss = friendly.code === "routing_unavailable";
+        if ((isFailoverWorthy(resp.status) || routingMiss) && hasNext) continue;
+        if (routingMiss)
+          alertPaymentAnomaly("price-ceiling-margin-exhausted", {
+            model: charModel.id,
+            backend: backend.model,
+            status: resp.status,
+            maxPrice: backend.routing?.maxPrice ?? null,
+          });
         terminalError = {
           message: friendly.message,
           code: friendly.code,

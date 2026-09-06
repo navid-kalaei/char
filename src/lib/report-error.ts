@@ -87,9 +87,11 @@ function dedupKey(scope: string, detail: Record<string, unknown>): string {
   // key at all and would otherwise all collapse onto one throttle slot.
   const per = scope.includes("margin")
     ? (s(detail.model) ?? s(detail.modelId) ?? s(detail.group))
-    : scope === "wallet-went-negative"
-      ? s(detail.userId)
-      : s(detail.refId);
+    : scope.startsWith("host-health")
+      ? `${s(detail.model) ?? "-"}|${s(detail.host) ?? "-"}`
+      : scope === "wallet-went-negative"
+        ? s(detail.userId)
+        : s(detail.refId);
   return `${scope}|${per ?? "-"}`;
 }
 

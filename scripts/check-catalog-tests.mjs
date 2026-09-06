@@ -6,13 +6,35 @@
 // declaration on deepseek-v4-pro passed the OLD gate while Together served it
 // at 512000). Pure + offline, so it runs anywhere.
 import assert from "node:assert/strict";
-import { servingHosts, nameMatchesUpstream, displayedName } from "./check-catalog.mjs";
+import { servingHosts, nameMatchesUpstream, displayedName, modelShapes, summarizeReasons } from "./check-catalog.mjs";
+// Loaded AFTER check-catalog.mjs registered the TS resolve hook.
+const { deriveRouting, eligibleHosts, deadPins } = await import("../src/lib/inference/routing-policy.ts");
 
+// Rows in the shape openrouter-endpoints.ts produces (HostEndpoint).
+const host = (tag, contextLength, extra = {}) => ({
+  tag,
+  slug: tag.split("/")[0],
+  providerName: tag,
+  quantization: null,
+  contextLength,
+  maxCompletionTokens: null,
+  supportedParameters: ["temperature", "top_p", "max_tokens", "stop", "reasoning", "structured_outputs"],
+  price: { prompt: 1.32, completion: 3.96 },
+  listWorst: { prompt: 1.32, completion: 3.96 },
+  discount: 0,
+  timeVarying: false,
+  uptime30m: 100,
+  uptime1d: 100,
+  latencyP50Ms: 500,
+  latencyP90Ms: 1000,
+  throughputP50: 50,
+  ...extra,
+});
 const EPS = [
-  { slug: "deepinfra", name: "DeepInfra", contextLength: 1048576 },
-  { slug: "together", name: "Together", contextLength: 512000 },
-  { slug: "streamlake", name: "StreamLake", contextLength: 1024000 },
-  { slug: "novita", name: "Novita", contextLength: 1048576 },
+  host("deepinfra/fp4", 1048576),
+  host("together", 512000),
+  host("streamlake/fp8", 1024000),
+  host("novita/fp8", 1048576),
 ];
 const worst = (hosts) => Math.min(...hosts.map((h) => h.contextLength));
 
@@ -58,6 +80,53 @@ check("ignore applies even when fallbacks are off", () => {
     allowFallbacks: false,
   });
   assert.deepEqual(hosts.map((h) => h.slug), ["deepinfra"]);
+});
+
+check("a closed pin matches a quantized TAG as well as a bare slug (the old slug-only trap)", () => {
+  // `order: [deepinfra/fp4]` used to match nothing, so the ceiling silently fell
+  // back to the model-level MAX with a misleading "no endpoints" warning.
+  const { hosts } = servingHosts(EPS, { order: ["deepinfra/fp4", "streamlake"], allowFallbacks: false });
+  assert.deepEqual(hosts.map((h) => h.tag), ["deepinfra/fp4", "streamlake/fp8"]);
+});
+
+check("servingHosts ignores the parameter and price gates — that is the contextWindow set", () => {
+  const routing = deriveRouting({ enabled: true, estimate: { inputPerMillion: 1, outputPerMillion: 1 } });
+  // With max_price 0.5/0.5 every host is over the ceiling, yet all still count here.
+  assert.equal(servingHosts(EPS, routing).hosts.length, 4);
+});
+
+// --- the routing checks the gate runs per model ---
+
+check("deadPins names an order/only entry that is not an endpoint of the model", () => {
+  assert.deepEqual(deadPins(EPS, { order: ["sail-research", "deepinfra", "novita/fp8"] }), ["sail-research"]);
+});
+
+check("per-shape eligibility: a host without `stop` is out for chat but in for a text task", () => {
+  const noStop = host("digitalocean", 1048576, { supportedParameters: ["temperature", "top_p", "max_tokens", "reasoning"] });
+  const routing = deriveRouting({ enabled: true });
+  const model = { reasoning: true };
+  assert.equal(eligibleHosts([noStop], routing, { shape: "chat", model }).eligible.length, 0);
+  assert.equal(eligibleHosts([noStop], routing, { shape: "text_task", model }).eligible.length, 1);
+});
+
+check("summarizeReasons folds the per-host reasons into one line", () => {
+  const reasons = new Map([
+    ["a", ["missing_parameter"]],
+    ["b", ["missing_parameter", "over_max_price"]],
+  ]);
+  assert.equal(summarizeReasons(reasons), "2 missing a required parameter; 1 over max_price");
+});
+
+check("modelShapes: chat for pickable/default models, structured for structured pins, text_task otherwise", () => {
+  const seeds = {
+    image_screen: { model: "char-screen", fallbackModels: [], structured: true },
+    studio_turn: { model: "char-concept", fallbackModels: ["char-flash"] },
+  };
+  assert.deepEqual(modelShapes({ showToUsers: true }, "char-deep", {}, seeds), ["chat"]);
+  assert.deepEqual(modelShapes({ showToUsers: false }, "char-screen", {}, seeds), ["structured"]);
+  assert.deepEqual(modelShapes({ showToUsers: false }, "char-concept", {}, seeds), ["text_task"]);
+  assert.deepEqual(modelShapes({ showToUsers: false }, "char-flash", { defaultModelId: "char-flash" }, seeds), ["chat", "text_task"]);
+  assert.deepEqual(modelShapes({ showToUsers: false, structuredOutput: true }, "char-extract", { extractionModelId: "char-extract" }, {}), ["structured"]);
 });
 
 // --- display name vs the real model name (the legal-facing claim) ---

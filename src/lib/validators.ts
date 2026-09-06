@@ -13,6 +13,8 @@
 import { z } from "zod";
 import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
 import { SPEND_CATEGORIES } from "@/lib/billing/spend-categories";
+import { BILLING_MODES } from "@/lib/billing/billing-mode";
+import { OPENROUTER_DATA_COLLECTION, OPENROUTER_SORTS } from "@/lib/connection/providers";
 // A pure leaf (imports nothing) — safe in the client bundle, and the shared
 // source for the entity vocabulary the memory store validates server-side.
 import { ENTITY_TYPES } from "@/lib/memory/entity-types";
@@ -104,6 +106,10 @@ export const PublicCharModelSchema = z.object({
   /** Release/variant tag shown as a dim chip beside the name (see CharModel.version). */
   version: z.string().optional(),
   description: z.string(),
+  /** Under "cost_plus" the two rates are an ESTIMATE (the user pays the
+   *  provider's actual cost × MARGIN_TARGET, at most PRICE_CEILING_FACTOR × this);
+   *  under "fixed" they are the price. Drives the copy beside them. */
+  pricing: z.enum(BILLING_MODES),
   inputPerMillion: z.number(),
   outputPerMillion: z.number(),
   contextWindow: z.number().optional(),
@@ -480,6 +486,11 @@ export const UsageRowSchema = z.object({
   task: z.string().nullable(),
   servedModel: z.string().nullable(),
   servedCredential: z.string().nullable(),
+  // Per-HOST attribution + outcome (2026-09-06) — nullable: older rows, BYOK,
+  // and sources that name no host. `attempts` 2 = the empty-stream retry ran.
+  servedHost: z.string().nullable(),
+  finishReason: z.string().nullable(),
+  attempts: z.number().nullable(),
 });
 export type UsageRow = z.infer<typeof UsageRowSchema>;
 
@@ -573,12 +584,31 @@ const AdminCredentialViewSchema = z.object({
   reverseProxy: z.string().optional(),
   hasProxyPassword: z.boolean(),
 });
+// The operator's declared host prefs and the effective routing derived from
+// them — the same two shapes `connection/providers.ts` declares (rule 11: the
+// enums are imported, the object shapes mirror the interfaces field for field).
+const OpenRouterProviderPrefsSchema = z.object({
+  order: z.array(z.string()).optional(),
+  only: z.array(z.string()).optional(),
+  quantizations: z.array(z.string()).optional(),
+  ignore: z.array(z.string()).optional(),
+  allowFallbacks: z.boolean().optional(),
+  sort: z.enum(OPENROUTER_SORTS).optional(),
+  requireParameters: z.boolean().optional(),
+  dataCollection: z.enum(OPENROUTER_DATA_COLLECTION).optional(),
+  zdr: z.boolean().optional(),
+});
+const OpenRouterRoutingSchema = OpenRouterProviderPrefsSchema.extend({
+  maxPrice: z.object({ prompt: z.number(), completion: z.number() }).optional(),
+});
 const AdminBackendViewSchema = z.object({
   credential: z.string(),
   model: z.string(),
   priority: z.number(),
   credentialResolved: z.boolean(),
   cost: z.object({ inputPerMillion: z.number(), outputPerMillion: z.number() }).optional(),
+  providerPrefs: OpenRouterProviderPrefsSchema.optional(),
+  routing: OpenRouterRoutingSchema.optional(),
 });
 const AdminModelViewSchema = z.object({
   id: z.string(),
@@ -600,6 +630,7 @@ const AdminModelViewSchema = z.object({
 export const AdminCatalogViewSchema: z.ZodType<AdminCatalogView> = z.object({
   ok: z.boolean(),
   present: z.boolean(),
+  billingMode: z.enum(BILLING_MODES),
   error: z.string().optional(),
   defaultModelId: z.string().optional(),
   extractionModelId: z.string().optional(),

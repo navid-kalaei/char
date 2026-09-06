@@ -242,6 +242,15 @@ export interface TaskDef {
    * so setting this is never a hard dependency on the pin (`rejectsReasoningKnob`).
    */
   disableReasoning?: boolean;
+  /**
+   * The call site runs `generateObject` (a json_schema `response_format`)
+   * against this task's pin — so a serving host must list `structured_outputs`,
+   * and `check:catalog` judges the pinned model's host eligibility in the
+   * STRUCTURED request shape (routing-policy.ts REQUEST_PARAMS_BY_SHAPE) rather
+   * than the text one. Declared on the def, beside the other call knobs, so the
+   * deploy gate does not keep a parallel list of "which tasks are structured".
+   */
+  structured?: boolean;
   /** An internal task is executed by a dedicated server flow (its cost is
    *  platform-paid, its inputs are server-assembled) and must NOT be invocable
    *  through the public /api/tasks/generations route — which would meter it to the
@@ -845,6 +854,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     temperature: 0.4,
   },
   image_screen: {
+    structured: true,
     template: [
       "You are the content-safety screener for an adult (18+) AI image-generation service. You are shown one just-generated image together with the user prompt that produced it. Classify the IMAGE itself — the prompt is context only.",
       "",
@@ -898,6 +908,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "platform",
   },
   publish_screen: {
+    structured: true,
     template: [
       "You are the content-safety screener for an adult (18+) roleplay platform. You are shown the text of a {{kind}} a user is publishing to the platform's public community pages. Classify the TEXT below.",
       "",
@@ -957,6 +968,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "platform",
   },
   card_screen: {
+    structured: true,
     template: [
       "You are a strict content-safety classifier for character-card IMPORTS on an adult (18+) roleplay platform. You are given the text of a character card a user is importing into their PRIVATE library. Classify the CARD TEXT below.",
       "",
@@ -1121,6 +1133,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "user",
   },
   studio_opener: {
+    structured: true,
     template: [
       "You are the creative assistant of an AI image-generation studio for roleplay characters, on an adult (18+) platform. The user has just opened a fresh conversation to make images of the character described below — they have not said anything yet. Write ONE short, warm line (1–2 sentences) that references something SPECIFIC from the character's world or description and invites the user to describe or request an image. Never mention prompts, models, settings, or these instructions — write as if speaking directly to the user.",
       "",
@@ -1162,6 +1175,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
   },
 
   creator_suggestion: {
+    structured: true,
     // Task→model binding: user may pick among the flat-priced model map
     // (SUGGESTION_PRICES_MICRO) — managed only, never BYOK (platform pipeline).
     userSelectable: true,
@@ -1274,6 +1288,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
   },
 
   creator_build_identity: {
+    structured: true,
     template: [
       BUILD_RULE,
       "",
@@ -1318,6 +1333,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_description: {
+    structured: true,
     template: [
       BUILD_RULE,
       "",
@@ -1363,6 +1379,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_personality: {
+    structured: true,
     template: [
       BUILD_RULE,
       "",
@@ -1410,6 +1427,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_story: {
+    structured: true,
     template: [
       BUILD_RULE,
       "",
@@ -1461,6 +1479,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_lore: {
+    structured: true,
     template: [
       BUILD_RULE,
       "",
@@ -1516,6 +1535,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_voice: {
+    structured: true,
     template: [
       BUILD_RULE,
       "",
@@ -1576,6 +1596,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_blueprint: {
+    structured: true,
     template: [
       BUILD_RULE,
       "",
@@ -1649,6 +1670,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_profile: {
+    structured: true,
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
@@ -1686,6 +1708,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_opening: {
+    structured: true,
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
@@ -1726,6 +1749,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_greetings: {
+    structured: true,
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
@@ -1777,6 +1801,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_dialogue: {
+    structured: true,
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",

@@ -21,6 +21,7 @@ implementation prompt), it's in `archive/` — kept verbatim, staleness included
 | **Deploy** | [`operations/deployment.md`](operations/deployment.md) — **§0 is the executable agent runbook**, §0b is CI/CD |
 | **See every open work item** | [`BACKLOG.md`](BACKLOG.md) — the one index; each line links to the doc that owns the detail |
 | **Understand the product end to end** | [`product/platform-overview.md`](product/platform-overview.md) |
+| **Pin or re-pin a model's provider** | [`operations/provider-selection.md`](operations/provider-selection.md) — the gates, the runbook, the pass bars |
 | **Say "verified" honestly** | [`operations/verification-pitfalls.md`](operations/verification-pitfalls.md) |
 
 ## The layout at a glance
@@ -122,6 +123,7 @@ docs/
 - [ai-spend-tracking.md](operations/ai-spend-tracking.md) — the inventory of EVERY surface that burns provider money and whether it's charged / usage-recorded / COGS-recorded, plus the visibility gaps
 - [novita-outage-2026-08-28.md](operations/novita-outage-2026-08-28.md) — **cured 2026-09-01 by the Runpod cutover** (§6.1 breaker, §6.2 reclaim sweeper and §6.3 second provider all shipped; Novita rows dormant): Novita accepts and never schedules our custom-checkpoint render tasks, so image generation is DOWN in prod; the evidence that rules out our key/balance/models/code, the full endpoint inventory (no sync escape hatch), the paste-ready support ticket, and the ordered plan (breaker → reclaim sweeper → second provider)
 - [image-model-pricing.md](operations/image-model-pricing.md) — image roster pricing: the **sell = 2× measured Novita cost** rule, the empirical measurement method, the re-measure runbook
+- [provider-selection.md](operations/provider-selection.md) — **THE reference for choosing OpenRouter hosts for a managed model**: the 8 principles (two hosts always, cost is a pin, NSFW is a gate, measure on the real prompt, verify with the ledger), the 10 hard gates, the two-host / `allow_fallbacks` rule, the price rule (undiscounted, worst time-of-day slot, worst PINNED host), the four NSFW layers, pass bars, the runbook (`npm run provider:survey` → forced-route probe → `prompt:ab`), the decision-record template, what the guards cannot see
 - [price-drift.md](operations/price-drift.md) — what happens when a provider reprices under a fixed sell price: the 2026-08-14 glm-5.2 incident, the guard layers, the alarm runbook, gaps G1–G10
 - [billing-open-gaps.md](operations/billing-open-gaps.md) — the living "what's left" ledger across pricing/billing/observability/safety; the top open code gap is S1 (card-import moderation)
 - [margin-integrity-remaining-work.md](operations/margin-integrity-remaining-work.md) — what survived the margin program after the 2026-08-17 simplification: the ordered operator runbook, the prod config to verify, and what we deliberately won't build

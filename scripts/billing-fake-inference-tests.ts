@@ -17,9 +17,11 @@ import {
   fakeSummaryResponse,
 } from "../src/lib/billing/fake-inference.ts";
 import {
+  quoteFromTokensPriceMicro,
   quoteFromProviderCostMicro,
   quoteFromTokensMicro,
 } from "../src/lib/billing/usage-pricing.ts";
+import { managedChargeMicro } from "../src/lib/billing/cost-plus.ts";
 
 let pass = 0;
 let fail = 0;
@@ -159,6 +161,29 @@ async function main() {
     check("usage carries cost + tokens", json.usage?.cost === 0.002 && json.usage?.prompt_tokens === 800);
     const debit = quoteFromProviderCostMicro(json.usage.cost, 0).costMicro;
     check("summary debit == 2000 µUSD @ 0%", debit === 2000, `got ${debit}`);
+  }
+
+  // TEST 6 — the SAME fake usage through the billing-mode seam every charge site
+  // calls (cost-plus.ts): fixed keeps the branded arithmetic, cost_plus bills the
+  // synthetic provider cost × MARGIN_TARGET, and a cost=none stream falls back to
+  // the estimate under BOTH modes.
+  console.log("\nTEST 6 — managedChargeMicro under fixed vs cost_plus");
+  {
+    const price = { inputPerMillion: 2, outputPerMillion: 6 };
+    const cfg = resolveFakeConfig({ costUsd: 0.001, promptTokens: 1500, completionTokens: 400 });
+    const { usage } = await parseStream(fakeChatStreamResponse(cfg));
+    const branded = quoteFromTokensPriceMicro(price, 1500, 400).costMicro; // $0.003 + $0.0024 = 5400 µUSD
+    withEnv({ CHAR_BILLING_MODE: undefined }, () => {
+      const c = managedChargeMicro({ providerCostUsd: usage!.costUsd, price, promptTokens: 1500, completionTokens: 400, model: "m", scope: "test" });
+      check("fixed: branded price × tokens, basis fixed", c.costMicro === branded && c.basis === "fixed", JSON.stringify(c));
+    });
+    withEnv({ CHAR_BILLING_MODE: "cost_plus" }, () => {
+      const c = managedChargeMicro({ providerCostUsd: usage!.costUsd, price, promptTokens: 1500, completionTokens: 400, model: "m", scope: "test" });
+      // $0.001 × 3 = 3000 µUSD, under the ceiling (1.5 × 5400 = 8100).
+      check("cost_plus: provider cost × MARGIN_TARGET", c.costMicro === 3000 && c.basis === "provider_cost", JSON.stringify(c));
+      const none = managedChargeMicro({ providerCostUsd: null, price, promptTokens: 1500, completionTokens: 400, model: "m", scope: "test" });
+      check("cost_plus + cost=none: the estimate, basis estimate", none.costMicro === branded && none.basis === "estimate", JSON.stringify(none));
+    });
   }
 
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";

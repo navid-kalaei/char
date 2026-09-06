@@ -109,14 +109,25 @@ catalog:
     # the substring price table guessing from the model id (Item 11). Optional and
     # per-backend (a failover backend can cost more); omit and the base cost falls
     # back to the provider's reported cost, else the built-in table.
-    # OPTIONAL per-backend `providerPrefs` (OpenRouter serving-host prefs): pins
-    # `provider.order` / `quantizations` for THIS backend, replacing the global
-    # managed pin (MANAGED_PROVIDER_ORDER in src/lib/inference/provider.ts).
-    # Backend-scoped on purpose — a host order tuned for one model is meaningless
-    # for another. Pin quantization where users would feel an fp8 fallback.
+    # OPTIONAL per-backend `providerPrefs` — the operator's DECLARED OpenRouter
+    # serving-host prefs for THIS backend: `order` (a preference; `allowFallbacks:
+    # false` makes it a closed pin), `ignore` (a denylist that keeps fallbacks
+    # ON), `only`, `quantizations`, and the routing-policy overrides `sort`,
+    # `requireParameters`, `dataCollection`, `zdr`. With CHAR_ROUTING_POLICY on,
+    # what a call SENDS is the derived routing: these prefs + the policy
+    # (require_parameters, data_collection=deny, sort=latency) + a max_price
+    # ceiling from the model's `price` — docs/operations/provider-selection.md §4b.
+    # `maxPrice` cannot be authored here. Backend-scoped on purpose — a host
+    # order tuned for one model is meaningless for another.
+    #
+    # Here: an OpenAI-family model. Its Azure hosts list `max_completion_tokens`
+    # but not `max_tokens` (OpenRouter translates the name for them), so under
+    # `require_parameters` they can never serve and the deploy gate reports one
+    # eligible host of three (P1). Turn the parameter check off for such models;
+    # every other policy field (sort, data_collection, max_price) still applies.
     backends:
-      - { credential: or-primary, model: openai/gpt-4o-mini, priority: 1, cost: { inputPerMillion: 0.15, outputPerMillion: 0.60 } }
-      - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2, cost: { inputPerMillion: 0.15, outputPerMillion: 0.60 } }
+      - { credential: or-primary, model: openai/gpt-4o-mini, priority: 1, cost: { inputPerMillion: 0.15, outputPerMillion: 0.60 }, providerPrefs: { requireParameters: false } }
+      - { credential: or-secondary, model: openai/gpt-4o-mini, priority: 2, cost: { inputPerMillion: 0.15, outputPerMillion: 0.60 }, providerPrefs: { requireParameters: false } }
       # NOTE: no direct-OpenAI fallback here — gpt-4o-mini via OpenAI-DIRECT would
       # fail check:catalog: this model's `content` defaults to "adult" and OpenAI
       # is `sfw_only`. Adult traffic may only ride adult_ok providers.

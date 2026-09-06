@@ -1,5 +1,9 @@
 # glm-5.2 OpenRouter provider survey (2026-08-14)
 
+> **The maintained method now lives in [`../../operations/provider-selection.md`](../../operations/provider-selection.md)**
+> (added 2026-09-06). This survey is a worked example; its method is INCOMPLETE
+> on its own — it has no output-quality gate. Read the guideline first.
+
 > One-off measurement, not a maintained pipeline. See
 > [`price-drift.md`](../../operations/price-drift.md) §6 G7 for why this exists: we pin the
 > model id (`z-ai/glm-5.2`) but not the upstream host, so `check-catalog.mjs`

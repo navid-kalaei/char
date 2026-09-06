@@ -87,6 +87,17 @@ export const usageEvent = pgTable(
     // distinct), so a re-run over the same window can't double-count in
     // usage_event / /admin/analytics the way the wallet debit already can't.
     dedupKey: text("dedup_key"),
+    // Per-HOST attribution + outcome (2026-09-06, host-health sweep). `served_model`
+    // says which catalog backend answered; this says which of the ~20 OpenRouter
+    // hosts behind it did — the only record of a pin quietly falling back, and
+    // the axis the nightly sweep quarantines on. `finish_reason` and `attempts`
+    // (2 = the empty-stream retry ran) used to live on Langfuse traces only; an
+    // EMPTY chat turn now also writes a row (metered=false, cost 0, completion 0)
+    // so a host that goes quiet is blamed in Postgres, not just in a trace. All
+    // nullable: older rows, BYOK, and non-OpenRouter sources name no host.
+    servedHost: text("served_host"),
+    finishReason: text("finish_reason"),
+    attempts: integer(),
   },
   (table) => [
     index("usage_event_created_idx").using(

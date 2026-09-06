@@ -37,6 +37,12 @@ const P_IMAGE = `rmargin_image_${RUN}`;
 const M_IMAGE = `rmargin-imgmodel-${RUN}`;
 const P_CREATOR = `rmargin_creator_${RUN}`;
 const P_UNPRICED = `rmargin_unpriced_${RUN}`;
+// Cost-plus (2026-09-06): two groups priced off real provider costs — one ON the
+// target (quiet) and one at 4× (drift). The chargeBasis key is what the SQL's
+// cost_plus_debits column counts; only executing it proves the fragment.
+const P_CP = `rmargin_cp_${RUN}`;
+const M_CP_OK = `rmargin-cp-ok-${RUN}`;
+const M_CP_DRIFT = `rmargin-cp-drift-${RUN}`;
 
 let pass = 0;
 let fail = 0;
@@ -133,6 +139,11 @@ async function main(): Promise<void> {
       },
       ageHours: 3,
     });
+    // Cost-plus: 10 rows each. ok → revenue 3.0× cost; drift → 4.0× cost.
+    for (const _ of Array.from({ length: 10 })) {
+      await seed({ amountMicro: 300_000, meta: { kind: P_CP, model: M_CP_OK, baseCostMicro: 100_000, baseCostEstimated: false, chargeBasis: "provider_cost" }, ageHours: 1 });
+      await seed({ amountMicro: 400_000, meta: { kind: P_CP, model: M_CP_DRIFT, baseCostMicro: 100_000, baseCostEstimated: false, chargeBasis: "provider_cost" }, ageHours: 1 });
+    }
     // Unpriced: a producer that forgot baseCostMicro. Must vanish from BOTH legs.
     await seed({ amountMicro: 9_000_000, meta: { kind: P_UNPRICED, model: M_TASK }, ageHours: 1 });
     // A refund: not a debit, so it may never reach the sweep.
@@ -188,7 +199,8 @@ async function main(): Promise<void> {
     );
     check(
       "the ledger `source` column is NOT the discriminator — same source, distinct groups",
-      new Set(rows.filter((r) => r.product.startsWith("rmargin")).map((r) => r.product)).size === 3 &&
+      // task, image, creator + the cost-plus product seeded 2026-09-06
+      new Set(rows.filter((r) => r.product.startsWith("rmargin")).map((r) => r.product)).size === 4 &&
         chat !== undefined,
       JSON.stringify(rows.map((r) => r.product))
     );
@@ -208,6 +220,15 @@ async function main(): Promise<void> {
       risks.find((r) => r.group === `${P_CREATOR}|-`)?.severity === "loss",
       JSON.stringify(risks.map((r) => r.group))
     );
+    const cpOk = rows.find((r) => r.product === P_CP && r.model === M_CP_OK);
+    check("cost_plus_debits counts the chargeBasis rows (the SQL fragment executes)", cpOk?.costPlusDebits === 10 && cpOk.debits === 10, JSON.stringify(cpOk));
+    check("a cost-plus group ON the target is quiet", !risks.some((r) => r.group === `${P_CP}|${M_CP_OK}`), JSON.stringify(risks.map((r) => r.group)));
+    check(
+      "a cost-plus group at 4.0× is reported as drift",
+      risks.find((r) => r.group === `${P_CP}|${M_CP_DRIFT}`)?.severity === "drift",
+      JSON.stringify(risks.find((r) => r.group === `${P_CP}|${M_CP_DRIFT}`))
+    );
+    check("the 2.0× FIXED task group is still not judged by the drift band", !risks.some((r) => r.group === `${P_TASK}|${M_TASK}`));
 
     console.log("\nSweep runner");
     // alertPaymentAnomaly ALWAYS console.errors (the unthrottled lossless leg),

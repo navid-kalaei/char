@@ -706,13 +706,13 @@ async function generateStageOnce<T>(
         primary.model,
         cred.apiKey,
         { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
-        // `managed` = P5 routing pin; the backend's own providerPrefs override it
+        // `managed` = host routing; the backend's effective routing replaces the global pin
         // (the 2026-08-18 GLM host lock lives THERE — a call site that drops this
         // silently un-pins the serving host).
         {
           ...(disableReasoning ? { disableReasoning: true } : {}),
           managed: true,
-          providerPrefs: primary.providerPrefs,
+          routing: primary.routing,
         },
       );
       return structuredGenerateWithModel(languageModel, {

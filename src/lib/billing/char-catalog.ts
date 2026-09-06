@@ -15,8 +15,18 @@
 import { promises as fs } from "fs";
 import path from "path";
 import yaml from "js-yaml";
-import { getProvider, type OpenRouterProviderPrefs } from "@/lib/connection/providers";
+import {
+  getProvider,
+  OPENROUTER_DATA_COLLECTION,
+  OPENROUTER_SORTS,
+  type OpenRouterDataCollection,
+  type OpenRouterProviderPrefs,
+  type OpenRouterRouting,
+  type OpenRouterSort,
+} from "@/lib/connection/providers";
+import { deriveRouting, routingPolicyEnabled } from "@/lib/inference/routing-policy";
 import { numEnv } from "@/lib/env-flags";
+import { billingMode, type BillingMode } from "@/lib/billing/billing-mode";
 import type { CatalogPrice } from "@/lib/billing/usage-pricing";
 import { resolveTokenizerId, TOKENIZER_IDS, type TokenizerId } from "@/lib/prompts/tokenizer";
 import type { PublicCharModel } from "@/lib/validators";
@@ -71,12 +81,22 @@ export interface CharBackend {
    */
   cost?: CatalogPrice;
   /**
-   * OPTIONAL per-backend OpenRouter serving-host preferences — overrides the
-   * global MANAGED_PROVIDER_ORDER pin for THIS backend only (order, quantization
-   * pin, allow-fallbacks). Only meaningful on OpenRouter credentials; other
+   * OPTIONAL per-backend OpenRouter serving-host preferences AS DECLARED by the
+   * operator (YAML / admin) — order, ignore, quantization pin, allow-fallbacks,
+   * and the policy overrides. Only meaningful on OpenRouter credentials; other
    * providers ignore it. See OpenRouterProviderPrefs in connection/providers.ts.
+   * What a call actually SENDS is {@link routing}.
    */
   providerPrefs?: OpenRouterProviderPrefs;
+  /**
+   * The EFFECTIVE routing for this backend — `providerPrefs` after
+   * `deriveRouting()` (routing-policy.ts) applied the routing policy, merged
+   * quarantined hosts into `ignore`, and derived `maxPrice` from the model's
+   * estimate. Computed at load time on BOTH catalog sources, so a replica that
+   * fell back to the YAML still routes by policy. Undefined only when the
+   * policy flag is off and nothing was declared (→ the legacy global pin).
+   */
+  routing?: OpenRouterRouting;
 }
 
 /** A branded model the user sees and selects. */
@@ -254,26 +274,57 @@ function asProviderPrefs(v: unknown, where: string): OpenRouterProviderPrefs {
       fail(`${where}.${key} must be a list of non-empty strings`);
     return raw as string[];
   };
+  const bool = (raw: unknown, key: string): boolean | undefined =>
+    raw === undefined || raw === null
+      ? undefined
+      : raw === true || raw === false
+        ? raw
+        : fail(`${where}.${key} must be a boolean`);
+  const oneOf = <T extends string>(raw: unknown, key: string, allowed: readonly T[]): T | undefined => {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== "string" || !(allowed as readonly string[]).includes(raw))
+      fail(`${where}.${key} must be one of ${allowed.join(", ")}`);
+    return raw as T;
+  };
+  // `maxPrice` is deliberately NOT here: it is DERIVED from the model's estimate
+  // by deriveRouting(), never authored — so the ceiling the router enforces and
+  // the ceiling the charge clamps at cannot disagree.
+  const ALLOWED = ["order", "only", "quantizations", "ignore", "allowFallbacks", "sort", "requireParameters", "dataCollection", "zdr"];
   for (const key of Object.keys(o))
-    if (!["order", "quantizations", "ignore", "allowFallbacks"].includes(key))
-      fail(`${where} has unknown key "${key}" (allowed: order, quantizations, ignore, allowFallbacks)`);
+    if (!ALLOWED.includes(key)) fail(`${where} has unknown key "${key}" (allowed: ${ALLOWED.join(", ")})`);
   const prefs: OpenRouterProviderPrefs = {
     order: strings(o.order, "order"),
+    only: strings(o.only, "only"),
     quantizations: strings(o.quantizations, "quantizations"),
     ignore: strings(o.ignore, "ignore"),
-    allowFallbacks:
-      o.allowFallbacks === undefined || o.allowFallbacks === null
-        ? undefined
-        : o.allowFallbacks === true || o.allowFallbacks === false
-          ? o.allowFallbacks
-          : fail(`${where}.allowFallbacks must be a boolean`),
+    allowFallbacks: bool(o.allowFallbacks, "allowFallbacks"),
+    sort: oneOf<OpenRouterSort>(o.sort, "sort", OPENROUTER_SORTS),
+    requireParameters: bool(o.requireParameters, "requireParameters"),
+    dataCollection: oneOf<OpenRouterDataCollection>(o.dataCollection, "dataCollection", OPENROUTER_DATA_COLLECTION),
+    zdr: bool(o.zdr, "zdr"),
   };
-  if (!prefs.order && !prefs.quantizations && !prefs.ignore && prefs.allowFallbacks === undefined)
-    fail(`${where} is empty — omit the key instead`);
+  // Drop absent keys so the declared block round-trips (admin view, tests) as
+  // exactly what the operator wrote.
+  for (const key of Object.keys(prefs) as (keyof OpenRouterProviderPrefs)[])
+    if (prefs[key] === undefined) delete prefs[key];
+  if (Object.keys(prefs).length === 0) fail(`${where} is empty — omit the key instead`);
   return prefs;
 }
 
-function validateConfig(parsed: unknown): CharConfig {
+/**
+ * Inputs the routing derivation needs that are NOT in the raw config: the
+ * rollout flag (defaults to the env) and, once the host-health sweep exists,
+ * the quarantined host slugs per backend. Passed explicitly so a pure test can
+ * exercise both flag states without touching `process.env`.
+ */
+export interface RoutingInputs {
+  enabled?: boolean;
+  /** Quarantined host slugs for (catalog model id, backend model id). */
+  quarantined?: (modelId: string, backendModel: string) => readonly string[];
+}
+
+function validateConfig(parsed: unknown, routingInputs?: RoutingInputs): CharConfig {
+  const routingEnabled = routingInputs?.enabled ?? routingPolicyEnabled();
   const root = asObject(parsed, "config root");
 
   // Credentials.
@@ -307,15 +358,23 @@ function validateConfig(parsed: unknown): CharConfig {
     const backendsRaw = o.backends;
     if (!Array.isArray(backendsRaw) || backendsRaw.length === 0)
       fail(`catalog "${id}" must list at least one backend`);
+    // Parsed BEFORE the backends: the estimate is the basis of each backend's
+    // derived price ceiling (routing.maxPrice).
+    const price = asPrice(o.price, `catalog "${id}".price`);
     const backends: CharBackend[] = (backendsRaw as unknown[]).map((b, j) => {
       const bo = asObject(b, `catalog "${id}".backends[${j}]`);
       const credential = asString(bo.credential, `catalog "${id}".backends[${j}].credential`);
       if (!credentials[credential])
         fail(`catalog "${id}".backends[${j}] references unknown credential "${credential}"`);
       const priority = Number(bo.priority);
+      const model = asString(bo.model, `catalog "${id}".backends[${j}].model`);
+      const providerPrefs =
+        bo.providerPrefs !== undefined && bo.providerPrefs !== null
+          ? asProviderPrefs(bo.providerPrefs, `catalog "${id}".backends[${j}].providerPrefs`)
+          : undefined;
       return {
         credential,
-        model: asString(bo.model, `catalog "${id}".backends[${j}].model`),
+        model,
         priority: Number.isFinite(priority) ? priority : j + 1,
         // Optional real COGS for this backend (Item 11). Validated with the same
         // ≥0 price shape; absent → base cost falls back (provider-reported → table).
@@ -323,10 +382,16 @@ function validateConfig(parsed: unknown): CharConfig {
           bo.cost !== undefined && bo.cost !== null
             ? asPrice(bo.cost, `catalog "${id}".backends[${j}].cost`)
             : undefined,
-        providerPrefs:
-          bo.providerPrefs !== undefined && bo.providerPrefs !== null
-            ? asProviderPrefs(bo.providerPrefs, `catalog "${id}".backends[${j}].providerPrefs`)
-            : undefined,
+        providerPrefs,
+        // Effective routing: policy + declared + quarantines + the estimate's
+        // ceiling. Only OpenRouter credentials route by it; deriving it for the
+        // rest is harmless (buildModel ignores it off the openrouter branch).
+        routing: deriveRouting({
+          declared: providerPrefs,
+          estimate: price,
+          quarantined: routingInputs?.quarantined?.(id, model) ?? [],
+          enabled: routingEnabled,
+        }),
       };
     });
     backends.sort((a, b) => a.priority - b.priority);
@@ -338,7 +403,7 @@ function validateConfig(parsed: unknown): CharConfig {
       description: typeof o.description === "string" ? o.description : "",
       enabled: o.enabled !== false, // default true
       showToUsers: o.showToUsers !== false, // default true
-      price: asPrice(o.price, `catalog "${id}".price`),
+      price,
       // TRUSTED window: resolveContextWindow() (context-budget.ts) ranks this
       // declared value ABOVE every other signal, so the whole §11.3
       // budget/clamp/overflow chain composes to exactly this number. A value above
@@ -446,9 +511,11 @@ type CatalogSource = "db" | "file";
 interface CatalogCache {
   config: CharConfig | null;
   source: CatalogSource;
-  /** Freshness token: the DB doc's updated_at (db), or the file mtime (file);
-   *  null when the file was absent. */
-  token: number | null;
+  /** Freshness token: `<doc updated_at | file mtime>:<active-quarantine hash>`.
+   *  The quarantine half moves on insert, release AND expiry, so a quarantine
+   *  that lapsed is dropped from routing within RELOAD_TTL_MS like any other
+   *  change (host-quarantine.ts quarantineVersion). */
+  token: string;
 }
 let cache: CatalogCache | null = null;
 let lastCheckAt = 0;
@@ -497,11 +564,40 @@ async function probeDbVersion(): Promise<number | null> {
 
 /** Read + decrypt + validate the persisted doc. A present-but-malformed doc
  *  throws LOUD (same discipline as a malformed YAML). */
-async function readDbConfig(): Promise<CharConfig> {
+async function readDbConfig(routing?: RoutingInputs): Promise<CharConfig> {
   const { readDoc } = await import("@/lib/db/doc-store");
   const stored = await readDoc<StoredCatalogDoc>(CATALOG_TABLE, CATALOG_KEY);
   if (!stored) throw new Error("char_catalog doc vanished between probe and read");
-  return validateConfig(fromStoredDoc(stored));
+  return validateConfig(fromStoredDoc(stored), routing);
+}
+
+// --- host quarantines (the sweep's routing input; own table, own try/catch) ---
+
+/** The active-set version, or "" when unreadable (pre-migration, DB down,
+ *  file-only mode). A failure here must never take the catalog down — routing
+ *  simply runs without quarantines, and says so once. */
+async function quarantineVersionSafe(): Promise<string> {
+  if (FILE_ONLY) return "";
+  try {
+    const { quarantineVersion } = await import("@/lib/inference/host-quarantine");
+    return await quarantineVersion();
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42P01") console.warn("[char-catalog] quarantine probe failed; routing without quarantines:", err);
+    return "";
+  }
+}
+
+/** The active quarantines as the derivation's lookup; empty on any failure. */
+async function quarantineInputsSafe(): Promise<RoutingInputs> {
+  if (FILE_ONLY) return {};
+  try {
+    const { listActiveQuarantines, quarantinedByBackend, quarantineKey } = await import("@/lib/inference/host-quarantine");
+    const by = quarantinedByBackend(await listActiveQuarantines());
+    return { quarantined: (modelId, backendModel) => by.get(quarantineKey(modelId, backendModel)) ?? [] };
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42P01") console.warn("[char-catalog] quarantine read failed; routing without quarantines:", err);
+    return {};
+  }
 }
 
 // --- file source (seed + fallback) -------------------------------------------
@@ -515,9 +611,9 @@ async function statMtime(): Promise<number | null> {
   }
 }
 
-async function readAndValidate(): Promise<CharConfig | null> {
+async function readAndValidate(routing?: RoutingInputs): Promise<CharConfig | null> {
   const raw = await readRawFromFile();
-  return raw ? validateConfig(raw) : null;
+  return raw ? validateConfig(raw, routing) : null;
 }
 
 /** Parse the YAML seed file into the raw config object, or null if absent. */
@@ -645,23 +741,28 @@ export function loadCharConfig(): Promise<CharConfig | null> {
     lastCheckAt = now;
 
     // Source of truth: the DB doc when present (and not forced file-only). The
-    // probe is a tiny SELECT updated_at; only re-read + re-validate on change.
+    // probe is a tiny SELECT updated_at (+ the active-quarantine hash); only
+    // re-read + re-validate on change. Quarantines are an input to BOTH sources
+    // (2026-09-06): a replica on the YAML fallback still routes by them.
+    const qv = await quarantineVersionSafe();
     if (!FILE_ONLY) {
       const dbVersion = await probeDbVersion();
       if (dbVersion !== null) {
-        if (cache && cache.source === "db" && cache.token === dbVersion) return cache.config;
+        const token = `${dbVersion}:${qv}`;
+        if (cache && cache.source === "db" && cache.token === token) return cache.config;
         // A malformed doc throws here; cache untouched → recovers after a fix.
-        const config = await readDbConfig();
-        cache = { config, source: "db", token: dbVersion };
+        const config = await readDbConfig(await quarantineInputsSafe());
+        cache = { config, source: "db", token };
         return config;
       }
     }
 
     // Fallback: the YAML seed file (pre-seed / unmigrated / DB down / forced).
     const mtimeMs = await statMtime();
-    if (cache && cache.source === "file" && cache.token === mtimeMs) return cache.config;
-    const config = await readAndValidate();
-    cache = { config, source: "file", token: mtimeMs };
+    const token = `${mtimeMs ?? "absent"}:${qv}`;
+    if (cache && cache.source === "file" && cache.token === token) return cache.config;
+    const config = await readAndValidate(await quarantineInputsSafe());
+    cache = { config, source: "file", token };
     return config;
   })().finally(() => {
     inflight = null;
@@ -781,6 +882,12 @@ interface AdminBackendView {
   credentialResolved: boolean;
   /** Operator-declared real COGS for this backend (Item 11), if set. */
   cost?: CatalogPrice;
+  /** The operator's DECLARED host prefs, exactly as written (what an edit
+   *  round-trips). */
+  providerPrefs?: OpenRouterProviderPrefs;
+  /** The EFFECTIVE routing a call sends (policy + declared + quarantines +
+   *  ceiling) — read-only, derived; shown so an admin sees what will happen. */
+  routing?: OpenRouterRouting;
 }
 interface AdminModelView {
   id: string;
@@ -809,6 +916,9 @@ export interface AdminCatalogView {
   ok: boolean;
   /** Whether a config file exists at all (false = feature simply off). */
   present: boolean;
+  /** How managed turns are charged right now (CHAR_BILLING_MODE) — the card
+   *  labels prices "estimate" under cost-plus. */
+  billingMode: BillingMode;
   /** Validation/parse error message when ok is false. */
   error?: string;
   defaultModelId?: string;
@@ -834,18 +944,20 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
     return {
       ok: false,
       present: true,
+      billingMode: billingMode(),
       error: err instanceof Error ? err.message : String(err),
       credentials: [],
       catalog: [],
     };
   }
   if (!cfg) {
-    return { ok: false, present: false, credentials: [], catalog: [] };
+    return { ok: false, present: false, billingMode: billingMode(), credentials: [], catalog: [] };
   }
   const loaded = cfg; // non-null after the guard; captured so the nested map closure below narrows without `!`
   return {
     ok: true,
     present: true,
+    billingMode: billingMode(),
     defaultModelId: cfg.defaultModelId,
     extractionModelId: cfg.extractionModelId,
     summaryModelId: cfg.summaryModelId,
@@ -880,6 +992,8 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
         priority: b.priority,
         credentialResolved: Boolean(loaded.credentials[b.credential]),
         cost: b.cost,
+        providerPrefs: b.providerPrefs,
+        routing: b.routing,
       })),
     })),
   };
@@ -896,6 +1010,7 @@ export async function getPublicCatalog(): Promise<PublicCharModel[]> {
       name: m.name,
       version: m.version,
       description: m.description,
+      pricing: billingMode(),
       inputPerMillion: m.price.inputPerMillion,
       outputPerMillion: m.price.outputPerMillion,
       contextWindow: m.contextWindow,
@@ -1301,6 +1416,12 @@ export function adminUpsertBackend(
     if (index === null) arr.push(entry);
     else {
       if (index < 0 || index >= arr.length) throw new Error("backend index out of range");
+      // The editor posts credential/model/cost only; the host prefs it never
+      // showed must survive the save. Rebuilding the entry from scratch used to
+      // drop them — an admin clicking "save" silently un-pinned every host
+      // (2026-09-06 review).
+      const existing = arr[index];
+      if (existing?.providerPrefs !== undefined) entry.providerPrefs = existing.providerPrefs;
       arr[index] = entry;
     }
     arr.forEach((b, idx) => (b.priority = idx + 1));

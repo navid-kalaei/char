@@ -617,9 +617,29 @@ if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
   if (gallery === "" || OFF_TOKENS.has(gallery))
     W(`CHAR_GALLERY is off/unset — the /i browse surface is OFF (its launch default; set "on" to open it)`);
 }
-// `file` skips the Postgres catalog, so admin "Char models" edits go invisible.
+// `file` skips the Postgres catalog, so admin "Char models" edits go invisible —
+// and so do the host-health sweep's quarantines (they are merged at load from
+// the DB), i.e. the routing automation is silently OFF.
 if ((env.CHAR_CATALOG_SOURCE ?? "").trim() === "file")
-  W(`CHAR_CATALOG_SOURCE=file forces the YAML-only catalog (skips Postgres) — admin catalog edits won't apply; leave unset in prod`);
+  W(`CHAR_CATALOG_SOURCE=file forces the YAML-only catalog (skips Postgres) — admin catalog edits and host quarantines won't apply; leave unset in prod`);
+// The routing policy is a rollout flag: unset means the catalog's hand pins
+// (or the legacy global pin) route every managed call, with no price ceiling.
+// Fine on a fresh environment; on prod after cutover it means the safety net
+// described in provider-selection.md §4 is not actually in force.
+{
+  const v = (env.CHAR_ROUTING_POLICY ?? "").trim().toLowerCase();
+  if (v === "" || OFF_TOKENS.has(v))
+    W(`CHAR_ROUTING_POLICY is off/unset — managed calls route by hand pins only (no require_parameters, no max_price ceiling); set 1 once staging has run it (docs/operations/provider-selection.md §4)`);
+}
+// Billing mode is a closed enum; a typo runs FIXED silently at boot (one warning
+// in the container log), so catch it here where a human reads the output.
+{
+  const v = (env.CHAR_BILLING_MODE ?? "").trim().toLowerCase();
+  if (v !== "" && v !== "fixed" && v !== "cost_plus")
+    E(`CHAR_BILLING_MODE="${v}" is not one of fixed|cost_plus — the app would run FIXED and say so once in the log`);
+  else if (v !== "cost_plus")
+    W(`CHAR_BILLING_MODE is fixed/unset — managed turns bill the branded price × tokens; set cost_plus once staging has run it (docs/operations/price-drift.md §2)`);
+}
 
 // The card-import safety policy is file-backed config that FAILS CLOSED (blocks
 // imports) on a missing/malformed/empty file (src/lib/prompts/moderation-policy.ts).

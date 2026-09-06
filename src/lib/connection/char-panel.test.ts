@@ -13,7 +13,7 @@ import { loadInitialChar, type CharPanelDeps } from "@/lib/connection/char-panel
 import { resolveCharPanel, type InitialCharPanel } from "@/lib/connection/connection-types";
 
 const MODELS = [
-  { id: "char-a", name: "Char A", description: "", inputPerMillion: 1, outputPerMillion: 2 },
+  { id: "char-a", name: "Char A", description: "", pricing: "fixed" as const, inputPerMillion: 1, outputPerMillion: 2 },
 ];
 
 function deps(over: Partial<CharPanelDeps>): CharPanelDeps {

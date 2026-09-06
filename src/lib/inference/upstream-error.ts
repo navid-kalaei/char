@@ -19,6 +19,7 @@ export const UPSTREAM_ERROR_CODES = [
   "context_overflow", // prompt longer than the model's context window
   "bad_request", // provider rejected the payload
   "provider_down", // upstream 5xx / overloaded
+  "routing_unavailable", // OpenRouter: no host satisfies the routing (max_price ceiling, a closed pin, a guardrail)
   "timeout", // ran past OUR wall-clock budget and was aborted (or upstream 504)
   "backend_unreachable", // Char couldn't reach its own model backend
   "unknown",
@@ -54,6 +55,11 @@ const MESSAGES: Record<UpstreamErrorCode, string> = {
     "The AI provider rejected the request. Double-check the model and generation settings in Connection settings.",
   provider_down:
     "The AI provider is having trouble right now. Try again in a moment.",
+  // Measured 2026-09-06: a 404 whose body carries `failed_routing_step`. The
+  // price ceiling (provider-selection.md §4b) refused every host — the model's
+  // hosts got dearer than the estimate allows. Nothing was charged.
+  routing_unavailable:
+    "No provider can serve this model within its price ceiling right now. Try again in a bit, or pick another model.",
   // A timeout is OURS (the abort budget), not the provider's refusal — say what
   // ran out and what shortens it, because "try again" alone repeats the wait.
   timeout:
@@ -113,6 +119,11 @@ function sniffCode(body: string): UpstreamErrorCode | null {
   return null;
 }
 
+// OpenRouter's routing-funnel bodies: `"failed_routing_step":"Filter by Max
+// Price"`, "No endpoints found that satisfy the max price for this request",
+// "No endpoints found for <model>." (a closed pin / guardrail left nothing).
+const ROUTING_FUNNEL_TEXT = /failed_routing_step|routing_funnel|no endpoints found|no available model provider|routing requirements/i;
+
 // Wording used by our own abort path, Node/undici, and providers' gateway 504s.
 const TIMEOUT_TEXT =
   /timed?[ _-]?out|timeout|deadline exceeded|aborted (?:due to )?(?:timeout|time limit)|the operation was aborted/i;
@@ -151,6 +162,12 @@ export function classifyUpstreamError(
   if (status === 400 && /^\s*\{\s*"error"\s*:\s*true\s*\}\s*$/.test(rawBody)) {
     return { code: "no_key", message: MESSAGES.no_key };
   }
+  // OpenRouter's routing funnel (measured 2026-09-06) — a 404 with
+  // `failed_routing_step` / "No endpoints found …" — is NOT an unknown model:
+  // max_price, a closed pin or an account guardrail left no host. Checked
+  // BEFORE the status ladder, where a 404 would read as `model` and tell the
+  // user to pick a different one in Connection settings.
+  if (ROUTING_FUNNEL_TEXT.test(rawBody)) return { code: "routing_unavailable", message: MESSAGES.routing_unavailable };
   const sniffed = sniffCode(rawBody);
   let code: UpstreamErrorCode;
   if (status === 401 || status === 403) code = "auth";

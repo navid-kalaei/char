@@ -45,7 +45,7 @@ catalog:
     name: Char Keep
     price: { inputPerMillion: 3, outputPerMillion: 4 }
     backends:
-      - { credential: or-primary, model: openai/gpt-4o, priority: 1 }
+      - { credential: or-primary, model: openai/gpt-4o, priority: 1, providerPrefs: { ignore: [azure] } }
 `;
 
 let pass = 0;
@@ -70,7 +70,17 @@ async function main() {
   const cat = await import("../src/lib/billing/char-catalog.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
-  // Start from a clean doc, then seed the catalog into Postgres from the YAML.
+  // Start from a clean doc, then seed the catalog into Postgres from the YAML —
+  // after SNAPSHOTTING the doc the DB holds (a dev DB's real catalog), restored
+  // at the end; this suite used to leave the app on the YAML fallback.
+  const snapshot = (await pgPool.query<{ data: unknown; updated_at: string }>("SELECT data, updated_at FROM char_catalog WHERE id = 'global'")).rows[0] ?? null;
+  const restoreCatalog = async () => {
+    await pgPool.query("DELETE FROM char_catalog WHERE id = 'global'").catch(() => {});
+    if (snapshot)
+      await pgPool
+        .query("INSERT INTO char_catalog (id, data, updated_at) VALUES ('global', $1::jsonb, $2)", [JSON.stringify(snapshot.data), snapshot.updated_at])
+        .catch((e) => console.warn("could not restore the pre-test catalog doc:", e));
+  };
   await pgPool.query("DELETE FROM char_catalog WHERE id = 'global'");
   await cat.reimportCatalogFromFile();
 
@@ -290,6 +300,19 @@ async function main() {
   await cat.adminDeleteModel("char-new");
   check("deleteModel removes it", !(await cat.reloadCharConfig())!.catalog.some((m) => m.id === "char-new"));
 
+  // Replacing a backend from the editor (which never shows providerPrefs) must
+  // keep the declared host prefs — rebuilding the entry used to drop them, so
+  // every admin save silently un-pinned the model (2026-09-06 review).
+  await cat.adminUpsertBackend("char-keep", 0, { credential: "or-primary", model: "openai/gpt-4o", costIn: 1, costOut: 2 });
+  {
+    const kept = (await cat.reloadCharConfig())!.catalog.find((m) => m.id === "char-keep")!.backends[0]!;
+    check("upsertBackend (replace) preserves providerPrefs", JSON.stringify(kept.providerPrefs) === JSON.stringify({ ignore: ["azure"] }), JSON.stringify(kept.providerPrefs));
+    check("…and the cost it was given", kept.cost?.inputPerMillion === 1 && kept.cost.outputPerMillion === 2);
+    const view = await cat.getAdminCatalogView();
+    const vb = view.catalog.find((m) => m.id === "char-keep")!.backends[0]!;
+    check("admin view carries declared prefs and the derived routing", JSON.stringify(vb.providerPrefs) === JSON.stringify({ ignore: ["azure"] }) && vb.routing !== undefined);
+  }
+
   // Add a failover backend, then delete it; the last backend can't be removed.
   await cat.adminUpsertBackend("char-fast", null, { credential: "or-primary", model: "openai/gpt-4o" });
   check("upsertBackend appends a failover backend", (await cat.reloadCharConfig())!.catalog.find((m) => m.id === "char-fast")!.backends.length === 2);
@@ -427,6 +450,7 @@ async function main() {
   // Clean up: drop the doc + temp file.
   await pgPool.query("DELETE FROM char_catalog WHERE id = 'global'");
   rmSync(cfgPath, { force: true });
+  await restoreCatalog();
   await pgPool.end();
 
   const color = fail === 0 ? "\x1b[32m" : "\x1b[31m";

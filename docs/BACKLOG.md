@@ -35,19 +35,20 @@ Detail for every row is in the sections below (same order).
 | 9 | ~~Staging redeploy~~ — done 2026-08-24 | P1 | S | Ops |
 | 10 | Testing gaps: Playwright, heavy components, USER-FLOWS, nightly seeds, k6 | P2 | L | Engineering |
 | 11 | Prompt-management residue (R17 boot check, 5 unbuilt tasks, E1–E8) | P2 | M | Engineering |
-| 12 | Billing observability polish (O4 labels, C6, C9, C11, O3, C8) | P2 | M | Engineering |
-| 13 | Image pipeline §3.4 job table (act on §4 triggers only) | P2 | M | Engineering |
-| 14 | Small stragglers (`replyTo`, `pruneEntityViews`, version-avatar stream, `.json() as`, URL items 6+8) | P2 | S | Engineering |
-| 15 | Dependency upgrades phase 2 (transformers, sharp, lucide, js-yaml, TS 6) | P2 | M | Engineering |
-| 16 | Subscription tiers (P6) | P3 | XL | Product |
-| 17 | In-chat scene images + per-message illustration (GEN-1 surfaces 2–3) | P3 | L | Product |
-| 18 | Group chats / narrator mode (P8) | P3 | XL | Product |
-| 19 | Privacy Pack / incognito (P7) | P3 | L | Product |
-| 20 | Owner decisions: publish-anonymously, "replied" notification | P3 | S | Product |
-| 21 | Character UX finishers: library search, PNG card export, named revisions | P3 | M | Product |
-| 22 | SillyTavern parity tail (impersonate, WI recursion, macros, …) | P3 | XL | Product |
-| 23 | Small-wins menu (blurbs, reaper, prompt caching, directory, blog, …) | P3 | S–M each | Product |
-| 24 | Operator habits + legal (refund rule, self-crawl, DMCA agent, ToS) | ongoing | — | Ops |
+| 12 | Provider-pin defects + host-selection guard gaps (2026-09-06 audit) | P2 | S–M | Engineering |
+| 13 | Billing observability polish (O4 labels, C6, C9, C11, O3, C8) | P2 | M | Engineering |
+| 14 | Image pipeline §3.4 job table (act on §4 triggers only) | P2 | M | Engineering |
+| 15 | Small stragglers (`replyTo`, `pruneEntityViews`, version-avatar stream, `.json() as`, URL items 6+8) | P2 | S | Engineering |
+| 16 | Dependency upgrades phase 2 (transformers, sharp, lucide, js-yaml, TS 6) | P2 | M | Engineering |
+| 17 | Subscription tiers (P6) | P3 | XL | Product |
+| 18 | In-chat scene images + per-message illustration (GEN-1 surfaces 2–3) | P3 | L | Product |
+| 19 | Group chats / narrator mode (P8) | P3 | XL | Product |
+| 20 | Privacy Pack / incognito (P7) | P3 | L | Product |
+| 21 | Owner decisions: publish-anonymously, "replied" notification | P3 | S | Product |
+| 22 | Character UX finishers: library search, PNG card export, named revisions | P3 | M | Product |
+| 23 | SillyTavern parity tail (impersonate, WI recursion, macros, …) | P3 | XL | Product |
+| 24 | Small-wins menu (blurbs, reaper, prompt caching, directory, blog, …) | P3 | S–M each | Product |
+| 25 | Operator habits + legal (refund rule, self-crawl, DMCA agent, ToS) | ongoing | — | Ops |
 
 ---
 
@@ -136,6 +137,36 @@ Detail for every row is in the sections below (same order).
       whether the auto-deploy-on-push-to-staging pointer needs a cadence habit
       (see `operations/operator-backlog.md`) rather than relying on someone
       noticing.
+- [x] **Provider-pin defects found by the 2026-09-06 host audit** — CLOSED the same
+      day by the self-adjusting-providers program: the routing policy replaced the
+      hand pins (dead pins gone, `ignore` lists for short-context hosts),
+      `check:catalog` now ERRORs on a dead closed pin / < 2 eligible hosts per
+      request shape and WARNs on `max_completion_tokens` below the reply ceiling
+      and on a stale-low estimate, and the nightly host-health sweep quarantines
+      outlier hosts (`provider-selection.md` §4b, §10). Kept for the record: the first run
+      of `npm run provider:survey` over the whole catalog against the new
+      [`operations/provider-selection.md`](operations/provider-selection.md)
+      gates. None is a launch blocker; all are real:
+      - **Dead pins.** `char-glm` pins `sail-research` and `char-mimo` pins
+        `parasail`; neither is an endpoint of its model, so OpenRouter drops the
+        name silently. `char-mimo` is thereby `allowFallbacks: false` with ONE
+        reachable host — an outage there is a total outage of that model.
+      - **`char-mimo-pro` primary is at 66.9% 30-minute uptime** (`gmicloud/bf16`)
+        and all three pinned hosts sit at 3.2–5.7 s p50 latency.
+      - **Seven pinned hosts do not support `stop`** (`digitalocean`,
+        `siliconflow`, `gmicloud`, `atlas-cloud`, `aion-labs`) across
+        `char-flash`, `char-flash-0731`, `char-v32`, `char-minimax`,
+        `char-mimo-pro`, `char-aion3`, `char-aion3-mini` — every chat turn sends
+        stop strings, so `cleanResponse` is the only defence on those turns.
+      - **Guard gaps the audit exposed**, each described in
+        `provider-selection.md` §7: nothing validates that a pinned host EXISTS;
+        nothing checks `max_completion_tokens` (Mancer serves `char-magnum` at
+        4,096); nothing reads `pricing.overrides`, so a host that prices by UTC
+        hour (DeepSeek: $0.66 ↔ $1.32/M) is costed off whichever slot the check
+        happened to run in; and `servingHosts()` in `check-catalog.mjs` matches
+        `order` on the bare slug only, so a quantized tag plus
+        `allowFallbacks: false` silently degrades the context-window ceiling to
+        the model-level MAX.
 - [ ] **Thin-margin warnings from the 2026-08-24 staging deploy** — the
       catalog margin-band check (`scripts/check-catalog.mjs`, doesn't fail the
       build, just warns) flagged two models under the 2× house warn band, worth

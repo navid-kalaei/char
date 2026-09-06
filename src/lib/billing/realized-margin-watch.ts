@@ -22,8 +22,15 @@ import { sql } from "drizzle-orm";
 // Relative-safe alias + explicit /index: the strip-only script loader honours
 // neither a bare alias nor a dir import.
 import { db } from "@/db/index";
-import { MARGIN_FLOOR, MARGIN_TARGET, MARGIN_WARN, MIN_ALERT_VOLUME_MICRO } from "@/lib/billing/margin-policy";
-import { costMicroSql, pricedDebitPredicateSql, revenueMicroSql } from "@/lib/billing/margin-sql";
+import {
+  COST_PLUS_DRIFT_HIGH,
+  COST_PLUS_DRIFT_LOW,
+  MARGIN_FLOOR,
+  MARGIN_TARGET,
+  MARGIN_WARN,
+  MIN_ALERT_VOLUME_MICRO,
+} from "@/lib/billing/margin-policy";
+import { costMicroSql, costPlusDebitsSql, pricedDebitPredicateSql, revenueMicroSql } from "@/lib/billing/margin-sql";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { alertPaymentAnomaly } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
@@ -40,9 +47,21 @@ export interface MarginGroupRow {
   revenueMicro: number;
   costMicro: number;
   debits: number;
+  /** How many of `debits` were priced cost-plus off a real provider cost
+   *  (chargeBasis provider_cost|ceiling). The drift band applies only when
+   *  (nearly) all were — a mixed group mid-cutover has no single expected ratio. */
+  costPlusDebits: number;
 }
 
-export type MarginSeverity = "loss" | "thin";
+/** loss/thin: below the warn band (any mode). drift: a cost-plus group whose
+ *  blended ratio left the band around MARGIN_TARGET — the proof that cost-plus
+ *  is (not) doing what it says, model by model. */
+export type MarginSeverity = "loss" | "thin" | "drift";
+
+/** Share of a group's debits that must be cost-plus before the drift band
+ *  judges it. 0.9, not 1.0: a lone estimate-basis row (provider sent no cost)
+ *  is itself a signal the band should still see. */
+export const COST_PLUS_DRIFT_MIN_SHARE = 0.9;
 
 export interface RealizedMarginRisk {
   product: string;
@@ -62,18 +81,25 @@ export interface RealizedMarginRisk {
 const SCOPE: Record<MarginSeverity, string> = {
   loss: "realized-margin-loss",
   thin: "realized-margin-thin",
+  drift: "realized-margin-drift",
 };
 
 /** What to DO about a below-policy group. Static on purpose: the reprice script
  * computes the actual numbers at act time, and generating them inside the alert
  * once cost us the whole message (a catalog load failure ate the sweep). */
 export const MARGIN_REMEDY = `reprice at ${MARGIN_TARGET}× via npm run catalog:reprice (docs/operations/price-drift.md §5a; images: docs/operations/image-model-pricing.md)`;
+/** A cost-plus group off its band: low ⇒ the ceiling clamp / estimate fallback
+ * is binding (check max_price is enforced, the estimate is not stale-low);
+ * high ⇒ the estimate fallback is over-charging (provider not reporting cost). */
+export const DRIFT_REMEDY = `cost-plus ratio outside [${MARGIN_TARGET - COST_PLUS_DRIFT_LOW}, ${MARGIN_TARGET + COST_PLUS_DRIFT_HIGH}] — check the cost-plus-margin-* anomalies for this model and npm run provider:survey (docs/operations/provider-selection.md §5)`;
 
 function severityRank(s: MarginSeverity): number {
   switch (s) {
     case "loss":
-      return 2;
+      return 3;
     case "thin":
+      return 2;
+    case "drift":
       return 1;
     default:
       return assertNever(s);
@@ -100,12 +126,20 @@ export function findRealizedMarginRisks(rows: MarginGroupRow[]): RealizedMarginR
     // A zero-cost group (a free backend) has no margin signal.
     if (costMicro <= 0) continue;
     const ratio = revenueMicro / costMicro;
-    if (ratio >= MARGIN_WARN) continue;
+    let severity: MarginSeverity | null = null;
+    if (ratio < MARGIN_WARN) severity = ratio < MARGIN_FLOOR ? "loss" : "thin";
+    else if (
+      debits > 0 &&
+      row.costPlusDebits / debits >= COST_PLUS_DRIFT_MIN_SHARE &&
+      (ratio < MARGIN_TARGET - COST_PLUS_DRIFT_LOW || ratio > MARGIN_TARGET + COST_PLUS_DRIFT_HIGH)
+    )
+      severity = "drift";
+    if (!severity) continue;
     risks.push({
       product: row.product,
       model: row.model,
       group: marginGroupKey(row.product, row.model),
-      severity: ratio < MARGIN_FLOOR ? "loss" : "thin",
+      severity,
       ratio,
       revenueMicro,
       costMicro,
@@ -148,12 +182,14 @@ export async function loadRealizedMarginRows(): Promise<MarginGroupRow[]> {
     revenue: string;
     cost: string;
     debits: string;
+    cost_plus_debits: string;
   }>(
     sql`SELECT COALESCE(meta->>'kind', 'chat') AS product,
                COALESCE(meta->>'model', meta->>'modelId') AS model,
                ${sql.raw(revenueMicroSql())} AS revenue,
                ${sql.raw(costMicroSql())} AS cost,
-               COUNT(*) AS debits
+               COUNT(*) AS debits,
+               ${sql.raw(costPlusDebitsSql())} AS cost_plus_debits
           FROM wallet_ledger
          WHERE ${sql.raw(pricedDebitPredicateSql())}
            AND created_at > now() - make_interval(days => ${MARGIN_WINDOW_DAYS})
@@ -165,6 +201,7 @@ export async function loadRealizedMarginRows(): Promise<MarginGroupRow[]> {
     revenueMicro: Number(r.revenue),
     costMicro: Number(r.cost),
     debits: Number(r.debits),
+    costPlusDebits: Number(r.cost_plus_debits),
   }));
 }
 
@@ -190,7 +227,7 @@ export async function runRealizedMarginSweep(): Promise<RealizedMarginSweepResul
         // Ordered so the head of the (truncated) Discord JSON blob is the part a
         // human acts on.
         group: risk.group,
-        remedy: MARGIN_REMEDY,
+        remedy: risk.severity === "drift" ? DRIFT_REMEDY : MARGIN_REMEDY,
         product: risk.product,
         model: risk.model,
         ratio: round2(risk.ratio),

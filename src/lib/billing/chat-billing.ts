@@ -36,26 +36,15 @@ import { hasSecret } from "@/lib/connection/secrets";
 import { type AppSettings } from "@/lib/settings/settings";
 import { estimateMessagesTokens } from "@/lib/prompts/tokens";
 import { preloadTokenizer } from "@/lib/prompts/tokenizer";
-import {
-  MICRO_PER_USD,
-  quoteBaseCostMicro,
-  quoteFromTokensPriceMicro,
-  quoteMaxFromPriceMicro,
-  reserveMicro,
-} from "@/lib/billing/usage-pricing";
+import { MICRO_PER_USD, quoteBaseCostMicro, quoteMaxFromPriceMicro } from "@/lib/billing/usage-pricing";
+import { managedChargeMicro, managedReserveMicro } from "@/lib/billing/cost-plus";
+import { CHARGE_BASIS_KEY } from "@/lib/billing/margin-sql";
 
-// Safety margin on the WHOLE reserve estimate (prompt + completion). The provider
-// bills its own token counts, which can exceed ours on BOTH sides:
-//   • prompt — our tokenizer estimate can undercount (measured: llama3 ~24% over
-//     tiktoken on dense CJK/code; an unknown backend falls back to char/4).
-//   • completion — the provider can BILL MORE than our max_tokens cap (observed
-//     on a real turn: 298 completion tokens billed for a 256 cap — reasoning /
-//     tokenizer differences). The reserve caps completion at effMaxTokens, so this
-//     overage is otherwise unheld.
-// Padding only the prompt left razor-thin coverage on real turns, so the pad
-// applies to the full reserve. Released at settle (over-holding only briefly
-// reduces available credit). Tune via the settle-exceeds-reserve alert (settleTurn).
-const RESERVE_PAD = 1.3;
+// The reserve pad (RESERVE_PAD, usage-pricing.ts) lives with the reserve math it
+// pads — a stale duplicate of it used to sit here, unread, while the docs
+// pointed at it. Why the pad exists: the provider bills its own token counts,
+// which can exceed ours on BOTH sides (a llama3 tokenizer runs ~24% over
+// tiktoken on dense CJK/code; a reasoning model bills thinking beyond the cap).
 
 export interface ReserveTurnArgs {
   userId: string;
@@ -106,7 +95,10 @@ export async function reserveTurn(args: ReserveTurnArgs): Promise<ReserveTurnRes
   const reasoningMult = charModel.reasoningReserveMultiplier ?? 1;
   const reserveCompletion = Math.ceil(effMaxTokens * reasoningMult);
   const baseQuote = quoteMaxFromPriceMicro(charModel.price, estPrompt, reserveCompletion);
-  const maxCostMicro = reserveMicro(charModel.price, estPrompt, reserveCompletion);
+  // Under cost-plus the hold covers the CEILING (PRICE_CEILING_FACTOR × the
+  // estimate) — the most a turn can be charged — so "a hold covers its charge"
+  // keeps holding and the settle-exceeds-reserve alarm keeps meaning something.
+  const maxCostMicro = managedReserveMicro(charModel.price, estPrompt, reserveCompletion);
   const reservation = await reserveForTurn({
     userId,
     maxCostMicro,
@@ -157,15 +149,21 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
   const { userId, charModel, isManaged, reserveId, billable } = args;
   if (billable) {
     // Managed: settle the reserve — debit the ACTUAL cost, release the unused
-    // hold. Idempotent on reserveId. Charge = BRANDED all-in price × tokens
-    // (decision A/B), independent of which backend served; base cost = char's
-    // REAL backend spend, so per-turn margin = actual − base stays exact.
+    // hold. Idempotent on reserveId. Charge = the billing mode's rule
+    // (cost-plus.ts): the provider's cost × MARGIN_TARGET clamped at the
+    // ceiling, or under CHAR_BILLING_MODE=fixed the branded price × tokens
+    // independent of which backend served; base cost = char's REAL backend
+    // spend, so per-turn margin = actual − base stays exact either way.
     if (charModel && reserveId) {
-      const actualMicro = quoteFromTokensPriceMicro(
-        charModel.price,
-        args.promptTokens,
-        args.completionTokens
-      ).costMicro;
+      const charge = managedChargeMicro({
+        providerCostUsd: args.providerCostUsd,
+        price: charModel.price,
+        promptTokens: args.promptTokens,
+        completionTokens: args.completionTokens,
+        model: charModel.id,
+        scope: "chat",
+      });
+      const actualMicro = charge.costMicro;
       // Resolve the ACTUAL served backend (after failover) so its operator-declared
       // cost (if any) is the COGS base — else fall back to primary. Item 11:
       // quoteBaseCostMicro prefers provider-reported → catalog backend cost →
@@ -198,6 +196,7 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
         chatId: args.chatId,
         characterId: args.characterId,
         commissionPercent: 0,
+        [CHARGE_BASIS_KEY]: charge.basis,
       };
       // Item 11: mark the base as an ESTIMATE (substring-table guess) vs a quote
       // (provider-reported or operator-declared) so margin analytics can weight
@@ -270,7 +269,7 @@ export async function resolveChatCreditGate(
     modelMaxOutput: null,
     charModel,
   });
-  const requiredMicro = reserveMicro(charModel.price, MIN_TURN_PROMPT_TOKENS, cap.visible);
+  const requiredMicro = managedReserveMicro(charModel.price, MIN_TURN_PROMPT_TOKENS, cap.visible);
   const { availableMicro } = await getBalance(userId);
   if (availableMicro >= requiredMicro) return { blocked: false };
   return {

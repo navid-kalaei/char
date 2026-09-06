@@ -4,6 +4,9 @@
 //   npm run prompt:ab -- --host baseten/fp4 --n 16 --variant ends-on-system
 //   npm run prompt:ab -- --host parasail/fp8 --stops off --bound 300
 //   npm run prompt:ab -- --prompt ./prompt.json --host sail-research/fp4
+//   npm run prompt:ab -- --policy --n 16          # route as the app will (the backend's
+//                                                 # effective routing under CHAR_ROUTING_POLICY),
+//                                                 # and report which host served each sample
 //
 // Sends the REAL composed prompt of a real chat turn (pulled from the newest
 // Langfuse `chat_reply` trace unless --prompt gives a JSON messages file)
@@ -39,6 +42,10 @@ loadEnvFile(".env.local");
 const { values: args } = parseArgs({
   options: {
     host: { type: "string" },
+    /** Route by the backend's EFFECTIVE routing (catalog providerPrefs through
+     *  the routing policy) instead of forcing one host — the rollout bar for
+     *  provider-selection.md §1.4. Mutually exclusive with --host. */
+    policy: { type: "boolean", default: false },
     n: { type: "string", default: "16" },
     stops: { type: "string", default: "on" },
     bound: { type: "string" },
@@ -67,10 +74,16 @@ type Msg = { role: "system" | "user" | "assistant"; content: string };
 // does not reach `main()`'s closure below.
 const HOST: string =
   args.host ??
-  ((): never => {
-    console.error("--host <openrouter tag> is required (e.g. baseten/fp4)");
-    process.exit(2);
-  })();
+  (args.policy
+    ? "(policy)"
+    : ((): never => {
+        console.error("--host <openrouter tag> is required (e.g. baseten/fp4), or --policy to route as the app will");
+        process.exit(2);
+      })());
+if (args.host && args.policy) {
+  console.error("--host and --policy are mutually exclusive");
+  process.exit(2);
+}
 const N = Number(args.n);
 const MAX_TOKENS = Number(args["max-tokens"]);
 const BOUND = args.bound !== undefined ? Number(args.bound) : undefined;
@@ -160,7 +173,7 @@ async function main(): Promise<void> {
   console.log(`prompt: ${from} (${messages.length} messages, variant=${VARIANT}, tail=${tailRoles.join(",")})`);
   console.log(`host=${HOST} n=${N} stops=${args.stops}${stop.length ? ` ${JSON.stringify(stop)}` : ""} max_tokens=${MAX_TOKENS} bound=${BOUND ?? "none"} model=${backend.model}\n`);
 
-  const rows: { ms: number; ttft: number | null; len: number; finish: string | null; reason: number; leak: boolean; head: string }[] = [];
+  const rows: { ms: number; ttft: number | null; len: number; finish: string | null; reason: number; host: string | null; leak: boolean; head: string }[] = [];
   const texts: string[] = [];
   for (let i = 0; i < N; i++) {
     const t0 = Date.now();
@@ -168,7 +181,9 @@ async function main(): Promise<void> {
     const conn = { source: "openrouter", model: backend.model, maxTokens: MAX_TOKENS, temperature: 1, topP: 1 } as never;
     const resp = await streamNativeGenerate(conn, payload, cred.apiKey, undefined, {
       managed: true,
-      providerPrefs: { order: [HOST], allowFallbacks: false },
+      // --policy: what a real turn sends (policy + declared + ceiling; the
+      // catalog loader derived it). --host: one host, no fallbacks.
+      routing: args.policy ? backend.routing : { order: [HOST], allowFallbacks: false },
       reasoningMaxTokens: BOUND,
       disableReasoning: args.reasoning === "off",
     });
@@ -180,19 +195,23 @@ async function main(): Promise<void> {
     let ttft: number | null = null;
     let finish: string | null = null;
     let reason = 0;
+    let host: string | null = null;
     for await (const ev of parseSseStream(resp.body.getReader())) {
       if (ev.type === "text") {
         if (ttft === null) ttft = Date.now() - t0;
         text += ev.text;
       } else if (ev.type === "finish") finish = ev.rawReason;
-      else if (ev.type === "usage") reason = ev.reasoningTokens ?? 0;
+      else if (ev.type === "usage") {
+        reason = ev.reasoningTokens ?? 0;
+        host = ev.servedHost;
+      }
     }
     texts.push(text);
     const head = text.trim().slice(0, 300);
-    const row = { ms: Date.now() - t0, ttft, len: text.length, finish, reason, leak: LEAK.test(head), head: head.slice(0, 80).replace(/\n/g, "⏎") };
+    const row = { ms: Date.now() - t0, ttft, len: text.length, finish, reason, host, leak: LEAK.test(head), head: head.slice(0, 80).replace(/\n/g, "⏎") };
     rows.push(row);
     console.log(
-      `#${String(i).padStart(2)} ${String(row.ms).padStart(5)}ms ttft=${String(row.ttft ?? "-").padStart(5)} len=${String(row.len).padStart(5)} finish=${(row.finish ?? "-").padEnd(6)} reason=${String(row.reason).padStart(4)} ${row.len === 0 ? "EMPTY " : row.leak ? "LEAK  " : "ok    "} ${row.head}`,
+      `#${String(i).padStart(2)} ${String(row.ms).padStart(5)}ms ttft=${String(row.ttft ?? "-").padStart(5)} len=${String(row.len).padStart(5)} finish=${(row.finish ?? "-").padEnd(6)} reason=${String(row.reason).padStart(4)} host=${(row.host ?? "?").padEnd(14)} ${row.len === 0 ? "EMPTY " : row.leak ? "LEAK  " : "ok    "} ${row.head}`,
     );
   }
 
@@ -205,7 +224,9 @@ async function main(): Promise<void> {
   const empties = rows.filter((r) => r.len === 0).length;
   const leaks = rows.filter((r) => r.len > 0 && r.leak).length;
   console.log(`\n== ${HOST} · ${VARIANT} · stops=${args.stops} · bound=${BOUND ?? "none"} · reasoning=${args.reasoning} ==`);
-  console.log(`samples=${rows.length} EMPTY=${empties}/${rows.length} LEAK=${leaks}/${rows.length} finish=${JSON.stringify(finishes)}`);
+  const hosts: Record<string, number> = {};
+  for (const r of rows) hosts[r.host ?? "?"] = (hosts[r.host ?? "?"] ?? 0) + 1;
+  console.log(`samples=${rows.length} EMPTY=${empties}/${rows.length} LEAK=${leaks}/${rows.length} finish=${JSON.stringify(finishes)} served=${JSON.stringify(hosts)}`);
   console.log(`ttft_med=${med(rows.map((r) => r.ttft ?? 0))}ms total_med=${med(rows.map((r) => r.ms))}ms reasoning_med=${med(rows.map((r) => r.reason))} len_med=${med(rows.map((r) => r.len))}`);
   if (args.dump) {
     const { writeFileSync } = await import("node:fs");

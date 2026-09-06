@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { MARGIN_FLOOR, MARGIN_WARN, MIN_ALERT_VOLUME_MICRO } from "@/lib/billing/margin-policy";
+import {
+  COST_PLUS_DRIFT_HIGH,
+  COST_PLUS_DRIFT_LOW,
+  MARGIN_FLOOR,
+  MARGIN_TARGET,
+  MARGIN_WARN,
+  MIN_ALERT_VOLUME_MICRO,
+} from "@/lib/billing/margin-policy";
 import {
   billingHeartbeatMessage,
+  COST_PLUS_DRIFT_MIN_SHARE,
+  DRIFT_REMEDY,
   findRealizedMarginRisks,
   MARGIN_REMEDY,
   MARGIN_WINDOW_DAYS,
@@ -20,6 +29,7 @@ function row(over: Partial<MarginGroupRow>): MarginGroupRow {
     revenueMicro: 10_000_000,
     costMicro: 4_000_000,
     debits: 100,
+    costPlusDebits: 0,
     ...over,
   };
 }
@@ -109,5 +119,56 @@ describe("billingHeartbeatMessage", () => {
     expect(msg).toContain("sweep FAILED");
     expect(msg).toContain("unavailable");
     expect(msg).not.toContain("$0.00");
+  });
+});
+
+describe("the cost-plus drift band (2026-09-06)", () => {
+  // A group priced cost-plus off real provider costs must sit ON the target.
+  // 100 debits, all cost-plus, cost $4 → revenue should be ≈ $12.
+  const costPlus = (revenueMicro: number, share = 1) =>
+    row({ revenueMicro, costMicro: 4_000_000, debits: 100, costPlusDebits: Math.round(100 * share) });
+
+  it("stays quiet inside the band", () => {
+    expect(findRealizedMarginRisks([costPlus(4_000_000 * MARGIN_TARGET)])).toEqual([]);
+    expect(findRealizedMarginRisks([costPlus(4_000_000 * (MARGIN_TARGET - COST_PLUS_DRIFT_LOW))])).toEqual([]);
+    expect(findRealizedMarginRisks([costPlus(4_000_000 * (MARGIN_TARGET + COST_PLUS_DRIFT_HIGH))])).toEqual([]);
+  });
+
+  it("flags drift below and above the band, with the drift remedy", () => {
+    const low = findRealizedMarginRisks([costPlus(4_000_000 * (MARGIN_TARGET - COST_PLUS_DRIFT_LOW) - 1)]);
+    expect(low).toHaveLength(1);
+    expect(low[0]?.severity).toBe("drift");
+    const high = findRealizedMarginRisks([costPlus(4_000_000 * (MARGIN_TARGET + COST_PLUS_DRIFT_HIGH) + 1)]);
+    expect(high[0]?.severity).toBe("drift");
+    expect(DRIFT_REMEDY).toContain("provider:survey");
+  });
+
+  it("never judges a FIXED-price group by the band — a 3.7× fixed model is healthy", () => {
+    expect(findRealizedMarginRisks([row({ revenueMicro: 14_800_000, costMicro: 4_000_000, costPlusDebits: 0 })])).toEqual([]);
+  });
+
+  it("needs (nearly) all of the group to be cost-plus before applying the band", () => {
+    const halfway = 4_000_000 * (MARGIN_TARGET + 1); // 4× — off the band
+    expect(findRealizedMarginRisks([costPlus(halfway, COST_PLUS_DRIFT_MIN_SHARE - 0.05)])).toEqual([]);
+    expect(findRealizedMarginRisks([costPlus(halfway, COST_PLUS_DRIFT_MIN_SHARE)])[0]?.severity).toBe("drift");
+  });
+
+  it("thin/loss win over drift — one fact, one alert", () => {
+    const thin = findRealizedMarginRisks([costPlus(4_000_000 * (MARGIN_WARN - 0.1))]);
+    expect(thin).toHaveLength(1);
+    expect(thin[0]?.severity).toBe("thin");
+    expect(MARGIN_TARGET - COST_PLUS_DRIFT_LOW).toBeGreaterThan(MARGIN_WARN);
+    expect(MARGIN_FLOOR).toBeLessThan(MARGIN_WARN);
+    expect(MIN_ALERT_VOLUME_MICRO).toBeGreaterThan(0);
+  });
+
+  it("sorts loss > thin > drift", () => {
+    const risks = findRealizedMarginRisks([
+      costPlus(4_000_000 * (MARGIN_TARGET + 1)),
+      row({ product: "b", revenueMicro: 2_000_000, costMicro: 4_000_000 }),
+      row({ product: "c", revenueMicro: 6_000_000, costMicro: 4_000_000 }),
+    ]);
+    expect(risks.map((r) => r.severity)).toEqual(["loss", "thin", "drift"]);
+    expect(MARGIN_REMEDY).toContain("catalog:reprice");
   });
 });

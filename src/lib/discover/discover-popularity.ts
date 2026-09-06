@@ -37,6 +37,7 @@ async function queryPopularity(): Promise<Record<string, number>> {
                  count(DISTINCT ue.user_id) AS users
           ${USAGE_BY_CHARACTER}
            WHERE ue.kind = ${USAGE_KIND_CHAT}
+             AND ue.completion_tokens > 0
              AND ue.card_id IS NOT NULL
              AND ue.card_id <> ''
           ${GROUP_BY_CHARACTER}`

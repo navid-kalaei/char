@@ -16,6 +16,30 @@ import {
   type EditFn,
   type Model,
 } from "./char-models-editor";
+import type { AdminCatalogView } from "@/lib/billing/char-catalog";
+import type { BillingMode } from "@/lib/billing/billing-mode";
+import { bareSlug } from "@/lib/inference/routing-policy";
+
+/** The hosts in the EFFECTIVE ignore list that the operator did NOT declare —
+ *  i.e. what the host-health sweep quarantined (the only other writer). */
+function quarantinedHosts(b: AdminCatalogView["catalog"][number]["backends"][number]): string[] {
+  const declared = new Set((b.providerPrefs?.ignore ?? []).map(bareSlug));
+  return (b.routing?.ignore ?? []).filter((slug) => !declared.has(slug));
+}
+
+/** "pin baseten/fp4→sail-research/fp4 · ignore together · latency · ceiling $2/$5.95"
+ *  — the one-line read of what a managed call on this backend sends. */
+function routingSummary(r: NonNullable<AdminCatalogView["catalog"][number]["backends"][number]["routing"]>): string {
+  const bits: string[] = [];
+  if (r.order?.length) bits.push(`pin ${r.order.join("→")}${r.allowFallbacks === false ? " (closed)" : ""}`);
+  if (r.only?.length) bits.push(`only ${r.only.join(",")}`);
+  if (r.ignore?.length) bits.push(`ignore ${r.ignore.join(",")}`);
+  if (r.sort) bits.push(r.sort);
+  if (r.requireParameters) bits.push("require_parameters");
+  if (r.dataCollection === "deny") bits.push("no-train");
+  if (r.maxPrice) bits.push(`ceiling $${r.maxPrice.prompt}/$${r.maxPrice.completion}`);
+  return bits.length ? `routing: ${bits.join(" · ")}` : "routing: OpenRouter default";
+}
 
 /**
  * The open model-scoped panel — ONE slot per model, so opening the delete confirm
@@ -34,17 +58,22 @@ export type BackendPanel = { modelId: string; index: number };
 /** The parent's quick-action wrapper around its throwing `submitEdit`. */
 export type EditAction = AsyncAction<[Record<string, unknown>]>;
 
-function Price({ inputPerMillion, outputPerMillion }: { inputPerMillion: number; outputPerMillion: number }) {
+function Price({ inputPerMillion, outputPerMillion, pricing }: { inputPerMillion: number; outputPerMillion: number; pricing: BillingMode }) {
+  const estimate = pricing === "cost_plus";
   return (
-    <span className="text-sm tabular-nums">
-      ${inputPerMillion.toFixed(2)} in / ${outputPerMillion.toFixed(2)} out
-      <span className="text-muted-foreground"> per 1M tok</span>
+    <span
+      className="text-sm tabular-nums"
+      title={estimate ? "Estimate under cost-plus billing: users pay the provider's actual cost × MARGIN_TARGET, at most PRICE_CEILING_FACTOR × this (cost-plus.ts)." : undefined}
+    >
+      {estimate ? "~" : ""}${inputPerMillion.toFixed(2)} in / ${outputPerMillion.toFixed(2)} out
+      <span className="text-muted-foreground"> per 1M tok{estimate ? " · estimate" : ""}</span>
     </span>
   );
 }
 
 export function ModelCard({
   model,
+  pricing,
   isFirst,
   isLast,
   isDefault,
@@ -60,6 +89,8 @@ export function ModelCard({
   onOpenBackend,
 }: {
   model: Model;
+  /** The catalog's billing mode — labels the price an estimate under cost-plus. */
+  pricing: BillingMode;
   isFirst: boolean;
   isLast: boolean;
   isDefault: boolean;
@@ -104,7 +135,7 @@ export function ModelCard({
               <span className="text-xs text-red-600 dark:text-red-500">● unavailable</span>
             ))}
         </div>
-        <Price inputPerMillion={model.inputPerMillion} outputPerMillion={model.outputPerMillion} />
+        <Price inputPerMillion={model.inputPerMillion} outputPerMillion={model.outputPerMillion} pricing={pricing} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Button
@@ -241,6 +272,19 @@ export function ModelCard({
               {b.cost && (
                 <span className="text-xs text-muted-foreground">
                   COGS ${b.cost.inputPerMillion}/{b.cost.outputPerMillion}
+                </span>
+              )}
+              {b.routing && (
+                <span className="text-xs text-muted-foreground" title="Effective OpenRouter routing (policy + declared prefs + quarantines + price ceiling)">
+                  {routingSummary(b.routing)}
+                </span>
+              )}
+              {quarantinedHosts(b).length > 0 && (
+                <span
+                  className="text-xs text-amber-700 dark:text-amber-400"
+                  title="Taken out of routing by the nightly host-health sweep (expires after 7 days; release early with npm run host:quarantine -- --release <id>)"
+                >
+                  quarantined: {quarantinedHosts(b).join(", ")}
                 </span>
               )}
               {bh &&
